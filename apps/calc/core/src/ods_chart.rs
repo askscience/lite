@@ -270,7 +270,7 @@ pub fn read(parts: &Parts, wb: &mut Workbook) -> usize {
             let stop = table[f..].find("</draw:frame>").map_or(table.len(), |e| f + e);
             from = stop.max(f + 1);
             let Some((_, obj)) = tag(&table[..stop], "draw:object ", f) else { continue };
-            let object = attr(obj, "xlink:href").map(|h| format!("{}/content.xml", h.trim_start_matches("./")));
+            let object = attr(obj, "xlink:href").map(|h| format!("{}/content.xml", h.trim_start_matches("./").trim_end_matches('/')));
             let Some(mut c) = object.and_then(|o| text(&o)).and_then(|x| chart_of(&x)) else {
                 other += 1;
                 continue;
@@ -459,6 +459,12 @@ mod tests {
             c.id = "x".into();
         }
         assert_eq!(back, wb);
+        // Excel names the folder of an object with a slash after it.
+        let slashed = String::from_utf8(parts["content.xml"].clone()).unwrap().replace("xlink:href=\"./Object 1\"", "xlink:href=\"Object 1/\"");
+        assert!(slashed.contains("Object 1/\""));
+        parts.insert("content.xml".into(), slashed.into_bytes());
+        back.sheets.iter_mut().for_each(|s| s.charts.clear());
+        assert_eq!((read(&parts, &mut back), back.sheets[1].charts.len()), (0, 3));
     }
 
     #[test]

@@ -182,13 +182,16 @@ impl<'r> Places<'r> {
                     for (o, n) in x.objects.iter().zip(&y.objects) {
                         match (o, n) {
                             (InlineObject::NoteRef { id: a, .. }, InlineObject::NoteRef { id: b, .. }) => self.part(base, read, *a, *b),
-                            (InlineObject::Shape { story: Some(a), .. }, InlineObject::Shape { story: Some(b), .. }) => self.part(base, read, *a, *b),
                             (InlineObject::CommentStart { id: a }, InlineObject::CommentStart { id: b }) => {
                                 if let (Some(a), Some(b)) = (base.comments.get(a), read.doc.comments.get(b)) {
                                     self.part(base, read, a.part, b.part);
                                 }
                             }
-                            _ => {}
+                            _ => {
+                                for (a, b) in super::drawing::pairs(o, n) {
+                                    self.part(base, read, a, b);
+                                }
+                            }
                         }
                     }
                 }
@@ -262,8 +265,9 @@ pub fn save(old: &Parts, base: &Document, now: &Document, read: &Read) -> Done<O
             for (off, o) in p.objects_with_offsets() {
                 // Notes and boxes only while their text is the file's.
                 let same = match o {
-                    InlineObject::NoteRef { id, .. } | InlineObject::Shape { story: Some(id), .. } => base.parts.get(id).map(|p| &p.blocks) == now.parts.get(id).map(|p| &p.blocks),
-                    InlineObject::Shape { .. } | InlineObject::Image { .. } | InlineObject::Graphic { .. } | InlineObject::Group { .. } | InlineObject::Opaque { .. } | InlineObject::Field { .. } => true,
+                    InlineObject::Shape { .. } | InlineObject::Group { .. } => super::drawing::stories(o).iter().all(|id| base.parts.get(id).map(|p| &p.blocks) == now.parts.get(id).map(|p| &p.blocks)),
+                    InlineObject::NoteRef { id, .. } => base.parts.get(id).map(|p| &p.blocks) == now.parts.get(id).map(|p| &p.blocks),
+                    InlineObject::Image { .. } | InlineObject::Graphic { .. } | InlineObject::Opaque { .. } | InlineObject::Field { .. } => true,
                     _ => false,
                 };
                 if let Some(a) = pl.atoms.iter().find(|a| a.off == off).filter(|_| same) {

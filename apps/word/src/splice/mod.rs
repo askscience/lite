@@ -214,6 +214,23 @@ fn seen<'a>(b: &'a wordcraft_doc::Blocks, f: &mut dyn FnMut(&'a wordcraft_doc::P
 
 /// The text of the body and of every note, header and box in use, as one can compare it.
 pub fn words(d: &Document) -> Vec<String> {
+    said(d, Vec::new())
+}
+
+/// The same with what charts and diagrams say, for a file that has them as drawings.
+pub fn words_drawn(d: &Document) -> Vec<String> {
+    let mut labels = Vec::new();
+    for b in align::stories(d) {
+        align::each(b, &mut |p| {
+            for o in &p.objects {
+                labels.extend(crate::odf::drawing::labels(o));
+            }
+        });
+    }
+    said(d, labels.into_iter().map(|l| l + "\n").collect())
+}
+
+fn said(d: &Document, labels: Vec<String>) -> Vec<String> {
     let text = |b: &wordcraft_doc::Blocks| {
         let mut s = String::new();
         seen(b, &mut |p| {
@@ -263,7 +280,8 @@ pub fn words(d: &Document) -> Vec<String> {
         }
         used.extend(more);
     }
-    let mut parts: Vec<String> = used.iter().filter_map(|i| d.parts.get(i)).map(|p| text(&p.blocks)).filter(|s| !s.trim().is_empty()).collect();
+    let mut parts: Vec<String> = labels;
+    parts.extend(used.iter().filter_map(|i| d.parts.get(i)).map(|p| text(&p.blocks)).filter(|s| !s.trim().is_empty()));
     parts.sort();
     parts.dedup();
     let mut v = vec![text(&d.body)];

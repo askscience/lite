@@ -126,6 +126,8 @@ const ELEMENTS: &[(&str, Lost)] = &[
     ("w:drawing", Lost::Pictures),
     ("w:pict", Lost::Pictures),
     ("w:object", Lost::Charts),
+    ("w:control", Lost::Drawings),
+    ("w:ffData", Lost::Drawings),
     ("w:ins", Lost::Changes),
     ("w:del", Lost::Changes),
     ("w:commentReference", Lost::Comments),
@@ -349,6 +351,22 @@ fn census(parts: &BTreeMap<String, Vec<u8>>) -> Census {
         c.text += chars;
     }
     c
+}
+
+/// What a package holds that a file of the other family only holds when it was
+/// written there on purpose, counted the same way in both: embedded objects and
+/// charts, form controls, macros, sound and films.
+pub fn held(file: &[u8]) -> [(Lost, usize); 4] {
+    let Some(p) = parts(file) else { return [(Lost::Charts, 0), (Lost::Drawings, 0), (Lost::Macros, 0), (Lost::Media, 0)] };
+    let c = census(&p);
+    let tags = |names: &[&str]| names.iter().map(|n| c.elements.get(n).copied().unwrap_or(0)).sum::<usize>();
+    let charts = p.keys().filter(|n| n.contains("/charts/chart") && !n.contains("_rels/")).count();
+    [
+        (Lost::Charts, tags(&["draw:object", "draw:object-ole", "w:object"]) + charts),
+        (Lost::Drawings, tags(&["draw:control", "w:control", "w:ffData"])),
+        (Lost::Macros, usize::from(c.parts.contains_key(&Lost::Macros))),
+        (Lost::Media, tags(&["draw:plugin"])),
+    ]
 }
 
 /// Characters of a text node, whitespace aside (an entity is one).
@@ -702,6 +720,15 @@ mod tests {
         let mut tags = Vec::new();
         walk(b"<?x?><!-- <draw:image/> --><a b='<c>'>t<![CDATA[<d/>]]><e/></a>", |t, _| tags.push(String::from_utf8_lossy(t).into_owned()), |_| {});
         assert_eq!(tags, ["a", "e"]);
+    }
+
+    #[test]
+    fn counts_objects_the_same_way_in_both_families() {
+        let odt = package(&[("mimetype", "m"), ("content.xml", "<a><draw:frame><draw:object/></draw:frame><draw:control/></a>"), ("Basic/M.xml", "<m/>")]);
+        let docx = package(&[("word/document.xml", "<w:p><w:object/></w:p>"), ("word/charts/chart1.xml", "<c/>"), ("word/charts/_rels/chart1.xml.rels", "<r/>")]);
+        assert_eq!(held(&odt), [(Lost::Charts, 1), (Lost::Drawings, 1), (Lost::Macros, 1), (Lost::Media, 0)]);
+        assert_eq!(held(&docx).map(|h| h.1), [2, 0, 0, 0]);
+        assert_eq!(held(b"plain").map(|h| h.1), [0; 4]);
     }
 
     #[test]

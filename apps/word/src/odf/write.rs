@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use lite_office::xml::escape;
 use wordcraft_doc::numbering::Level;
-use wordcraft_doc::para::{InlineObject, NoteKind, Paragraph, Wrap};
+use wordcraft_doc::para::{InlineObject, NoteKind, Paragraph};
 use wordcraft_doc::props::{Align, Borders, CellProps, CharProps, NumRef, ParaProps, RowProps, VAlign, VMerge};
 use wordcraft_doc::section::NumFormat;
 use wordcraft_doc::styles::{PartSet, TablePart};
@@ -34,7 +34,7 @@ pub struct Gen<'a> {
     /// Objects of the file and their XML: one that moved stays what it was.
     pub known: Vec<(&'a InlineObject, &'a str)>,
     /// The notes and boxes being written: a note's text holds its own mark.
-    within: Vec<u32>,
+    pub within: Vec<u32>,
 }
 
 fn attrs(l: &List) -> String {
@@ -106,6 +106,12 @@ impl<'a> Gen<'a> {
         let name = format!("{}{}", self.prefix, self.count);
         self.made.push((family, format!("<style:style style:name=\"{name}\"{key}"), name.clone()));
         name
+    }
+
+    /// A name for an object of this kind.
+    pub fn next(&mut self, kind: &str) -> String {
+        self.count += 1;
+        format!("{kind}{}", self.count)
     }
 
     pub fn paragraph_style(&mut self, parent: &str, p: &ParaProps, text: &str) -> String {
@@ -185,7 +191,7 @@ impl<'a> Gen<'a> {
         out
     }
 
-    fn picture(&mut self, key: &str) -> Option<String> {
+    pub fn picture(&mut self, key: &str) -> Option<String> {
         if let Some(p) = self.pictures.iter().find(|p| p.1 == key) {
             return Some(p.0.clone());
         }
@@ -230,41 +236,8 @@ impl<'a> Gen<'a> {
             return k.1.to_string();
         }
         match o {
-            InlineObject::Image { media, w, h, alt, float, .. } => {
-                let Some(name) = self.picture(media) else { return String::new() };
-                let place = if float.wrap == Wrap::Inline {
-                    self.style("graphic", " style:parent-style-name=\"Graphics\"", "<style:graphic-properties style:vertical-pos=\"middle\" style:vertical-rel=\"line\" fo:padding=\"0cm\" fo:border=\"none\"/>")
-                } else {
-                    self.style("graphic", " style:parent-style-name=\"Graphics\"", "<style:graphic-properties style:wrap=\"parallel\" style:horizontal-pos=\"from-left\" style:horizontal-rel=\"paragraph\" style:vertical-pos=\"from-top\" style:vertical-rel=\"paragraph\" fo:padding=\"0cm\" fo:border=\"none\"/>")
-                };
-                self.count += 1;
-                format!(
-                    "<draw:frame draw:style-name=\"{place}\" draw:name=\"Image{}\" text:anchor-type=\"{}\"{} svg:width=\"{}\" svg:height=\"{}\"><draw:image xlink:href=\"{name}\" xlink:type=\"simple\" xlink:show=\"embed\" xlink:actuate=\"onLoad\"/>{}</draw:frame>",
-                    self.count,
-                    if float.wrap == Wrap::Inline { "as-char" } else { "char" },
-                    if float.wrap == Wrap::Inline { String::new() } else { format!(" svg:x=\"{}\" svg:y=\"{}\"", cm(float.x), cm(float.y)) },
-                    cm(*w),
-                    cm(*h),
-                    if alt.is_empty() { String::new() } else { format!("<svg:desc>{}</svg:desc>", escape(alt)) }
-                )
-            }
-            InlineObject::Shape { story: Some(s), .. } | InlineObject::NoteRef { id: s, .. } if self.within.contains(s) => String::new(),
-            InlineObject::Shape { w, h, float, story: Some(s), .. } => {
-                self.within.push(*s);
-                let body: String = self.doc.parts.get(s).map(|p| p.blocks.clone()).unwrap_or_default().iter().map(|b| self.block(b)).collect();
-                self.within.pop();
-                let style = self.style("graphic", " style:parent-style-name=\"Frame\"", "<style:graphic-properties style:wrap=\"parallel\" fo:padding=\"0.15cm\" fo:border=\"0.5pt solid #000000\"/>");
-                self.count += 1;
-                format!(
-                    "<draw:frame draw:style-name=\"{style}\" draw:name=\"Frame{}\" text:anchor-type=\"{}\" svg:x=\"{}\" svg:y=\"{}\" svg:width=\"{}\" svg:height=\"{}\"><draw:text-box>{body}</draw:text-box></draw:frame>",
-                    self.count,
-                    if float.wrap == Wrap::Inline { "as-char" } else { "paragraph" },
-                    cm(float.x),
-                    cm(float.y),
-                    cm(*w),
-                    cm(*h)
-                )
-            }
+            InlineObject::Image { .. } | InlineObject::Shape { .. } | InlineObject::Group { .. } | InlineObject::Graphic { .. } => self.drawing(o),
+            InlineObject::NoteRef { id: s, .. } if self.within.contains(s) => String::new(),
             InlineObject::NoteRef { kind, id, custom } => {
                 let foot = *kind == NoteKind::Footnote;
                 self.within.push(*id);

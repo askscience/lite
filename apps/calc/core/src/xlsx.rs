@@ -820,7 +820,9 @@ fn join_condition(op: &str, val: &str) -> String {
 /// it can read it, whatever it looks like here.
 fn told(sheet: &Sheet, raw: &str) -> bool {
     let bones = |s: &str| s.chars().filter(|c| !c.is_ascii_alphanumeric() && *c != '$').collect::<String>();
-    sheet.kept.0.values().any(|k| k.raw == raw || bones(&k.raw) == bones(raw))
+    // One that comes to an error may be as broken there (an .ods keeps those).
+    let fine = |k: &crate::eval::Kept| !matches!(k.value, Value::Error(_));
+    sheet.kept.0.values().filter(|k| fine(k)).any(|k| k.raw == raw || bones(&k.raw) == bones(raw))
 }
 
 /// A cell's text as files have it: a formula that would leave an `.xlsx` damaged for other
@@ -1918,6 +1920,11 @@ mod tests {
             assert_eq!(is(good.len() + i), format!("'{f}"));
         }
         assert!(back.sheets[0].cells["D1"].starts_with('='));
+        // Also by way of the other format, which says that they come to an error.
+        let by = import(&export(&crate::ods_io::import(&crate::ods_io::export(&wb).unwrap()).unwrap()).unwrap()).unwrap();
+        for (i, f) in bad.iter().enumerate() {
+            assert!(by.sheets[0].cells[&format!("C{}", good.len() + i + 1)].starts_with('\''), "{f}");
+        }
         // The other format takes them as they are.
         let ods = crate::ods_io::import(&crate::ods_io::export(&wb).unwrap()).unwrap();
         assert!(ods.sheets[0].cells[&format!("C{}", good.len() + 1)].starts_with('='));

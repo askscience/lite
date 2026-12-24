@@ -111,10 +111,10 @@ def attr(e, name, default=""):
 
 
 def letters(e):
-    """The text of an element without that of comments."""
+    """The text of an element without that of comments, notes and what is in frames."""
     out = [e.text or ""]
     for c in e:
-        if local(c) != "annotation":
+        if local(c) not in ("annotation", "note", "frame", "binary-data", *FIELDS):
             out += [" " if local(c) in ("s", "tab", "line-break") else "", letters(c)]
         out.append(c.tail or "")
     return "".join(out)
@@ -122,7 +122,20 @@ def letters(e):
 
 VOLATILE = re.compile(r"\b(NOW|TODAY|RAND|RANDBETWEEN|RANDARRAY|CELL|INFO)\(", re.I)
 # Text that says another thing at every reading.
-FIELDS = {"date", "time", "page-number", "page-count", "file-name", "modification-date", "modification-time", "creation-date", "print-date"}
+FIELDS = {"date", "time", "date-time", "sheet-name", "title", "page-number", "page-count", "file-name", "modification-date", "modification-time", "creation-date", "print-date"}
+
+# What the words of `left_out` are about here.
+TOLD = {
+    "charts": ("charts and objects", "pictures", "drawings"),
+    "drawings": ("drawings", "pictures"),
+    "pictures": ("pictures",),
+    "formulas": ("charts and objects", "formulas", "values"),
+    "comments": ("comments",),
+    "notes": ("footnotes", "notes"),
+    "headers": ("headers and footers",),
+    "text": ("text", "cells"),
+}
+DRAWN = {"custom-shape", "rect", "ellipse", "circle", "line", "path", "polygon", "polyline", "connector", "text-box"}
 
 
 def look(flat):
@@ -140,6 +153,9 @@ def look(flat):
         if t in FIELDS or t == "tracked-changes":
             return
         if t == "table" and where == "sheets":
+            # The cells of another file that LibreOffice keeps a copy of.
+            if attr(e, "name").startswith("'file:"):
+                return
             seen["sheets"][attr(e, "name")] += 1
             where = "cells"
         elif t == "page" and where == "slides":
@@ -150,13 +166,15 @@ def look(flat):
             if f:
                 seen["formulas"][re.sub(r"\s", "", f)] += n
                 if not VOLATILE.search(f):
-                    seen["values"][f"{re.sub(r'\s', '', f)} = {attr(e, 'value', letters(e))[:12]}"] += n
+                    seen["values"][f"{re.sub(r'\s', '', f)} = {attr(e, 'value', letters(e)).strip()[:12]}"] += n
             for c in e:
                 if local(c) == "p" and not f:
                     add("cells", c, n)
                 elif local(c) != "p":
                     walk(c, "drawn")
             return
+        elif t in DRAWN and flat.suffix == ".fodt":
+            seen["drawings"]["drawings"] += 1
         elif t == "annotation":
             seen["comments"]["comments"] += 1
             return
@@ -172,6 +190,8 @@ def look(flat):
             return
         elif t in ("p", "h"):
             add(where, e)
+        elif t in ("binary-data", "note-citation") or t == "frame" and attr(e, "class") in ("page-number", "date-time", "header", "footer"):
+            return
         for c in e:
             walk(c, where)
 
@@ -379,7 +399,7 @@ def new_files(servers, png):
         w.call("doc_footnote", doc_id=v["doc_id"], after="socks", text="Wool", kind="endnote")
         if name == "Letter":
             w.call("doc_design", doc_id=v["doc_id"], template="classic", cover=True, toc=True, author="Somebody")
-        words = "Monday nine. socks maps paper first second quoted Bus 12 Train 40 code link".split()
+        words = "Monday socks maps paper first second quoted Bus 12 Train 40 code link".split()
         counts = {"text": words, "footnotes": 2, "comments": 1, "pictures": 1}
         out.append((Path(v["doc_id"]), counts))
         for f in ("docx", "odt"):
@@ -445,9 +465,12 @@ def missing(want, got):
     """What `got` has not of `want`, both as `look` gives them."""
     out = {}
     for what, a in want.items():
-        lost = a - got.get(what, collections.Counter())
+        b = got.get(what, collections.Counter())
+        # Every page style repeats them.
+        lost = collections.Counter({k: 1 for k in a if k not in b}) if what == "headers and footers" else a - b
+        some = lambda c: [f"{k} x{n}" if n > 1 else k for k, n in c.most_common(8)] + ([f"... {len(c)} in all"] if len(c) > 8 else [])
         if lost:
-            out[what] = [f"{k} x{n}" if n > 1 else k for k, n in lost.most_common(8)] + ([f"... {len(lost)} in all"] if len(lost) > 8 else [])
+            out[what] = some(lost) + (["INSTEAD OF WHICH", *some(b - a)] if b - a else []) + ([f"(of {sum(a.values())})"] if len(a) == 1 else [])
     return out
 
 
@@ -479,6 +502,8 @@ def main():
 
     # (kind, file, original or None, counts or None)
     files, notes = [], []
+    # What the app itself says a converted file leaves out.
+    told = {}
     print("Writing files", flush=True)
     others = foreign(out / "own")
     for k, (f, counts) in enumerate(new_files(servers, out / "own/picture.png")):
@@ -501,10 +526,12 @@ def main():
         ident = {"word": "doc_id", "calc": "sheet_id", "impress": "deck_id"}[app]
         other = forms[1] if ext == forms[0] else forms[0]
         try:
-            made = Path(srv.call(f"{tool}_export", **{ident: str(mine)}, format=other)["path"])
+            v = srv.call(f"{tool}_export", **{ident: str(mine)}, format=other)
+            made = Path(v["path"])
             to = out / "converted" / f"{mine.stem}.{other}"
             to.parent.mkdir(exist_ok=True)
             shutil.move(made, to)
+            told[to] = v.get("left_out", [])
             files.append(("converted", to, orig, None))
         except (ValueError, RuntimeError) as e:
             notes.append(f"{mine.name}: not converted: {e}")
@@ -526,14 +553,19 @@ def main():
         read = dict(zip(todo, pool.map(r.read, todo)))
 
     wrong = {}
+    checked = 0
     if a.ooxml:
         them = [str(f) for f in todo if f.suffix in (".docx", ".xlsx", ".pptx")]
         for i in range(0, len(them), 40):
-            for line in subprocess.run(["dotnet", str(a.ooxml), *them[i:i + 40]], capture_output=True, text=True).stdout.splitlines():
+            ran = subprocess.run(["dotnet", str(a.ooxml), *them[i:i + 40]], capture_output=True, text=True)
+            if ran.returncode:
+                sys.exit(f"ooxml-check: {ran.stderr[-2000:]}")
+            for line in ran.stdout.splitlines():
                 v = json.loads(line)
                 wrong[Path(v["file"])] = v
+                checked += 1
 
-    bad, report = 0, []
+    bad, report, named_only = 0, [], []
     tally = collections.Counter()
     for kind, f, orig, counts in sorted(files, key=lambda x: (x[0], x[1].name)):
         seen, pages = read[f]
@@ -565,11 +597,15 @@ def main():
             fresh = [e for e in errors if had[plain(e)] == 0]
             if fresh:
                 found["against the schema"] = fresh[:6] + ([f"... {len(fresh)} in all"] if len(fresh) > 6 else [])
+        if named := told.get(f):
+            said = {k for n in named for k in TOLD.get(n, ())}
+            if given := [k for k in found if k in said]:
+                named_only.append(f"{name}: the app says it leaves out {', '.join(named)}: " + "; ".join(f"{k}: {' | '.join(found.pop(k))}"[:300] for k in given))
         if found:
             bad += 1
             report.append(f"{name}")
             report += [f"    {k}: {' | '.join(v)}"[:1800] for k, v in found.items()]
-    text = "\n".join([", ".join(f"{v} {k}" for k, v in tally.items()), f"{bad} with something to say", "", *report, "", "Not written by the apps:", *notes])
+    text = "\n".join([", ".join(f"{v} {k}" for k, v in tally.items()) + f", {checked} held against the schemas", f"{bad} with something to say", "", *report, "", "Left out, and the app says so before it saves:", *named_only, "", "Not written by the apps:", *notes])
     (out / "report.txt").write_text(text + "\n")
     print(text)
     sys.exit(1 if bad else 0)

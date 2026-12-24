@@ -1756,7 +1756,7 @@ impl<'a> Save<'a> {
         let mut ed = Edits::default();
         for e in (0..x.els.len()).filter(|e| matches!(x.name(*e), "draw:object" | "draw:object-ole" | "draw:image")) {
             let Some(href) = x.attr(e, "xlink:href") else { continue };
-            let path = href.trim_start_matches("./").to_string();
+            let path = href.trim_start_matches("./").trim_end_matches('/').to_string();
             let name = path.rsplit('/').next().unwrap_or_default().to_string();
             let object = !path.starts_with("Pictures/") && (path.starts_with("ObjectReplacements/") || !path.contains('/'));
             if !object || name.is_empty() || !self.parts.keys().any(|k| *k == path || k.strip_prefix(&path).is_some_and(|r| r.starts_with('/'))) {
@@ -2265,7 +2265,7 @@ impl<'a> Save<'a> {
             self.parts.insert("styles.xml".into(), declare(&s)?.into_bytes());
         }
         // Pictures and objects nothing shows any more.
-        let refs = |s: &str| Xml::parse(s).map(|x| (0..x.els.len()).filter_map(|e| x.attr(e, "xlink:href")).map(|h| h.trim_start_matches("./").to_string()).collect::<HashSet<_>>()).unwrap_or_default();
+        let refs = |s: &str| Xml::parse(s).map(|x| (0..x.els.len()).filter_map(|e| x.attr(e, "xlink:href")).map(|h| h.trim_start_matches("./").trim_end_matches('/').to_string()).collect::<HashSet<_>>()).unwrap_or_default();
         let (before, after, common) = (refs(x.src), refs(&content), refs(y.src));
         let lost: Vec<String> = before.into_iter().filter(|p| !after.contains(p) && !common.contains(p) && !p.is_empty() && !p.contains(':') && !p.starts_with('#')).collect();
         let dead = |k: &str| lost.iter().any(|p| k == p || k.strip_prefix(p.as_str()).is_some_and(|r| r.starts_with('/')));

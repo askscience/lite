@@ -533,7 +533,7 @@ struct Importer<'a> {
 
 impl Importer<'_> {
     fn picture(&mut self, href: &str) -> Option<String> {
-        let href = href.trim_start_matches("./").to_string();
+        let href = href.trim_start_matches("./").trim_end_matches('/').to_string();
         if let Some(id) = self.pictures.get(&href) {
             return id.clone();
         }

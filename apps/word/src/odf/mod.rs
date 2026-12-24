@@ -2,6 +2,7 @@
 //! the plain part of it (no named styles, tab stops, frames, headers), so Lite has its
 //! own: [`read`] fills the document and notes where in the file every letter is.
 
+pub mod drawing;
 pub mod lists;
 pub mod new;
 pub mod props;
@@ -82,7 +83,7 @@ fn checked(file: Option<&[u8]>, mut p: read::Parts, now: &Document, kept: &Docum
         back = read::read(&q).ok_or(Lost("not readable"))?;
         p = q;
     }
-    let (a, b) = (crate::splice::words(now), crate::splice::words(&back.doc));
+    let (a, b) = (crate::splice::words_drawn(now), crate::splice::words(&back.doc));
     if a != b {
         if std::env::var_os("LITE_SPLICE_TRACE").is_some() {
             eprintln!("splice: stories {} and {}", a.len(), b.len());

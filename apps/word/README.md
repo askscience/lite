@@ -71,6 +71,12 @@ would drop is then named in a question first. `scripts/office-corpus.py` runs
 this over a folder of files of other programs: open and save, and 24 kinds of
 edit on each.
 
+Saved in the other of the two formats, shapes, lines, freehand outlines and
+groups stay what they are (`src/odf/drawing.rs`); a chart or diagram of a `.docx`
+becomes a drawing of itself in an `.odt`. What the other format does not take
+(an embedded object, form controls, macros, some fields) is named before saving,
+and as `left_out` in the reply of `doc_export`.
+
 Every save goes through a temporary file and a rename and leaves the replaced
 version in `versions/`. Unsaved work is copied to `recovery/` every few seconds
 of change and offered at the next start. A file changed by another program since
