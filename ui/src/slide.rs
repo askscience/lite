@@ -10,8 +10,8 @@
 //! [`crate::app::Cx::mark_scroll`]. A step that cannot be moved (another page, a menu
 //! over it, a picture of the wallpaper under it, a scale with a fraction, more than most
 //! of the view at once) is painted whole as before, so an app has nothing to decide.
-//! `LITE_UI_CHECK_SCROLL=1` paints every moved frame whole as well and prints each one
-//! that differs.
+//! `LITE_UI_CHECK_SCROLL=1` paints every moved frame whole as well and says whether it is
+//! the same; with a folder instead of 1 the pictures that differ are kept there.
 
 use crate::canvas::Canvas;
 use crate::geom::{IRect, R};
@@ -151,16 +151,33 @@ pub(crate) fn check() -> bool {
     *C.get_or_init(|| std::env::var_os("LITE_UI_CHECK_SCROLL").is_some_and(|v| !v.is_empty() && v != "0"))
 }
 
-/// The pixels that differ between two pictures `w` wide, and the area they are in.
-pub(crate) fn differ(a: &[u8], b: &[u8], w: u32) -> Option<(usize, IRect)> {
-    let mut n = 0;
-    let mut r: Option<IRect> = None;
-    for (i, _) in a.chunks_exact(4).zip(b.chunks_exact(4)).enumerate().filter(|(_, (a, b))| a != b) {
-        let p = IRect { x: i as u32 % w, y: i as u32 / w, w: 1, h: 1 };
-        n += 1;
-        r = Some(r.map_or(p, |r| r.union(p)));
+/// Writes both pictures, as many as fit in numbers up to 40, when
+/// `LITE_UI_CHECK_SCROLL` names a folder.
+pub(crate) fn keep(moved: &[u8], whole: &[u8], (w, h): (u32, u32)) {
+    thread_local!(static N: std::cell::Cell<u32> = const { std::cell::Cell::new(0) });
+    let Some(dir) = std::env::var_os("LITE_UI_CHECK_SCROLL").map(std::path::PathBuf::from).filter(|d| d.is_absolute() && d.is_dir()) else { return };
+    let n = N.with(|n| n.replace(n.get() + 1));
+    if n >= 40 {
+        return;
     }
-    r.map(|r| (n, r))
+    for (what, px) in [("moved", moved), ("whole", whole)] {
+        let png = resvg::tiny_skia::PixmapRef::from_bytes(px, w, h).and_then(|p| p.to_owned().encode_png().ok());
+        if let Some(png) = png {
+            let _ = std::fs::write(dir.join(format!("{n:02}-{what}.png")), png);
+        }
+    }
+}
+
+/// How two pictures `w` wide differ: how many pixels, the area they are in, and the most
+/// a channel differs by.
+pub(crate) fn differ(a: &[u8], b: &[u8], w: u32) -> Option<(usize, IRect, u8)> {
+    let mut out: Option<(usize, IRect, u8)> = None;
+    for (i, (a, b)) in a.chunks_exact(4).zip(b.chunks_exact(4)).enumerate().filter(|(_, (a, b))| a != b) {
+        let p = IRect { x: i as u32 % w, y: i as u32 / w, w: 1, h: 1 };
+        let most = a.iter().zip(b).map(|(a, b)| a.abs_diff(*b)).max().unwrap_or(0);
+        out = Some(out.map_or((1, p, most), |(n, r, m)| (n + 1, r.union(p), m.max(most))));
+    }
+    out
 }
 
 #[cfg(test)]

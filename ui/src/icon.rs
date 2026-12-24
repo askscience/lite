@@ -488,6 +488,8 @@ struct Source {
     path: PathBuf,
     mtime: u64,
     paint: Paint,
+    /// From the plain catalog, in its own colors: a list draws it in its ink.
+    plain: bool,
     /// The accent ramp of its palette, when tinted.
     ramp: Option<(Palette, Vec<String>)>,
 }
@@ -602,7 +604,12 @@ impl Lib {
         } else {
             None
         };
-        Some(Rc::new(Source { path, mtime, paint, ramp }))
+        let plain = paint == Paint::Coloured && ramp.is_none() && path.starts_with(root.join("base/ui"));
+        Some(Rc::new(Source { path, mtime, paint, plain, ramp }))
+    }
+
+    fn plain(&self, name: &str) -> bool {
+        self.names.get(name).and_then(|s| s.src.as_ref()).is_some_and(|s| s.plain)
     }
 
     fn cache_dir(&mut self) -> Option<PathBuf> {
@@ -702,8 +709,20 @@ fn write_cache(path: &Path, pm: &Pixmap) {
 
 /// Draws `name` in a square of side `s` centered on (`cx`, `cy`); symbolic
 /// glyphs in `color`, coloured ones in their own paint (at `color`'s opacity).
+/// The plain catalog's few coloured glyphs (the folder) take `color` as well, so that
+/// they look like their neighbours in a list; [`draw_own`] keeps their paint.
 /// False when the name resolves to nothing (the caller may draw a fallback).
 pub fn draw(cv: &mut Canvas, name: &str, cx: f32, cy: f32, s: f32, color: Color) -> bool {
+    draw_as(cv, name, cx, cy, s, color, true)
+}
+
+/// [`draw`] for a thing itself, not an entry about it (a folder among files): coloured
+/// glyphs always in their own paint.
+pub fn draw_own(cv: &mut Canvas, name: &str, cx: f32, cy: f32, s: f32, color: Color) -> bool {
+    draw_as(cv, name, cx, cy, s, color, false)
+}
+
+fn draw_as(cv: &mut Canvas, name: &str, cx: f32, cy: f32, s: f32, color: Color, ink: bool) -> bool {
     if s <= 0.0 {
         return false;
     }
@@ -721,6 +740,7 @@ pub fn draw(cv: &mut Canvas, name: &str, cx: f32, cy: f32, s: f32, color: Color)
     let Some((g, paint)) = LIB.with(|l| l.borrow_mut().glyph(name, side, s, color)) else { return false };
     match g {
         Glyph::Mask { side, alpha } => blend_mask_px(cv, &alpha, side, x, y, color),
+        Glyph::Pix(pm) if ink && LIB.with(|l| l.borrow().plain(name)) => blend_mask_px(cv, &mask_of(&pm), pm.width(), x, y, color),
         // A mixed glyph was rendered in this very color, opacity included.
         Glyph::Pix(pm) if paint == Paint::Mixed => blend_faded_px(cv, &pm, x, y, 255),
         Glyph::Pix(pm) => blend_faded_px(cv, &pm, x, y, color.to_color_u8().alpha()),

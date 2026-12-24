@@ -650,7 +650,10 @@ impl Surface {
         let kept = self.back.clone();
         self.paint_area(IRect::full(self.dw, self.dh), paint);
         match crate::slide::differ(&kept[..len], &self.back[..len], self.dw) {
-            Some((n, r)) => eprintln!("lite-ui: moved frame differs in {n} pixels, {}x{}+{}+{}", r.w, r.h, r.x, r.y),
+            Some((n, r, most)) => {
+                eprintln!("lite-ui: moved frame differs in {n} pixels by up to {most}, {}x{}+{}+{}", r.w, r.h, r.x, r.y);
+                crate::slide::keep(&kept[..len], &self.back[..len], (self.dw, self.dh));
+            }
             None => eprintln!("lite-ui: moved frame is the same"),
         }
         self.back = kept;

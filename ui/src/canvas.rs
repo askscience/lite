@@ -904,14 +904,13 @@ mod tests {
     }
 }
 
-/// Runs `draw` on a canvas that only shows inside `r` (surface pixels), then lays
-/// the result on `cv`. For content that scrolls under a fixed frame: what `draw`
-/// paints outside `r` is cut off. Only the part of `r` that `cv` shows is drawn.
+/// Runs `draw` on the part of `cv` inside `r` (surface pixels). For content that
+/// scrolls under a fixed frame: what `draw` paints outside `r` is cut off. Only the part of `r` that `cv` shows is drawn.
 ///
 /// When the damaged area does not touch `r`, `draw` does not run at all, so never
 /// collect hit zones (or any other state) inside it: build them from the layout.
 pub fn clipped(cv: &mut Canvas, r: R, draw: impl FnOnce(&mut Canvas)) {
-    // In device pixels: the layer has the canvas's resolution.
+    // In device pixels.
     let s = cv.scale();
     let (ox, oy) = cv.origin();
     let (ox, oy) = (ox as f32, oy as f32);
@@ -924,12 +923,28 @@ pub fn clipped(cv: &mut Canvas, r: R, draw: impl FnOnce(&mut Canvas)) {
         return;
     }
     let (w, h) = ((x1 - x0) as u32, (y1 - y0) as u32);
-    let Some(mut layer) = Pixmap::new(w, h) else { return };
-    {
-        let mut sub = Canvas::scaled(layer.as_mut(), x0 as u32, y0 as u32, cv.width(), cv.height(), s).part_of(cv, 0.0, 0.0);
-        draw(&mut sub);
+    let (cv_w, cv_h, asks, moved, cover) = (cv.w, cv.h, cv.asks, cv.moved, cv.cover);
+    // Drawn over the very pixels it goes on, so a part painted alone is the same as in a
+    // whole paint: whole rows in place, else on a copy that goes back.
+    let (from, stride) = ((y0 - oy) as usize, cw as usize * 4);
+    let (lead, row) = ((x0 - ox) as usize * 4, w as usize * 4);
+    let sub = |pm| Canvas { pm, ox: x0, oy: y0, w: cv_w, h: cv_h, s, asks, moved, cover };
+    let rows = &mut cv.pm.data_mut()[from * stride..(from + h as usize) * stride];
+    if row == stride {
+        if let Some(pm) = PixmapMut::from_bytes(rows, w, h) {
+            draw(&mut sub(pm));
+        }
+        return;
     }
-    blend_device(cv, layer.as_ref(), 0, 0, w, h, x0 as i32, y0 as i32);
+    let mut part = Vec::with_capacity(row * h as usize);
+    for line in rows.chunks_exact(stride) {
+        part.extend_from_slice(&line[lead..lead + row]);
+    }
+    let Some(pm) = PixmapMut::from_bytes(&mut part, w, h) else { return };
+    draw(&mut sub(pm));
+    for (line, new) in rows.chunks_exact_mut(stride).zip(part.chunks_exact(row)) {
+        line[lead..lead + row].copy_from_slice(new);
+    }
 }
 
 /// Rounds the corners of a `w`×`h` card on a part of it: `data` holds premultiplied

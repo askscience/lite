@@ -97,9 +97,9 @@ fn within(pane: R, clip: R) -> bool {
 
 /// Draws `name`, or the plain folder or file when the set lacks it.
 pub fn draw_icon(cv: &mut Canvas, name: &str, cx: f32, cy: f32, s: f32, c: Color) {
-    if !icon::draw(cv, name, cx, cy, s, c) {
+    if !icon::draw_own(cv, name, cx, cy, s, c) {
         let fallback = if name.starts_with("ui/folder") { "ui/folder" } else { "ui/file" };
-        icon::draw(cv, fallback, cx, cy, s, c);
+        icon::draw_own(cv, fallback, cx, cy, s, c);
     }
 }
 
@@ -564,7 +564,7 @@ fn paint_places(f: &mut Files, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
                 let label = f.text.fit(&p.label, 13.5, Weight::Medium, room);
                 let fg = nav_row(cv, &mut f.text, r, &label, "", Tone::Neutral, active, hover);
                 let fg = if missing { faint } else { fg };
-                draw_icon(cv, p.icon, r.0 + NAV_ICON_X, r.1 + r.3 / 2.0, 18.0, if active { th.color("palette.accent") } else { fg });
+                icon::draw(cv, p.icon, r.0 + NAV_ICON_X, r.1 + r.3 / 2.0, 18.0, if active { th.color("palette.accent") } else { fg });
                 if trail && (hover > 0.0 || active || matches!(p.kind, PlaceKind::Volume(_))) {
                     let b = (r.0 + r.2 - 30.0, r.1 + (r.3 - 26.0) / 2.0, 26.0, 26.0);
                     let (h, ic): (Hit, IconFn) = match p.kind {
@@ -576,7 +576,7 @@ fn paint_places(f: &mut Files, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
                 }
             } else {
                 let c = nav_icon(cv, r, active, hover);
-                draw_icon(cv, p.icon, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, NAV_ICON, if missing && !active { faint } else { c });
+                icon::draw(cv, p.icon, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, NAV_ICON, if missing && !active { faint } else { c });
             }
             if drop.as_deref() == Some(p.path.as_str()) && p.path != RECENT {
                 drop_ring(cv, r, 8.0);

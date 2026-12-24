@@ -716,6 +716,7 @@ impl Music {
 
     /// Shows a section's main page.
     pub fn set_section(&mut self, cx: &mut Cx<Self>, s: Section) {
+        self.vol_open = false;
         self.saved.section = s;
         self.trail.clear();
         self.query.clear();
@@ -730,6 +731,7 @@ impl Music {
     }
 
     pub fn set_lib_view(&mut self, cx: &mut Cx<Self>, v: LibView) {
+        self.vol_open = false;
         self.saved.section = Section::Library;
         self.saved.lib = v;
         self.trail.clear();
@@ -741,6 +743,7 @@ impl Music {
     }
 
     pub fn open_detail(&mut self, cx: &mut Cx<Self>, d: Detail) {
+        self.vol_open = false;
         if !matches!(d, Detail::Collection { .. }) && self.saved.section != Section::Library {
             // Library pages open in the library.
             self.saved.section = Section::Library;
@@ -754,6 +757,7 @@ impl Music {
     }
 
     pub fn back(&mut self, cx: &mut Cx<Self>) -> bool {
+        self.vol_open = false;
         if self.now_open {
             self.now_open = false;
             self.relayout(cx);
@@ -779,6 +783,7 @@ impl Music {
     }
 
     pub fn run_search(&mut self, cx: &mut Cx<Self>) {
+        self.vol_open = false;
         let q = self.search.text().trim().to_string();
         if q == self.query {
             return;

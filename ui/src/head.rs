@@ -357,8 +357,11 @@ pub fn tone_down(cv: &mut Canvas, r: R) {
     }
     let see_through = see_through();
     let clip = cv.clip();
-    let (y0, y1) = (r.1.max(clip.1.floor()), (r.1 + r.3).min((clip.1 + clip.3).ceil()));
-    let mut y = y0.floor();
+    // The bands count from the top of `r`: a part painted alone has the very colors of
+    // the whole, and so has one that scrolled.
+    let top = r.1.floor();
+    let (y0, y1) = (top.max(clip.1.floor()), (r.1 + r.3).min((clip.1 + clip.3).ceil()));
+    let mut y = top + ((y0 - top) / 2.0).floor() * 2.0;
     while y < y1 {
         // Rows of one color: a dark tone has fewer shades than rows.
         let t = ((y + 1.0 - r.1) / r.3.max(1.0)).clamp(0.0, 1.0);
