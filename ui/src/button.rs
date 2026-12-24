@@ -44,7 +44,7 @@ pub const ICON: f32 = 34.0;
 pub const ICON_GLYPH: f32 = 20.0;
 /// How far a key button reaches out of its rectangle: its shadow, and the little it
 /// grows under the pointer. Repaint this much around it when its hover changes.
-pub const KEY_REACH: f32 = 22.0;
+pub const KEY_REACH: f32 = 24.0;
 
 /// Text size of a [`button`].
 pub const BUTTON_TEXT: f32 = 14.0;
@@ -428,9 +428,6 @@ pub fn play_solid(cv: &mut Canvas, cx: f32, cy: f32, px: f32, color: Color) {
         cv.fill_path(&p, &crate::canvas::paint(color), resvg::tiny_skia::FillRule::Winding, resvg::tiny_skia::Transform::identity(), None);
     }
 }
-
-/// How far the shadow of a key button reaches, grown under the pointer too.
-const KEY_REACH: f32 = 24.0;
 
 /// The soft shadow a key button stands on.
 fn key_shadow(cv: &mut Canvas, th: &theme::Theme, r: R, radius: f32) {
