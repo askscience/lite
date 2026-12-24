@@ -190,6 +190,7 @@ impl Overlay {
 
     /// Advances the fade; hides the surface once a closing fade ends.
     pub fn tick<A: App>(&mut self, cx: &mut Cx<A>) {
+        self.tone.again(self.name);
         let Some(id) = self.id.filter(|_| self.shown) else { return };
         if !cx.exists(id) {
             // Its output went away with the panel on it: closed, ready to open again.

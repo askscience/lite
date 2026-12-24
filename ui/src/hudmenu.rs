@@ -115,7 +115,7 @@ pub fn ground(cv: &mut Canvas, r: R, radius: f32, from: Color, to: Color) {
     if th.flag("style.shadows") {
         let (reach, fall, dark) = shade();
         let c = fade(th.color("palette.shade"), (dark * th.num("style.shadow_strength")).min(1.0));
-        crate::canvas::soft_shadow(cv, (r.0, r.1, r.2, r.3, radius), reach, fall, c);
+        widgets::popup_shadow(cv, r, radius, reach, fall, c);
     }
     if crate::glass::menus() {
         return crate::glass::fill(cv, crate::glass::Kind::Menu, r, radius, from);

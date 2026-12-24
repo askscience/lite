@@ -16,6 +16,8 @@ const KNOWN: usize = 8;
 pub struct Borrowed {
     app: Option<String>,
     known: Vec<(String, Option<Tint>)>,
+    /// The program's first tick has been: answers arrive ([`Borrowed::again`]).
+    heard: bool,
 }
 
 impl Borrowed {
@@ -25,6 +27,17 @@ impl Borrowed {
         // An app that does not run, or is not Lite's, has none; in plain greys nobody is asked.
         self.app = app.filter(|a| !lite_ui::tint::grey() && tone::ask(a, me)).map(str::to_string);
         self.tint()
+    }
+
+    /// From every tick: the first one asks again. A program started to open its panel asked
+    /// before its socket was there, and that answer went nowhere.
+    pub fn again(&mut self, me: &str) {
+        if std::mem::replace(&mut self.heard, true) {
+            return;
+        }
+        if let Some(app) = &self.app {
+            tone::ask(app, me);
+        }
     }
 
     /// The tint as far as it is known.
