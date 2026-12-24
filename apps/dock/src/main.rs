@@ -1341,7 +1341,7 @@ fn main() {
                 output: (1024, 600),
                 items: Vec::new(),
                 names: Vec::new(),
-                fx: Fades { fade_in: HOVER_TIME, fade_out: HOVER_TIME, ..Fades::default() },
+                fx: Fades::default(),
                 fx_running: false,
                 moving: false,
                 id: None,
@@ -1364,6 +1364,7 @@ fn main() {
                 field_waits: false,
                 under: Backdrop::default(),
             };
+            (dock.fx.fade_in, dock.fx.fade_out) = (HOVER_TIME, HOVER_TIME);
             dock.refresh_windows(cx);
             dock
         });

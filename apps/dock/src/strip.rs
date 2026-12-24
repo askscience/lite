@@ -3,7 +3,8 @@
 //! From the left: the assistant's field, the apps, what plays. The sizes are those of
 //! the 62 px strip with 26 px icons; the other dock sizes are the same strip made
 //! larger or smaller. When the screen is too narrow for all of it, the music's title
-//! goes first, then the ends get narrower, and last the whole strip gets smaller.
+//! goes first, then the space around the icons and the assistant's end get narrower, and
+//! last the whole strip gets smaller.
 
 use lite_ui::R;
 
@@ -32,7 +33,7 @@ const COVER_ROOM: f32 = 120.0;
 const PLAIN_ROOM: f32 = 18.0;
 /// The space left free at each side of the screen.
 const EDGE: f32 = 10.0;
-/// Screens as narrow as these lose the title, and get narrower ends.
+/// Screens as narrow as these lose the title, and have the icons closer.
 const NO_TITLE: f32 = 1240.0;
 const NARROW: f32 = 1100.0;
 
@@ -70,24 +71,26 @@ impl Strip {
     /// The strip of `size` (1 for the usual one) for `c` on a screen `screen` wide.
     /// `title`: whether the music's title may show at all.
     pub fn fit(c: &Content, size: f32, screen: f32, title: bool) -> Strip {
-        let narrow = screen <= NARROW;
-        let mut s = Strip::new(c, size, narrow, title && screen > NO_TITLE);
+        let near = screen <= NARROW;
         let room = screen - 2.0 * EDGE;
-        if s.widest(c) > room {
-            s = Strip::new(c, size, narrow, false);
-        }
-        if s.widest(c) > room {
-            s = Strip::new(c, size, true, false);
+        // What is given up, one thing after the other.
+        let mut s = Strip::new(c, size, near, false, title && screen > NO_TITLE);
+        for (near, short) in [(near, false), (true, false), (true, true)] {
+            if s.widest(c) <= room {
+                return s;
+            }
+            s = Strip::new(c, size, near, short, false);
         }
         let w = s.widest(c);
         if w > room {
             // The names' text follows the size too, so one step is enough.
-            s = Strip::new(c, size * room / w, true, false);
+            s = Strip::new(c, size * room / w, true, true, false);
         }
         s
     }
 
-    fn new(c: &Content, k: f32, narrow: bool, title: bool) -> Strip {
+    /// `near`: the icons closer; `short`: the assistant's end shorter.
+    fn new(c: &Content, k: f32, near: bool, short: bool, title: bool) -> Strip {
         let cover = c.music.is_some_and(|m| m.cover);
         let title = c.music.filter(|_| title).map_or(0.0, |m| m.title.min(TITLE_MAX) * k);
         let music = match c.music {
@@ -101,10 +104,10 @@ impl Strip {
             k,
             assistant: match c.assistant {
                 false => 0.0,
-                true if narrow => ASSISTANT_NARROW * k,
+                true if short => ASSISTANT_NARROW * k,
                 true => ASSISTANT * k,
             },
-            pad: if narrow { PAD_NARROW } else { PAD } * k,
+            pad: if near { PAD_NARROW } else { PAD } * k,
             music,
             title,
             cover,
@@ -196,11 +199,15 @@ mod tests {
         assert_eq!((s.assistant, s.cell(), s.k), (172.0, 48.0, 1.0));
         assert_eq!(s.music, 12.0 + 34.0 + 8.0 + 79.0 + 120.0);
         assert_eq!(s.widest(&MANY), 172.0 + 13.0 * 48.0 + 58.0 + 253.0);
-        // Narrower than 1240 the title goes, than 1100 the ends shrink.
+        // Narrower than 1240 the title goes, than 1100 the icons come closer.
         let s = Strip::fit(&MANY, 1.0, 1200.0, true);
         assert_eq!((s.title, s.assistant, s.music), (0.0, 172.0, 166.0));
         let s = Strip::fit(&MANY, 1.0, 1024.0, true);
-        assert_eq!((s.title, s.assistant, s.cell(), s.k), (0.0, 120.0, 42.0, 1.0));
+        assert_eq!((s.title, s.assistant, s.cell(), s.k), (0.0, 172.0, 42.0, 1.0));
+        // With more apps than that the assistant's end gets shorter, then all smaller.
+        let more = |apps| Strip::fit(&Content { apps, ..MANY }, 1.0, 1024.0, true);
+        assert_eq!((more(15).assistant, more(15).k), (120.0, 1.0));
+        assert!(more(20).k < 1.0);
         // With the chat open there is no title either.
         assert_eq!(Strip::fit(&MANY, 1.0, 1536.0, false).title, 0.0);
     }

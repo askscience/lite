@@ -206,8 +206,8 @@ covers from files only; of a cover from the network it shows the copy Lite Music
 ### Room
 
 The strip is as wide as what is on it. On a screen up to 1240 px, and while the chat is
-open, the music has no title; up to 1100 px the ends are narrower; when it still does not
-fit, the whole strip gets smaller. The three sizes in Settings are the same strip smaller
+open, the music has no title; up to 1100 px the icons are closer; when it still does not
+fit, the dots' end gets shorter, then the whole strip smaller. The three sizes in Settings are the same strip smaller
 and larger.
 
 With intellihide on, the dock slides away 0.7 s after a window starts to cover it,
