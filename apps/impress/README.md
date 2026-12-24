@@ -19,7 +19,8 @@ lite-impress --mcp           # the MCP server
   the document's; a file asked for on the command line opens at once.
 - **Stage**: the slide, typed on directly (`lite_ui::boxtext`): title, lists,
   columns, quote, free text, table cells. Text shrinks to its box as in the
-  exported file.
+  exported file. Pictures are read and scaled away from the window, photos at a fraction
+  of their size, and show as soon as they are ready.
 - **Objects** (`lite_ui::objects`): pictures, text boxes, tables, rectangles,
   ellipses, lines and arrows, moved and sized by their handles with guides to
   the slide's edges and middle and to other objects; order, behind the text,

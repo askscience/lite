@@ -816,8 +816,8 @@ fn join_condition(op: &str, val: &str) -> String {
     format!("{sym}{val}")
 }
 
-/// Whether a formula is one the file itself brought, moved or not: the program that wrote
-/// it can read it, whatever it looks like here.
+/// Whether a formula is one an .xlsx file itself brought, moved or not: the program that
+/// wrote it can read it, whatever it looks like here. (`=SUM()` is fine in an .ods only.)
 fn told(sheet: &Sheet, raw: &str) -> bool {
     // The same but for which cells it is about.
     let bones = |s: &str| {
@@ -825,9 +825,7 @@ fn told(sheet: &Sheet, raw: &str) -> bool {
         p.iter_mut().for_each(|p| if let engine::Piece::Ref { word, .. } = p { word.clear() });
         engine::join_pieces(&p)
     };
-    // One that comes to an error may be as broken there (an .ods keeps those).
-    let fine = |k: &crate::eval::Kept| !matches!(k.value, Value::Error(_));
-    sheet.kept.0.values().filter(|k| fine(k)).any(|k| k.raw == raw || bones(&k.raw) == bones(raw))
+    !sheet.kept.1 && sheet.kept.0.values().any(|k| k.raw == raw || bones(&k.raw) == bones(raw))
 }
 
 /// A cell's text as files have it: a formula that would leave an `.xlsx` damaged for other
@@ -1925,7 +1923,7 @@ mod tests {
             assert_eq!(is(good.len() + i), format!("'{f}"));
         }
         assert!(back.sheets[0].cells["D1"].starts_with('='));
-        // Also by way of the other format, which says that they come to an error.
+        // Also by way of the other format, which holds all of them.
         let by = import(&export(&crate::ods_io::import(&crate::ods_io::export(&wb).unwrap()).unwrap()).unwrap()).unwrap();
         for (i, f) in bad.iter().enumerate() {
             assert!(by.sheets[0].cells[&format!("C{}", good.len() + i + 1)].starts_with('\''), "{f}");

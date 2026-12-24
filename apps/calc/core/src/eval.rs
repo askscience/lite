@@ -1397,7 +1397,7 @@ mod tests {
     #[test]
     fn what_the_file_says_stands_until_its_cells_change() {
         let mut s = sheet("S", &[("A1", "1"), ("A2", "=NOBODYKNOWS(A1:A1)"), ("A3", "=A2+1")]);
-        s.kept = Cached([("A2".to_string(), Kept { raw: "=NOBODYKNOWS(A1:A1)".into(), value: Value::Number(41.0), seen: None }), ("A3".to_string(), Kept { raw: "=A2+1".into(), value: Value::Number(5.0), seen: None })].into());
+        s.kept = Cached([("A2".to_string(), Kept { raw: "=NOBODYKNOWS(A1:A1)".into(), value: Value::Number(41.0), seen: None }), ("A3".to_string(), Kept { raw: "=A2+1".into(), value: Value::Number(5.0), seen: None })].into(), false);
         let mut w = Workbook { sheets: vec![s], ..Default::default() };
         assert_eq!(w.settle()[0]["A3"], Value::Number(42.0), "what this engine knows is worked out");
         assert_eq!(w.sheets[0].kept.0.len(), 1);

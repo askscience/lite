@@ -31,7 +31,8 @@ lite-calc --mcp           # the MCP server
 - **Merged cells** show as one.
 - **Formulas** (`core/src/eval.rs`, `core/src/functions.rs`, `core/src/more.rs`): 437
   functions, names (also relative ones), tables (`Sales[Q1]`), whole columns, lists
-  (`{1;2}`), references into other sheets. A formula that comes to several values (`SORT`,
+  (`{1;2}`), what ranges share (`A:A 3:3`) and several as one (`(A1:A3,C1)`), references
+  into other sheets. A formula that comes to several values (`SORT`,
   `FILTER`, `UNIQUE`, `SEQUENCE`, `TRANSPOSE`, `LINEST`) fills the cells it needs when they
   are empty. It keeps that number of cells until it is typed again, as in LibreOffice.
   `B2#` stands for all of them; `.ods` files get the cells themselves.

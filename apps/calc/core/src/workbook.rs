@@ -251,7 +251,11 @@ impl PartialEq for Origin {
 
 /// What the file says of formulas this engine cannot work out, by cell.
 #[derive(Debug, Clone, Default)]
-pub struct Cached(pub BTreeMap<String, Kept>);
+pub struct Cached(
+    pub BTreeMap<String, Kept>,
+    /// From an .ods file, which takes formulas an .xlsx may not hold.
+    pub bool,
+);
 
 impl PartialEq for Cached {
     fn eq(&self, _: &Cached) -> bool {

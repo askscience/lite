@@ -732,6 +732,26 @@ these two were not measured there. A key in a long document costs the layout of
 all its pages: WordCraft keeps the lines of each paragraph and places them all
 again.
 
+Calc and Impress there, in the look of 0.2.0 (2026-12-24). The big workbook has
+4,000 rows, 12,000 formulas and a chart; the big deck 30 slides with ten photos of
+1.5 MB:
+
+| | Calc, start page | Small .ods | Big .ods, .xlsx | Impress, start page | Small .odp | Big .odp, .pptx |
+|---|---|---|---|---|---|---|
+| First frame | 84 to 142 ms | 206 ms | 93 to 99 ms | 98 to 202 ms | 268 ms | 247 to 283 ms |
+| Ready | 0.6 s | 0.3 s | 2.1 to 2.5 s | 0.5 to 0.7 s | 0.7 s | 2.2 to 2.4 s |
+| PSS | 20 to 23 MB | 22 MB | 28 to 29 MB | 20 to 21 MB | 21 to 27 MB | 55 to 60 MB |
+| Peak while it opens | 24 MB | 24 MB | 45 MB | 23 MB | 29 MB | 147 to 165 MB |
+| A key: CPU, paint | | 18, 11 ms | 19, 11 ms | | 78, 53 ms | 134 to 151, 28 ms |
+| Paint while scrolling, longest | | 15, 33 ms | 25, 55 ms | | 44, 206 ms | 18, 81 ms |
+| CPU and paints in 15 s at rest | 0, 0 | 0, 0 | 0, 0 | 0, 0 | 0, 0 | 0, 0 |
+
+The first start page after a big file takes 4 to 5 s of one core once, on a thread,
+for the picture of its first page. Impress reads and scales pictures away from the
+window, photos at a fraction of their size (`stage::Stage::patient`): before, the
+longest paint while scrolling the big deck was 1.5 to 2.1 s. A key in a text box
+paints the stage and its thumbnail again.
+
 ## Photos (lite-photos)
 
 The library is held as 20 bytes a photo (id, date, kind, favourite, length)

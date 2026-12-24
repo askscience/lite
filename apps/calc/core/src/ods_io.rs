@@ -2186,6 +2186,7 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
                     if let Some(v) = value {
                         if room.take(v) {
                             if let Some(k) = known {
+                                sheet.kept.1 = true;
                                 sheet.kept.0.insert(key.clone(), Kept { raw: v.clone(), value: k.clone(), seen: None });
                             }
                             sheet.cells.insert(key.clone(), v.clone());
