@@ -21,8 +21,10 @@
 //! ```
 //!
 //! A head with no picture ([`Kind::Plain`]) is the page's tone going over to the page.
-//! Under every line of text the picture is veiled just as much as that line needs to be
-//! read (4.5:1, 3:1 for the title), whatever the picture.
+//! The texts can be read on any picture, 4.5:1 for the line under the title and 3:1 for the
+//! others, and the picture stays what it is: first the ink of the two small lines goes
+//! towards the text's color, as far as it needs, and only what is still missing is veiled
+//! with the page's color, close to the text.
 //!
 //! In plain greys (`style.content_color`) the picture is a small rounded one beside the
 //! texts, or over them in a narrow window, and a graph a line at the right.
@@ -227,7 +229,7 @@ impl Head {
             (Some(a), Some(b)) => (x, a.0, self.reach, b.0 + h - a.0),
             _ => R::default(),
         };
-        spots[0] = Spot { r: if self.eyebrow.1.is_empty() { R::default() } else { (x, self.eyebrow.0, self.small.0, theme::line(EYEBROW_H)) }, ink: Ink::Accent, least: 4.8 };
+        spots[0] = Spot { r: if self.eyebrow.1.is_empty() { R::default() } else { (x, self.eyebrow.0, self.small.0, theme::line(EYEBROW_H)) }, ink: Ink::Accent, least: 3.0 };
         spots[1] = Spot { r: lines(&self.title, theme::line(self.title_size * TITLE_LINE)), ink: Ink::Text, least: 3.0 };
         if let Some((y, size, s, _)) = &self.figure {
             spots[1].r = (x, *y, tw.min(s.chars().count() as f32 * size * 0.55), *size);
@@ -258,7 +260,7 @@ impl Head {
             (None, Some(b)) => b.paint(cv, r),
             (None, None) => tone_down(cv, r),
         }
-        self.over(cv, text, top, self.square.is_none() && made.is_some(), hover);
+        self.over(cv, text, top, made.filter(|_| self.square.is_none()).map(|b| b.inks), hover);
     }
 
     /// Where its texts begin, from its top: over them there is room for an app's icon.
@@ -296,23 +298,22 @@ impl Head {
         }
         tone_down(cv, r);
         chart::area(cv, r, s, max, slots, Some((0.12, 0.55)));
-        self.over(cv, text, top, false, hover);
+        self.over(cv, text, top, None, hover);
     }
 
-    /// The texts and the actions.
-    fn over(&self, cv: &mut Canvas, text: &mut Text, top: f32, veiled: bool, hover: impl Fn(usize) -> f32) {
+    /// The texts and the actions. `veiled`: over a picture, with these inks for the eyebrow and the line under the title.
+    fn over(&self, cv: &mut Canvas, text: &mut Text, top: f32, veiled: Option<[Color; 2]>, hover: impl Fn(usize) -> f32) {
         let th = theme::current();
         // On a plain ground there is no veil: the ink itself is made to be read.
         let page = th.color("palette.panel");
         let tone = if th.content_color() <= 0.0 { page } else { th.color("palette.tone") };
         let ink = |key: &str, y: f32| {
-            let c = th.color(key);
-            if veiled { c } else { readable(c, mix_ok(tone, page, (y / self.h.max(1.0)).clamp(0.0, 1.0)), 4.5) }
+            readable(th.color(key), mix_ok(tone, page, (y / self.h.max(1.0)).clamp(0.0, 1.0)), 4.5)
         };
         let x = self.text.0;
         if !self.eyebrow.1.is_empty() {
             let (y, s) = &self.eyebrow;
-            text.draw(cv, s, x, baseline(top + y, theme::line(EYEBROW_H), EYEBROW), EYEBROW, Weight::Bold, ink("palette.accent", *y));
+            text.draw(cv, s, x, baseline(top + y, theme::line(EYEBROW_H), EYEBROW), EYEBROW, Weight::Bold, veiled.map_or_else(|| ink("palette.accent", *y), |v| v[0]));
         }
         let size = self.title_size;
         for (y, s) in &self.title {
@@ -324,7 +325,7 @@ impl Head {
             text.draw(cv, unit, end, at, size * UNIT, Weight::Light, ink);
         }
         for (y, s) in &self.sub {
-            text.draw(cv, s, x, baseline(top + y, theme::line(SUB_H), SUB), SUB, Weight::Regular, ink("palette.muted", *y));
+            text.draw(cv, s, x, baseline(top + y, theme::line(SUB_H), SUB), SUB, Weight::Regular, veiled.map_or_else(|| ink("palette.muted", *y), |v| v[1]));
         }
         for (i, (a, r)) in self.kinds.iter().zip(&self.actions).enumerate() {
             let r = (r.0, r.1 + top, r.2, r.3);
@@ -548,7 +549,7 @@ pub(crate) fn compose_stage(picture: &Pixmap, spec: &Spec, f: &StageFade) -> Opt
         }
     }
     let on_accent = tint.palette(f.look.dark, f.look.strength).on_accent;
-    Some(Backdrop { pixmap: out, tones: Tones { ground: page, text, muted, accent, on_accent }, tint: Some(tint) })
+    Some(Backdrop { pixmap: out, tones: Tones { ground: page, text, muted, accent, on_accent }, tint: Some(tint), inks: [accent, muted] })
 }
 
 /// From 1 at `a` to 0 at `b`, straight.
@@ -565,7 +566,7 @@ pub(crate) fn compose(picture: &Pixmap, spec: &Spec, f: &HeadFade) -> Option<Bac
         let mut out = crate::backdrop::cover(picture, (w * s).round() as u32, (h * s).round() as u32)?;
         crate::canvas::round_corners(&mut out, spec.radius * s);
         let [ground, _, text, muted, accent] = f.look.colors(Tint::new(0.0, 0.0));
-        return Some(Backdrop { pixmap: out, tones: Tones { ground, text, muted, accent, on_accent: ground }, tint: None });
+        return Some(Backdrop { pixmap: out, tones: Tones { ground, text, muted, accent, on_accent: ground }, tint: None, inks: [accent, muted] });
     }
     let (dw, dh) = ((w * s).round().max(1.0) as u32, (h * s).round().max(1.0) as u32);
     let tint = Tint::of_picture(picture);
@@ -647,7 +648,7 @@ pub(crate) fn compose(picture: &Pixmap, spec: &Spec, f: &HeadFade) -> Option<Bac
             d[3] = 255;
         }
     }
-    veil(&mut out, s, f, page, [text, muted, accent]);
+    let inks = veil(&mut out, s, f, page, [text, muted, accent]);
     if f.look.see_through {
         // The page shows what is behind it: the head ends on nothing, not on its color.
         for (y, line) in out.data_mut().chunks_exact_mut(dw as usize * 4).enumerate() {
@@ -659,97 +660,135 @@ pub(crate) fn compose(picture: &Pixmap, spec: &Spec, f: &HeadFade) -> Option<Bac
     }
     let dark = f.look.dark;
     let on_accent = tint.palette(dark, f.look.strength).on_accent;
-    Some(Backdrop { pixmap: out, tones: Tones { ground: page, text, muted, accent, on_accent }, tint: Some(tint) })
+    Some(Backdrop { pixmap: out, tones: Tones { ground: page, text, muted, accent, on_accent }, tint: Some(tint), inks })
 }
 
-/// Lays the page's color over the picture under each text, no more than it needs.
-fn veil(out: &mut Pixmap, s: f32, f: &HeadFade, page: Color, inks: [Color; 3]) {
-    let (w, h) = (out.width() as usize, out.height() as usize);
-    let mut spots = Vec::new();
-    for spot in &f.spots {
-        let r = spot.r;
-        if r.2 <= 0.0 || r.3 <= 0.0 {
-            continue;
-        }
-        let ink = inks[match spot.ink {
-            Ink::Text => 0,
-            Ink::Muted => 1,
-            Ink::Accent => 2,
-        }];
-        let light = luminance(ink) > luminance(page);
-        // The hundredth worst pixel: one star does not veil a night sky.
-        let (x0, x1) = (((r.0 * s) as usize).min(w), (((r.0 + r.2) * s) as usize).min(w));
-        let (y0, y1) = (((r.1 * s).max(0.0) as usize).min(h), (((r.1 + r.3) * s) as usize).min(h));
-        let data = out.data();
-        let mut seen = [0u32; 256];
-        let mut n = 0u32;
-        // The grey that is as light.
-        let key = |p: &[u8; 4]| {
-            let sq = |v: u8| v as f32 * v as f32;
-            (0.2126 * sq(p[0]) + 0.7152 * sq(p[1]) + 0.0722 * sq(p[2])).sqrt() as usize
-        };
-        for y in y0..y1 {
-            for p in data[(y * w + x0) * 4..(y * w + x1) * 4].as_chunks::<4>().0 {
-                seen[key(p).min(255)] += 1;
-                n += 1;
-            }
-        }
-        if n == 0 {
-            continue;
-        }
-        let mut left = n / 100;
-        let order: Box<dyn Iterator<Item = usize>> = if light { Box::new((0..256).rev()) } else { Box::new(0..256) };
-        let worst = order.into_iter().find(|&i| {
-            let out = seen[i] > left;
-            left = left.saturating_sub(seen[i]);
-            out
-        });
-        let Some(worst) = worst else { continue };
-        let grey = Color::from_rgba8(worst as u8, worst as u8, worst as u8, 255);
-        let k = (0..=50).map(|i| i as f32 / 50.0).find(|&k| contrast(ink, crate::color::mix(grey, page, k)) >= spot.least + 0.1).unwrap_or(1.0);
-        if k > 0.0 {
-            spots.push((r, k));
-        }
-    }
-    if spots.is_empty() {
-        return;
-    }
-    let page = [page.red() * 255.0, page.green() * 255.0, page.blue() * 255.0];
+/// How far a veil goes from its text, up, down, left and right, before it is gone.
+#[derive(Clone, Copy)]
+struct Reach {
+    up: f32,
+    down: f32,
+    left: f32,
+    right: f32,
+    /// Gone at the corners as well, as round as a light.
+    round: bool,
+}
+
+/// Lays the page's color over the picture under each text, no more than it needs. Returns
+/// the inks of the eyebrow and of the line under the title.
+fn veil(out: &mut Pixmap, s: f32, f: &HeadFade, page: Color, inks: [Color; 3]) -> [Color; 2] {
+    let wide = out.width() as f32 / s > NARROW;
+    let [text, muted, accent] = inks;
+    let light = luminance(text) > luminance(page);
     // Full under the text and gone far from it, so that it is part of the melting and not
-    // a mark round the words: it goes on to the side where the picture ends.
-    let wide = w as f32 / s > NARROW;
-    let (to_left, to_right) = match f.kind {
-        _ if !wide => (f32::MAX, f32::MAX),
+    // a mark round the words: it goes on to the side where the picture ends. Over the texts
+    // the picture is what the page is about, so there it ends soon.
+    let (left, right) = match f.kind {
+        _ if !wide => (f32::MAX, 120.0),
         Kind::Right => (170.0, f32::MAX),
         _ => (f32::MAX, 260.0),
     };
-    let (above, below) = (76.0, 96.0);
+    // The ink itself, as far towards the text's as the ground asks.
+    let toward = |ink: Color, ground: Color, least: f32| (0..=20).map(|i| crate::color::mix(ink, text, i as f32 / 20.0)).find(|c| contrast(*c, ground) >= least + 0.1).unwrap_or(text);
+    let (mut lay, mut under) = (Vec::new(), muted);
+    for spot in f.spots.iter().filter(|s| s.ink != Ink::Accent) {
+        if let Some(ground) = worst(out, s, spot.r, light) {
+            let (ink, up) = if spot.ink == Ink::Muted {
+                under = toward(under, ground, spot.least);
+                (under, 40.0)
+            } else {
+                (text, 30.0)
+            };
+            lay.push((spot.r, missing(ink, ground, page, spot.least), Reach { up, down: 96.0, left, right, round: false }));
+        }
+    }
+    lay_page(out, s, page, &lay);
+
+    // The eyebrow, on what is there now.
+    let Some((spot, ground)) = f.spots.iter().filter(|s| s.ink == Ink::Accent).find_map(|p| Some((p, worst(out, s, p.r, light)?))) else { return [accent, under] };
+    let ink = toward(accent, ground, spot.least);
+    let left = if wide && f.kind == Kind::Right { 100.0 } else { f32::MAX };
+    lay_page(out, s, page, &[(spot.r, missing(ink, ground, page, spot.least), Reach { up: 44.0, down: 44.0, left, right: 170.0, round: true })]);
+    [ink, under]
+}
+
+/// How much of `page` has to lie over `ground` for `ink` to have a contrast of `least`.
+fn missing(ink: Color, ground: Color, page: Color, least: f32) -> f32 {
+    (0..=50).map(|i| i as f32 / 50.0).find(|&k| contrast(ink, crate::color::mix(ground, page, k)) >= least + 0.1).unwrap_or(1.0)
+}
+
+/// The grey as light as the hundredth worst pixel in `r` for a `light` ink or a dark one:
+/// one star does not veil a night sky. `None` where there is nothing.
+fn worst(out: &Pixmap, s: f32, r: R, light: bool) -> Option<Color> {
+    let (w, h) = (out.width() as usize, out.height() as usize);
+    if r.2 <= 0.0 || r.3 <= 0.0 {
+        return None;
+    }
+    let (x0, x1) = (((r.0 * s) as usize).min(w), (((r.0 + r.2) * s) as usize).min(w));
+    let (y0, y1) = (((r.1 * s).max(0.0) as usize).min(h), (((r.1 + r.3) * s) as usize).min(h));
+    let data = out.data();
+    let mut seen = [0u32; 256];
+    let mut n = 0u32;
+    // The grey that is as light.
+    let key = |p: &[u8; 4]| {
+        let sq = |v: u8| v as f32 * v as f32;
+        (0.2126 * sq(p[0]) + 0.7152 * sq(p[1]) + 0.0722 * sq(p[2])).sqrt() as usize
+    };
+    for y in y0..y1 {
+        for p in data[(y * w + x0) * 4..(y * w + x1) * 4].as_chunks::<4>().0 {
+            seen[key(p).min(255)] += 1;
+            n += 1;
+        }
+    }
+    let mut left = n / 100;
+    let mut past = |i: usize| {
+        let out = seen[i] > left;
+        left = left.saturating_sub(seen[i]);
+        out
+    };
+    let v = if light { (0..256).rev().find(|&i| past(i)) } else { (0..256).find(|&i| past(i)) }? as u8;
+    Some(Color::from_rgba8(v, v, v, 255))
+}
+
+/// Lays `page` over `out` with these strengths, the strongest where they meet.
+fn lay_page(out: &mut Pixmap, s: f32, page: Color, spots: &[(R, f32, Reach)]) {
+    let w = out.width() as usize;
+    let page = [page.red() * 255.0, page.green() * 255.0, page.blue() * 255.0];
+    let spots: Vec<_> = spots.iter().filter(|(_, k, _)| *k > 0.0).collect();
+    if spots.is_empty() {
+        return;
+    }
+    // How far each column is from the text, 0 to 1.
     let sides: Vec<Vec<f32>> = spots
         .iter()
-        .map(|&(r, k)| {
+        .map(|(r, _, to)| {
             (0..w)
                 .map(|x| {
                     let px = (x as f32 + 0.5) / s;
-                    k * ease(1.0 - ((r.0 - px).max(0.0) / to_left).max((px - r.0 - r.2).max(0.0) / to_right).min(1.0))
+                    ((r.0 - px).max(0.0) / to.left).max((px - r.0 - r.2).max(0.0) / to.right).min(1.0)
                 })
                 .collect()
         })
         .collect();
     for (y, line) in out.data_mut().chunks_exact_mut(w * 4).enumerate() {
         let py = (y as f32 + 0.5) / s;
-        let near: Vec<(&[f32], f32)> = spots
+        let near: Vec<(&[f32], f32, f32, bool)> = spots
             .iter()
             .zip(&sides)
-            .filter_map(|(&(r, _), side)| {
-                let d = ((r.1 - py).max(0.0) / above).max((py - r.1 - r.3).max(0.0) / below);
-                (d < 1.0).then(|| (side.as_slice(), ease(1.0 - d)))
+            .filter_map(|((r, k, to), side)| {
+                let d = ((r.1 - py).max(0.0) / to.up).max((py - r.1 - r.3).max(0.0) / to.down);
+                (d < 1.0).then_some((side.as_slice(), d, *k, to.round))
             })
             .collect();
         if near.is_empty() {
             continue;
         }
         for (x, d) in line.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-            let a = near.iter().map(|(side, k)| side[x] * k).fold(0.0, f32::max);
+            let one = |&(side, d, k, round): &(&[f32], f32, f32, bool)| {
+                let e = side[x];
+                k * if round { ease(1.0 - d.hypot(e).min(1.0)) } else { ease(1.0 - d) * ease(1.0 - e) }
+            };
+            let a = near.iter().map(one).fold(0.0, f32::max);
             if a > 0.003 {
                 for c in 0..3 {
                     let v = d[c] as f32;
@@ -850,11 +889,36 @@ mod tests {
                                 (0..n).map(|i| b2.pixmap.pixel(h.text.0 as u32 + 2 + i * 4, y).unwrap()).map(|p| rgba(p.red(), p.green(), p.blue(), 1.0)).collect::<Vec<_>>()
                             };
                             let low = |ink: Color, y: f32, n: u32| at(y, n).into_iter().map(|c| contrast(ink, c)).fold(99.0, f32::min);
-                            let (e, s) = (low(b2.tones.accent, h.eyebrow.0, 18), low(b2.tones.muted, h.sub[0].0, 36));
-                            assert!(e > 4.3 && s > 4.3, "{kind:?} {w} dark {dark}: {e} {s} on {a:?} {b:?}");
+                            let (e, s) = (low(b2.inks[0], h.eyebrow.0, 18), low(b2.inks[1], h.sub[0].0, 36));
+                            assert!(low(b2.tones.text, h.title[0].0, 36) > 2.8);
+                            assert!(e > 2.8 && s > 4.3, "{kind:?} {w} dark {dark}: {e} {s} on {a:?} {b:?}");
                         }
                     }
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn over_the_eyebrow_the_picture_is_itself() {
+        let orange = rgba(230, 120, 40, 1.0);
+        for dark in [true, false] {
+            for w in [390.0, 960.0] {
+                let (h, b) = made(Kind::Full, w, [orange, Color::WHITE], dark);
+                let mut spec = h.spec(1.0);
+                let Fade::Head(f) = &mut spec.fade else { unreachable!() };
+                f.look = HeadLook { dark, strength: 1.0, see_through: false, own: [None; 5] };
+                f.spots = Default::default();
+                let f = *f;
+                let mut pm = Pixmap::new(120, 120).unwrap();
+                for (i, p) in pm.data_mut().as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                    let c = [orange, Color::WHITE][(i / 7) % 2].to_color_u8();
+                    *p = [c.red(), c.green(), c.blue(), 255];
+                }
+                let bare = compose(&pm, &spec, &f).unwrap();
+                let rows = (h.eyebrow.0 - 45.0) as usize * w as usize * 4;
+                assert!(rows > 0 && b.pixmap.data()[..rows] == bare.pixmap.data()[..rows], "{w} dark {dark}");
+                assert!(!dark || b.pixmap.data() != bare.pixmap.data());
             }
         }
     }
