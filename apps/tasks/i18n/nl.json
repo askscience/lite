@@ -104,5 +104,6 @@
   "plugin.tasks.widget.unavailable": "Taken niet beschikbaar",
   "plugin.tasks.date.weekdays": "ma,di,wo,do,vr,za,zo",
   "plugin.tasks.date.months": "jan,feb,mrt,apr,mei,jun,jul,aug,sep,okt,nov,dec",
-  "plugin.tasks.date.date": "{weekday} {day} {month}"
+  "plugin.tasks.date.date": "{weekday} {day} {month}",
+  "common.back": "Terug"
 }

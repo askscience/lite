@@ -104,5 +104,6 @@
   "plugin.tasks.widget.unavailable": "A feladatok nem érhetők el",
   "plugin.tasks.date.weekdays": "h,k,sze,cs,p,szo,v",
   "plugin.tasks.date.months": "jan,febr,márc,ápr,máj,jún,júl,aug,szept,okt,nov,dec",
-  "plugin.tasks.date.date": "{month} {day}., {weekday}"
+  "plugin.tasks.date.date": "{month} {day}., {weekday}",
+  "common.back": "Vissza"
 }
