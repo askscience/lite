@@ -184,6 +184,7 @@ impl Capturer {
             self.empty.paint_in(cv, &mut self.text, r, "ui/video", i18n::t("plugin.capture.library.empty"), i18n::t("plugin.capture.library.emptyHint"));
             return;
         }
+        self.scroll.pane(cv, self.list);
         self.paint_newest(cv);
         let k = cv.scale();
         let rows = std::mem::take(&mut self.rows);
