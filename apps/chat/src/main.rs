@@ -13,8 +13,8 @@
 //! Voice goes through the voice daemon (lite-voice, [`voice`]): `listen`
 //! asks it to listen once, the words heard become the question, and the
 //! reply is read aloud after a spoken question (or always, or never:
-//! `speak_replies` in `voice.json`). The dock's dots follow the levels the
-//! daemon sends, relayed as `ai level`.
+//! `speak_replies` in `voice.json`). The dock's dots move while it listens
+//! and speaks.
 
 mod agent;
 mod ai;
@@ -124,7 +124,6 @@ enum After {
 /// The turn that runs: what streams in, and the way to talk to its thread.
 struct Live {
     step: Step,
-    action: Option<String>,
     thinking: String,
     fold_open: bool,
     fold_lines: Vec<(usize, usize)>,
@@ -635,19 +634,10 @@ impl Chat {
     // ---------- the dock ----------
 
     fn update_link(&mut self) {
-        let step = match &self.live {
-            Some(l) => match &l.step {
-                Step::Tool { .. } => l.action.clone().unwrap_or_default(),
-                Step::Writing(_) => l.action.clone().unwrap_or_default(),
-                _ => String::new(),
-            },
-            None => String::new(),
-        };
         let st = ai::Status {
             open: self.shown(),
             busy: self.live.is_some(),
             failed: self.failed,
-            step,
             asks: !self.shown() && self.live.as_ref().is_some_and(|l| l.ask.is_some()),
             think: self.think_ok().then_some(self.conf.think),
             name: self.conf.name.clone(),
@@ -761,7 +751,6 @@ impl Chat {
         self.failed = false;
         self.live = Some(Live {
             step: Step::Thinking,
-            action: None,
             thinking: String::new(),
             fold_open: false,
             fold_lines: Vec::new(),
@@ -874,11 +863,10 @@ impl Chat {
 
     fn event(&mut self, cx: &mut Cx<Self>, ev: Ev) {
         match ev {
-            Ev::Step(s, action) => {
+            Ev::Step(s) => {
                 if let Some(l) = self.live.as_mut() {
-                    if l.step != s || l.action != action {
+                    if l.step != s {
                         l.step = s;
-                        l.action = action;
                         let r = self.pending_rect();
                         self.damage(cx, r);
                     }
@@ -1447,9 +1435,6 @@ impl Chat {
                 if self.live.is_none() && self.voice.listen() {
                     self.update_link();
                 }
-            }
-            voice::Outcome::Level(l) => {
-                lite_ui::app::send("lite-dock", &format!("ai level {l:.2}"));
             }
             voice::Outcome::Ask(text) => {
                 // An answer that will not be heard is read in the panel.
@@ -2954,7 +2939,7 @@ fn main() {
     lite_core::theme::init();
     i18n::load(APP, include_str!("../i18n/en.json"));
     let args: Vec<String> = std::env::args().skip(1).collect();
-    // A command (`show`, `ask <text>`, or one of the AI button's): sent to the
+    // A command (`show`, `ask <text>`, or one of those of the assistant's dots): sent to the
     // running chat, else carried out by this one once it is up.
     let mut start_cmd = None;
     if !args.is_empty() {

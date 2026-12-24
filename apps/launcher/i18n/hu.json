@@ -1,4 +1,9 @@
 {
   "lite.launcher.search": "Alkalmazások, beállítások és fájlok keresése",
-  "lite.launcher.nothing": "Nincs találat"
+  "lite.launcher.nothing": "Nincs találat",
+  "lite.launcher.open": "Megnyitva",
+  "launcher.search": "Keresés",
+  "hud.settings": "Beállítások",
+  "chat.toolCard.family.files": "Fájlok",
+  "plugins.categoryAll": "Mind"
 }

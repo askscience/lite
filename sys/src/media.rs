@@ -1,13 +1,12 @@
-//! What plays, for the lock screen's three buttons: Lite Music's player through its
+//! What plays, for the lock screen and the dock: Lite Music's player through its
 //! messages (docs/messages.md, "The music player"), any other player through MPRIS on
-//! the session bus. The bus is read on a thread, so a player that hangs never holds
-//! the password field; the thread wakes the screen with a `media` message.
+//! the session bus. The bus is read on a thread that sleeps until a player says
+//! something, so a player that hangs never holds the one who shows it.
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use lite_core::bus;
-use lite_sys::dbus::{Bus, Value};
+use crate::dbus::{Bus, Value};
 
 pub const PLAYER: &str = "lite-music-player";
 const PREFIX: &str = "org.mpris.MediaPlayer2.";
@@ -25,6 +24,8 @@ pub enum Source {
 pub struct Track {
     pub title: String,
     pub artist: String,
+    /// A file (`/...`) or an address (`https://...`); empty for none.
+    pub cover: String,
     pub playing: bool,
     pub source: Source,
 }
@@ -46,13 +47,14 @@ pub fn lite(json: &str) -> Option<Track> {
     }
     let first = |a: String, b: String| if a.is_empty() { b } else { a };
     let title = first(first(s("title"), s("stream_title")), s("station"));
-    (!title.is_empty()).then(|| Track { artist: first(s("artist"), s("station")), title, playing: state != "paused", source: Source::Lite })
+    (!title.is_empty()).then(|| Track { artist: first(s("artist"), s("station")), title, cover: s("cover"), playing: state != "paused", source: Source::Lite })
 }
 
-pub fn act(source: &Source, what: Do) {
+/// Works a player; `send` is how a message goes to an app.
+pub fn act(source: &Source, what: Do, send: impl Fn(&str, &str) -> bool) {
     match source {
         Source::Lite => {
-            bus::send(PLAYER, match what {
+            send(PLAYER, match what {
                 Do::Previous => "previous",
                 Do::Toggle => "toggle",
                 Do::Next => "next",
@@ -83,11 +85,37 @@ fn track(name: &str, props: &Value) -> Option<Track> {
         return None;
     }
     let artist = meta.get("xesam:artist").map(|v| v.strings().join(", ")).unwrap_or_default();
-    Some(Track { title, artist, playing: status == "Playing", source: Source::Mpris(name.to_string()) })
+    // Only a file: nobody goes to the network for a small picture.
+    let art = meta.get("mpris:artUrl").and_then(Value::as_str).unwrap_or("");
+    let cover = art.strip_prefix("file://").map(unescaped).unwrap_or_default();
+    Some(Track { title, artist, cover, playing: status == "Playing", source: Source::Mpris(name.to_string()) })
 }
 
-/// Follows the MPRIS players: the one that plays, else one that is paused.
-pub fn follow(out: Arc<Mutex<Option<Track>>>, wake: &'static str) {
+/// `%20` and the like decoded.
+fn unescaped(s: &str) -> String {
+    let b = s.as_bytes();
+    let (mut out, mut i) = (Vec::with_capacity(b.len()), 0);
+    while i < b.len() {
+        let hex = (b[i] == b'%').then(|| b.get(i + 1..i + 3)).flatten().and_then(|h| std::str::from_utf8(h).ok()).and_then(|h| u8::from_str_radix(h, 16).ok());
+        out.push(hex.unwrap_or(b[i]));
+        i += if hex.is_some() { 3 } else { 1 };
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// The one to show of Lite Music's track and another player's: what plays, Lite Music's
+/// first.
+pub fn pick(lite: Option<&Track>, other: Option<&Track>) -> Option<Track> {
+    match (lite, other) {
+        (Some(l), Some(o)) if o.playing && !l.playing => Some(o.clone()),
+        (Some(l), _) => Some(l.clone()),
+        (None, o) => o.cloned(),
+    }
+}
+
+/// Follows the MPRIS players: the one that plays, else one that is paused. `wake` runs
+/// on the thread when `out` changed.
+pub fn follow(out: Arc<Mutex<Option<Track>>>, wake: impl Fn() + Send + 'static) {
     std::thread::spawn(move || {
         let Ok(mut b) = Bus::session() else { return };
         b.timeout = Duration::from_secs(3);
@@ -111,7 +139,8 @@ pub fn follow(out: Arc<Mutex<Option<Track>>>, wake: &'static str) {
             if let Ok(mut o) = out.lock() {
                 if *o != best {
                     *o = best;
-                    bus::send(wake, "media");
+                    drop(o);
+                    wake();
                 }
             }
             // Asleep until a player says something; a burst counts once.
@@ -143,13 +172,24 @@ mod tests {
     }
 
     #[test]
+    fn what_plays_goes_first() {
+        let t = |playing, title: &str| Track { title: title.into(), artist: String::new(), cover: String::new(), playing, source: Source::Lite };
+        let name = |a: Option<Track>, b: Option<Track>| pick(a.as_ref(), b.as_ref()).map(|t| t.title);
+        assert_eq!(name(Some(t(true, "a")), Some(t(true, "b"))).as_deref(), Some("a"));
+        assert_eq!(name(Some(t(false, "a")), Some(t(true, "b"))).as_deref(), Some("b"));
+        assert_eq!(name(None, Some(t(false, "b"))).as_deref(), Some("b"));
+        assert_eq!(name(None, None), None);
+    }
+
+    #[test]
     fn mpris_properties() {
         let p = Value::dict(vec![
             ("PlaybackStatus", Value::str("Paused")),
-            ("Metadata", Value::dict(vec![("xesam:title", Value::str("Film")), ("xesam:artist", Value::Array(lite_sys::dbus::Ty::Str, vec![Value::str("A"), Value::str("B")]))])),
+            ("Metadata", Value::dict(vec![("xesam:title", Value::str("Film")), ("xesam:artist", Value::Array(crate::dbus::Ty::Str, vec![Value::str("A"), Value::str("B")])), ("mpris:artUrl", Value::str("file:///tmp/a%20b.jpg"))])),
         ]);
         let t = track("org.mpris.MediaPlayer2.x", &p).unwrap();
         assert_eq!((t.title.as_str(), t.artist.as_str(), t.playing), ("Film", "A, B", false));
+        assert_eq!(t.cover, "/tmp/a b.jpg");
         assert!(track("x", &Value::dict(vec![("PlaybackStatus", Value::str("Playing"))])).is_none());
     }
 }

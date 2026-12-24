@@ -1,4 +1,9 @@
 {
   "lite.launcher.search": "Ieškoti programų, nustatymų ir failų",
-  "lite.launcher.nothing": "Rezultatų nėra"
+  "lite.launcher.nothing": "Rezultatų nėra",
+  "lite.launcher.open": "Atvertos",
+  "launcher.search": "Ieškoti",
+  "hud.settings": "Nustatymai",
+  "chat.toolCard.family.files": "Failai",
+  "plugins.categoryAll": "Visi"
 }

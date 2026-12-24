@@ -1,45 +1,86 @@
 //! lite-dock: pinned and running apps at the bottom of the screen.
 //!
-//! Pinned apps come first (in the user's order), then running apps that are not
-//! pinned. Left click opens the app, or focuses it, or goes to its next window; middle
-//! click opens a new one; right click opens the app's menu (LiteAura's tray menu:
-//! Open or New window, Keep in the dock, Full screen, Close window, Close all
-//! windows), whose window rows go through sway.
+//! One strip in the tone of the window in use ([`lite_ui::tone`]), with bare icons.
+//! From the left: the assistant (when lite-chat is installed), a field of dots melting
+//! into the strip ([`ai`], lite-ui's `assistant`); the pinned apps in the person's
+//! order, then the running ones that are not pinned; what plays ([`now`]). The app in
+//! use says its name, the other open ones have a dot. Where each part is: [`strip`].
+//!
+//! Left click opens the app, or focuses it, or goes to its next window; middle click
+//! opens a new one; a pinned app is dragged to another place; right click opens the
+//! app's menu, with a picture of its window ([`shot`]), whose window rows go through
+//! sway.
+//!
+//! In plain greys (`style.content_color` grey, [`tint::grey`]) the same strip leaves out
+//! what costs: the ground is one opaque color with a small shadow, the cover a small
+//! square, and the dots rest until something happens.
 //!
 //! With intellihide the dock slides away while a window covers it and comes back when
 //! the pointer touches the bottom edge. It slides by its layer margin, so the
 //! compositor moves the picture and nothing is repainted. Hidden, it is a transparent
 //! strip along the whole bottom edge.
 //!
-//! The AI button comes first (when lite-chat is installed): LiteAura's voice
-//! bar made round, with its gestures, its dots and its right-click menu
-//! ([`ai`], lite-ui's `orb`). It talks to lite-chat with `ai ...` messages.
+//! At rest only the field moves, a few times a second, and only its rectangle is
+//! painted; hidden, under a full-screen window, on a screen that is off or with reduced
+//! motion nothing runs.
 //!
 //! Messages: `reload` (settings or installed apps changed); `ai ...` from
-//! lite-chat (docs/messages.md).
+//! lite-chat; `player ...` from lite-music-player; `tone is ...` from the window in use
+//! (docs/messages.md); `media`, `cover` and `shot` from its own threads.
 
 mod ai;
+mod now;
+mod shot;
+mod strip;
 
 use std::os::fd::{AsFd, BorrowedFd};
+use std::rc::Rc;
+use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 use lite_core::apps::{self, App as DesktopApp};
 use lite_core::settings::DOCK_SIZES;
-use lite_core::theme::{app_icon, n};
+use lite_core::theme::n;
 use lite_core::{bus, sway, Settings};
-use lite_ui::i18n;
 use lite_ui::anim::{self, Anim, Ease, Fades};
 use lite_ui::app::{self, Anchor, App, Cx, Id, KeyboardInteractivity, Layer, LayerSpec, Pointer, BTN_LEFT, BTN_MIDDLE, BTN_RIGHT};
-use lite_ui::canvas::{fill_circle, fill_rect};
-use lite_ui::dots::now_ms;
-use lite_ui::menu::{Click, ContextMenu, Entry, Item as MenuItem};
-use lite_ui::{inside, keys, overlaps, widgets, Canvas, Key, Text, R};
+use lite_ui::assistant::{self, now_ms};
+use lite_ui::canvas::{fill_circle, fill_ring, fill_rrect, soft_shadow};
+use lite_ui::color::{fade, mix_ok};
+use lite_ui::i18n;
+use lite_ui::image::blend_scaled;
+use lite_ui::menu::{Click, ContextMenu, Entry, Item as MenuItem, Picture};
+use lite_ui::text::baseline;
+use lite_ui::tiny_skia::{Color, Pixmap, PixmapPaint};
+use lite_ui::{geom, icon, inside, keys, overlaps, theme, tint, tone, widgets, Canvas, Key, Text, Tint, Weight, R};
 
-/// Space around the dock body inside its surface (shadow).
-const PAD: f32 = 8.0;
-/// Gap between the dock body and the screen edge; part of the surface, so the
-/// pointer resting on the edge is still on the dock.
-const MARGIN: i32 = 6;
+use strip::{Content, Places, Strip};
+
+/// Room above the strip for the names, and at its sides for the shadow.
+const HEAD: f32 = 40.0;
+const SIDE: f32 = 36.0;
+/// The strip's shadow: how far it reaches, how far down it falls, how dark it is.
+const SHADOW: (f32, f32, f32) = (36.0, 14.0, 0.2);
+const PLAIN_SHADOW: (f32, f32, f32) = (10.0, 2.0, 0.35);
+/// How far from the strip a window still covers it, and stays off it.
+const CLEAR: f32 = 8.0;
+/// Movements: an app's name, an icon under the pointer and what appears there, the
+/// colors of another window.
+const NAME_TIME: Duration = Duration::from_millis(280);
+const HOVER_TIME: Duration = Duration::from_millis(160);
+const TONE_TIME: Duration = Duration::from_millis(350);
+/// How much larger an icon under the pointer is, and how clear the others are.
+const GROWN: f32 = 1.16;
+const CALM: f32 = 0.78;
+/// Texts: a name, a label, the title and the artist.
+const NAME: f32 = 14.5;
+const LABEL: f32 = 12.5;
+const TITLE: f32 = 13.5;
+const ARTIST: f32 = 12.0;
+/// The artist stands on a line of this size.
+const ARTIST_LINE: f32 = 14.0;
+/// A press that moves this far drags.
+const DRAG: f32 = 6.0;
 
 /// One dock slot: a pinned app and/or the windows of an app.
 #[derive(PartialEq)]
@@ -59,6 +100,73 @@ struct Geom {
     exclusive: i32,
 }
 
+/// What is under the pointer.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+enum Hit {
+    Assistant,
+    App(usize),
+    Pause,
+    /// The rest of what plays.
+    Now,
+}
+
+/// The strip's colors in one tone.
+#[derive(Clone, Copy, PartialEq, Debug)]
+struct Skin {
+    ground: Color,
+    /// The names over the strip.
+    label: Color,
+    edge: Color,
+    text: Color,
+    muted: Color,
+    accent: Color,
+    dot: Color,
+}
+
+impl Skin {
+    fn of(tint: Option<Tint>) -> Skin {
+        let _worn = theme::wear(tint);
+        let t = theme::current();
+        let c = |k: &str| t.color(k);
+        // Without blur a ground that lets something through only looks dirty.
+        let plain = tint::grey() && !theme::base().sets("dock.background");
+        Skin { ground: c(if plain { "palette.tone" } else { "dock.background" }), label: c("palette.tone"), edge: c("dock.edge"), text: c("palette.text"), muted: c("palette.muted"), accent: t.accent_ink(), dot: c("dock.dot") }
+    }
+
+    /// On the way from `a` to `b`, `t` of [`TONE_TIME`] gone: the text is there first.
+    fn mix(a: &Skin, b: &Skin, t: f32) -> Skin {
+        if t >= 1.0 {
+            return *b;
+        }
+        let (g, i) = (Ease::OutCubic.apply(t), Ease::OutCubic.apply(t * 1.4));
+        Skin {
+            ground: mix_ok(a.ground, b.ground, g),
+            label: mix_ok(a.label, b.label, g),
+            edge: mix_ok(a.edge, b.edge, g),
+            text: mix_ok(a.text, b.text, i),
+            muted: mix_ok(a.muted, b.muted, i),
+            accent: mix_ok(a.accent, b.accent, i),
+            dot: mix_ok(a.dot, b.dot, i),
+        }
+    }
+}
+
+/// The name of an app opening or closing beside its icon.
+struct Name {
+    app_id: String,
+    open: Anim,
+}
+
+/// A pinned app being dragged.
+struct Drag {
+    /// The press: which app and where.
+    app_id: String,
+    from: f32,
+    x: f32,
+    /// It moved far enough to be one.
+    moving: bool,
+}
+
 struct Dock {
     text: Text,
     settings: Settings,
@@ -67,39 +175,76 @@ struct Dock {
     windows: Vec<sway::Win>,
     output: (u32, u32),
     items: Vec<Item>,
-    hits: Vec<(R, usize)>,
-    fx: Fades<usize>,
+    /// One for each item.
+    names: Vec<Name>,
+    fx: Fades<Hit>,
     fx_running: bool,
+    /// A name or the colors move, and the last frame of that is still to come.
+    moving: bool,
     id: Option<Id>,
     geom: Option<Geom>,
-    pointer_in: bool,
+    strip: Strip,
+    /// The part of the surface that takes the pointer, as last told.
+    region: Option<R>,
+    pointer: Option<(f32, f32)>,
     hide_at: Option<Instant>,
     /// 0 shown, 1 hidden below the screen edge.
     slide: Anim,
     up: bool,
     margin: i32,
-    /// The AI button (None without lite-chat).
+    /// The tone of the window in use.
+    tone: tone::Follower,
+    /// The colors before the last change and now, and how far between them.
+    skins: (Skin, Skin),
+    turn: Anim,
+    /// The assistant (None without lite-chat).
     ai: Option<ai::Ai>,
-    /// Where the AI button is on the dock surface.
-    orb_rect: Option<R>,
-    /// The AI button's menu: a full-screen surface while open.
+    now: now::Now,
+    drag: Option<Drag>,
+    /// An open right-click menu, the assistant's or an app's.
     menu: Option<MenuSurface>,
-    /// `ai sync` was sent (once the dock's socket listens for the answer).
+    /// The others were asked what they do (once the dock's socket listens for the answer).
     synced: bool,
-    /// The dock background under the AI button, kept for its animation frames:
-    /// a copy is much cheaper than the shadow and body layers on every frame.
-    under_orb: Backdrop,
+    /// The last step of the field is not on the screen yet: no other is due.
+    field_waits: bool,
+    /// The ground as painted last, kept for the frames in which it does not change: a copy
+    /// is much cheaper than the shadow and the strip on every one. Under the field alone,
+    /// or while the pointer is on the dock all of it.
+    under: Backdrop,
 }
 
-/// Pixels of a small painted area, valid for one theme generation, surface size
-/// and area.
+/// The painted ground of an area, valid for one strip, colors, theme and surface.
 #[derive(Default)]
 struct Backdrop {
-    key: (u64, u32, u32, [i32; 4]),
-    px: Vec<u8>,
+    key: Option<GroundKey>,
+    /// Its corner on the surface, in device pixels.
+    at: (u32, u32),
+    px: Option<Pixmap>,
 }
 
-/// A right-click menu (the AI button's or an app's), on its own overlay surface
+/// The strip, its colors, the theme's generation, the surface's size and scale.
+type GroundKey = (R, Skin, u64, (u32, u32), f32);
+
+impl Backdrop {
+    /// Copies the part under `cv` into it. False when it is not here.
+    fn lay(&self, cv: &mut Canvas, key: &GroundKey) -> bool {
+        let Some(px) = self.px.as_ref().filter(|_| self.key.as_ref() == Some(key)) else { return false };
+        let (ox, oy) = cv.origin();
+        let (w, h) = (cv.raw_width(), cv.raw_height());
+        let (Some(x), Some(y)) = ((ox as u32).checked_sub(self.at.0), (oy as u32).checked_sub(self.at.1)) else { return false };
+        if x + w > px.width() || y + h > px.height() {
+            return false;
+        }
+        let (row, from) = (w as usize * 4, px.width() as usize * 4);
+        for (i, line) in cv.data_mut().chunks_exact_mut(row).enumerate() {
+            let at = (y as usize + i) * from + x as usize * 4;
+            line.copy_from_slice(&px.data()[at..at + row]);
+        }
+        true
+    }
+}
+
+/// A right-click menu (the assistant's or an app's), on its own overlay surface
 /// (the dock's is too small to hold it); a click outside the menu closes it.
 struct MenuSurface {
     id: Id,
@@ -107,10 +252,14 @@ struct MenuSurface {
     /// The button on the screen, to place the menu next to it.
     anchor: R,
     of: MenuOf,
+    /// The app whose tone the menu wears, when it is not the window in use.
+    asked: Option<String>,
+    /// The picture of its window, on its way.
+    shot: Option<Receiver<Pixmap>>,
 }
 
 /// Whose menu is open.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 enum MenuOf {
     Ai,
     /// An app of the dock, as it was when the menu opened.
@@ -118,7 +267,7 @@ enum MenuOf {
 }
 
 /// What an app's menu acts on: its desktop entry and its windows.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default)]
 struct AppMenu {
     name: String,
     app: Option<usize>,
@@ -128,9 +277,11 @@ struct AppMenu {
     windows: Vec<i64>,
     /// The first window is full screen.
     fullscreen: bool,
+    /// Its icon, for a window without a picture.
+    icon: Option<Rc<Pixmap>>,
 }
 
-/// The app menu's rows (the AI button's are in `ai`).
+/// The app menu's rows (the assistant's are in `ai`).
 mod app_id {
     pub const OPEN: u32 = 101;
     pub const NEW_WINDOW: u32 = 102;
@@ -141,11 +292,16 @@ mod app_id {
 }
 
 impl AppMenu {
-    /// LiteAura's tray menu, for Lite: the window rows act on the focused (or
-    /// first) window of the app.
+    /// The window rows act on the focused (or first) window of the app.
     fn entries(&self) -> Vec<Entry> {
         use lite_ui::i18n::t;
-        let mut v = vec![Entry::Heading(self.name.clone())];
+        let mut v = vec![if self.windows.is_empty() {
+            Entry::Heading(self.name.clone())
+        } else {
+            // Its picture comes a moment later.
+            let close = MenuItem::new(app_id::CLOSE, t("touchbar.closeWindow"), "ui/close");
+            Entry::Picture(Picture { title: self.name.clone(), picture: self.icon.clone(), close: Some(close) })
+        }];
         if self.windows.is_empty() {
             v.push(Entry::Item(MenuItem::new(app_id::OPEN, t("plugins.open"), "ui/expand").disabled(self.app.is_none())));
         } else if self.app.is_some() {
@@ -168,8 +324,16 @@ impl AppMenu {
 }
 
 impl Dock {
-    fn icon_size(&self) -> f32 {
-        DOCK_SIZES[self.settings.dock_size.min(2)]
+    /// How large the person wants the strip (1: the middle size).
+    fn size(&self) -> f32 {
+        DOCK_SIZES[self.settings.dock_size.min(2)] / DOCK_SIZES[1]
+    }
+
+    fn name_of(&self, item: &Item) -> String {
+        match item.app {
+            Some(a) => self.apps[a].name.clone(),
+            None => item.app_id.rsplit('.').next().unwrap_or("?").to_string(),
+        }
     }
 
     fn refresh_windows(&mut self, cx: &mut Cx<Self>) {
@@ -178,6 +342,10 @@ impl Dock {
             if let Some(size) = ipc.output_size() {
                 self.output = size;
             }
+        }
+        let focus = self.windows.iter().find(|w| w.focused).map(|w| w.app_id.clone());
+        if self.tone.focus(focus.as_deref()) {
+            self.retone();
         }
         self.rebuild(cx);
     }
@@ -212,6 +380,9 @@ impl Dock {
         // dock itself changes.
         let changed = items != self.items;
         self.items = items;
+        if changed || self.names.len() != self.items.len() {
+            self.open_names();
+        }
         self.update(cx);
         if changed {
             if let Some(id) = self.id {
@@ -220,37 +391,114 @@ impl Dock {
         }
     }
 
-    /// Where the dock would be on screen, in output coordinates.
+    /// Opens the name of the app in use and closes the others, each from where it is.
+    fn open_names(&mut self) {
+        let mut old = std::mem::take(&mut self.names);
+        let first = self.id.is_none();
+        self.names = self
+            .items
+            .iter()
+            .map(|it| {
+                let mut n = match old.iter().position(|n| n.app_id == it.app_id) {
+                    Some(i) => old.swap_remove(i),
+                    None => Name { app_id: it.app_id.clone(), open: Anim::new(0.0) },
+                };
+                let to = if it.focused { 1.0 } else { 0.0 };
+                if first {
+                    n.open.set(to);
+                } else {
+                    n.open.to(to, NAME_TIME, Ease::Glide);
+                }
+                n
+            })
+            .collect();
+    }
+
+    /// The window in use has another tone: the colors go over to it.
+    fn retone(&mut self) {
+        let new = Skin::of(self.tone.tint());
+        if new != self.skins.1 {
+            self.skins = (self.skin(), new);
+            self.turn.set(0.0);
+            self.turn.to(1.0, TONE_TIME, Ease::Linear);
+        }
+    }
+
+    fn skin(&self) -> Skin {
+        Skin::mix(&self.skins.0, &self.skins.1, self.turn.value())
+    }
+
+    /// What the strip has to hold.
+    fn content(&self) -> Content {
+        let name = self.items.iter().filter(|i| !i.windows.is_empty()).map(|i| self.text.width(&self.name_of(i), NAME, Weight::Bold)).fold(0.0, f32::max);
+        let music = self.now.track().map(|t| strip::Music {
+            title: self.text.width(&t.title, TITLE, Weight::Bold).max(self.text.width(&t.artist, ARTIST, Weight::Regular)).ceil(),
+            cover: self.now.has_cover(),
+        });
+        Content { assistant: self.ai.is_some(), apps: self.items.len(), name, music, plain: tint::grey() }
+    }
+
+    /// What each app's name adds to the strip, as open as `open` says.
+    fn widths(&self, open: impl Fn(usize) -> f32) -> Vec<f32> {
+        let k = self.strip.k;
+        (0..self.items.len())
+            .map(|i| match open(i) {
+                0.0 => 0.0,
+                o => self.strip.name(o, self.text.width(&self.name_of(&self.items[i]), NAME * k, Weight::Bold)),
+            })
+            .collect()
+    }
+
+    /// The strip on a surface `w` wide, with the names as they are now or (`end`) as
+    /// they will be. On whole device pixels.
+    fn body(&self, w: f32, scale: f32, end: bool) -> (R, Places) {
+        let p = self.strip.places(&self.widths(|i| self.names.get(i).map_or(0.0, |n| if end { n.open.target() } else { n.open.value() })));
+        let snap = |v: f32| (v * scale).round() / scale;
+        ((snap((w - p.width) / 2.0), HEAD, snap(p.width), snap(strip::HEIGHT * self.strip.k)), p)
+    }
+
+    /// The same on the dock's surface as it is.
+    fn here(&self) -> (R, Places) {
+        self.body(self.geom.map_or(0.0, |g| g.w as f32), 1.0, false)
+    }
+
+    /// Where the dock's surface is on the screen.
     fn screen_rect(&self, w: u32, h: u32) -> R {
         let (sw, sh) = self.output;
-        ((sw as f32 - w as f32) / 2.0, sh as f32 - h as f32, w as f32, h as f32)
+        (((sw as f32 - w as f32) / 2.0).floor(), sh as f32 - h as f32, w as f32, h as f32)
     }
 
     /// Creates, sizes, shows or hides the dock to match settings, items and windows.
     fn update(&mut self, cx: &mut Cx<Self>) {
-        if !self.settings.dock || (self.items.is_empty() && self.ai.is_none()) {
+        if !self.settings.dock || (self.items.is_empty() && self.ai.is_none() && self.now.track().is_none()) {
             if let Some(id) = self.id.take() {
                 cx.destroy(id);
             }
             self.geom = None;
+            self.region = None;
             return;
         }
-        let s = self.icon_size();
-        let n = (self.items.len() + self.ai.is_some() as usize) as f32;
-        let body_w = 12.0 + n * (s + 10.0) - 10.0 + 12.0;
-        let body_h = s + 22.0;
-        let w = (body_w + 2.0 * PAD).ceil() as u32;
-        let h = (body_h + 2.0 * PAD + MARGIN as f32).ceil() as u32;
+        let content = self.content();
+        let chatting = self.ai.as_ref().is_some_and(|a| a.open);
+        let screen = self.output.0 as f32;
+        self.strip = Strip::fit(&content, self.size(), screen, !chatting);
+        let k = self.strip.k;
+        // Room for one name opening while another closes, so the surface keeps its size.
+        let w = (self.strip.widest(&content) + strip::NAME_MAX / 2.0 * k + 2.0 * SIDE).ceil() as u32;
+        let w = (w + (w ^ self.output.0) % 2).min(self.output.0);
+        let h = (HEAD + strip::HEIGHT * k + strip::BOTTOM).ceil() as u32;
+        let (body, _) = self.body(w as f32, 1.0, true);
 
         let covered = self.settings.intellihide && {
-            let r = self.screen_rect(w, h);
+            let s = self.screen_rect(w, h);
+            let r = (s.0 + body.0 - CLEAR, s.1 + body.1 - CLEAR, body.2 + 2.0 * CLEAR, s.3 - body.1 + CLEAR);
             self.windows.iter().any(|win| {
                 win.visible
                     && (win.fullscreen || overlaps(r, (win.rect.0 as f32, win.rect.1 as f32, win.rect.2 as f32, win.rect.3 as f32)))
             })
         };
         // An open menu holds the dock up, as the pointer on it does.
-        let holding = self.pointer_in || self.menu.is_some() || self.hide_at.is_some_and(|t| Instant::now() < t);
+        let holding = self.pointer.is_some() || self.menu.is_some() || self.hide_at.is_some_and(|t| Instant::now() < t);
         let up = !covered || holding;
         let first = self.id.is_none();
         if up != self.up {
@@ -264,7 +512,7 @@ impl Dock {
         if first {
             self.slide.set(if up { 0.0 } else { 1.0 });
         }
-        let exclusive = if self.settings.intellihide { 0 } else { h as i32 };
+        let exclusive = if self.settings.intellihide { 0 } else { (strip::HEIGHT * k + strip::BOTTOM + CLEAR).ceil() as i32 };
         // While up or moving, the dock has its full size and slides by its margin.
         // Once away, it is a transparent strip along the whole bottom edge.
         let full = up || self.slide.running();
@@ -278,6 +526,7 @@ impl Dock {
             Some(id) => id,
             None => {
                 self.geom = None;
+                self.region = None;
                 let id = cx.create_kept(LayerSpec {
                     layer: Layer::Top,
                     namespace: "lite-dock",
@@ -291,12 +540,19 @@ impl Dock {
                 id
             }
         };
+        // Only the strip takes the pointer (and the edge under it): not the room above
+        // it for the names, nor the shadow at its sides. Hidden, all of it does.
+        let region = if geom.shown { (body.0, body.1, body.2, h as f32 - body.1) } else { (0.0, 0.0, geom.w as f32, geom.h as f32) };
+        let moved = self.region != Some(region);
+        if moved {
+            self.region = Some(region);
+            cx.set_input_region(id, Some(region));
+            // Compositors with ext-background-effect blur exactly the strip.
+            let radius = theme::current().num("dock.radius") * k;
+            lite_ui::glass::set_region(cx, id, &if geom.shown { vec![(body, radius)] } else { Vec::new() });
+        }
         if self.geom != Some(geom) {
             let m = if geom.shown { -((h as f32) * self.slide.value()).round() as i32 } else { 0 };
-            // Compositors with ext-background-effect blur exactly the body.
-            let body = (PAD, PAD, geom.w as f32 - 2.0 * PAD, geom.h as f32 - 2.0 * PAD - MARGIN as f32);
-            let areas = if geom.shown { vec![(body, lite_ui::theme::current().num("dock.radius"))] } else { Vec::new() };
-            lite_ui::glass::set_region(cx, id, &areas);
             if let Some(d) = cx.win(id) {
                 d.layer().set_size(geom.w, geom.h);
                 d.layer().set_exclusive_zone(geom.exclusive);
@@ -306,6 +562,17 @@ impl Dock {
             self.margin = m;
             self.geom = Some(geom);
             cx.mark(id);
+        } else if moved {
+            cx.mark(id);
+        }
+        if self.strip.cover {
+            let s = cx.win(id).map_or(1.0, |d| d.ui.scale());
+            let dev = |v: f32| (v * k * s).round().max(1.0) as u32;
+            if content.plain {
+                self.now.want((dev(strip::PLAIN_COVER), dev(strip::PLAIN_COVER)), dev(strip::PLAIN_COVER_RADIUS), false);
+            } else {
+                self.now.want((dev(strip::COVER), dev(strip::HEIGHT)), dev(theme::current().num("dock.radius")), true);
+            }
         }
     }
 
@@ -336,87 +603,187 @@ impl Dock {
         }
     }
 
-    fn click(&mut self, cx: &mut Cx<Self>, button: u32, x: f32, y: f32) {
-        if self.orb_rect.is_some_and(|r| inside(r, x, y)) {
-            return self.orb_press(cx, button);
+    // ---------- the pointer ----------
+
+    fn hit(&self, x: f32, y: f32) -> Option<Hit> {
+        if !self.shown() {
+            return None;
         }
-        let Some(&(_, i)) = self.hits.iter().find(|(r, _)| inside(*r, x, y)) else { return };
-        let item = &self.items[i];
-        match button {
-            BTN_RIGHT => {
-                let cell = self.hits.iter().find(|(_, k)| *k == i).map(|(r, _)| *r).unwrap_or_default();
-                self.open_app_menu(cx, i, cell);
+        let (b, p) = self.here();
+        let at = |r: R| inside((r.0 + b.0, r.1 + b.1, r.2, r.3 + strip::BOTTOM), x, y);
+        if self.ai.is_some() && at(p.assistant) {
+            Some(Hit::Assistant)
+        } else if let Some(i) = p.apps.iter().position(|r| at(*r)) {
+            Some(Hit::App(i))
+        } else if self.now.track().is_some() && at(p.now) {
+            Some(if at((p.now.0, 0.0, p.button.0 + p.button.2 - p.now.0, p.now.3)) { Hit::Pause } else { Hit::Now })
+        } else {
+            None
+        }
+    }
+
+    fn hover(&mut self, to: Option<Hit>) {
+        self.fx.hover(to);
+        if let Some(ai) = self.ai.as_mut() {
+            ai.face.set_hover(to == Some(Hit::Assistant));
+        }
+    }
+
+    fn press(&mut self, cx: &mut Cx<Self>, button: u32, x: f32, y: f32) {
+        let Some(hit) = self.hit(x, y) else { return };
+        match (hit, button) {
+            (Hit::Assistant, BTN_LEFT) => {
+                if let Some(ai) = self.ai.as_mut() {
+                    ai.face.gestures.press(now_ms());
+                }
             }
-            BTN_MIDDLE => {
-                if let Some(a) = item.app {
+            (Hit::Assistant, BTN_RIGHT) => {
+                let (b, p) = self.here();
+                self.open_menu_at(cx, (b.0, b.1, p.assistant.2, b.3), MenuOf::Ai);
+            }
+            (Hit::App(i), BTN_LEFT) => {
+                // Opened by the release: until then it may be dragged.
+                self.drag = Some(Drag { app_id: self.items[i].app_id.clone(), from: x, x, moving: false });
+            }
+            (Hit::App(i), BTN_RIGHT) => self.open_app_menu(cx, i),
+            (Hit::App(i), BTN_MIDDLE) => {
+                if let Some(a) = self.items[i].app {
                     apps::launch(&self.apps[a]);
                 }
             }
-            _ => {
-                if item.windows.is_empty() {
-                    if let Some(a) = item.app {
-                        apps::launch(&self.apps[a]);
-                    }
-                } else {
-                    // Focus the app; when it already has focus, go to its next window.
-                    let wins = item.windows.clone();
-                    let fid = self.windows.iter().find(|w| w.focused).map(|w| w.id);
-                    let target = match fid.and_then(|f| wins.iter().position(|&id| id == f)) {
-                        Some(k) => wins[(k + 1) % wins.len()],
-                        None => wins[0],
-                    };
-                    if let Some(ipc) = self.ipc.as_mut() {
-                        ipc.command(&format!("[con_id={target}] focus"));
-                    }
-                }
+            (Hit::Pause, BTN_LEFT) => {
+                self.now.toggle();
+                self.played(cx);
             }
+            (Hit::Now, BTN_LEFT) => self.now.open(),
+            _ => {}
         }
     }
-}
 
-impl Dock {
-    /// Repaints the AI button (and its ring).
-    fn mark_orb(&self, cx: &mut Cx<Self>) {
-        if let (Some(id), Some(r), Some(ai)) = (self.id, self.orb_rect, &self.ai) {
-            cx.mark_area(id, ai.orb.area(r));
+    /// The pointer moved to `x` with an app held.
+    fn drag_to(&mut self, cx: &mut Cx<Self>, x: f32) {
+        let Some(d) = self.drag.as_mut() else { return };
+        d.x = x;
+        let Some(i) = self.items.iter().position(|it| it.app_id == d.app_id) else { return };
+        if !d.moving {
+            // Only a pinned app has a place of its own.
+            d.moving = self.items[i].pinned && (x - d.from).abs() > DRAG;
+            if !d.moving {
+                return;
+            }
         }
+        let (b, p) = self.here();
+        let middles: Vec<f32> = self.items.iter().take_while(|it| it.pinned).zip(&p.apps).map(|(_, r)| b.0 + r.0 + r.2 / 2.0).collect();
+        let to = strip::drop_at(&middles, i, x);
+        if to != i {
+            let other = self.items[to].app_id.clone();
+            strip::reorder(&mut self.settings.pinned, &self.items[i].app_id, &other);
+            let it = self.items.remove(i);
+            self.items.insert(to, it);
+            let n = self.names.remove(i);
+            self.names.insert(to, n);
+        }
+        if let Some(id) = self.id {
+            cx.mark(id);
+        }
+    }
+
+    /// The held app was let go: it stays where it is, or opens.
+    fn drop_app(&mut self, cx: &mut Cx<Self>) {
+        let Some(d) = self.drag.take() else { return };
+        if !d.moving {
+            if let Some(i) = self.items.iter().position(|it| it.app_id == d.app_id) {
+                self.open_app(i);
+            }
+            return;
+        }
+        self.settings.save();
+        bus::settings_changed();
+        if let Some(id) = self.id {
+            cx.mark(id);
+        }
+    }
+
+    /// Opens item `i`, or focuses it; when it already has the focus, goes to its next
+    /// window.
+    fn open_app(&mut self, i: usize) {
+        let item = &self.items[i];
+        if item.windows.is_empty() {
+            if let Some(a) = item.app {
+                apps::launch(&self.apps[a]);
+            }
+            return;
+        }
+        let wins = &item.windows;
+        let focused = self.windows.iter().find(|w| w.focused).and_then(|w| wins.iter().position(|id| *id == w.id));
+        let target = wins[focused.map_or(0, |k| (k + 1) % wins.len())];
+        if let Some(ipc) = self.ipc.as_mut() {
+            ipc.command(&format!("[con_id={target}] focus"));
+        }
+    }
+
+    /// What plays changed: the strip is as wide as it needs to be.
+    fn played(&mut self, cx: &mut Cx<Self>) {
+        self.now.refresh();
+        self.update(cx);
+        if let Some(id) = self.id {
+            cx.mark(id);
+        }
+    }
+
+    // ---------- the assistant's field ----------
+
+    /// Where the dots are.
+    fn field_rect(&self, body: R) -> R {
+        let reach = self.ai.as_ref().map_or(assistant::REACH, |a| a.face.reach());
+        (body.0, body.1, self.strip.assistant.min(reach * self.strip.k), body.3)
     }
 
     fn shown(&self) -> bool {
         self.id.is_some() && self.geom.is_some_and(|g| g.shown)
     }
 
-    /// A press on the AI button: the primary button starts a gesture, the right
-    /// one opens the menu.
-    fn orb_press(&mut self, cx: &mut Cx<Self>, button: u32) {
-        let Some(ai) = self.ai.as_mut() else { return };
-        match button {
-            BTN_LEFT => {
-                ai.orb.gestures.press(now_ms());
-                self.mark_orb(cx);
+    /// Whether anybody can see the dots move.
+    fn field_on(&self) -> bool {
+        self.ai.is_some() && self.shown() && !self.windows.iter().any(|w| w.visible && w.fullscreen)
+    }
+
+    /// The field's next step, when it is time and the last one was shown.
+    fn step_field(&mut self, cx: &mut Cx<Self>, now: f64) {
+        let on = self.field_on();
+        let rect = self.field_rect(self.here().0);
+        let (Some(ai), Some(id)) = (self.ai.as_mut(), self.id) else { return };
+        if !on {
+            self.field_waits = false;
+            ai.face.expire(now);
+            return;
+        }
+        // On a screen that is off nothing is ever shown: no step, no timer.
+        self.field_waits = cx.win(id).is_some_and(|d| d.ui.frame_pending());
+        if !self.field_waits && ai.face.tick(now) {
+            cx.mark_area(id, rect);
+            if let Some(d) = cx.win(id) {
+                d.ui.pace(true);
             }
-            BTN_RIGHT => self.open_menu(cx),
-            _ => {}
         }
     }
 
-    fn open_menu(&mut self, cx: &mut Cx<Self>) {
-        let Some(r) = self.orb_rect else { return };
-        self.open_menu_at(cx, r, MenuOf::Ai);
-    }
+    // ---------- menus ----------
 
-    /// Opens the right-click menu of dock item `i`, whose cell is `cell`.
-    fn open_app_menu(&mut self, cx: &mut Cx<Self>, i: usize, cell: R) {
-        let Some(item) = self.items.get(i) else { return };
-        let app = item.app.map(|a| &self.apps[a]);
-        let name = app.map(|a| a.name.clone()).unwrap_or_else(|| item.app_id.rsplit('.').next().unwrap_or("?").to_string());
+    /// Opens the right-click menu of dock item `i`.
+    fn open_app_menu(&mut self, cx: &mut Cx<Self>, i: usize) {
+        let (b, p) = self.here();
+        let (Some(item), Some(cell)) = (self.items.get(i), p.apps.get(i)) else { return };
         // The focused window first: the window rows act on it.
         let mut windows = item.windows.clone();
         if let Some(k) = windows.iter().position(|w| self.windows.iter().any(|s| s.id == *w && s.focused)) {
             windows.swap(0, k);
         }
         let fullscreen = windows.first().is_some_and(|w| self.windows.iter().any(|s| s.id == *w && s.fullscreen));
-        let menu = AppMenu { name, app: item.app, pinnable: item.app.is_some(), pinned: item.pinned, windows, fullscreen };
+        let scale = self.id.and_then(|id| cx.win(id)).map_or(1.0, |d| d.ui.scale());
+        let icon = item.app.and_then(|a| self.apps[a].icon_at((48.0 * scale).round() as u32));
+        let menu = AppMenu { name: self.name_of(item), app: item.app, pinnable: item.app.is_some(), pinned: item.pinned, windows, fullscreen, icon };
+        let cell = (b.0 + cell.0, b.1, cell.2, b.3);
         self.open_menu_at(cx, cell, MenuOf::App(menu));
     }
 
@@ -463,11 +830,12 @@ impl Dock {
         }
     }
 
+    /// Opens the menu `of` over `r`, a part of the strip on the dock's surface.
     fn open_menu_at(&mut self, cx: &mut Cx<Self>, r: R, of: MenuOf) {
         let Some(g) = self.geom else { return };
         // The dock is centred on the bottom edge: the button on the screen.
         let (sx, sy, _, _) = self.screen_rect(g.w, g.h);
-        let anchor = (sx.floor() + r.0, sy + r.1, r.2, r.3);
+        let anchor = (sx + r.0, sy + r.1, r.2, r.3);
         if let Some(m) = self.menu.as_ref() {
             // A second right click on the same button closes its menu.
             let same = m.anchor == anchor;
@@ -485,7 +853,21 @@ impl Dock {
             margin: (0, 0, 0, 0),
             keyboard: KeyboardInteractivity::Exclusive,
         });
-        self.menu = Some(MenuSurface { id, menu: None, anchor, of });
+        // In the tone of the app it is about: the window in use has told its own.
+        let of_app = match &of {
+            MenuOf::App(m) => m.windows.first().and_then(|w| self.windows.iter().find(|s| s.id == *w)).filter(|w| !w.focused),
+            MenuOf::Ai => None,
+        };
+        let asked = match of_app {
+            Some(w) => tone::ask(&w.app_id, bus::DOCK).then(|| w.app_id.clone()),
+            None => {
+                if !matches!(&of, MenuOf::App(m) if m.windows.is_empty()) {
+                    cx.set_tint(id, self.tone.tint());
+                }
+                None
+            }
+        };
+        self.menu = Some(MenuSurface { id, menu: None, anchor, of, asked, shot: None });
     }
 
     fn close_menu(&mut self, cx: &mut Cx<Self>) {
@@ -497,7 +879,7 @@ impl Dock {
 
     /// A menu closed: the dock may hide again after the usual delay.
     fn menu_gone(&mut self, cx: &mut Cx<Self>) {
-        if !self.pointer_in {
+        if self.pointer.is_none() {
             self.hide_at = Some(Instant::now() + Duration::from_secs_f32(n("dock.hide_delay")));
         }
         self.update(cx);
@@ -512,7 +894,7 @@ impl Dock {
                 let before = m.area();
                 if m.pointer(&self.text, x, y) {
                     let after = m.area();
-                    cx.mark_area(id, lite_ui::geom::union(before, after));
+                    cx.mark_area(id, geom::union(before, after));
                 }
             }
             Pointer::Press { x, y, .. } => match m.click(&self.text, x, y) {
@@ -537,6 +919,173 @@ impl Dock {
             _ => {}
         }
     }
+
+    /// Has the picture of the menu's window taken.
+    fn take_shot(&mut self, cx: &mut Cx<Self>) {
+        let Some(ms) = self.menu.as_mut() else { return };
+        let (MenuOf::App(m), Some(size)) = (&ms.of, ms.menu.as_ref().and_then(ContextMenu::picture_size)) else { return };
+        let Some(w) = m.windows.first().and_then(|w| self.windows.iter().find(|s| s.id == *w)).filter(|w| !w.handle.is_empty()) else { return };
+        let s = cx.win(ms.id).map_or(1.0, |d| d.ui.scale());
+        let want = shot::Want {
+            name: w.handle.clone(),
+            frame: shot::frame_of(w),
+            size: ((size.0 * s).round() as u32, (size.1 * s).round() as u32),
+            radius: ContextMenu::picture_radius() * s,
+        };
+        ms.shot = Some(shot::take(want, || {
+            bus::send(bus::DOCK, "shot");
+        }));
+    }
+
+    // ---------- painting ----------
+
+    /// The strip itself and its shadow; `only`: under the field alone.
+    fn lay_ground(&mut self, cv: &mut Canvas, body: R, skin: &Skin, only: bool) {
+        // Painted for every frame while it changes on every frame.
+        let whole = self.pointer.is_some();
+        if self.moving || !(only || whole) {
+            return self.paint_ground(cv, body, skin);
+        }
+        let key = (body, *skin, theme::generation(), (cv.width(), cv.height()), cv.scale());
+        if self.under.lay(cv, &key) {
+            return;
+        }
+        let s = cv.scale();
+        let (at, size) = if whole {
+            ((0, 0), ((cv.width() as f32 * s).ceil() as u32, (cv.height() as f32 * s).ceil() as u32))
+        } else {
+            let (x, y) = cv.origin();
+            ((x as u32, y as u32), (cv.raw_width(), cv.raw_height()))
+        };
+        self.under = Backdrop::default();
+        if let Some(mut pm) = Pixmap::new(size.0, size.1) {
+            self.paint_ground(&mut Canvas::scaled(pm.as_mut(), at.0, at.1, key.3 .0, key.3 .1, s), body, skin);
+            self.under = Backdrop { key: Some(key), at, px: Some(pm) };
+        }
+        if !self.under.lay(cv, &key) {
+            self.paint_ground(cv, body, skin);
+        }
+    }
+
+    fn paint_ground(&self, cv: &mut Canvas, body: R, skin: &Skin) {
+        let t = theme::current();
+        let radius = t.num("dock.radius") * self.strip.k;
+        let (x, y, w, h) = body;
+        if t.flag("style.shadows") {
+            let (far, down, dark) = if tint::grey() { PLAIN_SHADOW } else { SHADOW };
+            let dark = (dark * t.num("style.shadow_strength")).min(1.0);
+            soft_shadow(cv, (x, y, w, h, radius), far, down, lite_ui::rgba(0, 0, 0, dark));
+        }
+        if skin.edge.alpha() > 0.0 {
+            // A ring, not a filled shape under the strip: glass shows what is under it.
+            fill_ring(cv, (x - 1.0, y - 1.0, w + 2.0, h + 2.0, radius + 1.0), (x, y, w, h, radius), skin.edge);
+        }
+        lite_ui::glass::fill(cv, lite_ui::glass::Kind::Dock, body, radius, skin.ground);
+    }
+
+    /// App `i` in its cell `r`.
+    fn paint_app(&mut self, cv: &mut Canvas, i: usize, r: R, skin: &Skin) {
+        let k = self.strip.k;
+        let open = &self.names[i].open;
+        let (e, opening) = (open.value().clamp(0.0, 1.0), open.running());
+        let hover = self.fx.get(Hit::App(i));
+        let clear = CALM + (1.0 - CALM) * hover.max(e);
+        let ink = mix_ok(skin.text, skin.accent, e);
+        let s = strip::ICON * k;
+        let cx = r.0 + self.strip.pad + s / 2.0;
+        let cy = r.1 + r.3 / 2.0 - n("dock.lift") * k * hover;
+        self.paint_icon(cv, i, (cx, cy), s, hover, fade(ink, clear));
+        let item = &self.items[i];
+        if !item.windows.is_empty() && e < 1.0 {
+            fill_circle(cv, cx, r.1 + r.3 - 11.0 * k, 2.0 * k, fade(skin.dot, clear * (1.0 - e)));
+        }
+        if e > 0.0 {
+            let name = self.name_of(item);
+            let x = r.0 + self.strip.pad + s + strip::NAME_GAP * k * e;
+            let (y, max) = (baseline(r.1, r.3, NAME * k), strip::NAME_MAX * k);
+            let text = &mut self.text;
+            if opening {
+                let part = (x, r.1, max * e, r.3);
+                lite_ui::canvas::clipped(cv, part, |cv| {
+                    text.draw(cv, &name, x, y, NAME * k, Weight::Bold, fade(ink, e));
+                });
+            } else {
+                text.draw_fit(cv, &name, x, y, NAME * k, Weight::Bold, ink, max + 0.5);
+            }
+        }
+    }
+
+    /// The icon of app `i` in the middle of `at`, `s` large and larger under the pointer.
+    fn paint_icon(&mut self, cv: &mut Canvas, i: usize, at: (f32, f32), s: f32, hover: f32, ink: Color) {
+        let app = self.items[i].app.map(|a| &self.apps[a]);
+        let glyph = app.and_then(|a| a.lite_icon.as_deref()).filter(|n| icon::exists(n));
+        let big = (s * GROWN).round();
+        // At rest and grown it is drawn at its size; in between the grown one, smaller.
+        let still = if hover < 0.01 { Some(s) } else if hover > 0.99 { Some(big) } else { None };
+        if let (Some(name), Some(s)) = (glyph, still) {
+            if icon::draw(cv, name, at.0, at.1, s, ink) {
+                return;
+            }
+        }
+        let size = s + (big - s) * hover;
+        let (x, y) = (at.0 - size / 2.0, at.1 - size / 2.0);
+        let px = (still.unwrap_or(big) * cv.scale()).round() as u32;
+        let solid = Color::from_rgba(ink.red(), ink.green(), ink.blue(), 1.0).unwrap_or(ink);
+        let pm = match glyph {
+            Some(name) => icon::pixmap(name, px, solid),
+            None => app.and_then(|a| a.icon_at(px)),
+        };
+        match (&pm, still) {
+            (Some(pm), None) => {
+                if cv.visible(x, y, size, size) {
+                    blend_scaled(cv, (**pm).as_ref(), (x, y, size, size), ink.alpha());
+                }
+            }
+            _ => {
+                let name = self.name_of(&self.items[i]);
+                widgets::icon_tile(cv, &mut self.text, pm.as_deref(), &name, x, y, size, ink.alpha());
+            }
+        }
+    }
+
+    /// The name over the strip of the app in cell `r`, `t` of the way in.
+    fn paint_label(&mut self, cv: &mut Canvas, name: &str, r: R, skin: &Skin, t: f32) {
+        let b = self.label_rect(name, r, cv.width() as f32);
+        let y = b.1 + 4.0 * (1.0 - t);
+        fill_rrect(cv, b.0, y, b.2, b.3, b.3 / 2.0, fade(skin.label, t));
+        self.text.draw(cv, name, b.0 + 13.0, baseline(y, b.3, LABEL), LABEL, Weight::Regular, fade(skin.text, t));
+    }
+
+    fn label_rect(&self, name: &str, r: R, wide: f32) -> R {
+        let w = self.text.width(name, LABEL, Weight::Regular).ceil() + 26.0;
+        let x = (r.0 + r.2 / 2.0 - w / 2.0).min(wide - w).max(0.0);
+        (x.round(), r.1 - 6.0 - 28.0, w, 28.0)
+    }
+
+    /// What plays: the cover melting in from the right, the button, the title.
+    fn paint_now(&mut self, cv: &mut Canvas, body: R, p: &Places, skin: &Skin) {
+        let Some(t) = self.now.track() else { return };
+        let k = self.strip.k;
+        if let Some(pm) = self.now.cover().filter(|_| self.strip.cover) {
+            let (right, top) = if tint::grey() { strip::PLAIN_COVER_AT } else { (0.0, 0.0) };
+            let x = body.0 + body.2 - right * k - pm.width() as f32 / cv.scale();
+            cv.draw_device_pixmap(x, body.1 + top * k, pm.as_ref(), &PixmapPaint::default());
+        }
+        let b = p.button;
+        icon::draw(cv, if t.playing { "ui/pause" } else { "ui/play" }, body.0 + b.0 + b.2 / 2.0, body.1 + b.1 + b.3 / 2.0, 16.0 * k, skin.text);
+        if self.strip.title > 0.0 {
+            let x = body.0 + p.title;
+            let (one, two) = (TITLE * k * 1.25, ARTIST_LINE * k * 1.25);
+            let top = body.1 + (body.3 - one - two) / 2.0;
+            let max = self.strip.title + 1.0;
+            let artist = !t.artist.is_empty();
+            let y = if artist { baseline(top, one, TITLE * k) } else { baseline(body.1, body.3, TITLE * k) };
+            self.text.draw_fit(cv, &t.title, x, y, TITLE * k, Weight::Bold, skin.text, max);
+            if artist {
+                self.text.draw_fit(cv, &t.artist, x, baseline(top + one, two, ARTIST_LINE * k), ARTIST * k, Weight::Regular, skin.muted, max);
+            }
+        }
+    }
 }
 
 impl App for Dock {
@@ -545,8 +1094,8 @@ impl App for Dock {
         // lowered by its slide.
         let origin = match self.geom {
             Some(g) if self.menu.as_ref().is_none_or(|m| m.id != id) => {
-                let slide = (g.h as f32 * self.slide.value()).round();
-                (((self.output.0 as f32 - g.w as f32) / 2.0).floor(), self.output.1 as f32 - g.h as f32 + slide)
+                let s = self.screen_rect(g.w, g.h);
+                (s.0, s.1 + (g.h as f32 * self.slide.value()).round())
             }
             _ => (0.0, 0.0),
         };
@@ -557,78 +1106,41 @@ impl App for Dock {
             }
             return;
         }
-        self.hits.clear();
-        if !self.geom.is_some_and(|g| g.shown) {
+        if !self.shown() {
             return; // hidden: a transparent strip that reveals the dock on hover
         }
-        let (w, h) = (cv.width() as f32, cv.height() as f32);
-        let body = (PAD, PAD, w - 2.0 * PAD, h - 2.0 * PAD - MARGIN as f32);
-        let t = lite_ui::theme::current();
-        let radius = t.num("dock.radius");
-        // An animation frame of the AI button repaints only its area: the background
-        // there comes from a copy.
-        let clip = cv.clip();
-        let key = (lite_ui::theme::generation(), cv.width(), cv.height(), [clip.0, clip.1, clip.2, clip.3].map(|v| v as i32));
-        let orb_frame = match (&self.ai, self.orb_rect) {
-            (Some(ai), Some(r)) => lite_ui::geom::contains(lite_ui::geom::inflate(ai.orb.area(r), 1.0), clip),
-            _ => false,
-        };
-        if orb_frame && self.under_orb.key == key && self.under_orb.px.len() == cv.data_mut().len() {
-            cv.data_mut().copy_from_slice(&self.under_orb.px);
-        } else {
-            // The shadow of every other card and of the windows, in their strength.
-            lite_ui::widgets::card_shadow(cv, body, radius);
-            // A ring, not a filled shape under the body: a glass body shows what is under it.
-            lite_ui::canvas::fill_ring(cv, (body.0 - 1.0, body.1 - 1.0, body.2 + 2.0, body.3 + 2.0, radius + 1.0), (body.0, body.1, body.2, body.3, radius), t.color("dock.edge"));
-            lite_ui::glass::fill(cv, lite_ui::glass::Kind::Dock, body, radius, t.color("dock.background"));
-            if orb_frame {
-                let px = cv.data_mut();
-                self.under_orb.px.clear();
-                self.under_orb.px.extend_from_slice(px);
-                self.under_orb.key = key;
+        let skin = self.skin();
+        let (body, p) = self.body(cv.width() as f32, cv.scale(), false);
+        let field = self.field_rect(body);
+        let only = self.ai.is_some() && geom::contains(geom::inflate(field, 1.5), cv.clip());
+        self.lay_ground(cv, body, &skin, only);
+        if let Some(ai) = &self.ai {
+            let radius = theme::current().num("dock.radius") * self.strip.k;
+            ai.face.paint(cv, (body.0, body.1, self.strip.assistant, body.3), radius, ai.face.ink(skin.accent));
+        }
+        if only {
+            return;
+        }
+        let cell = |i: usize| p.apps.get(i).map(|r| (body.0 + r.0, body.1, r.2, body.3));
+        let held = self.drag.as_ref().filter(|d| d.moving).and_then(|d| Some((self.items.iter().position(|it| it.app_id == d.app_id)?, d.x)));
+        for i in 0..self.items.len() {
+            if let Some(r) = cell(i).filter(|r| held.is_none_or(|h| h.0 != i) && cv.visible(r.0 - 4.0, r.1, r.2 + 8.0, r.3)) {
+                self.paint_app(cv, i, r, &skin);
             }
         }
-        let (hover, lift) = (t.num("dock.hover"), t.num("dock.lift"));
-
-        let s = self.icon_size();
-        let mut x = body.0 + 12.0;
-        let y = body.1 + 9.0;
-        // The AI button first, icon-sized and round.
-        self.orb_rect = None;
-        if let Some(ai) = self.ai.as_mut() {
-            let r = (x.round(), y.round(), s.round(), s.round());
-            ai.orb.resize(r.2, r.3, now_ms());
-            ai.orb.paint(cv, r, now_ms());
-            self.orb_rect = Some(r);
-            x += s + 10.0;
+        self.paint_now(cv, body, &p, &skin);
+        if let Some((i, x)) = held {
+            if let Some(r) = cell(i) {
+                self.paint_app(cv, i, (x - r.2 / 2.0, r.1, r.2, r.3), &skin);
+            }
+            return;
         }
-        let mut separator_done = false;
-        for (i, item) in self.items.iter().enumerate() {
-            if !item.pinned && !separator_done && i > 0 {
-                fill_rect(cv, x - 6.0, y + 4.0, 1.0, s - 8.0, t.color("dock.separator"));
-                separator_done = true;
+        for i in 0..self.items.len() {
+            let t = self.fx.get(Hit::App(i));
+            if let Some(r) = cell(i).filter(|_| t > 0.004 && !self.items[i].focused) {
+                let name = self.name_of(&self.items[i]);
+                self.paint_label(cv, &name, r, &skin, t);
             }
-            let cell = (x - 5.0, y - 5.0, s + 10.0, s + 10.0);
-            let hv = self.fx.get(i);
-            if item.focused {
-                widgets::highlight(cv, cell, 12.0, (hover * 1.75).min(1.0), 1.0);
-            } else {
-                widgets::highlight(cv, cell, 12.0, hover, hv);
-            }
-            let app = item.app.map(|a| &self.apps[a]);
-            let name = app.map(|a| a.name.clone()).unwrap_or_else(|| item.app_id.rsplit('.').next().unwrap_or("?").to_string());
-            // The hovered icon rises a little.
-            app_icon(cv, &mut self.text, app, &name, x, (y - lift * hv).round(), s);
-            if !item.windows.is_empty() {
-                let dot = t.color(if item.focused { "dock.dot_focused" } else { "dock.dot" });
-                let n = item.windows.len().min(3);
-                for k in 0..n {
-                    let dx = (k as f32 - (n as f32 - 1.0) / 2.0) * 6.0;
-                    fill_circle(cv, x + s / 2.0 + dx, y + s + 7.0, 2.0, dot);
-                }
-            }
-            self.hits.push((cell, i));
-            x += s + 10.0;
         }
     }
 
@@ -636,31 +1148,35 @@ impl App for Dock {
         if self.menu.as_ref().is_some_and(|m| m.id == id) {
             return self.menu_pointer(cx, ev);
         }
-        let at = |d: &Dock, x: f32, y: f32| d.hits.iter().find(|(r, _)| inside(*r, x, y)).map(|(_, i)| *i);
         match ev {
             Pointer::Enter { x, y } => {
-                self.pointer_in = true;
+                self.pointer = Some((x, y));
                 self.hide_at = None;
                 self.update(cx);
-                self.fx.hover(at(self, x, y));
+                let h = self.hit(x, y);
+                self.hover(h);
             }
             Pointer::Motion { x, y } => {
-                self.fx.hover(at(self, x, y));
+                self.pointer = Some((x, y));
+                self.drag_to(cx, x);
+                let h = self.hit(x, y).filter(|_| self.drag.as_ref().is_none_or(|d| !d.moving));
+                self.hover(h);
             }
             Pointer::Leave => {
-                self.pointer_in = false;
-                self.fx.hover(None);
+                self.pointer = None;
+                self.drag = None;
+                self.under = Backdrop::default(); // the whole ground is only for the pointer
+                self.hover(None);
                 self.hide_at = Some(Instant::now() + Duration::from_secs_f32(n("dock.hide_delay")));
             }
-            Pointer::Press { button, x, y } => self.click(cx, button, x, y),
+            Pointer::Press { button, x, y } => self.press(cx, button, x, y),
             Pointer::Release { button: BTN_LEFT, .. } => {
+                self.drop_app(cx);
                 let now = now_ms();
-                let Some(ai) = self.ai.as_mut() else { return };
-                if ai.orb.gestures.pressed() {
-                    if let Some(g) = ai.orb.gestures.release(now) {
+                if let Some(ai) = self.ai.as_mut() {
+                    if let Some(g) = ai.face.gestures.release(now) {
                         ai.gesture(g, now);
                     }
-                    self.mark_orb(cx);
                 }
             }
             _ => {}
@@ -674,9 +1190,14 @@ impl App for Dock {
             MenuOf::Ai => self.ai.as_ref().map(ai::Ai::menu),
             MenuOf::App(m) => Some(m.entries()),
         };
-        if let Some(entries) = entries {
-            ms.menu = Some(ContextMenu::open(&self.text, entries, ms.anchor, (w as f32, h as f32)));
-        }
+        let Some(entries) = entries else { return };
+        let bounds = (w as f32, h as f32);
+        // Over the middle of its button, a little above the strip.
+        let (x, y, bw, bh) = ms.anchor;
+        let wide = ContextMenu::open(&self.text, entries.clone(), ms.anchor, bounds).rect.2;
+        let over = ((x + (bw - wide) / 2.0).round(), y - 12.0, wide, bh + strip::BOTTOM + 12.0);
+        ms.menu = Some(ContextMenu::open(&self.text, entries, over, bounds));
+        self.take_shot(cx);
         cx.mark(id);
     }
 
@@ -684,7 +1205,9 @@ impl App for Dock {
     fn reopened(&mut self, cx: &mut Cx<Self>, id: Id) {
         if self.id == Some(id) {
             self.geom = None;
-            self.pointer_in = false;
+            self.region = None;
+            self.pointer = None;
+            self.drag = None;
             self.refresh_windows(cx);
         }
     }
@@ -712,31 +1235,72 @@ impl App for Dock {
 
     fn theme_changed(&mut self, cx: &mut Cx<Self>) {
         if let Some(ai) = self.ai.as_mut() {
-            ai.orb.sync_theme();
+            ai.face.sync_theme();
         }
+        let skin = Skin::of(self.tone.tint());
+        self.skins = (skin, skin);
+        self.region = None; // the corners may have changed
+        self.update(cx);
         cx.mark_all();
     }
 
     fn message(&mut self, cx: &mut Cx<Self>, msg: &str) {
         if let Some(rest) = msg.strip_prefix("ai ") {
-            if let Some(ai) = self.ai.as_mut() {
-                if ai.message(rest, now_ms()) == ai::Change::Look {
-                    self.mark_orb(cx);
+            // Its look shows with the field's next step.
+            if self.ai.as_mut().is_some_and(|ai| ai.message(rest, now_ms()) == ai::Change::Room) {
+                self.update(cx);
+                if let Some(id) = self.id {
+                    cx.mark(id);
                 }
             }
-            return;
-        }
-        if msg == "reload" {
-            self.settings = Settings::load();
-            self.apps = apps::load(i18n::language());
-            // lite-chat installed or removed since.
-            if ai::chat_installed() != self.ai.is_some() {
-                self.ai = ai::chat_installed().then(ai::Ai::new);
+        } else if let Some(json) = msg.strip_prefix("player ") {
+            if self.now.player(json) {
+                self.played(cx);
+            } else {
+                self.update(cx);
             }
-            self.geom = None; // the size may have changed
-            self.rebuild(cx);
-            if let Some(id) = self.id {
-                cx.mark(id);
+        } else if let Some((app, tint)) = tone::parse(msg) {
+            if let Some(m) = self.menu.as_ref().filter(|m| m.asked.as_deref() == Some(app)) {
+                cx.set_tint(m.id, tint);
+            }
+            if self.tone.message(msg) {
+                self.retone();
+            }
+        } else {
+            match msg {
+                "media" => {
+                    if self.now.refresh() {
+                        self.played(cx);
+                    }
+                }
+                "cover" => {
+                    if self.now.take() {
+                        self.played(cx);
+                    }
+                }
+                "shot" => {
+                    let Some(ms) = self.menu.as_mut() else { return };
+                    if let (Some(pm), Some(m)) = (ms.shot.as_ref().and_then(|s| s.try_recv().ok()), ms.menu.as_mut()) {
+                        if let Some(r) = m.set_picture(Rc::new(pm)) {
+                            cx.mark_area(ms.id, r);
+                        }
+                    }
+                }
+                "reload" => {
+                    self.settings = Settings::load();
+                    self.apps = apps::load(i18n::language());
+                    // lite-chat installed or removed since.
+                    if ai::chat_installed() != self.ai.is_some() {
+                        self.ai = ai::chat_installed().then(ai::Ai::new);
+                        self.synced = false;
+                    }
+                    self.geom = None; // the size may have changed
+                    self.rebuild(cx);
+                    if let Some(id) = self.id {
+                        cx.mark(id);
+                    }
+                }
+                _ => {}
             }
         }
     }
@@ -748,49 +1312,58 @@ impl App for Dock {
         }
         let running = self.fx.running();
         self.fx_running = !running.is_empty();
-        if let Some(id) = self.id {
-            for i in running {
-                if let Some(&(r, _)) = self.hits.iter().find(|(_, x)| *x == i) {
-                    cx.mark_area(id, lite_ui::geom::inflate(r, 4.0));
+        let moves = self.turn.running() || self.names.iter().any(|n| n.open.running());
+        if let Some(id) = self.id.filter(|_| self.shown()) {
+            if moves || self.moving {
+                cx.mark(id);
+            } else if !running.is_empty() {
+                let (b, p) = self.here();
+                let wide = self.geom.map_or(0.0, |g| g.w as f32);
+                for h in running {
+                    let Hit::App(i) = h else { continue };
+                    let (Some(r), Some(item)) = (p.apps.get(i), self.items.get(i)) else { continue };
+                    let cell = (b.0 + r.0, b.1, r.2, b.3);
+                    cx.mark_area(id, geom::inflate(cell, 2.0));
+                    if !item.focused {
+                        let l = self.label_rect(&self.name_of(item), cell, wide);
+                        cx.mark_area(id, (l.0 - 1.0, l.1 - 1.0, l.2 + 2.0, l.3 + 6.0));
+                    }
                 }
             }
         }
+        self.moving = moves;
         self.slide_to_place(cx);
-        // The AI button: its gestures, the error timeout, the dots' next frame.
-        let now = now_ms();
-        let shown = self.shown();
-        if !self.synced && self.ai.is_some() {
-            // A dock (re)started next to a running chat: ask for its state.
+        if !self.synced {
+            // A dock (re)started next to a window, a running chat and player: what do they do?
             self.synced = true;
-            bus::send(bus::CHAT, "ai sync");
+            self.tone.again();
+            if self.ai.is_some() {
+                bus::send(bus::CHAT, "ai sync");
+            }
+            self.now.start();
         }
+        let now = now_ms();
         if let Some(ai) = self.ai.as_mut() {
-            if let Some(g) = ai.orb.gestures.poll(now) {
+            if let Some(g) = ai.face.gestures.poll(now) {
                 ai.gesture(g, now);
             }
-            if ai.orb.tick(now) && shown {
-                self.mark_orb(cx);
-            }
         }
+        self.step_field(cx, now);
     }
 
     fn animating(&self, id: Id) -> bool {
-        let orb = self.id == Some(id) && self.shown() && self.ai.as_ref().is_some_and(|a| a.orb.animating());
-        self.fx_running || self.slide.running() || orb
+        self.id == Some(id) && self.shown() && (self.fx_running || self.moving || self.slide.running())
     }
 
     fn wake_in(&self) -> Option<Duration> {
         let hide = self.hide_at.map(|t| t.saturating_duration_since(Instant::now()) + Duration::from_millis(5));
         let now = now_ms();
-        let orb = self.ai.as_ref().and_then(|a| {
-            // Hidden, the dots wait: only the gestures and the error timeout run.
-            let at = if self.shown() { a.orb.deadline(now) } else { a.orb.gestures.deadline() };
+        let field = self.ai.as_ref().and_then(|a| {
+            // Unseen, the dots wait: only the gestures and the end of an error count.
+            let at = if self.field_on() && !self.field_waits { a.face.deadline() } else { a.face.hidden_deadline() };
             at.map(|t| Duration::from_micros(((t - now).max(0.0) * 1000.0) as u64 + 500))
         });
-        match (hide, orb) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        }
+        [hide, field].into_iter().flatten().min()
     }
 
     fn fds(&self) -> Vec<BorrowedFd<'_>> {
@@ -816,6 +1389,7 @@ fn main() {
     lite_ui::chrome::load_strings();
     if app::command_line(bus::DOCK, &["reload"]) {
         app::run(bus::DOCK, |cx: &mut Cx<Dock>| {
+            let skin = Skin::of(None);
             let mut dock = Dock {
                 text: Text::new(),
                 settings: Settings::load(),
@@ -824,22 +1398,31 @@ fn main() {
                 windows: Vec::new(),
                 output: (1024, 600),
                 items: Vec::new(),
-                hits: Vec::new(),
+                names: Vec::new(),
                 fx: Fades::default(),
                 fx_running: false,
+                moving: false,
                 id: None,
                 geom: None,
-                pointer_in: false,
+                strip: Strip::fit(&Content::default(), 1.0, 1024.0, false),
+                region: None,
+                pointer: None,
                 hide_at: None,
                 slide: Anim::new(0.0),
                 up: true,
                 margin: 0,
+                tone: tone::Follower::new(bus::DOCK),
+                skins: (skin, skin),
+                turn: Anim::new(1.0),
                 ai: ai::chat_installed().then(ai::Ai::new),
-                orb_rect: None,
+                now: now::Now::default(),
+                drag: None,
                 menu: None,
                 synced: false,
-                under_orb: Backdrop::default(),
+                field_waits: false,
+                under: Backdrop::default(),
             };
+            (dock.fx.fade_in, dock.fx.fade_out) = (HOVER_TIME, HOVER_TIME);
             dock.refresh_windows(cx);
             dock
         });
@@ -860,11 +1443,38 @@ mod tests {
             .collect()
     }
 
+    /// A part of the kept ground is what is painted there, and only of the same strip.
+    #[test]
+    fn the_ground_is_copied_in_place() {
+        theme::register(theme::BASE);
+        let skin = Skin { ground: Color::WHITE, label: Color::WHITE, edge: Color::WHITE, text: Color::WHITE, muted: Color::WHITE, accent: Color::WHITE, dot: Color::WHITE };
+        let key: GroundKey = ((36.0, 40.0, 100.0, 62.0), skin, 1, (20, 10), 1.0);
+        let mut px = Pixmap::new(12, 8).unwrap();
+        for (i, p) in px.data_mut().chunks_exact_mut(4).enumerate() {
+            p.fill(i as u8);
+        }
+        let kept = Backdrop { key: Some(key), at: (4, 1), px: Some(px) };
+        let lay = |x: u32, y: u32, w: u32, h: u32, key: &GroundKey| {
+            let mut to = Pixmap::new(w, h).unwrap();
+            let done = kept.lay(&mut Canvas::new(to.as_mut(), x, y, 20, 10), key);
+            done.then(|| to.data().chunks_exact(4).map(|p| p[0]).collect::<Vec<_>>())
+        };
+        assert_eq!(lay(6, 2, 2, 2, &key), Some(vec![14, 15, 26, 27]));
+        assert_eq!(lay(4, 1, 12, 8, &key).map(|v| v.len()), Some(96));
+        // Outside of it, or of another strip: not here.
+        assert_eq!(lay(3, 2, 2, 2, &key), None);
+        assert_eq!(lay(15, 2, 2, 2, &key), None);
+        assert_eq!(lay(6, 2, 2, 2, &((36.0, 40.0, 120.0, 62.0), skin, 1, (20, 10), 1.0)), None);
+    }
+
     #[test]
     fn app_menu_rows_follow_the_windows() {
-        let mut m = AppMenu { name: "Notes".into(), app: Some(0), pinnable: true, pinned: true, windows: Vec::new(), fullscreen: false };
+        let mut m = AppMenu { name: "Notes".into(), app: Some(0), pinnable: true, pinned: true, ..AppMenu::default() };
+        assert!(matches!(&m.entries()[0], Entry::Heading(n) if n == "Notes"));
         assert_eq!(ids(&m), [app_id::OPEN, app_id::PIN]);
         m.windows = vec![7];
+        // An open one is headed by a picture of its window, with a button to close it.
+        assert!(matches!(&m.entries()[0], Entry::Picture(p) if p.title == "Notes" && p.close.as_ref().is_some_and(|c| c.id == app_id::CLOSE)));
         assert_eq!(ids(&m), [app_id::NEW_WINDOW, app_id::PIN, app_id::FULLSCREEN, app_id::CLOSE]);
         m.windows = vec![7, 9];
         m.pinnable = false;
@@ -874,5 +1484,21 @@ mod tests {
             _ => None,
         });
         assert_eq!(full, Some(false));
+    }
+
+    #[test]
+    fn the_strip_takes_the_tone_of_the_window() {
+        lite_core::theme::init();
+        let near = |a: Color, b: Color| [a.red() - b.red(), a.green() - b.green(), a.blue() - b.blue(), a.alpha() - b.alpha()].iter().all(|d| d.abs() < 0.005);
+        let none = Skin::of(None);
+        assert!(near(none.ground, fade(theme::current().color("palette.tone"), 0.9)));
+        let warm = Skin::of(Some(Tint::new(25.0, 0.05)));
+        assert!(warm.ground != none.ground && warm.accent != none.accent);
+        // Half way is neither, and the text is ahead of the ground.
+        let half = Skin::mix(&none, &warm, 0.5);
+        assert!(half.ground != none.ground && half.ground != warm.ground);
+        assert!(near(Skin::mix(&none, &warm, 0.8).text, warm.text));
+        assert_eq!(Skin::mix(&none, &warm, 1.0), warm);
+        assert!(near(Skin::mix(&none, &warm, 0.0).ground, none.ground));
     }
 }

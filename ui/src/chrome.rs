@@ -417,7 +417,7 @@ pub fn from_menu(entries: &[crate::menu::Entry]) -> Vec<MenuEntry> {
         match e {
             Entry::Item(it) => out.push(MenuEntry::action(it.id, it.label.as_str(), it.icon).on(it.checked).disabled(it.disabled)),
             Entry::Submenu(_, sub) => out.extend(from_menu(sub)),
-            Entry::Heading(_) | Entry::Separator => {}
+            Entry::Heading(_) | Entry::Picture(_) | Entry::Separator => {}
         }
     }
     out

@@ -293,7 +293,7 @@ impl App for Bar {
                     // A panel's own button closes it; any other opens its app.
                     Button::Launcher => bus::send_or_start(bus::LAUNCHER, "toggle"),
                     Button::Power => bus::send_or_start(bus::POWER, "toggle"),
-                    Button::Bell => bus::send_or_start(bus::NOTIFICATIONS, &format!("toggle {} {}", r.0, r.2)),
+                    Button::Bell => bus::send_or_start(bus::NOTIFICATIONS, &format!("toggle {} {}{}", r.0, r.2, self.wmenu.over())),
                     Button::Keyboard => bus::send_or_start(bus::KEYBOARD, "toggle"),
                     Button::Recording => {
                         bus::send("lite-capture", "stop");
@@ -301,7 +301,7 @@ impl App for Bar {
                     // A menu opens under its button.
                     Button::Clock | Button::Chip(_) => {
                         let menu = b.menu().unwrap_or("sound");
-                        bus::send_or_start(bus::QUICK, &format!("toggle {menu} {} {}", r.0, r.2));
+                        bus::send_or_start(bus::QUICK, &format!("toggle {menu} {} {}{}", r.0, r.2, self.wmenu.over()));
                     }
                     Button::Workspace(i) => {
                         if let Some((_, name)) = self.ws_zones.get(i).cloned() {
@@ -325,6 +325,9 @@ impl App for Bar {
     }
 
     fn message(&mut self, cx: &mut Cx<Self>, msg: &str) {
+        if self.wmenu.take_tone(cx, msg) {
+            return;
+        }
         if let Some(titles) = self.wmenu.message(cx, &self.text, msg) {
             if titles {
                 cx.mark(0);

@@ -58,5 +58,19 @@
   "lite.office.unlock": "Atvērt",
   "lite.office.wrongPassword": "Nepareiza parole.",
   "lite.office.weekdays": "pirmdiena,otrdiena,trešdiena,ceturtdiena,piektdiena,sestdiena,svētdiena",
-  "lite.office.months": "janvāris,februāris,marts,aprīlis,maijs,jūnijs,jūlijs,augusts,septembris,oktobris,novembris,decembris"
+  "lite.office.months": "janvāris,februāris,marts,aprīlis,maijs,jūnijs,jūlijs,augusts,septembris,oktobris,novembris,decembris",
+  "lite.office.monthsShort": "jan,feb,mar,apr,mai,jūn,jūl,aug,sep,okt,nov,dec",
+  "lite.office.weekdaysShort": "P ,O ,T ,C ,Pk,S ,Sv",
+  "lite.office.titleOnly": "Tikai virsraksts",
+  "lite.office.centeredText": "Centrēts teksts",
+  "lite.office.hideSlide": "Paslēpt slaidu",
+  "lite.office.hideRows": "Paslēpt rindas",
+  "lite.office.showRows": "Rādīt rindas",
+  "lite.office.hideColumns": "Paslēpt kolonnas",
+  "lite.office.showColumns": "Rādīt kolonnas",
+  "lite.office.openLink": "Atvērt saiti",
+  "lite.office.linkFailed": "Šo saiti nevar atvērt",
+  "lite.office.notAllowed": "Šī šūna nepieņem šādu vērtību",
+  "lite.office.chart.radar": "Radara",
+  "lite.office.chart.scatter": "Izkliedes"
 }

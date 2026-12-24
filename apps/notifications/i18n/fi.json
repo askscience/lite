@@ -1,18 +1,17 @@
 {
-  "notif.title": "Ilmoitukset",
   "notif.dnd": "Älä häiritse",
   "notif.dndOn": "Älä häiritse on päällä",
   "notif.clear": "Tyhjennä kaikki ilmoitukset",
-  "notif.remove": "Poista",
   "notif.empty": "Ei ilmoituksia",
   "notif.emptyBody": "Sovellusten ilmoitukset tulevat tänne, jotta voit palata niihin.",
   "notif.today": "Tänään",
   "notif.earlier": "Aiemmin",
   "notif.count.one": "{count} ilmoitus",
   "notif.count.other": "{count} ilmoitusta",
-  "ui.dismissNotification": "Hylkää ilmoitus",
   "lite.notifications.yesterday": "Eilen",
   "lite.notifications.months": "tammi,helmi,maalis,huhti,touko,kesä,heinä,elo,syys,loka,marras,joulu",
   "lite.notifications.date": "{weekday} {day} {month}",
-  "lite.notifications.weekdays": "ma,ti,ke,to,pe,la,su"
+  "lite.notifications.weekdays": "ma,ti,ke,to,pe,la,su",
+  "lite.notifications.new.one": "{count} uusi ilmoitus",
+  "lite.notifications.new.other": "{count} uutta ilmoitusta"
 }

@@ -1,4 +1,9 @@
 {
   "lite.launcher.search": "Otsi rakendusi, seadeid ja faile",
-  "lite.launcher.nothing": "Tulemusi pole"
+  "lite.launcher.nothing": "Tulemusi pole",
+  "lite.launcher.open": "Avatud",
+  "launcher.search": "Otsi",
+  "hud.settings": "Seaded",
+  "chat.toolCard.family.files": "Failid",
+  "plugins.categoryAll": "Kõik"
 }

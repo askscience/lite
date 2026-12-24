@@ -58,5 +58,19 @@
   "lite.office.unlock": "Ava",
   "lite.office.wrongPassword": "Vale parool.",
   "lite.office.weekdays": "esmaspäev,teisipäev,kolmapäev,neljapäev,reede,laupäev,pühapäev",
-  "lite.office.months": "jaanuar,veebruar,märts,aprill,mai,juuni,juuli,august,september,oktoober,november,detsember"
+  "lite.office.months": "jaanuar,veebruar,märts,aprill,mai,juuni,juuli,august,september,oktoober,november,detsember",
+  "lite.office.monthsShort": "jaan ,veebr,märts,apr  ,mai  ,juuni,juuli,aug  ,sept ,okt  ,nov  ,dets ",
+  "lite.office.weekdaysShort": "E,T,K,N,R,L,P",
+  "lite.office.titleOnly": "Ainult pealkiri",
+  "lite.office.centeredText": "Keskele joondatud tekst",
+  "lite.office.hideSlide": "Peida slaid",
+  "lite.office.hideRows": "Peida read",
+  "lite.office.showRows": "Näita ridu",
+  "lite.office.hideColumns": "Peida veerud",
+  "lite.office.showColumns": "Näita veerge",
+  "lite.office.openLink": "Ava link",
+  "lite.office.linkFailed": "Seda linki ei saa avada",
+  "lite.office.notAllowed": "See lahter ei võta seda väärtust vastu",
+  "lite.office.chart.radar": "Radar",
+  "lite.office.chart.scatter": "Punkt"
 }

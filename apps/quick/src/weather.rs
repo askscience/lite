@@ -1,23 +1,39 @@
-//! The weather menu (LiteAura's `weatherMenu.js`): the current conditions and
-//! the next five days at the place. The bar fetches and caches the readings
-//! (lite-sys `weather`); this only draws the cache, and on an open with nothing
-//! cached asks the bar for a reading.
+//! The weather menu (LiteAura's `weatherMenu.js`): the temperature as the figure, the
+//! conditions under it, the next hours and the next days at the place. The bar fetches
+//! and caches the readings (lite-sys `weather`); this only draws the cache, and asks the
+//! bar for a new one when it opens on an old one and when its button is pressed.
+
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use lite_core::bus;
-use lite_sys::weather::{self, Weather};
-use lite_ui::hudmenu;
-use lite_core::theme;
-use lite_ui::{i18n, icon, Canvas, Text, Weight, R};
+use lite_sys::weather::{self, Hour, Weather};
+use lite_ui::hudmenu::{Figure, Line, Part, Round};
+use lite_ui::{i18n, icon, text, theme, Canvas, Text, Weight, R};
 
-use crate::menu::{Menu, Out, Paint};
+use crate::calendar::{capital, weekday_name};
+use crate::menu::{Menu, Out};
+
+/// The round button: a new reading.
+const RELOAD: u32 = 1;
+/// The days, from here on.
+const DAY: u32 = 10;
+/// The hours, painted here.
+const HOURS: u32 = 100;
+const HOURS_N: usize = 6;
+/// The space over them, and their height.
+const HOURS_OVER: f32 = 16.0;
+const HOURS_H: f32 = 70.3;
+/// The days after today.
+const DAYS_N: usize = 4;
 
 pub struct WeatherMenu {
     w: Option<Weather>,
+    hours: Vec<Hour>,
 }
 
 impl WeatherMenu {
     pub fn new() -> WeatherMenu {
-        WeatherMenu { w: None }
+        WeatherMenu { w: None, hours: Vec::new() }
     }
 }
 
@@ -46,14 +62,6 @@ pub fn weekday0(date: &str) -> Option<usize> {
     Some((days + 4).rem_euclid(7) as usize)
 }
 
-/// "Today", then short weekday names (LiteAura's `forecastDayLabel`).
-fn day_label(date: &str, index: usize) -> String {
-    if index == 0 {
-        return i18n::t("weather.today").to_string();
-    }
-    weekday0(date).map(|w| i18n::t(WEEKDAY_KEYS[w]).to_string()).unwrap_or_default()
-}
-
 /// The translated label of a WMO code, the English table as the fallback.
 pub fn code_label(code: i64) -> &'static str {
     match i18n::tn("weather.code", &code.to_string()) {
@@ -62,43 +70,28 @@ pub fn code_label(code: i64) -> &'static str {
     }
 }
 
-const HEAD_H: f32 = 52.0;
-const META_H: f32 = 22.0;
-const DAY_H: f32 = 31.0;
-const EMPTY_H: f32 = 56.0;
+/// The figure of a reading: "14°", "Partly cloudy · feels like 12°".
+fn now(w: &Weather) -> Figure {
+    let t = weather::temp_text(w.temp);
+    let (value, unit) = match t.strip_suffix('°') {
+        Some(n) => (n.to_string(), "°"),
+        None => (t, ""),
+    };
+    let mut sub = code_label(w.code).to_string();
+    if w.feels.is_some() {
+        sub = format!("{sub} · {}", i18n::tf("lite.quick.feelsLike", &[("temp", &weather::temp_text(w.feels))]));
+    }
+    Figure { value, unit: unit.into(), sub, ..Figure::default() }
+}
+
+fn unix() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
+}
 
 impl Menu for WeatherMenu {
-    fn width(&self) -> f32 {
-        hudmenu::WIDTH
-    }
-
-    fn right_aligned(&self) -> bool {
-        false
-    }
-
-    fn height(&mut self, _text: &Text, max: f32) -> f32 {
-        let days = self.w.as_ref().map(|w| w.daily.len()).unwrap_or(0);
-        let body = if days > 0 { META_H + days as f32 * DAY_H + 6.0 } else { EMPTY_H };
-        (HEAD_H + body).min(max)
-    }
-
-    fn paint(&mut self, cv: &mut Canvas, p: &mut Paint, r: R) {
-        hudmenu::popup(cv, r, theme::c("panel.card"));
-        let (fg, dim, accent) = (theme::fg(), theme::dim(), theme::accent());
-        let x = r.0 + 12.0;
-        let w = r.2 - 24.0;
-        let y = r.1 + 10.0;
-        let wt = self.w.clone().filter(|w| !w.daily.is_empty());
-        let (code, temp, label) = match &wt {
-            Some(w) => (w.code, weather::temp_text(w.temp), code_label(w.code).to_string()),
-            None => (-1, "—".into(), i18n::t("weather.locating").to_string()),
-        };
-        let ink = if wt.is_some() { accent } else { dim };
-        icon::draw(cv, if code < 0 { "insights/weather-cloud" } else { weather::icon(code) }, x + 15.0, y + 18.0, 30.0, ink);
-        p.text.draw(cv, &temp, x + 40.0, y + 20.0, 21.0, Weight::Medium, fg);
-        p.text.draw_fit(cv, &label, x + 40.0, y + 36.0, 11.5, Weight::Medium, dim, w - 40.0);
-        let mut yy = r.1 + HEAD_H;
-        let Some(wt) = wt else {
+    fn parts(&mut self) -> Vec<Part> {
+        let button = |icon| vec![Round { id: RELOAD, icon, name: i18n::t("plugins.refresh").into(), on: false, disabled: false }];
+        let Some(w) = self.w.as_ref().filter(|w| !w.daily.is_empty()) else {
             let (title, body) = if self.w.is_some() {
                 ("weather.unavailable", "weather.unavailableBody")
             } else if lite_sys::link::online() {
@@ -106,30 +99,44 @@ impl Menu for WeatherMenu {
             } else {
                 ("weather.offline", "weather.offlineBody")
             };
-            p.text.draw_fit(cv, i18n::t(title), x, yy + 18.0, 12.5, Weight::Medium, fg, w);
-            p.text.draw_fit(cv, i18n::t(body), x, yy + 36.0, 11.0, Weight::Regular, dim, w);
-            return;
+            let f = Figure { value: "—".into(), off: true, sub: i18n::t(title).into(), buttons: button("insights/weather-cloud"), ..Figure::default() };
+            return vec![Part::Figure(f), Part::Note(i18n::t(body).into())];
         };
-        let meta = [wt.timezone.clone().unwrap_or_default(), "Open-Meteo".to_string()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
-        p.text.draw_fit(cv, &meta, x, yy + 10.0, 10.0, Weight::Regular, dim, w);
-        yy += META_H;
-        let (dx, dw) = (r.0 + 14.0, r.2 - 28.0);
-        for (i, d) in wt.daily.iter().enumerate() {
-            let base = yy + 19.0;
-            let right = dx + dw;
-            p.text.draw_fit(cv, &day_label(&d.date, i), dx, base, 11.5, Weight::Regular, fg, dw - 110.0);
-            icon::draw(cv, weather::icon(d.code), right - 66.0 - 8.0 - 9.0, yy + 15.0, 18.0, accent);
-            let min_x = p.text.draw_right(cv, &weather::temp_text(d.min), right, base, 11.5, Weight::Regular, dim);
-            p.text.draw_right(cv, &weather::temp_text(d.max), min_x - 6.0, base, 11.5, Weight::Medium, fg);
-            yy += DAY_H;
+        let mut v = vec![Part::Figure(Figure { buttons: button(weather::icon(w.code)), ..now(w) })];
+        let hours = w.next_hours(unix(), HOURS_N);
+        if hours.len() == HOURS_N {
+            // The first of them tells which they are, the reading what they say.
+            let first: u64 = hours[0].time.bytes().filter(u8::is_ascii_digit).fold(0, |n, d| n * 10 + (d - b'0') as u64);
+            self.hours = hours.to_vec();
+            v.push(Part::Own { id: HOURS, h: HOURS_OVER + HOURS_H, state: first ^ (w.at << 20), zones: Vec::new() });
+        }
+        v.push(Part::Heading(format!("{} · Open-Meteo", i18n::t("lite.quick.nextDays")), Vec::new()));
+        for (i, d) in w.daily.iter().skip(1).take(DAYS_N).enumerate() {
+            let title = weekday0(&d.date).map(|w| capital(weekday_name(w))).unwrap_or_default();
+            let value = format!("{} / {}", weather::temp_text(d.min), weather::temp_text(d.max));
+            v.push(Part::Row(Line { id: DAY + i as u32, icon: weather::icon(d.code), title, value, ..Line::default() }));
+        }
+        v
+    }
+
+    fn own(&self, cv: &mut Canvas, text: &mut Text, _id: u32, r: R, _hover: &dyn Fn(u32) -> f32) {
+        let th = theme::current();
+        let (fg, muted) = (th.color("palette.text"), th.color("palette.muted"));
+        let y = r.1 + HOURS_OVER;
+        let line = (HOURS_H - 34.0) / 2.0;
+        let pitch = (r.2 + 4.0) / HOURS_N as f32;
+        for (i, h) in self.hours.iter().enumerate() {
+            let cx = r.0 + (i as f32 + 0.5) * pitch - 2.0;
+            text.draw_center(cv, h.time.get(11..13).unwrap_or(""), cx, text::baseline(y, line, 12.5), 12.5, Weight::Regular, muted);
+            icon::draw(cv, weather::hour_icon(h), cx, y + line + 17.0, 20.0, fg);
+            text.draw_center(cv, &weather::temp_text(h.temp), cx, text::baseline(y + line + 34.0, line, 12.5), 12.5, Weight::Bold, fg);
         }
     }
 
-    fn zones(&self) -> &[(R, u32)] {
-        &[]
-    }
-
-    fn press(&mut self, _id: u32, _x: f32, _y: f32) -> Out {
+    fn press(&mut self, id: u32, _at: Option<f32>) -> Out {
+        if id == RELOAD {
+            bus::send(bus::BAR, "weather");
+        }
         Out::None
     }
 
@@ -151,6 +158,38 @@ impl Menu for WeatherMenu {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use lite_sys::weather::Day;
+
+    #[test]
+    fn a_reading_makes_the_menu() {
+        i18n::load_str(include_str!("../i18n/en.json"), None);
+        let day = |date: &str| Day { date: date.into(), code: 61, min: Some(8.0), max: Some(12.2) };
+        let w = Weather {
+            place: "Rome".into(),
+            lat: 0.0,
+            lon: 0.0,
+            timezone: None,
+            code: 2,
+            temp: Some(14.2),
+            feels: Some(12.0),
+            hourly: Vec::new(),
+            offset: 0,
+            daily: vec![day("2026-12-23"), day("2026-12-24"), day("2026-12-25")],
+            at: 0,
+        };
+        let f = now(&w);
+        assert_eq!((f.value.as_str(), f.unit.as_str(), f.sub.as_str()), ("14", "°", "Partly cloudy · feels like 12°"));
+        assert_eq!(now(&Weather { temp: None, feels: None, ..w.clone() }).value, "—");
+        let mut m = WeatherMenu { w: Some(w), hours: Vec::new() };
+        // Today is the figure; without hours their row is left out.
+        let v = m.parts();
+        assert_eq!(v.len(), 4);
+        assert!(matches!(&v[2], Part::Row(l) if l.title == "Thursday" && l.value == "8° / 12°"));
+        m.w = None;
+        assert!(matches!(&m.parts()[..], [Part::Figure(f), Part::Note(_)] if f.off));
+    }
+
     #[test]
     fn weekdays_from_dates() {
         assert_eq!(super::weekday0("2026-12-21"), Some(1));

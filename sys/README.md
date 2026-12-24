@@ -16,6 +16,7 @@ OpenRC and wpa_supplicant.
 | `mixer` | outputs and inputs, volume, mute, the default device | a sound server through `pactl` when its socket exists, else ALSA's kernel control interface (`/dev/snd/controlC*` ioctls, no libasound: a static musl binary cannot load it); events from `pactl subscribe` or the control device |
 | `rfkill` | radio state and switch | `/sys/class/rfkill`, events and switching through `/dev/rfkill`, else `lite-powerctl rfkill` |
 | `link` | interfaces, Wi-Fi signal, online, the bar's network chip | sysfs, `/proc/net/wireless`, `/proc/net/route`; events from an rtnetlink socket |
+| `media` | what plays: title, artist, cover, play and pause (the lock screen, the dock) | Lite Music's messages, else MPRIS on the session bus |
 | `power` | battery charge, state, time left | `/sys/class/power_supply` |
 | `helper` | privileged actions | `doas -n` then `sudo -n` on `<prefix>/sbin/lite-powerctl` |
 | `weather` | the reading and its cache | Open-Meteo (forecast, and geocoding of the place); `~/.cache/lite/weather.json`; the fetch only with the `fetch` feature |

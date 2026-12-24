@@ -82,14 +82,18 @@ pub const ENTRIES: &[Entry] = &[
     // Laid over the blur, under the body: darkens or colors the frost.
     Entry::color("glass.tint", "@shade/0%"),
     Entry::number("glass.bar", "0.6", 0.2, 1.0, 0.05),
-    Entry::number("glass.dock", "0.6", 0.2, 1.0, 0.05),
+    Entry::number("glass.dock", "0.9", 0.2, 1.0, 0.05),
     Entry::number("glass.panel", "0.75", 0.2, 1.0, 0.05),
     Entry::number("glass.menu", "0.8", 0.2, 1.0, 0.05),
 ];
 
 /// The layer namespaces SwayFX blurs (`layer_effects` in sway-swayfx.conf).
 pub const LAYER_NAMESPACES: &[&str] =
-    &["lite-bar", "lite-bar-menu", "lite-dock", "lite-dock-menu", "lite-quick", "lite-power", "lite-launcher", "lite-settings", "lite-theme", "lite-chat", "lite-notifications", "lite-keyboard", "lite-clipboard", "lite-widgets"];
+    &["lite-bar", "lite-bar-menu", "lite-dock", "lite-dock-menu", "lite-quick", "lite-power", "lite-launcher", "lite-settings", "lite-theme", "lite-chat", "lite-notifications", "lite-notifications-center", "lite-keyboard", "lite-clipboard", "lite-widgets"];
+
+/// Those whose panels stand in an opaque tone ([`crate::hudmenu::ground`], the launcher):
+/// what is behind them is blurred only for a person who turned the glass on.
+const OPAQUE_NAMESPACES: &[&str] = &["lite-bar-menu", "lite-quick", "lite-power", "lite-launcher", "lite-notifications-center", "lite-clipboard"];
 
 // ---------- mode ----------
 
@@ -132,6 +136,17 @@ pub fn mode() -> Mode {
         _ if can => Mode::Compositor,
         _ => Mode::Off,
     }
+}
+
+/// Whether the menus of the bar are glass too: only when the person says so
+/// (`style.blur` `on`), else they stand in their tone.
+pub fn menus() -> bool {
+    theme::current().choice("style.blur") == "on"
+}
+
+/// Whether the compositor blurs what is under the layer surfaces of `namespace`.
+pub fn blurs(namespace: &str) -> bool {
+    mode() == Mode::Compositor && (menus() || !OPAQUE_NAMESPACES.contains(&namespace))
 }
 
 /// How `kind` is drawn (the same for every kind; a window whose place on the
@@ -206,12 +221,22 @@ pub fn fill(cv: &mut Canvas, kind: Kind, r: R, radius: f32, color: Color) {
     }
 }
 
+/// The runtime filled the `w` x `h` device pixels of the window being painted with the
+/// opaque `color`: [`fill_window`] need not do it again.
+pub(crate) fn window_filled(color: Color, w: u32, h: u32) {
+    BASE.with(|b| b.set(Some((color.to_color_u8(), w, h))));
+}
+
 /// Paints a window's whole body (what apps did with `cv.fill(panel)`): under
 /// real blur `color` at `style.window_opacity`, replacing the runtime's base of
 /// the same opacity; over the wallpaper copy nothing (the runtime laid it with
 /// the body, [`window_base`]); otherwise `color` over the opaque base.
 pub fn fill_window(cv: &mut Canvas, color: Color) {
     let c = body(Kind::Window, color);
+    // The runtime has just filled it with this very color.
+    if BASE.with(Cell::take) == Some((c.to_color_u8(), cv.raw_width(), cv.raw_height())) {
+        return;
+    }
     // Only under real blur does the body replace the runtime's base (which is
     // then at the same opacity); otherwise a translucent theme color is laid
     // over the opaque base, so no window shows the desktop through it.
@@ -239,6 +264,8 @@ pub fn card(cv: &mut Canvas, kind: Kind, r: R, radius: f32, color: Color) {
 // ---------- windows over the wallpaper copy ----------
 
 thread_local! {
+    /// What the window being painted was just filled with, and the size of its canvas.
+    static BASE: Cell<Option<(resvg::tiny_skia::ColorU8, u32, u32)>> = const { Cell::new(None) };
     /// The window being painted got the frosted base ([`window_base`]).
     static WINDOW_BASE: Cell<bool> = const { Cell::new(false) };
     static TRACKER: RefCell<Option<Tracker>> = const { RefCell::new(None) };
@@ -324,6 +351,7 @@ pub fn window_base(area: &mut [u8], lw: u32, lh: u32, off: (u32, u32), scale: f3
 
 /// The window base of the last [`window_base`] is done with.
 pub fn window_painted() {
+    BASE.with(Cell::take);
     WINDOW_BASE.with(|b| b.set(false));
 }
 
@@ -882,8 +910,8 @@ pub fn swayfx_commands() -> Vec<String> {
         return Vec::new();
     }
     let t = theme::current();
-    let on = mode() == Mode::Compositor;
-    let state = if on { "enable" } else { "disable" };
+    let word = |on: bool| if on { "enable" } else { "disable" };
+    let state = word(mode() == Mode::Compositor);
     let mut v = vec![
         format!("blur_radius {}", t.num("style.blur_radius").round() as i32),
         format!("blur_passes {}", t.num("style.blur_passes").round() as i32),
@@ -897,6 +925,7 @@ pub fn swayfx_commands() -> Vec<String> {
     v.push(format!("shadow_color {color}"));
     v.push(format!("shadow_inactive_color {color}"));
     for ns in LAYER_NAMESPACES {
+        let state = word(blurs(ns));
         v.push(format!("layer_effects \"{ns}\" \"blur {state}\""));
     }
     v

@@ -151,21 +151,28 @@ keys of `session/sway-config` run these ([session.md](session.md#gestures)).
 
 ## lite-dock
 
-The AI button first (when lite-chat is installed), then the pinned apps in the
-user's order, then running apps that are not pinned. Under a running app, one dot
-per window (up to three), blue when it has the focus.
+One strip in the tone of the window in use, with bare icons. From the left: the
+assistant's dots melting into the strip (when lite-chat is installed), the pinned
+apps in the user's order, the running apps that are not pinned, and what plays. The
+app in use shows its name in the accent, the other open ones have a dot; under the
+pointer an icon grows and its name shows over the strip.
+
+The tone is the one the window in use wears, asked from its app
+([lite-ui.md](lite-ui.md#tone)); with a sober app, another program's window or no
+window it is the theme's own.
 
 | Input | Action |
 |---|---|
 | left click | open the app; if it runs, focus it; if focused, go to its next window |
 | middle click | open a new window of the app |
-| right click | the app's menu (LiteAura's tray menu): its name, Open (New window when it runs), Keep in the dock (checked when pinned), then Full screen (Exit full screen) and Close window for its focused window, Close all windows when it has several |
+| drag a pinned app | give it another place in the row (kept at the release) |
+| right click | the app's menu (LiteAura's tray menu): a picture of its window with a close button (only its name when it is not open), Open (New window when it runs), Keep in the dock (checked when pinned), then Full screen (Exit full screen) and Close window for its focused window, Close all windows when it has several |
 
-### The AI button
+### The assistant's dots
 
-LiteAura's sphere, icon-sized and round (lite-ui `orb`, [lite-ui.md](lite-ui.md#orb-and-dots)):
-a plate in the `orb.style` of the theme with the dots of LiteAura's voice bar on
-it. The gestures follow LiteAura (primary button only):
+A field of dots with a wave through it (lite-ui `assistant`,
+[lite-ui.md](lite-ui.md#assistant)), without a text or a button. The gestures follow
+LiteAura (primary button only):
 
 | Input | Action |
 |---|---|
@@ -178,18 +185,34 @@ What it shows, from lite-chat's `ai ...` messages:
 
 | State | Look |
 |---|---|
-| disabled, warming | muted dots at 45% |
-| idle | one still frame of faint dots, then no frames at all |
-| listening, conversation, speaking | the audio look: the dots follow `ai level` |
-| processing | three hopping dots, or the glyph of the running tool (`ai step`) |
-| error | the error color for two seconds, then idle |
-| the assistant asks (`ai asks 1`) | an accent ring that breathes (still under reduced motion) |
+| idle | a calm wave, 10 steps a second (6 on a machine with two cores or fewer) |
+| under the pointer, or the assistant waits for an answer (`ai asks 1`) | a livelier wave |
+| listening, conversation, processing, speaking | the full wave |
+| disabled, warming | faint dots that do not move |
+| error | the danger color for two seconds, then idle |
 
-Pressed, it shrinks a little and sinks one pixel. Listening and speaking are
-lite-chat's, through the voice daemon ([lite-voice](#lite-voice)); without it a
-listen request opens the chat, says voice is unavailable, and turns the button
-red for two seconds. lite-settings sets the plate, effect, what the dots react to and the
-roundness under Appearance, Assistant, with a live preview.
+The wave stands still while the dock is hidden, the screen is off, a window is full
+screen or motion is reduced. In plain greys (`style.content_color` `grey`) it stands still
+at rest too, and moves under the pointer and while the assistant is busy. Listening and speaking are lite-chat's, through the voice
+daemon ([lite-voice](#lite-voice)); without it a listen request opens the chat, says
+voice is unavailable, and the dots turn red for two seconds.
+
+### What plays
+
+Lite Music, or another player on the session bus (MPRIS): the pause button, the title and
+the artist, and the cover melting into the strip. A click beside the button opens Lite
+Music when it is the one that plays. Nothing plays: nothing is there. The dock reads
+covers from files only; of a cover from the network it shows the copy Lite Music keeps.
+
+### Room
+
+The strip is as wide as what is on it. On a screen up to 1240 px, and while the chat is
+open, the music has no title; up to 1100 px the icons are closer; when it still does not
+fit, the dots' end gets shorter, then the whole strip smaller. The three sizes in
+Settings are the same strip smaller and larger.
+
+In plain greys the strip is one opaque grey with a small shadow, the dots' end is a little
+shorter and does not fade out, and the cover is a small square instead of melting in.
 
 With intellihide on, the dock slides away 0.7 s after a window starts to cover it,
 and comes back when the pointer touches the bottom edge. It slides by its layer
@@ -197,24 +220,28 @@ margin, so sway moves the picture and nothing is repainted. Hidden, it is a
 transparent strip along the bottom edge that catches the pointer.
 
 - Messages: `reload` (settings or installed apps changed); `ai ...` from
-  lite-chat ([messages.md](messages.md)). Sends `ai sync` to lite-chat at start and
-  the button's commands (`show`, `new`, `listen single`, ...).
+  lite-chat, `player ...` from Music's player, `tone is ...` from the window in use
+  ([messages.md](messages.md)). Sends `ai sync` to lite-chat at start and
+  the gestures' commands (`show`, `new`, `listen single`, ...).
 - Reads: `settings.conf` (`dock`, `intellihide`, `dock_size`, `pinned`), desktop
   entries, sway's window list and events.
 - Writes: `settings.conf` (pins), then sends `reload` to the others.
 
 ## lite-launcher
 
-A full-screen panel: a search field and the grid of installed apps (from desktop
-entries, Flatpak exports included). A dot marks the ones that are running.
+The whole screen under the bar, in the tone of the window in use going over to the
+page: the search in large words, the running apps, then all the others (from desktop
+entries, Flatpak exports included) with their icons in the person's icon set. A dot marks
+the ones that are running. Eight apps a line, smaller on a low screen (1024x600 shows
+them all), four on a narrow one.
 
 | Input | Action |
 |---|---|
-| typing | filters by name; under the apps, the settings and the files and folders of the home whose name matches |
-| arrows | move the selection |
-| Enter, click | opens the selected app, or goes to its window when it is running |
+| typing | filters by name and chooses the first; under the apps, the settings and the files and folders of the home whose name matches, in two columns |
+| arrows | move the choice, from the apps to what is under them too |
+| Enter, click, the round button | opens what is chosen, or goes to its window when it is running |
 | Shift+Enter, middle click | opens another copy |
-| wheel | more rows, when they do not all fit |
+| wheel | scrolls, when not all of it fits |
 | Esc, click outside | closes |
 | right click on an app | pin to the dock or unpin |
 
@@ -300,29 +327,32 @@ lite-clipboard [open|close|toggle|clear]
 The top bar's menus, as LiteAura's (`clockMenu.js`, `weatherMenu.js`,
 `networkMenu.js`, `bluetoothMenu.js`, `audioMenu.js`, `batteryMenu.js`). One
 process hosts them and shows one at a time, under the bar button that asked; a
-click outside or Esc closes it. Each is drawn from lite-ui's `hudmenu` parts
-(the hero with its big value, mono section labels, 40 px rows, slider rows), so
-they look alike.
+click outside or Esc closes it. Each is a list of lite-ui's `hudmenu` parts (a large
+figure with a line under it and a switch or round buttons beside it, small headings,
+sliders, rows, the chosen one filled), so they look alike, and only the parts that
+changed are painted again. They stand in the tone of the window in use, opaque; with
+the glass turned on (`style.blur`) what is behind them shows through.
 
-- **calendar**: the month grid with today in the accent and a dot on days with
-  events, the time now (seconds, and the zone), the chosen day's events and Open
-  Calendar. Events come from lite-calendar's own store through `lite-calendar
+- **calendar**: the time now with its seconds, the day and the zone, the month with today
+  filled and a dot on days with events, the chosen day's events in their calendars'
+  colors and Open Calendar. Events come from lite-calendar's own store through `lite-calendar
   --mcp` (`calendar_list` for the month), asked on a thread when the menu opens
   or the month changes. Page Up and Page Down change the month. Without
   lite-calendar the menu says so. The next alarm stands under the time: lite-clock
   leaves it in `~/.local/share/lite/clock/next-alarm`.
-- **weather**: the conditions now and five days, from the cache the bar writes.
-  Opened with an old reading, it asks the bar for a new one.
-- **network**: the Wi-Fi switch, the connection (signal, security, band,
-  address), the networks around with a password dialog for a secured one,
+- **weather**: the temperature, the conditions and what it feels like, the next six
+  hours and four days, from the cache the bar writes. Opened with an old reading, or by
+  its round button, it asks the bar for a new one.
+- **network**: the network in use and its signal with the Wi-Fi switch, the networks
+  around (the one in use with its security, band and address) with a password dialog for a secured one,
   the saved networks with Forget, and a wired line. The plus joins a network that
   hides its name. Works with NetworkManager,
   iwd or wpa_supplicant, found at run time.
-- **bluetooth**: the switch, connected, paired and nearby devices (a scan of
-  12 s), connect, disconnect, forget with a confirmation. A device being paired may
+- **bluetooth**: the device in use and its battery with the switch, the devices the
+  machine knows and the nearby ones (a scan of 12 s), connect, disconnect, forget with a confirmation. A device being paired may
   ask to compare a number, to type one on it, or for its PIN. BlueZ over D-Bus.
-- **sound**: the output volume as a big percentage, the output and input
-  sliders with their mute buttons and devices. A sound server through `pactl`
+- **sound**: the output volume as a big percentage, the output, input and apps'
+  sliders with their mute buttons, and the devices. A sound server through `pactl`
   when one runs, else ALSA's mixer through the kernel's control device; with
   ALSA, choosing a device writes `~/.config/lite/audio.conf`, which lite-audio
   reads.
@@ -360,7 +390,8 @@ wake the host with `refresh <menu>`. Radios are switched through
 
 ## lite-power
 
-The power menu under the power button: Lock, Suspend, Log out, Restart, Shut down.
+The power menu under the power button, in the look of the app menus of the bar: Lock,
+Suspend, Log out, Restart, Shut down.
 
 - Restart and Shut down ask first. What the machine cannot do (sleep in a virtual
   machine) is not listed: the kernel's `/sys/power/state` and logind tell.
@@ -543,11 +574,9 @@ lite-chat ask <text>             # open the panel and send <text>
 lite-chat new                    # also: history, stop, think on|off, listen single, ...
 ```
 
-It keeps lite-dock's AI button up to date: panel open or not, working, the tool
-it runs, a card waiting while closed, thinking on, off or unsupported, the
+It keeps the assistant's dots in lite-dock up to date: panel open or not, working, a card waiting while closed, thinking on, off or unsupported, the
 assistant's name ([messages.md](messages.md)). Voice goes through lite-voice:
-`listen` asks the daemon to listen once (the dots follow its levels, relayed as
-`ai level`), the words heard are the question, and the answer is read aloud
+`listen` asks the daemon to listen once (the dots show the full wave), the words heard are the question, and the answer is read aloud
 after a spoken question (or always, or never: Settings › Voice). Without
 lite-voice installed `listen` says voice is unavailable; `wake-word` is
 ignored for now ([voice.md](voice.md#the-chat-and-the-dock)).
@@ -785,10 +814,13 @@ the other two have the same folder under `calc/` and `impress/`.
 Spreadsheets, ported from LiteAura's Calc plugin
 ([apps/calc/README.md](../apps/calc/README.md)).
 
-- `.xlsx`, `.ods` and CSV; formulas, number formats in the user's language,
-  borders and colors, sort, filter, frozen panes, charts, several sheets.
-- When only cells changed, the original file keeps every other byte; otherwise
-  it asks before dropping what it does not know.
+- `.xlsx`, `.ods` and CSV; formulas with 437 functions, number formats in the user's
+  language, borders and colors, sort, filter, frozen panes, charts, several sheets.
+- Shows what files carry: notes, links, lists of allowed values, conditional formats,
+  sparklines, table looks, pictures, shapes, tab colors, sheets from right to left; prints with their page setup.
+- A save changes only what was edited inside the original file; saving in the other
+  format names what that one cannot hold before writing.
+- Workbooks with a password open after asking for it and are saved with it.
 - Only the cells on screen are laid out and painted.
 
 ```sh
@@ -805,7 +837,9 @@ Presentations, ported from LiteAura's Impress plugin
 - `.odp` and `.pptx`; six layouts, five themes, pictures, tables, text boxes and
   shapes with handles and guides, notes, transitions, lists point by point.
 - Full screen with F5; PDF export, a page a slide.
-- A deck of another program loses its design when written: it asks first.
+- A deck of another program keeps its design: it is edited in its own file, or
+  written with its masters, layouts and effects in the other format.
+- Decks with a password open after asking for it and are saved with it.
 
 ```sh
 lite-impress [FILE]       # the window

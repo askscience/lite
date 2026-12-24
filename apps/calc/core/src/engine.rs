@@ -32,6 +32,7 @@ pub const MAX_COLS: u32 = 16_384;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ErrorKind {
+    Null,
     Div0,
     Value,
     Name,
@@ -40,11 +41,14 @@ pub enum ErrorKind {
     NA,
     Circ,
     Parse,
+    /// A list with no room for its values, as the file says.
+    Spill,
 }
 
 impl ErrorKind {
     pub fn code(self) -> &'static str {
         match self {
+            ErrorKind::Null => "#NULL!",
             ErrorKind::Div0 => "#DIV/0!",
             ErrorKind::Value => "#VALUE!",
             ErrorKind::Name => "#NAME?",
@@ -53,11 +57,21 @@ impl ErrorKind {
             ErrorKind::NA => "#N/A",
             ErrorKind::Circ => "#CIRC!",
             ErrorKind::Parse => "#ERROR!",
+            ErrorKind::Spill => "#SPILL!",
+        }
+    }
+
+    /// As `.xlsx` files have it: Excel does not read codes it does not know.
+    pub fn file_code(self) -> &'static str {
+        match self {
+            ErrorKind::Circ | ErrorKind::Parse | ErrorKind::Spill => "#VALUE!",
+            k => k.code(),
         }
     }
 
     pub fn from_code(code: &str) -> Option<ErrorKind> {
         Some(match code.trim() {
+            "#NULL!" => ErrorKind::Null,
             "#DIV/0!" => ErrorKind::Div0,
             "#VALUE!" => ErrorKind::Value,
             "#NAME?" => ErrorKind::Name,
@@ -66,6 +80,7 @@ impl ErrorKind {
             "#N/A" => ErrorKind::NA,
             "#CIRC!" => ErrorKind::Circ,
             "#ERROR!" => ErrorKind::Parse,
+            "#SPILL!" => ErrorKind::Spill,
             _ => return None,
         })
     }
@@ -129,7 +144,7 @@ pub fn parse_value(raw: &str) -> Value {
         return Value::Empty;
     }
     if s.starts_with('#') {
-        if let Some(k) = ErrorKind::from_code(&s.to_ascii_uppercase()).filter(|k| !matches!(k, ErrorKind::Circ | ErrorKind::Parse)) {
+        if let Some(k) = ErrorKind::from_code(&s.to_ascii_uppercase()).filter(|k| !matches!(k, ErrorKind::Circ | ErrorKind::Parse | ErrorKind::Spill)) {
             return Value::Error(k);
         }
     }
@@ -366,6 +381,18 @@ fn is_word_char(c: char) -> bool {
     c.is_alphanumeric() || matches!(c, '_' | '.' | '$' | '\\')
 }
 
+/// `[2]Sheet1!` at `i`: a sheet of another file, and where it ends.
+fn far_sheet(chars: &[char], i: usize) -> Option<(String, usize)> {
+    if chars.get(i) != Some(&'[') {
+        return None;
+    }
+    let close = i + chars[i..].iter().take(260).position(|c| *c == ']')?;
+    let end = close + chars[close..].iter().position(|c| *c == '!')?;
+    let (file, sheet) = (&chars[i + 1..close], &chars[close + 1..end]);
+    let fine = !file.is_empty() && !file.contains(&'[') && !sheet.is_empty() && sheet.iter().all(|c| is_word_char(*c));
+    fine.then(|| (chars[i..end].iter().collect(), end + 1))
+}
+
 /// The values of `{...}`; `None` when it holds anything else.
 fn list(text: &str) -> Option<Vec<Vec<Value>>> {
     let (mut rows, mut row, mut cur, mut quoted) = (Vec::new(), Vec::new(), String::new(), false);
@@ -510,6 +537,11 @@ fn placed(src: &str) -> Result<(Vec<Tok>, Vec<(usize, usize)>), ErrorKind> {
             }
             continue;
         }
+        if let Some((name, end)) = far_sheet(&chars, i).filter(|_| i == 0 || !is_word_char(chars[i - 1])) {
+            out.push(Tok::Sheet(name));
+            i = end;
+            continue;
+        }
         if c == '[' || c == '{' {
             // To the end that belongs to it.
             let (open, close) = if c == '[' { ('[', ']') } else { ('{', '}') };
@@ -535,7 +567,17 @@ fn placed(src: &str) -> Result<(Vec<Tok>, Vec<(usize, usize)>), ErrorKind> {
         }
         if c == '#' {
             let rest: String = chars[i..chars.len().min(i + 8)].iter().collect();
-            let found = ["#DIV/0!", "#VALUE!", "#NAME?", "#REF!", "#NUM!", "#N/A"].into_iter().find(|e| rest.to_uppercase().starts_with(e));
+            // `B2#`: all the cells the formula in B2 fills.
+            if matches!(out.last(), Some(Tok::Word(w)) if parse_ref(w).is_some()) && !chars[i - 1].is_whitespace() {
+                i += 1;
+                out.push(Tok::Op("#"));
+                continue;
+            }
+            let found = ["#NULL!", "#DIV/0!", "#VALUE!", "#NAME?", "#REF!", "#NUM!", "#N/A"].into_iter().find(|e| rest.to_uppercase().starts_with(e));
+            if found.is_none() && out.last() == Some(&Tok::Error(ErrorKind::Ref)) {
+                i += 1;
+                continue;
+            }
             let Some((e, k)) = found.and_then(|e| Some((e, ErrorKind::from_code(e)?))) else { return Err(ErrorKind::Parse) };
             i += e.len();
             out.push(Tok::Error(k));
@@ -577,17 +619,23 @@ fn placed(src: &str) -> Result<(Vec<Tok>, Vec<(usize, usize)>), ErrorKind> {
 pub struct Scope<'a> {
     /// Sheets by their name, lower case.
     pub(crate) sheets: HashMap<String, u16>,
-    names: HashMap<(Option<u16>, String), &'a str>,
+    /// And as they are written.
+    pub(crate) titles: Vec<String>,
+    names: HashMap<(Option<u16>, String), (&'a str, Pos)>,
+    /// A name among them reads as a cell.
+    odd: bool,
     tables: HashMap<String, (u16, &'a Table)>,
 }
 
 impl<'a> Scope<'a> {
     pub fn new<'b>(sheets: impl Iterator<Item = &'b str>, names: &'a [Name], tables: &'a [Table]) -> Scope<'a> {
-        let sheets: HashMap<String, u16> = sheets.enumerate().map(|(i, n)| (n.to_lowercase(), i as u16)).collect();
+        let titles: Vec<String> = sheets.map(String::from).collect();
+        let sheets: HashMap<String, u16> = titles.iter().enumerate().map(|(i, n)| (n.to_lowercase(), i as u16)).collect();
         let at = |n: &str| sheets.get(&n.to_lowercase()).copied();
-        let names = names.iter().filter_map(|n| Some(((match &n.sheet { Some(s) => Some(at(s)?), None => None }, n.name.to_lowercase()), n.body.as_str()))).collect();
+        let list = names.iter().filter_map(|n| Some(((match &n.sheet { Some(s) => Some(at(s)?), None => None }, n.name.to_lowercase()), (n.body.as_str(), n.base)))).collect();
+        let odd = names.iter().any(|n| parse_ref(&n.name).is_some());
         let tables = tables.iter().filter_map(|t| Some((t.name.to_lowercase(), (at(&t.sheet)?, t)))).collect();
-        Scope { names, tables, sheets }
+        Scope { names: list, odd, tables, sheets, titles }
     }
 }
 
@@ -603,6 +651,8 @@ pub(crate) enum Expr {
     Bin(&'static str, Box<Expr>, Box<Expr>),
     Call(String, Vec<Expr>),
     Error(ErrorKind),
+    /// Cells of a sheet that is not there.
+    Gone,
     /// `f(a,,b)`
     Missing,
     /// From one reference to another, where one is worked out: `A1:INDEX(B:B,3)`.
@@ -763,14 +813,14 @@ impl Parser<'_> {
         let at = self.pos;
         let mut e = if self.peek_op("@") {
             self.bump();
-            let e = self.primary()?;
+            let e = self.whole()?;
             self.ones.push((at, self.pos));
             if self.within == Within::Formula {
                 self.outer.push(at);
             }
             Expr::One(Box::new(e))
         } else {
-            self.primary()?
+            self.whole()?
         };
         while self.peek_op("%") {
             self.bump();
@@ -780,16 +830,28 @@ impl Parser<'_> {
         Ok(e)
     }
 
+    /// An operand, or the cells filled from it: `B2#`.
+    fn whole(&mut self) -> Result<Expr, ErrorKind> {
+        let e = self.primary()?;
+        if !self.peek_op("#") {
+            return Ok(e);
+        }
+        self.bump();
+        Ok(Expr::Call("ANCHORARRAY".into(), vec![e]))
+    }
+
     /// What a name stands for: one of this sheet before one of the workbook.
     fn named(&self, sheet: Option<u16>, name: &str) -> Result<Expr, ErrorKind> {
         let name = name.to_lowercase();
         let own = Some(sheet.unwrap_or(self.at.sheet));
-        if let Some(body) = self.scope.names.get(&(own, name.clone())).or_else(|| self.scope.names.get(&(None, name.clone()))) {
+        if let Some((body, base)) = self.scope.names.get(&(own, name.clone())).or_else(|| self.scope.names.get(&(None, name.clone()))) {
             if self.names >= 16 {
                 return Ok(Expr::Error(ErrorKind::Name));
             }
             // What it says about no sheet is of the one it is on.
-            return parse_named(body, Key { sheet: own.unwrap_or(self.at.sheet), ..self.at }, self.scope, self.names + 1);
+            let mut toks = tokenize(body)?;
+            carry(&mut toks, i64::from(self.at.row) - i64::from(base.row), i64::from(self.at.col) - i64::from(base.col));
+            return parse_pieces(toks, Key { sheet: own.unwrap_or(self.at.sheet), ..self.at }, self.scope, self.names + 1, false).map(|p| p.0);
         }
         match self.scope.tables.get(&name) {
             Some((s, t)) => Ok(part_of(t, *s, "", self.at)),
@@ -806,7 +868,7 @@ impl Parser<'_> {
             self.bump();
             // The other end is worked out.
             if a_cell.is_some() && matches!((self.toks.get(self.pos), self.toks.get(self.pos + 1)), (Some(Tok::Word(_)), Some(Tok::Op("(")))) {
-                let (Some(a), Some(s)) = (a_cell, sheet) else { return Ok(Expr::Error(ErrorKind::Ref)) };
+                let (Some(a), Some(s)) = (a_cell, sheet) else { return Ok(Expr::Gone) };
                 let b = self.primary()?;
                 return Ok(Expr::Span(Box::new(Expr::Ref(Key::at(s, a))), Box::new(b)));
             }
@@ -819,7 +881,7 @@ impl Parser<'_> {
                 },
                 _ => return Err(ErrorKind::Parse),
             };
-            let Some(s) = sheet else { return Ok(Expr::Error(ErrorKind::Ref)) };
+            let Some(s) = sheet else { return Ok(Expr::Gone) };
             if let (Some(a), Some(b)) = (a_cell, parse_ref(&second)) {
                 return Ok(Expr::Range(Key::at(s, a), Key::at(s, b)));
             }
@@ -830,9 +892,8 @@ impl Parser<'_> {
         }
         match (a_cell, sheet) {
             (Some(a), Some(s)) => Ok(Expr::Ref(Key::at(s, a))),
-            (Some(_), None) => Ok(Expr::Error(ErrorKind::Ref)),
+            (_, None) => Ok(Expr::Gone),
             (None, Some(s)) => self.named(Some(s), first),
-            (None, None) => Ok(Expr::Error(ErrorKind::Ref)),
         }
     }
 
@@ -851,7 +912,7 @@ impl Parser<'_> {
         self.pos += 2;
         Some(match sheet {
             Some(s) => Expr::Range(Key { sheet: s, row: a, col: 0 }, Key { sheet: s, row: b, col: MAX_COLS - 1 }),
-            None => Expr::Error(ErrorKind::Ref),
+            None => Expr::Gone,
         })
     }
 
@@ -904,7 +965,9 @@ impl Parser<'_> {
                                 args.push(Expr::Missing);
                             } else {
                                 let at = self.pos;
-                                self.within = if outer == Within::List || functions::takes_list(&name, args.len(), self.ods) { Within::List } else { Within::Function };
+                                // In a plain formula of an .xlsx file these ask one value again.
+                                let on = outer == Within::List && (self.ods || !matches!(name.as_str(), "IF" | "IFS" | "IFERROR" | "IFNA" | "SWITCH" | "CHOOSE"));
+                                self.within = if on || functions::takes_list(&name, args.len(), self.ods) { Within::List } else { Within::Function };
                                 let e = self.expr()?;
                                 if functions::takes_one(&name, args.len()) {
                                     self.asks(at, &e);
@@ -937,6 +1000,10 @@ impl Parser<'_> {
                     });
                 }
                 let own = Some(self.at.sheet);
+                // Files of programs with fewer columns have names like `MIN1`.
+                if self.scope.odd && parse_ref(&w).is_some() && !w.contains('$') && [own, None].iter().any(|s| self.scope.names.contains_key(&(*s, w.to_lowercase()))) {
+                    return self.named(None, &w);
+                }
                 if let Some(e) = self.whole_rows(own, &w) {
                     return Ok(e);
                 }
@@ -955,11 +1022,53 @@ impl Parser<'_> {
 }
 
 pub(crate) fn parse_formula(src: &str, at: Key, scope: &Scope) -> Result<Expr, ErrorKind> {
-    parse_named(src, at, scope, 0)
+    parse_pieces(tokenize(src)?, at, scope, 0, false).map(|p| p.0)
 }
 
-fn parse_named(src: &str, at: Key, scope: &Scope, names: u32) -> Result<Expr, ErrorKind> {
-    parse_pieces(tokenize(src)?, at, scope, names, false).map(|p| p.0)
+/// Moves the references without `$` in what a name stands for; past the last row or column
+/// they go on from the first.
+fn carry(toks: &mut [Tok], rows: i64, cols: i64) {
+    if (rows, cols) == (0, 0) {
+        return;
+    }
+    for i in 0..toks.len() {
+        let near = |k: Option<usize>| k.and_then(|k| toks.get(k)).is_some_and(|t| *t == Tok::Op(":"));
+        let ranged = near(i.checked_sub(1)) || near(Some(i + 1));
+        let called = toks.get(i + 1) == Some(&Tok::Op("("));
+        if let Tok::Word(w) = &mut toks[i] {
+            if !called && (parse_ref(w).is_some() || ranged && parse_col(w).is_some()) {
+                *w = around(w, rows, cols);
+            }
+        }
+    }
+}
+
+/// One reference moved, going on from the first row or column past the last.
+fn around(word: &str, rows: i64, cols: i64) -> String {
+    let (fixed_col, rest) = word.strip_prefix('$').map_or((false, word), |r| (true, r));
+    let letters: String = rest.chars().take_while(char::is_ascii_alphabetic).collect();
+    let tail = &rest[letters.len()..];
+    let (fixed_row, digits) = tail.strip_prefix('$').map_or((false, tail), |r| (true, r));
+    let Some(col) = parse_col(&letters) else { return word.into() };
+    let col = if fixed_col { col } else { (i64::from(col) + cols).rem_euclid(i64::from(MAX_COLS)) as u32 };
+    let mut out = format!("{}{}", if fixed_col { "$" } else { "" }, col_name(col));
+    if let Ok(row) = digits.parse::<i64>() {
+        let row = if fixed_row { row } else { (row - 1 + rows).rem_euclid(i64::from(MAX_ROWS)) + 1 };
+        out.push_str(&format!("{}{row}", if fixed_row { "$" } else { "" }));
+    }
+    out
+}
+
+/// What a name stands for, written from another cell.
+pub fn rebase(body: &str, from: Pos, to: Pos) -> String {
+    let (rows, cols) = (i64::from(to.row) - i64::from(from.row), i64::from(to.col) - i64::from(from.col));
+    if (rows, cols) == (0, 0) {
+        return body.into();
+    }
+    join_pieces(&formula_pieces(body).into_iter().map(|p| match p {
+        Piece::Ref { sheet, word } => Piece::Ref { sheet, word: around(&word, rows, cols) },
+        p => p,
+    }).collect::<Vec<_>>())
 }
 
 /// The formula, and the parser with what it saw on the way.
@@ -981,19 +1090,27 @@ fn parse_pieces<'a>(toks: Vec<Tok>, at: Key, scope: &'a Scope<'a>, names: u32, o
 /// them says one.
 pub struct Forms<'a> {
     scope: Scope<'a>,
+    sheets: Vec<&'a str>,
     named: bool,
     ods: bool,
+    /// The last cells of what array formulas fill, by their first.
+    areas: HashMap<Key, Pos>,
 }
 
 impl<'a> Forms<'a> {
     pub fn new(wb: &'a crate::workbook::Workbook, ods: bool) -> Forms<'a> {
-        Forms { scope: Scope::new(wb.sheets.iter().map(|s| s.name.as_str()), &wb.names, &wb.tables), named: !wb.names.is_empty(), ods }
+        let sheets: Vec<&str> = wb.sheets.iter().map(|s| s.name.as_str()).chain(wb.outside.sheets.iter().map(|s| s.name.as_str())).collect();
+        let mut areas = HashMap::new();
+        for (i, s) in wb.sheets.iter().enumerate().filter(|_| ods) {
+            areas.extend(s.arrays.0.keys().filter_map(|k| Some((parse_ref(k)?, s.array_at(k)?))).map(|(p, (rows, cols))| (Key::at(i as u16, p), Pos { row: p.row + rows.max(1) - 1, col: p.col + cols.max(1) - 1 })));
+        }
+        Forms { scope: Scope::new(sheets.iter().copied(), &wb.names, &wb.tables), sheets, named: !wb.names.is_empty(), ods, areas }
     }
 
     /// A plain formula of a file as it is written here, when that is another way.
     pub fn read(&self, raw: &str, sheet: usize, at: Pos) -> Option<String> {
         let src = raw.trim_start().strip_prefix('=')?;
-        if !self.named && !src.contains([':', '[']) || !src.contains('(') {
+        if !self.named && !src.contains([':', '[', '#']) || !src.contains('(') {
             return None;
         }
         let (toks, spans) = placed(src).ok()?;
@@ -1015,8 +1132,64 @@ impl<'a> Forms<'a> {
         Some(out)
     }
 
+    /// A formula with the cells where it names a table or parts of one, or what a formula
+    /// fills: `.ods` files have neither.
+    pub fn flat(&self, raw: &str, sheet: usize, at: Pos) -> Option<String> {
+        let src = raw.trim_start().strip_prefix('=').filter(|s| !self.scope.tables.is_empty() || !self.areas.is_empty() && s.contains('#'))?;
+        let (toks, spans) = placed(src).ok()?;
+        let at = Key::at(sheet as u16, at);
+        let mut cuts: Vec<(usize, usize, String)> = Vec::new();
+        for (i, t) in toks.iter().enumerate() {
+            let next = toks.get(i + 1);
+            if let (Tok::Word(w), Some(Tok::Op("#"))) = (t, next) {
+                let sheet = match i.checked_sub(1).map(|k| &toks[k]) {
+                    Some(Tok::Sheet(s)) => self.scope.sheets.get(&s.to_lowercase()).copied(),
+                    _ => Some(at.sheet),
+                };
+                if let Some((a, b)) = parse_ref(w).and_then(|a| Some((a, self.areas.get(&Key::at(sheet?, a))?))) {
+                    let name = |p: Pos| format!("${}${}", col_name(p.col), p.row);
+                    cuts.push((spans.get(i)?.0, spans.get(i + 1)?.1, if a == *b { name(a) } else { format!("{}:{}", name(a), name(*b)) }));
+                }
+                continue;
+            }
+            let cells = match t {
+                Tok::Word(w) if !matches!(next, Some(Tok::Op("("))) => self.scope.tables.get(&w.to_lowercase()).map(|(s, t)| match next {
+                    Some(Tok::Part(p)) => (part_of(t, *s, p, at), i + 1),
+                    _ => (part_of(t, *s, "", at), i),
+                }),
+                Tok::Part(p) if i == 0 || !matches!(toks[i - 1], Tok::Word(_)) => {
+                    self.scope.tables.values().find(|(s, t)| *s == at.sheet && (t.area.0.row..=t.area.1.row).contains(&at.row) && (t.area.0.col..=t.area.1.col).contains(&at.col)).map(|(s, t)| (part_of(t, *s, p, at), i))
+                }
+                _ => None,
+            };
+            let Some((e, last)) = cells else { continue };
+            let name = |k: Key| format!("${}${}", col_name(k.col), k.row);
+            let of = |k: Key| if k.sheet == at.sheet { String::new() } else { format!("{}!", quote_sheet(self.sheets.get(k.sheet as usize).unwrap_or(&""))) };
+            let text = match e {
+                Expr::Ref(k) => format!("{}{}", of(k), name(k)),
+                Expr::Range(a, b) => format!("{}{}:{}", of(a), name(a), name(b)),
+                _ => "#REF!".into(),
+            };
+            cuts.push((spans.get(i)?.0, spans.get(last)?.1, text));
+        }
+        if cuts.is_empty() {
+            return None;
+        }
+        let chars: Vec<char> = src.chars().collect();
+        let (mut out, mut from) = (String::from("="), 0);
+        for (a, b, t) in cuts {
+            out.extend(chars.get(from..a)?);
+            out.push_str(&t);
+            from = b;
+        }
+        out.extend(chars.get(from..)?);
+        Some(out)
+    }
+
     /// A formula as files have it, and whether it has to be an array formula there.
     pub fn write(&self, raw: &str, sheet: usize, at: Pos) -> (String, bool) {
+        let flat = if self.ods { self.flat(raw, sheet, at) } else { None };
+        let raw = flat.as_deref().unwrap_or(raw);
         let Some(src) = raw.trim_start().strip_prefix('=') else { return (raw.into(), false) };
         if !src.contains('@') {
             return (raw.into(), self.read(raw, sheet, at).is_some());
@@ -1043,13 +1216,18 @@ impl<'a> Forms<'a> {
     }
 }
 
-/// `SINGLE(x)`, as files write it, is `@x` here.
+/// `SINGLE(x)`, as files write it, is `@x` here, and `ANCHORARRAY(B2)` is `B2#`.
 pub fn with_ones(f: &str) -> String {
+    let one = said(f.to_string(), "SINGLE(", |x| Some(format!("@{x}")));
+    said(one, "ANCHORARRAY(", |x| parse_ref(x.rsplit('!').next().unwrap_or(x)).map(|_| format!("{x}#")))
+}
+
+/// The calls that open with `call`, each as `f` writes what is in it.
+fn said(mut s: String, call: &str, f: impl Fn(&str) -> Option<String>) -> String {
     let word = |c: Option<char>| c.is_some_and(is_word_char);
-    let mut s = f.to_string();
     let mut from = 0;
-    while let Some(i) = s[from..].find("SINGLE(").map(|i| i + from) {
-        from = i + 7;
+    while let Some(i) = s[from..].find(call).map(|i| i + from) {
+        from = i + call.len();
         if word(s[..i].chars().next_back()) {
             continue;
         }
@@ -1072,7 +1250,8 @@ pub fn with_ones(f: &str) -> String {
             }
         }
         let Some(end) = end else { break };
-        s = format!("{}@{}{}", &s[..i], &s[from..end], &s[end + 1..]);
+        let Some(new) = f(&s[from..end]) else { continue };
+        s = format!("{}{new}{}", &s[..i], &s[end + 1..]);
         from = i;
     }
     s
@@ -1252,10 +1431,13 @@ pub fn canonical_formula(formula: &str) -> String {
     let chars: Vec<char> = body.chars().collect();
     let mut out = String::with_capacity(body.len() + 8);
     let mut i = 0;
+    // Where the last reference begins with its sheet, and how deep in the brackets of a table.
+    let (mut own, mut deep) = (0, 0);
     while i < chars.len() {
         let c = chars[i];
         if c == '"' || c == '\'' {
             // "text" and 'sheet names' are copied as they are.
+            own = out.len();
             out.push(c);
             i += 1;
             while i < chars.len() {
@@ -1283,9 +1465,26 @@ pub fn canonical_formula(formula: &str) -> String {
             if next == Some(&'(') {
                 out.push_str(&canonical_name(&word));
             } else {
+                if !out.ends_with('!') {
+                    own = out.len();
+                }
                 out.push_str(&word);
+                if chars.get(i) == Some(&'#') && deep == 0 && parse_ref(&word).is_some() {
+                    // The file a sheet is in goes with it: `[1]Data!B2`.
+                    if let Some(k) = out[..own].strip_suffix(']').and_then(|t| t.rfind('[')) {
+                        own = k;
+                    }
+                    out.insert_str(own, "ANCHORARRAY(");
+                    out.push(')');
+                    i += 1;
+                }
             }
             continue;
+        }
+        match c {
+            '[' => deep += 1,
+            ']' => deep -= 1,
+            _ => {}
         }
         out.push(if c == ';' { ',' } else { c });
         i += 1;
@@ -1345,9 +1544,9 @@ pub fn formula_pieces(formula: &str) -> Vec<Piece> {
             }
             continue;
         }
-        if c == '[' {
-            // A table's column (`Sales[Q1]`) or another file (`[2]Sheet1!A1`): not cells
-            // of this one.
+        let far = far_sheet(&chars, i).filter(|_| i == 0 || !is_word_char(chars[i - 1]));
+        if c == '[' && far.is_none() {
+            // A table's column (`Sales[Q1]`), or a name of another file.
             let mut deep = 0;
             while i < chars.len() {
                 text.push(chars[i]);
@@ -1365,19 +1564,14 @@ pub fn formula_pieces(formula: &str) -> Vec<Piece> {
                     break;
                 }
             }
-            let mut k = i;
-            read_word(&mut k);
-            if k > i && chars.get(k) == Some(&'!') {
-                k += 1;
-                read_word(&mut k);
-                text.extend(&chars[i..k]);
-                i = k;
-            }
             continue;
         }
         let mut sheet: Option<String> = None;
         let mut j = i;
-        if c == '\'' {
+        if let Some((name, end)) = far {
+            sheet = Some(name);
+            j = end;
+        } else if c == '\'' {
             let mut name = String::new();
             j += 1;
             while j < chars.len() {
@@ -1443,6 +1637,14 @@ pub fn formula_pieces(formula: &str) -> Vec<Piece> {
     }
     flush(&mut text, &mut out);
     out
+}
+
+/// A reference that stays the same wherever it is written: `B2` as `$B$2`, `B` as `$B`.
+pub fn fixed(word: &str) -> String {
+    match parse_ref(word) {
+        Some(p) => format!("${}${}", col_name(p.col), p.row),
+        None => format!("${}", word.trim_start_matches('$')),
+    }
 }
 
 /// Pieces back into formula text.
@@ -1516,7 +1718,19 @@ pub fn rename_sheet_in_formula(formula: &str, old: &str, new: Option<&str>) -> S
         return formula.to_string();
     }
     let mut changed = false;
-    let pieces: Vec<Piece> = formula_pieces(formula)
+    let mut own = formula_pieces(formula);
+    if new.is_none() {
+        // The other corner of an area goes with the first.
+        let gone = |p: Option<&Piece>| matches!(p, Some(Piece::Ref { sheet: Some(s), .. }) if s.eq_ignore_ascii_case(old));
+        let mut i = 0;
+        while i + 2 < own.len() {
+            if gone(own.get(i)) && matches!(&own[i + 1], Piece::Text(t) if t == ":") && matches!(own[i + 2], Piece::Ref { sheet: None, .. }) {
+                own.drain(i + 1..i + 3);
+            }
+            i += 1;
+        }
+    }
+    let pieces: Vec<Piece> = own
         .into_iter()
         .map(|p| match p {
             Piece::Ref { sheet: Some(s), word } if s.eq_ignore_ascii_case(old) => {
@@ -1548,8 +1762,8 @@ pub fn evaluate_sheet(cells: &BTreeMap<String, String>) -> BTreeMap<String, Valu
 
 /// Compute every non-empty cell of every sheet: one map per sheet, in order.
 pub fn evaluate_workbook(sheets: &[(&str, &BTreeMap<String, String>)]) -> Vec<BTreeMap<String, Value>> {
-    let input: Vec<Input> = sheets.iter().map(|(name, cells)| Input { name, cells, arrays: None, kept: None, hidden: None }).collect();
-    evaluate(&input, &[], &[]).values
+    let input: Vec<Input> = sheets.iter().map(|(name, cells)| Input::new(name, cells)).collect();
+    evaluate(&input, &[], &[], None).values
 }
 
 /// Two texts, ignoring case.
@@ -1857,6 +2071,8 @@ mod tests {
     fn canonical_formula_for_export() {
         assert_eq!(canonical_formula("=SOMMA(A1:A3;2)"), "=SUM(A1:A3,2)");
         assert_eq!(canonical_formula("=SE(A1>1;\"a;b\";0)"), "=IF(A1>1,\"a;b\",0)");
+        assert_eq!(canonical_formula("=SUM(B2#;'It''s (1)'!$C$3#)+Data!A1#&\"a1#\"+Sales[a1#]+#REF!"), "=SUM(ANCHORARRAY(B2),ANCHORARRAY('It''s (1)'!$C$3))+ANCHORARRAY(Data!A1)&\"a1#\"+Sales[a1#]+#REF!");
+        assert_eq!(with_ones("SUM(ANCHORARRAY(B2),ANCHORARRAY('It''s (1)'!$C$3))+SINGLE(ANCHORARRAY(A1))+ANCHORARRAY(OFFSET(A1,1,0))"), "SUM(B2#,'It''s (1)'!$C$3#)+@A1#+ANCHORARRAY(OFFSET(A1,1,0))");
         assert_eq!(canonical_formula("=E1+E(A1;B1)"), "=E1+AND(A1,B1)");
         assert_eq!(canonical_formula("=CERCA.VERT(A1;'Dati; 2'!A1:B9;2;FALSO)"), "=VLOOKUP(A1,'Dati; 2'!A1:B9,2,FALSO)");
     }

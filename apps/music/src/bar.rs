@@ -72,7 +72,9 @@ pub fn layout_bar(p: &mut Music) {
 /// The card over the volume button: itself, the mute button and the slider.
 pub fn volume_parts(p: &Music) -> Option<(R, R, R)> {
     let at = p.bar.side.get(1).filter(|_| p.vol_open && !p.now_open)?;
-    let c = overlay::popover(*at, 236.0, 54.0, (p.w, p.lay.player.1 + 4.0));
+    // Over the bar, not on it.
+    let at = (at.0, p.lay.player.1, at.2, at.3);
+    let c = overlay::popover(at, 236.0, 54.0, (p.w, p.lay.player.1));
     let cy = c.1 + c.3 / 2.0;
     Some((c, sq(c.0 + 28.0, cy, ICON), (c.0 + 48.0, cy - 14.0, c.2 - 62.0, 28.0)))
 }

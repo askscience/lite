@@ -18,6 +18,7 @@ pub mod bt;
 pub mod dbus;
 pub mod helper;
 pub mod link;
+pub mod media;
 pub mod mixer;
 pub mod power;
 pub mod profiles;

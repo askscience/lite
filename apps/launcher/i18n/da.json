@@ -1,4 +1,9 @@
 {
   "lite.launcher.search": "Søg efter apps, indstillinger og filer",
-  "lite.launcher.nothing": "Ingen resultater"
+  "lite.launcher.nothing": "Ingen resultater",
+  "lite.launcher.open": "Åbne",
+  "launcher.search": "Søg",
+  "hud.settings": "Indstillinger",
+  "chat.toolCard.family.files": "Filer",
+  "plugins.categoryAll": "Alle"
 }

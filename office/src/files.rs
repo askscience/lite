@@ -342,6 +342,46 @@ pub fn trash(path: &Path) -> std::io::Result<PathBuf> {
     Ok(dest)
 }
 
+/// What a document may open: nothing that could be a program.
+const OPENS: &[&str] = &[
+    "ods", "odt", "odp", "odg", "xlsx", "xls", "docx", "doc", "pptx", "ppt", "csv", "tsv", "rtf", "txt", "md", "pdf", "epub", "png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "tif",
+    "tiff", "mp3", "ogg", "oga", "opus", "flac", "wav", "m4a", "mp4", "m4v", "webm", "mkv", "ogv", "mov",
+];
+
+/// What a link in the document at `beside` leads to: a web or mail address as it is, a
+/// file that is there (`report.pdf`, `file:///...`) when it is a document, a picture,
+/// a sound or a film.
+pub fn linked(target: &str, beside: Option<&Path>) -> Option<PathBuf> {
+    let target = target.trim();
+    let low = target.to_ascii_lowercase();
+    if ["http://", "https://", "mailto:"].iter().any(|s| low.starts_with(s)) {
+        return Some(target.into());
+    }
+    // A place in the file is the file.
+    let p = target.split('#').next()?;
+    let p = if low.starts_with("file://") { &p[7..] } else { p };
+    let mut bytes = Vec::new();
+    let mut rest = p.as_bytes();
+    while let [b, tail @ ..] = rest {
+        let code = (*b == b'%').then(|| std::str::from_utf8(tail.get(..2)?).ok().and_then(|h| u8::from_str_radix(h, 16).ok())).flatten();
+        bytes.push(code.unwrap_or(*b));
+        rest = if code.is_some() { &tail[2..] } else { tail };
+    }
+    let p = String::from_utf8(bytes).ok()?.replace('\\', "/");
+    let p = beside.and_then(Path::parent).unwrap_or(Path::new("/")).join(p);
+    // Behind a symbolic link is what counts.
+    let p = std::fs::canonicalize(p).ok()?;
+    (p.is_file() && OPENS.contains(&ext_of(&p).as_str())).then_some(p)
+}
+
+/// Opens a link of a document with the user's program for it; false when there is
+/// nothing to open ([`linked`]).
+pub fn open_link(target: &str, beside: Option<&Path>) -> bool {
+    let Some(p) = linked(target, beside) else { return false };
+    lite_core::open::later(p.to_string_lossy());
+    true
+}
+
 /// A time in the local zone, formatted by strftime.
 pub fn local_time(secs: i64, format: &str) -> String {
     let t = secs as _;
@@ -377,6 +417,26 @@ mod tests {
         assert_eq!(file_name("///", "ods"), "document.ods");
         assert_eq!(title_of(Path::new("/x/Two words.tar.odt")), "Two words.tar");
         assert_eq!(ext_of(Path::new("/x/A.ODT")), "odt");
+    }
+
+    #[test]
+    fn links_open_no_programs() {
+        let d = std::env::temp_dir().join(format!("lite-links-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&d);
+        for n in ["a b.pdf", "run.sh", "x.desktop"] {
+            std::fs::write(d.join(n), "").unwrap();
+        }
+        let _ = std::os::unix::fs::symlink(d.join("run.sh"), d.join("fake.pdf"));
+        let me = d.join("me.ods");
+        let to = |s: &str| linked(s, Some(&me)).and_then(|p| Some(p.file_name()?.to_string_lossy().into_owned()));
+        for s in ["a b.pdf", "a%20b.pdf#page=2", &format!("file://{}/a%20b.pdf", d.display())] {
+            assert_eq!(to(s).as_deref(), Some("a b.pdf"), "{s}");
+        }
+        for s in ["run.sh", "x.desktop", "fake.pdf", "gone.pdf", "", "javascript:alert(1)", "-x"] {
+            assert_eq!(to(s), None, "{s}");
+        }
+        assert_eq!(linked("https://example.org/a#b", None), Some("https://example.org/a#b".into()));
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

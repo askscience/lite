@@ -137,6 +137,68 @@ fn card_frame(cv: &mut Canvas, r: R, radius: u32) -> bool {
     })
 }
 
+type Shadow = (u32, u32, u32, u32, u32, u8);
+
+thread_local! {
+    /// The shadow around a small popup ([`popup_shadow`]): by radius, reach, drop, color
+    /// and scale. The last one only: a program has one kind of popup.
+    static POPUP: RefCell<Option<(Shadow, Pixmap)>> = const { RefCell::new(None) };
+}
+
+/// A wide soft shadow of `color` around the opaque body `r`, reaching `spread` px and
+/// falling `dy`. As a card's it is computed once around a small body: the corners are
+/// copied, the sides are one row and one column of it again and again. At a fractional
+/// scale all of it is computed ([`crate::canvas::soft_shadow`]).
+pub fn popup_shadow(cv: &mut Canvas, r: R, radius: f32, spread: f32, dy: f32, color: Color) {
+    // On whole pixels, no larger than the body: what lies under its edge is covered.
+    let (x, y) = (r.0.ceil(), r.1.ceil());
+    let (w, h) = ((r.0 + r.2).floor() - x, (r.1 + r.3).floor() - y);
+    let (pad, rad) = ((spread + dy).ceil(), radius.ceil());
+    // Where neither the body's corners nor those of its fallen shadow reach.
+    let (ex, ey) = (rad, rad + dy.ceil());
+    let s = cv.scale();
+    if s.fract() != 0.0 || dy < 0.0 || w < 2.0 * ex + 1.0 || h < 2.0 * ey + 1.0 {
+        return crate::canvas::soft_shadow(cv, (r.0, r.1, r.2, r.3, radius), spread, dy, color);
+    }
+    let c = color.to_color_u8();
+    let rgb = u32::from_be_bytes([0, c.red(), c.green(), c.blue()]);
+    let key = (radius.to_bits(), spread.to_bits(), dy.to_bits(), rgb, s as u32, c.alpha());
+    let (bw, bh) = (2.0 * ex + 1.0, 2.0 * ey + 1.0);
+    POPUP.with(|p| {
+        let mut p = p.borrow_mut();
+        if p.as_ref().is_none_or(|p| p.0 != key) {
+            let (fw, fh) = ((bw + 2.0 * pad) as u32, (bh + 2.0 * pad) as u32);
+            let Some(mut pm) = Pixmap::new(fw * s as u32, fh * s as u32) else { return };
+            crate::canvas::soft_shadow(&mut Canvas::scaled(pm.as_mut(), 0, 0, fw, fh, s), (pad, pad, bw, bh, radius), spread, dy, color);
+            *p = Some((key, pm));
+        }
+        let Some((_, pm)) = p.as_ref() else { return };
+        let dev = |v: f32| (v * s) as i32;
+        let (fw, fh) = (pm.width() as i32, pm.height() as i32);
+        // The pieces: corners of `cx` by `cy`, and between them.
+        let (cx, cy, pad) = (dev(pad + ex), dev(pad + ey), dev(pad));
+        let (x0, y0, x1, y1) = (dev(x) - pad, dev(y) - pad, dev(x + w) + pad, dev(y + h) + pad);
+        let mut put = |sx: i32, sy: i32, w: i32, h: i32, x: i32, y: i32| blend_device(cv, pm.as_ref(), sx as u32, sy as u32, w as u32, h as u32, x, y);
+        for (sx, x) in [(0, x0), (fw - cx, x1 - cx)] {
+            put(sx, 0, cx, cy, x, y0);
+            put(sx, fh - cy, cx, cy, x, y1 - cy);
+        }
+        for (sx, x) in [(0, x0), (fw - pad, x1 - pad)] {
+            for y in y0 + cy..y1 - cy {
+                put(sx, fh / 2, pad, 1, x, y);
+            }
+        }
+        for j in 0..pad {
+            for (sy, y) in [(j, y0 + j), (fh - 1 - j, y1 - 1 - j)] {
+                if let Some(c) = pm.pixel(fw as u32 / 2, sy as u32).filter(|c| c.alpha() > 0) {
+                    let c = c.demultiply();
+                    fill_device_rect(cv, x0 + cx, y, x1 - x0 - 2 * cx, 1, Color::from_rgba8(c.red(), c.green(), c.blue(), c.alpha()));
+                }
+            }
+        }
+    });
+}
+
 /// A panel card: soft shadow, 1 px light edge, opaque body.
 pub fn card(cv: &mut Canvas, r: R, radius: f32, body: Color) {
     access::card(cv, r);
@@ -447,5 +509,21 @@ mod tests {
         }
         let worst = a.data().iter().zip(b.data()).map(|(x, y)| (*x as i32 - *y as i32).abs()).max().unwrap();
         assert!(worst <= 3, "differs by {worst}");
+    }
+
+    /// A popup's shadow put together from its pieces is the one computed pixel by pixel.
+    #[test]
+    fn a_popup_shadow_matches_full_drawing() {
+        let (r, shade) = ((40.0, 6.0, 160.0, 150.0), rgba(0, 0, 0, 0.21));
+        for s in [1u32, 2] {
+            for (spread, dy) in [(50.0, 18.0), (10.0, 2.0)] {
+                let (mut a, mut b) = (Pixmap::new(240 * s, 230 * s).unwrap(), Pixmap::new(240 * s, 230 * s).unwrap());
+                popup_shadow(&mut Canvas::scaled(a.as_mut(), 0, 0, 240, 230, s as f32), r, 22.0, spread, dy, shade);
+                crate::canvas::soft_shadow(&mut Canvas::scaled(b.as_mut(), 0, 0, 240, 230, s as f32), (r.0, r.1, r.2, r.3, 22.0), spread, dy, shade);
+                let worst = a.data().iter().zip(b.data()).map(|(x, y)| (*x as i32 - *y as i32).abs()).max().unwrap();
+                assert!(worst <= 1, "differs by {worst} at {s}, {spread}");
+                assert!(b.data().iter().any(|v| *v > 40));
+            }
+        }
     }
 }

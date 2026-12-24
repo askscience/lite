@@ -26,26 +26,15 @@ pub const SHELL: &[Entry] = &[
     Entry::color("bar.battery_low", "#f0645a"),
     Entry::number("bar.hover", "0.10", 0.0, 0.4, 0.02),
     Entry::number("bar.open", "0.16", 0.0, 0.4, 0.02),
-    // Dock.
-    Entry::color("dock.background", "@background/92%"),
-    Entry::color("dock.edge", "@veil/10%"),
-    Entry::number("dock.radius", "20", 0.0, 30.0, 1.0),
-    Entry::color("dock.separator", "@veil/14%"),
-    Entry::color("dock.dot", "@text/70%"),
-    Entry::color("dock.dot_focused", "@accent"),
-    Entry::number("dock.hover", "0.08", 0.0, 0.4, 0.02),
+    // Dock: a strip in the tone of the window in use.
+    Entry::color("dock.background", "@tone/90%"),
+    Entry::color("dock.edge", "@veil/0%"),
+    Entry::number("dock.radius", "22", 0.0, 31.0, 1.0),
+    Entry::color("dock.dot", "@text/80%"),
     Entry::number("dock.lift", "3", 0.0, 10.0, 1.0),
     Entry::number("dock.hide_delay", "0.7", 0.0, 3.0, 0.1),
-    // Launcher.
-    Entry::color("launcher.backdrop", "#090b11/86%"),
-    Entry::color("launcher.search", "@veil/9%"),
-    Entry::color("launcher.search_icon", "#c8cdd8/90%"),
-    Entry::color("launcher.placeholder", "@faint"),
-    Entry::color("launcher.label", "@text"),
-    Entry::number("launcher.selected", "0.14", 0.0, 0.4, 0.02),
     // Panels: quick panel, power menu, settings, theme editor.
     Entry::color("panel.card", "@panel"),
-    Entry::color("panel.backdrop", "@shade/18%"),
     Entry::color("panel.settings_backdrop", "@shade/35%"),
     // Behind a top-bar status menu: clear, a click there only closes it.
     Entry::color("panel.menu_backdrop", "@shade/0%"),
@@ -61,7 +50,6 @@ pub const SHELL: &[Entry] = &[
     Entry::color("panel.ring_hover", "@veil/40%"),
     Entry::color("panel.pinned", "@accent/22%"),
     Entry::color("panel.check", "#ffffff"),
-    Entry::color("power.poweroff", "#ff8076"),
     // Workspace overview: the shade over the blurred wallpaper and over a sharp one,
     // the place of a new workspace, a window that has no picture.
     Entry::color("overview.backdrop", "#080a10/50%"),

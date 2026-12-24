@@ -4,10 +4,12 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use lite_calc_core::engine::{self, Pos, Value};
-use lite_calc_core::ods_chart;
+use lite_calc_core::ods_chart::{self, Lines};
 use lite_calc_core::ods_io::{self, OdsStyles};
-use lite_calc_core::workbook::{hidden_rows, CellFormat, Chart, Filter, Freeze, Sheet, Workbook, MAX_SHEETS};
+use lite_calc_core::workbook::{hidden_rows, unseen_rows, CellFormat, Chart, Freeze, Sheet, Workbook, MAX_SHEETS};
 use lite_office::xml::{attrs, declare, escape, escape_attr, set_attr, unescape, Edits, Xml, NONE};
+
+use crate::floats::{self, Geo};
 
 use super::{address, changes, charts, source, Cell, Changes, Parts, Why};
 
@@ -69,7 +71,8 @@ fn filled(tag: &str, inner: &str) -> String {
 struct Row {
     cells: BTreeSet<u32>,
     height: Option<Option<u32>>,
-    hidden: Option<bool>,
+    /// How it is hidden now, if it is.
+    hidden: Option<Option<&'static str>>,
 }
 
 pub fn save(mut p: Parts, base: &Workbook, now: &Workbook, was: &[BTreeMap<String, Value>], values: &[BTreeMap<String, Value>]) -> Done<Parts> {
@@ -77,7 +80,7 @@ pub fn save(mut p: Parts, base: &Workbook, now: &Workbook, was: &[BTreeMap<Strin
     let styles = text(&p, "styles.xml").ok();
     let x = xml(&src)?;
     let book = (0..x.els.len()).find(|e| x.name(*e) == "office:spreadsheet").ok_or(Why("no spreadsheet"))?;
-    let tables: Vec<usize> = x.children(book).filter(|c| x.name(*c) == "table:table").collect();
+    let tables: Vec<usize> = x.children(book).filter(|c| x.name(*c) == "table:table" && !x.attr(*c, "table:name").is_some_and(|n| ods_io::outside(&n))).collect();
     let old = &tables[..tables.len().min(MAX_SHEETS)];
     if old.len() != base.sheets.len() {
         return Err(Why("sheets that do not line up"));
@@ -107,10 +110,20 @@ pub fn save(mut p: Parts, base: &Workbook, now: &Workbook, was: &[BTreeMap<Strin
         let (a, v) = from.map_or((&empty.0, &empty.1), |(i, _)| (&base.sheets[i], &was[i]));
         if copy {
             t = own_objects(&mut p, &t)?;
+            // Its sparklines draw its own cells.
+            t = follow_in(&t, &[(a.name.clone(), Some(s.name.clone()))], "calcext:sparkline")?;
         }
-        let ch = changes(a, s, v, &values[j]);
+        let mut ch = changes(a, s, v, &values[j]);
+        // Once a cell an array formula fills is a cell of its own, the formula stays with
+        // its first cell.
+        for (k, r) in &a.arrays.0 {
+            let Some(p) = address(k).filter(|p| !ch.content.contains(p) && s.cells.contains_key(k)) else { continue };
+            if ch.content.iter().any(|c| (p.0..p.0 + r.rows).contains(&c.0) && (p.1..p.1 + r.cols).contains(&c.1)) {
+                ch.content.insert(p);
+            }
+        }
         t = body(&t, a, s, v, &values[j], &ch, (&forms, j), &mut looks)?;
-        t = draw(&mut p, &t, a, s, copy)?;
+        t = draw(&mut p, &t, a, s, copy, || from.map_or(Geo { cols: Lines::new(ods_chart::COL), rows: Lines::new(ods_chart::ROW) }, |(i, _)| Geo::of(&x, old[i], &floats::sizes(&x))))?;
         if a.name != s.name || from.is_none() {
             let e = tag_end(&t);
             t = format!("{}{}", set_attr(&t[..e], "table:name", Some(&s.name)), &t[e..]);
@@ -150,7 +163,7 @@ pub fn save(mut p: Parts, base: &Workbook, now: &Workbook, was: &[BTreeMap<Strin
         }
         settings = settings.map(|s| entries(&s, &renamed)).transpose()?;
     }
-    new = filters(&new, base, now)?;
+    new = filters(&new, base, now, values)?;
     if base.active != now.active || !renamed.is_empty() || out.len() != old.len() {
         settings = settings.map(|s| shown(&s, &now.sheets[now.active.min(now.sheets.len() - 1)].name)).transpose()?;
     }
@@ -166,7 +179,7 @@ pub fn save(mut p: Parts, base: &Workbook, now: &Workbook, was: &[BTreeMap<Strin
     Ok(p)
 }
 
-fn listed(p: &mut Parts, name: &str, mime: &str) -> Done<()> {
+pub fn listed(p: &mut Parts, name: &str, mime: &str) -> Done<()> {
     let m = text(p, MANIFEST)?;
     let at = m.rfind("</").ok_or(Why("no manifest"))?;
     let m = format!("{}<manifest:file-entry manifest:full-path=\"{}\" manifest:media-type=\"{mime}\"/>{}", &m[..at], escape(name), &m[at..]);
@@ -186,14 +199,15 @@ fn body(src: &str, a: &Sheet, b: &Sheet, was: &BTreeMap<String, Value>, values: 
             todo.entry(k.parse().unwrap_or(0)).or_default().height = Some(b.row_heights.get(k).copied());
         }
     }
-    if a.filter != b.filter {
-        let (x, y) = (hidden_rows(a, was), hidden_rows(b, values));
+    if a.filter != b.filter || a.hidden_rows != b.hidden_rows {
+        let (x, y) = (unseen_rows(a, was), unseen_rows(b, values));
+        let filtered = hidden_rows(b, values);
         for r in x.symmetric_difference(&y) {
-            todo.entry(*r).or_default().hidden = Some(y.contains(r));
+            todo.entry(*r).or_default().hidden = Some(y.contains(r).then(|| if filtered.contains(r) { "filter" } else { "collapse" }));
         }
     }
     todo.remove(&0);
-    if todo.is_empty() && a.col_widths == b.col_widths {
+    if todo.is_empty() && a.col_widths == b.col_widths && a.hidden_cols == b.hidden_cols {
         return Ok(src.to_string());
     }
     let x = xml(src)?;
@@ -252,13 +266,20 @@ fn body(src: &str, a: &Sheet, b: &Sheet, was: &BTreeMap<String, Value>, values: 
 }
 
 fn columns(x: &Xml, cols: &[usize], a: &Sheet, b: &Sheet, looks: &mut Looks, e: &mut Edits) -> Done<()> {
-    let mut want: BTreeMap<u32, u32> = BTreeMap::new();
+    // A width, and whether it is hidden: what of them changes.
+    type Col = (Option<u32>, Option<bool>);
+    let mut want: BTreeMap<u32, Col> = BTreeMap::new();
+    for c in a.hidden_cols.symmetric_difference(&b.hidden_cols) {
+        want.entry(*c).or_default().1 = Some(b.hidden_cols.contains(c));
+    }
     for k in a.col_widths.keys().chain(b.col_widths.keys()) {
         if a.col_widths.get(k) != b.col_widths.get(k) {
-            want.insert(k.parse().map_err(|_| Why("a column"))?, b.col_widths.get(k).copied().unwrap_or(110));
+            want.entry(k.parse().map_err(|_| Why("a column"))?).or_default().0 = Some(b.col_widths.get(k).copied().unwrap_or(110));
         }
     }
-    let mut set = |el: &str, w: u32| {
+    let mut set = |el: &str, (w, hidden): Col| {
+        let el = &hidden.map_or(el.to_string(), |on| set_attr(el, "table:visibility", on.then_some("collapse")));
+        let Some(w) = w else { return el.clone() };
         let old = attrs(el).find(|a| a.0 == "table:style-name").map(|a| unescape(a.1).into_owned());
         let s = looks.like("table-column", old.as_deref(), "style:table-column-properties", &[("style:column-width", Some(ods_io::px_to_in(w)))]);
         set_attr(el, "table:style-name", Some(&s))
@@ -266,7 +287,7 @@ fn columns(x: &Xml, cols: &[usize], a: &Sheet, b: &Sheet, looks: &mut Looks, e: 
     let mut col = 0u32;
     for c in cols {
         let n = many(x, *c, COLS);
-        let mine: Vec<(u32, u32)> = want.range(col..col.saturating_add(n)).map(|(a, b)| (*a, *b)).collect();
+        let mine: Vec<(u32, Col)> = want.range(col..col.saturating_add(n)).map(|(a, b)| (*a, *b)).collect();
         if !mine.is_empty() {
             let el = x.whole(*c);
             let (mut s, mut at) = (String::new(), col);
@@ -333,8 +354,8 @@ impl Ctx<'_> {
             };
             tag = set_attr(&tag, "table:style-name", Some(&looks.like("table-row", old.as_deref(), "style:table-row-properties", &new)));
         }
-        if let Some(on) = t.hidden {
-            tag = set_attr(&tag, "table:visibility", on.then_some("filter"));
+        if let Some(how) = t.hidden {
+            tag = set_attr(&tag, "table:visibility", how);
         }
         let own = x.attr(0, "table:default-cell-style-name").map(|v| v.into_owned());
         let cells: Vec<usize> = x.children(0).filter(|c| matches!(x.name(*c), "table:table-cell" | "table:covered-table-cell")).collect();
@@ -385,15 +406,17 @@ impl Ctx<'_> {
             let mut c = 0;
             self.given.iter().find(|g| { c += g.0; at.1 < c }).and_then(|g| g.1.clone())
         });
-        let mut want = self.b.formats.get(&key).cloned().unwrap_or_default();
+        let mut want = self.b.look(&key).cloned().unwrap_or_default();
         if want.num.is_none() && changed {
             want.num = lite_calc_core::xlsx::implied_format(raw);
         }
-        if self.ch.look.contains(&at) {
+        if self.ch.look.contains(&at) || changed && looks.differs(style.as_deref(), &want) {
             let s = looks.of(style.as_deref(), &want);
             tag = set_attr(&tag, "table:style-name", Some(&s));
         }
-        if !changed && !self.ch.value.contains(&at) {
+        // Letters that looked as the whole cell does go on doing so.
+        let anew = self.ch.look.contains(&at) && el.contains("<text:span") && !el.contains("<text:a") && !raw.trim_start().starts_with('=');
+        if !changed && !anew && !self.ch.value.contains(&at) {
             return Ok(format!("{tag}{}", &el[x.els[0].open.1..]));
         }
         let formula = x.attr(0, "table:formula").map(|f| f.into_owned());
@@ -414,7 +437,13 @@ impl Ctx<'_> {
             tag = set_attr(&tag, "table:formula", Some(&f));
         }
         let kept: String = x.children(0).filter(|c| !matches!(x.name(*c), "text:p" | "text:h" | "text:list")).map(|c| x.whole(c)).collect();
-        Ok(filled(&tag, &format!("{kept}{}", m.text(m.inner(0)))))
+        let lettered = self.b.letters(&key).map(|l| {
+            let own = looks.font.clone();
+            lite_calc_core::rich::ods(&l, &lite_calc_core::setup::Letters::of(&want), &own, &mut |css| looks.put(format!("<style:style style:name=\"{{}}\" style:family=\"text\"><style:text-properties{css}/></style:style>")))
+        });
+        let text = lettered.as_deref().unwrap_or(m.text(m.inner(0)));
+        let link = engine::parse_ref(&key).and_then(|p| self.b.extras.link(p)).filter(|_| !text.is_empty());
+        Ok(filled(&tag, &format!("{kept}{}", link.map_or(text.to_string(), |l| ods_io::linked(text, l)))))
     }
 }
 
@@ -422,6 +451,8 @@ impl Ctx<'_> {
 
 struct Looks {
     have: HashMap<String, CellFormat>,
+    /// The font of cells that name none.
+    font: (String, f32),
     /// The automatic styles of the file: family and name, as text.
     auto: HashMap<(String, String), String>,
     made: Vec<(String, String)>,
@@ -433,8 +464,9 @@ impl Looks {
     fn new(x: &Xml, src: &str, styles: Option<&str>) -> Looks {
         let list = kid(x, 0, "office:automatic-styles");
         let auto = list.map(|l| x.children(l).filter(|c| x.name(*c) == "style:style").filter_map(|c| Some(((x.attr(c, "style:family")?.into_owned(), x.attr(c, "style:name")?.into_owned()), x.whole(c).to_string()))).collect()).unwrap_or_default();
+        let (have, font) = ods_io::looks(src, styles);
         let stem = (0..).map(|n| format!("Lite{n}_")).find(|s| !src.contains(&format!("\"{s}"))).unwrap_or_default();
-        Looks { have: ods_io::looks(src, styles), auto, made: Vec::new(), n: 0, stem }
+        Looks { have, font, auto, made: Vec::new(), n: 0, stem }
     }
 
     /// Keeps a style (or number format) whose text is `body` with `{}` for its name.
@@ -464,9 +496,14 @@ impl Looks {
         self.put(body)
     }
 
+    /// Whether a style (or none) looks another way.
+    fn differs(&self, old: Option<&str>, want: &CellFormat) -> bool {
+        self.have.get(old.unwrap_or("Default")).map_or(!want.is_empty(), |h| h != want)
+    }
+
     /// A cell style like `old` that looks like `want`; what this app does not know of it stays.
     fn of(&mut self, old: Option<&str>, want: &CellFormat) -> String {
-        let have = old.and_then(|o| self.have.get(o)).cloned().unwrap_or_default();
+        let have = self.have.get(old.unwrap_or("Default")).cloned().unwrap_or_default();
         if have == *want {
             return old.unwrap_or("Default").to_string();
         }
@@ -494,19 +531,31 @@ impl Looks {
                 }
             }
         }
+        if have.turn != want.turn {
+            cell.extend(ods_io::turn_css(want.turn).map(|(k, v)| (k, Some(v))));
+        }
         if have.wrap != want.wrap {
             cell.push(("fo:wrap-option", t(if want.wrap { "wrap" } else { "no-wrap" })));
         }
         if have.valign != want.valign {
             cell.push(("style:vertical-align", want.valign.clone().or(t("automatic"))));
         }
-        if have.align != want.align {
-            cell.push(("style:text-align-source", t(if want.align.is_some() { "fix" } else { "value-type" })));
+        if (have.unlocked, have.formula_hidden) != (want.unlocked, want.formula_hidden) {
+            cell.push(("style:cell-protect", t(ods_io::cell_protect(want).unwrap_or("protected"))));
+        }
+        let sided = |f: &CellFormat| f.align.is_some() || f.indent > 0;
+        if sided(&have) != sided(want) {
+            cell.push(("style:text-align-source", t(if sided(want) { "fix" } else { "value-type" })));
         }
         set("style:table-cell-properties", cell);
-        if have.align != want.align {
-            set("style:paragraph-properties", vec![("fo:text-align", want.align.as_deref().map(|a| match a { "left" => "start", "right" => "end", a => a }.to_string()))]);
+        let mut para = Vec::new();
+        if have.align != want.align || sided(&have) != sided(want) {
+            para.push(("fo:text-align", want.align.as_deref().or(sided(want).then_some("left")).map(|a| match a { "left" => "start", "right" => "end", a => a }.to_string())));
         }
+        if have.indent != want.indent {
+            para.push(("fo:margin-left", Some(format!("{}pt", u32::from(want.indent) * ods_io::INDENT_PT))));
+        }
+        set("style:paragraph-properties", para);
         let mut text = Vec::new();
         if have.b != want.b {
             let v = if want.b { "bold" } else { "normal" };
@@ -526,11 +575,22 @@ impl Looks {
             // The color, and no longer the theme's.
             text.push(("fo:color", want.color.clone().or(t("#000000"))));
         }
+        if have.size != want.size {
+            let v = format!("{}pt", want.size.unwrap_or(self.font.1));
+            text.extend(["fo:font-size", "style:font-size-asian", "style:font-size-complex"].map(|k| (k, t(&v))));
+        }
+        if have.font != want.font {
+            // By its name, not by one the file would have to declare.
+            let name = Some(want.font.as_deref().unwrap_or(&self.font.0)).filter(|n| !n.is_empty()).map(|n| format!("'{n}'"));
+            text.extend(["style:font-name", "style:font-name-asian", "style:font-name-complex"].map(|k| (k, None)));
+            text.extend(["fo:font-family", "style:font-family-asian", "style:font-family-complex"].map(|k| (k, name.clone())));
+        }
         set("style:text-properties", text);
         if have.num != want.num {
-            let d = want.num.as_ref().filter(|n| n.kind != "general").map(|n| self.put(OdsStyles::data_xml("{}", n)));
+            // Without a word the style it stands on would say.
+            let d = self.put(want.num.as_ref().filter(|n| n.kind != "general").map_or("<number:number-style style:name=\"{}\"><number:number number:min-integer-digits=\"1\"/></number:number-style>".into(), |n| OdsStyles::data_xml("{}", n)));
             let e = tag_end(&s);
-            s = format!("{}{}", set_attr(&s[..e], "style:data-style-name", d.as_deref()), &s[e..]);
+            s = format!("{}{}", set_attr(&s[..e], "style:data-style-name", Some(&d)), &s[e..]);
         }
         let name = self.named(&s);
         self.have.insert(name.clone(), want.clone());
@@ -541,7 +601,7 @@ impl Looks {
         if self.made.is_empty() {
             return Ok(());
         }
-        let all: String = self.made.iter().map(|(n, b)| b.replacen("\"{}\"", &format!("\"{n}\""), 1)).collect();
+        let all: String = self.made.iter().map(|(n, b)| b.replace("\"{}\"", &format!("\"{n}\"")).replace("\"{}P", &format!("\"{n}P"))).collect();
         match kid(x, 0, "office:automatic-styles") {
             Some(l) if x.is_empty(l) => {
                 let r = x.range(l);
@@ -592,13 +652,18 @@ fn part(s: &str, element: &str, new: &[(&str, Option<String>)]) -> Option<String
 
 /// Addresses and formulas in what this app does not write itself follow renamed sheets.
 fn follow(src: &str, renamed: &[(String, Option<String>)]) -> Done<String> {
+    follow_in(src, renamed, "")
+}
+
+/// The same in the elements with this name; all without one.
+fn follow_in(src: &str, renamed: &[(String, Option<String>)], only: &str) -> Done<String> {
     let x = xml(src)?;
     let mut e = Edits::default();
-    for c in 0..x.els.len() {
+    for c in (0..x.els.len()).filter(|c| only.is_empty() || x.name(*c) == only) {
         let mut tag = x.tag(c).to_string();
         for (k, v, _) in attrs(x.tag(c)) {
             let l = k.rsplit(':').next().unwrap_or(k);
-            let holds = l.ends_with("address") || l.ends_with("addresses") || l.ends_with("ranges") || matches!(l, "formula" | "condition" | "expression" | "notify-on-update-of-ranges") || l == "href" && v.starts_with('#') || l == "value" && x.name(c).starts_with("calcext:");
+            let holds = l.ends_with("address") || l.ends_with("addresses") || l.ends_with("ranges") || l == "data-range" || matches!(l, "formula" | "condition" | "expression" | "notify-on-update-of-ranges") || l == "href" && v.starts_with('#') || l == "value" && x.name(c).starts_with("calcext:");
             if !holds || !v.contains('.') {
                 continue;
             }
@@ -630,7 +695,7 @@ fn rename(s: &str, old: &str, new: Option<&str>) -> String {
         if b[i] == '"' {
             text = !text;
         }
-        let start = !text && (i == 0 || !(b[i - 1].is_alphanumeric() || matches!(b[i - 1], '_' | '.' | '\'')));
+        let start = !text && (i == 0 || !(b[i - 1].is_alphanumeric() || matches!(b[i - 1], '_' | '.' | '\'')) && !(out.ends_with('#') || out.ends_with("#$")));
         if start {
             let rest: String = b[i..].iter().take(quoted.chars().count().max(old.chars().count()) + 1).collect();
             let hit = [quoted.as_str(), old].into_iter().find(|n| rest.to_lowercase().starts_with(&format!("{}.", n.to_lowercase())));
@@ -775,24 +840,32 @@ fn shown(src: &str, name: &str) -> Done<String> {
 
 // ---------- Filters ----------
 
-fn filters(src: &str, base: &Workbook, now: &Workbook) -> Done<String> {
+fn filters(src: &str, base: &Workbook, now: &Workbook, values: &[BTreeMap<String, Value>]) -> Done<String> {
     let mut out = src.to_string();
-    for s in &now.sheets {
-        let was = source(base, s).filter(|f| !f.1).and_then(|f| base.sheets[f.0].filter.as_ref());
-        if was == s.filter.as_ref() {
+    for (s, values) in now.sheets.iter().zip(values) {
+        let from = source(base, s);
+        let was = from.and_then(|f| base.sheets[f.0].filter.as_ref());
+        let copy = from.is_some_and(|f| f.1);
+        if was == s.filter.as_ref() && (!copy || was.is_none()) {
             continue;
         }
         let x = xml(&out)?;
         let book = (0..x.els.len()).find(|e| x.name(*e) == "office:spreadsheet").ok_or(Why("no spreadsheet"))?;
         let list = kid(&x, book, "table:database-ranges");
-        let own = list.and_then(|l| {
+        let of = |name: &str| list.and_then(|l| {
             x.children(l).find(|c| {
                 let Some(a) = x.attr(*c, "table:target-range-address") else { return false };
-                x.attr(*c, "table:display-filter-buttons").as_deref() == Some("true") && a.trim_start_matches('$').to_lowercase().starts_with(&format!("{}.", engine::quote_sheet(&s.name).to_lowercase()))
+                x.attr(*c, "table:display-filter-buttons").as_deref() == Some("true") && a.trim_start_matches('$').to_lowercase().starts_with(&format!("{}.", engine::quote_sheet(name).to_lowercase()))
             })
         });
+        let own = of(&s.name);
+        // A copy of a sheet filters as that does, by whatever.
+        let like = from.filter(|_| copy && was == s.filter.as_ref()).and_then(|f| {
+            let old = &base.sheets[f.0];
+            of(now.sheets.iter().find(|n| n.origin.id == old.origin.id).map_or(&old.name, |n| &n.name))
+        });
         let mut e = Edits::default();
-        let range = s.filter.as_ref().and_then(|f| Some((f, engine::parse_range(&f.range, s.rows)?)));
+        let range = s.filter.as_ref().and_then(|f| engine::parse_range(&f.range, s.rows));
         match (own, range) {
             (Some(o), None) => {
                 if x.attr(o, "table:name").is_some_and(|n| n.starts_with("__Anonymous_Sheet_DB__")) {
@@ -806,10 +879,10 @@ fn filters(src: &str, base: &Workbook, now: &Workbook) -> Done<String> {
                     }
                 }
             }
-            (own, Some((f, (a, b)))) => {
+            (own, Some((a, b))) => {
                 let q = engine::quote_sheet(&s.name);
                 let to = format!("{q}.{}:{q}.{}", engine::ref_name(a), engine::ref_name(b));
-                let body = conditions(f, a.col, b.col);
+                let body = like.map_or_else(|| ods_io::filter_xml(s, values, (a.col, b.col)), |l| kid(&x, l, "table:filter").map_or(String::new(), |f| x.whole(f).to_string()));
                 match own {
                     Some(o) => {
                         let rest: String = x.children(o).filter(|c| x.name(*c) != "table:filter").map(|c| x.whole(c)).collect();
@@ -841,23 +914,6 @@ fn filters(src: &str, base: &Workbook, now: &Workbook) -> Done<String> {
     Ok(out)
 }
 
-fn conditions(f: &Filter, lo: u32, hi: u32) -> String {
-    let mut s = String::new();
-    for (letter, c) in &f.columns {
-        let Some(n) = engine::parse_col(letter).filter(|n| (lo..=hi).contains(n)).map(|n| n - lo) else { continue };
-        if let Some(v) = &c.values {
-            let items: String = v.iter().map(|v| format!("<table:filter-set-item table:value=\"{}\"/>", escape_attr(v))).collect();
-            s.push_str(&filled(&format!("<table:filter-condition table:field-number=\"{n}\" table:value=\"{}\" table:operator=\"=\">", escape_attr(v.first().map_or("", String::as_str))), &items));
-        } else if let Some(c) = &c.condition {
-            let c = c.trim();
-            let (op, v) = ["<=", ">=", "<>", "<", ">", "="].iter().find_map(|o| c.strip_prefix(o).map(|r| (*o, r.trim()))).unwrap_or(("=", c));
-            let kind = if v.parse::<f64>().is_ok() { " table:data-type=\"number\"" } else { "" };
-            s.push_str(&format!("<table:filter-condition table:field-number=\"{n}\" table:value=\"{}\" table:operator=\"{}\"{kind}/>", escape(v), escape(if op == "<>" { "!=" } else { op })));
-        }
-    }
-    if s.is_empty() { s } else { format!("<table:filter><table:filter-and>{s}</table:filter-and></table:filter>") }
-}
-
 // ---------- Charts ----------
 
 /// The objects a piece of XML shows (`Object 1`).
@@ -884,8 +940,12 @@ fn drop_object(p: &mut Parts, name: &str) -> Done<()> {
     Ok(())
 }
 
+/// The name for a new object: no part has it, and nothing in the sheets asks for it (what
+/// it asks for may be missing).
 fn free(p: &Parts) -> String {
-    (1..).map(|n| format!("Object {n}")).find(|n| !p.keys().any(|k| k == n || k.starts_with(&format!("{n}/")))).unwrap_or_default()
+    let sheets = p.get(CONTENT).map(|c| String::from_utf8_lossy(c).into_owned()).unwrap_or_default();
+    let named = |n: &str| sheets.contains(&format!("{n}\""));
+    (1..).map(|n| format!("Object {n}")).find(|n| !p.keys().any(|k| k == n || k.starts_with(&format!("{n}/"))) && !named(n)).unwrap_or_default()
 }
 
 /// A copied sheet gets objects of its own.
@@ -918,11 +978,11 @@ fn own_objects(p: &mut Parts, t: &str) -> Done<String> {
     Ok(out)
 }
 
-fn inch(v: f32) -> String {
+pub fn inch(v: f32) -> String {
     format!("{:.4}in", v / 96.0)
 }
 
-fn draw(p: &mut Parts, t: &str, a: &Sheet, b: &Sheet, copy: bool) -> Done<String> {
+fn draw(p: &mut Parts, t: &str, a: &Sheet, b: &Sheet, copy: bool, geo: impl FnOnce() -> Geo) -> Done<String> {
     let pairs = charts(&a.charts, &b.charts, copy);
     let plain = |c: &Chart| Chart { id: String::new(), ..c.clone() };
     let gone: Vec<usize> = (0..a.charts.len()).filter(|i| !pairs.values().any(|v| v == i)).collect();
@@ -932,13 +992,15 @@ fn draw(p: &mut Parts, t: &str, a: &Sheet, b: &Sheet, copy: bool) -> Done<String
         return Ok(t.to_string());
     }
     let x = xml(t)?;
-    let frames: Vec<usize> = x.inside(0).filter(|e| x.name(*e) == "draw:frame").collect();
+    let frames = floats::frames(&x, 0);
+    // By the sizes the file has, where none is set here.
+    let geo = geo().now(b);
     let frame = |i: usize| a.charts[i].origin.at.checked_sub(1).and_then(|n| frames.get(n).copied()).ok_or(Why("a chart without a place"));
     let mut e = Edits::default();
     let mut shapes = String::new();
     let place = |c: &Chart| {
         let at = address(&c.anchor).unwrap_or((2, 4));
-        ((0..at.1).map(|i| ods_chart::width(b, i)).sum::<f32>(), (1..at.0).map(|i| ods_chart::height(b, i)).sum::<f32>())
+        geo.corner(Pos { row: at.0, col: at.1 })
     };
     for i in gone {
         let f = frame(i)?;
@@ -981,15 +1043,18 @@ fn draw(p: &mut Parts, t: &str, a: &Sheet, b: &Sheet, copy: bool) -> Done<String
     }
     for j in new {
         let c = &b.charts[j];
-        let Some((lo, hi)) = engine::parse_range(&c.range, b.rows) else { return Err(Why("a chart of nothing")) };
+        let block = engine::parse_range(&c.range, b.rows);
+        if block.is_none() && c.drawn.series.is_empty() {
+            return Err(Why("a chart of nothing"));
+        }
         let o = free(p);
-        p.insert(format!("{o}/content.xml"), ods_chart::chart_xml(c.on(&b.name), c, lo, hi).into_bytes());
+        p.insert(format!("{o}/content.xml"), ods_chart::chart_xml(&b.name, c, block, b.rows).into_bytes());
         listed(p, &format!("{o}/"), "application/vnd.oasis.opendocument.chart")?;
         listed(p, &format!("{o}/content.xml"), "text/xml")?;
         let (l, u) = place(c);
         shapes.push_str(&format!(
             "<draw:frame draw:name=\"{o}\" svg:x=\"{}\" svg:y=\"{}\" svg:width=\"{}\" svg:height=\"{}\"><draw:object draw:notify-on-update-of-ranges=\"{}\" xlink:href=\"./{o}\" xlink:type=\"simple\" xlink:show=\"embed\" xlink:actuate=\"onLoad\"/></draw:frame>",
-            inch(l), inch(u), inch(c.width as f32), inch(c.height as f32), escape(&format!("{}:{}", ods_chart::address(c.on(&b.name), lo), engine::ref_name(hi)))
+            inch(l), inch(u), inch(c.width as f32), inch(c.height as f32), block.map_or(String::new(), |(lo, hi)| escape(&format!("{}:{}", ods_chart::address(c.on(&b.name), lo), engine::ref_name(hi))).into_owned())
         ));
     }
     if !shapes.is_empty() {
@@ -1015,8 +1080,7 @@ fn rechart(src: &str, old: &Chart, new: &Chart, was: &Sheet, now: &Sheet) -> Don
         return if was.name == now.name { Ok(src.to_string()) } else { follow(src, &[(was.name.clone(), Some(now.name.clone()))]) };
     }
     let cells = engine::parse_range(&new.range, now.rows);
-    let (lo, hi) = cells.unwrap_or((Pos { row: 1, col: 0 }, Pos { row: 1, col: 0 }));
-    let made = ods_chart::chart_xml(new.on(&now.name), new, lo, hi);
+    let made = ods_chart::chart_xml(&now.name, new, cells, now.rows);
     let (x, m) = (xml(src)?, xml(&made)?);
     let find = |x: &Xml, n: &str| (0..x.els.len()).find(|e| x.name(*e) == n);
     let mut e = Edits::default();
@@ -1062,8 +1126,12 @@ fn rechart(src: &str, old: &Chart, new: &Chart, was: &Sheet, now: &Sheet) -> Don
             }
         } else if (&old.kind, old.header, old.labels) == (&new.kind, new.header, new.labels) && sa.len() == sb.len() {
             copy(&mut e, a, b, &["table:cell-range-address"]);
+            let domain = |x: &Xml, s: usize| x.children(s).find(|c| x.name(*c) == "chart:domain");
             for (s, t) in sa.iter().zip(&sb) {
                 copy(&mut e, *s, *t, &["chart:values-cell-range-address", "chart:label-cell-address"]);
+                if let (Some(s), Some(t)) = (domain(&x, *s), domain(&m, *t)) {
+                    copy(&mut e, s, t, &["table:cell-range-address"]);
+                }
             }
             let cat = |x: &Xml, p: usize| x.inside(p).find(|c| x.name(*c) == "chart:categories");
             if let (Some(s), Some(t)) = (cat(&x, a), cat(&m, b)) {

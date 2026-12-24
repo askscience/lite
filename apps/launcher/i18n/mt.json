@@ -1,4 +1,9 @@
 {
   "lite.launcher.search": "Fittex apps, settings u fajls",
-  "lite.launcher.nothing": "Ebda riżultat"
+  "lite.launcher.nothing": "Ebda riżultat",
+  "lite.launcher.open": "Miftuħa",
+  "launcher.search": "Fittex",
+  "hud.settings": "Issettjar",
+  "chat.toolCard.family.files": "Fajls",
+  "plugins.categoryAll": "Kollha"
 }

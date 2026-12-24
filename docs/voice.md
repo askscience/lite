@@ -326,10 +326,9 @@ the page only draws their progress.
 
 ## The chat and the dock
 
-The AI button's gestures go to the chat as before (`listen single`,
-`stop-listening`, `stop`, [apps.md](apps.md#the-ai-button)); the chat asks
-the daemon (`listen lite-chat`), relays the levels to the dock as
-`ai level` and its own phase as `ai state listening|warming|processing|speaking`,
+The gestures on the assistant's dots go to the chat as before (`listen single`,
+`stop-listening`, `stop`, [apps.md](apps.md#the-assistants-dots)); the chat asks
+the daemon (`listen lite-chat`) and tells the dock its phase as `ai state listening|warming|processing|speaking`,
 and sends the words heard as the question. When the answer ends it is read
 aloud (`speak lite-chat <text>`, Markdown made speakable by the daemon)
 after a spoken question, or always, or never (`speak_replies`). An answer
@@ -404,7 +403,7 @@ Done:
 
 - Qwen3-TTS, its engine and models on demand.
 - Settings › Voice; voice input and spoken replies in the chat; the dock's
-  gestures and dots on the daemon's levels (through the chat).
+  gestures and dots (through the chat).
 - lite-ai's machine probe is lite-hw (`lite_ai::machine::slow`, `tier`,
   `gpu_backend`, `has_rdna1`).
 
@@ -412,7 +411,7 @@ Next:
 
 1. Preload: the daemon has `preload`, but the dock sees a press only as a
    gesture once it is recognized (in `apps/dock/src/main.rs`, which calls
-   `orb.gestures.press`); a press hook there could send it. Listening does
+   `face.gestures.press`); a press hook there could send it. Listening does
    not need it: the model loads while the microphone already records.
 2. Wake word on Vosk with a grammar (LiteAura listens for it with Vosk too).
 3. `lite-voice-cpu` (Whisper) for strong machines.

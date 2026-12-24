@@ -1,18 +1,19 @@
 {
-  "notif.title": "Уведомления",
   "notif.dnd": "Не беспокоить",
   "notif.dndOn": "Режим «Не беспокоить» включён",
   "notif.clear": "Очистить все уведомления",
-  "notif.remove": "Удалить",
   "notif.empty": "Нет уведомлений",
   "notif.emptyBody": "То, что сообщают приложения, попадает сюда, чтобы к этому можно было вернуться.",
   "notif.today": "Сегодня",
   "notif.earlier": "Ранее",
   "notif.count.one": "{count} уведомление",
   "notif.count.other": "{count} уведомления",
-  "ui.dismissNotification": "Скрыть уведомление",
   "lite.notifications.yesterday": "Вчера",
   "lite.notifications.months": "янв,фев,мар,апр,мая,июн,июл,авг,сен,окт,ноя,дек",
   "lite.notifications.date": "{weekday} {day} {month}",
-  "lite.notifications.weekdays": "Пн,Вт,Ср,Чт,Пт,Сб,Вс"
+  "lite.notifications.weekdays": "Пн,Вт,Ср,Чт,Пт,Сб,Вс",
+  "lite.notifications.new.one": "{count} новое уведомление",
+  "lite.notifications.new.other": "{count} нового уведомления",
+  "lite.notifications.new.few": "{count} новых уведомления",
+  "lite.notifications.new.many": "{count} новых уведомлений"
 }

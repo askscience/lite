@@ -58,5 +58,19 @@
   "lite.office.unlock": "Åbn",
   "lite.office.wrongPassword": "Forkert adgangskode.",
   "lite.office.weekdays": "mandag,tirsdag,onsdag,torsdag,fredag,lørdag,søndag",
-  "lite.office.months": "januar,februar,marts,april,maj,juni,juli,august,september,oktober,november,december"
+  "lite.office.months": "januar,februar,marts,april,maj,juni,juli,august,september,oktober,november,december",
+  "lite.office.monthsShort": "jan,feb,mar,apr,maj,jun,jul,aug,sep,okt,nov,dec",
+  "lite.office.weekdaysShort": "man,tir,ons,tor,fre,lør,søn",
+  "lite.office.titleOnly": "Kun titel",
+  "lite.office.centeredText": "Centreret tekst",
+  "lite.office.hideSlide": "Skjul slide",
+  "lite.office.hideRows": "Skjul rækker",
+  "lite.office.showRows": "Vis rækker",
+  "lite.office.hideColumns": "Skjul kolonner",
+  "lite.office.showColumns": "Vis kolonner",
+  "lite.office.openLink": "Åbn link",
+  "lite.office.linkFailed": "Linket kan ikke åbnes",
+  "lite.office.notAllowed": "Cellen accepterer ikke den værdi",
+  "lite.office.chart.radar": "Radar",
+  "lite.office.chart.scatter": "Punkt"
 }

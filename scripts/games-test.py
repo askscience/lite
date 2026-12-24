@@ -358,8 +358,15 @@ def solve(p, model):
         go = until(lambda: p.button(f"Go({s})"), 20)
         if not check(f"the way to suspect {s} is offered", go):
             continue
-        p.click(*go)
-        check(f"through suspect {s}'s door", until(lambda: 'room "town"' not in p.case(), 420), f"{p.case()} {p.fresh()}")
+        # At the few frames a second a runner without a card draws, the walk can stop at a
+        # corner: the way is asked for again, as a person would, and the line says how often.
+        for asked in range(1, 4):
+            p.click(*go)
+            inside = until(lambda: 'room "town"' not in p.case(), 200)
+            go = inside or until(lambda: p.button(f"Go({s})"), 20)
+            if inside or not go:
+                break
+        check(f"through suspect {s}'s door", inside, f"asked {asked} times, {p.case()} {p.fresh()}")
         there = lambda: re.search(rf'with "{s}"', p.case())
         # A tap on who stands to the left of the counter, or in the middle at home.
         time.sleep(1)

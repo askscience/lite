@@ -12,7 +12,7 @@ use std::time::SystemTime;
 use lite_office::files;
 use lite_office::crypt::{self, Lock};
 use lite_office::keep::{self, Lost};
-use lite_office::repair;
+use lite_office::{repair, strict};
 use lite_word_core::engine::{self, Design, Format};
 use lite_word_core::extras;
 use serde_json::{json, Value};
@@ -204,7 +204,7 @@ fn unlocked(name: &str, (package, lock): (Vec<u8>, Lock)) -> Result<Loaded, cryp
 
 /// Reads `bytes`, named `name`; of a damaged package what is left of it.
 pub fn load(name: &str, bytes: Vec<u8>) -> Result<Loaded, String> {
-    let bytes = Arc::new(bytes);
+    let bytes = Arc::new(strict::loosened(bytes));
     load_whole(name, bytes.clone()).or_else(|e| {
         let Some(r) = (e != LOCKED && keep::is_package(&bytes)).then(|| repair::package(&bytes)).flatten() else { return Err(e) };
         let mut l = load_whole(name, Arc::new(r.file)).map_err(|_| e)?;

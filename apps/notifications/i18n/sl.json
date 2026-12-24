@@ -1,18 +1,19 @@
 {
-  "notif.title": "Obvestila",
   "notif.dnd": "Ne moti",
   "notif.dndOn": "Način Ne moti je vklopljen",
   "notif.clear": "Počisti vsa obvestila",
-  "notif.remove": "Odstrani",
   "notif.empty": "Ni obvestil",
   "notif.emptyBody": "Kar vam sporočijo aplikacije, pristane tukaj, da se lahko vrnete k temu.",
   "notif.today": "Danes",
   "notif.earlier": "Prej",
   "notif.count.one": "{count} obvestilo",
   "notif.count.other": "{count} obvestil",
-  "ui.dismissNotification": "Opusti obvestilo",
   "lite.notifications.yesterday": "Včeraj",
   "lite.notifications.months": "jan,feb,mar,apr,maj,jun,jul,avg,sep,okt,nov,dec",
   "lite.notifications.date": "{weekday} {day} {month}",
-  "lite.notifications.weekdays": "pon,tor,sre,čet,pet,sob,ned"
+  "lite.notifications.weekdays": "pon,tor,sre,čet,pet,sob,ned",
+  "lite.notifications.new.one": "{count} novo obvestilo",
+  "lite.notifications.new.other": "{count} novih obvestil",
+  "lite.notifications.new.two": "{count} novi obvestili",
+  "lite.notifications.new.few": "{count} nova obvestila"
 }

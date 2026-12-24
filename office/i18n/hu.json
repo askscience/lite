@@ -58,5 +58,19 @@
   "lite.office.unlock": "Megnyitás",
   "lite.office.wrongPassword": "Hibás jelszó.",
   "lite.office.weekdays": "hétfő,kedd,szerda,csütörtök,péntek,szombat,vasárnap",
-  "lite.office.months": "január,február,március,április,május,június,július,augusztus,szeptember,október,november,december"
+  "lite.office.months": "január,február,március,április,május,június,július,augusztus,szeptember,október,november,december",
+  "lite.office.monthsShort": "jan,febr,márc,ápr,máj,jún,júl,aug,szept,okt,nov,dec",
+  "lite.office.weekdaysShort": "h,k,sze,cs,p,szo,v",
+  "lite.office.titleOnly": "Csak cím",
+  "lite.office.centeredText": "Középre igazított szöveg",
+  "lite.office.hideSlide": "Dia elrejtése",
+  "lite.office.hideRows": "Sorok elrejtése",
+  "lite.office.showRows": "Sorok megjelenítése",
+  "lite.office.hideColumns": "Oszlopok elrejtése",
+  "lite.office.showColumns": "Oszlopok megjelenítése",
+  "lite.office.openLink": "Hivatkozás megnyitása",
+  "lite.office.linkFailed": "Ez a hivatkozás nem nyitható meg",
+  "lite.office.notAllowed": "Ez a cella nem fogadja el ezt az értéket",
+  "lite.office.chart.radar": "Sugár",
+  "lite.office.chart.scatter": "Pont"
 }

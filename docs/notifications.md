@@ -37,16 +37,17 @@ still post through its socket.
 
 ## The center
 
-The bell in the bar (left of the power button) opens it under the bell: a
-panel 380 px wide with the history grouped as Today and Earlier (dates as
-"Yesterday" or "Monday December 21", in the user's language and its order). The bell shows a
-dot while something is unread, and the bell-off icon while Do not disturb is
+The bell in the bar (left of the power button) opens it under the bell, in the look of
+the bar's other menus and in the tone of the window in use: how many are new (or how many
+there are), Do not disturb and Clear all, and the history grouped as Today and Earlier
+(dates as "Yesterday" or "Monday December 21", in the user's language and its order). The
+bell shows a dot while something is unread, and the bell-off icon while Do not disturb is
 on.
 
 - Opening the center marks everything read (the rows that were new keep
   their dot while it stays open).
 - A click on a row opens what it is about; the cross on hover removes it.
-- The head has Do not disturb (bell-off) and Clear all (trash).
+- The wheel scrolls a history longer than the screen; the count stays in place.
 - It closes like the other panels: a click outside, Escape, or another panel
   opening (`lite_core::bus::PANELS`).
 

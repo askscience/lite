@@ -1,4 +1,9 @@
 {
   "lite.launcher.search": "Cuardaigh aipeanna, socruithe agus comhaid",
-  "lite.launcher.nothing": "Gan torthaí"
+  "lite.launcher.nothing": "Gan torthaí",
+  "lite.launcher.open": "Oscailte",
+  "launcher.search": "Cuardaigh",
+  "hud.settings": "Socruithe",
+  "chat.toolCard.family.files": "Comhaid",
+  "plugins.categoryAll": "Uile"
 }

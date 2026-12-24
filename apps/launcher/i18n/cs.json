@@ -1,4 +1,9 @@
 {
   "lite.launcher.search": "Hledat aplikace, nastavení a soubory",
-  "lite.launcher.nothing": "Žádné výsledky"
+  "lite.launcher.nothing": "Žádné výsledky",
+  "lite.launcher.open": "Otevřené",
+  "launcher.search": "Hledat",
+  "hud.settings": "Nastavení",
+  "chat.toolCard.family.files": "Soubory",
+  "plugins.categoryAll": "Vše"
 }

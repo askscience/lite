@@ -133,7 +133,7 @@ pub struct RequestStat {
 }
 
 pub enum Ev {
-    Step(Step, Option<String>),
+    Step(Step),
     Thinking(String),
     /// Answer text as it streams.
     Delta(String),
@@ -396,8 +396,8 @@ enum Outcome {
 }
 
 impl Turn<'_> {
-    fn step(&self, s: Step, action: Option<&str>) {
-        self.out.send(Ev::Step(s, action.map(str::to_string)));
+    fn step(&self, s: Step) {
+        self.out.send(Ev::Step(s));
     }
 
     /// Reads which servers are on and what they offer. Nothing is offered when
@@ -423,7 +423,7 @@ impl Turn<'_> {
         if self.inp.voice {
             question = format!("{}\n\n{question}", prompt::VOICE_STYLE);
         }
-        self.step(Step::Thinking, None);
+        self.step(Step::Thinking);
         let mut reply = String::new();
         let mut earlier: Vec<String> = Vec::new();
         let mut error = None;
@@ -689,10 +689,10 @@ impl Turn<'_> {
                 if !p.reasoning.is_empty() {
                     out.send(Ev::Thinking(p.reasoning));
                 }
-                if let Some(name) = &p.calling {
+                if p.calling.is_some() {
                     if last_label.elapsed() >= Duration::from_millis(500) {
                         last_label = Instant::now();
-                        out.send(Ev::Step(Step::Writing(a.calls.iter().map(|c| c.args.len()).sum()), Some(name.clone())));
+                        out.send(Ev::Step(Step::Writing(a.calls.iter().map(|c| c.args.len()).sum())));
                     }
                 }
                 if !p.text.is_empty() {
@@ -708,7 +708,7 @@ impl Turn<'_> {
                             out.send(Ev::Delta(std::mem::take(&mut held)));
                         } else if last_label.elapsed() >= Duration::from_millis(500) && t.len() >= 12 {
                             last_label = Instant::now();
-                            out.send(Ev::Step(Step::Writing(held.len()), None));
+                            out.send(Ev::Step(Step::Writing(held.len())));
                         }
                     }
                 }
@@ -775,7 +775,7 @@ impl Turn<'_> {
     /// The last call of a turn that ended with no answer: tools off.
     fn closing(&mut self, log: &mut Vec<Value>, turn_start: usize) -> String {
         log.push(msg("user", prompt::CLOSING));
-        self.step(Step::Thinking, None);
+        self.step(Step::Thinking);
         match self.ask(log, turn_start, true, Some("none")) {
             Ok(a) => {
                 let calls = parse::parse_calls(&a.text);
@@ -805,10 +805,10 @@ impl Turn<'_> {
         req.id = self.next_ask;
         self.next_ask += 1;
         let id = req.id;
-        self.step(Step::Waiting, None);
+        self.step(Step::Waiting);
         self.out.send(Ev::Ask(req));
         let r = self.wait(id);
-        self.step(Step::Thinking, None);
+        self.step(Step::Thinking);
         r
     }
 
@@ -819,9 +819,9 @@ impl Turn<'_> {
                 let key = args.get("app").and_then(Value::as_str).unwrap_or("");
                 if let Some(id) = self.tb.app(key).filter(|a| a.unread).map(|a| a.id.clone()) {
                     // The user's server, never read before: it starts now.
-                    self.step(Step::Tool { app: id.clone(), tool: String::new() }, Some(name));
+                    self.step(Step::Tool { app: id.clone(), tool: String::new() });
                     let r = self.with_pool(|pool, stop| pool.describe(&id, stop).map(|_| ()));
-                    self.step(Step::Thinking, None);
+                    self.step(Step::Thinking);
                     match r {
                         Ok(()) => self.load_tools(),
                         Err(McpError::Stopped) => return Outcome::Stopped,
@@ -1049,10 +1049,10 @@ impl Turn<'_> {
                 Some(_) => return Outcome::Result(prompt::DENIED.into()),
             }
         }
-        self.step(Step::Tool { app: app_label.clone(), tool: name.to_string() }, Some(name));
+        self.step(Step::Tool { app: app_label.clone(), tool: name.to_string() });
         // Lite's own servers finish what they do; a foreign one can be stopped.
         let r = self.with_pool(|pool, stop| if foreign { pool.call_until(&app_id, &tool, args.clone(), stop) } else { pool.call(&app_id, &tool, args.clone()) });
-        self.step(Step::Thinking, None);
+        self.step(Step::Thinking);
         if matches!(r, Err(McpError::Stopped)) {
             return Outcome::Stopped;
         }
