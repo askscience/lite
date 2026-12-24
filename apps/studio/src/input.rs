@@ -85,11 +85,14 @@ impl Studio {
         if let Some((_, m)) = &self.select {
             return (0..m.items.len()).find(|i| m.row_rect(*i).is_some_and(|r| inside(r, x, y))).map(|i| Hit::Row(i as u16 | 0x8000));
         }
-        if self.tools.menu_open() {
-            return self.tools.menu_rows().find(|(r, _)| inside(*r, x, y)).map(|(_, i)| Hit::MoreRow(i as u8));
+        if self.top.bar.menu_open() {
+            return self.top.bar.menu_rows().find(|(r, _)| inside(*r, x, y)).map(|(_, i)| Hit::MoreRow(i as u8));
         }
-        if y < BAR {
-            return self.tools.hits().find(|(r, _)| inside(*r, x, y)).map(|(_, h)| h.unwrap_or(Hit::More)).or_else(|| self.bar_items.iter().rev().find(|i| i.hit.is_some() && inside(i.r, x, y)).and_then(|i| i.hit));
+        if let Some((_, h)) = self.top.hits().find(|(r, _)| inside(*r, x, y)) {
+            return Some(h.unwrap_or(Hit::More));
+        }
+        if y < BAR || y >= self.h - crate::FOOTER {
+            return self.bar_items.iter().rev().find(|i| i.hit.is_some() && inside(i.r, x, y)).and_then(|i| i.hit);
         }
         self.item_at(x, y).map(|(_, h)| h)
     }
@@ -99,8 +102,8 @@ impl Studio {
             Hit::Yes => self.ask.as_ref().map(|a| a.0.ok_r).or(self.prompt.as_ref().map(|p| p.ok_r)),
             Hit::No => self.ask.as_ref().map(|a| a.0.cancel_r).or(self.prompt.as_ref().map(|p| p.cancel_r)),
             Hit::Row(i) if i & 0x8000 != 0 => self.select.as_ref().and_then(|(_, m)| m.row_rect((i & 0x7fff) as usize)),
-            Hit::MoreRow(i) => self.tools.menu_rows().find(|(_, j)| *j == i as usize).map(|(r, _)| r),
-            Hit::More => self.tools.more,
+            Hit::MoreRow(i) => self.top.bar.menu_rows().find(|(_, j)| *j == i as usize).map(|(r, _)| r),
+            Hit::More => self.top.bar.more,
             // Whole canvases show their own hover, cell by cell.
             Hit::Steps | Hit::Roll | Hit::Keys | Hit::Canvas | Hit::Ruler | Hit::Lane(_) | Hit::AutoLane(..) => None,
             h => self.hit_rect(h),
@@ -129,7 +132,8 @@ impl Studio {
     fn set_readout(&mut self, cx: &mut Cx<Self>, s: String) {
         self.readout = s;
         if !self.compact() {
-            self.mark(cx, (0.0, self.h - crate::FOOTER, self.w, crate::FOOTER));
+            let x = self.words_x();
+            self.mark(cx, (x, self.h - crate::FOOTER, self.w - x, crate::FOOTER));
         }
     }
 
@@ -226,8 +230,8 @@ impl Studio {
             }
             return;
         }
-        if self.tools.menu_open() {
-            if self.tools.scroll_menu(dy) {
+        if self.top.bar.menu_open() {
+            if self.top.bar.scroll_menu(dy) {
                 cx.mark(self.win);
             }
             return;
@@ -273,7 +277,7 @@ impl Studio {
     /* ── press ── */
 
     fn close_popups(&mut self, cx: &mut Cx<Self>) -> bool {
-        let any = self.select.take().is_some() | self.menu.take().is_some() | self.tools.close_menu().is_some();
+        let any = self.select.take().is_some() | self.menu.take().is_some() | self.top.bar.close_menu().is_some();
         if any {
             cx.mark(self.win);
         }
@@ -310,10 +314,11 @@ impl Studio {
             }
             return;
         }
-        if self.tools.menu_open() {
-            let acts = self.actions();
-            let pick = self.tools.menu_rows().find(|(r, _)| inside(*r, x, y)).and_then(|(_, i)| self.tools.menu_action(&acts, i));
-            self.tools.close_menu();
+        if self.top.bar.menu_open() {
+            let pages = self.pages();
+            let fill = self.fill(&pages);
+            let pick = self.top.bar.menu_rows().find(|(r, _)| inside(*r, x, y)).and_then(|(_, i)| self.top.menu_action(&fill, i));
+            self.top.bar.close_menu();
             cx.mark(self.win);
             if let Some(h) = pick {
                 self.press(cx, h, x, y);
@@ -349,7 +354,7 @@ impl Studio {
             self.fresh();
         }
         let Some(h) = hit else {
-            if y < BAR {
+            if y < BAR || y >= self.h - crate::FOOTER {
                 cx.begin_move(id);
             } else if let Some(v) = VIEWS.into_iter().rev().find(|v| self.view(*v).is_shown() && inside(self.view(*v).area, x, y)) {
                 self.drag = Some(Drag::Pan { v, at: (x, y) });
@@ -436,8 +441,9 @@ impl Studio {
                 }
             }
             Hit::More => {
-                let acts = self.actions();
-                self.tools.toggle_menu(&*self.text.borrow(), &acts, (self.w, self.h));
+                let pages = self.pages();
+                let fill = self.fill(&pages);
+                self.top.toggle_menu(&*self.text.borrow(), &fill, (self.w, self.h));
                 cx.mark(self.win);
             }
             Hit::Clip(i) => {

@@ -317,14 +317,17 @@ impl Notifications {
         // Narrower than the screen on a phone.
         let screen = cx.screen_size().0 as f32;
         let wide = if screen > 0.0 { note::WIDTH.min(screen - 2.0 * SH) } else { note::WIDTH };
+        // The shadow falls far at the left and below; above and at the right the screen ends.
+        let (reach, _, _, under) = hudmenu::covers((0.0, 0.0, 0.0, 0.0));
+        let left = if screen > 0.0 { (-reach).min(screen - wide - SH).max(0.0) } else { -reach };
         let mut y = SH;
         for s in &mut self.shown {
             let labels: Vec<&str> = s.buttons.iter().map(String::as_str).collect();
             let b = Banner { app: &s.e.app, title: &s.e.title, body: &s.e.body, actions: &labels, critical: s.e.urgency == Urgency::Critical };
-            s.layout = b.layout(&self.text, SH, y, wide);
+            s.layout = b.layout(&self.text, left, y, wide);
             y += s.layout.card.3 + note::GAP;
         }
-        let size = ((wide + 2.0 * SH) as u32, (y - note::GAP + SH).ceil() as u32);
+        let size = ((left + wide + SH) as u32, (y - note::GAP + under + reach).ceil() as u32);
         let id = match self.banner_id.filter(|id| cx.exists(*id)) {
             Some(id) => {
                 if size != self.banner_size {
@@ -351,9 +354,9 @@ impl Notifications {
             }
         };
         self.banner_size = size;
-        let stack = (SH, SH, wide, size.1 as f32 - 2.0 * SH);
+        let stack = (left, SH, wide, y - note::GAP - SH);
         cx.set_input_region(id, Some(stack));
-        let radius = lite_ui::theme::current().round(18.0);
+        let radius = hudmenu::card_radius();
         let areas: Vec<(R, f32)> = self.shown.iter().map(|s| (s.layout.card, radius)).collect();
         lite_ui::glass::set_region(cx, id, &areas);
         cx.mark(id);
@@ -698,6 +701,9 @@ impl App for Notifications {
         let icons = &self.icons;
         let accent = theme::current().color("palette.accent");
         for s in &self.shown {
+            Banner::shadow(cv, &s.layout);
+        }
+        for s in &self.shown {
             let labels: Vec<&str> = s.buttons.iter().map(String::as_str).collect();
             let b = Banner { app: &s.e.app, title: &s.e.title, body: &s.e.body, actions: &labels, critical: s.e.urgency == Urgency::Critical };
             let id = s.e.id;
@@ -709,7 +715,7 @@ impl App for Notifications {
             };
             let itext = &mut self.itext;
             let e = &s.e;
-            b.paint(cv, &mut self.text, &s.layout, hover, |cv, r| icons.borrow_mut().draw(cv, itext, r, e, 18.0, (r.2 * 0.7).round(), accent));
+            b.paint(cv, &mut self.text, &s.layout, hover, |cv, r| icons.borrow_mut().draw(cv, itext, r, e, 26.0, r.2, accent));
         }
     }
 

@@ -35,7 +35,7 @@ pub const BODY_LINES: usize = 4;
 pub const ROW_LINES: usize = 2;
 
 const PAD: f32 = 16.0;
-const ICON: f32 = 36.0;
+const ICON: f32 = 30.0;
 const TITLE: f32 = 14.0;
 const BODY: f32 = 12.5;
 const BODY_LH: f32 = 18.0;
@@ -92,7 +92,7 @@ fn lines(text: &Text, s: &str, size: f32, max: f32, limit: usize) -> (Vec<(usize
 impl Banner<'_> {
     /// Lays the banner out with its top-left corner at (x, y), `w` wide.
     pub fn layout(&self, text: &Text, x: f32, y: f32, w: f32) -> Layout {
-        let tx = x + PAD + ICON + 12.0;
+        let tx = x + PAD + ICON + 14.0;
         let tw = (x + w - 40.0 - tx).max(40.0);
         let (lines, cut) = if self.body.is_empty() { (Vec::new(), false) } else { lines(text, self.body, BODY, tw, BODY_LINES) };
         let mut h = PAD;
@@ -125,8 +125,12 @@ impl Banner<'_> {
         }
     }
 
-    /// Paints the banner laid out as `l`; `icon` draws the app's icon inside
-    /// its tile's rectangle (over the accent tint).
+    /// The shadow of a banner laid out as `l`: those of all the banners go under the first.
+    pub fn shadow(cv: &mut Canvas, l: &Layout) {
+        crate::hudmenu::shadow(cv, l.card, crate::hudmenu::card_radius());
+    }
+
+    /// Paints the banner laid out as `l`; `icon` draws the app's icon in its rectangle.
     pub fn paint(&self, cv: &mut Canvas, text: &mut Text, l: &Layout, hover: Hover, icon: impl FnOnce(&mut Canvas, R)) {
         let c = l.card;
         if !cv.visible(c.0 - 12.0, c.1 - 12.0, c.2 + 24.0, c.3 + 24.0) {
@@ -138,11 +142,10 @@ impl Banner<'_> {
             fill_rrect(cv, c.0 + 5.0, c.1 + 16.0, 3.0, c.3 - 32.0, 1.5, th.color("palette.accent"));
         }
         let accent = th.accent_ink();
-        fill_rrect(cv, l.icon.0, l.icon.1, l.icon.2, l.icon.3, th.round(10.0), th.color("palette.soft"));
         icon(cv, l.icon);
         let (fg, muted) = (th.color("palette.text"), th.color("palette.muted"));
         let title_fg = if hover.card > 0.0 { mix(fg, accent, hover.card * 0.8) } else { fg };
-        let tx = l.icon.0 + ICON + 12.0;
+        let tx = l.icon.0 + ICON + 14.0;
         let tw = l.close.0 - 4.0 - tx;
         let mut y = c.1 + PAD;
         if !self.app.is_empty() {

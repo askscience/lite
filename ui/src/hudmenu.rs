@@ -80,6 +80,8 @@ const SUB_LINES: usize = 4;
 const SHADE: (f32, f32, f32) = (50.0, 18.0, 0.21);
 /// The same in plain greys: a big soft shadow is what a popup costs most.
 const SHADE_GREY: (f32, f32, f32) = (10.0, 2.0, 0.175);
+/// The most room a popup's shadow takes on any side.
+pub const ROOM: u32 = (SHADE.0 + SHADE.1) as u32;
 
 fn shade() -> (f32, f32, f32) {
     if crate::tint::grey() { SHADE_GREY } else { SHADE }
@@ -111,12 +113,23 @@ pub fn ground(cv: &mut Canvas, r: R, radius: f32, from: Color, to: Color) {
         return;
     }
     access::card(cv, r);
+    shadow(cv, r, radius);
+    body(cv, r, radius, from, to);
+}
+
+/// The soft shadow of a popup under a card at `r`, for a card painted some other way (or
+/// for several beside each other: first their shadows, then the cards). It falls within
+/// [`covers`].
+pub fn shadow(cv: &mut Canvas, r: R, radius: f32) {
     let th = theme::current();
     if th.flag("style.shadows") {
         let (reach, fall, dark) = shade();
         let c = fade(th.color("palette.shade"), (dark * th.num("style.shadow_strength")).min(1.0));
         widgets::popup_shadow(cv, r, radius, reach, fall, c);
     }
+}
+
+fn body(cv: &mut Canvas, r: R, radius: f32, from: Color, to: Color) {
     if crate::glass::menus() {
         return crate::glass::fill(cv, crate::glass::Kind::Menu, r, radius, from);
     }
@@ -129,19 +142,16 @@ pub fn popup(cv: &mut Canvas, r: R, body: Color) {
     ground(cv, r, th.round(RADIUS), th.color("palette.tone"), body);
 }
 
-/// A small card over the desktop (a notification, the widget editor's bar): the ground of
-/// a popup with the near shadow of a card.
-pub fn card(cv: &mut Canvas, r: R, body: Color) {
-    let th = theme::current();
-    let radius = th.round(18.0);
-    if !widgets::card_shell(cv, r, radius) {
-        return;
-    }
+/// The corners of a [`card`].
+pub fn card_radius() -> f32 {
+    theme::current().round(18.0)
+}
+
+/// A small card over the desktop (a notification): the ground of a popup without its
+/// [`shadow`], which goes first under all the cards that stand together.
+pub fn card(cv: &mut Canvas, r: R, to: Color) {
     access::card(cv, r);
-    if crate::glass::menus() {
-        return crate::glass::fill(cv, crate::glass::Kind::Menu, r, radius, th.color("palette.tone"));
-    }
-    tone_body(cv, r, radius, TONE, th.color("palette.tone"), body);
+    body(cv, r, card_radius(), theme::current().color("palette.tone"), to);
 }
 
 // ---------- single pieces ----------

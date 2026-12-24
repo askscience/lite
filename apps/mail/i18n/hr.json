@@ -212,5 +212,6 @@
   "plugin.mail.date.months": "sij,velj,ožu,tra,svi,lip,srp,kol,ruj,lis,stu,pro",
   "plugin.mail.date.short": "{day}. {month}",
   "plugin.mail.date.year": "{day}. {month} {year}.",
-  "plugin.mail.date.full": "{day}. {month} {year}. u {time}"
+  "plugin.mail.date.full": "{day}. {month} {year}. u {time}",
+  "mail.back": "Natrag"
 }

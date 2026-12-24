@@ -267,5 +267,6 @@
   "plugin.photos.widget.yearsAgo.one": "Pernai",
   "plugin.photos.widget.yearsAgo.other": "Prieš {n} m.",
   "lite.background.set": "Nustatyti kaip foną",
-  "settings.appearance.background.updated": "Fono vaizdas atnaujintas"
+  "settings.appearance.background.updated": "Fono vaizdas atnaujintas",
+  "lite.photos.filters": "Filtrai"
 }

@@ -267,5 +267,6 @@
   "plugin.photos.widget.yearsAgo.one": "Loni",
   "plugin.photos.widget.yearsAgo.other": "Před {n} lety",
   "lite.background.set": "Nastavit jako pozadí",
-  "settings.appearance.background.updated": "Obrázek pozadí aktualizován"
+  "settings.appearance.background.updated": "Obrázek pozadí aktualizován",
+  "lite.photos.filters": "Filtry"
 }

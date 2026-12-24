@@ -267,5 +267,6 @@
   "plugin.photos.widget.yearsAgo.one": "В прошлом году",
   "plugin.photos.widget.yearsAgo.other": "{n} г. назад",
   "lite.background.set": "Сделать фоном",
-  "settings.appearance.background.updated": "Фоновое изображение обновлено"
+  "settings.appearance.background.updated": "Фоновое изображение обновлено",
+  "lite.photos.filters": "Фильтры"
 }

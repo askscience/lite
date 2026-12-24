@@ -93,5 +93,6 @@
   "store.notify.more.one": "{names} e altri {count}",
   "store.notify.more.other": "{names} e altri {count}",
   "store.auth.noAgent": "La richiesta della password non è attiva, quindi non è cambiato nulla. Esci e rientra nella sessione, poi riprova.",
-  "store.auth.timeout": "La password non è stata inserita in tempo, quindi non è cambiato nulla."
+  "store.auth.timeout": "La password non è stata inserita in tempo, quindi non è cambiato nulla.",
+  "store.back": "Indietro"
 }

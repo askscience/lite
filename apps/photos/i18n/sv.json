@@ -267,5 +267,6 @@
   "plugin.photos.widget.yearsAgo.one": "Förra året",
   "plugin.photos.widget.yearsAgo.other": "För {n} år sedan",
   "lite.background.set": "Använd som bakgrund",
-  "settings.appearance.background.updated": "Bakgrundsbilden uppdaterad"
+  "settings.appearance.background.updated": "Bakgrundsbilden uppdaterad",
+  "lite.photos.filters": "Filter"
 }

@@ -15,7 +15,7 @@ mod labels;
 use std::time::{Duration, Instant};
 
 use lite_core::overlay::Overlay;
-use lite_core::theme::{c, card};
+use lite_core::theme::c;
 use lite_core::bus;
 use lite_ui::anim::Fades;
 use lite_ui::app::{self, App, Cx, Id, Pointer, BTN_LEFT};
@@ -290,7 +290,10 @@ impl View {
         let pw = (w - 48.0).min(900.0);
         let ph = (h - 24.0).min(620.0);
         let r = (((w - pw) / 2.0).round(), 12.0, pw, ph);
-        card(cv, r);
+        // On the soft shadow of a menu: it stands over the desktop as one.
+        let radius = theme::current().num("style.radius").round();
+        lite_ui::hudmenu::shadow(cv, r, radius);
+        lite_ui::glass::fill(cv, lite_ui::glass::Kind::Panel, r, radius, theme::current().color("panel.card"));
         self.panel = Some(r);
         self.stack.resize(pw);
         let stacked = self.stack.is_stacked();

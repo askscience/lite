@@ -114,5 +114,6 @@
   "plugin.recorder.widget.play": "Riproduci l'ultima registrazione",
   "plugin.recorder.widget.open": "Apri in Registratore",
   "plugin.recorder.widget.untitled": "Memo vocale",
-  "plugin.recorder.widget.last": "Ultima registrazione"
+  "plugin.recorder.widget.last": "Ultima registrazione",
+  "recorder.back": "Indietro"
 }

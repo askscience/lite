@@ -151,5 +151,6 @@
   "lite.traveler.months": "Ean,Feabh,Márta,Aib,Beal,Meith,Iúil,Lún,MFómh,DFómh,Samh,Noll",
   "lite.traveler.ago.minutes": "{n} nóim. ó shin",
   "lite.traveler.ago.hours": "{n} u. ó shin",
-  "lite.traveler.ago.days": "{n} lá ó shin"
+  "lite.traveler.ago.days": "{n} lá ó shin",
+  "plugin.traveler.explore.categories": "Catagóirí"
 }

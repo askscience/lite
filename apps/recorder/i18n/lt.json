@@ -114,5 +114,6 @@
   "plugin.recorder.widget.play": "Leisti paskutinį įrašą",
   "plugin.recorder.widget.open": "Atidaryti Diktofone",
   "plugin.recorder.widget.untitled": "Balso įrašas",
-  "plugin.recorder.widget.last": "Paskutinis įrašas"
+  "plugin.recorder.widget.last": "Paskutinis įrašas",
+  "recorder.back": "Atgal"
 }

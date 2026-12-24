@@ -212,5 +212,6 @@
   "plugin.mail.date.months": "gen,feb,mar,apr,mag,giu,lug,ago,set,ott,nov,dic",
   "plugin.mail.date.short": "{day} {month}",
   "plugin.mail.date.year": "{day} {month} {year}",
-  "plugin.mail.date.full": "{day} {month} {year}, {time}"
+  "plugin.mail.date.full": "{day} {month} {year}, {time}",
+  "mail.back": "Indietro"
 }

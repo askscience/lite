@@ -267,5 +267,6 @@
   "plugin.photos.widget.yearsAgo.one": "Πέρυσι",
   "plugin.photos.widget.yearsAgo.other": "Πριν από {n} χρόνια",
   "lite.background.set": "Ορισμός ως φόντο",
-  "settings.appearance.background.updated": "Η εικόνα φόντου ενημερώθηκε"
+  "settings.appearance.background.updated": "Η εικόνα φόντου ενημερώθηκε",
+  "lite.photos.filters": "Φίλτρα"
 }

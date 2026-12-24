@@ -93,5 +93,6 @@
   "store.notify.more.one": "{names} og {count} mere",
   "store.notify.more.other": "{names} og {count} mere",
   "store.auth.noAgent": "Adgangskodeprompten kører ikke, så intet blev ændret. Log ud og ind igen, og prøv så igen.",
-  "store.auth.timeout": "Der blev ikke givet en adgangskode i tide, så intet blev ændret."
+  "store.auth.timeout": "Der blev ikke givet en adgangskode i tide, så intet blev ændret.",
+  "store.back": "Tilbage"
 }

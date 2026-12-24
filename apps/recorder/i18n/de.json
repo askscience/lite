@@ -114,5 +114,6 @@
   "plugin.recorder.widget.play": "Letzte Aufnahme abspielen",
   "plugin.recorder.widget.open": "Im Rekorder öffnen",
   "plugin.recorder.widget.untitled": "Sprachmemo",
-  "plugin.recorder.widget.last": "Letzte Aufnahme"
+  "plugin.recorder.widget.last": "Letzte Aufnahme",
+  "recorder.back": "Zurück"
 }

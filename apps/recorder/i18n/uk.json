@@ -114,5 +114,6 @@
   "plugin.recorder.widget.play": "Відтворити останній запис",
   "plugin.recorder.widget.open": "Відкрити в Диктофоні",
   "plugin.recorder.widget.untitled": "Голосова нотатка",
-  "plugin.recorder.widget.last": "Останній запис"
+  "plugin.recorder.widget.last": "Останній запис",
+  "recorder.back": "Назад"
 }

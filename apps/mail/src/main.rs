@@ -7,14 +7,13 @@
 //! full-text index, threads, drafts, replies and forwards, SMTP) and the same
 //! translations (`i18n/`, read with `lite_ui::i18n`).
 //!
-//! As in LiteAura the window bar holds the account menu, the search, New
-//! message, the list filters (unread only, starred only, conversations), Sync
-//! and Mail accounts; below it three panes: the rail (the account's address,
-//! its folders with their unread counts, Starred under the Inbox), the
-//! message list and the reader (the message as rich text, see `body`, its
-//! attachments and the rest of its conversation). The reader only takes room
-//! while a message is open. At 700 px and under the panes are a stack: the
-//! rail is the floor, the list and the message slide over it.
+//! The window is lite-ui's: the top with the search, the list filters (unread
+//! only, starred only, conversations), Sync, Mail accounts and New message; the
+//! side column with the account's menu, its folders with their unread counts
+//! and Starred under the Inbox; the message list as the page; and, while a
+//! message is open, the message (see `reader`) with the list beside it, or in
+//! its place in a window without room for both. At 700 px and under the panes
+//! are a stack: the folders are the floor, the list and the message slide over it.
 //!
 //! Nothing runs while idle on the UI thread: the network work runs on the
 //! mail worker (`service`); the account sessions watch INBOX with IMAP IDLE
@@ -55,7 +54,7 @@ use lite_ui::app::{self, App, Cx, Id, Pointer, WindowSpec, BTN_LEFT, BTN_RIGHT};
 use lite_ui::button::ButtonKind;
 use lite_ui::canvas::fill_rect;
 use lite_ui::clipboard::Clipboard;
-use lite_ui::compact::{self, Action, Align, Toolbar};
+use lite_ui::compact::Action;
 use lite_ui::dialog::{Confirm, DialogEvent, Prompt};
 use lite_ui::feedback::{Empty, Toast};
 use lite_ui::field::{self, FieldEvent, TextField};
@@ -64,7 +63,10 @@ use lite_ui::geom::inflate;
 use lite_ui::keys::code;
 use lite_ui::menu::{Click, ContextMenu, Entry, Item as MenuItem};
 use lite_ui::panes::{self, Frame, PaneStack};
+use lite_ui::parts;
 use lite_ui::scroll::Scroll;
+use lite_ui::tint::Tint;
+use lite_ui::top::{self, Fill, Mini, Top};
 use lite_ui::{chrome, i18n, inside, theme, Canvas, Key, Text, Weight, R};
 use serde_json::{json, Value as Json};
 
@@ -77,10 +79,12 @@ pub const APP: &str = "lite-mail";
 /// The one user of a Lite desktop, where LiteAura's code takes a user id.
 pub const USER: &str = "local";
 
-pub const HEADER: f32 = 46.0;
-/// The bar of the list and reader panes.
-pub const BAR: f32 = 46.0;
-pub const FOOTER: f32 = 30.0;
+/// The app's own tint.
+const OWN: Tint = Tint::new(250.0, 0.06);
+/// The list beside an open message, and the least window with both.
+const LIST_W: f32 = 330.0;
+const LIST_W_LOW: f32 = 290.0;
+const THREE: f32 = 960.0;
 /// Typing in the search waits this long before the list follows (LiteAura: 300 ms).
 const SEARCH_DELAY: Duration = Duration::from_millis(300);
 /// Where the setup form starts below the setup page's top.
@@ -118,22 +122,15 @@ pub enum Act {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum Bar {
-    Head,
-    Reader,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Hit {
     Search,
     SearchClear,
     AccountMenu,
     Act(Act),
-    More(Bar),
-    MoreRow(Bar, u8),
+    More,
+    MoreRow(u8),
     /// Row `n` of the rail.
     Folder(u16),
-    Manage,
     /// Message `n` of the list.
     Row(u32),
     Back(Pane),
@@ -204,12 +201,11 @@ pub struct Lay {
     pub search: R,
     pub rail: R,
     pub list: R,
-    pub list_bar: R,
     pub list_body: R,
     pub reader: R,
-    pub reader_bar: R,
-    pub reader_body: R,
-    pub footer: R,
+    /// The folders and the line under them, in the rail.
+    pub folders: R,
+    pub status: R,
     /// The onboarding page (no verified account).
     pub setup: R,
     pub stacked: bool,
@@ -257,8 +253,9 @@ pub struct Mail {
     pub list_scroll: Scroll,
     pub reader_scroll: Scroll,
     pub panes: PaneStack<Pane>,
-    pub head_bar: Toolbar<Act>,
-    pub reader_bar: Toolbar<Act>,
+    pub top: Top<Hit>,
+    /// The top stands on a bar: the message under it is scrolled.
+    pub barred: bool,
     pub lay: Lay,
     pub hits: Vec<(R, Hit)>,
     pub modal_from: usize,
@@ -728,7 +725,7 @@ impl Mail {
         let folder = self.folder.clone();
         self.syncing = Some(Instant::now());
         self.svc.run(Tag::Synced, async move { api::sync_now(service::db(), USER, Some(&acct), Some(&folder)).await });
-        self.mark_hit(cx, Hit::Act(Act::Sync));
+        cx.mark_area(self.id, self.lay.status);
     }
 
     // ---------- Attachments ----------
@@ -1233,7 +1230,7 @@ impl Mail {
             Tag::Quiet => {}
             Tag::Synced => {
                 self.syncing = None;
-                self.mark_hit(cx, Hit::Act(Act::Sync));
+                self.relayout(cx);
                 match res {
                     Ok(r) => {
                         let (n, total) = (r["new"].as_i64().unwrap_or(0), r["total"].as_i64().unwrap_or(0));
@@ -1480,57 +1477,35 @@ impl Mail {
         if w < 1.0 {
             return;
         }
-        let compact = compact::is_compact(w);
+        let fill = self.fill();
+        self.top.layout(&self.text, w, &fill);
         let mut l = Lay { stacked: self.panes.is_stacked(), ..Lay::default() };
-        let cy = HEADER / 2.0;
-        // The account menu after the window controls.
-        let x = chrome::INSET;
-        let aw = if compact {
-            36.0
-        } else {
-            let name = self.current().map(|a| a.name().to_string()).unwrap_or_else(|| t("plugin.mail.bar.noAccount").to_string());
-            (self.text.width(&name, 13.0, Weight::Medium) + 44.0).clamp(90.0, 220.0)
-        };
-        l.account = (x, cy - 16.0, aw, 32.0);
-        let x = x + aw + 8.0;
-        let min_search = if compact { 96.0 } else { 160.0 };
-        let right = w - 8.0;
-        let acts = self.head_actions();
-        let bar_r = (x + min_search + 8.0, cy - 16.0, (right - x - min_search - 8.0).max(0.0), 32.0);
-        self.head_bar.layout(&self.text, &acts, bar_r, compact);
-        let bar_left = self.head_bar.area().map(|a| a.0).unwrap_or(right);
-        let sw = (bar_left - 8.0 - x).clamp(0.0, 420.0);
-        l.search = if self.configured { (bar_left - 8.0 - sw, cy - field::SEARCH_H / 2.0, sw, field::SEARCH_H) } else { (0.0, 0.0, 0.0, 0.0) };
-        let foot = if compact { 0.0 } else { FOOTER };
-        let body = (0.0, HEADER, w, h - HEADER - foot);
-        l.footer = (0.0, h - foot, w, foot);
-        l.setup = body;
+        l.search = self.top.field.unwrap_or_default();
+        let all = (0.0, 0.0, w, h);
+        l.setup = (0.0, top::H, w, (h - top::H).max(0.0));
         l.with_reader = l.stacked || self.open.is_some();
         if l.stacked {
-            l.rail = body;
-            l.list = body;
-            l.reader = body;
+            (l.rail, l.list, l.reader) = (all, all, all);
         } else {
-            let rw = (w * 0.2).clamp(180.0, 240.0).round();
-            l.rail = (0.0, HEADER, rw, body.3);
+            let side = parts::SIDE_W;
+            l.rail = (0.0, 0.0, side, h);
+            let mut x = side;
             if l.with_reader {
-                let lw = (w * 0.33).clamp(280.0, 420.0).round();
-                l.list = (rw + 1.0, HEADER, lw, body.3);
-                l.reader = (rw + lw + 2.0, HEADER, (w - rw - lw - 2.0).max(0.0), body.3);
+                // With no room for both, the message is in the list's place.
+                let lw = if w < THREE { 0.0 } else if w < 1100.0 { LIST_W_LOW } else { LIST_W };
+                l.list = (x, 0.0, lw, h);
+                x += lw;
+                l.reader = (x, 0.0, w - x, h);
             } else {
-                l.list = (rw + 1.0, HEADER, (w - rw - 1.0).max(0.0), body.3);
-                l.reader = (w, HEADER, 0.0, body.3);
+                l.list = (x, 0.0, w - x, h);
+                l.reader = (w, 0.0, 0.0, h);
             }
         }
-        l.list_bar = (l.list.0, l.list.1, l.list.2, if l.stacked { BAR } else { 0.0 });
-        l.list_body = (l.list.0, l.list.1 + l.list_bar.3, l.list.2, (l.list.3 - l.list_bar.3).max(0.0));
-        l.reader_bar = (l.reader.0, l.reader.1, l.reader.2, BAR);
-        l.reader_body = (l.reader.0, l.reader.1 + BAR, l.reader.2, (l.reader.3 - BAR).max(0.0));
         self.lay = l;
-        self.layout_reader_bar();
         self.layout_rail();
         self.layout_list();
         self.layout_reader();
+        self.barred = self.is_barred();
         if let Some(f) = &mut self.setup {
             let s = self.lay.setup;
             let fw = (s.2 - 48.0).clamp(240.0, 640.0);
@@ -1539,12 +1514,46 @@ impl Mail {
         }
     }
 
-    pub fn layout_reader_bar(&mut self) {
-        let b = self.lay.reader_bar;
-        let left = if self.lay.stacked { 52.0 } else { 12.0 };
-        let acts = self.reader_actions();
-        let r = (b.0 + left, b.1 + (BAR - 32.0) / 2.0, (b.2 - left - 8.0).max(0.0), 32.0);
-        self.reader_bar.layout(&self.text, &acts, r, compact::is_compact(self.w) || b.2 < 560.0);
+    /// Whether the message that shows is scrolled under the top.
+    fn is_barred(&self) -> bool {
+        self.setup.is_none() && self.open.is_some() && self.pane_live(Pane::Reader) && top::scrolled(self.reader_scroll.offset())
+    }
+
+    /// Paints the message again after a scroll, and the top when its bar comes or goes.
+    fn mark_reader(&mut self, cx: &mut Cx<Self>) {
+        cx.mark_area(self.id, self.lay.reader);
+        let bar = self.is_barred();
+        if std::mem::replace(&mut self.barred, bar) != bar {
+            cx.mark_area(self.id, (0.0, 0.0, self.w, top::H));
+        }
+    }
+
+    /// What the top has: the way back, the search, the filters, Sync, the accounts and a
+    /// new message.
+    fn fill(&self) -> Fill<'static, Hit> {
+        let settings = Some((Hit::Act(Act::Accounts), t("plugin.mail.toolbar.accounts")));
+        if !self.configured {
+            return Fill { settings, ..Fill::default() };
+        }
+        let back = if self.panes.is_stacked() {
+            match self.panes.top() {
+                Pane::Rail => None,
+                Pane::List => Some((Hit::Back(Pane::List), t("mail.back"))),
+                Pane::Reader => Some((Hit::Back(Pane::Reader), t("mail.back"))),
+            }
+        } else {
+            self.open.is_some().then(|| (Hit::Act(Act::Close), t("plugin.mail.reader.close")))
+        };
+        let act = |a, icon, name| Action::named(Hit::Act(a), icon, t(name));
+        let actions = vec![
+            act(Act::Unread, "ui/mail", "plugin.mail.list.unreadOnly").active(self.filter == Filter::Unread),
+            act(Act::Starred, "ui/star", "plugin.mail.list.starredOnly").active(self.filter == Filter::Flagged),
+            act(Act::Threads, "ui/message-circle", "plugin.mail.list.conversations").active(self.threads),
+            act(Act::Sync, "ui/refresh", "plugin.mail.toolbar.sync").disabled(self.syncing.is_some()),
+        ];
+        let searching = self.focus == Focus::Search || !self.search.is_empty();
+        let new = Some((Hit::Act(Act::New), "ui/pencil", t("plugin.mail.toolbar.newMessage")));
+        Fill { back, search: Some((Hit::Search, t("plugin.mail.search.placeholder"))), searching, actions, settings, new, ..Fill::default() }
     }
 
     pub fn relayout(&mut self, cx: &mut Cx<Self>) {
@@ -1584,26 +1593,12 @@ impl Mail {
         v
     }
 
-    pub fn actions_of(&self, bar: Bar) -> Vec<Action<'static, Act>> {
-        match bar {
-            Bar::Head => self.head_actions(),
-            Bar::Reader => self.reader_actions(),
-        }
-    }
-
-    pub fn toolbar(&mut self, bar: Bar) -> &mut Toolbar<Act> {
-        match bar {
-            Bar::Head => &mut self.head_bar,
-            Bar::Reader => &mut self.reader_bar,
-        }
-    }
-
     pub fn pane_live(&self, p: Pane) -> bool {
         !self.panes.is_stacked() || self.panes.top() == p
     }
 
     fn any_menu(&self) -> bool {
-        self.head_bar.menu_open() || self.reader_bar.menu_open()
+        self.top.bar.menu_open()
     }
 
     fn hit_at(&self, x: f32, y: f32) -> Option<Hit> {
@@ -1619,6 +1614,7 @@ impl Mail {
         if let Some(r) = self.rect_of(h) {
             let r = match h {
                 Hit::Row(_) => (r.0, r.1 - 1.0, r.2, r.3 + 2.0),
+                Hit::Act(Act::New | Act::Reply) => inflate(r, lite_ui::button::KEY_REACH),
                 _ => inflate(r, 4.0),
             };
             cx.mark_area(self.id, r);
@@ -1636,11 +1632,10 @@ impl Mail {
         lite_ui::glass::fill_window(cv, bg);
         let mut hits = std::mem::take(&mut self.hits);
         hits.clear();
-        self.paint_header(cv, &mut hits);
         if self.setup.is_some() {
             self.paint_setup(cv, &mut hits);
         } else if self.lay.stacked {
-            let area = (0.0, HEADER, self.w, self.h - HEADER);
+            let area = (0.0, 0.0, self.w, self.h);
             match self.panes.frame(self.w) {
                 Frame::Still(p) => self.paint_pane(cv, &mut hits, p),
                 Frame::Slide { under, over, dx } => {
@@ -1654,19 +1649,19 @@ impl Mail {
                 }
             }
         } else {
-            self.paint_pane(cv, &mut hits, Pane::Rail);
-            self.paint_pane(cv, &mut hits, Pane::List);
+            // Beside an open message the list is one ground with the side column.
+            let (rail, list) = (self.lay.rail, self.lay.list);
+            let side = if self.open.is_some() { (0.0, 0.0, list.0 + list.2, self.h) } else { rail };
+            parts::side_ground(cv, side);
             if self.lay.with_reader {
                 self.paint_pane(cv, &mut hits, Pane::Reader);
             }
-            let sep = th.color("control.separator");
-            let (l, r) = (self.lay.list, self.lay.reader);
-            fill_rect(cv, l.0 - 1.0, l.1, 1.0, l.3, sep);
-            if self.lay.with_reader {
-                fill_rect(cv, r.0 - 1.0, r.1, 1.0, r.3, sep);
+            if list.2 > 0.0 {
+                self.paint_pane(cv, &mut hits, Pane::List);
             }
+            self.paint_pane(cv, &mut hits, Pane::Rail);
         }
-        self.paint_footer(cv);
+        self.paint_top(cv, &mut hits);
         self.modal_from = hits.len();
         self.paint_menus(cv, &mut hits);
         if let Some(c) = &mut self.compose {
@@ -1708,62 +1703,29 @@ impl Mail {
         }
     }
 
-    fn paint_header(&mut self, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
-        let th = theme::current();
-        let w = self.w;
-        if cv.visible(0.0, 0.0, w, HEADER) {
-            fill_rect(cv, 0.0, HEADER - 1.0, w, 1.0, th.color("control.separator"));
-        }
-        // The account menu (LiteAura's bar button with the account's name).
-        let a = self.lay.account;
-        hits.push((a, Hit::AccountMenu));
-        let name = self.current().map(|a| a.name().to_string()).unwrap_or_else(|| t("plugin.mail.bar.noAccount").to_string());
-        let open = matches!(self.ctx, Some((_, CtxFor::Accounts)));
-        let hover = self.fx.get(Hit::AccountMenu);
-        if compact::is_compact(w) {
-            lite_ui::button::icon_button(cv, a.0 + a.2 / 2.0, a.1 + a.3 / 2.0, 32.0, hover);
-            lite_ui::data::avatar(cv, &mut self.text, a.0 + a.2 / 2.0, a.1 + a.3 / 2.0, 24.0, &name, &lite_ui::data::initials(&name), None);
-        } else {
-            lite_ui::menu::Select::new(&name).open(open).paint(cv, &mut self.text, a, hover);
-        }
-        let s = self.lay.search;
-        if s.2 > 40.0 {
+    fn paint_top(&mut self, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
+        let fill = self.fill();
+        hits.extend(self.top.hits().map(|(r, h)| (r, h.unwrap_or(Hit::More))));
+        let title = self.open.as_ref().filter(|_| self.barred).map(|o| o.subject.clone()).unwrap_or_default();
+        let mini = (!title.is_empty()).then_some(Mini { picture: None, title: &title });
+        let fx = &self.fx;
+        self.top.paint(cv, &mut self.text, &fill, mini, self.barred, |h| fx.get(h), fx.get(Hit::More));
+        if let Some(s) = self.top.field {
             hits.push((s, Hit::Search));
-            let parts = field::search_bar(cv, &mut self.text, s, &self.search, t("plugin.mail.search.placeholder"), self.fx.get(Hit::Search), self.fx.get(Hit::SearchClear));
+            let hint = if s.2 < 90.0 { "" } else { t("plugin.mail.search.placeholder") };
+            let parts = field::search_bar(cv, &mut self.text, s, &self.search, hint, self.fx.get(Hit::Search), self.fx.get(Hit::SearchClear));
             if let Some(c) = parts.clear {
                 hits.push((c, Hit::SearchClear));
             }
         }
-        let acts = self.head_actions();
-        for (r, a) in self.head_bar.hits() {
-            hits.push((r, a.map(Hit::Act).unwrap_or(Hit::More(Bar::Head))));
-        }
-        let fx = &self.fx;
-        let spin = self.syncing.map(|s| lite_ui::feedback::spinner_angle(s.elapsed()));
-        self.head_bar.paint_with(cv, &mut self.text, &acts, |a| fx.get(Hit::Act(a)), fx.get(Hit::More(Bar::Head)), |cv, _, a, x, y, c| match (a, spin) {
-            (Act::Sync, Some(angle)) => {
-                lite_ui::feedback::spinner(cv, x, y, 16.0, angle, c);
-                true
-            }
-            _ => false,
-        });
     }
 
     fn paint_menus(&mut self, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
-        for bar in [Bar::Head, Bar::Reader] {
-            let acts = self.actions_of(bar);
-            let tb = match bar {
-                Bar::Head => &self.head_bar,
-                Bar::Reader => &self.reader_bar,
-            };
-            if !tb.menu_open() {
-                continue;
-            }
-            for (r, i) in tb.menu_rows() {
-                hits.push((r, Hit::MoreRow(bar, i as u8)));
-            }
+        if self.top.bar.menu_open() {
+            hits.extend(self.top.bar.menu_rows().map(|(r, i)| (r, Hit::MoreRow(i as u8))));
+            let fill = self.fill();
             let fx = &self.fx;
-            tb.paint_menu(cv, &mut self.text, &acts, |i| fx.get(Hit::MoreRow(bar, i as u8)));
+            self.top.paint_menu(cv, &mut self.text, &fill, |i| fx.get(Hit::MoreRow(i as u8)));
         }
     }
 
@@ -1781,6 +1743,7 @@ impl Mail {
         if !cv.visible(s.0, s.1, s.2, s.3) {
             return;
         }
+        lite_ui::head::tone_down(cv, (0.0, 0.0, self.w, 280.0));
         let o = self.setup_origin();
         let verify = !self.accounts.is_empty();
         let th = theme::current();
@@ -1791,12 +1754,12 @@ impl Mail {
         let x = o.0;
         clipped_setup(cv, s, |cv| {
             let y = o.1 - setup_form_y() + 24.0;
-            lite_ui::canvas::fill_rrect(cv, x, y, 44.0, 44.0, 12.0, th.color("control.search"));
+            parts::tile(cv, (x, y, 44.0, 44.0));
             icons::mail(cv, x + 22.0, y + 22.0, 22.0, th.color("palette.accent"));
             let tx = x + 58.0;
-            lite_ui::editorial::eyebrow(cv, text, tx, (y + 10.0).round(), &t("plugin.mail.setup.kicker").to_uppercase(), None);
+            text.draw_fit(cv, t("plugin.mail.setup.kicker"), tx, (y + 10.0).round(), parts::SMALL, Weight::Bold, th.accent_ink(), fw - 58.0);
             let title = t(if verify { "plugin.mail.setup.verifyTitle" } else { "plugin.mail.setup.connectTitle" });
-            text.draw_fit(cv, title, tx, (y + 34.0).round(), 20.0, Weight::Medium, fg, fw - 58.0);
+            text.draw_fit(cv, title, tx, (y + 35.0).round(), 24.0, Weight::Bold, fg, fw - 58.0);
             let body = t(if verify { "plugin.mail.setup.verifyBody" } else { "plugin.mail.setup.connectBody" });
             let mut lines = Vec::new();
             text.wrap(body, 13.0, Weight::Regular, fw - 58.0, &mut lines);
@@ -1809,40 +1772,6 @@ impl Mail {
         });
         if setup_scroll.scrolls() {
             setup_scroll.paint_bar(cv, s);
-        }
-    }
-
-    fn paint_footer(&mut self, cv: &mut Canvas) {
-        let f = self.lay.footer;
-        if f.3 < 1.0 || !cv.visible(f.0, f.1, f.2, f.3) {
-            return;
-        }
-        let th = theme::current();
-        let muted = th.color("palette.muted");
-        fill_rect(cv, f.0, f.1, f.2, 1.0, th.color("control.separator"));
-        let by = (f.1 + f.3 / 2.0 + 10.5 * 0.36).round();
-        let a = self.current().cloned();
-        let status = match &a {
-            None => t("plugin.mail.bar.noAccount"),
-            Some(a) if a.verified => t("plugin.mail.status.connected"),
-            Some(_) => t("plugin.mail.status.notVerified"),
-        }
-        .to_uppercase();
-        let stw = self.text.width(&status, 10.5, Weight::Mono);
-        let sx = f.0 + f.2 - 14.0 - stw;
-        self.text.draw(cv, &status, sx, by, 10.5, Weight::Mono, muted);
-        let dot = if a.as_ref().is_some_and(|a| a.verified) { th.color("palette.accent") } else { muted };
-        lite_ui::canvas::fill_circle(cv, sx - 9.0, f.1 + f.3 / 2.0, 3.5, dot);
-        if self.setup.is_some() {
-            return;
-        }
-        let folder = if self.folder == cache::STARRED { t("plugin.mail.folder.starred").to_string() } else { model::folder_label(&self.folder) };
-        let step = i18n::tf("plugin.mail.footer.step", &[("folder", &folder), ("messages", &model::messages_label(self.total))]).to_uppercase();
-        let room = (sx - 30.0 - f.0 - 14.0).max(0.0);
-        let end = self.text.draw_fit(cv, &step, f.0 + 14.0, by, 10.5, Weight::Mono, muted, room * 0.5);
-        let nx = end + 24.0;
-        if sx - 24.0 - nx > 80.0 {
-            self.text.draw_fit(cv, t("plugin.mail.footer.note"), nx, (f.1 + f.3 / 2.0 + 12.0 * 0.36).round(), 12.0, Weight::Regular, muted, sx - 24.0 - nx);
         }
     }
 
@@ -1864,7 +1793,11 @@ impl Mail {
         }
         self.search.focused = f == Focus::Search;
         self.focus = f;
-        cx.mark_area(self.id, inflate(self.lay.search, 2.0));
+        // The field takes the button's place, or gives it back.
+        let fill = self.fill();
+        self.top.layout(&self.text, self.w, &fill);
+        self.lay.search = self.top.field.unwrap_or_default();
+        cx.mark_area(self.id, (0.0, 0.0, self.w, top::H));
     }
 
     fn act(&mut self, cx: &mut Cx<Self>, a: Act) {
@@ -1900,7 +1833,7 @@ impl Mail {
                 }
             }
             Act::More => {
-                let r = self.reader_bar.rect_of(Act::More).unwrap_or((self.w - 40.0, HEADER, 32.0, 32.0));
+                let r = self.rect_of(Hit::Act(Act::More)).unwrap_or((self.w - 40.0, top::H, 32.0, 32.0));
                 let entries = self.message_menu();
                 self.close_menus();
                 let m = ContextMenu::open(&self.text, entries, r, (self.w, self.h));
@@ -1940,10 +1873,9 @@ impl Mail {
     }
 
     fn close_menus(&mut self) -> bool {
-        let a = self.head_bar.close_menu().is_some();
-        let b = self.reader_bar.close_menu().is_some();
-        let c = self.ctx.take().is_some();
-        a || b || c
+        let a = self.top.bar.close_menu().is_some();
+        let b = self.ctx.take().is_some();
+        a || b
     }
 
     fn open_ctx(&mut self, cx: &mut Cx<Self>, entries: Vec<Entry>, what: CtxFor, x: f32, y: f32) {
@@ -2051,7 +1983,7 @@ impl Mail {
                 self.set_focus(cx, Focus::Search);
                 let parts = field::search_parts(self.lay.search, !self.search.is_empty());
                 self.search.click(&self.text, parts.field, x, 13.5);
-                cx.mark_area(self.id, inflate(self.lay.search, 2.0));
+                cx.mark_area(self.id, inflate(self.lay.search, 5.0));
             }
             Hit::SearchClear => {
                 self.search.set("");
@@ -2063,24 +1995,18 @@ impl Mail {
                 self.close_menus();
                 self.act(cx, a);
             }
-            Hit::More(bar) => {
-                let acts = self.actions_of(bar);
-                let bounds = (self.w, self.h);
-                let other = if bar == Bar::Head { Bar::Reader } else { Bar::Head };
-                self.toolbar(other).close_menu();
-                let text = std::mem::take(&mut self.text);
-                self.toolbar(bar).toggle_menu(&text, &acts, bounds);
-                self.text = text;
+            Hit::More => {
+                let fill = self.fill();
+                self.top.toggle_menu(&self.text, &fill, (self.w, self.h));
                 self.fx.reset();
                 cx.mark(self.id);
             }
-            Hit::MoreRow(bar, i) => {
-                let acts = self.actions_of(bar);
-                let chosen = self.toolbar(bar).menu_action(&acts, i as usize);
+            Hit::MoreRow(i) => {
+                let chosen = self.top.menu_action(&self.fill(), i as usize);
                 self.close_menus();
                 cx.mark(self.id);
-                if let Some(a) = chosen {
-                    self.act(cx, a);
+                if let Some(h) = chosen {
+                    self.press(cx, h, x, y, button);
                 }
             }
             Hit::Folder(i) => {
@@ -2088,7 +2014,6 @@ impl Mail {
                     self.select_folder(cx, &name);
                 }
             }
-            Hit::Manage => self.open_manager(cx),
             Hit::Row(i) => {
                 if button == BTN_RIGHT {
                     return self.window_ctx(cx, Some(i as usize), x, y);
@@ -2207,9 +2132,9 @@ impl Mail {
                 return;
             }
             code::PAGE_DOWN | code::PAGE_UP => {
-                let dy = if k.code == code::PAGE_DOWN { 1.0 } else { -1.0 } * (self.lay.reader_body.3 - 60.0).max(60.0);
+                let dy = if k.code == code::PAGE_DOWN { 1.0 } else { -1.0 } * (self.lay.reader.3 - 60.0).max(60.0);
                 if self.reader_scroll.by(dy) {
-                    cx.mark_area(self.id, self.lay.reader_body);
+                    self.mark_reader(cx);
                 }
                 return;
             }
@@ -2348,7 +2273,7 @@ impl Mail {
             ["folder", f] => self.select_folder(cx, f),
             ["scroll", dy] => {
                 if dy.parse().is_ok_and(|dy| self.reader_scroll.by(dy)) {
-                    cx.mark_area(self.id, self.lay.reader_body);
+                    self.mark_reader(cx);
                 }
             }
             ["threads"] => self.act(cx, Act::Threads),
@@ -2469,7 +2394,7 @@ impl Mail {
     /// they never draw over it (a narrow window's card covers the header).
     fn sync_controls(&mut self, cx: &mut Cx<Self>) {
         let card = self.compose.is_some() || self.manager.is_some() || self.signature.is_some() || self.confirm.is_some() || self.prompt.is_some() || self.chooser.is_some();
-        cx.set_window_controls(self.id, if card { None } else { Some(HEADER / 2.0) });
+        cx.set_window_controls(self.id, if card { None } else { Some(top::CY) });
     }
 
     fn pointer_in(&mut self, cx: &mut Cx<Self>, id: Id, ev: Pointer) {
@@ -2530,7 +2455,7 @@ impl Mail {
                     cx.mark(id);
                     return;
                 }
-                let in_menu = [&self.head_bar, &self.reader_bar].iter().any(|b| b.menu_contains(x, y));
+                let in_menu = self.top.bar.menu_contains(x, y);
                 if self.any_menu() && !in_menu {
                     self.close_menus();
                     self.fx.reset();
@@ -2544,7 +2469,7 @@ impl Mail {
                         }
                         self.press(cx, h, x, y, button)
                     }
-                    None if y < HEADER => {
+                    None if y < top::H => {
                         self.set_focus(cx, Focus::None);
                         if button == BTN_LEFT {
                             cx.begin_move(id);
@@ -2573,8 +2498,8 @@ impl Mail {
                     if self.list_scroll.by(dy) {
                         self.list_scrolled(cx);
                     }
-                } else if inside(l.reader_body, x, y) && self.pane_live(Pane::Reader) && self.reader_scroll.by(dy) {
-                    cx.mark_area(id, self.lay.reader_body);
+                } else if inside(l.reader, x, y) && self.pane_live(Pane::Reader) && self.reader_scroll.by(dy) {
+                    self.mark_reader(cx);
                 }
             }
             _ => {}
@@ -2774,7 +2699,7 @@ impl App for Mail {
     fn tick(&mut self, cx: &mut Cx<Self>) {
         let now = Instant::now();
         if self.panes.tick() {
-            cx.mark_area(self.id, (0.0, HEADER, self.w, self.h - HEADER));
+            cx.mark(self.id);
         }
         if let Some(r) = self.toast.rect {
             if self.toast.expire(now) {
@@ -2796,7 +2721,7 @@ impl App for Mail {
             self.save_draft(false);
         }
         if self.syncing.is_some() {
-            self.mark_hit(cx, Hit::Act(Act::Sync));
+            cx.mark_area(self.id, self.lay.status);
         }
         let running = self.fx.running();
         self.fx_running = !running.is_empty();
@@ -2818,7 +2743,7 @@ impl App for Mail {
             self.list_scrolled(cx);
         }
         if self.reader_scroll.running() {
-            cx.mark_area(self.id, self.lay.reader_body);
+            self.mark_reader(cx);
         }
         if self.setup_scroll.running() {
             cx.mark(self.id);
@@ -2872,7 +2797,7 @@ impl App for Mail {
                     if self.open.as_mut().is_some_and(|o| o.apply_sizes(sizes)) {
                         self.layout_reader();
                     }
-                    cx.mark_area(self.id, self.lay.reader_body);
+                    cx.mark_area(self.id, self.lay.reader);
                 }
             }
             2 => {
@@ -2978,14 +2903,10 @@ fn main() {
     let timing = std::env::var_os("LITE_MAIL_TIMING").is_some();
     app::run(APP, |cx: &mut Cx<Mail>| {
         let id = cx.open_window(WindowSpec { app_id: APP, title: t("plugin.mail.app").to_string(), size: (1040, 640), min_size: (320, 400) });
-        cx.set_window_controls(id, Some(HEADER / 2.0));
+        cx.set_window_controls(id, Some(top::CY));
+        cx.set_tint(id, Some(OWN));
         let mut search = TextField::new("");
         search.max_len = 200;
-        let bar = |align| {
-            let mut b = Toolbar::new(align);
-            (b.gap, b.icon_w, b.icon_size) = (2.0, 32.0, 19.0);
-            b
-        };
         let threads = prefs.threads;
         let mut me = Mail {
             id,
@@ -3017,8 +2938,8 @@ fn main() {
             list_scroll: Scroll::default(),
             reader_scroll: Scroll::default(),
             panes: PaneStack::new(&[Pane::Rail, Pane::List, Pane::Reader]),
-            head_bar: bar(Align::End),
-            reader_bar: bar(Align::Start),
+            top: Top::default(),
+            barred: false,
             lay: Lay::default(),
             hits: Vec::new(),
             modal_from: 0,
