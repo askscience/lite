@@ -172,5 +172,10 @@
   "plugin.feeds.settings.loadImagesHint": "Pictures load from the sites, which then see you reading",
   "plugin.feeds.action.cancel": "Cancel",
   "plugin.feeds.action.save": "Save",
-  "plugin.feeds.toast.exported": "Saved to {path}"
+  "plugin.feeds.toast.exported": "Saved to {path}",
+  "lite.feeds.foryou": "For you",
+  "lite.feeds.sources": "Sources",
+  "lite.feeds.saved": "Saved",
+  "lite.feeds.back": "Back",
+  "lite.feeds.topics": "Topics"
 }

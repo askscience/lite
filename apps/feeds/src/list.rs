@@ -1,35 +1,35 @@
-//! The article list: a bar with the scope's name (and Back while stacked),
-//! then one row per article as in LiteAura: the meta line (the unread dot,
-//! the feed, the age, an episode's length, a star), the title (bold while
-//! unread, up to three lines), two lines of excerpt and a thumbnail; episodes
-//! get Play and Download buttons. With no subscriptions the list is the
-//! welcome, with starter feeds to subscribe to.
+//! The page of articles: a head with the first one (For you, Saved), then rows in two
+//! columns, or one in a narrow page: the picture, the title and "source · age". Episodes
+//! get Play and Download buttons, a line shows how far one was heard. In Sources a
+//! heading names the feed, folder or view. With no subscriptions the page is the welcome,
+//! with starter feeds to subscribe to.
 
 use chrono::Utc;
 use lite_feeds_core::store::Item;
-use lite_ui::button::tool_button;
-use lite_ui::canvas::{clipped, fill_circle, fill_rect, fill_rrect};
+use lite_ui::button::{tool_button, IconButton, ICON};
+use lite_ui::canvas::{clipped, fill_rrect};
 use lite_ui::color::fade;
-use lite_ui::{data, editorial, panes, theme, Canvas, Text, Weight, R};
+use lite_ui::head::{Content, HeadAction, Kind};
+use lite_ui::text::baseline;
+use lite_ui::{data, editorial, media, parts, theme, top, Canvas, Text, Weight, R};
 
 use crate::images::{Fit, Req};
 use crate::model::{self, Scope};
 use crate::side::draw_picture;
-use crate::{icons, t, Feeds, Hit, Pane};
+use crate::{icons, t, Feeds, Hit, Tab};
 
-const PAD_X: f32 = 16.0;
-const PAD_TOP: f32 = 10.0;
-const PAD_BOTTOM: f32 = 11.0;
-const THUMB: f32 = 64.0;
-pub const THUMB_FIT: Fit = Fit::Cover { w: 64, h: 64, round: 8 };
-const ACTIONS_W: f32 = 40.0;
-const META: f32 = 10.5;
-const META_H: f32 = 14.0;
-const GAP: f32 = 3.0;
-const TITLE: f32 = 14.0;
-const TITLE_LH: f32 = 19.0;
-const EXCERPT: f32 = 12.5;
-const EXCERPT_LH: f32 = 17.0;
+/// The picture of a row and what is after it.
+const THUMB: (f32, f32) = (74.0, 56.0);
+pub const THUMB_FIT: Fit = Fit::Cover { w: 74, h: 56, round: 10 };
+/// The small picture of a page that is scrolled.
+pub const MINI_FIT: Fit = Fit::Cover { w: 32, h: 32, round: 8 };
+const ROW_H: f32 = 74.0;
+const ROW_GAP: f32 = 2.0;
+const COL_GAP: f32 = 40.0;
+/// Two columns from this width of the page on.
+const TWO: f32 = 760.0;
+/// Where a page with no head begins.
+const PAGE_TOP: f32 = 76.0;
 /// A welcome suggestion's row.
 const SUGGEST_H: f32 = 40.0;
 
@@ -86,34 +86,36 @@ impl Row {
     }
 }
 
-/// A row as laid out.
-#[derive(Clone, Debug, Default)]
-pub struct RowLay {
-    /// Top, from the top of the list's content.
-    pub y: f32,
-    pub h: f32,
-    pub meta: String,
-    pub title: Vec<String>,
-    pub excerpt: Vec<String>,
-}
-
+/// The page as laid out: positions from its top.
 #[derive(Default)]
 pub struct ListLay {
-    pub rows: Vec<RowLay>,
+    /// The first article of the rows (1 when the head shows one), where they begin, how
+    /// many columns and how wide.
+    pub first: usize,
+    pub y: f32,
+    pub cols: usize,
+    pub col_w: f32,
     pub height: f32,
-    /// The welcome's text block height and where its suggestions start.
+    /// The heading, and the line of tags.
+    pub title_y: Option<f32>,
+    pub tags_y: f32,
+    /// "The Lantern · 5h ago" of every row.
+    pub lines: Vec<String>,
+    /// The welcome's text and where its suggestions start.
+    pub empty_y: f32,
     pub empty_h: f32,
     pub suggest_y: f32,
 }
 
 impl ListLay {
-    /// Where row `i` is in the content: (top, bottom).
+    /// Where row `i` is in the page: (top, bottom). The one in the head is at the top.
     pub fn row_span(&self, i: usize) -> Option<(f32, f32)> {
-        self.rows.get(i).map(|r| (r.y, r.y + r.h))
-    }
-
-    fn first_at(&self, y: f32) -> usize {
-        self.rows.partition_point(|r| r.y + r.h <= y)
+        if i >= self.lines.len() {
+            return None;
+        }
+        let Some(k) = i.checked_sub(self.first) else { return Some((0.0, self.y)) };
+        let y = self.y + (k / self.cols.max(1)) as f32 * (ROW_H + ROW_GAP);
+        Some((y, y + ROW_H))
     }
 }
 
@@ -143,63 +145,90 @@ pub fn media_label(m: &Media) -> String {
 }
 
 impl Feeds {
+    /// Whether the head shows the first article of the page.
+    pub fn hero(&self) -> bool {
+        self.tab != Tab::Sources && self.query.trim().is_empty() && !self.rows.is_empty()
+    }
+
+    /// What the head of the page shows of its first article.
+    fn layout_hero(&mut self, w: f32) {
+        let r = &self.rows[0];
+        let eyebrow = [r.feed_title.as_str(), &model::format_when(&r.when, Utc::now())].iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join(" · ");
+        let title = if r.title.trim().is_empty() { t("plugin.feeds.untitled") } else { r.title.as_str() };
+        let main = match &r.media {
+            Some(m) => HeadAction::Pill("ui/play", t(if m.position > 0.0 && !m.played { "plugin.feeds.player.resume" } else { "plugin.feeds.player.play" }).into()),
+            None => HeadAction::Pill("", t("plugin.feeds.notify.read").into()),
+        };
+        let mut actions = vec![main, HeadAction::Round("ui/pin", t(if r.starred { "plugin.feeds.action.unstar" } else { "plugin.feeds.action.star" }).into(), r.starred)];
+        if !r.url.is_empty() {
+            actions.push(HeadAction::Round("ui/link", t("plugin.feeds.action.openOriginal").into(), false));
+        }
+        let kind = if self.head_art().is_empty() { Kind::Plain } else { Kind::Right };
+        self.head.x = 0.0;
+        self.head.layout(&self.text, w, &Content { kind, eyebrow: &eyebrow, title, title_size: 32.0, sub: &r.excerpt, actions, ..Content::default() });
+    }
+
     pub fn layout_list(&mut self) {
-        let body = self.lay.list_body;
+        let body = self.lay.body;
         let now = Utc::now();
         let in_feed = matches!(self.scope, Scope::Feed(_));
-        let mut y = 0.0;
-        let mut rows = Vec::with_capacity(self.rows.len());
-        for r in &self.rows {
-            let mut room = body.2 - 2.0 * PAD_X;
-            if !r.image.is_empty() {
-                room -= THUMB + 12.0;
-            }
-            if r.media.is_some() {
-                room -= ACTIONS_W - 8.0;
-            }
-            let room = room.max(40.0);
-            let mut bits: Vec<String> = Vec::new();
-            if !in_feed && !r.feed_title.is_empty() {
-                bits.push(r.feed_title.clone());
-            }
-            bits.push(model::format_when(&r.when, now));
-            if let Some(m) = &r.media {
-                let l = media_label(m);
-                if !l.is_empty() {
-                    bits.push(l);
+        let pad = self.pad();
+        let room = body.2 - 2.0 * pad;
+        let mut ll = ListLay { cols: if body.2 >= TWO { 2 } else { 1 }, ..ListLay::default() };
+        ll.col_w = ((room - COL_GAP * (ll.cols - 1) as f32) / ll.cols as f32).max(40.0);
+        ll.lines = self
+            .rows
+            .iter()
+            .map(|r| {
+                let mut bits: Vec<String> = Vec::new();
+                if !in_feed && !r.feed_title.is_empty() {
+                    bits.push(r.feed_title.clone());
                 }
+                bits.push(model::format_when(&r.when, now));
+                bits.extend(r.media.as_ref().map(media_label).filter(|l| !l.is_empty()));
+                bits.join(" · ")
+            })
+            .collect();
+        // An open article has the head of the page.
+        let hero = self.hero();
+        let mut y = PAGE_TOP;
+        if hero {
+            if self.art.is_none() {
+                self.layout_hero(body.2);
+                self.hero_h = self.head.h;
             }
-            let title = if r.title.trim().is_empty() { t("plugin.feeds.untitled") } else { r.title.as_str() };
-            let weight = if r.read { Weight::Regular } else { Weight::Medium };
-            let title = clamp_lines(&self.text, title, TITLE, weight, room, 3);
-            let excerpt = if r.excerpt.is_empty() { Vec::new() } else { clamp_lines(&self.text, &r.excerpt, EXCERPT, Weight::Regular, room, 2) };
-            let mut h = PAD_TOP + META_H + GAP + title.len() as f32 * lite_ui::theme::line(TITLE_LH);
-            if !excerpt.is_empty() {
-                h += GAP + excerpt.len() as f32 * lite_ui::theme::line(EXCERPT_LH);
-            }
-            if r.media.as_ref().is_some_and(|m| !m.played && m.position > 0.0) {
-                h += 6.0;
-            }
-            h += PAD_BOTTOM;
-            if !r.image.is_empty() {
-                h = h.max(PAD_TOP + THUMB + PAD_BOTTOM);
-            }
-            if r.media.is_some() {
-                h = h.max(PAD_TOP + 2.0 * 34.0 + PAD_BOTTOM);
-            }
-            let h = h.round();
-            rows.push(RowLay { y, h, meta: bits.join(" · "), title, excerpt });
-            y += h;
+            ll.first = 1;
+            y = self.hero_h + if self.lay.narrow { 4.0 } else { 6.0 };
+        } else if !self.feeds.is_empty() {
+            ll.title_y = Some(y);
+            y += 34.0;
         }
-        let mut ll = ListLay { rows, height: y, ..ListLay::default() };
+        let row = if self.lay.tags { self.tags.row_h() } else { 0.0 };
+        ll.tags_y = y + 4.0;
+        if row > 0.0 {
+            y += row + 10.0;
+        }
+        ll.y = y;
+        ll.height = y + (self.rows.len() - ll.first.min(self.rows.len())).div_ceil(ll.cols) as f32 * (ROW_H + ROW_GAP) + 30.0;
         if self.rows.is_empty() {
             let (_, _, body_text) = self.empty_texts();
-            ll.empty_h = self.empty.layout(&self.text, body_text, body.2 - 32.0);
-            ll.suggest_y = 40.0 + ll.empty_h + 16.0;
-            ll.height = if self.feeds.is_empty() { ll.suggest_y + self.suggestions.len() as f32 * SUGGEST_H + 24.0 } else { ll.empty_h + 80.0 };
+            ll.empty_y = y + 24.0;
+            ll.empty_h = self.empty.layout(&self.text, body_text, room);
+            ll.suggest_y = ll.empty_y + ll.empty_h + 16.0;
+            ll.height = if self.feeds.is_empty() { ll.suggest_y + self.suggestions.len() as f32 * SUGGEST_H + 24.0 } else { ll.empty_y + ll.empty_h + 40.0 };
         }
-        self.list_scroll.layout(ll.height, body.3);
         self.list = ll;
+        self.list_scroll.layout(self.list.height, body.3);
+        self.place_tags();
+    }
+
+    /// The line of tags where the scroll has it.
+    pub fn place_tags(&mut self) {
+        let b = self.lay.body;
+        let pad = self.pad();
+        let shown = self.lay.tags && self.tags.row_h() > 0.0;
+        let y = b.1 + self.list.tags_y - self.list_scroll.offset();
+        self.tags.place(&self.text, if shown { (b.0 + pad, y, b.2 - 2.0 * pad, self.tags.row_h()) } else { R::default() });
     }
 
     /// The empty list's icon, title and text for the scope.
@@ -224,235 +253,200 @@ impl Feeds {
 
     /// The rows on screen: (index, rectangle).
     fn list_visible(&self) -> Vec<(usize, R)> {
-        let b = self.lay.list_body;
+        let b = self.lay.body;
+        let l = &self.list;
         let off = self.list_scroll.offset();
+        let step = ROW_H + ROW_GAP;
+        let from = ((off - l.y) / step).floor().max(0.0) as usize * l.cols.max(1) + l.first;
         let mut out = Vec::new();
-        for (i, l) in self.list.rows.iter().enumerate().skip(self.list.first_at(off)) {
-            let y = b.1 + l.y - off;
+        for i in from..self.rows.len() {
+            let k = i - l.first;
+            let y = b.1 + l.y + (k / l.cols) as f32 * step - off;
             if y > b.1 + b.3 {
                 break;
             }
-            out.push((i, (b.0, y, b.2, l.h)));
+            out.push((i, (b.0 + self.pad() + (k % l.cols) as f32 * (l.col_w + COL_GAP), y, l.col_w, ROW_H)));
         }
         out
     }
 
+    fn private_row(&self, r: &Row) -> bool {
+        self.feeds.iter().find(|f| f.id == r.feed_id).is_some_and(|f| Feeds::private_feed(&f.url))
+    }
+
     pub fn list_images(&self, reqs: &mut Vec<Req>) {
-        if !self.panes.shows(Pane::List) || !self.settings.proxy_images {
+        if !self.lay.list || !self.settings.proxy_images {
             return;
         }
         for (i, _) in self.list_visible() {
             let r = &self.rows[i];
             if !r.image.is_empty() {
-                let private_ok = self.feeds.iter().find(|f| f.id == r.feed_id).is_some_and(|f| Feeds::private_feed(&f.url));
-                reqs.push(Req { url: r.image.clone(), fit: THUMB_FIT, private_ok });
+                reqs.push(Req { url: r.image.clone(), fit: THUMB_FIT, private_ok: self.private_row(r) });
             }
         }
     }
 
-    /// The rectangles of the episode buttons of a row in `r`: play, download.
+    /// The buttons of an episode's row in `r`: play, download.
     fn row_buttons(r: R) -> (R, R) {
-        let cx = r.0 + r.2 - 8.0 - 16.0;
-        let cy = r.1 + r.3 / 2.0;
-        ((cx - 16.0, cy - 34.0, 32.0, 32.0), (cx - 16.0, cy + 2.0, 32.0, 32.0))
+        let (x, y) = (r.0 + r.2 - ICON, r.1 + (r.3 - ICON) / 2.0);
+        ((x - ICON - 2.0, y, ICON, ICON), (x, y, ICON, ICON))
     }
 
     pub fn paint_list(&mut self, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
-        let l = self.lay.list;
-        let b = self.lay.list_body;
-        let stacked = self.lay.stacked;
-        // Hits first, from the layout alone.
-        let bar = self.lay.list_bar;
-        if stacked {
-            hits.push(((bar.0 + 4.0, bar.1 + 7.0, 44.0, 32.0), Hit::Back(Pane::List)));
+        let b = self.lay.body;
+        let off = self.list_scroll.offset();
+        let hero = self.hero();
+        // Hits first, from the layout alone. What is under the bar is not there to press.
+        let seen = if self.barred() { (b.0, b.1 + top::H, b.2, b.3 - top::H) } else { b };
+        let cut = |r: R| {
+            let (y0, y1) = (r.1.max(seen.1), (r.1 + r.3).min(seen.1 + seen.3));
+            (y1 > y0).then_some((r.0, y0, r.2, y1 - y0))
+        };
+        if hero {
+            hits.extend(cut((b.0, b.1 - off, b.2, self.head.h)).map(|r| (r, Hit::Row(0))));
+            for (i, r) in self.head.actions.iter().enumerate() {
+                hits.extend(cut((r.0, r.1 + b.1 - off, r.2, r.3)).map(|r| (r, Hit::HeadAct(i as u8))));
+            }
         }
         let vis = self.list_visible();
         for &(i, r) in &vis {
-            let top = r.1.max(b.1);
-            let bottom = (r.1 + r.3).min(b.1 + b.3);
-            if bottom <= top {
-                continue;
-            }
-            hits.push(((r.0, top, r.2, bottom - top), Hit::Row(i as u32)));
+            hits.extend(cut(r).map(|r| (r, Hit::Row(i as u32))));
             if self.rows[i].media.is_some() {
                 let (p, d) = Self::row_buttons(r);
-                for (rr, h) in [(p, Hit::RowPlay(i as u32)), (d, Hit::RowDownload(i as u32))] {
-                    if rr.1 >= b.1 && rr.1 + rr.3 <= b.1 + b.3 {
-                        hits.push((rr, h));
-                    }
-                }
+                hits.extend(cut(p).map(|r| (r, Hit::RowPlay(i as u32))));
+                hits.extend(cut(d).map(|r| (r, Hit::RowDownload(i as u32))));
             }
         }
-        if self.rows.is_empty() && self.feeds.is_empty() {
-            let off = self.list_scroll.offset();
+        let welcome = self.rows.is_empty() && self.feeds.is_empty();
+        let suggest = |i: usize, l: &ListLay, pad: f32| (b.0 + pad, b.1 + l.suggest_y + i as f32 * SUGGEST_H - off, b.2 - 2.0 * pad, SUGGEST_H);
+        if welcome {
             for i in 0..self.suggestions.len() {
-                let y = b.1 + self.list.suggest_y + i as f32 * SUGGEST_H - off;
-                let rr = (b.0 + b.2 - 16.0 - 34.0, y + 3.0, 34.0, 34.0);
-                if rr.1 >= b.1 && rr.1 + rr.3 <= b.1 + b.3 {
-                    hits.push((rr, Hit::Suggest(i as u16)));
-                }
+                let r = suggest(i, &self.list, self.pad());
+                hits.extend(cut((r.0 + r.2 - 34.0, r.1 + 3.0, 34.0, 34.0)).map(|r| (r, Hit::Suggest(i as u16))));
             }
         }
-        if !cv.visible(l.0, l.1, l.2, l.3) {
+        if !cv.visible(b.0, b.1, b.2, b.3) {
             return;
         }
         let th = theme::current();
         let (fg, muted, accent) = (th.color("palette.text"), th.color("palette.muted"), th.color("palette.accent"));
-        // The bar.
-        if cv.visible(bar.0, bar.1, bar.2, bar.3) {
-            let mut x = bar.0 + 16.0;
-            if stacked {
-                panes::back_button(cv, bar.0 + 26.0, bar.1 + BAR_MID, self.fx.get(Hit::Back(Pane::List)));
-                x = bar.0 + 52.0;
-            }
-            let title = self.scope_title();
-            let n = self.scope_unread();
-            let mut right = bar.0 + bar.2 - 16.0;
-            if n > 0 {
-                right = self.text.draw_right(cv, &n.to_string(), right, (bar.1 + BAR_MID + 11.0 * 0.36).round(), 11.0, Weight::Mono, muted) - 10.0;
-            }
-            self.text.draw_fit(cv, &title, x, (bar.1 + BAR_MID + 15.0 * 0.36).round(), 15.0, Weight::Medium, fg, (right - x).max(0.0));
-            editorial::hairline(cv, bar.0, bar.1 + bar.3 - 1.0, bar.2);
+        if hero {
+            self.paint_head(cv, b.1 - off);
+        } else {
+            lite_ui::head::tone_down(cv, (b.0, b.1 - off, b.2, 330.0));
         }
-        if !cv.visible(b.0, b.1, b.2, b.3) {
-            return;
+        let pad = self.pad();
+        if let Some(y) = self.list.title_y {
+            let y = b.1 + y - off;
+            let n = self.scope_unread();
+            let title = if self.tab == Tab::ForYou { t("plugin.feeds.view.all").to_string() } else { self.scope_title() };
+            let mut right = b.0 + b.2 - pad;
+            if n > 0 && self.query.trim().is_empty() {
+                right = parts::row_note(cv, &mut self.text, (b.0, y, b.2, 24.0), right, &n.to_string()) - 10.0;
+            }
+            media::heading(cv, &mut self.text, b.0 + pad, baseline(y, 24.0, 19.0), &title, right - b.0 - pad);
         }
         if self.rows.is_empty() {
             if !self.loaded {
                 return;
             }
             let (icon, title, body) = self.empty_texts();
-            let off = self.list_scroll.offset();
-            let welcome = self.feeds.is_empty();
             let Feeds { empty, text, suggestions, fx, list, .. } = self;
-            clipped(cv, b, |cv| {
-                let r = (b.0 + 16.0, b.1 + 40.0 - off, b.2 - 32.0, list.empty_h);
-                let icon_fn: lite_ui::icons::IconFn = match icon {
-                    "ui/broadcast" => icons::broadcast,
-                    "ui/search" => icons::search,
-                    "ui/check" => icons::check,
-                    _ => lite_ui::icons::list,
-                };
-                empty.paint(cv, text, r, icon_fn, title, body);
-                if !welcome {
-                    return;
+            let r = (b.0 + pad, b.1 + list.empty_y - off, b.2 - 2.0 * pad, list.empty_h);
+            let icon_fn: lite_ui::icons::IconFn = match icon {
+                "ui/broadcast" => icons::broadcast,
+                "ui/search" => icons::search,
+                "ui/check" => icons::check,
+                _ => lite_ui::icons::list,
+            };
+            empty.paint(cv, text, r, icon_fn, title, body);
+            if !welcome {
+                return;
+            }
+            for (i, s) in suggestions.iter().enumerate() {
+                let rr = suggest(i, list, pad);
+                if !cv.visible(rr.0, rr.1, rr.2, rr.3) {
+                    continue;
                 }
-                for (i, s) in suggestions.iter().enumerate() {
-                    let y = b.1 + list.suggest_y + i as f32 * SUGGEST_H - off;
-                    let rr = (b.0 + 16.0, y, b.2 - 32.0, SUGGEST_H);
-                    if !cv.visible(rr.0, rr.1, rr.2, rr.3) {
-                        continue;
-                    }
-                    if i > 0 {
-                        editorial::hairline(cv, rr.0, rr.1, rr.2);
-                    }
-                    let cy = rr.1 + rr.3 / 2.0;
-                    if s.podcast {
-                        icons::mic(cv, rr.0 + 8.0, cy, 16.0, muted);
-                    } else {
-                        icons::broadcast(cv, rr.0 + 8.0, cy, 16.0, muted);
-                    }
-                    text.draw_fit(cv, &s.title, rr.0 + 28.0, (cy + 13.5 * 0.36).round(), 13.5, Weight::Regular, fg, rr.2 - 28.0 - 44.0);
-                    let bx = rr.0 + rr.2 - 17.0;
-                    let h = fx.get(Hit::Suggest(i as u16));
-                    if s.subscribed {
-                        tool_button(cv, bx, cy, 32.0, icons::check, accent, 0.0);
-                    } else if s.busy {
-                        lite_ui::feedback::spinner(cv, bx, cy, 16.0, 0.0, muted);
-                    } else {
-                        tool_button(cv, bx, cy, 32.0, icons::plus, fg, h);
-                    }
+                if i > 0 {
+                    editorial::hairline(cv, rr.0, rr.1, rr.2);
                 }
-            });
+                let cy = rr.1 + rr.3 / 2.0;
+                if s.podcast {
+                    icons::mic(cv, rr.0 + 8.0, cy, 16.0, muted);
+                } else {
+                    icons::broadcast(cv, rr.0 + 8.0, cy, 16.0, muted);
+                }
+                text.draw_fit(cv, &s.title, rr.0 + 28.0, baseline(rr.1, rr.3, 14.0), 14.0, Weight::Regular, fg, rr.2 - 28.0 - 44.0);
+                let bx = rr.0 + rr.2 - 17.0;
+                if s.subscribed {
+                    tool_button(cv, bx, cy, 32.0, icons::check, accent, 0.0);
+                } else if s.busy {
+                    lite_ui::feedback::spinner(cv, bx, cy, 16.0, 0.0, muted);
+                } else {
+                    tool_button(cv, bx, cy, 32.0, icons::plus, fg, fx.get(Hit::Suggest(i as u16)));
+                }
+            }
             return;
         }
-        let current = self.art.as_ref().map(|a| a.item.id.clone());
-        let sel = data::selected_fill();
-        let line = th.color("control.separator");
-        let danger = th.color("palette.danger");
         let show_thumbs = self.settings.proxy_images;
-        let Feeds { rows, list, text, fx, images, list_scroll, .. } = self;
+        let saved = self.tab == Tab::Saved;
+        let radius = th.round(10.0);
+        let Feeds { rows, list, text, fx, images, .. } = self;
         clipped(cv, b, |cv| {
             for &(i, r) in &vis {
-                if !cv.visible(r.0, r.1, r.2, r.3) {
+                if !cv.visible(r.0 - 12.0, r.1, r.2 + 24.0, r.3) {
                     continue;
                 }
                 let row = &rows[i];
-                let ll = &list.rows[i];
-                if current.as_deref() == Some(row.id.as_str()) {
-                    fill_rect(cv, r.0, r.1, r.2, r.3, sel);
-                } else {
-                    lite_ui::widgets::highlight(cv, r, 0.0, 0.06, fx.get(Hit::Row(i as u32)));
-                }
-                fill_rect(cv, r.0, r.1 + r.3 - 1.0, r.2, 1.0, line);
-                let x = r.0 + PAD_X;
-                let mut right = r.0 + r.2 - PAD_X;
-                if row.media.is_some() {
-                    right = r.0 + r.2 - ACTIONS_W - 8.0;
-                }
-                // The thumbnail.
-                if !row.image.is_empty() {
-                    let tr = (right - THUMB, r.1 + PAD_TOP, THUMB, THUMB);
-                    match images.get(&(row.image.clone(), THUMB_FIT)).filter(|_| show_thumbs) {
-                        Some(pm) => draw_picture(cv, &pm, tr),
-                        None => fill_rrect(cv, tr.0, tr.1, tr.2, tr.3, 8.0, theme::current().color("control.search")),
+                data::row_ground(cv, (r.0 - parts::ROW_PAD, r.1, r.2 + 2.0 * parts::ROW_PAD, r.3), false, fx.get(Hit::Row(i as u32)));
+                let tr = (r.0, r.1 + (r.3 - THUMB.1) / 2.0, THUMB.0, THUMB.1);
+                match images.get(&(row.image.clone(), THUMB_FIT)).filter(|_| show_thumbs && !row.image.is_empty()) {
+                    Some(pm) => draw_picture(cv, &pm, tr),
+                    None => {
+                        fill_rrect(cv, tr.0, tr.1, tr.2, tr.3, radius, th.color("palette.soft"));
+                        let icon = if row.media.is_some() { icons::mic } else { icons::broadcast };
+                        icon(cv, tr.0 + tr.2 / 2.0, tr.1 + tr.3 / 2.0, 20.0, muted);
                     }
-                    right -= THUMB + 12.0;
                 }
+                let x = tr.0 + tr.2 + 14.0;
+                let right = if row.media.is_some() { Feeds::row_buttons(r).0 .0 - 8.0 } else { r.0 + r.2 };
                 let room = (right - x).max(10.0);
-                // The meta line: the unread dot, the text, a star.
-                let my = r.1 + PAD_TOP + META_H / 2.0;
-                if !row.read {
-                    fill_circle(cv, x + 3.5, my, 3.5, accent);
+                let title = if row.title.trim().is_empty() { t("plugin.feeds.untitled") } else { row.title.as_str() };
+                // As in every row of two lines; one that is read stands back.
+                let line = theme::line(20.3);
+                let y = r.1 + (r.3 - 2.0 * line) / 2.0;
+                text.draw_fit(cv, title, x, baseline(y, line, 14.0), 14.0, Weight::Medium, if row.read && !saved { fade(fg, 0.72) } else { fg }, room);
+                let star = if row.starred && !saved { 18.0 } else { 0.0 };
+                let by = baseline(y + line, line, 14.0);
+                let end = text.draw_fit(cv, &list.lines[i], x, by, parts::SMALL, Weight::Regular, muted, (room - star).max(0.0));
+                if star > 0.0 {
+                    lite_ui::icon::draw(cv, "ui/pin", end + 12.0, by - 4.5, 12.0, accent);
                 }
-                let mx = x + 7.0 + 6.0;
-                let star = if row.starred { 18.0 } else { 0.0 };
-                let end = text.draw_fit(cv, &ll.meta, mx, (my + META * 0.36).round(), META, Weight::Mono, muted, (room - 13.0 - star).max(0.0));
-                if row.starred {
-                    icons::star(cv, end + 12.0, my, 12.0, accent);
+                let Some(m) = &row.media else { continue };
+                if !m.played && m.position > 0.0 && m.duration > 0 {
+                    let frac = (m.position / m.duration as f64).clamp(0.0, 1.0) as f32;
+                    lite_ui::feedback::progress(cv, (x, r.1 + r.3 - 9.0, room.min(300.0), 3.0), frac, false);
                 }
-                // Title and excerpt.
-                let mut y = r.1 + PAD_TOP + META_H + GAP;
-                let (weight, color) = if row.read { (Weight::Regular, fade(fg, 0.78)) } else { (Weight::Medium, fg) };
-                for s in &ll.title {
-                    text.draw(cv, s, x, (y + lite_ui::theme::line(TITLE_LH) / 2.0 + TITLE * 0.36).round(), TITLE, weight, color);
-                    y += lite_ui::theme::line(TITLE_LH);
+                let (p, d) = Feeds::row_buttons(r);
+                IconButton::new("ui/play").paint(cv, p, fx.get(Hit::RowPlay(i as u32)));
+                let (icon, on) = match m.dl_state.as_str() {
+                    "downloading" | "queued" => ("ui/stop", true),
+                    "done" => ("ui/check", true),
+                    "error" => ("ui/warning", false),
+                    _ => ("ui/download", false),
+                };
+                let mut button = IconButton::new(icon);
+                if on {
+                    button = button.color(accent);
+                } else if icon == "ui/warning" {
+                    button = button.color(th.color("palette.danger"));
                 }
-                if !ll.excerpt.is_empty() {
-                    y += GAP;
-                    for s in &ll.excerpt {
-                        text.draw(cv, s, x, (y + lite_ui::theme::line(EXCERPT_LH) / 2.0 + EXCERPT * 0.36).round(), EXCERPT, Weight::Regular, muted);
-                        y += lite_ui::theme::line(EXCERPT_LH);
-                    }
-                }
-                // An episode: progress, then Play and Download.
-                if let Some(m) = &row.media {
-                    if !m.played && m.position > 0.0 && m.duration > 0 {
-                        let frac = (m.position / m.duration as f64).clamp(0.0, 1.0) as f32;
-                        fill_rrect(cv, x, y + 3.0, room, 3.0, 1.5, line);
-                        fill_rrect(cv, x, y + 3.0, (room * frac).max(3.0), 3.0, 1.5, accent);
-                    }
-                    let (p, d) = Feeds::row_buttons(r);
-                    tool_button(cv, p.0 + 16.0, p.1 + 16.0, 32.0, icons::play, fg, fx.get(Hit::RowPlay(i as u32)));
-                    let (icon, color): (lite_ui::icons::IconFn, _) = match m.dl_state.as_str() {
-                        "downloading" | "queued" => (icons::stop, accent),
-                        "done" => (icons::check, accent),
-                        "error" => (icons::warning, danger),
-                        _ => (icons::download, fg),
-                    };
-                    tool_button(cv, d.0 + 16.0, d.1 + 16.0, 32.0, icon, color, fx.get(Hit::RowDownload(i as u32)));
-                    if matches!(m.dl_state.as_str(), "downloading" | "queued") {
-                        // The progress as a ring's arc around the stop button.
-                        lite_ui::feedback::progress(cv, (d.0 + 4.0, d.1 + d.3 - 3.0, d.2 - 8.0, 2.0), m.dl_progress as f32, false);
-                    }
+                button.paint(cv, d, fx.get(Hit::RowDownload(i as u32)));
+                if matches!(m.dl_state.as_str(), "downloading" | "queued") {
+                    lite_ui::feedback::progress(cv, (d.0 + 4.0, d.1 + d.3 - 3.0, d.2 - 8.0, 2.0), m.dl_progress as f32, false);
                 }
             }
         });
-        if list_scroll.scrolls() {
-            list_scroll.paint_bar(cv, b);
-        }
     }
 }
-
-/// The middle of a pane bar, from its top.
-pub const BAR_MID: f32 = crate::BAR / 2.0;

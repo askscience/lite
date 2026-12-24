@@ -172,5 +172,10 @@
   "plugin.feeds.date.year": "{day} {month} {year}",
   "plugin.feeds.date.full": "{day} {month} {year}, {time}",
   "plugin.feeds.settings.loadImages": "Taispeáin pictiúir in ailt",
-  "plugin.feeds.settings.loadImagesHint": "Lódáiltear na pictiúir ó na suíomhanna, a fheiceann ansin go bhfuil tú ag léamh"
+  "plugin.feeds.settings.loadImagesHint": "Lódáiltear na pictiúir ó na suíomhanna, a fheiceann ansin go bhfuil tú ag léamh",
+  "lite.feeds.foryou": "Duitse",
+  "lite.feeds.sources": "Foinsí",
+  "lite.feeds.saved": "Sábháilte",
+  "lite.feeds.back": "Ar ais",
+  "lite.feeds.topics": "Topaicí"
 }

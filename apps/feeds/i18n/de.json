@@ -172,5 +172,10 @@
   "plugin.feeds.date.year": "{day}. {month} {year}",
   "plugin.feeds.date.full": "{day}. {month} {year}, {time}",
   "plugin.feeds.settings.loadImages": "Bilder in Artikeln anzeigen",
-  "plugin.feeds.settings.loadImagesHint": "Bilder werden von den Websites geladen, die so sehen, dass du liest"
+  "plugin.feeds.settings.loadImagesHint": "Bilder werden von den Websites geladen, die so sehen, dass du liest",
+  "lite.feeds.foryou": "Für dich",
+  "lite.feeds.sources": "Quellen",
+  "lite.feeds.saved": "Gespeichert",
+  "lite.feeds.back": "Zurück",
+  "lite.feeds.topics": "Themen"
 }

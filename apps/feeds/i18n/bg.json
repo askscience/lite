@@ -172,5 +172,10 @@
   "plugin.feeds.date.year": "{day} {month} {year}",
   "plugin.feeds.date.full": "{day} {month} {year}, {time}",
   "plugin.feeds.settings.loadImages": "Показване на снимки в статиите",
-  "plugin.feeds.settings.loadImagesHint": "Снимките се зареждат от сайтовете, които така виждат, че четете"
+  "plugin.feeds.settings.loadImagesHint": "Снимките се зареждат от сайтовете, които така виждат, че четете",
+  "lite.feeds.foryou": "За вас",
+  "lite.feeds.sources": "Източници",
+  "lite.feeds.saved": "Запазени",
+  "lite.feeds.back": "Назад",
+  "lite.feeds.topics": "Теми"
 }

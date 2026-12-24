@@ -19,7 +19,7 @@ pub struct View {
 pub const VIEWS: &[View] = &[
     View { id: "unread", icon: "ui/eye", count: Some("unread") },
     View { id: "all", icon: "ui/list", count: None },
-    View { id: "starred", icon: "ui/star", count: Some("starred") },
+    View { id: "starred", icon: "ui/pin", count: Some("starred") },
     View { id: "podcasts", icon: "ui/broadcast", count: Some("podcasts") },
     View { id: "queue", icon: "ui/list-ordered", count: Some("queue") },
     View { id: "downloads", icon: "ui/download", count: Some("downloads") },

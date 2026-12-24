@@ -172,5 +172,10 @@
   "plugin.feeds.date.year": "{day} {month} {year}",
   "plugin.feeds.date.full": "{day} {month} {year} {time}",
   "plugin.feeds.settings.loadImages": "Visa bilder i artiklar",
-  "plugin.feeds.settings.loadImagesHint": "Bilderna hämtas från webbplatserna, som då ser att du läser"
+  "plugin.feeds.settings.loadImagesHint": "Bilderna hämtas från webbplatserna, som då ser att du läser",
+  "lite.feeds.foryou": "För dig",
+  "lite.feeds.sources": "Källor",
+  "lite.feeds.saved": "Sparade",
+  "lite.feeds.back": "Tillbaka",
+  "lite.feeds.topics": "Ämnen"
 }

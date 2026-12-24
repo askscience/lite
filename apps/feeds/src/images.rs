@@ -351,6 +351,13 @@ pub fn picture(url: &str, w: u32, h: u32) -> Option<Pixmap> {
     make(&rt, &cache_dir(), &req).map(|(pm, ..)| pm)
 }
 
+/// The whole picture at `url`, as large as it is kept: for a page's head, off the UI thread.
+pub fn whole(url: &str, private_ok: bool) -> Option<Pixmap> {
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().ok()?;
+    let img = source(&rt, &cache_dir(), &Req { url: url.to_string(), fit: Fit::Cover { w: 1, h: 1, round: 0 }, private_ok })?;
+    premultiplied(img.to_rgba8(), 0.0)
+}
+
 fn make(rt: &tokio::runtime::Runtime, dir: &Path, req: &Req) -> Option<(Pixmap, u32, u32)> {
     let img = source(rt, dir, req)?;
     let (sw, sh) = img.dimensions();

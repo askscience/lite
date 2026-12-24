@@ -172,5 +172,10 @@
   "plugin.feeds.date.year": "{day}. {month} {year}",
   "plugin.feeds.date.full": "{day}. {month} {year}, {time}",
   "plugin.feeds.settings.loadImages": "Vis billeder i artikler",
-  "plugin.feeds.settings.loadImagesHint": "Billederne hentes fra siderne, som så kan se, at du læser"
+  "plugin.feeds.settings.loadImagesHint": "Billederne hentes fra siderne, som så kan se, at du læser",
+  "lite.feeds.foryou": "Til dig",
+  "lite.feeds.sources": "Kilder",
+  "lite.feeds.saved": "Gemte",
+  "lite.feeds.back": "Tilbage",
+  "lite.feeds.topics": "Emner"
 }

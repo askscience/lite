@@ -172,5 +172,10 @@
   "plugin.feeds.date.year": "{day}. {month} {year}",
   "plugin.feeds.date.full": "{day}. {month} {year}, {time}",
   "plugin.feeds.settings.loadImages": "Zobrazovat obrázky v článcích",
-  "plugin.feeds.settings.loadImagesHint": "Obrázky se načítají z webů, které tak vidí, že čtete"
+  "plugin.feeds.settings.loadImagesHint": "Obrázky se načítají z webů, které tak vidí, že čtete",
+  "lite.feeds.foryou": "Pro vás",
+  "lite.feeds.sources": "Zdroje",
+  "lite.feeds.saved": "Uložené",
+  "lite.feeds.back": "Zpět",
+  "lite.feeds.topics": "Témata"
 }

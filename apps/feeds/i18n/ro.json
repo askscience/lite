@@ -172,5 +172,10 @@
   "plugin.feeds.date.year": "{day} {month} {year}",
   "plugin.feeds.date.full": "{day} {month} {year}, {time}",
   "plugin.feeds.settings.loadImages": "Afișează imaginile din articole",
-  "plugin.feeds.settings.loadImagesHint": "Imaginile se încarcă de pe site-uri, care văd astfel că citiți"
+  "plugin.feeds.settings.loadImagesHint": "Imaginile se încarcă de pe site-uri, care văd astfel că citiți",
+  "lite.feeds.foryou": "Pentru tine",
+  "lite.feeds.sources": "Surse",
+  "lite.feeds.saved": "Salvate",
+  "lite.feeds.back": "Înapoi",
+  "lite.feeds.topics": "Subiecte"
 }

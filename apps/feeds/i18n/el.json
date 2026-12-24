@@ -172,5 +172,10 @@
   "plugin.feeds.date.year": "{day} {month} {year}",
   "plugin.feeds.date.full": "{day} {month} {year}, {time}",
   "plugin.feeds.settings.loadImages": "Εμφάνιση εικόνων στα άρθρα",
-  "plugin.feeds.settings.loadImagesHint": "Οι εικόνες φορτώνονται από τους ιστότοπους, που έτσι βλέπουν ότι διαβάζετε"
+  "plugin.feeds.settings.loadImagesHint": "Οι εικόνες φορτώνονται από τους ιστότοπους, που έτσι βλέπουν ότι διαβάζετε",
+  "lite.feeds.foryou": "Για εσάς",
+  "lite.feeds.sources": "Πηγές",
+  "lite.feeds.saved": "Αποθηκευμένα",
+  "lite.feeds.back": "Πίσω",
+  "lite.feeds.topics": "Θέματα"
 }

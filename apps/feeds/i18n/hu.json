@@ -172,5 +172,10 @@
   "plugin.feeds.date.year": "{year}. {month} {day}.",
   "plugin.feeds.date.full": "{year}. {month} {day}. {time}",
   "plugin.feeds.settings.loadImages": "Képek megjelenítése a cikkekben",
-  "plugin.feeds.settings.loadImagesHint": "A képek a webhelyekről töltődnek be, amelyek így látják, hogy olvasol"
+  "plugin.feeds.settings.loadImagesHint": "A képek a webhelyekről töltődnek be, amelyek így látják, hogy olvasol",
+  "lite.feeds.foryou": "Neked",
+  "lite.feeds.sources": "Források",
+  "lite.feeds.saved": "Mentett",
+  "lite.feeds.back": "Vissza",
+  "lite.feeds.topics": "Témák"
 }

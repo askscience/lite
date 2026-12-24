@@ -618,9 +618,12 @@ The news and podcast reader, ported from LiteAura's Feeds plugin
 (`lite-feeds-core`: RSS, Atom and JSON parsing, feed discovery, conditional
 fetches, full-text extraction, OPML, the SQLite store) and translations.
 
-- Side (views, folders, feeds with unread counts), article list, reader; at
-  700 px and under the three are a pane stack.
-- The reader draws the article with `lite_ui::richtext`: headings, lists,
+- Three pages: For you (what is not read, or the newest when all is), Sources
+  (a column with views, folders and feeds and their unread counts, and the
+  articles of the chosen one; at 640 px and under the column is a page before
+  them) and Saved. The first article stands in the head with its picture, the
+  others are rows; an article opens as a page of its own.
+- The article is drawn with `lite_ui::richtext`: headings, lists,
   quotes, code, links, pictures decoded in a worker and cached on disk.
 - Add a feed by address or site, feed settings, folders, mark read and starred,
   search, OPML import and export with the file chooser. Folders, feeds and saved
