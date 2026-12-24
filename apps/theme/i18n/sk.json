@@ -184,5 +184,7 @@
   "lite.theme.key.control.accent_soft": "Jemná výplň zvýraznenia",
   "lite.theme.key.control.round_hover": "Okrúhle tlačidlo pod myšou",
   "lite.theme.key.control.key_shadow": "Tieň hlavného tlačidla",
-  "lite.theme.key.control.menu": "Ponuky"
+  "lite.theme.key.control.menu": "Ponuky",
+  "lite.theme.reset_all": "Vrátiť všetky zmeny",
+  "common.back": "Späť"
 }

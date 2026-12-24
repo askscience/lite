@@ -85,5 +85,6 @@
   "plugin.screenshot.widget.shot.name": "Snimka zaslona",
   "plugin.screenshot.widget.shot.description": "Snimite cijeli zaslon, područje ili prozor i otvorite posljednju snimku",
   "plugin.screenshot.widget.open": "Otvori u Snimci zaslona",
-  "plugin.screenshot.widget.smallButton": "Gumb u najmanjoj veličini"
+  "plugin.screenshot.widget.smallButton": "Gumb u najmanjoj veličini",
+  "common.back": "Natrag"
 }

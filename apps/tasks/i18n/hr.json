@@ -104,5 +104,6 @@
   "plugin.tasks.widget.unavailable": "Zadaci nisu dostupni",
   "plugin.tasks.date.weekdays": "pon,uto,sri,čet,pet,sub,ned",
   "plugin.tasks.date.months": "sij,velj,ožu,tra,svi,lip,srp,kol,ruj,lis,stu,pro",
-  "plugin.tasks.date.date": "{weekday} {day} {month}"
+  "plugin.tasks.date.date": "{weekday} {day} {month}",
+  "common.back": "Natrag"
 }

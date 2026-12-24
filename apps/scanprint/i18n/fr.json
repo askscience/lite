@@ -176,5 +176,6 @@
   "print.notify.offline": "{printer} est hors ligne",
   "common.cancel": "Annuler",
   "lite.scanprint.confirmScan": "L'assistant veut numériser avec {scanner}. Continuer ?",
-  "lite.scanprint.cannotPrint": "Seuls les fichiers PDF, les images et le texte peuvent être imprimés ici."
+  "lite.scanprint.cannotPrint": "Seuls les fichiers PDF, les images et le texte peuvent être imprimés ici.",
+  "common.back": "Retour"
 }

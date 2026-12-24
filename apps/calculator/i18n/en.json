@@ -37,5 +37,6 @@
   "plugin.calculator.widget.error.invalid": "Check the expression",
   "plugin.calculator.widget.calculator.name": "Calculator",
   "plugin.calculator.widget.calculator.description": "A pocket calculator right on the desktop; tap the display to continue in the window",
-  "plugin.calculator.widget.open": "Open in Calculator"
+  "plugin.calculator.widget.open": "Open in Calculator",
+  "common.back": "Back"
 }

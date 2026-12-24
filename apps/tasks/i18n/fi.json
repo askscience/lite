@@ -104,5 +104,6 @@
   "plugin.tasks.widget.unavailable": "Tehtävät eivät ole käytettävissä",
   "plugin.tasks.date.weekdays": "ma,ti,ke,to,pe,la,su",
   "plugin.tasks.date.months": "tammi,helmi,maalis,huhti,touko,kesä,heinä,elo,syys,loka,marras,joulu",
-  "plugin.tasks.date.date": "{weekday} {day} {month}"
+  "plugin.tasks.date.date": "{weekday} {day} {month}",
+  "common.back": "Takaisin"
 }

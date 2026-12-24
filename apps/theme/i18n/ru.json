@@ -184,5 +184,7 @@
   "lite.theme.key.control.accent_soft": "Мягкая акцентная заливка",
   "lite.theme.key.control.round_hover": "Круглая кнопка под мышью",
   "lite.theme.key.control.key_shadow": "Тень главной кнопки",
-  "lite.theme.key.control.menu": "Меню"
+  "lite.theme.key.control.menu": "Меню",
+  "lite.theme.reset_all": "Отменить все изменения",
+  "common.back": "Назад"
 }

@@ -8,7 +8,7 @@ a new program can use it without lite-core.
 | Module | What it gives |
 |---|---|
 | `app` | the runtime: layer surfaces and ordinary windows, input, message socket, loop |
-| `canvas` | `Canvas`, fills, rounded rectangles, circles, `soft_shadow` (a smooth drop shadow computed per device pixel: no rings at any scale, nothing under a see-through body) and `shadow` (the same, sized as stacked rings), fast blends, `clipped` (draw inside a rectangle only, for scrolled content; it skips its closure when the damaged area misses the rectangle, so build hit zones from the layout, never inside it), `round_corners`, `round_corners_at` (on a part of a card) |
+| `canvas` | `Canvas`, fills, rounded rectangles, circles, `soft_shadow` (a smooth drop shadow computed per device pixel: no rings at any scale, nothing under a see-through body) and `shadow` (the same, sized as stacked rings), fast blends, `clipped` (draw inside a rectangle only, for scrolled content; it skips its closure when the damaged area misses the rectangle, so build hit zones from the layout, never inside it; a rectangle as wide as the canvas is painted straight into it, without a layer), `round_corners`, `round_corners_at` (on a part of a card) |
 | `text` | `Text`: fonts, glyph cache, measuring, ellipsis, drawing; `draw_fit`, `draw_right`, `draw_center`, `cut`; `wrap` (word wrap into reusable ranges); the `Metrics` trait |
 | `icon` | icons by name from the icon library (LiteAura's catalog and sets): `draw`, `pixmap`, `exists`, `preview`, `generation`; set, theme override and base resolution, accent tint, memory and disk caches ([icons.md](icons.md)) |
 | `icons` | `IconFn`, the shape every icon-taking control accepts, and the catalog names controls use most as `IconFn`s (`icons::trash` draws `ui/trash`); `logout` and `detach`, still drawn with paths |
@@ -18,7 +18,7 @@ a new program can use it without lite-core.
 | `field` | form controls: `label` (the caption over a control), `frame` (the box of a field), `TextField` (one line, `secret` for passwords; `paint_labelled` with its caption), `checkbox`, `round_check`, `text_box`, `Spin` and `spin` (a number spinner), `search_bar` (a search pill with a clear button; `search_ground` paints the pill alone, for a `TextArea` inside), `ToggleRow` (a switch with its label and hint), `hint` and `hint_height` (the wrapped help or error line under a control, `field({ hint })`) |
 | `textarea` | `TextArea`: a multi-line editor (wrapping, selection, undo, clipboard events), bare or framed like a field |
 | `code` | `CodeView`: a code editor (line numbers, syntax spans and marks from the app's `Decor`, selection, smart indent, comment, bracket match, undo, wrap) built for 5 MB texts on the netbook; `viewer` for text only shown (no cursor line); `Buffer`, text kept in chunks of lines |
-| `tabs` | the strip of an app's pages: `tabs::paint` (equal cells in a given rectangle); [`top`](#the-top) places the one of a window; `OpenPages`, the same strip for the pages a person opened (a mark, a name, a cross, a + after them; a browser); `Strip`, a document tab strip (capitals, unsaved dot, close button, +; tabs shrink and scroll to the active one) |
+| `tabs` | the strip of an app's pages: `tabs::paint` (equal cells in a given rectangle); [`top`](#the-top) places the one of a window; `OpenPages`, the same strip for the pages a person opened (a mark, a name, a cross, a + after them: a browser, an editor, a terminal) |
 | `chrome` | a window's controls (LiteAura's `.tile-header-controls`): Close and Full screen at the left of the header, `INSET` (where the app's own header starts), `rect`, `hit`, `paint`; the window menu the top bar shows (`MenuEntry`, `from_actions`, `from_tabs`, `from_menu`, `numbered`, `pick`, the `app-menu` messages) and its strings in 26 languages ([Window controls](#window-controls)) |
 | `menu` | `Select` (the closed control, `lead` room for an icon: its label cut before the chevron, open, hovered, disabled, small) and `Menu`, its drop-down list with the check on the chosen item (also an action menu with icons); `ContextMenu`, a right-click menu with a heading, separators, check marks, disabled rows and submenus; `Menu::open_choices` and `paint_choices` give every item an icon |
 | `assistant` | `Assistant`, the assistant's look everywhere: a field of dots with a wave through it, calm at rest and full at work, its states (`Voice`) and its `Gestures` (tap, double tap, long press with LiteAura's timings) ([assistant](#assistant)) |
@@ -63,7 +63,7 @@ a new program can use it without lite-core.
 | `richbox` | text of many looks in a box (decks of other programs): paragraphs with spans of their own size, weight and color, bullets, indents, spacing, columns, tabs; `layout`, `paint`, `shrink`, `Laid` for the `boxtext` editor |
 | `objects` | objects on a canvas (Impress): `handles`, moving and resizing with snapping, the frame and its guides; `turned` and `paint_turned` for an object at an angle |
 | `mapview` | `MapView`: the viewport of a map in Web Mercator (centre, zoom, bearing, drag, zoom about a point, fit a box, glide) over one `Picture` a little larger than the view: moving it copies pixels, `wants` says when to draw the next (on a worker) and for which `Camera`; `to_screen`, `to_geo` |
-| `column` | `Column`: a scrolling column of controls described top to bottom (a side panel, a settings page): `heading`, `para`, `row`, `buttons`, `segment`, `toggle`, `slider` (with `slider_at`), `select`, `card`, `stats`, `empty`, `progress`, `spinner`, `field` (the app paints it), with `hit`, `rect_of`, `reveal` from the same rectangles |
+| `column` | `Column`: a scrolling column of controls described top to bottom (a side panel, a settings page; `begin_page` keeps the margins and the width of a page): `title`, `group`, `heading`, `pairs`, `meter`, `para`, `row`, `buttons`, `segment`, `toggle`, `slider` (with `slider_at`), `select`, `card`, `stats`, `empty`, `progress`, `spinner`, `field` (the app paints it), with `hit`, `rect_of`, `reveal` from the same rectangles |
 | `imageview` | `ImageView`: a picture fitted to its view, zoomed about a point (wheel, keys, double click toggles fit and actual size), panned, never past its edges; `paint_scaled` samples only the damaged part (nearest while moving, bilinear at rest) |
 | `tip` | `Tip`: a small card with a title and a text beside what it is about (a note on a cell, what a field takes): placed right, left, under or over it with room, wider for a long text, ends in dots when there is none |
 | `dial` | `Dial`: a rotary number control (drag, wheel, Shift for fine steps, double click resets); `paint` draws knob, arc, value and label |
@@ -77,7 +77,7 @@ a new program can use it without lite-core.
 | `hitmap` | `scan` and `print`: an app's `hit_at` sampled on a grid into one box per target, printed as `<app> hit <target> x y w h` (the `debug hits` message that `scripts/click-test.py` and `scripts/check-hits.py` read) |
 | `back` | `BackStack`: one order for Escape, newest layer first |
 | `lock` | the session lock (`ext-session-lock-v1`): an app whose `locks_session` is true locks as it starts, gets one surface per output (`Cx::lock_surfaces`, outputs plugged in later too) and hears `session_lock`; only `Cx::unlock_session` ends it ([lock.md](lock.md)) |
-| `hudmenu` | the menus of the top bar (LiteAura's `hudMenuShared.js`): a menu says what it holds as a list of `Part`s (`Figure`: one large value or name with its unit, the line under it, round buttons or a switch; `Heading` with small buttons; `Slide`: icon or mute button, track, readout; `Row`: icon, title, sub line, value, lock, chosen with a check, busy, buttons that come on hover; `Note`, `Link`, `Own` for what the app paints), and a `Sheet` lays it out, scrolls it under its figure, tells what was pressed (`hit`, `along` a slider) and which areas changed (`show` returns `Fresh`), and paints it; the single pieces for popups with a layout of their own (`popup`, `label`, `row`, `note`, `icon_button`); `place` (under a bar button, kept on screen), `covers` (with its shadow) |
+| `hudmenu` | the menus of the top bar (LiteAura's `hudMenuShared.js`): a menu says what it holds as a list of `Part`s (`Figure`: one large value or name with its unit, the line under it, round buttons or a switch; `Heading` with small buttons; `Slide`: icon or mute button, track, readout; `Row`: icon, title, sub line, value, lock, chosen with a check, busy, buttons that come on hover; `Note`, `Link`, `Own` for what the app paints), and a `Sheet` lays it out, scrolls it under its figure, tells what was pressed (`hit`, `along` a slider) and which areas changed (`show` returns `Fresh`), and paints it; the single pieces for popups with a layout of their own (`popup`, `card` (a small card over the desktop: a notification), `label`, `row`, `note`, `icon_button`); `place` (under a bar button, kept on screen), `covers` (with its shadow) |
 | `notification` | notification cards (LiteAura's `notifications.js` and `notificationCenter.js`): `Banner` (icon, app, time, title, body, action buttons, close; critical with the accent edge) and `Row` (a history row with unread dot and remove button), each with `layout` then `paint`, so hit tests use the same rects |
 | `layout` | settings rows (LiteAura's `controlGroup`/`controlCard`) on cards: a `Row` (title, optional description, control size) is `place`d in a column at its `Pos` in the card (`Pos::of(i, n)`), the control beside the text or under it when there is no room (a title is never cut for its control); `paint_row` draws it with hover and a found highlight; `heading` (the title at the top of a card: the rows under it are `Pos::titled`), `section` (the title of a part made of cards), `group_card`, `Tiles` (cards around content whose height is known only once it is drawn) |
 | `preview` | the card that shows a file without opening it: `over` (over a window, or filling a narrow one), `place` (head with icon, name, line and buttons; body; foot), `paint` ([preview and transport](#preview-and-transport)) |
@@ -860,14 +860,16 @@ tabs::paint(cv, &mut text, r, &tabs, selected, labels, |i| fx.get(i));
 let hit = tabs::rect(r, tabs.len(), i);
 ```
 
-`Strip` is the strip of an editor's open documents (LiteAura's `tabStrip` with
-`tab` items): mono capitals, a dot for unsaved changes, the close button on the
-active and the hovered tab, a + after the last.
+`OpenPages` is the same strip for what a person opened (the pages of a browser, the
+files of an editor, the shells of a terminal): a mark before each name (an icon, a
+picture, a letter, or `Mark::Unsaved`, the dot of a file with changes), a cross on the
+chosen one and on the one under the pointer, a + after the last. The names shrink to
+fit; in a narrow window only the chosen one has its name.
 
 ```rust
-strip.layout(&text, r, tabs.iter().map(|t| (t.title(), t.dirty())), active, true);
+strip.layout(&text, chrome::inset(w), end, top::CY, &names, active, w <= chrome::NARROW);
 match strip.hit(x, y) { Some(StripHit::Tab(i)) => activate(i), Some(StripHit::Close(i)) => close(i), Some(StripHit::Add) => new_tab(), None => {} }
-strip.paint(cv, &mut text, active, |h| fx.get(h));
+strip.paint(cv, &mut text, &names, |i| if dirty(i) { Mark::Unsaved } else { Mark::Icon("ui/doc") }, |h| fx.get(h));
 ```
 
 ### menu
@@ -1692,7 +1694,7 @@ added to the matching module when an app needs them, never drawn inside one app.
 | plugin `calc/web` grid and `chart.js` (no shared component) | `grid`: `Grid`; `plot` |
 | plugin `impress/web` stage text and `elements.js` (no shared component) | `boxtext`: `layout`, `Editor`; `objects`; `richbox` for other programs' decks |
 | `resize.js` | not yet |
-| `tabs.js` | `tabs` (tabStrip; tab: `Strip`) |
+| `tabs.js` | `tabs` (tabStrip; tab: `OpenPages`) |
 | `timeline.js`, `timeScale.js` | `timeline`: `Scale` (beats), `Seconds` (seconds and timecodes), the rulers, grids, clips and playhead |
 | `waveform.js` | `waveform`; `timeline::sound` inside a clip |
 | `levelMeter.js` | `fader::Meter` on a strip; `waveform::meter` in a side column |

@@ -104,5 +104,6 @@
   "plugin.tasks.widget.unavailable": "Uzdevumi nav pieejami",
   "plugin.tasks.date.weekdays": "P ,O ,T ,C ,Pk,S ,Sv",
   "plugin.tasks.date.months": "jan,feb,mar,apr,mai,jūn,jūl,aug,sep,okt,nov,dec",
-  "plugin.tasks.date.date": "{weekday} {day} {month}"
+  "plugin.tasks.date.date": "{weekday} {day} {month}",
+  "common.back": "Atpakaļ"
 }

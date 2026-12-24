@@ -104,5 +104,6 @@
   "plugin.tasks.widget.unavailable": "Sarcinile nu sunt disponibile",
   "plugin.tasks.date.weekdays": "Lu,Ma,Mi,Jo,Vi,Sb,Du",
   "plugin.tasks.date.months": "ian,feb,mar,apr,mai,iun,iul,aug,sep,oct,nov,dec",
-  "plugin.tasks.date.date": "{weekday} {day} {month}"
+  "plugin.tasks.date.date": "{weekday} {day} {month}",
+  "common.back": "Înapoi"
 }

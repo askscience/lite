@@ -176,5 +176,6 @@
   "print.notify.offline": "{printer} este offline",
   "common.cancel": "Anulează",
   "lite.scanprint.confirmScan": "Asistentul vrea să scaneze cu {scanner}. Continuați?",
-  "lite.scanprint.cannotPrint": "Aici se pot tipări doar fișiere PDF, imagini și text."
+  "lite.scanprint.cannotPrint": "Aici se pot tipări doar fișiere PDF, imagini și text.",
+  "common.back": "Înapoi"
 }

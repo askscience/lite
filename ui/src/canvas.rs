@@ -149,11 +149,7 @@ impl<'a> Canvas<'a> {
     /// A logical coordinate in device pixels, rounded: where a whole-pixel edge lands.
     #[inline]
     pub fn dev(&self, v: f32) -> i32 {
-        if self.s == 1.0 {
-            v.round() as i32
-        } else {
-            (v * self.s).round() as i32
-        }
+        crate::geom::px(v * self.s) as i32
     }
 
     #[inline]
@@ -658,16 +654,20 @@ pub fn fill_rrect(cv: &mut Canvas, x: f32, y: f32, w: f32, h: f32, r: f32, color
         return fill_rect(cv, x, y, w, h, color);
     }
     let r = r.min(w / 2.0).min(h / 2.0);
-    let whole = |v: f32| v.fract() == 0.0;
-    if color.alpha() < 1.0 && cv.scale().fract() == 0.0 && whole(x) && whole(y) && whole(w) && whole(h) && whole(r) && w > 2.0 * r && h > 2.0 * r {
-        // Translucent on whole pixels: the straight parts are plain rectangles (fast
-        // blend), only the four corners go through the rasterizer. Their straight
-        // sides fall on pixel edges, so there is no seam.
-        fill_rect(cv, x, y + r, w, h - 2.0 * r, color);
-        fill_rect(cv, x + r, y, w - 2.0 * r, r, color);
-        fill_rect(cv, x + r, y + h - r, w - 2.0 * r, r, color);
-        let k = r * 0.447_715;
-        for (cx, cy, sx, sy) in [(x + r, y + r, -1.0, -1.0), (x + w - r, y + r, 1.0, -1.0), (x + r, y + h - r, -1.0, 1.0), (x + w - r, y + h - r, 1.0, 1.0)] {
+    let s = cv.scale();
+    let (x0, y0, x1, y1) = (cv.dev(x), cv.dev(y), cv.dev(x + w), cv.dev(y + h));
+    let rd = (r * s).round() as i32;
+    if x1 - x0 > 2 * rd + 1 && y1 - y0 > 2 * rd + 1 {
+        // Its edges fall on whole pixels of the screen, as a browser lays its boxes: the
+        // straight parts are plain rectangles (fast blend), only the four corners go through
+        // the rasterizer. Rows whose height has a fraction, or that scroll by one, were
+        // rasterized whole: most of the time of a scrolled list on the netbook.
+        blend_px(cv, x0, y0 + rd, x1 - x0, y1 - y0 - 2 * rd, color);
+        blend_px(cv, x0 + rd, y0, x1 - x0 - 2 * rd, rd, color);
+        blend_px(cv, x0 + rd, y1 - rd, x1 - x0 - 2 * rd, rd, color);
+        let (r, k) = (rd as f32 / s, rd as f32 / s * 0.447_715);
+        let (l, t, e, b) = (x0 as f32 / s + r, y0 as f32 / s + r, x1 as f32 / s - r, y1 as f32 / s - r);
+        for (cx, cy, sx, sy) in [(l, t, -1.0, -1.0), (e, t, 1.0, -1.0), (l, b, -1.0, 1.0), (e, b, 1.0, 1.0)] {
             if !cv.visible(cx.min(cx + sx * r), cy.min(cy + sy * r), r, r) {
                 continue;
             }
@@ -899,6 +899,45 @@ mod tests {
         cv.shifted(5.0, 0.0, |cv| assert!(cv.visible(20.0, 20.0, 10.0, 10.0)));
         cv.cover(None);
         assert!(cv.visible(20.0, 20.0, 10.0, 10.0));
+    }
+
+    /// A list as wide as what is painted goes straight onto it, one beside other things
+    /// through a layer: the same pixels, and nothing outside.
+    #[test]
+    fn a_cut_as_wide_as_the_canvas_is_the_same_picture() {
+        let draw = |cv: &mut Canvas| {
+            fill_rrect(cv, -5.0, 4.4, 60.0, 58.6, 13.0, Color::from_rgba8(200, 40, 40, 90));
+            fill_rrect(cv, 3.0, 30.0, 30.0, 20.0, 6.0, Color::from_rgba8(40, 90, 200, 255));
+        };
+        let ground = Color::from_rgba8(30, 30, 40, 255);
+        let mut narrow = Pixmap::new(40, 80).unwrap();
+        narrow.fill(ground);
+        clipped(&mut Canvas::new(narrow.as_mut(), 0, 0, 40, 80), (0.0, 10.0, 40.0, 40.0), draw);
+        let mut wide = Pixmap::new(41, 80).unwrap();
+        wide.fill(ground);
+        clipped(&mut Canvas::new(wide.as_mut(), 0, 0, 41, 80), (0.0, 10.0, 40.0, 40.0), draw);
+        for y in 0..80 {
+            for x in 0..40 {
+                let (a, b) = (narrow.pixel(x, y).unwrap(), wide.pixel(x, y).unwrap());
+                let near = [(a.red(), b.red()), (a.green(), b.green()), (a.blue(), b.blue())].iter().all(|(a, b)| a.abs_diff(*b) <= 2);
+                assert!(near, "{x},{y}: {a:?} {b:?}");
+            }
+        }
+        assert_eq!(narrow.pixel(20, 5), wide.pixel(40, 40), "over the cut");
+        assert_eq!(narrow.pixel(20, 55), wide.pixel(40, 40), "under it");
+    }
+
+    /// The edges of a box fall on whole pixels, so a row that scrolls by a fraction is
+    /// plain rectangles and round corners.
+    #[test]
+    fn a_box_has_sharp_edges_wherever_it_is() {
+        let c = Color::from_rgba8(0, 0, 0, 128);
+        let mut pm = Pixmap::new(60, 60).unwrap();
+        fill_rrect(&mut Canvas::new(pm.as_mut(), 0, 0, 60, 60), 4.3, 6.6, 40.0, 38.3, 8.0, c);
+        let a = |x, y| pm.pixel(x, y).unwrap().alpha();
+        assert_eq!([a(3, 25), a(4, 25), a(43, 25), a(44, 25)], [0, 128, 128, 0]);
+        assert_eq!([a(24, 6), a(24, 7), a(24, 44), a(24, 45)], [0, 128, 128, 0]);
+        assert!(a(4, 7) < 40 && a(12, 15) == 128);
     }
 
     #[test]
@@ -1145,7 +1184,8 @@ pub fn turned(cv: &mut Canvas, (w, h): (f32, f32), (cx, cy): (f32, f32), degrees
 }
 
 /// Runs `draw` on the part of `cv` inside `r` (surface pixels). For content that
-/// scrolls under a fixed frame: what `draw` paints outside `r` is cut off. Only the part of `r` that `cv` shows is drawn.
+/// scrolls under a fixed frame: what `draw` paints outside `r` is cut off. Only the part
+/// of `r` that `cv` shows is drawn.
 ///
 /// When the damaged area does not touch `r`, `draw` does not run at all, so never
 /// collect hit zones (or any other state) inside it: build them from the layout.

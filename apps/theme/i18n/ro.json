@@ -184,5 +184,7 @@
   "lite.theme.key.control.accent_soft": "Umplere discretă de accent",
   "lite.theme.key.control.round_hover": "Buton rotund sub mouse",
   "lite.theme.key.control.key_shadow": "Umbra butonului principal",
-  "lite.theme.key.control.menu": "Meniuri"
+  "lite.theme.key.control.menu": "Meniuri",
+  "lite.theme.reset_all": "Anulează toate modificările",
+  "common.back": "Înapoi"
 }

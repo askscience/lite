@@ -37,5 +37,6 @@
   "plugin.calculator.widget.error.invalid": "Sprawdź wyrażenie",
   "plugin.calculator.widget.calculator.name": "Kalkulator",
   "plugin.calculator.widget.calculator.description": "Kalkulator kieszonkowy prosto na pulpicie; stuknij wyświetlacz, aby kontynuować w oknie",
-  "plugin.calculator.widget.open": "Otwórz w Kalkulatorze"
+  "plugin.calculator.widget.open": "Otwórz w Kalkulatorze",
+  "common.back": "Wstecz"
 }

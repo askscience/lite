@@ -85,5 +85,6 @@
   "plugin.screenshot.widget.shot.name": "Képernyőkép",
   "plugin.screenshot.widget.shot.description": "Rögzítse a teljes képernyőt, egy területet vagy egy ablakot, és nyissa meg a legutóbbi képet",
   "plugin.screenshot.widget.open": "Megnyitás a Képernyőképben",
-  "plugin.screenshot.widget.smallButton": "Gomb a legkisebb méretben"
+  "plugin.screenshot.widget.smallButton": "Gomb a legkisebb méretben",
+  "common.back": "Vissza"
 }

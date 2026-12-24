@@ -52,6 +52,7 @@ use resvg::usvg;
 use serde_json::Value;
 
 use crate::canvas::{blend_device, Canvas};
+use crate::geom::px;
 use crate::text::{Fx, FxMap};
 use crate::theme;
 
@@ -736,7 +737,7 @@ fn draw_as(cv: &mut Canvas, name: &str, cx: f32, cy: f32, s: f32, color: Color, 
     let k = cv.scale();
     let (s, cx, cy) = (s * k, cx * k, cy * k);
     let side = s.ceil() as u32 + 2;
-    let (x, y) = ((cx - side as f32 / 2.0).round() as i32, (cy - side as f32 / 2.0).round() as i32);
+    let (x, y) = (px(cx - side as f32 / 2.0) as i32, px(cy - side as f32 / 2.0) as i32);
     let Some((g, paint)) = LIB.with(|l| l.borrow_mut().glyph(name, side, s, color)) else { return false };
     match g {
         Glyph::Mask { side, alpha } => blend_mask_px(cv, &alpha, side, x, y, color),

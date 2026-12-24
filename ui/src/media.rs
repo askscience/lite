@@ -26,7 +26,7 @@ use crate::button::{Button, ButtonKind};
 use crate::button::KEY_SMALL;
 use crate::canvas::{blend_pixmap_px, fill_circle, fill_rect, fill_rrect, shade_down, Canvas};
 use crate::color::{contrast, oklch};
-use crate::geom::R;
+use crate::geom::{px, R};
 use crate::text::{baseline, Metrics, Spaced, Text, Weight, HEADING_SPACING};
 use crate::tint::Tint;
 use crate::{icon, theme, widgets};
@@ -171,14 +171,14 @@ pub fn artwork(cv: &mut Canvas, a: R, art: Option<&Pixmap>, fallback: &str, shap
     let th = theme::current();
     match art {
         Some(pm) if (pm.width() as f32 - a.2 * cv.scale()).abs() >= 1.5 || (pm.height() as f32 - a.3 * cv.scale()).abs() >= 1.5 => {
-            let to = (a.0.round(), a.1.round(), a.2.round(), a.3.round());
+            let to = (a.0.round(), px(a.1), a.2.round(), a.3.round());
             crate::imageview::paint_scaled(cv, pm.as_ref(), to, to, crate::imageview::Quality::Best)
         }
         // Made at the device size (HiDPI): one pixel per device pixel.
         Some(pm) if cv.scale() != 1.0 && (pm.width() as f32 - a.2 * cv.scale()).abs() < 1.5 => {
-            cv.draw_device_pixmap(a.0.round(), a.1.round(), pm.as_ref(), &resvg::tiny_skia::PixmapPaint::default())
+            cv.draw_device_pixmap(a.0.round(), px(a.1), pm.as_ref(), &resvg::tiny_skia::PixmapPaint::default())
         }
-        Some(pm) => blend_pixmap_px(cv, pm.as_ref(), 0, 0, pm.width().min(a.2 as u32 + 1), pm.height().min(a.3 as u32 + 1), a.0.round() as i32, a.1.round() as i32),
+        Some(pm) => blend_pixmap_px(cv, pm.as_ref(), 0, 0, pm.width().min(a.2 as u32 + 1), pm.height().min(a.3 as u32 + 1), a.0.round() as i32, px(a.1) as i32),
         None => {
             let tint = th.color("control.button_secondary");
             match shape {

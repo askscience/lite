@@ -85,5 +85,6 @@
   "plugin.screenshot.widget.shot.name": "Ekraanipilt",
   "plugin.screenshot.widget.shot.description": "Jäädvusta kogu ekraan, ala või aken ja ava viimane pilt",
   "plugin.screenshot.widget.open": "Ava rakenduses Ekraanipilt",
-  "plugin.screenshot.widget.smallButton": "Nupp väikseimas suuruses"
+  "plugin.screenshot.widget.smallButton": "Nupp väikseimas suuruses",
+  "common.back": "Tagasi"
 }

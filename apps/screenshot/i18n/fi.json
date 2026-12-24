@@ -85,5 +85,6 @@
   "plugin.screenshot.widget.shot.name": "Kuvakaappaus",
   "plugin.screenshot.widget.shot.description": "Kaappaa koko näyttö, alue tai ikkuna ja avaa viimeisin kuva",
   "plugin.screenshot.widget.open": "Avaa Kuvakaappauksessa",
-  "plugin.screenshot.widget.smallButton": "Painike pienimmässä koossa"
+  "plugin.screenshot.widget.smallButton": "Painike pienimmässä koossa",
+  "common.back": "Takaisin"
 }

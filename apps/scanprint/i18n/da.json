@@ -176,5 +176,6 @@
   "print.notify.offline": "{printer} er offline",
   "common.cancel": "Annuller",
   "lite.scanprint.confirmScan": "Assistenten vil scanne med {scanner}. Fortsæt?",
-  "lite.scanprint.cannotPrint": "Her kan kun PDF-filer, billeder og tekst udskrives."
+  "lite.scanprint.cannotPrint": "Her kan kun PDF-filer, billeder og tekst udskrives.",
+  "common.back": "Tilbage"
 }

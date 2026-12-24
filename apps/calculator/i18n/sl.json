@@ -37,5 +37,6 @@
   "plugin.calculator.widget.error.invalid": "Preverite izraz",
   "plugin.calculator.widget.calculator.name": "Kalkulator",
   "plugin.calculator.widget.calculator.description": "Žepni kalkulator kar na namizju; tapnite zaslon za nadaljevanje v oknu",
-  "plugin.calculator.widget.open": "Odpri v Kalkulatorju"
+  "plugin.calculator.widget.open": "Odpri v Kalkulatorju",
+  "common.back": "Nazaj"
 }

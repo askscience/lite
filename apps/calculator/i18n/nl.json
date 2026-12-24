@@ -37,5 +37,6 @@
   "plugin.calculator.widget.error.invalid": "Controleer de uitdrukking",
   "plugin.calculator.widget.calculator.name": "Rekenmachine",
   "plugin.calculator.widget.calculator.description": "Een zakrekenmachine op het bureaublad; tik op het display om verder te gaan in het venster",
-  "plugin.calculator.widget.open": "Openen in Rekenmachine"
+  "plugin.calculator.widget.open": "Openen in Rekenmachine",
+  "common.back": "Terug"
 }

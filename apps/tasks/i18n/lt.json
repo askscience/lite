@@ -104,5 +104,6 @@
   "plugin.tasks.widget.unavailable": "Užduotys nepasiekiamos",
   "plugin.tasks.date.weekdays": "Pr,An,Tr,Kt,Pn,Št,Sk",
   "plugin.tasks.date.months": "saus.,vas.,kov.,bal.,geg.,birž.,liep.,rugp.,rugs.,spal.,lapkr.,gruod.",
-  "plugin.tasks.date.date": "{weekday} {day} {month}"
+  "plugin.tasks.date.date": "{weekday} {day} {month}",
+  "common.back": "Atgal"
 }

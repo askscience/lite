@@ -85,5 +85,6 @@
   "plugin.screenshot.widget.shot.name": "Екранна снимка",
   "plugin.screenshot.widget.shot.description": "Заснемете целия екран, област или прозорец и отворете последната снимка",
   "plugin.screenshot.widget.open": "Отвори в Екранна снимка",
-  "plugin.screenshot.widget.smallButton": "Бутон при най-малкия размер"
+  "plugin.screenshot.widget.smallButton": "Бутон при най-малкия размер",
+  "common.back": "Назад"
 }

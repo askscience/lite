@@ -85,5 +85,6 @@
   "plugin.screenshot.widget.shot.name": "Schermafbeelding",
   "plugin.screenshot.widget.shot.description": "Leg het hele scherm, een gebied of een venster vast en open de laatste afbeelding",
   "plugin.screenshot.widget.open": "Openen in Schermafbeelding",
-  "plugin.screenshot.widget.smallButton": "Knop op het kleinste formaat"
+  "plugin.screenshot.widget.smallButton": "Knop op het kleinste formaat",
+  "common.back": "Terug"
 }

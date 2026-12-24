@@ -58,7 +58,7 @@ use lite_ui::field::TextField;
 use lite_ui::filechooser::{Event as ChooserEvent, FileChooser, Options};
 use lite_ui::geom::inflate;
 use lite_ui::menu::ContextMenu;
-use lite_ui::tabs::Strip;
+use lite_ui::tabs::OpenPages;
 use lite_ui::{i18n, Canvas, Key, Text, R};
 use serde_json::{json, Value};
 
@@ -244,7 +244,9 @@ pub struct Editor {
     pub untitled_seq: u32,
     pub prefs: Prefs,
     pub styles: Vec<SpanStyle>,
-    pub strip: Strip,
+    pub strip: OpenPages,
+    /// Which files the strip shows as not saved.
+    pub shown_dirty: Vec<bool>,
     pub bar: Toolbar<Act>,
     pub lay: Lay,
     pub fx: Fades<Hit>,
@@ -276,10 +278,7 @@ pub struct Editor {
 impl Editor {
     fn new(id: Id, db: Db, home: PathBuf) -> Editor {
         let prefs = Prefs::load();
-        let mut bar = Toolbar::new(lite_ui::compact::Align::Start);
-        bar.gap = 2.0;
-        bar.icon_w = 34.0;
-        bar.icon_size = 18.0;
+        let bar = Toolbar::new(lite_ui::compact::Align::End);
         Editor {
             id,
             w: 0.0,
@@ -292,7 +291,8 @@ impl Editor {
             untitled_seq: 0,
             prefs,
             styles: highlight::styles(),
-            strip: Strip::default(),
+            strip: OpenPages::default(),
+            shown_dirty: Vec::new(),
             bar,
             lay: Lay::default(),
             fx: Fades::default(),
@@ -896,7 +896,7 @@ impl Editor {
             self.find_due = Some(Instant::now() + Duration::from_millis(if big { 300 } else { 80 }));
         }
         let dirty = tab.dirty();
-        if self.strip.tabs.get(self.active).is_some_and(|s| s.dirty != dirty) {
+        if self.shown_dirty.get(self.active).is_some_and(|d| *d != dirty) {
             self.relayout(cx);
         }
         if self.tab().is_some_and(|t| t.lang() == "markdown") {
@@ -962,7 +962,7 @@ impl Editor {
         self.sync_due = None;
         let mut list = Vec::with_capacity(self.tabs.len());
         for t in &mut self.tabs {
-            let dirty = if t.loaded { t.dirty() } else { t.restore_dirty };
+            let dirty = t.unsaved();
             let draft = if !t.loaded {
                 None
             } else if !dirty {
@@ -1438,7 +1438,7 @@ fn main() {
     }
     app::run(APP, |cx: &mut Cx<Editor>| {
         let id = cx.open_window(WindowSpec { app_id: APP, title: t("plugin.editor.meta.description").to_string(), size: (900, 620), min_size: (320, 360) });
-        cx.set_window_controls(id, Some(view::HEADER / 2.0));
+        cx.set_window_controls(id, Some(lite_ui::top::CY));
         let mut me = Editor::new(id, db, home);
         me.clip = Clipboard::connect();
         me.watch = watch::Watch::new();

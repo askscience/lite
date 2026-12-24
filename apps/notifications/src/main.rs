@@ -314,14 +314,17 @@ impl Notifications {
             self.bfx.hover(None);
             return;
         }
+        // Narrower than the screen on a phone.
+        let screen = cx.screen_size().0 as f32;
+        let wide = if screen > 0.0 { note::WIDTH.min(screen - 2.0 * SH) } else { note::WIDTH };
         let mut y = SH;
         for s in &mut self.shown {
             let labels: Vec<&str> = s.buttons.iter().map(String::as_str).collect();
             let b = Banner { app: &s.e.app, title: &s.e.title, body: &s.e.body, actions: &labels, critical: s.e.urgency == Urgency::Critical };
-            s.layout = b.layout(&self.text, SH, y, note::WIDTH);
+            s.layout = b.layout(&self.text, SH, y, wide);
             y += s.layout.card.3 + note::GAP;
         }
-        let size = ((note::WIDTH + 2.0 * SH) as u32, (y - note::GAP + SH).ceil() as u32);
+        let size = ((wide + 2.0 * SH) as u32, (y - note::GAP + SH).ceil() as u32);
         let id = match self.banner_id.filter(|id| cx.exists(*id)) {
             Some(id) => {
                 if size != self.banner_size {
@@ -348,9 +351,9 @@ impl Notifications {
             }
         };
         self.banner_size = size;
-        let stack = (SH, SH, note::WIDTH, size.1 as f32 - 2.0 * SH);
+        let stack = (SH, SH, wide, size.1 as f32 - 2.0 * SH);
         cx.set_input_region(id, Some(stack));
-        let radius = lite_ui::theme::current().num("style.radius").round().min(16.0);
+        let radius = lite_ui::theme::current().round(18.0);
         let areas: Vec<(R, f32)> = self.shown.iter().map(|s| (s.layout.card, radius)).collect();
         lite_ui::glass::set_region(cx, id, &areas);
         cx.mark(id);

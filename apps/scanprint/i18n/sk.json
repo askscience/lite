@@ -176,5 +176,6 @@
   "print.notify.offline": "{printer} je offline",
   "common.cancel": "Zrušiť",
   "lite.scanprint.confirmScan": "Asistent chce skenovať pomocou {scanner}. Pokračovať?",
-  "lite.scanprint.cannotPrint": "Tu možno tlačiť len súbory PDF, obrázky a text."
+  "lite.scanprint.cannotPrint": "Tu možno tlačiť len súbory PDF, obrázky a text.",
+  "common.back": "Späť"
 }

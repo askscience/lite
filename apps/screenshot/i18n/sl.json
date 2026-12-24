@@ -85,5 +85,6 @@
   "plugin.screenshot.widget.shot.name": "Posnetek zaslona",
   "plugin.screenshot.widget.shot.description": "Zajemite cel zaslon, območje ali okno in odprite zadnji posnetek",
   "plugin.screenshot.widget.open": "Odpri v Posnetku zaslona",
-  "plugin.screenshot.widget.smallButton": "Gumb v najmanjši velikosti"
+  "plugin.screenshot.widget.smallButton": "Gumb v najmanjši velikosti",
+  "common.back": "Nazaj"
 }

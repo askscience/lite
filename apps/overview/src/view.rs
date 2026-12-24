@@ -1093,6 +1093,9 @@ impl Screen {
         if self.main {
             self.query.focused = true;
             let (sh, ch) = (self.fx.get(Hit::Search), self.fx.get(Hit::Clear));
+            // The field's ground is see-through: a panel under it, or dark words on the veil.
+            let r = self.plan.search;
+            fill_rrect(cv, r.0, r.1, r.2, r.3, field::radius(r.3), c("palette.panel"));
             field::search_bar(cv, text, self.plan.search, &self.query, t("lite.overview.search"), sh, ch);
         }
         let listed = self.listed();
@@ -1341,7 +1344,7 @@ fn mini_touch(r: R) -> R {
 }
 
 fn mini_radius(r: R) -> f32 {
-    (r.3 * 0.1).clamp(5.0, 11.0)
+    (r.3 * 0.12).clamp(6.0, 14.0)
 }
 
 /// `r` grown by `d` on every side, with corners to match, for [`fill_ring`].
@@ -1398,8 +1401,8 @@ fn label(cv: &mut Canvas, text: &mut Text, app: Option<&DesktopApp>, name: &str,
         app_icon(cv, text, app, name, x + (icon - side) / 2.0, y + (icon - side) / 2.0, side);
     }
     let y = if badge { y } else { y - (icon * 0.25).round() };
-    let words = text.fit(title, 13.0, Weight::Medium, r.2 - 6.0);
-    text.draw_center(cv, &words, r.0 + r.2 / 2.0, (y + icon + 18.0).round(), 13.0, Weight::Medium, ink());
+    let words = text.fit(title, 14.0, Weight::Medium, r.2 - 6.0);
+    text.draw_center(cv, &words, r.0 + r.2 / 2.0, (y + icon + 18.0).round(), 14.0, Weight::Medium, ink());
 }
 
 /// A window that has no picture: a card in its app's color with the icon.

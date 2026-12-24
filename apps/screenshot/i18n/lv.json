@@ -85,5 +85,6 @@
   "plugin.screenshot.widget.shot.name": "Ekrānuzņēmums",
   "plugin.screenshot.widget.shot.description": "Uzņemiet visu ekrānu, apgabalu vai logu un atveriet pēdējo uzņēmumu",
   "plugin.screenshot.widget.open": "Atvērt lietotnē Ekrānuzņēmums",
-  "plugin.screenshot.widget.smallButton": "Poga mazākajā izmērā"
+  "plugin.screenshot.widget.smallButton": "Poga mazākajā izmērā",
+  "common.back": "Atpakaļ"
 }
