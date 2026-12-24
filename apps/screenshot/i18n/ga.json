@@ -85,5 +85,6 @@
   "plugin.screenshot.widget.shot.name": "Gabháil scáileáin",
   "plugin.screenshot.widget.shot.description": "Gabh an scáileán ar fad, réigiún nó fuinneog, agus oscail an ghabháil is déanaí",
   "plugin.screenshot.widget.open": "Oscail i nGabháil scáileáin",
-  "plugin.screenshot.widget.smallButton": "Cnaipe sa mhéid is lú"
+  "plugin.screenshot.widget.smallButton": "Cnaipe sa mhéid is lú",
+  "common.back": "Ar ais"
 }

@@ -15,14 +15,17 @@ mod labels;
 use std::time::{Duration, Instant};
 
 use lite_core::overlay::Overlay;
-use lite_core::theme::{c, card, n};
+use lite_core::theme::c;
 use lite_core::bus;
 use lite_ui::anim::Fades;
 use lite_ui::app::{self, App, Cx, Id, Pointer, BTN_LEFT};
 use lite_ui::button::IconButton;
 use lite_ui::canvas::{clipped, fill_circle, fill_rect, fill_rrect};
+use lite_ui::data;
+use lite_ui::feedback::Tone;
 use lite_ui::field::{FieldEvent, TextField};
-use lite_ui::panes::{self, Frame, PaneStack};
+use lite_ui::panes::{Frame, PaneStack};
+use lite_ui::parts::{self, PageTitle};
 use lite_ui::picker::ColorPicker;
 use lite_ui::scroll::Scroll;
 use lite_ui::sidecolumn::SideColumn;
@@ -30,15 +33,25 @@ use lite_ui::text::FxMap;
 use lite_ui::theme::{self, Entry, Kind, Theme, ThemeInfo};
 use lite_ui::tiny_skia::Color;
 use lite_ui::access::Role;
-use lite_ui::{icons, inside, keys, overlaps, widgets, Canvas, Key, Text, Weight, R};
+use lite_ui::top::{self, Fill, Mini, Top};
+use lite_ui::compact::Action;
+use lite_ui::{i18n, icon, icons, inside, keys, overlaps, widgets, Canvas, Key, Text, Weight, R};
 use serde_json::Value;
 
 /// Shortest time between two writes of the theme file while dragging.
 const WRITE_EVERY: Duration = Duration::from_millis(90);
-const HEADER_H: f32 = 58.0;
-const NAV_W: f32 = 168.0;
-const NAV_ROW: f32 = 34.0;
-const NAV_STEP: f32 = 36.0;
+/// The sections' width beside a page, as in Settings.
+const NAV_W: f32 = 220.0;
+/// The widest a page's rows grow.
+const COLUMN: f32 = 572.0;
+/// A page's title: from the top of its scrolled part, its size, the space under it.
+const TITLE_TOP: f32 = 16.0;
+const TITLE: f32 = 30.0;
+const TITLE_GAP: f32 = 17.6;
+/// Between the rows of the keys.
+const ROW_GAP: f32 = 2.0;
+/// From the edges of the card of the keys to its rows.
+const CARD: f32 = 6.0;
 /// Under this width the color editor has its fields below the picker.
 const EDITOR_MIN: f32 = 400.0;
 const ROW_H: f32 = 44.0;
@@ -90,6 +103,9 @@ struct View {
     hex: TextField,
     hex_bad: bool,
     name: TextField,
+    /// The top of the panel: Back, the open page's name once it is scrolled away.
+    top: Top<Hit>,
+    title: PageTitle,
     scroll: Scroll,
     /// The column of sections.
     side: SideColumn,
@@ -180,6 +196,37 @@ fn editor_h(w: f32) -> f32 {
     fields.max(ColorPicker::height(SQUARE_H)) + 24.0
 }
 
+/// The icon of a section: what its keys are about.
+fn section_icon(id: &str) -> &'static str {
+    match id {
+        "themes" => "ui/image",
+        "palette" => "ui/palette",
+        "style" => "ui/brush",
+        "control" => "ui/properties",
+        "icons" => "ui/launcher",
+        "bar" => "ui/window",
+        "panel" => "ui/layers",
+        "dock" => "ui/grid",
+        "chat" => "ui/message-circle",
+        "glass" => "ui/blur",
+        "lock" => "ui/lock",
+        "overview" => "ui/copy",
+        "terminal" => "ui/window",
+        "notes" => "ui/doc",
+        "tasks" => "ui/check",
+        "code" => "ui/type",
+        "widget" => "ui/plugins",
+        _ => "ui/swatches",
+    }
+}
+
+/// The ground of the sections, with the round corners of the card at its left.
+fn side_ground(cv: &mut Canvas, card: R, w: f32) {
+    let t = theme::current();
+    let c = t.color("palette.soft");
+    clipped(cv, (card.0, card.1, w, card.3), |cv| fill_rrect(cv, card.0, card.1, card.2, card.3, t.num("style.radius").round(), c));
+}
+
 /// A tiny desktop drawn with theme `t`: background, bar, a panel and the dock.
 fn mini(cv: &mut Canvas, r: R, t: &Theme) {
     let rad = 10.0;
@@ -225,68 +272,50 @@ impl View {
         self.page = self.page.min(self.sections.len());
     }
 
-    fn paint(&mut self, cv: &mut Canvas) {
-        self.hits.clear();
-        let (w, h) = (cv.width() as f32, cv.height() as f32);
-        let pw = (w - 48.0).min(780.0);
-        let ph = (h - 24.0).min(548.0);
-        let r = (((w - pw) / 2.0).round(), 12.0, pw, ph);
-        card(cv, r);
-        self.panel = Some(r);
-        let t = theme::current();
-        let (fg, dim) = (t.color("palette.text"), t.color("palette.muted"));
-
-        // Header: close (on the left, like the window controls), title, theme name
-        // and number of changes, reset all.
-        let (cx, cy) = (r.0 + 30.0, r.1 + 29.0);
-        let at = (cx - 17.0, cy - 17.0, 34.0, 34.0);
-        IconButton::new("ui/close").paint(cv, at, self.fx.get(Hit::Close));
-        self.hits.push((at, Hit::Close));
-        let pages: Vec<String> = std::iter::once("themes").chain(self.sections.iter().copied()).map(labels::section).collect();
-        self.stack.resize(pw);
-        let stacked = self.stack.is_stacked();
-        let mut tx = r.0 + 56.0;
-        let inner = stacked && self.stack.depth() > 0;
-        if inner {
-            let at = (tx, cy - panes::BACK / 2.0, panes::BACK, panes::BACK);
-            panes::back_button(cv, at.0 + at.2 / 2.0, cy, self.fx.get(Hit::Back));
-            self.hits.push((at, Hit::Back));
-            tx += panes::BACK + 8.0;
-        }
-        let right = r.0 + pw - if self.values.is_empty() { 16.0 } else { 58.0 };
-        let title = if inner { pages[self.page].as_str() } else { labels::ui("title") };
-        let end = self.text.draw_fit(cv, title, tx, r.1 + 35.0, 18.0, Weight::Medium, fg, right - tx);
+    /// The theme's name and how many keys are changed.
+    fn summary(&self) -> String {
         let name = match self.themes.iter().find(|(i, _)| i.id == self.base) {
             Some((i, _)) => labels::theme_name(&i.id, &i.name),
             None => self.base.clone(),
         };
-        let mut sub = name;
-        if !self.values.is_empty() {
-            let k = self.values.len();
-            sub = format!("{sub} · {}", labels::changes(k));
+        match self.values.len() {
+            0 => name,
+            k => format!("{name} · {}", labels::changes(k)),
         }
-        if right - end > 60.0 {
-            self.text.draw_fit(cv, &sub, end + 12.0, r.1 + 35.0, 13.0, Weight::Regular, dim, right - end - 12.0);
-        }
-        if !self.values.is_empty() {
-            let cx = r.0 + pw - 34.0;
-            let at = (cx - 17.0, cy - 17.0, 34.0, 34.0);
-            IconButton::new("ui/refresh").size(18.0).paint(cv, at, self.fx.get(Hit::ResetAll));
-            self.hits.push((at, Hit::ResetAll));
-        }
+    }
+
+    fn paint(&mut self, cv: &mut Canvas) {
+        self.hits.clear();
+        let (w, h) = (cv.width() as f32, cv.height() as f32);
+        let pw = (w - 48.0).min(900.0);
+        let ph = (h - 24.0).min(620.0);
+        let r = (((w - pw) / 2.0).round(), 12.0, pw, ph);
+        // On the soft shadow of a menu: it stands over the desktop as one.
+        let radius = theme::current().num("style.radius").round();
+        lite_ui::hudmenu::shadow(cv, r, radius);
+        lite_ui::glass::fill(cv, lite_ui::glass::Kind::Panel, r, radius, theme::current().color("panel.card"));
+        self.panel = Some(r);
+        self.stack.resize(pw);
+        let stacked = self.stack.is_stacked();
 
         // The sections beside their keys; one over the other in a narrow panel.
-        let body = (r.0 + 12.0, r.1 + HEADER_H, pw - 24.0, ph - HEADER_H - 12.0);
-        let nav = if stacked { body } else { (body.0, body.1, NAV_W, body.3) };
-        self.content = if stacked { body } else { (nav.0 + NAV_W + 14.0, body.1, body.2 - NAV_W - 16.0, body.3) };
-        let at = self.page as f32 * NAV_STEP;
-        self.side.place(nav, pages.len() as f32 * NAV_STEP - (NAV_STEP - NAV_ROW), Some((at, at + NAV_ROW)));
+        let foot = r.1 + ph - theme::current().num("style.radius");
+        let under = r.1 + top::H;
+        let nav = if stacked { (r.0, under, pw, foot - under) } else { (r.0, r.1 + parts::SIDE_TOP, NAV_W, foot - r.1 - parts::SIDE_TOP) };
+        let left = if stacked { 0.0 } else { NAV_W };
+        self.content = (r.0 + left, under, pw - left, r.1 + ph - under);
+        let pages: Vec<&'static str> = std::iter::once("themes").chain(self.sections.iter().copied()).collect();
+        let step = parts::ROW_ONE;
+        let at = self.page as f32 * step;
+        self.side.place(nav, pages.len() as f32 * step, Some((at, at + step)));
         self.nav_hits.clear();
-        self.nav_hits.extend((0..pages.len()).map(|i| (self.side.row(i as f32 * NAV_STEP, NAV_ROW, 0.0), Hit::Nav(i))));
+        self.nav_hits.extend((0..pages.len()).map(|i| (self.side.row(i as f32 * step, step, parts::SIDE_PAD), Hit::Nav(i))));
         if !stacked {
+            side_ground(cv, r, NAV_W);
             self.paint_nav(cv, &pages);
             self.paint_content(cv);
         } else {
+            let body = self.content;
             match self.stack.frame(body.2) {
                 Frame::Still(p) => self.paint_pane(cv, p, &pages),
                 Frame::Slide { under, over, dx } => {
@@ -296,6 +325,7 @@ impl View {
                 }
             }
         }
+        self.paint_top(cv, r, stacked, &pages);
 
         if let Some((msg, until)) = self.toast {
             if Instant::now() < until {
@@ -308,67 +338,101 @@ impl View {
         }
     }
 
-    fn paint_pane(&mut self, cv: &mut Canvas, p: Pane, pages: &[String]) {
+    /// Close where a window has it, Back in a narrow panel, the page's name once it is
+    /// scrolled away and what undoes every change.
+    fn paint_top(&mut self, cv: &mut Canvas, r: R, stacked: bool, pages: &[&'static str]) {
+        let inner = stacked && self.stack.depth() > 0;
+        let at = (r.0 + 14.0, r.1 + top::CY - 17.0, 34.0, 34.0);
+        let fill = Fill {
+            back: inner.then(|| (Hit::Back, i18n::t("common.back"))),
+            actions: if self.values.is_empty() { Vec::new() } else { vec![Action::named(Hit::ResetAll, "ui/refresh", labels::ui("reset_all"))] },
+            ..Fill::default()
+        };
+        self.top.layout(&self.text, r.2, &fill);
+        let shown = !stacked || inner;
+        let barred = shown && top::scrolled(self.scroll.offset());
+        let title = if barred { labels::section(pages[self.page]) } else { String::new() };
+        let fx = &self.fx;
+        cv.shifted(r.0, r.1, |cv| self.top.paint(cv, &mut self.text, &fill, Some(Mini { picture: None, title: &title }), false, |h| fx.get(h), 0.0));
+        self.hits.extend(self.top.hits().filter_map(|(h, k)| Some(((h.0 + r.0, h.1 + r.1, h.2, h.3), k?))));
+        IconButton::new("ui/close").paint(cv, at, self.fx.get(Hit::Close));
+        self.hits.push((at, Hit::Close));
+    }
+
+    fn paint_pane(&mut self, cv: &mut Canvas, p: Pane, pages: &[&'static str]) {
         match p {
             Pane::Sections => self.paint_nav(cv, pages),
             Pane::Keys => self.paint_content(cv),
         }
     }
 
-    fn paint_nav(&mut self, cv: &mut Canvas, pages: &[String]) {
-        let t = theme::current();
-        let fg = t.color("palette.text");
+    fn paint_nav(&mut self, cv: &mut Canvas, pages: &[&'static str]) {
         let mark = !self.stack.is_stacked();
         let (text, fx, page) = (&mut self.text, &self.fx, self.page);
         let rows = &self.nav_hits;
         self.side.paint(cv, |cv| {
-            for (i, label) in pages.iter().enumerate() {
+            for (i, id) in pages.iter().enumerate() {
                 let r = rows[i].0;
                 if !cv.visible(r.0, r.1, r.2, r.3) {
                     continue;
                 }
-                let on = mark && i == page;
-                if on {
-                    fill_rrect(cv, r.0, r.1, r.2, r.3, 10.0, t.color("control.selection"));
-                } else {
-                    widgets::highlight(cv, r, 10.0, n("panel.hover"), fx.get(Hit::Nav(i)));
-                }
-                text.draw_fit(cv, label, r.0 + 14.0, r.1 + 22.0, 14.0, if on { Weight::Medium } else { Weight::Regular }, fg, r.2 - 28.0);
+                let label = text.fit(&labels::section(id), data::NAV_TEXT, Weight::Medium, r.2 - data::NAV_LABEL_X - 8.0);
+                let ink = data::nav_row(cv, text, r, &label, "", Tone::Neutral, mark && i == page, fx.get(Hit::Nav(i)));
+                icon::draw(cv, section_icon(id), r.0 + data::NAV_ICON_X, r.1 + r.3 / 2.0, data::NAV_ICON, ink);
             }
         });
     }
 
-    /// The page, scrolled under the header.
+    /// The page, scrolled under the top: its title, then its themes or keys.
     fn paint_content(&mut self, cv: &mut Canvas) {
         let content = self.content;
         // A repaint of another part (a hover in the navigation, say) does not reach
         // the content: its hits and height stay as last laid out.
+        let (x, w) = self.column();
+        let (title, aside) = match self.page {
+            0 => (labels::ui("title").to_string(), self.summary()),
+            i => (labels::section(self.sections[i - 1]), String::new()),
+        };
+        self.title.layout(&self.text, (x, TITLE_TOP, w), TITLE, &title, &aside, 0);
         let mut height = None;
         clipped(cv, content, |cv| {
             std::mem::swap(&mut self.content_hits, &mut self.prev_content_hits);
             self.content_hits.clear();
             self.tracks.clear();
-            height = Some(if self.page == 0 { self.paint_themes(cv) } else { self.paint_keys(cv) });
+            let start = content.1 - self.scroll.offset();
+            self.title.paint(cv, &mut self.text, start);
+            let first = start + self.first();
+            height = Some(self.first() + if self.page == 0 { self.paint_themes(cv, first) } else { self.paint_keys(cv, first) });
         });
         if let Some(height) = height {
             self.scroll.layout(height, content.3);
         }
-        self.scroll.paint_bar(cv, (content.0, content.1, content.2 + 10.0, content.3));
+        self.scroll.paint_bar(cv, (content.0, content.1, content.2 - 4.0, content.3));
+    }
+
+    /// Where the rows of a page start and how wide they are.
+    fn column(&self) -> (f32, f32) {
+        let pad = parts::page_pad(self.panel.map_or(0.0, |p| p.2));
+        (self.content.0 + pad, (self.content.2 - 2.0 * pad).clamp(120.0, COLUMN))
+    }
+
+    /// From the top of a page to what is under its title.
+    fn first(&self) -> f32 {
+        (TITLE_TOP + self.title.h + TITLE_GAP).round()
     }
 
     /// The theme list and the "save as" field. Returns the content height.
-    fn paint_themes(&mut self, cv: &mut Canvas) -> f32 {
-        let (x0, top) = (self.content.0, self.content.1);
-        let y0 = top - self.scroll.offset();
+    fn paint_themes(&mut self, cv: &mut Canvas, y0: f32) -> f32 {
+        let (x0, w) = self.column();
         let t = theme::current();
         let fg = t.color("palette.text");
         // Two in a row at least, narrower where they must be.
-        let cols = (((self.content.2 + 12.0) / (THEME_W + 12.0)).floor() as usize).max(2);
-        let tw = THEME_W.min(((self.content.2 + 12.0) / cols as f32 - 12.0).floor());
+        let cols = (((w + 12.0) / (THEME_W + 12.0)).floor() as usize).max(2);
+        let tw = ((w + 12.0) / cols as f32 - 12.0).floor();
         let mut bottom = y0;
         for i in 0..self.themes.len() {
             let (col, row) = (i % cols, i / cols);
-            let (x, y) = (x0 + col as f32 * (tw + 12.0), y0 + 4.0 + row as f32 * (THEME_H + 12.0));
+            let (x, y) = (x0 + col as f32 * (tw + 12.0), y0 + row as f32 * (THEME_H + 12.0));
             let tile = (x, y, tw, THEME_H);
             bottom = y + THEME_H;
             if !cv.visible(tile.0 - 4.0, tile.1 - 4.0, tile.2 + 8.0, tile.3 + 8.0) {
@@ -381,16 +445,16 @@ impl View {
             }
             let selected = self.themes[i].0.id == self.base;
             let hv = self.fx.get(Hit::Theme(i));
-            widgets::highlight(cv, tile, 12.0, n("panel.hover"), hv);
-            let pr = (x + 6.0, y + 6.0, tw - 12.0, 82.0);
-            if selected {
-                fill_rrect(cv, pr.0 - 3.0, pr.1 - 3.0, pr.2 + 6.0, pr.3 + 6.0, 13.0, t.color("palette.accent"));
-                fill_rrect(cv, pr.0 - 1.0, pr.1 - 1.0, pr.2 + 2.0, pr.3 + 2.0, 11.0, t.color("panel.card"));
+            let pr = (x + 3.0, y + 3.0, tw - 6.0, 82.0);
+            if selected || hv > 0.004 {
+                let ring = if selected { t.color("palette.accent") } else { lite_ui::color::fade(t.color("panel.ring_hover"), hv) };
+                fill_rrect(cv, pr.0 - 3.0, pr.1 - 3.0, pr.2 + 6.0, pr.3 + 6.0, 13.0, ring);
+                fill_rrect(cv, pr.0 - 1.0, pr.1 - 1.0, pr.2 + 2.0, pr.3 + 2.0, 11.0, t.color("palette.panel"));
             }
             mini(cv, pr, &self.themes[i].1);
             let name = labels::theme_name(&self.themes[i].0.id, &self.themes[i].0.name);
-            let label = self.text.fit(&name, 13.0, Weight::Regular, tw - 16.0);
-            self.text.draw(cv, &label, x + 8.0, y + 107.0, 13.0, if selected { Weight::Medium } else { Weight::Regular }, fg);
+            let ink = if selected { t.accent_ink() } else { fg };
+            self.text.draw_fit(cv, &name, x + 3.0, y + 106.0, 14.0, Weight::Medium, ink, tw - 6.0);
             self.content_hits.push((tile, Hit::Theme(i)));
             if self.themes[i].0.user && (hv > 0.01 || self.fx.get(Hit::Delete(i)) > 0.01) {
                 let at = (x + tw - 28.0, y + 4.0, 24.0, 24.0);
@@ -401,27 +465,31 @@ impl View {
         }
         // Save as a new theme.
         let mut y = bottom + 24.0;
-        self.text.draw(cv, labels::ui("new_name"), x0 + 2.0, y + 12.0, 12.0, Weight::Medium, t.color("palette.muted"));
-        y += 22.0;
-        let fr = (x0, y, (self.content.2 - 56.0).min(320.0), 36.0);
+        self.text.draw_fit(cv, labels::ui("new_name"), x0, y + 12.0, parts::SMALL, Weight::Regular, t.color("palette.muted"), w);
+        y += 24.0;
+        let fr = (x0, y, (w - 42.0).min(320.0), 36.0);
         self.name.paint(cv, &mut self.text, fr, 14.0, "");
         self.content_hits.push((fr, Hit::Name));
         let at = (fr.0 + fr.2 + 6.0, y, 36.0, 36.0);
         IconButton::new("ui/check").accent().size(20.0).disabled(self.name.is_empty()).paint(cv, at, self.fx.get(Hit::SaveAs));
         self.content_hits.push((at, Hit::SaveAs));
-        y + 36.0 + 16.0 - y0
+        y + 36.0 + 30.0 - y0
     }
 
     /// The rows of the page's keys. Returns the content height.
-    fn paint_keys(&mut self, cv: &mut Canvas) -> f32 {
+    fn paint_keys(&mut self, cv: &mut Canvas, card_y: f32) -> f32 {
         let entries = self.page_entries();
-        let (x0, w) = (self.content.0, self.content.2);
-        let y0 = self.content.1 - self.scroll.offset();
+        // All in one card, as the settings are.
+        let (cx, cw) = self.column();
+        let (x0, w) = (cx + CARD, cw - 2.0 * CARD);
+        let y0 = card_y + CARD;
+        let end = entries.last().and_then(|e| self.row_span(e.key)).map_or(0.0, |s| s.1) - ROW_GAP;
+        parts::tile(cv, (cx, card_y, cw, end + 2.0 * CARD));
         let t = theme::current();
         let (fg, dim) = (t.color("palette.text"), t.color("palette.muted"));
         let mut y = y0;
         // The slider and the room of its value.
-        let (sl, vw) = ((w * 0.5 - 50.0).clamp(60.0, 160.0), theme::text_size(12.0) / 12.0 * 40.0);
+        let (sl, vw) = ((w * 0.5 - 50.0).clamp(60.0, 160.0), theme::text_size(parts::SMALL) / parts::SMALL * 40.0);
         for (i, e) in entries.iter().enumerate() {
             let row = (x0, y, w, ROW_H);
             let user = self.values.contains_key(e.key);
@@ -436,9 +504,9 @@ impl View {
             }
             if cv.visible(row.0, row.1, row.2, row.3) {
                 if open {
-                    fill_rrect(cv, row.0, row.1, row.2, row.3, 10.0, t.color("panel.tile"));
+                    fill_rrect(cv, row.0, row.1, row.2, row.3, data::row_radius(), data::selected_fill());
                 } else {
-                    widgets::highlight(cv, row, 10.0, n("panel.hover") * 0.7, self.fx.get(Hit::Row(i)));
+                    data::row_hover(cv, row, self.fx.get(Hit::Row(i)));
                 }
                 let right = x0 + w - 12.0;
                 let spec = spec_text(&self.spec(e.key), e.kind);
@@ -446,14 +514,14 @@ impl View {
                 let left_end = match e.kind {
                     Kind::Color => {
                         widgets::swatch(cv, (right - 30.0, y + 10.0, 30.0, 24.0), 6.0, t.color(e.key));
-                        let s = self.text.fit(&spec, 12.0, Weight::Regular, (w * 0.3).min(130.0));
-                        let sw = self.text.width(&s, 12.0, Weight::Regular);
-                        self.text.draw(cv, &s, right - 42.0 - sw, y + 27.0, 12.0, Weight::Regular, value_col);
+                        let s = self.text.fit(&spec, parts::SMALL, Weight::Regular, (w * 0.3).min(130.0));
+                        let sw = self.text.width(&s, parts::SMALL, Weight::Regular);
+                        self.text.draw(cv, &s, right - 42.0 - sw, y + 27.0, parts::SMALL, Weight::Regular, value_col);
                         right - 42.0 - sw
                     }
                     Kind::Number { min, max, .. } => {
-                        let sw = self.text.width(&spec, 12.0, Weight::Regular);
-                        self.text.draw(cv, &spec, right - sw, y + 27.0, 12.0, Weight::Regular, value_col);
+                        let sw = self.text.width(&spec, parts::SMALL, Weight::Regular);
+                        self.text.draw(cv, &spec, right - sw, y + 27.0, parts::SMALL, Weight::Regular, value_col);
                         let (s0, s1) = (right - vw - sl, right - vw - 10.0);
                         let v = (t.num(e.key) - min) / (max - min).max(1e-6);
                         widgets::slider(cv, s0, s1, y + ROW_H / 2.0, v, true);
@@ -467,10 +535,10 @@ impl View {
                     Kind::Choice(_) => {
                         // The chosen word; a click on the row moves to the next one.
                         let s = labels::choice(e.key, t.choice(e.key));
-                        let s = self.text.fit(&s, 12.0, Weight::Regular, (w * 0.4).min(200.0));
-                        let sw = self.text.width(&s, 12.0, Weight::Regular);
+                        let s = self.text.fit(&s, parts::SMALL, Weight::Regular, (w * 0.4).min(200.0));
+                        let sw = self.text.width(&s, parts::SMALL, Weight::Regular);
                         icons::chevron_down(cv, right - 8.0, y + ROW_H / 2.0, 16.0, dim);
-                        self.text.draw(cv, &s, right - 22.0 - sw, y + 27.0, 12.0, Weight::Regular, value_col);
+                        self.text.draw(cv, &s, right - 22.0 - sw, y + 27.0, parts::SMALL, Weight::Regular, value_col);
                         right - 22.0 - sw
                     }
                 };
@@ -491,14 +559,15 @@ impl View {
             if open {
                 y = self.paint_editor(cv, e.key, y);
             }
-            y += 2.0;
+            y += ROW_GAP;
         }
-        y - y0 + 8.0
+        end + 2.0 * CARD + 30.0
     }
 
     /// The color editor under row `key`, from `y`; returns where it ends.
     fn paint_editor(&mut self, cv: &mut Canvas, key: &'static str, y: f32) -> f32 {
-        let (x0, w) = (self.content.0, self.content.2);
+        let (cx, cw) = self.column();
+        let (x0, w) = (cx + CARD, cw - 2.0 * CARD);
         let eh = editor_h(w);
         let area = (x0, y + 2.0, w, eh);
         let t = theme::current();
@@ -509,7 +578,6 @@ impl View {
             self.content_hits.extend(kept);
             return y + 2.0 + eh;
         }
-        fill_rrect(cv, area.0, area.1, area.2, area.3, 10.0, t.color("panel.tile"));
         let pr = (x0 + 12.0, y + 14.0, PICKER_W, ColorPicker::height(SQUARE_H));
         self.picker.paint(cv, pr);
         self.content_hits.push(((pr.0 - 8.0, pr.1 - 8.0, pr.2 + 16.0, pr.3 + 16.0), Hit::Picker));
@@ -521,10 +589,10 @@ impl View {
         self.content_hits.push((hr, Hit::Hex));
         let mut ly = hr.1 + hr.3 + 20.0;
         if self.hex_bad {
-            self.text.draw_fit(cv, labels::ui("bad_color"), cx + 2.0, ly - 4.0, 12.0, Weight::Regular, t.color("palette.danger"), cw);
+            self.text.draw_fit(cv, labels::ui("bad_color"), cx + 2.0, ly - 4.0, parts::SMALL, Weight::Regular, t.color("palette.danger"), cw);
             ly += 14.0;
         }
-        self.text.draw_fit(cv, labels::ui("palette_refs"), cx + 2.0, ly, 12.0, Weight::Medium, t.color("palette.muted"), cw);
+        self.text.draw_fit(cv, labels::ui("palette_refs"), cx + 2.0, ly, parts::SMALL, Weight::Regular, t.color("palette.muted"), cw);
         let spec = self.spec(key);
         let spec = spec.as_str().unwrap_or("");
         let per_row = refs_per_row(cw);
@@ -563,9 +631,10 @@ impl View {
     /// Where the rows of the current page start and end, in content coordinates.
     fn row_span(&self, key: &str) -> Option<(f32, f32)> {
         let mut y = 0.0;
+        let w = self.column().1 - 2.0 * CARD;
         for e in self.page_entries() {
             let open = self.open_key == Some(e.key);
-            let h = ROW_H + if open { editor_h(self.content.2) + 2.0 } else { 0.0 } + 2.0;
+            let h = ROW_H + if open { editor_h(w) + 2.0 } else { 0.0 } + ROW_GAP;
             if e.key == key {
                 return Some((y, y + h));
             }
@@ -645,7 +714,8 @@ impl ThemePanel {
         self.v.hex.allow = Some(|c| c.is_ascii_alphanumeric() || "#@/%._".contains(c));
         self.v.hex_bad = false;
         if let Some((a, b)) = self.v.row_span(key) {
-            self.v.scroll.reveal(a, b);
+            let from = self.v.first() + CARD;
+            self.v.scroll.reveal(from + a, from + b);
         }
     }
 
@@ -1010,6 +1080,8 @@ fn main() {
                     f.max_len = 40;
                     f
                 },
+                top: Top::default(),
+                title: PageTitle::default(),
                 scroll: Scroll::default(),
                 side: SideColumn::default(),
                 stack: PaneStack::new(&[Pane::Sections, Pane::Keys]),

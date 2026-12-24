@@ -9,15 +9,14 @@ use lite_ui::feedback::{self, Empty};
 use lite_ui::imageview::{paint_scaled, Quality};
 use lite_ui::menu::Select;
 use lite_ui::panes::{self, Frame};
-use lite_ui::tabs::{self, Tab};
+use lite_ui::parts;
+use lite_ui::top::{self, Fill};
 use lite_ui::tiny_skia::Color;
 use lite_ui::{chrome, i18n, inside, theme, Canvas, Weight, R};
 
 use crate::panel::label_of;
 use crate::{icons, t, Choose, Hit, Pane, ScanPrint};
 
-pub const BAR: f32 = 52.0;
-const HEAD: f32 = 46.0;
 const STRIP: f32 = 112.0;
 
 impl ScanPrint {
@@ -25,36 +24,47 @@ impl ScanPrint {
         compact::is_compact(self.w)
     }
 
-    pub fn tabs(&self) -> [Tab<'static>; 3] {
-        [
-            Tab { label: t("section.devices"), icon: icons::printer },
-            Tab { label: t("section.queue"), icon: icons::queue },
-            Tab { label: t("section.scan"), icon: icons::scanner },
-        ]
+    pub fn pages(&self) -> [(Hit, &'static str, &'static str); 3] {
+        [(Hit::Section(0), t("section.devices"), "ui/printer"), (Hit::Section(1), t("section.queue"), "ui/list"), (Hit::Section(2), t("section.scan"), "ui/scanner")]
     }
 
-    pub fn actions(&self) -> Vec<Action<'static, Hit>> {
-        let mut v = Vec::new();
+    /// What the top of the window holds now.
+    pub fn fill<'a>(&self, pages: &'a [(Hit, &'static str, &'static str)]) -> Fill<'a, Hit> {
+        let mut actions = Vec::new();
+        let mut new = None;
         if self.section == 2 {
             if self.compact() {
                 // Its button in the settings may be out of sight.
-                v.push(Action::icon(Hit::Scan, icons::scanner, t("scan.scan")).disabled(self.scan.ready.is_none() || self.scan.busy.is_some()).keep());
+                actions.push(Action::named(Hit::Scan, "ui/scanner", t("scan.scan")).disabled(self.scan.ready.is_none() || self.scan.busy.is_some()).keep());
             }
-            let none = self.scan.pictures.pages.is_empty() || self.scan.busy.is_some() || self.scan.saving;
-            v.push(Action::button(Hit::Save, t("scan.save"), ButtonKind::Primary).with_icon(icons::save).disabled(none).keep());
+            if !self.scan.pictures.pages.is_empty() && self.scan.busy.is_none() && !self.scan.saving {
+                new = Some((Hit::Save, "ui/save", t("scan.save")));
+            }
         }
         let label = match self.section {
             0 => t("action.lookAgain"),
             1 => t("action.refresh"),
             _ => t("scan.lookAgain"),
         };
-        v.push(Action::icon(Hit::Refresh, icons::refresh, label).keep());
-        v
+        actions.push(Action::named(Hit::Refresh, "ui/refresh", label).keep());
+        Fill {
+            pages,
+            page: self.section,
+            back: (self.stacked() && self.panes.top() == Pane::Detail).then(|| (Hit::Back, i18n::t("common.back"))),
+            actions,
+            new,
+            ..Fill::default()
+        }
     }
 
     pub fn menu_list(&self) -> Vec<(Hit, chrome::MenuEntry)> {
-        let mut v = chrome::from_tabs(&self.tabs(), self.section, |i| Hit::Section(i as u8));
-        v.extend(chrome::from_actions(&self.actions()));
+        let pages = self.pages();
+        let mut v: Vec<(Hit, chrome::MenuEntry)> = pages.iter().enumerate().map(|(i, p)| (p.0, chrome::MenuEntry::section(0, p.1, Some(p.2), i == self.section))).collect();
+        let fill = self.fill(&pages);
+        if let Some((h, icon, name)) = fill.new {
+            v.push((h, chrome::MenuEntry::action(0, name, Some(icon))));
+        }
+        v.extend(chrome::from_actions(&fill.actions));
         use chrome::{Spot, Title};
         chrome::arrange(v, |h| match h {
             Hit::Scan | Hit::Save => Spot::new(Title::File),
@@ -75,15 +85,6 @@ impl ScanPrint {
         }
     }
 
-    pub fn detail_body(&self) -> R {
-        let d = self.detail_r;
-        if self.stacked() {
-            (d.0, d.1 + HEAD, d.2, (d.3 - HEAD).max(0.0))
-        } else {
-            d
-        }
-    }
-
     pub fn relayout(&mut self, cx: &mut lite_ui::app::Cx<Self>) {
         self.layout();
         cx.mark(self.win);
@@ -94,31 +95,22 @@ impl ScanPrint {
             return;
         }
         self.panes.resize(self.w);
-        let compact = self.compact();
-        let cy = BAR / 2.0;
-        (self.bar.gap, self.bar.icon_w, self.bar.icon_size) = (4.0, 34.0, 18.0);
-        let acts = self.actions();
-        let tools = if self.section == 2 { if compact { 114.0 } else { 160.0 } } else { 40.0 };
-        self.bar.layout(&self.text, &acts, (self.w - tools - 10.0, cy - 16.0, tools, 32.0), compact);
-        let tabs = self.tabs();
-        let full: f32 = 3.0 * (tabs.iter().map(|t| self.text.width(t.label, 13.0, Weight::Medium)).fold(0.0, f32::max) + 44.0);
-        let room = self.w - tools - 20.0 - chrome::INSET;
-        self.tabs_labels = !compact && full <= room;
-        self.tabs_r = (chrome::INSET, cy - 16.0, if self.tabs_labels { full } else { 132.0f32.min(room) }.round(), 32.0);
-        let body = (0.0, BAR, self.w, (self.h - BAR).max(0.0));
-        let side = (self.w * 0.38).clamp(280.0, 360.0).round();
+        let pages = self.pages();
+        let fill = self.fill(&pages);
+        self.top.layout(&self.text, self.w, &fill);
+        let body = (0.0, top::H, self.w, (self.h - top::H).max(0.0));
+        let from = parts::SIDE_TOP - lite_ui::column::PAD;
+        let side = (0.0, from, parts::SIDE_W, (self.h - from).max(0.0));
+        let page = (parts::SIDE_W, body.1, self.w - parts::SIDE_W, body.3);
         (self.list_r, self.detail_r) = match self.section {
-            0 if self.stacked() => (body, body),
-            1 => {
-                let w = self.w.min(760.0);
-                ((((self.w - w) / 2.0).round(), BAR, w, body.3), body)
-            }
+            0 if self.stacked() || self.no_printer() => (body, body),
+            1 => (body, body),
             // The glass over the settings when narrow.
             2 if self.panes.is_stacked() => {
                 let top = (body.3 * 0.46).round();
-                ((0.0, BAR + top + 1.0, self.w, body.3 - top - 1.0), (0.0, BAR, self.w, top))
+                ((0.0, body.1 + top, self.w, body.3 - top), (0.0, body.1, self.w, top))
             }
-            _ => ((0.0, BAR, side, body.3), (side + 1.0, BAR, self.w - side - 1.0, body.3)),
+            _ => (side, page),
         };
         self.build();
         self.scan_layout();
@@ -133,9 +125,6 @@ impl ScanPrint {
     /// The glass, the strip of pages and their buttons.
     fn scan_layout(&mut self) {
         self.hits.clear();
-        if self.stacked() && self.shows(Pane::Detail) {
-            self.hits.push(((self.detail_r.0 + 8.0, self.detail_r.1 + 6.0, 34.0, 34.0), Hit::Back));
-        }
         if self.section != 2 {
             return;
         }
@@ -199,11 +188,8 @@ impl ScanPrint {
             }
             return p.foot.hit(x, y).or_else(|| p.col.hit(x, y));
         }
-        if y < BAR {
-            if let Some((_, k)) = self.bar.hits().find(|(r, _)| inside(*r, x, y)) {
-                return Some(k.unwrap_or(Hit::More));
-            }
-            return (0..3).find(|&i| inside(tabs::rect(self.tabs_r, 3, i), x, y)).map(|i| Hit::Section(i as u8));
+        if y < top::H {
+            return self.top.hits().find(|(r, _)| inside(*r, x, y)).map(|(_, k)| k.unwrap_or(Hit::More));
         }
         if let Some((_, h)) = self.hits.iter().rev().find(|(r, _)| inside(*r, x, y)) {
             return Some(*h);
@@ -230,7 +216,6 @@ impl ScanPrint {
 
     pub fn rect_of(&self, h: Hit) -> Option<R> {
         match h {
-            Hit::Section(i) => Some(tabs::rect(self.tabs_r, 3, i as usize)),
             Hit::DlgOk => self.prompt.as_ref().map(|p| p.0.ok_r).or(self.confirm.as_ref().map(|c| c.0.ok_r)),
             Hit::DlgCancel => self.prompt.as_ref().map(|p| p.0.cancel_r).or(self.confirm.as_ref().map(|c| c.0.cancel_r)),
             Hit::CloseDialog => self.print.as_ref().and_then(|p| p.modal).map(|m| m.close),
@@ -239,7 +224,7 @@ impl ScanPrint {
             Hit::PrevPage | Hit::NextPage => self.print.as_ref().and_then(|p| p.picture_r).map(|r| (r.0, r.1 + r.3, r.2, 44.0)),
             _ => {
                 let own = self.print.as_ref().and_then(|p| p.col.rect_of(h).or_else(|| p.foot.rect_of(h)));
-                own.or_else(|| self.hits.iter().find(|(_, x)| *x == h).map(|(r, _)| *r)).or_else(|| self.bar.rect_of(h)).or_else(|| self.list.rect_of(h)).or_else(|| self.detail.rect_of(h))
+                own.or_else(|| self.hits.iter().find(|(_, x)| *x == h).map(|(r, _)| *r)).or_else(|| self.top.rect_of(h)).or_else(|| self.list.rect_of(h)).or_else(|| self.detail.rect_of(h))
             }
         }
     }
@@ -275,15 +260,13 @@ impl ScanPrint {
     pub fn paint_all(&mut self, cv: &mut Canvas) {
         let th = theme::current();
         lite_ui::glass::fill_window(cv, th.color("palette.panel"));
-        let acts = self.actions();
-        let (tabs, sep) = (self.tabs(), th.color("control.separator"));
-        {
-            let fx = &self.fx;
-            self.bar.paint(cv, &mut self.text, &acts, |k| fx.get(k), fx.get(Hit::More));
-            tabs::paint(cv, &mut self.text, self.tabs_r, &tabs, self.section, self.tabs_labels, |i| fx.get(Hit::Section(i as u8)));
+        let pages = self.pages();
+        let fill = self.fill(&pages);
+        // The column of the printers or of the scan's settings, from the top to the foot.
+        if self.section != 1 && !self.panes.is_stacked() && !(self.section == 0 && self.no_printer()) {
+            parts::side_ground(cv, (0.0, 0.0, parts::SIDE_W, self.h));
         }
-        fill_rect(cv, 0.0, BAR - 1.0, self.w, 1.0, sep);
-        let body = (0.0, BAR, self.w, (self.h - BAR).max(0.0));
+        let body = (0.0, top::H, self.w, (self.h - top::H).max(0.0));
         match self.section {
             0 if self.stacked() => match self.panes.frame(self.w) {
                 Frame::Still(p) => self.paint_pane(cv, p),
@@ -298,23 +281,18 @@ impl ScanPrint {
             },
             0 => {
                 self.paint_pane(cv, Pane::List);
-                fill_rect(cv, self.detail_r.0 - 1.0, BAR, 1.0, body.3, sep);
                 self.paint_pane(cv, Pane::Detail);
             }
             1 => self.paint_pane(cv, Pane::List),
             _ => {
                 self.paint_pane(cv, Pane::List);
-                if self.panes.is_stacked() {
-                    fill_rect(cv, 0.0, self.list_r.1 - 1.0, self.w, 1.0, sep);
-                } else {
-                    fill_rect(cv, self.detail_r.0 - 1.0, BAR, 1.0, body.3, sep);
-                }
                 self.paint_glass(cv);
             }
         }
-        if self.bar.menu_open() {
-            let fx = &self.fx;
-            self.bar.paint_menu(cv, &mut self.text, &acts, |i| fx.get(Hit::MoreRow(i as u8)));
+        let fx = &self.fx;
+        self.top.paint(cv, &mut self.text, &fill, None, false, |k| fx.get(k), fx.get(Hit::More));
+        if self.top.bar.menu_open() {
+            self.top.paint_menu(cv, &mut self.text, &fill, |i| fx.get(Hit::MoreRow(i as u8)));
         }
         if self.print.is_some() {
             self.paint_dialog(cv);
@@ -340,12 +318,6 @@ impl ScanPrint {
     fn paint_pane(&mut self, cv: &mut Canvas, p: Pane) {
         let fx = &self.fx;
         if p == Pane::Detail {
-            if self.panes.is_stacked() {
-                let r = self.detail_r;
-                panes::back_button(cv, r.0 + 25.0, r.1 + 23.0, fx.get(Hit::Back));
-                let title = label_of(self.current());
-                self.text.draw_fit(cv, &title, r.0 + 48.0, r.1 + 29.0, 16.0, Weight::Medium, theme::current().color("palette.text"), r.2 - 64.0);
-            }
             return self.detail.paint(cv, &mut self.text, |k| fx.get(k), |_, _, _, _| {});
         }
         let scanner = self.scan.name().unwrap_or("").to_string();
@@ -368,11 +340,10 @@ impl ScanPrint {
         let s = &self.scan;
         let g = s.glass;
         let feeder = s.source != SourceKind::Flatbed;
-        fill_rrect(cv, g.0 - 1.0, g.1 - 1.0, g.2 + 2.0, g.3 + 2.0, 6.0, th.color("control.separator"));
         match &s.pictures.preview {
             Some(p) if !feeder => paint_scaled(cv, p.as_ref(), g, g, Quality::Best),
             _ => {
-                fill_rrect(cv, g.0, g.1, g.2, g.3, 5.0, th.color("control.field"));
+                parts::tile(cv, g);
                 if s.busy.is_none() {
                     let (icon, title, body): (lite_ui::icons::IconFn, _, _) = if feeder { (icons::scanner, t("scan.source.feeder"), t("scan.feederHint")) } else { (icons::scanner, t("scan.emptyTitle"), t("scan.emptyBody")) };
                     let mut e = Empty::default();
@@ -400,7 +371,7 @@ impl ScanPrint {
             }
         }
         if let Some(preview) = s.busy {
-            fill_rrect(cv, g.0, g.1, g.2, g.3, 5.0, fade(th.color("palette.panel"), 0.82));
+            fill_rrect(cv, g.0, g.1, g.2, g.3, th.round(if s.pictures.preview.is_some() && !feeder { 0.0 } else { 16.0 }), fade(th.color("palette.panel"), 0.82));
             let (cx, cy) = (g.0 + g.2 / 2.0, g.1 + g.3 / 2.0);
             feedback::spinner(cv, cx, cy - 20.0, 26.0, feedback::spinner_angle(self.born.elapsed()), muted);
             self.text.draw_center(cv, if preview { t("scan.previewing") } else { t("scan.scanning") }, cx, cy + 14.0, 14.0, Weight::Medium, fg);
@@ -429,9 +400,8 @@ impl ScanPrint {
         let n = s.pictures.pages.len();
         if n > 0 {
             let y = a.1 + a.3 - STRIP;
-            fill_rect(cv, a.0, y - 4.0, a.2, 1.0, th.color("control.separator"));
             let label = i18n::tf("plugin.scanprint.scan.pagesCount", &[("count", &n.to_string())]);
-            self.text.draw(cv, &label, a.0 + 14.0, y + 20.0, 12.5, Weight::Medium, muted);
+            self.text.draw(cv, &label, a.0 + parts::page_pad(self.w).min(30.0), y + 20.0, parts::SMALL, Weight::Regular, muted);
             let (pages, fx) = (&s.pictures.pages, &self.fx);
             s.strip.paint(cv, &mut self.text, |i| fx.get(Hit::Page(i as u16)), |cv, i, r| {
                 if let Some((_, Some(pm))) = pages.get(i) {

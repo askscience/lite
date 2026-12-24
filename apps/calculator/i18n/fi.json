@@ -37,5 +37,6 @@
   "plugin.calculator.widget.error.invalid": "Tarkista lauseke",
   "plugin.calculator.widget.calculator.name": "Laskin",
   "plugin.calculator.widget.calculator.description": "Taskulaskin suoraan työpöydällä; napauta näyttöä jatkaaksesi ikkunassa",
-  "plugin.calculator.widget.open": "Avaa Laskimessa"
+  "plugin.calculator.widget.open": "Avaa Laskimessa",
+  "common.back": "Takaisin"
 }

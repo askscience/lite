@@ -1,8 +1,8 @@
 //! The parts of an on-screen keyboard (LiteAura's `keyboard.css`): key caps, the
 //! suggestion strip and the row of accents a long press opens.
 //!
-//! Flat grey pills with no border; a pressed or latched key turns ink (the text
-//! color, with the background's color on it), and so is Enter. [`Rows`] places
+//! Soft keys with no border; a pressed or latched key turns ink (the text color, with the
+//! background's color on it), and Enter is the key button, in the accent. [`Rows`] places
 //! the keys of a row by weight, on whole pixels.
 //!
 //! ```ignore
@@ -13,7 +13,7 @@
 
 use crate::access::{self, Info};
 use crate::canvas::{fill_rect, fill_rrect, Canvas};
-use crate::color::{fade, mix};
+use crate::color::mix;
 use crate::geom::{overlaps, R};
 use crate::icon;
 use crate::text::{Metrics, Text, Weight};
@@ -61,20 +61,25 @@ pub fn cap(cv: &mut Canvas, text: &mut Text, r: R, c: &Cap, hover: f32, down: bo
     let th = theme::current();
     access::add(cv, r, || Info::button(c.label).icon(c.icon).on(down));
     let _parts = access::quiet(cv);
-    let radius = th.num("style.control_radius").min(r.3 / 2.0);
+    let radius = th.round(10.0).min(r.3 / 2.0);
     let ink = th.color("palette.text");
     let fg = match c.look {
         _ if down || c.look == Look::Ink => {
-            let k = if c.look == Look::Ink { if down { 0.7 } else { 1.0 - 0.14 * hover } } else { 1.0 };
-            fill_rrect(cv, r.0, r.1, r.2, r.3, radius, fade(ink, k));
-            solid(th.color("palette.background"))
+            if c.look == Look::Ink {
+                fill_rrect(cv, r.0, r.1, r.2, r.3, radius, th.color("control.button"));
+                highlight(cv, r, radius, if down { 0.3 } else { 0.14 }, if down { 1.0 } else { hover });
+                th.color("control.button_text")
+            } else {
+                fill_rrect(cv, r.0, r.1, r.2, r.3, radius, ink);
+                solid(th.color("palette.background"))
+            }
         }
         Look::Bare => {
             highlight(cv, r, radius, 0.10, hover);
             mix(th.color("palette.muted"), ink, hover)
         }
         look => {
-            fill_rrect(cv, r.0, r.1, r.2, r.3, radius, th.color("control.button_secondary"));
+            fill_rrect(cv, r.0, r.1, r.2, r.3, radius, th.color(if look == Look::Letter { "control.button_secondary" } else { "palette.soft" }));
             highlight(cv, r, radius, 0.08, hover);
             if look == Look::Letter { ink } else { th.color("palette.muted") }
         }

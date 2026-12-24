@@ -37,10 +37,10 @@ pub fn card(cv: &mut Canvas, r: R) {
 }
 
 /// A panel: the raised surface of a window part, with its shadow and the
-/// theme's panel corners ([`widgets::card`]).
+/// theme's panel corners ([`widgets::card`]), on the tone of menus and dialogs.
 pub fn panel(cv: &mut Canvas, r: R) {
     let th = theme::current();
-    widgets::card(cv, r, th.num("style.radius"), th.color("palette.panel"));
+    widgets::card(cv, r, th.num("style.radius"), th.color("palette.tone"));
 }
 
 /// A section header: an eyebrow (small capitals), a title and a subtitle, any

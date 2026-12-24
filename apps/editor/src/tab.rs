@@ -87,6 +87,11 @@ impl Tab {
         !self.view.is_clean()
     }
 
+    /// Whether it has changes that are not on disk, read already or not.
+    pub fn unsaved(&self) -> bool {
+        if self.loaded { self.dirty() } else { self.restore_dirty }
+    }
+
     pub fn lang(&self) -> &'static str {
         self.hl.lang()
     }

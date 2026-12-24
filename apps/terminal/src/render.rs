@@ -198,7 +198,7 @@ pub struct Overlay<'a> {
 }
 
 /// The left gutter where the shell integration's marks show.
-pub const GUTTER: f32 = 8.0;
+pub const GUTTER: f32 = 14.0;
 
 /// Paints `term` in `r` (the pane), only the rows the canvas needs.
 #[allow(clippy::too_many_arguments)]

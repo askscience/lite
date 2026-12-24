@@ -1,11 +1,12 @@
-//! Layout and painting: the strip of open files, the toolbar, the find bar,
+//! Layout and painting: the top of the window (the strip of open files and, at its
+//! right, what can be done with the one shown), the find bar,
 //! the outside-change banner, the text (and the Markdown preview), the status
 //! line, the empty state, then the menus, dialogs, the file chooser and the
 //! toast. Every part is placed in [`Editor::relayout`]; a paint draws only the
 //! parts inside the damaged area.
 
 use lite_ui::app::Cx;
-use lite_ui::button::tool_button;
+use lite_ui::button::{tool_button, ICON};
 use lite_ui::canvas::{clipped, fill_rect};
 use lite_ui::color::fade;
 use lite_ui::compact::{self, Action};
@@ -14,10 +15,11 @@ use lite_ui::field;
 use lite_ui::geom::inside;
 use lite_ui::icons::IconFn;
 use lite_ui::richtext;
-use lite_ui::tabs::{StripHit, STRIP_H};
-use lite_ui::text::Weight;
+use lite_ui::parts;
+use lite_ui::tabs::{Mark, StripHit};
+use lite_ui::text::{baseline, Weight};
 use lite_ui::tiny_skia::Color;
-use lite_ui::{i18n, theme, widgets, Canvas, R};
+use lite_ui::{chrome, i18n, theme, top, widgets, Canvas, R};
 
 use crate::highlight::Deco;
 use crate::icons;
@@ -26,11 +28,15 @@ use crate::syntax;
 use crate::tab::Disk;
 use crate::{files, t, Act, Dialog, Editor, Focus, Hit};
 
-pub const HEADER: f32 = 44.0;
-pub const TOOLBAR: f32 = 40.0;
+pub const HEADER: f32 = top::H;
 pub const FIND_ROW: f32 = 44.0;
-pub const BANNER: f32 = 44.0;
-pub const STATUS: f32 = 28.0;
+pub const BANNER: f32 = 52.0;
+pub const STATUS: f32 = 30.0;
+/// The files keep at least this share of the top; the buttons that do not fit beside
+/// them go under More.
+const STRIP_SHARE: f32 = 0.46;
+/// A recent file on the empty page.
+const RECENT_H: f32 = parts::ROW_TWO;
 const BTN: f32 = 32.0;
 const CHIPS: [&str; 3] = ["Aa", "W", ".*"];
 /// Under this width the status line drops its line endings, encoding and size.
@@ -103,8 +109,8 @@ pub fn status_text(ed: &Editor) -> (String, String) {
 /// Where hit `h` is on screen (to repaint its hover).
 pub fn rect_of(ed: &Editor, h: Hit) -> Option<R> {
     match h {
-        Hit::Tab(i) | Hit::TabClose(i) => ed.strip.tabs.get(i).map(|t| t.rect),
-        Hit::TabAdd => ed.strip.add,
+        Hit::Tab(i) | Hit::TabClose(i) => ed.strip.rect_of(StripHit::Tab(i)),
+        Hit::TabAdd => ed.strip.rect_of(StripHit::Add),
         Hit::Act(a) => ed.bar.rect_of(a),
         Hit::More => ed.bar.more,
         Hit::Lang => Some(ed.lay.lang),
@@ -128,16 +134,21 @@ impl Editor {
         let l = &mut self.lay;
         l.compact = compact;
         l.parts.clear();
-        // The window controls come first (lite-ui's chrome), then the tabs.
-        let left = lite_ui::chrome::INSET - 4.0;
-        l.strip = (left, ((HEADER - STRIP_H) / 2.0).round(), (w - left - 8.0).max(40.0), STRIP_H);
-        let titles: Vec<(String, bool)> = self.tabs.iter().map(|t| (t.title(), if t.loaded { t.dirty() } else { t.restore_dirty })).collect();
-        self.strip.layout(&self.text, self.lay.strip, titles.iter().map(|(s, d)| (s.as_str(), *d)), self.active, true);
-        let mut y = HEADER;
-        self.lay.bar = (8.0, y + 4.0, w - 16.0, BTN);
+        // The window controls come first (lite-ui's chrome), then the files, and the
+        // actions at the right end.
+        let (left, end) = (chrome::inset(w), w - chrome::left(w));
+        l.strip = (0.0, 0.0, w, HEADER);
+        let titles: Vec<String> = self.tabs.iter().map(|t| t.title()).collect();
+        let names: Vec<&str> = titles.iter().map(String::as_str).collect();
         let acts = actions(self);
+        let all = acts.iter().filter(|a| !a.in_menu).count() as f32 * (ICON + 4.0);
+        let least = if w <= chrome::NARROW { 2.0 * (ICON + 4.0) } else { all.min((end - left) * (1.0 - STRIP_SHARE)) };
+        self.strip.layout(&self.text, left, end - least - 8.0, top::CY, &names, self.active, w <= chrome::NARROW);
+        let bx = self.strip.end() + 8.0;
+        self.lay.bar = (bx, top::CY - ICON / 2.0, (end - bx).max(ICON), ICON);
         self.bar.layout(&self.text, &acts, self.lay.bar, compact);
-        y += TOOLBAR;
+        self.shown_dirty = self.tabs.iter().map(crate::tab::Tab::unsaved).collect();
+        let mut y = HEADER;
         let has = !self.tabs.is_empty();
         // The find bar.
         // The find bar: the field, then the chips, the count and the buttons on
@@ -200,9 +211,9 @@ impl Editor {
         self.lay.banner = (0.0, y, w, if disk == Disk::Fine { 0.0 } else { BANNER });
         if disk != Disk::Fine {
             let by = y + ((BANNER - BTN) / 2.0).round();
-            self.lay.parts.push(((w - 8.0 - BTN, by, BTN, BTN), Hit::Keep));
+            self.lay.parts.push(((w - 16.0 - BTN, by, BTN, BTN), Hit::Keep));
             if disk == Disk::Changed {
-                self.lay.parts.push(((w - 12.0 - 2.0 * BTN, by, BTN, BTN), Hit::Reload));
+                self.lay.parts.push(((w - 20.0 - 2.0 * BTN, by, BTN, BTN), Hit::Reload));
             }
             y += BANNER;
         }
@@ -228,7 +239,7 @@ impl Editor {
         if has {
             // The language button sits left of the meta.
             let meta = status_text(self).1;
-            let meta_w = if w > META_MIN { self.text.width(&meta, 12.0, Weight::Regular) + 12.0 } else { 0.0 };
+            let meta_w = if w > META_MIN { self.text.width(&meta, 12.0, Weight::Regular) + 16.0 } else { 0.0 };
             let lang = self.tab().map_or("", |t| syntax::by_id(t.lang()).name);
             let lw = self.text.width(lang, 12.0, Weight::Medium) + 20.0;
             self.lay.lang = (w - 8.0 - meta_w - lw, h - STATUS + 3.0, lw, STATUS - 6.0);
@@ -240,8 +251,8 @@ impl Editor {
         if !has {
             let ew = body.2.min(420.0);
             let eh = self.empty.layout(&self.text, "", ew);
-            let rows = self.recent.len().min(8);
-            let total = eh + 14.0 + BTN + 18.0 + rows as f32 * 44.0;
+            let (rows, row) = (self.recent.len().min(8), theme::line(RECENT_H));
+            let total = eh + 14.0 + BTN + 22.0 + rows as f32 * row;
             let top = (body.1 + ((body.3 - total) / 2.0).max(16.0)).round();
             let x0 = ((w - ew) / 2.0).round();
             self.lay.empty = (x0, top, ew, eh);
@@ -249,10 +260,10 @@ impl Editor {
             let cxm = w / 2.0;
             self.lay.parts.push(((cxm - BTN - 4.0, by, BTN, BTN), Hit::New));
             self.lay.parts.push(((cxm + 4.0, by, BTN, BTN), Hit::Open));
-            let mut ry = by + BTN + 18.0;
+            let mut ry = by + BTN + 22.0;
             for i in 0..rows {
-                self.lay.parts.push(((x0, ry, ew, 40.0), Hit::Recent(i)));
-                ry += 44.0;
+                self.lay.parts.push(((x0, ry, ew, row), Hit::Recent(i)));
+                ry += row;
             }
         }
         if let Some(tab) = self.tabs.get_mut(self.active) {
@@ -270,16 +281,14 @@ impl Editor {
 pub fn paint(ed: &mut Editor, cv: &mut Canvas) {
     let w = ed.w;
     let panel = c("palette.panel");
-    let line_c = c("code.line");
     let clip = cv.clip();
     // The text area paints its own paper: skip the fill for a typing frame.
     let in_text = ed.tab().is_some() && inside_r(ed.lay.edit, clip);
     if !in_text {
         lite_ui::glass::fill_window(cv, panel);
     }
-    if cv.visible(0.0, 0.0, w, HEADER + TOOLBAR) {
+    if cv.visible(0.0, 0.0, w, HEADER) {
         paint_header(ed, cv);
-        fill_rect(cv, 0.0, HEADER + TOOLBAR - 1.0, w, 1.0, line_c);
     }
     if ed.lay.find.3 > 0.0 && cv.visible(ed.lay.find.0, ed.lay.find.1, ed.lay.find.2, ed.lay.find.3) {
         paint_find(ed, cv);
@@ -306,8 +315,14 @@ fn paint_header(ed: &mut Editor, cv: &mut Canvas) {
         StripHit::Close(i) => fx.get(Hit::TabClose(i)),
         StripHit::Add => fx.get(Hit::TabAdd),
     };
-    ed.strip.paint(cv, &mut ed.text, ed.active, hover);
-    fill_rect(cv, 0.0, HEADER - 1.0, ed.w, 1.0, c("code.line"));
+    if !ed.tabs.is_empty() {
+        let titles: Vec<String> = ed.tabs.iter().map(|t| t.title()).collect();
+        let names: Vec<&str> = titles.iter().map(String::as_str).collect();
+        let tabs = &ed.tabs;
+        ed.strip.paint(cv, &mut ed.text, &names, |i| if tabs[i].unsaved() { Mark::Unsaved } else { Mark::Icon("ui/doc") }, hover);
+    } else {
+        ed.strip.paint(cv, &mut ed.text, &[], |_| Mark::Letter, hover);
+    }
     let acts = actions(ed);
     let fx = &ed.fx;
     ed.bar.paint(cv, &mut ed.text, &acts, |k| fx.get(Hit::Act(k)), fx.get(Hit::More));
@@ -324,7 +339,9 @@ fn tool(cv: &mut Canvas, r: R, icon: IconFn, color: Color, hover: f32) {
 fn paint_find(ed: &mut Editor, cv: &mut Canvas) {
     let f = ed.lay.find;
     let muted = c("palette.muted");
-    fill_rect(cv, 0.0, f.1 + f.3 - 1.0, ed.w, 1.0, c("code.line"));
+    if !cv.visible(f.0, f.1, f.2, f.3) {
+        return;
+    }
     let fx = &ed.fx;
     let field_r = part(ed, Hit::Search);
     let mut q = ed.find.query.clone();
@@ -382,13 +399,12 @@ fn paint_banner(ed: &mut Editor, cv: &mut Canvas) {
     let Some(tab) = ed.tab() else { return };
     let changed = tab.disk == Disk::Changed;
     let warn = Color::from_rgba8(0xd9, 0xa4, 0x00, 255);
-    fill_rect(cv, b.0, b.1, b.2, b.3, fade(warn, 0.12));
-    fill_rect(cv, b.0, b.1 + b.3 - 1.0, b.2, 1.0, c("code.line"));
-    lite_ui::icons::warning(cv, 22.0, b.1 + b.3 / 2.0, 18.0, warn);
+    lite_ui::canvas::fill_rrect(cv, b.0 + 8.0, b.1 + 4.0, b.2 - 16.0, b.3 - 8.0, theme::current().round(16.0), fade(warn, 0.14));
+    lite_ui::icons::warning(cv, 30.0, b.1 + b.3 / 2.0, 18.0, warn);
     let msg = t(if changed { "plugin.editor.banner.changed" } else { "plugin.editor.banner.deleted" });
     let first_btn = if changed { part(ed, Hit::Reload) } else { part(ed, Hit::Keep) };
-    let room = first_btn.0 - 8.0 - 40.0;
-    ed.text.draw_fit(cv, msg, 40.0, b.1 + b.3 / 2.0 + 4.5, 13.0, Weight::Regular, c("palette.text"), room);
+    let room = first_btn.0 - 8.0 - 50.0;
+    ed.text.draw_fit(cv, msg, 50.0, baseline(b.1, b.3, 14.0), 14.0, Weight::Regular, c("palette.text"), room);
     let muted = c("palette.muted");
     if changed {
         tool(cv, part(ed, Hit::Reload), icons::refresh, muted, ed.fx.get(Hit::Reload));
@@ -428,7 +444,6 @@ fn paint_preview(cv: &mut Canvas, text: &mut lite_ui::Text, tab: &mut crate::tab
     pv.ensure(&tab.id, view.revision(), || view.text(), r, base, text);
     clipped(cv, r, |cv| {
         fill_rect(cv, r.0, r.1, r.2, r.3, c("palette.panel"));
-        fill_rect(cv, r.0, r.1, 1.0, r.3, c("code.line"));
         let x = (r.0 + ((r.2 - pv.lay.width).max(40.0) / 2.0).min(28.0)).round();
         let y = r.1 + 20.0 - pv.scroll.offset();
         richtext::paint(cv, text, &pv.lay, (x, y), &Preview::colors(), |_, _, _| false);
@@ -443,16 +458,14 @@ fn paint_empty(ed: &mut Editor, cv: &mut Canvas) {
     let fx = &ed.fx;
     tool(cv, part(ed, Hit::New), icons::plus, muted, fx.get(Hit::New));
     tool(cv, part(ed, Hit::Open), icons::folder_open, muted, fx.get(Hit::Open));
-    let fg = c("palette.text");
     for (i, p) in ed.recent.iter().take(8).enumerate() {
         let rr = part(ed, Hit::Recent(i));
-        widgets::highlight(cv, rr, 10.0, 1.0, ed.fx.get(Hit::Recent(i)));
-        icons::file(cv, rr.0 + 20.0, rr.1 + rr.3 / 2.0, 18.0, muted);
+        data::row_ground(cv, rr, false, ed.fx.get(Hit::Recent(i)));
+        icons::file(cv, rr.0 + 24.0, rr.1 + rr.3 / 2.0, 22.0, muted);
         let name = files::base_name(p);
         let folder = files::folder_of(p);
         let folder = if folder.is_empty() { "~" } else { folder };
-        ed.text.draw_fit(cv, name, rr.0 + 40.0, rr.1 + 17.0, 13.5, Weight::Medium, fg, rr.2 - 50.0);
-        ed.text.draw_fit(cv, folder, rr.0 + 40.0, rr.1 + 33.0, 11.5, Weight::Regular, muted, rr.2 - 50.0);
+        parts::row_text(cv, &mut ed.text, rr, rr.0 + 48.0, rr.2 - 48.0 - parts::ROW_PAD, name, folder, false);
     }
 }
 
@@ -460,17 +473,16 @@ fn paint_status(ed: &mut Editor, cv: &mut Canvas) {
     let s = ed.lay.status;
     let muted = c("palette.muted");
     fill_rect(cv, s.0, s.1, s.2, s.3, c("palette.panel"));
-    fill_rect(cv, s.0, s.1, s.2, 1.0, c("code.line"));
     let (pos, meta) = status_text(ed);
     let base = s.1 + s.3 / 2.0 + 4.0;
     let lang_r = ed.lay.lang;
-    ed.text.draw_fit(cv, &pos, 12.0, base, 12.0, Weight::Regular, muted, lang_r.0 - 20.0);
+    ed.text.draw_fit(cv, &pos, 16.0, base, 12.0, Weight::Regular, muted, lang_r.0 - 20.0);
     let lang = ed.tab().map_or("", |t| syntax::by_id(t.lang()).name);
     widgets::highlight(cv, lang_r, lang_r.3 / 2.0, 1.0, ed.fx.get(Hit::Lang));
     ed.text.draw(cv, lang, lang_r.0 + 10.0, base, 12.0, Weight::Medium, muted);
     if ed.w > META_MIN {
         let mw = ed.text.width(&meta, 12.0, Weight::Regular);
-        ed.text.draw(cv, &meta, ed.w - 12.0 - mw, base, 12.0, Weight::Regular, muted);
+        ed.text.draw(cv, &meta, ed.w - 16.0 - mw, base, 12.0, Weight::Regular, muted);
     }
 }
 

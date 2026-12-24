@@ -184,5 +184,7 @@
   "lite.theme.key.control.accent_soft": "Švelnus akcento užpildas",
   "lite.theme.key.control.round_hover": "Apvalus mygtukas po pele",
   "lite.theme.key.control.key_shadow": "Pagrindinio mygtuko šešėlis",
-  "lite.theme.key.control.menu": "Meniu"
+  "lite.theme.key.control.menu": "Meniu",
+  "lite.theme.reset_all": "Atšaukti visus pakeitimus",
+  "common.back": "Atgal"
 }

@@ -176,5 +176,6 @@
   "print.notify.offline": "{printer} je izvan mreže",
   "common.cancel": "Odustani",
   "lite.scanprint.confirmScan": "Asistent želi skenirati pomoću {scanner}. Nastaviti?",
-  "lite.scanprint.cannotPrint": "Ovdje se mogu ispisivati samo PDF datoteke, slike i tekst."
+  "lite.scanprint.cannotPrint": "Ovdje se mogu ispisivati samo PDF datoteke, slike i tekst.",
+  "common.back": "Natrag"
 }

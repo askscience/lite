@@ -176,5 +176,6 @@
   "print.notify.offline": "{printer} ir bezsaistē",
   "common.cancel": "Atcelt",
   "lite.scanprint.confirmScan": "Asistents vēlas skenēt ar {scanner}. Turpināt?",
-  "lite.scanprint.cannotPrint": "Šeit var drukāt tikai PDF failus, attēlus un tekstu."
+  "lite.scanprint.cannotPrint": "Šeit var drukāt tikai PDF failus, attēlus un tekstu.",
+  "common.back": "Atpakaļ"
 }

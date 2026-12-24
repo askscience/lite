@@ -37,5 +37,6 @@
   "plugin.calculator.widget.error.invalid": "Iċċekkja l-espressjoni",
   "plugin.calculator.widget.calculator.name": "Kalkulatur",
   "plugin.calculator.widget.calculator.description": "Kalkulatur tal-but dritt fuq id-desktop; agħfas l-iskrin biex tkompli fit-tieqa",
-  "plugin.calculator.widget.open": "Iftaħ fil-Kalkulatur"
+  "plugin.calculator.widget.open": "Iftaħ fil-Kalkulatur",
+  "common.back": "Lura"
 }

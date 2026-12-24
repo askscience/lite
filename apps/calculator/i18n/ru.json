@@ -37,5 +37,6 @@
   "plugin.calculator.widget.error.invalid": "Проверьте выражение",
   "plugin.calculator.widget.calculator.name": "Калькулятор",
   "plugin.calculator.widget.calculator.description": "Карманный калькулятор прямо на рабочем столе; нажмите на дисплей, чтобы продолжить в окне",
-  "plugin.calculator.widget.open": "Открыть в Калькуляторе"
+  "plugin.calculator.widget.open": "Открыть в Калькуляторе",
+  "common.back": "Назад"
 }

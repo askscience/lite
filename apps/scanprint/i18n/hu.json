@@ -176,5 +176,6 @@
   "print.notify.offline": "{printer} offline",
   "common.cancel": "Mégse",
   "lite.scanprint.confirmScan": "Az asszisztens a következővel szeretne beolvasni: {scanner}. Folytatja?",
-  "lite.scanprint.cannotPrint": "Itt csak PDF-fájlok, képek és szöveg nyomtatható."
+  "lite.scanprint.cannotPrint": "Itt csak PDF-fájlok, képek és szöveg nyomtatható.",
+  "common.back": "Vissza"
 }

@@ -49,11 +49,11 @@ use lite_ui::anim::Fades;
 use lite_ui::app::{self, App, Cx, Id, Pointer, WindowSpec};
 use lite_ui::chrome::{self, MenuEntry};
 use lite_ui::column::Column;
-use lite_ui::compact::{Align, Toolbar};
 use lite_ui::dialog::{Confirm, Prompt};
 use lite_ui::feedback::Toast;
 use lite_ui::menu::Menu;
 use lite_ui::panes::PaneStack;
+use lite_ui::top::{self, Top};
 use lite_ui::{i18n, Canvas, Key, Text, R};
 use serde_json::Value;
 
@@ -80,8 +80,8 @@ pub mod icons {
         };
     }
     named!(
-        printer = "ui/printer", scanner = "ui/scanner", queue = "ui/list", refresh = "ui/refresh", plus = "ui/plus", star = "ui/star", pause = "ui/pause",
-        play = "ui/play", globe = "ui/globe", pencil = "ui/pencil", pin = "ui/pin", trash = "ui/trash", close = "ui/close", eye = "ui/eye", save = "ui/save",
+        printer = "ui/printer", scanner = "ui/scanner", queue = "ui/list", star = "ui/star", pause = "ui/pause",
+        play = "ui/play", globe = "ui/globe", pencil = "ui/pencil", pin = "ui/pin", trash = "ui/trash", eye = "ui/eye",
         expand = "ui/expand", folder = "ui/folder-open", file = "ui/file", warning = "ui/warning",
     );
 }
@@ -220,11 +220,9 @@ pub struct ScanPrint {
     pub scan: ScanView,
 
     pub panes: PaneStack<Pane>,
-    pub bar: Toolbar<Hit>,
+    pub top: Top<Hit>,
     pub list: Column<Hit>,
     pub detail: Column<Hit>,
-    pub tabs_r: R,
-    pub tabs_labels: bool,
     pub list_r: R,
     pub detail_r: R,
     pub hits: Vec<(R, Hit)>,
@@ -817,9 +815,9 @@ fn main() {
     let _ = tell.set_nonblocking(true);
     app::run(APP, move |cx: &mut Cx<ScanPrint>| {
         let only_print = msg.starts_with("print ") || msg.starts_with("ask-print ");
-        let size = if only_print { (600, 640) } else { (900, 600) };
+        let size = if only_print { (600, 640) } else { (1000, 680) };
         let win = cx.open_window(WindowSpec { app_id: APP, title: t("title").to_string(), size, min_size: (340, 420) });
-        cx.set_window_controls(win, Some(view::BAR / 2.0));
+        cx.set_window_controls(win, Some(top::CY));
         let (tx, rx) = channel();
         let mut a = ScanPrint {
             win,
@@ -839,11 +837,9 @@ fn main() {
             poll_until: Instant::now(),
             scan: ScanView::load(),
             panes: PaneStack::new(&[Pane::List, Pane::Detail]),
-            bar: Toolbar::new(Align::End),
+            top: Top::default(),
             list: Column::default(),
             detail: Column::default(),
-            tabs_r: (0.0, 0.0, 0.0, 0.0),
-            tabs_labels: false,
             list_r: (0.0, 0.0, 0.0, 0.0),
             detail_r: (0.0, 0.0, 0.0, 0.0),
             hits: Vec::new(),

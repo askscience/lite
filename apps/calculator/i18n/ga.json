@@ -37,5 +37,6 @@
   "plugin.calculator.widget.error.invalid": "Seiceáil an slonn",
   "plugin.calculator.widget.calculator.name": "Áireamhán",
   "plugin.calculator.widget.calculator.description": "Áireamhán póca ar an deasc féin; tapáil an taispeáint chun leanúint ar aghaidh san fhuinneog",
-  "plugin.calculator.widget.open": "Oscail san Áireamhán"
+  "plugin.calculator.widget.open": "Oscail san Áireamhán",
+  "common.back": "Ar ais"
 }

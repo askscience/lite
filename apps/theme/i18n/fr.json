@@ -184,5 +184,7 @@
   "lite.theme.key.control.accent_soft": "Remplissage doux de l’accent",
   "lite.theme.key.control.round_hover": "Bouton rond sous la souris",
   "lite.theme.key.control.key_shadow": "Ombre du bouton principal",
-  "lite.theme.key.control.menu": "Menus"
+  "lite.theme.key.control.menu": "Menus",
+  "lite.theme.reset_all": "Annuler toutes les modifications",
+  "common.back": "Retour"
 }

@@ -184,5 +184,7 @@
   "lite.theme.key.control.accent_soft": "Απαλό γέμισμα έμφασης",
   "lite.theme.key.control.round_hover": "Στρογγυλό κουμπί κάτω από το ποντίκι",
   "lite.theme.key.control.key_shadow": "Σκιά του κύριου κουμπιού",
-  "lite.theme.key.control.menu": "Μενού"
+  "lite.theme.key.control.menu": "Μενού",
+  "lite.theme.reset_all": "Αναίρεση όλων των αλλαγών",
+  "common.back": "Πίσω"
 }

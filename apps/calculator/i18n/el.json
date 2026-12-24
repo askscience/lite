@@ -37,5 +37,6 @@
   "plugin.calculator.widget.error.invalid": "Ελέγξτε την παράσταση",
   "plugin.calculator.widget.calculator.name": "Αριθμομηχανή",
   "plugin.calculator.widget.calculator.description": "Μια αριθμομηχανή τσέπης στην επιφάνεια εργασίας· πατήστε την οθόνη για να συνεχίσετε στο παράθυρο",
-  "plugin.calculator.widget.open": "Άνοιγμα στην Αριθμομηχανή"
+  "plugin.calculator.widget.open": "Άνοιγμα στην Αριθμομηχανή",
+  "common.back": "Πίσω"
 }

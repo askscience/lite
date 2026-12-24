@@ -176,5 +176,6 @@
   "print.notify.offline": "{printer} ni povezan",
   "common.cancel": "Prekliči",
   "lite.scanprint.confirmScan": "Pomočnik želi skenirati z napravo {scanner}. Nadaljujem?",
-  "lite.scanprint.cannotPrint": "Tukaj je mogoče natisniti le datoteke PDF, slike in besedilo."
+  "lite.scanprint.cannotPrint": "Tukaj je mogoče natisniti le datoteke PDF, slike in besedilo.",
+  "common.back": "Nazaj"
 }

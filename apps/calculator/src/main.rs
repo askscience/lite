@@ -2,10 +2,11 @@
 //!
 //! Ported from LiteAura's Calculator plugin: the same evaluator (the crate
 //! lite-calculator-core, detached from the plugin), the same keys and the same
-//! translations (`i18n/`, read with `lite_ui::i18n`). The display shows the
-//! expression over the result; while typing, the result line previews the answer,
-//! muted. The scientific keys and the history can be shown or hidden; a wide window
-//! keeps the history beside the keypad.
+//! translations (`i18n/`, read with `lite_ui::i18n`). The page shows the expression
+//! over the result, a large light figure; while typing, the figure previews the
+//! answer, muted, and the angle unit is a small button at its left. The scientific
+//! keys and the history are shown from the window's top; a wide window keeps the
+//! history beside the keypad.
 //!
 //! Keyboard: digits and operators type, Enter or = evaluates, Backspace deletes,
 //! Delete or Esc clears.
@@ -17,25 +18,44 @@ mod mcp;
 use lite_calculator_core::eval::{evaluate_with, format_number, Angle};
 use lite_ui::anim::Fades;
 use lite_ui::app::{self, App, Cx, Id, Pointer, WindowSpec, BTN_LEFT};
-use lite_ui::canvas::{fill_rect, fill_rrect};
-use lite_ui::color::{fade, mix};
-use lite_ui::geom::inflate;
-use lite_ui::scroll::Scroll;
+use lite_ui::button::IconButton;
+use lite_ui::canvas::{clipped, fill_rrect};
 use lite_ui::chrome::{self, MenuEntry};
-use lite_ui::{i18n, icons, inside, keys, widgets, Canvas, Key, Text, Weight, R};
+use lite_ui::color::mix;
+use lite_ui::compact::Action;
+use lite_ui::data;
+use lite_ui::feedback::Empty;
+use lite_ui::geom::inflate;
+use lite_ui::head::tone_down;
+use lite_ui::media;
+use lite_ui::parts;
+use lite_ui::scroll::Scroll;
+use lite_ui::text::baseline;
+use lite_ui::theme;
+use lite_ui::tint::Tint;
+use lite_ui::top::{self, Fill, Mini, Top};
+use lite_ui::{access, i18n, icons, inside, keys, widgets, Canvas, Key, Text, Weight, R};
 
 use history::History;
 
 const APP: &str = "lite-calculator";
-const HEADER: f32 = 46.0;
-const PAD: f32 = 12.0;
-const GAP: f32 = 7.0;
-const SCI_ROW: f32 = 32.0;
-const SCI_GAP: f32 = 5.0;
-const SIDE_W: f32 = 230.0;
+/// The app's own tint.
+const OWN: Tint = Tint::new(35.0, 0.05);
+const PAD: f32 = 16.0;
+const GAP: f32 = 8.0;
+const SCI_ROW: f32 = 34.0;
+const SCI_GAP: f32 = 6.0;
+/// The most the keypad grows: its width, and the height of a key.
+const PAD_W: f32 = 520.0;
+const KEY_H: f32 = 76.0;
+/// The figure of the result: the largest and the smallest it gets.
+const FIGURE: f32 = 92.0;
+const FIGURE_NARROW: f32 = 64.0;
+const FIGURE_LEAST: f32 = 22.0;
+/// How far down the page's tone goes.
+const TONE_H: f32 = 300.0;
 /// Width from which the history sits beside the keypad.
 const WIDE: f32 = 560.0;
-const ROW_H: f32 = 52.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Act {
@@ -112,6 +132,9 @@ enum Hit {
     SciToggle,
     HistoryToggle,
     Back,
+    /// The top's More button, and a row of its menu.
+    More,
+    MoreRow(u8),
     Row(usize),
     ClearHistory,
 }
@@ -120,6 +143,8 @@ enum Hit {
 #[derive(Default)]
 struct Layout {
     display: R,
+    /// The size of the result before it has to shrink.
+    figure: f32,
     sci: Option<R>,
     pad: R,
     /// The history: beside the keypad (wide) or over it (narrow).
@@ -147,9 +172,9 @@ struct Calc {
     history_open: bool,
     history: History,
     scroll: Scroll,
-    /// Line breaks of the empty history's text, kept between paints.
-    lines: Vec<(usize, usize)>,
     lay: Layout,
+    top: Top<Hit>,
+    empty: Empty,
     hits: Vec<(R, Hit)>,
     fx: Fades<Hit>,
     fx_running: bool,
@@ -262,22 +287,59 @@ impl Calc {
 
     fn layout(&mut self) {
         let (w, h) = (self.w, self.h);
-        let wide = w >= WIDE;
-        let main_w = if wide && self.history_open { w - SIDE_W } else { w };
-        let display = (PAD, HEADER, main_w - 2.0 * PAD, 96.0);
-        let mut y = display.1 + display.3 + 10.0;
-        let sci = self.scientific.then(|| {
-            let r = (PAD, y, main_w - 2.0 * PAD, 4.0 * SCI_ROW + 3.0 * SCI_GAP);
-            y += r.3 + GAP + 4.0;
-            r
-        });
-        let pad = (PAD, y, main_w - 2.0 * PAD, (h - PAD - y).max(120.0));
-        let (history, over) = match (self.history_open, wide) {
-            (true, true) => (Some((main_w, HEADER, SIDE_W, h - HEADER)), false),
-            (true, false) => (Some((0.0, HEADER, w, h - HEADER)), true),
+        // The history beside the keypad, as the details of what is chosen elsewhere.
+        let side = parts::details_w(w).filter(|_| w >= WIDE && self.history_open);
+        let main_w = w - side.unwrap_or(if w >= WIDE && self.history_open { 230.0 } else { 0.0 });
+        let room = main_w - 2.0 * PAD;
+        // The scientific keys stand beside the others where there is room for both.
+        let beside = self.scientific && room >= 660.0;
+        let cw = room.min(if beside { 2.0 * PAD_W } else { PAD_W });
+        let x = ((main_w - cw) / 2.0).round();
+        let sci_h = 4.0 * SCI_ROW + 3.0 * SCI_GAP;
+        let above = if self.scientific && !beside { sci_h + GAP + 4.0 } else { 0.0 };
+        let figure = if w <= chrome::NARROW || h < 560.0 { FIGURE_NARROW } else { FIGURE };
+        // The keys at the foot of the window, the result in what is over them.
+        let least = top::H + theme::line(24.0) + figure * 1.1 + 34.0;
+        let pad_h = (h - PAD - least - above).clamp(120.0, 5.0 * KEY_H + 4.0 * GAP);
+        let spare = (h - PAD - least - above - pad_h).max(0.0);
+        let y = (h - PAD - pad_h - (spare / 2.0).round()).round();
+        let pad_x = if beside { x + ((cw + GAP * 2.0) / 2.0).round() } else { x };
+        let sci = self.scientific.then(|| if beside { (x, y, pad_x - 2.0 * GAP - x, pad_h) } else { (x, y - above, cw, sci_h) });
+        let pad = (pad_x, y, x + cw - pad_x, pad_h);
+        let foot = y - above - 14.0;
+        let head = least - top::H - 14.0;
+        let display = (x, foot - head, cw, head);
+        let (history, over) = match (self.history_open, w >= WIDE) {
+            (true, true) => (Some((main_w, 0.0, w - main_w, h)), false),
+            (true, false) => (Some((0.0, 0.0, w, h)), true),
             _ => (None, false),
         };
-        self.lay = Layout { display, sci, pad, history, history_over: over };
+        self.lay = Layout { display, figure, sci, pad, history, history_over: over };
+        self.layout_top();
+    }
+
+    fn layout_top(&mut self) {
+        let fill = self.fill();
+        self.top.layout(&self.text, self.w, &fill);
+    }
+
+    /// What the top of the window has: the scientific keys, the history, and to clear it.
+    fn fill(&self) -> Fill<'static, Hit> {
+        let t = i18n::t;
+        let over = self.lay.history_over;
+        let mut actions = Vec::with_capacity(2);
+        if !over {
+            actions.push(Action::named(Hit::SciToggle, "ui/scientific", t("plugin.calculator.toolbar.scientific")).active(self.scientific));
+            actions.push(Action::named(Hit::HistoryToggle, "ui/history", t("plugin.calculator.toolbar.history")).active(self.history_open));
+        }
+        Fill { back: over.then(|| (Hit::Back, t("common.back"))), actions, ..Fill::default() }
+    }
+
+    /// Where the history's rows are, under its title.
+    fn history_view(&self) -> Option<R> {
+        let r = self.lay.history?;
+        let y = parts::DETAILS_TOP + 40.0;
+        Some((r.0, y, r.2, (r.3 - y).max(0.0)))
     }
 
     fn hit_at(&self, x: f32, y: f32) -> Option<Hit> {
@@ -294,15 +356,16 @@ impl Calc {
         let th = lite_ui::theme::current();
         lite_ui::glass::fill_window(cv, th.color("palette.panel"));
         self.hits.clear();
-        self.paint_header(cv);
+        tone_down(cv, (0.0, 0.0, self.w, TONE_H));
         if !self.lay.history_over {
             self.paint_display(cv);
             if let Some(r) = self.lay.sci {
                 let kw = (r.2 - 4.0 * SCI_GAP) / 5.0;
+                let kh = (r.3 - 3.0 * SCI_GAP) / 4.0;
                 for (i, key) in SCIENTIFIC.iter().enumerate() {
                     let (col, row) = ((i % 5) as f32, (i / 5) as f32);
-                    let kr = (r.0 + col * (kw + SCI_GAP), r.1 + row * (SCI_ROW + SCI_GAP), kw, SCI_ROW);
-                    self.paint_key(cv, kr, key, Hit::Sci(i as u8), 13.0);
+                    let kr = (r.0 + col * (kw + SCI_GAP), r.1 + row * (kh + SCI_GAP), kw, kh);
+                    self.paint_key(cv, kr, key, Hit::Sci(i as u8), if kh > 50.0 { 16.0 } else { 14.0 });
                 }
             }
             let r = self.lay.pad;
@@ -311,105 +374,78 @@ impl Calc {
             for (ri, row) in KEYPAD.iter().enumerate() {
                 for (ci, key) in row.iter().enumerate() {
                     let kr = (r.0 + ci as f32 * (kw + GAP), r.1 + ri as f32 * (kh + GAP), kw, kh);
-                    self.paint_key(cv, kr, key, Hit::Pad((ri * 5 + ci) as u8), 19.0);
+                    self.paint_key(cv, kr, key, Hit::Pad((ri * 5 + ci) as u8), if kh > 60.0 { 24.0 } else { 20.0 });
                 }
             }
         }
         if let Some(r) = self.lay.history {
             self.paint_history(cv, r);
         }
+        self.paint_top(cv);
     }
 
-    fn paint_header(&mut self, cv: &mut Canvas) {
-        let th = lite_ui::theme::current();
-        let cy = HEADER / 2.0;
-        let fg = th.color("palette.text");
-        let accent = th.color("palette.accent");
-        // The window controls come first (lite-ui's chrome).
-        let mut x = chrome::INSET;
-        if self.lay.history_over {
-            let r = (chrome::INSET - 6.0, cy - 16.0, 32.0, 32.0);
-            widgets::icon_button(cv, r.0 + 16.0, cy, 32.0, self.fx.get(Hit::Back));
-            icons::back(cv, r.0 + 16.0, cy, 20.0, fg);
-            self.hits.push((r, Hit::Back));
-            x = r.0 + 38.0;
+    fn paint_top(&mut self, cv: &mut Canvas) {
+        let fill = self.fill();
+        let Calc { top, hits, fx, text, .. } = self;
+        hits.extend(top.hits().map(|(r, h)| (r, h.unwrap_or(Hit::More))));
+        top.paint(cv, text, &fill, None::<Mini>, false, |h| fx.get(h), fx.get(Hit::More));
+        if top.bar.menu_open() {
+            hits.extend(top.bar.menu_rows().map(|(r, i)| (r, Hit::MoreRow(i as u8))));
+            top.paint_menu(cv, text, &fill, |i| fx.get(Hit::MoreRow(i as u8)));
         }
-        let title = if self.lay.history_over { "plugin.calculator.toolbar.history" } else { "plugin.calculator.widget.calculator.name" };
-        self.text.draw(cv, i18n::t(title), x, cy + 5.0, 15.0, Weight::Medium, fg);
-
-        // Right to left: history, then the text toggles.
-        let mut rx = self.w - PAD + 2.0;
-        let mut round = |s: &mut Calc, cv: &mut Canvas, hit: Hit, on: bool| -> f32 {
-            rx -= 34.0;
-            let r = (rx, cy - 16.0, 32.0, 32.0);
-            if on {
-                fill_rrect(cv, r.0 + 2.0, r.1 + 2.0, 28.0, 28.0, 14.0, fade(accent, 0.22));
-            }
-            widgets::icon_button(cv, rx + 16.0, cy, 32.0, s.fx.get(hit));
-            s.hits.push((r, hit));
-            rx + 16.0
-        };
-        if self.lay.history_over {
-            return;
-        }
-        let open = self.history_open;
-        let c = round(self, cv, Hit::HistoryToggle, open);
-        icons::history(cv, c, cy, 20.0, if open { accent } else { fg });
-        // "f(x)" shows the scientific keys; DEG/RAD switches the angle unit.
-        let mut pill = |s: &mut Calc, cv: &mut Canvas, label: &str, hit: Hit, on: bool| {
-            let tw = s.text.width(label, 12.5, Weight::Medium) + 18.0;
-            rx -= tw + 4.0;
-            let r = (rx, cy - 13.0, tw, 26.0);
-            let bg = if on { fade(accent, 0.22) } else { th.color("control.button_secondary") };
-            fill_rrect(cv, r.0, r.1, r.2, r.3, 13.0, bg);
-            widgets::highlight(cv, r, 13.0, 0.08, s.fx.get(hit));
-            s.text.draw(cv, label, (r.0 + 9.0).round(), cy + 4.5, 12.5, Weight::Medium, if on { accent } else { fg });
-            s.hits.push((r, hit));
-        };
-        let sci = self.scientific;
-        pill(self, cv, "f(x)", Hit::SciToggle, sci);
-        pill(self, cv, if self.degrees { "DEG" } else { "RAD" }, Hit::Angle, false);
     }
 
     fn paint_display(&mut self, cv: &mut Canvas) {
         let r = self.lay.display;
+        let th = theme::current();
+        // The angle unit, at the left of the expression.
+        let label = if self.degrees { "DEG" } else { "RAD" };
+        let line_h = theme::line(24.0);
+        let unit = (r.0, r.1, self.text.width(label, 12.5, Weight::Medium) + 22.0, line_h);
+        self.hits.push((unit, Hit::Angle));
         if !cv.visible(r.0, r.1, r.2, r.3) {
             return;
         }
-        let th = lite_ui::theme::current();
-        fill_rrect(cv, r.0, r.1, r.2, r.3, th.num("style.control_radius") + 4.0, th.color("palette.field"));
-        let right = r.0 + r.2 - 14.0;
-        let max = r.2 - 28.0;
-        // The expression line: what is typed, or the last calculation.
-        let line = expr::pretty(if self.expression.is_empty() { &self.last_expression } else { &self.expression });
-        if !line.is_empty() {
-            let shown = fit_left(&self.text, &line, 15.0, Weight::Mono, max);
-            let lw = self.text.width(&shown, 15.0, Weight::Mono);
-            self.text.draw(cv, &shown, right - lw, r.1 + 28.0, 15.0, Weight::Mono, th.color("palette.muted"));
+        let what = if self.degrees { "plugin.calculator.toolbar.angleDeg" } else { "plugin.calculator.toolbar.angleRad" };
+        access::add(cv, unit, || access::Info::button(i18n::t(what)));
+        {
+            let _q = access::quiet(cv);
+            fill_rrect(cv, unit.0, unit.1, unit.2, unit.3, th.round(line_h / 2.0), th.color("palette.soft"));
+            widgets::highlight(cv, unit, th.round(line_h / 2.0), 0.08, self.fx.get(Hit::Angle));
+            self.text.draw_center(cv, label, unit.0 + unit.2 / 2.0, baseline(unit.1, unit.3, 12.5), 12.5, Weight::Medium, th.color("palette.muted"));
         }
-        // The result line.
-        let (result, color) = if self.error.is_some() {
-            (i18n::t("plugin.calculator.display.error").to_string(), th.color("palette.danger"))
-        } else if let Some(l) = self.last.as_ref().filter(|_| self.expression.is_empty()) {
-            (l.clone(), th.color("palette.text"))
-        } else if !self.preview.is_empty() {
-            (self.preview.clone(), th.color("palette.muted"))
-        } else {
-            ("0".to_string(), th.color("palette.faint"))
-        };
-        let mut size = 40.0;
-        while size > 18.0 && self.text.width(&result, size, Weight::Regular) > max {
-            size -= 2.0;
-        }
-        let shown = self.text.fit(&result, size, Weight::Regular, max);
-        let lw = self.text.width(&shown, size, Weight::Regular);
-        let base = if self.error.is_some() { r.1 + 64.0 } else { r.1 + 76.0 };
-        self.text.draw(cv, &shown, right - lw, base, size, Weight::Regular, color);
+        let right = r.0 + r.2 - 4.0;
+        // The expression line: what is typed, or the last calculation; what is wrong with it.
+        let room = r.2 - unit.2 - 16.0;
+        let base = baseline(r.1, line_h, 16.0);
         if let Some(e) = &self.error {
-            let e = self.text.fit(e, 12.5, Weight::Regular, max);
-            let ew = self.text.width(&e, 12.5, Weight::Regular);
-            self.text.draw(cv, &e, right - ew, r.1 + r.3 - 10.0, 12.5, Weight::Regular, th.color("palette.danger"));
+            let e = self.text.fit(e, 14.0, Weight::Regular, room);
+            self.text.draw_right(cv, &e, right, base, 14.0, Weight::Regular, th.color("palette.danger"));
+        } else {
+            let line = expr::pretty(if self.expression.is_empty() { &self.last_expression } else { &self.expression });
+            let shown = fit_left(&self.text, &line, 16.0, Weight::Regular, room);
+            self.text.draw_right(cv, &shown, right, base, 16.0, Weight::Regular, th.color("palette.muted"));
         }
+        // The result: a large light figure.
+        let error;
+        let (result, color) = if self.error.is_some() {
+            // What was typed stays in sight while it cannot be worked out.
+            error = expr::pretty(&self.expression);
+            (error.as_str(), th.color("palette.muted"))
+        } else if let Some(l) = self.last.as_ref().filter(|_| self.expression.is_empty()) {
+            (l.as_str(), th.color("palette.text"))
+        } else if !self.preview.is_empty() {
+            (self.preview.as_str(), th.color("palette.muted"))
+        } else {
+            ("0", th.color("palette.muted"))
+        };
+        let max = r.2 - 8.0;
+        let full = self.lay.figure;
+        let wide = self.text.width(result, full, Weight::Light);
+        let size = if wide > max { (full * max / wide).floor().max(FIGURE_LEAST) } else { full };
+        let shown = self.text.fit(result, size, Weight::Light, max);
+        let y = r.1 + line_h + 6.0;
+        self.text.draw_right(cv, &shown, right, baseline(y, r.1 + r.3 - y, full).round(), size, Weight::Light, color);
     }
 
     fn paint_key(&mut self, cv: &mut Canvas, r: R, key: &KeyDef, hit: Hit, size: f32) {
@@ -418,15 +454,16 @@ impl Calc {
             return;
         }
         let th = lite_ui::theme::current();
-        let radius = th.num("style.control_radius");
+        let radius = th.round(18.0_f32.min(r.3 * 0.36));
         let hv = self.fx.get(hit);
-        let plain = th.color("control.button_secondary");
+        let (soft, soft2) = (th.color("palette.soft"), th.color("palette.soft2"));
+        let ink = th.color("palette.text");
         let (bg, fg) = match key.look {
             Look::Equals => (mix(th.color("control.button"), th.color("control.button_hover"), hv), th.color("control.button_text")),
-            Look::Operator => (plain, th.color("palette.accent")),
-            Look::Clear => (plain, th.color("palette.danger")),
-            Look::Function => (plain, th.color("palette.muted")),
-            Look::Digit => (plain, th.color("palette.text")),
+            Look::Operator => (soft2, th.accent_ink()),
+            Look::Clear => (soft2, th.color("palette.danger")),
+            Look::Function => (soft, th.color("palette.muted")),
+            Look::Digit => (soft, ink),
         };
         fill_rrect(cv, r.0, r.1, r.2, r.3, radius, bg);
         if key.look != Look::Equals {
@@ -445,67 +482,55 @@ impl Calc {
 
     fn paint_history(&mut self, cv: &mut Canvas, r: R) {
         let th = lite_ui::theme::current();
-        if !self.lay.history_over {
-            fill_rect(cv, r.0, r.1, 1.0, r.3, th.color("control.separator"));
-        }
-        let fg = th.color("palette.text");
-        let dim = th.color("palette.muted");
-        if self.history.items.is_empty() {
-            let list = (r.0 + 8.0, r.1, r.2 - 16.0, r.3);
-            let cy = list.1 + list.3 * 0.4;
-            let title = i18n::t("plugin.calculator.empty.noHistory");
-            let tw = self.text.width(title, 15.0, Weight::Medium);
-            self.text.draw(cv, title, (list.0 + (list.2 - tw) / 2.0).round(), cy, 15.0, Weight::Medium, fg);
-            let mut y = cy + 24.0;
-            let body = i18n::t("plugin.calculator.empty.noHistoryBody");
-            self.text.wrap(body, 13.0, Weight::Regular, list.2 - 24.0, &mut self.lines);
-            for &(a, b) in &self.lines {
-                self.text.draw_center(cv, &body[a..b], list.0 + list.2 / 2.0, y, 13.0, Weight::Regular, dim);
-                y += 18.0;
-            }
+        let pad = if self.lay.history_over { PAD + 4.0 } else { parts::DETAILS_PAD };
+        let head = (r.0 + pad, r.1 + parts::DETAILS_TOP, r.2 - 2.0 * pad, 32.0);
+        let has = !self.history.items.is_empty();
+        media::heading(cv, &mut self.text, head.0, baseline(head.1, head.3, media::HEADING), i18n::t("plugin.calculator.toolbar.history"), head.2 - 40.0);
+        let Some(list) = self.history_view() else { return };
+        if !has {
+            let area = (list.0 + pad, list.1, list.2 - 2.0 * pad, list.3 * 0.7);
+            self.empty.paint_in(cv, &mut self.text, area, "ui/history", i18n::t("plugin.calculator.empty.noHistory"), i18n::t("plugin.calculator.empty.noHistoryBody"));
             return;
         }
-        let list = (r.0 + 8.0, r.1 + 4.0, r.2 - 16.0, r.3 - 58.0);
-        self.scroll.layout(self.history.items.len() as f32 * ROW_H, list.3);
+        let clear = (head.0 + head.2 - 32.0, head.1, 32.0, 32.0);
+        let name = i18n::t("plugin.calculator.toolbar.clearHistory");
+        access::add(cv, clear, || access::Info::button(name));
+        {
+            let _q = access::quiet(cv);
+            IconButton::new("ui/trash").size(18.0).color(th.color("palette.muted")).paint(cv, clear, self.fx.get(Hit::ClearHistory));
+        }
+        self.hits.push((clear, Hit::ClearHistory));
+        let row_h = theme::line(parts::ROW_TWO);
+        self.scroll.layout(self.history.items.len() as f32 * row_h + parts::SIDE_PAD, list.3);
         let off = self.scroll.offset();
         let n = self.history.items.len();
         // Only the rows on screen are laid out and drawn.
-        let first = (off / ROW_H).floor().max(0.0) as usize;
-        let last = (((off + list.3) / ROW_H).ceil() as usize + 1).min(n);
+        let first = (off / row_h).floor().max(0.0) as usize;
+        let last = (((off + list.3) / row_h).ceil() as usize + 1).min(n);
+        let (x, w) = (list.0 + pad - parts::ROW_PAD, list.2 - 2.0 * (pad - parts::ROW_PAD));
         for i in first..last {
-            let y = list.1 + i as f32 * ROW_H - off;
+            let y = list.1 + i as f32 * row_h - off;
             let top = y.max(list.1);
-            let bottom = (y + ROW_H - 2.0).min(list.1 + list.3);
+            let bottom = (y + row_h).min(list.1 + list.3);
             if bottom > top {
-                self.hits.push(((list.0, top, list.2, bottom - top), Hit::Row(i)));
+                self.hits.push(((x, top, w, bottom - top), Hit::Row(i)));
             }
         }
         let Calc { text, history, fx, .. } = self;
-        lite_ui::canvas::clipped(cv, list, |cv| {
+        clipped(cv, list, |cv| {
             for i in first..last {
-                let y = list.1 + i as f32 * ROW_H - off;
-                let rr = (list.0, y, list.2, ROW_H - 2.0);
+                let rr = (x, list.1 + i as f32 * row_h - off, w, row_h);
                 if !cv.visible(rr.0, rr.1, rr.2, rr.3) {
                     continue;
                 }
-                widgets::highlight(cv, rr, 10.0, 0.08, fx.get(Hit::Row(i)));
+                data::row_ground(cv, rr, false, fx.get(Hit::Row(i)));
                 let e = &history.items[i];
-                let right = rr.0 + rr.2 - 10.0;
-                let ex = fit_left(text, &expr::pretty(&e.expression), 12.5, Weight::Mono, rr.2 - 20.0);
-                let ew = text.width(&ex, 12.5, Weight::Mono);
-                text.draw(cv, &ex, right - ew, y + 19.0, 12.5, Weight::Mono, dim);
-                let res = text.fit(&format!("= {}", e.result), 17.0, Weight::Medium, rr.2 - 20.0);
-                let rw = text.width(&res, 17.0, Weight::Medium);
-                text.draw(cv, &res, right - rw, y + 41.0, 17.0, Weight::Medium, fg);
+                let (tx, room) = (rr.0 + parts::ROW_PAD, rr.2 - 2.0 * parts::ROW_PAD);
+                let small = fit_left(text, &expr::pretty(&e.expression), parts::SMALL, Weight::Regular, room);
+                parts::row_text(cv, text, rr, tx, room, &e.result, &small, false);
             }
         });
         self.scroll.paint_bar(cv, list);
-        let br = (r.0 + 12.0, r.1 + r.3 - 46.0, r.2 - 24.0, 34.0);
-        // LiteAura's clear-history action: ui/trash.
-        widgets::Button::new(i18n::t("plugin.calculator.toolbar.clearHistory"), widgets::ButtonKind::Secondary)
-            .icon(icons::trash)
-            .paint(cv, &mut self.text, br, self.fx.get(Hit::ClearHistory));
-        self.hits.push((br, Hit::ClearHistory));
     }
 
     /// What the top bar's window menu offers: the header's toggles.
@@ -538,6 +563,21 @@ impl Calc {
             Hit::Sci(i) => {
                 self.act(SCIENTIFIC[i as usize].act);
                 self.mark_display(cx);
+            }
+            Hit::More => {
+                let fill = self.fill();
+                self.top.toggle_menu(&self.text, &fill, (self.w, self.h));
+                self.fx.reset();
+                cx.mark(self.id);
+            }
+            Hit::MoreRow(i) => {
+                let chosen = self.top.menu_action(&self.fill(), i as usize);
+                self.top.bar.close_menu();
+                self.fx.reset();
+                cx.mark(self.id);
+                if let Some(h) = chosen {
+                    self.press(cx, h);
+                }
             }
             Hit::Angle => {
                 self.degrees = !self.degrees;
@@ -667,15 +707,20 @@ impl App for Calc {
             Pointer::Leave => {
                 self.fx.hover(None);
             }
+            Pointer::Press { button: BTN_LEFT, x, y } if self.top.bar.menu_open() && !self.top.bar.menu_contains(x, y) => {
+                self.top.bar.close_menu();
+                self.fx.reset();
+                cx.mark(id);
+            }
             Pointer::Press { button: BTN_LEFT, x, y } => match self.hit_at(x, y) {
                 Some(h) => self.press(cx, h),
-                // The header stands for a title bar: dragging it moves the window.
-                None if y < HEADER => cx.begin_move(id),
+                // The top stands for a title bar: dragging it moves the window.
+                None if y < top::H => cx.begin_move(id),
                 None => {}
             },
             Pointer::Scroll { dy } => {
                 let (x, y) = self.pointer;
-                if let Some(r) = self.lay.history.filter(|r| inside(*r, x, y)) {
+                if let Some(r) = self.history_view().filter(|r| inside(*r, x, y)) {
                     if self.scroll.by(dy) {
                         cx.mark_area(id, r);
                     }
@@ -750,12 +795,13 @@ fn main() {
     let (degrees, scientific) = load_prefs();
     app::run(APP, |cx: &mut Cx<Calc>| {
         let title = i18n::t("plugin.calculator.widget.calculator.name").to_string();
-        let id = cx.open_window(WindowSpec { app_id: APP, title, size: (340, 540), min_size: (280, 420) });
-        cx.set_window_controls(id, Some(HEADER / 2.0));
+        let id = cx.open_window(WindowSpec { app_id: APP, title, size: (360, 580), min_size: (280, 420) });
+        cx.set_window_controls(id, Some(top::CY));
+        cx.set_tint(id, Some(OWN));
         Calc {
             id,
-            w: 340.0,
-            h: 540.0,
+            w: 360.0,
+            h: 580.0,
             text: Text::new(),
             expression: String::new(),
             last: None,
@@ -767,8 +813,9 @@ fn main() {
             history_open: false,
             history: History::load(),
             scroll: Scroll::default(),
-            lines: Vec::new(),
             lay: Layout::default(),
+            top: Top::default(),
+            empty: Empty::default(),
             hits: Vec::new(),
             fx: Fades::default(),
             fx_running: false,

@@ -85,5 +85,6 @@
   "plugin.screenshot.widget.shot.name": "Zrzut ekranu",
   "plugin.screenshot.widget.shot.description": "Przechwyć cały ekran, obszar lub okno i otwórz ostatni zrzut",
   "plugin.screenshot.widget.open": "Otwórz w Zrzucie ekranu",
-  "plugin.screenshot.widget.smallButton": "Przycisk w najmniejszym rozmiarze"
+  "plugin.screenshot.widget.smallButton": "Przycisk w najmniejszym rozmiarze",
+  "common.back": "Wstecz"
 }

@@ -104,5 +104,6 @@
   "plugin.tasks.widget.unavailable": "Opravila niso na voljo",
   "plugin.tasks.date.weekdays": "pon,tor,sre,čet,pet,sob,ned",
   "plugin.tasks.date.months": "jan,feb,mar,apr,maj,jun,jul,avg,sep,okt,nov,dec",
-  "plugin.tasks.date.date": "{weekday} {day} {month}"
+  "plugin.tasks.date.date": "{weekday} {day} {month}",
+  "common.back": "Nazaj"
 }

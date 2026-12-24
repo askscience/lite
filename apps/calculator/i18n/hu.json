@@ -37,5 +37,6 @@
   "plugin.calculator.widget.error.invalid": "Ellenőrizze a kifejezést",
   "plugin.calculator.widget.calculator.name": "Számológép",
   "plugin.calculator.widget.calculator.description": "Zsebszámológép közvetlenül az asztalon; koppints a kijelzőre a folytatáshoz az ablakban",
-  "plugin.calculator.widget.open": "Megnyitás a Számológépben"
+  "plugin.calculator.widget.open": "Megnyitás a Számológépben",
+  "common.back": "Vissza"
 }

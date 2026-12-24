@@ -184,5 +184,7 @@
   "lite.theme.key.control.accent_soft": "Nežno poudarjeno polnilo",
   "lite.theme.key.control.round_hover": "Okrogel gumb pod miško",
   "lite.theme.key.control.key_shadow": "Senca glavnega gumba",
-  "lite.theme.key.control.menu": "Meniji"
+  "lite.theme.key.control.menu": "Meniji",
+  "lite.theme.reset_all": "Razveljavi vse spremembe",
+  "common.back": "Nazaj"
 }

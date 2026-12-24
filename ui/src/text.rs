@@ -619,7 +619,7 @@ impl Text {
         let c = color.premultiply().to_color_u8();
         let (cr, cg, cb, ca) = (c.red() as u32, c.green() as u32, c.blue() as u32, c.alpha() as u32);
         let curve = *self.curves.get_or_init(Curves::new).pick(color, dsize);
-        let base_y = (y * k).round() as i32;
+        let base_y = crate::geom::px(y * k) as i32;
         let ink = Ink { size: dsize, sk, aa, w, y: base_y, origin: (ox, oy), area: (pw, ph), clip_right, spacing: em * dsize, rgba: (cr, cg, cb, ca), curve };
         let pen = x * k;
         let pen = if emoji::any(s) { self.pieces(cv, s, pen, &ink) } else { self.glyphs(cv, s, pen, &ink) };
@@ -857,7 +857,7 @@ pub fn baseline(top: f32, h: f32, size: f32) -> f32 {
     // The room over the letters of a line is whole pixels too; the line itself stands in
     // the middle of a taller box.
     let line = h.min(crate::theme::line(size * 1.45));
-    (top + (h - line) / 2.0 + ((line - up - down) / 2.0).floor() + up).round()
+    crate::geom::px(top + (h - line) / 2.0 + ((line - up - down) / 2.0).floor() + up)
 }
 
 /// [`wrap`] with lines about as long as each other: as many as `max` needs, none

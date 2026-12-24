@@ -85,5 +85,6 @@
   "plugin.screenshot.widget.shot.name": "Captură de ecran",
   "plugin.screenshot.widget.shot.description": "Capturează tot ecranul, o zonă sau o fereastră și deschide ultima captură",
   "plugin.screenshot.widget.open": "Deschide în Captură de ecran",
-  "plugin.screenshot.widget.smallButton": "Butonul la cea mai mică dimensiune"
+  "plugin.screenshot.widget.smallButton": "Butonul la cea mai mică dimensiune",
+  "common.back": "Înapoi"
 }

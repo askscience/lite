@@ -697,6 +697,15 @@ impl Music {
         }
     }
 
+    /// The page scrolled, or is on its way.
+    pub fn mark_scrolled(&mut self, cx: &mut Cx<Self>) {
+        if view::barred(self) == self.barred {
+            cx.mark_scroll(self.id, self.lay.body, &self.scroll);
+        } else {
+            self.mark_page(cx);
+        }
+    }
+
     /// Reads the content of the page shown again, keeping the scroll.
     pub fn reload(&mut self, cx: &mut Cx<Self>) {
         model::load(self);
@@ -707,6 +716,7 @@ impl Music {
 
     /// Shows a section's main page.
     pub fn set_section(&mut self, cx: &mut Cx<Self>, s: Section) {
+        self.vol_open = false;
         self.saved.section = s;
         self.trail.clear();
         self.query.clear();
@@ -721,6 +731,7 @@ impl Music {
     }
 
     pub fn set_lib_view(&mut self, cx: &mut Cx<Self>, v: LibView) {
+        self.vol_open = false;
         self.saved.section = Section::Library;
         self.saved.lib = v;
         self.trail.clear();
@@ -732,6 +743,7 @@ impl Music {
     }
 
     pub fn open_detail(&mut self, cx: &mut Cx<Self>, d: Detail) {
+        self.vol_open = false;
         if !matches!(d, Detail::Collection { .. }) && self.saved.section != Section::Library {
             // Library pages open in the library.
             self.saved.section = Section::Library;
@@ -745,6 +757,7 @@ impl Music {
     }
 
     pub fn back(&mut self, cx: &mut Cx<Self>) -> bool {
+        self.vol_open = false;
         if self.now_open {
             self.now_open = false;
             self.relayout(cx);
@@ -770,6 +783,7 @@ impl Music {
     }
 
     pub fn run_search(&mut self, cx: &mut Cx<Self>) {
+        self.vol_open = false;
         let q = self.search.text().trim().to_string();
         if q == self.query {
             return;
@@ -1240,9 +1254,7 @@ impl App for Music {
         if self.side.running() {
             cx.mark_area(self.id, self.side.area());
         }
-        if self.scroll.running() {
-            self.mark_page(cx);
-        }
+        self.mark_scrolled(cx);
         if self.views.running() {
             cx.mark_area(self.id, view::views_view(self));
         }

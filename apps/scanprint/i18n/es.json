@@ -176,5 +176,6 @@
   "print.notify.offline": "{printer} está sin conexión",
   "common.cancel": "Cancelar",
   "lite.scanprint.confirmScan": "El asistente quiere escanear con {scanner}. ¿Continuar?",
-  "lite.scanprint.cannotPrint": "Aquí solo se pueden imprimir archivos PDF, imágenes y texto."
+  "lite.scanprint.cannotPrint": "Aquí solo se pueden imprimir archivos PDF, imágenes y texto.",
+  "common.back": "Atrás"
 }

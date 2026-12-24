@@ -251,7 +251,10 @@ pub fn layout(p: &mut Music) {
     p.lay.compact = compact;
     let pages = pages();
     let fill = fill(p, &pages);
+    // Another thing opens: the volume goes.
+    let searching = fill.searching;
     p.top.layout(&p.text, w, &fill);
+    p.vol_open &= !searching;
     p.lay.search = p.top.field.unwrap_or_default();
     // The player bar.
     let ph = if p.has_player() { bar::HEIGHT } else { 0.0 };
@@ -701,6 +704,7 @@ fn paint_body(p: &mut Music, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>, want: &m
     if body.2 < 1.0 || body.3 < 1.0 {
         return;
     }
+    p.scroll.pane(cv, body);
     let items = body_items(p);
     let open = open_body(p);
     for (r, h) in &items {
@@ -896,9 +900,14 @@ fn paint_chip(cv: &mut Canvas, text: &mut Text, r: R, c: &model::Chip, hover: f3
 
 // ---------- dialogs ----------
 
+/// The line height of the small print in the settings.
+const HINT_LINE: f32 = 17.0;
+
 pub fn place_settings(text: &Text, win: (f32, f32), s: &mut Settings) {
     let bw = Modal::body_width(win.0, true);
-    let h = 22.0 + s.folders.len() as f32 * FOLDER_ROW + 8.0 + 36.0 + 18.0 + s.online_row.layout(text, bw) + 18.0 + 22.0 + 40.0 + 8.0 + 36.0 + 8.0;
+    let mut hint = Vec::new();
+    text.wrap(t("plugin.music.settings.jamendoHint"), 12.0, Weight::Regular, bw, &mut hint);
+    let h = 22.0 + s.folders.len() as f32 * FOLDER_ROW + 8.0 + 36.0 + 18.0 + s.online_row.layout(text, bw) + 18.0 + 22.0 + 40.0 + 8.0 + 36.0 + 10.0 + hint.len() as f32 * theme::line(HINT_LINE) + 8.0;
     s.modal = Modal::place(win, true, h);
 }
 
@@ -983,8 +992,13 @@ fn paint_dialogs(p: &mut Music, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
                 field::label(cv, text, x, parts.field.1 - 22.0, w, "Jamendo");
                 s.jamendo.paint(cv, text, parts.field, 14.0, t("plugin.music.settings.jamendoPlaceholder"));
                 Button::new(t("plugin.music.settings.jamendoSave"), ButtonKind::Secondary).paint(cv, text, parts.save, hv(DHit::JamendoSave));
-                let hint = text.fit(t("plugin.music.settings.jamendoHint"), 12.0, Weight::Regular, w - parts.save.2 - 12.0);
-                text.draw(cv, &hint, parts.save.0 + parts.save.2 + 12.0, baseline(parts.save, 12.0), 12.0, Weight::Regular, muted);
+                let hint = t("plugin.music.settings.jamendoHint");
+                let mut lines = Vec::new();
+                text.wrap(hint, 12.0, Weight::Regular, w, &mut lines);
+                for (i, (a, b)) in lines.into_iter().enumerate() {
+                    let y = parts.save.1 + parts.save.3 + 10.0 + i as f32 * theme::line(HINT_LINE);
+                    text.draw(cv, hint[a..b].trim_end(), x, baseline((x, y, w, theme::line(HINT_LINE)), 12.0), 12.0, Weight::Regular, muted);
+                }
             });
         }
         None => {}
