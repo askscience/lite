@@ -380,9 +380,14 @@ impl Chat {
         self.damage(cx, a);
     }
 
-    fn check_bar(&mut self, cx: &mut Cx<Self>) {
+    /// Whether the conversation is under the top.
+    fn under_top(&self) -> bool {
         let offset = self.peek.as_ref().map_or(self.scroll.offset(), |p| p.scroll.offset());
-        let on = !self.listing() && offset > TALK_TOP - top::H;
+        !self.listing() && offset > TALK_TOP - top::H
+    }
+
+    fn check_bar(&mut self, cx: &mut Cx<Self>) {
+        let on = self.under_top();
         if on != self.barred {
             self.barred = on;
             self.damage(cx, (0.0, 0.0, self.w, top::H));
@@ -1478,8 +1483,8 @@ impl Chat {
 
     /// Where a notice shows: over the box one writes in.
     fn place_toast(&mut self) -> R {
-        let h = self.box_rect().1 + 10.0;
-        self.toast.place(&self.text, self.w, h)
+        let (a, h) = (self.area(), self.box_rect().1 + 10.0);
+        self.toast.place_in(&self.text, (a.0, 0.0, a.2, h))
     }
 
     fn notice(&mut self, cx: &mut Cx<Self>, msg: &str) {
@@ -1827,6 +1832,9 @@ impl Chat {
             s if s.is_empty() => t("lite.chat.title").to_string(),
             s => s,
         };
+        if cv.visible(0.0, 0.0, self.w, top::H) {
+            self.barred = self.under_top();
+        }
         self.top.paint(cv, &mut self.text, &fill, Some(Mini { picture: None, title: &title }), self.barred, |h| fx.get(h), fx.get(Hit::More));
         if self.place == Place::Docked {
             // Its own controls, where a window has them.
@@ -1938,7 +1946,7 @@ impl Chat {
             return self.keep_hits(Zone::Composer);
         }
         fade_foot(cv, (a.0, b.1 - BOX_REACH, a.2, self.h - b.1 + BOX_REACH));
-        lite_ui::canvas::soft_shadow(cv, (b.0, b.1, b.2, b.3, BOX_R), 18.0, 8.0, lite_ui::color::fade(c("palette.shade"), 0.2));
+        lite_ui::canvas::soft_shadow(cv, (b.0, b.1, b.2, b.3, BOX_R), 26.0, 8.0, lite_ui::color::rgba(0, 0, 0, 0.12));
         lite_ui::canvas::fill_rrect(cv, b.0, b.1, b.2, b.3, BOX_R, c("palette.tone"));
         self.hits.push((b, Hit::Composer));
         self.composer.paint(cv, &mut self.text, t("lite.chat.placeholder"));
@@ -1960,7 +1968,7 @@ impl Chat {
         lite_ui::widgets::highlight(cv, mr, mr.3 / 2.0, 0.06, self.fx.get(Hit::Model));
         let cy = mr.1 + mr.3 / 2.0;
         self.text.draw_fit(cv, &label, mr.0 + 8.0, (cy + 12.5 * 0.36).round(), 12.5, Weight::Regular, muted, mr.2 - 33.0);
-        icons::chevron_down(cv, mr.0 + mr.2 - 13.0, cy, 12.0, muted);
+        icons::chevron_down(cv, mr.0 + mr.2 - 13.0, cy, 16.0, muted);
         self.hits.push((mr, Hit::Model));
         let limit = self.conf.limit();
         let threshold = context::summary_threshold(limit);

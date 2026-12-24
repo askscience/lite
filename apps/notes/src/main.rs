@@ -2337,10 +2337,18 @@ impl App for Notes {
     }
 
     fn configured(&mut self, cx: &mut Cx<Self>, _id: Id, w: u32, h: u32) {
+        let first = self.w < 1.0;
         self.w = w as f32;
         self.h = h as f32;
         self.panes.resize(self.w);
         self.close_more(cx);
+        // Where there is room beside the list, its first note is there from the start.
+        if first && !self.panes.is_stacked() && self.cur.is_none() {
+            let note = self.rows.first().and_then(|r| store::get(&self.db, USER, &r.id).ok().flatten());
+            if note.is_some() {
+                self.set_current(cx, note.as_ref());
+            }
+        }
         self.relayout(cx);
         self.toast.place(&self.text, self.w, self.h);
         match &mut self.popup {

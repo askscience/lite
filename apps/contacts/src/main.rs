@@ -508,9 +508,7 @@ impl Contacts {
             return Fill { back, actions: acts, new: save.map(|a| (a.id, a.glyph, a.label)), ..Fill::default() };
         }
         let mut actions = Vec::with_capacity(10);
-        if !covers {
-            actions.push(self.app_actions()[0]);
-        }
+        actions.push(self.app_actions()[0]);
         if self.pane_live(Pane::Detail) {
             // The head has the others.
             actions.extend(self.contact_actions().into_iter().skip(2).map(Action::in_menu));
@@ -1488,6 +1486,13 @@ impl App for Contacts {
         self.popup = None;
         self.close_menus();
         self.panes.resize(self.w);
+        // Where there is room beside the list, its first contact is there from the start.
+        if first && !self.panes.is_stacked() && self.selected.is_none() && self.mode == Mode::View {
+            if let Some(id) = self.rows.first().map(|r| r.id.clone()) {
+                self.detail = store::get(&self.db, USER, &id).ok().flatten();
+                self.selected = self.detail.as_ref().map(|c| c.id.clone());
+            }
+        }
         self.layout();
         self.tags.resize((self.w, self.h));
         self.layout_dialogs();

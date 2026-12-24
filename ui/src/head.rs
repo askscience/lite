@@ -122,6 +122,8 @@ pub struct Head {
     eyebrow: (f32, String),
     title: Vec<(f32, String)>,
     title_size: f32,
+    /// How far its texts reach, in steps so that titles of about one length share a picture.
+    reach: f32,
     figure: Option<(f32, f32, String, String)>,
     sub: Vec<(f32, String)>,
 }
@@ -192,6 +194,8 @@ impl Head {
         (self.w, self.h, self.kind, self.text, self.title_size) = (w, h, c.kind, (x, tw), size);
         self.eyebrow = (y, if c.eyebrow.is_empty() { String::new() } else { cut(m, c.eyebrow, EYEBROW, Weight::Bold, tw) });
         y += eyebrow_h;
+        let wide = title.iter().map(|l| m.width(l, size, Weight::Bold)).chain(sub.iter().map(|l| m.width(l, SUB, Weight::Regular))).fold(0.0, f32::max);
+        self.reach = ((wide / 60.0).ceil() * 60.0).min(tw);
         self.figure = figure.map(|size| (y, size, c.figure.0.to_string(), c.figure.1.to_string()));
         self.title = title.into_iter().enumerate().map(|(i, l)| (y + i as f32 * line, l)).collect();
         y += title_h + if sub.is_empty() { 0.0 } else { 7.0 };
@@ -215,10 +219,9 @@ impl Head {
         let (x, tw) = (self.text.0 - self.x, self.text.1);
         let mut spots = [Spot::default(); SPOTS];
         let lines = |l: &[(f32, String)], h: f32| match (l.first(), l.last()) {
-            (Some(a), Some(b)) => (x, a.0, tw, b.0 + h - a.0),
+            (Some(a), Some(b)) => (x, a.0, self.reach, b.0 + h - a.0),
             _ => R::default(),
         };
-        // As wide as the text may get: another title of the same size uses the same one.
         spots[0] = Spot { r: if self.eyebrow.1.is_empty() { R::default() } else { (x, self.eyebrow.0, tw.min(300.0), theme::line(EYEBROW_H)) }, ink: Ink::Accent, least: 4.8 };
         spots[1] = Spot { r: lines(&self.title, theme::line(self.title_size * TITLE_LINE)), ink: Ink::Text, least: 3.0 };
         if let Some((y, size, s, _)) = &self.figure {

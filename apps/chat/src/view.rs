@@ -11,7 +11,7 @@ use std::rc::Rc;
 use lite_core::theme::c;
 use lite_ui::backdrop::{self, Backdrop, Backdrops, Fade, Spec};
 use lite_ui::button::{ButtonKind, IconButton};
-use lite_ui::canvas::{fill_rect, fill_rrect};
+use lite_ui::canvas::{clipped, fill_rect, fill_rrect};
 use lite_ui::chat::{self, AskOption, AskSpec, AskView, PictureRow, ResultRow, StepDetails, StepRow, StepsHead};
 use lite_ui::color::oklch;
 use lite_ui::field::TextField;
@@ -36,6 +36,8 @@ const LINE_LEAD: f32 = 3.0;
 const LINE_TAIL: f32 = 7.0;
 /// Under the head of a fold and under its text.
 pub const FOLD_GAP: f32 = GAP - LINE_TAIL;
+/// Corners of a block of code.
+const CODE_R: f32 = 10.0;
 /// Where a user bubble may reach, as a share of the width.
 const USER_SHARE: f32 = 0.82;
 
@@ -174,7 +176,14 @@ pub fn md_paint(cv: &mut Canvas, text: &mut Text, a: &Md, ox: f32, oy: f32, maxw
             md::Deco::Code { first, last, x } => {
                 let top = if first { 2.0 } else { 0.0 };
                 let bot = if last { 2.0 } else { 0.0 };
-                fill_rect(cv, ox + x, ly + top, maxw - x, line.h - top - bot, c("chat.code_background"));
+                let (r, ground) = ((ox + x, ly + top, maxw - x, line.h - top - bot), c("chat.code_background"));
+                if first || last {
+                    // Round at the block's ends: the rest of the shape lies past this line.
+                    let (up, down) = (if first { 0.0 } else { CODE_R }, if last { 0.0 } else { CODE_R });
+                    clipped(cv, r, |cv| fill_rrect(cv, r.0, r.1 - up, r.2, r.3 + up + down, CODE_R, ground));
+                } else {
+                    fill_rect(cv, r.0, r.1, r.2, r.3, ground);
+                }
             }
             md::Deco::Rule { x } => fill_rect(cv, ox + x, ly + 7.0, maxw - x, 1.0, c("chat.rule")),
             md::Deco::Table { top, head, x, w } => {

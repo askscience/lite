@@ -117,7 +117,7 @@ pub fn fold_head(cv: &mut Canvas, text: &mut Text, r: R, label: &str, open: bool
 /// The small arrow after a line that opens.
 fn chevron(cv: &mut Canvas, cx: f32, cy: f32, open: bool) {
     let draw = if open { crate::icons::chevron_up } else { crate::icons::chevron_down };
-    draw(cv, cx, cy, 12.0, theme::current().color("palette.muted"));
+    draw(cv, cx, cy, 16.0, theme::current().color("palette.muted"));
 }
 
 /// The body of an open thinking fold: a hairline at the left and the trace,
@@ -515,7 +515,7 @@ pub fn picture_row(cv: &mut Canvas, text: &mut Text, r: R, spec: &PictureRow, ho
     }
     let foot = r.1 + r.3;
     let small = if spec.small.is_empty() { 0.0 } else { 20.0 };
-    text.draw_fit(cv, spec.title, x, baseline(foot - 13.0 - small - 25.0, 25.0, 17.0), 17.0, Weight::Bold, Color::WHITE, room);
+    text.draw_fit(cv, spec.title, x, baseline(foot - 13.0 - small - 27.0, 25.0, 17.0), 17.0, Weight::Bold, Color::WHITE, room);
     if small > 0.0 {
         text.draw_fit(cv, spec.small, x, baseline(foot - 13.0 - 21.0, 20.0, 12.0), 12.0, Weight::Regular, fade(Color::WHITE, 0.8), room);
     }

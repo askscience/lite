@@ -122,8 +122,8 @@ fn work_line(c: &Contact) -> String {
     v.join(" · ")
 }
 
-/// Lays out contact `c` on a page `w` wide that starts at `x`.
-fn lay_contact(d: &mut DetailLay, text: &Text, c: &Contact, account: Option<&str>, x: f32, w: f32) {
+/// Lays out contact `c` on a page `w` wide that starts at `x`, its name `title_size` tall.
+fn lay_contact(d: &mut DetailLay, text: &Text, c: &Contact, account: Option<&str>, x: f32, w: f32, title_size: f32) {
     let first = |l: &[Labeled]| l.iter().map(|p| p.value.trim().to_string()).find(|s| !s.is_empty());
     (d.mail, d.phone) = (first(&c.emails), first(&c.phones));
     d.photo = if c.has_photo { format!("{}:{}", c.id, c.photo_rev) } else { String::new() };
@@ -144,7 +144,7 @@ fn lay_contact(d: &mut DetailLay, text: &Text, c: &Contact, account: Option<&str
     d.title = display_name(c);
     let kind = if c.has_photo { Kind::Face } else { Kind::Plain };
     d.head.x = x;
-    d.head.layout(text, w, &Content { kind, title: &d.title, sub: &work_line(c), actions, min_height: HEAD_H, ..Content::default() });
+    d.head.layout(text, w, &Content { kind, title: &d.title, sub: &work_line(c), actions, min_height: HEAD_H, title_size, ..Content::default() });
 
     // The values.
     let mut rows: Vec<(&'static str, String, String, Option<String>)> = Vec::new();
@@ -221,7 +221,7 @@ impl Contacts {
         self.lay.dbody = d;
         let account = self.detail.as_ref().and_then(|c| c.account_id.as_deref()).map(|id| self.accounts.iter().find(|a| a.id == id).map(|a| a.label.as_str()).unwrap_or("CardDAV"));
         if let Some(c) = &self.detail {
-            lay_contact(&mut self.dlay, &self.text, c, account, d.0, d.2);
+            lay_contact(&mut self.dlay, &self.text, c, account, d.0, d.2, parts::title_size(self.w));
         } else {
             self.dlay.height = 0.0;
         }
