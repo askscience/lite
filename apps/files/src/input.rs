@@ -305,10 +305,10 @@ impl Files {
                 }
                 if inside(self.lay.side, x, y) && (!self.panes.is_stacked() || self.panes.top() == Pane::Places) {
                     if self.side_scroll.by(dy) {
-                        cx.mark_area(self.id, self.lay.side_view);
+                        cx.mark_scroll(self.id, self.lay.side_view, &self.side_scroll);
                     }
                 } else if inside(self.lay.body, x, y) && self.folder_live() && self.scroll.by(dy) {
-                    cx.mark_area(self.id, self.lay.body);
+                    cx.mark_scroll(self.id, self.lay.body, &self.scroll);
                 }
             }
             _ => {}
@@ -1859,7 +1859,7 @@ impl Files {
             code::PAGE_UP | code::PAGE_DOWN => {
                 let dy = self.lay.body.3 * 0.85 * if k.code == code::PAGE_DOWN { 1.0 } else { -1.0 };
                 if self.scroll.by(dy) {
-                    cx.mark_area(self.id, self.lay.body);
+                    cx.mark_scroll(self.id, self.lay.body, &self.scroll);
                 }
             }
             _ if k.ch == Some(' ') => {

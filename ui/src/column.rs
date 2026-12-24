@@ -378,8 +378,10 @@ impl<K: Copy + PartialEq> Column<K> {
     pub fn empty(&mut self, text: &Text, icon: IconFn, title: &str, body: &str) {
         let mut state = Empty::default();
         self.y += 18.0;
-        let h = state.layout(text, body, self.width());
-        self.put((PAD, self.y, self.width(), h), Cell::Empty { state, icon, title: title.into(), body: body.into() }, None);
+        // Under the middle of the page, not of the column its text stands in.
+        let w = (self.view.2 - 2.0 * (PAD + self.shift) - self.after).max(40.0);
+        let h = state.layout(text, body, w);
+        self.put((PAD, self.y, w, h), Cell::Empty { state, icon, title: title.into(), body: body.into() }, None);
         self.y += h + 18.0;
     }
 

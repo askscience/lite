@@ -52,7 +52,7 @@ use lite_ui::dialog;
 use lite_ui::feedback::{self, Empty, Snack, Tone};
 use lite_ui::menu::{Menu, Select};
 use lite_ui::textarea::{TaEvent, TaStyle, TextArea};
-use lite_ui::head::tone_down;
+use lite_ui::head::{still_tone, tone_down};
 use lite_ui::parts::{self, PageTitle};
 use lite_ui::tint::Tint;
 use lite_ui::compact::Action;
@@ -1083,9 +1083,16 @@ impl Tasks {
         }
     }
 
+    /// The column of lists scrolled, or is on its way.
+    fn mark_rail_moved(&self, cx: &mut Cx<Self>) {
+        if let Some(r) = self.rail_view() {
+            cx.mark_scroll(self.id, r, &self.scroll_rail);
+        }
+    }
+
     /// A page scrolled: it moves, and the top may turn into a bar over the whole window.
-    fn mark_scrolled(&self, cx: &mut Cx<Self>, r: R) {
-        cx.mark_area(self.id, r);
+    fn mark_scrolled(&self, cx: &mut Cx<Self>, r: R, scroll: &Scroll) {
+        cx.mark_scroll(self.id, r, scroll);
         if self.barred() != self.was_barred {
             cx.mark_area(self.id, self.top.area());
         }
@@ -1174,11 +1181,12 @@ impl Tasks {
     fn paint_rail(&mut self, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
         let (Some(l), Some(r)) = (self.lay.rail, self.rail_view()) else { return };
         if self.panes.is_stacked() {
-            tone_down(cv, (l.0, l.1, l.2, 190.0));
+            still_tone(cv, (l.0, l.1, l.2, 190.0));
         } else {
             parts::side_ground(cv, l);
         }
         let muted = theme::current().color("palette.muted");
+        self.scroll_rail.pane(cv, r);
         let off = self.scroll_rail.offset();
         let Tasks { nav, text, fx, view, lists_head, .. } = self;
         for (i, row) in nav.iter().enumerate() {
@@ -1211,6 +1219,7 @@ impl Tasks {
         let accent = th.accent_ink();
         let warn = th.color("tasks.warn");
         let pad = self.lay.pad;
+        self.scroll_list.pane(cv, r);
         let off = self.scroll_list.offset().round();
         tone_down(cv, (r.0, r.1 - off, r.2, TONE_H));
         self.page.paint(cv, &mut self.text, -off);
@@ -1328,10 +1337,11 @@ impl Tasks {
         let muted = th.color("palette.muted");
         let accent = th.color("palette.accent");
         let body = r;
+        self.scroll_detail.pane(cv, r);
         let dy = body.1 - self.scroll_detail.offset().round();
         // Alone on the page it has the page's tone; beside the tasks it is on the page.
         if self.lay.back.is_some() {
-            tone_down(cv, (r.0, r.1, r.2, TONE_H));
+            tone_down(cv, (r.0, dy, r.2, TONE_H));
         }
         let at = |rr: R| (rr.0, rr.1 + dy, rr.2, rr.3);
         let push = |hits: &mut Vec<(R, Hit)>, rr: R, h: Hit| {
@@ -2812,17 +2822,17 @@ impl App for Tasks {
                     return;
                 }
                 let detail_body = self.lay.detail.filter(|_| self.pane_live(Pane::Detail));
-                if let Some(r) = self.lay.rail.filter(|r| inside(*r, x, y) && self.pane_live(Pane::Rail)) {
+                if self.lay.rail.filter(|r| inside(*r, x, y) && self.pane_live(Pane::Rail)).is_some() {
                     if self.scroll_rail.by(dy) {
-                        cx.mark_area(id, r);
+                        self.mark_rail_moved(cx);
                     }
                 } else if let Some(r) = self.lay.stage.filter(|r| inside(*r, x, y) && self.pane_live(Pane::Stage)) {
                     if self.scroll_list.by(dy) {
-                        self.mark_scrolled(cx, r);
+                        self.mark_scrolled(cx, r, &self.scroll_list);
                     }
                 } else if let Some(r) = detail_body.filter(|r| inside(*r, x, y)) {
                     if self.scroll_detail.by(dy) {
-                        self.mark_scrolled(cx, r);
+                        self.mark_scrolled(cx, r, &self.scroll_detail);
                     }
                 }
             }
@@ -2908,18 +2918,15 @@ impl App for Tasks {
         for h in running {
             self.mark_hit(cx, h);
         }
-        if self.scroll_rail.running() {
-            self.mark_rail(cx);
+        // In a narrow window all have the same place: the one that shows.
+        if self.pane_live(Pane::Rail) {
+            self.mark_rail_moved(cx);
         }
-        if self.scroll_list.running() {
-            if let Some(r) = self.lay.stage {
-                self.mark_scrolled(cx, r);
-            }
+        if let Some(r) = self.lay.stage.filter(|_| self.pane_live(Pane::Stage)) {
+            self.mark_scrolled(cx, r, &self.scroll_list);
         }
-        if self.scroll_detail.running() {
-            if let Some(r) = self.lay.detail {
-                self.mark_scrolled(cx, r);
-            }
+        if let Some(r) = self.lay.detail.filter(|_| self.pane_live(Pane::Detail)) {
+            self.mark_scrolled(cx, r, &self.scroll_detail);
         }
     }
 

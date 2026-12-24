@@ -379,10 +379,24 @@ impl Chat {
         self.damage(cx, a);
     }
 
+    /// The conversation shown.
+    fn talk_scroll(&self) -> &Scroll {
+        self.peek.as_ref().map_or(&self.scroll, |p| &p.scroll)
+    }
+
+    /// The conversation scrolled, or is on its way: what is there moves. Docked, the chat
+    /// is no window and is painted again.
+    fn damage_scrolled(&mut self, cx: &mut Cx<Self>) {
+        let Some(id) = self.id else { return };
+        if self.under_top() != self.barred || self.place == Place::Docked {
+            return self.damage_page(cx);
+        }
+        cx.mark_scroll(id, self.area(), self.talk_scroll());
+    }
+
     /// Whether the conversation is under the top.
     fn under_top(&self) -> bool {
-        let offset = self.peek.as_ref().map_or(self.scroll.offset(), |p| p.scroll.offset());
-        !self.listing() && offset > TALK_TOP - top::H
+        !self.listing() && self.talk_scroll().offset() > TALK_TOP - top::H
     }
 
     fn check_bar(&mut self, cx: &mut Cx<Self>) {
@@ -1256,6 +1270,13 @@ impl Chat {
         self.damage_list(cx);
     }
 
+    fn list_scrolled(&self, cx: &mut Cx<Self>) {
+        match self.id {
+            Some(id) if self.place == Place::Window => self.chats.column.mark(cx, id),
+            _ => self.damage_list(cx),
+        }
+    }
+
     fn damage_list(&self, cx: &mut Cx<Self>) {
         let a = self.chats.column.area();
         self.damage(cx, (0.0, 0.0, a.2, self.h));
@@ -1850,10 +1871,12 @@ impl Chat {
             return self.keep_hits(Zone::Composer);
         }
         let deep = if self.place == Place::Docked { 190.0 } else { 260.0 };
-        head::tone_down(cv, (a.0, 0.0, a.2, deep));
+        head::still_tone(cv, (a.0, 0.0, a.2, deep));
         if self.peek.is_some() {
+            self.talk_scroll().pane(cv, a);
             return self.paint_peek(cv);
         }
+        self.scroll.pane(cv, a);
         self.paint_conversation(cv);
         self.paint_composer(cv);
     }
@@ -1867,7 +1890,7 @@ impl Chat {
         if beside {
             parts::side_ground(cv, (0.0, 0.0, w, self.h));
         } else {
-            head::tone_down(cv, (0.0, 0.0, w, 190.0));
+            head::still_tone(cv, (0.0, 0.0, w, 190.0));
         }
         self.hits.push(((0.0, top::H, w, self.h - top::H), Hit::Side));
         let fr = self.find_rect();
@@ -1927,6 +1950,8 @@ impl Chat {
         let a = self.area();
         let b = self.box_rect();
         let from = b.1 - BOX_REACH;
+        // It stays while the talk scrolls under it.
+        lite_ui::slide::fixed(cv, (a.0, from, a.2, self.h - from), false);
         if !cv.visible(a.0, from, a.2, self.h - from) {
             return self.keep_hits(Zone::Composer);
         }
@@ -2075,6 +2100,7 @@ impl Chat {
             pk.scroll.paint_bar(cv, a);
         }
         let foot = BOX_REACH + BOX_PAD + PILL_H;
+        lite_ui::slide::fixed(cv, (a.0, self.h - foot, a.2, foot), false);
         fade_foot(cv, (a.0, self.h - foot, a.2, foot));
         let b = Button::new(t("lite.chat.continue"), ButtonKind::Primary);
         let bw = b.width(text);
@@ -2533,13 +2559,13 @@ impl App for Chat {
                 }
                 if self.listing() || self.split() && x < SIDE {
                     if self.chats.column.wheel(x, y, dy) {
-                        self.damage_list(cx);
+                        self.list_scrolled(cx);
                     }
                     return;
                 }
                 if let Some(p) = self.peek.as_mut() {
                     if p.scroll.by(dy) {
-                        self.damage_page(cx);
+                        self.damage_scrolled(cx);
                     }
                     return;
                 }
@@ -2554,7 +2580,7 @@ impl App for Chat {
                     // Back at the bottom: follow again.
                     let max = (self.content_height() - a.3).max(0.0);
                     self.follow = dy > 0.0 && self.scroll.offset() + dy >= max - 2.0;
-                    self.damage_page(cx);
+                    self.damage_scrolled(cx);
                 }
             }
             _ => {}
@@ -2654,7 +2680,7 @@ impl App for Chat {
                 let dy = if k.code == code::PAGE_UP { -a.3 * 0.8 } else { a.3 * 0.8 };
                 if self.scroll.by(dy) {
                     self.follow = false;
-                    self.damage_page(cx);
+                    self.damage_scrolled(cx);
                 }
                 return;
             }
@@ -2817,8 +2843,8 @@ impl App for Chat {
                 self.damage(cx, inflate(r, 2.0));
             }
         }
-        if self.scroll.running() || self.peek.as_ref().is_some_and(|p| p.scroll.running()) {
-            self.damage_page(cx);
+        if self.talk_scroll().running() || self.place == Place::Window {
+            self.damage_scrolled(cx);
         }
         if self.chats.nav.tick() {
             if !self.chats.nav.running() {
@@ -2826,8 +2852,8 @@ impl App for Chat {
             }
             self.damage_all(cx);
         }
-        if self.chats.column.running() {
-            self.damage_list(cx);
+        if self.chats.column.running() || self.place == Place::Window {
+            self.list_scrolled(cx);
         }
         if let Some(fc) = self.chooser.as_mut() {
             let ev = fc.tick();

@@ -60,7 +60,9 @@ pub(crate) fn begin_turn() {
     if let Some(t) = at {
         FRAME_LAST.with(|l| l.set(Some(t)));
     }
-    FRAME_NOW.with(|n| n.set(at));
+    // One time for the whole turn in any case: the parts of a picture painted one after
+    // another show the same moment.
+    FRAME_NOW.with(|n| n.set(Some(at.unwrap_or(real))));
 }
 
 /// Ends the frame part of a loop turn: what follows (input, messages) is

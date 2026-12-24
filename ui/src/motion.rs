@@ -373,7 +373,7 @@ fn curve() -> Ease {
 }
 
 /// The same place, give or take rounding.
-fn near(a: R, b: R) -> bool {
+pub(crate) fn near(a: R, b: R) -> bool {
     let n = |x: f32, y: f32| (x - y).abs() < 1.5;
     n(a.0, b.0) && n(a.1, b.1) && n(a.2, b.2) && n(a.3, b.3)
 }

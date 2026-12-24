@@ -294,6 +294,8 @@ pub struct View {
     reveal: Option<&'static str>,
     /// The setting found last and when, marked for a moment.
     pub found: Option<(&'static str, Instant)>,
+    /// Whether the top was a bar when it was painted last.
+    was_barred: bool,
     /// Paint again once more (after a reveal scrolled).
     again: bool,
     pub lines: Vec<(usize, usize)>,
@@ -373,6 +375,11 @@ impl View {
         self.search.is_empty() && !self.at_list()
     }
 
+    /// Whether the page is under the top.
+    fn barred(&self) -> bool {
+        self.page_on() && top::scrolled(self.scroll.offset())
+    }
+
     /// The page's name: a tool server's own on its page.
     fn page_title(&self) -> String {
         self.tools.title().filter(|_| self.cat == Cat::Tools).unwrap_or(self.cat.title()).to_string()
@@ -437,7 +444,8 @@ impl View {
         let fill = self.fill();
         self.top.layout(&self.text, w, &fill);
         self.hits.extend(self.top.hits().filter_map(|(r, h)| Some((r, h?))));
-        let barred = self.page_on() && top::scrolled(self.scroll.offset());
+        let barred = self.barred();
+        self.was_barred = barred;
         let title = if barred { self.page_title() } else { String::new() };
         let fx = &self.fx;
         self.top.paint(cv, &mut self.text, &fill, Some(Mini { picture: None, title: &title }), barred, |h| fx.get(h), 0.0);
@@ -505,6 +513,7 @@ impl View {
         let (x, w) = (r.0 + pad - parts::ROW_PAD, (r.2 - 2.0 * pad).min(COLUMN) + 2.0 * parts::ROW_PAD);
         self.title.layout(&self.text, (r.0 + pad, TITLE_TOP, w - 2.0 * parts::ROW_PAD), TITLE, title, "", 0);
         let head = (TITLE_TOP + self.title.h + TITLE_GAP - 8.0).round();
+        self.list_scroll.pane(cv, area);
         self.list_scroll.layout(head + n as f32 * parts::ROW_TWO + PAGE_FOOT, area.3);
         let top = area.1 - self.list_scroll.offset();
         clipped(cv, area, |cv| {
@@ -533,6 +542,7 @@ impl View {
         let cx = r.0 + pad;
         let body = (r.0, top::H, r.2, r.3 - top::H);
         self.body = body;
+        self.scroll.pane(cv, body);
         self.title.layout(&self.text, (cx, TITLE_TOP, cw), TITLE, &self.page_title(), "", 0);
         let start = body.1 - self.scroll.offset();
         let first = (start + TITLE_TOP + self.title.h + TITLE_GAP).round();
@@ -767,6 +777,21 @@ struct SettingsApp {
 }
 
 impl SettingsApp {
+    /// The page, the list or the categories scrolled, or are on their way: what is there
+    /// moves. The top is painted too when its bar comes or goes.
+    fn mark_scrolled(&self, cx: &mut Cx<Self>, id: Id) {
+        if self.v.barred() != self.v.was_barred {
+            return cx.mark(id);
+        }
+        // In a narrow window both have the same place: the one that shows.
+        if self.v.page_on() {
+            cx.mark_scroll(id, self.v.body, &self.v.scroll);
+        } else {
+            cx.mark_scroll(id, self.v.list_area, &self.v.list_scroll);
+        }
+        self.v.side.mark(cx, id);
+    }
+
     /// Opens the window, or brings it forward.
     fn open(&mut self, cx: &mut Cx<Self>) {
         if self.id.is_some() {
@@ -1505,7 +1530,7 @@ impl App for SettingsApp {
                     self.v.list_scroll.by(dy)
                 };
                 if moved {
-                    cx.mark(id);
+                    self.mark_scrolled(cx, id);
                 }
             }
             _ => {}
@@ -1754,10 +1779,11 @@ impl App for SettingsApp {
             self.v.found = None;
         }
         self.fx_running = !running.is_empty() || switching || scrolling || sliding || found;
-        if scrolling || sliding {
+        if sliding || self.v.tools.scrolls() {
             cx.mark(id);
             return;
         }
+        self.mark_scrolled(cx, id);
         if found {
             if let Some((key, _)) = self.v.found {
                 let base = self.v.body.1 - self.v.scroll.offset();
@@ -1894,6 +1920,7 @@ fn main() {
                 marks: Vec::new(),
                 reveal: None,
                 found: None,
+                was_barred: false,
                 again: false,
                 lines: Vec::new(),
                 fx: Fades::default(),

@@ -120,7 +120,7 @@ pub struct GridLay {
 
 impl GridLay {
     fn hours_top(&self) -> f32 {
-        self.top + self.head_h + self.strip_h
+        (self.top + self.head_h + self.strip_h).round()
     }
 
     fn col_x(&self, i: usize) -> f32 {
@@ -235,12 +235,13 @@ pub fn paint_title(c: &mut Cal, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>, dy: f
 /// The page's tone, going over to the page under its title.
 fn ground(c: &Cal, cv: &mut Canvas, w: f32, h: f32, dy: f32) {
     if dy + h > 0.0 && cv.visible(0.0, dy, w, h) {
-        head::tone_down(cv, (0.0, dy, w, h.min(c.h - dy)));
+        head::tone_down(cv, (0.0, dy, w, h));
     }
 }
 
 pub fn paint_month(c: &mut Cal, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
     let w = c.main_w();
+    c.scroll.pane(cv, (0.0, 0.0, w, c.h));
     let dy = -c.scroll.offset().round();
     ground(c, cv, w, c.month.content_h, dy);
     paint_title(c, cv, hits, dy);
@@ -290,10 +291,16 @@ pub fn paint_month(c: &mut Cal, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
     }
 }
 
+/// Where the coming days scroll.
+pub fn side_view(c: &Cal) -> R {
+    let a = c.side_list();
+    (a.0 - SIDE_PAD, lite_ui::top::H, a.2 + 2.0 * SIDE_PAD, c.h - lite_ui::top::H)
+}
+
 /// The coming days: beside the month, or (narrow) a page of their own over it.
 pub fn paint_side(c: &mut Cal, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
     if c.panes.is_stacked() {
-        ground(c, cv, c.w, TONE_H, 0.0);
+        head::still_tone(cv, (0.0, 0.0, c.w, TONE_H.min(c.h)));
     } else {
         let x = c.main_w();
         parts::side_ground(cv, (x, 0.0, c.w - x, c.h));
@@ -301,9 +308,10 @@ pub fn paint_side(c: &mut Cal, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
     let area = c.side_list();
     let top = area.1 - c.detail_scroll.offset().round();
     let view = (area.0, lite_ui::top::H, area.2, c.h - lite_ui::top::H);
+    c.detail_scroll.pane(cv, side_view(c));
     list_hits(c, hits, List::Side, top, view);
     if c.detail_scroll.scrolls() {
-        clipped(cv, (area.0 - SIDE_PAD, view.1, area.2 + 2.0 * SIDE_PAD, view.3), |cv| paint_list(c, cv, List::Side, area, top));
+        clipped(cv, side_view(c), |cv| paint_list(c, cv, List::Side, area, top));
         c.detail_scroll.paint_bar(cv, (area.0, view.1, area.2 + SIDE_PAD, view.3));
     } else {
         paint_list(c, cv, List::Side, area, top);
@@ -432,6 +440,7 @@ pub fn layout_agenda(c: &mut Cal) {
 }
 
 pub fn paint_agenda(c: &mut Cal, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
+    c.scroll.pane(cv, (0.0, 0.0, c.w, c.h));
     let dy = -c.scroll.offset().round();
     ground(c, cv, c.w, TONE_H, dy);
     paint_title(c, cv, hits, dy);
@@ -509,9 +518,10 @@ fn seg_rect(g: &GridLay, s: &Segment, off: f32) -> R {
 }
 
 pub fn paint_grid(c: &mut Cal, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
-    ground(c, cv, c.w, TONE_H, 0.0);
+    head::still_tone(cv, (0.0, 0.0, c.w, TONE_H.min(c.h)));
     paint_title(c, cv, hits, 0.0);
     let area = hours_area(c);
+    c.grid_scroll.pane(cv, area);
     let off = c.grid_scroll.offset().round();
     let foot = area.1 + area.3;
     // Where it can be pressed: the hours, then the events over them.
@@ -595,7 +605,7 @@ fn paint_days(c: &mut Cal, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
         let label = i18n::t("plugin.calendar.event.allDay");
         let shown = c.text.fit(label, 12.0, Weight::Regular, g.gutter - 14.0);
         c.text.draw_right(cv, &shown, g.gutter - 10.0, baseline(sy + 4.0, LANE_H, 12.0), 12.0, Weight::Regular, muted);
-        fill_rect(cv, g.gutter, sy + g.strip_h - 1.0, g.col_w * g.days.len() as f32, 1.0, th.color("palette.soft2"));
+        fill_rect(cv, g.gutter, g.hours_top() - 1.0, g.col_w * g.days.len() as f32, 1.0, th.color("palette.soft2"));
     }
     for (k, b) in g.bars.iter().enumerate() {
         let y = sy + 4.0 + b.lane as f32 * (LANE_H + 3.0);

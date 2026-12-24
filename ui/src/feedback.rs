@@ -15,7 +15,7 @@
 use std::hash::Hasher;
 use std::time::{Duration, Instant};
 
-use resvg::tiny_skia::{Color, FillRule, GradientStop, LineCap, PathBuilder, Point, RadialGradient, SpreadMode, Stroke, Transform};
+use resvg::tiny_skia::{Color, GradientStop, LineCap, PathBuilder, Point, RadialGradient, Rect, SpreadMode, Stroke, Transform};
 
 use crate::canvas::{fill_rrect, paint, Canvas};
 use crate::color::fade;
@@ -288,6 +288,8 @@ pub struct Empty {
 const DISC: f32 = 76.0;
 /// How far its light reaches.
 const HALO: f32 = 190.0;
+/// The narrowest state that stands on a page, not in a column.
+const PAGE: f32 = 345.0;
 const ICON: f32 = 26.0;
 const TITLE_SIZE: f32 = 14.0;
 const BODY: f32 = 14.0;
@@ -327,22 +329,26 @@ impl Empty {
         let w = area.2.clamp(40.0, 420.0);
         let h = self.layout(text, body, w);
         let y = area.1 + ((area.3 - h) / 2.0).clamp(24.0, 120.0);
-        self.paint_with(cv, text, ((area.0 + (area.2 - w) / 2.0).round(), y.round(), w, h), |cv, x, y, c| _ = crate::icon::draw(cv, icon, x, y, ICON, c), title, body);
+        self.paint_with(cv, text, ((area.0 + (area.2 - w) / 2.0).round(), y.round(), w, h), y.round() - area.1, |cv, x, y, c| _ = crate::icon::draw(cv, icon, x, y, ICON, c), title, body);
     }
 
     /// Paints the state from the top of `r` (laid out for `r.2` and `body` before).
     pub fn paint(&self, cv: &mut Canvas, text: &mut Text, r: R, icon: IconFn, title: &str, body: &str) {
-        self.paint_with(cv, text, r, |cv, x, y, c| icon(cv, x, y, ICON, c), title, body);
+        self.paint_with(cv, text, r, 0.0, |cv, x, y, c| icon(cv, x, y, ICON, c), title, body);
     }
 
-    fn paint_with(&self, cv: &mut Canvas, text: &mut Text, r: R, icon: impl FnOnce(&mut Canvas, f32, f32, Color), title: &str, body: &str) {
-        if !cv.visible(r.0, r.1, r.2, r.3) {
+    /// `above`: how much room there is over `r` for its light.
+    #[allow(clippy::too_many_arguments)]
+    fn paint_with(&self, cv: &mut Canvas, text: &mut Text, r: R, above: f32, icon: impl FnOnce(&mut Canvas, f32, f32, Color), title: &str, body: &str) {
+        let cx = r.0 + r.2 / 2.0;
+        // Its light starts over the icon.
+        if !cv.visible(r.0, r.1 - above, r.2, r.3.max(DISC / 2.0 + HALO) + above) {
             return;
         }
         let th = theme::current();
-        let cx = r.0 + r.2 / 2.0;
-        if th.content_color() > 0.0 {
-            halo(cv, r, th.color("palette.tone"));
+        // A column has a ground of its own.
+        if th.content_color() > 0.0 && r.2 >= PAGE {
+            halo(cv, r, above, th.color("palette.tone"));
         }
         fill_rrect(cv, cx - DISC / 2.0, r.1, DISC, DISC, th.round(24.0), th.color("palette.soft2"));
         icon(cv, cx, r.1 + DISC / 2.0, th.accent_ink());
@@ -371,15 +377,19 @@ impl Empty {
 }
 
 /// The light an empty state stands in: the page's tone round its icon, gone on every
-/// side before it meets anything.
-fn halo(cv: &mut Canvas, r: R, tone: Color) {
-    let reach = (r.2 / 2.0).min(HALO);
-    let at = Point::from_xy(r.0 + r.2 / 2.0, r.1 + DISC / 2.0);
-    let stops = vec![GradientStop::new(0.0, tone), GradientStop::new(1.0, fade(tone, 0.0))];
-    let (Some(shader), Some(path)) = (RadialGradient::new(at, at, reach, stops, SpreadMode::Pad, Transform::identity()), PathBuilder::from_circle(at.x, at.y, reach)) else { return };
-    let mut p = paint(tone);
-    p.shader = shader;
-    cv.fill_path(&path, &p, FillRule::Winding, Transform::identity(), None);
+/// side before it meets anything: `above` is the room over `r`.
+fn halo(cv: &mut Canvas, r: R, above: f32, tone: Color) {
+    let (cx, cy, wide) = (r.0 + r.2 / 2.0, r.1 + DISC / 2.0, (r.2 / 2.0).min(HALO));
+    let (up, down) = ((above + DISC / 2.0).min(HALO), HALO);
+    // Two halves, the upper one flatter where there is little room.
+    for (y, h) in [(cy - up, up), (cy, down)] {
+        let stops = vec![GradientStop::new(0.0, tone), GradientStop::new(1.0, fade(tone, 0.0))];
+        let (at, place) = (Point::from_xy(0.0, 0.0), Transform::from_row(wide, 0.0, 0.0, h, cx, cy));
+        let (Some(shader), Some(b)) = (RadialGradient::new(at, at, 1.0, stops, SpreadMode::Pad, place), Rect::from_xywh(cx - wide, y, 2.0 * wide, h)) else { return };
+        let mut p = paint(tone);
+        p.shader = shader;
+        cv.fill_rect(b, &p, Transform::identity(), None);
+    }
 }
 
 #[cfg(test)]
@@ -405,7 +415,7 @@ mod tests {
         let draw = |e: &Empty, text: &mut Text| {
             let mut pm = resvg::tiny_skia::Pixmap::new(200, 200).unwrap();
             let mut cv = Canvas::new(pm.as_mut(), 0, 0, 200, 200);
-            e.paint_with(&mut cv, text, (0.0, 0.0, 200.0, 200.0), |_, _, _, _| (), "Title", a);
+            e.paint_with(&mut cv, text, (0.0, 0.0, 200.0, 200.0), 0.0, |_, _, _, _| (), "Title", a);
             pm.data().to_vec()
         };
         let mut e = Empty::default();

@@ -12,13 +12,14 @@
 //! side.place(area, rows as f32 * 38.0, Some((chosen * 38.0, chosen * 38.0 + 36.0)));
 //! hits.extend((0..rows).filter_map(|i| Some((side.seen(side.row(i as f32 * 38.0, 36.0, 8.0))?, Hit::View(i)))));
 //! side.paint(cv, |cv| { /* data::nav_row(cv, .., side.row(..), ..) */ });
-//! // Pointer::Scroll: if side.wheel(x, y, dy) { cx.mark_area(id, side.area()) }
-//! // animating: side.running()
+//! // Pointer::Scroll: if side.wheel(x, y, dy) { side.mark(cx, id) }
+//! // tick: side.mark(cx, id); animating: side.running()
 //! ```
 //!
 //! In a narrow window the column is the first pane of a [`crate::panes::PaneStack`],
 //! or a strip of icons ([`crate::data::nav_icon`]); both scroll the same way.
 
+use crate::app::{App, Cx, Id};
 use crate::canvas::{clipped, Canvas};
 use crate::geom::{inside, R};
 use crate::scroll::Scroll;
@@ -95,6 +96,12 @@ impl SideColumn {
         self.scroll.reset();
     }
 
+    /// Repaints the column of surface `id` after a step of its scroll, moving the entries
+    /// that are there already ([`crate::slide`]); at rest it does nothing.
+    pub fn mark<A: App>(&self, cx: &mut Cx<A>, id: Id) {
+        cx.mark_scroll(id, self.area, &self.scroll);
+    }
+
     /// Draws the entries, cut to the column, and the scrollbar. `draw` does not run
     /// when the column is not in the damaged area.
     pub fn paint(&self, cv: &mut Canvas, draw: impl FnOnce(&mut Canvas)) {
@@ -102,6 +109,7 @@ impl SideColumn {
         if !cv.visible(a.0, a.1, a.2, a.3) {
             return;
         }
+        self.scroll.pane(cv, a);
         if self.scrolls() {
             clipped(cv, a, draw);
         } else {

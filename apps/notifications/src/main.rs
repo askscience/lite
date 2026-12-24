@@ -700,9 +700,8 @@ impl App for Notifications {
         lite_ui::glass::set_origin(None);
         let icons = &self.icons;
         let accent = theme::current().color("palette.accent");
-        for s in &self.shown {
-            Banner::shadow(cv, &s.layout);
-        }
+        let cards: Vec<R> = self.shown.iter().map(|s| s.layout.card).collect();
+        hudmenu::shadow_of(cv, &cards, hudmenu::card_radius());
         for s in &self.shown {
             let labels: Vec<&str> = s.buttons.iter().map(String::as_str).collect();
             let b = Banner { app: &s.e.app, title: &s.e.title, body: &s.e.body, actions: &labels, critical: s.e.urgency == Urgency::Critical };

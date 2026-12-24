@@ -35,7 +35,7 @@
 use resvg::tiny_skia::Pixmap;
 
 use crate::access::{self, Info};
-use crate::button::{IconButton, ICON, KEY_SMALL};
+use crate::button::{IconButton, ICON, KEY_REACH, KEY_SMALL};
 use crate::canvas::{fill_rect, Canvas};
 use crate::chrome;
 use crate::compact::{Action, Align, Toolbar};
@@ -268,7 +268,12 @@ impl<K: Copy + PartialEq> Top<K> {
     pub fn paint(&self, cv: &mut Canvas, text: &mut Text, fill: &Fill<K>, mini: Option<Mini>, bar: bool, hover: impl Fn(K) -> f32, more: f32) {
         let th = theme::current();
         crate::slide::fixed(cv, (0.0, 0.0, self.w, H), bar && th.color("palette.tone").alpha() >= 1.0);
-        if !cv.visible(0.0, 0.0, self.w, H) {
+        // The shadow of its key button falls on the page.
+        let foot = self.new.map_or(H, |(r, _)| r.1 + r.3 + KEY_REACH);
+        if foot > H {
+            crate::slide::fixed(cv, (0.0, H, self.w, foot - H), false);
+        }
+        if !cv.visible(0.0, 0.0, self.w, H.max(foot)) {
             return;
         }
         if bar {

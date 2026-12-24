@@ -12,7 +12,7 @@ use resvg::tiny_skia::Color;
 use crate::access::{self, Info};
 use crate::canvas::{fill_circle, fill_rrect, Canvas};
 use crate::color::{fade, mix, rgba};
-use crate::geom::R;
+use crate::geom::{inflate, R};
 use crate::icon;
 use crate::icons::IconFn;
 use crate::text::{Metrics, Text, Weight};
@@ -44,7 +44,7 @@ pub const ICON: f32 = 34.0;
 pub const ICON_GLYPH: f32 = 20.0;
 /// How far a key button reaches out of its rectangle: its shadow, and the little it
 /// grows under the pointer. Repaint this much around it when its hover changes.
-pub const KEY_REACH: f32 = 22.0;
+pub const KEY_REACH: f32 = 24.0;
 
 /// Text size of a [`button`].
 pub const BUTTON_TEXT: f32 = 14.0;
@@ -355,7 +355,9 @@ impl<'a> IconButton<'a> {
 
     /// Paints it centered in `r`. `hover` goes from 0 to 1.
     pub fn paint(&self, cv: &mut Canvas, r: R, hover: f32) {
-        if !cv.visible(r.0, r.1, r.2, r.3) {
+        // A key button's shadow reaches further than itself.
+        let all = if matches!(self.face, Face::Key) { inflate(r, KEY_REACH) } else { r };
+        if !cv.visible(all.0, all.1, all.2, all.3) {
             return;
         }
         access::add(cv, r, || Info::button("").icon(if let Glyph::Name(n) = self.glyph { n } else { "" }).on(self.active).disabled(self.disabled));

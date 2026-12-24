@@ -117,15 +117,26 @@ pub fn ground(cv: &mut Canvas, r: R, radius: f32, from: Color, to: Color) {
     body(cv, r, radius, from, to);
 }
 
-/// The soft shadow of a popup under a card at `r`, for a card painted some other way (or
-/// for several beside each other: first their shadows, then the cards). It falls within
-/// [`covers`].
+/// The soft shadow of a popup under a card at `r`, for a card painted some other way. It
+/// falls within [`covers`].
 pub fn shadow(cv: &mut Canvas, r: R, radius: f32) {
+    shadow_of(cv, &[r], radius);
+}
+
+/// One shadow under `cards` that stand one below the other, as wide as each other: painted
+/// before them, it is as deep between them as at their sides.
+pub fn shadow_of(cv: &mut Canvas, cards: &[R], radius: f32) {
     let th = theme::current();
-    if th.flag("style.shadows") {
-        let (reach, fall, dark) = shade();
-        let c = fade(th.color("palette.shade"), (dark * th.num("style.shadow_strength")).min(1.0));
-        widgets::popup_shadow(cv, r, radius, reach, fall, c);
+    let (Some(a), Some(z)) = (cards.first(), cards.last()) else { return };
+    if !th.flag("style.shadows") {
+        return;
+    }
+    let (reach, fall, dark) = shade();
+    let c = fade(th.color("palette.shade"), (dark * th.num("style.shadow_strength")).min(1.0));
+    widgets::popup_shadow(cv, (a.0, a.1, a.2, z.1 + z.3 - a.1), radius, reach, fall, c);
+    for two in cards.windows(2) {
+        let top = two[0].1 + two[0].3 - radius;
+        crate::canvas::fill_rect(cv, a.0, top, a.2, two[1].1 + radius - top, c);
     }
 }
 
@@ -148,7 +159,7 @@ pub fn card_radius() -> f32 {
 }
 
 /// A small card over the desktop (a notification): the ground of a popup without its
-/// [`shadow`], which goes first under all the cards that stand together.
+/// shadow, which goes first under all the cards that stand together ([`shadow_of`]).
 pub fn card(cv: &mut Canvas, r: R, to: Color) {
     access::card(cv, r);
     body(cv, r, card_radius(), theme::current().color("palette.tone"), to);

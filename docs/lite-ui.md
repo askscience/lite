@@ -46,7 +46,8 @@ a new program can use it without lite-core.
 | `picker` | `ColorPicker`: saturation and brightness square, hue and opacity bars, keeping the hue on greys |
 | `richtext` | a read-only rich text view: `Doc` of `Block`s (paragraphs of styled `Span`s with bold, italic, monospace and links; headings, list items, quotes, code blocks, rules, pictures), `layout` into lines for a width, `paint` (only the lines in the damaged area; pictures through a callback, a placeholder until they come), `hit` (links, pictures), `image_box`, `plain_lines` |
 | `screenmap` | `ScreenMap`: the screens of a desk drawn small, to drag into the places they stand in (Settings > Display); `attach`, `tidy`, `resized`: screens touch and never overlap |
-| `scroll` | `Scroll`: gliding scroll, scrollbar, `reveal` to bring rows into view, `jump` (no glide: a view that opens scrolled) |
+| `scroll` | `Scroll`: gliding scroll, scrollbar, `reveal` to bring rows into view, `jump` (no glide: a view that opens scrolled), `pane` (what scrolls, see [Scrolling](#scrolling)) |
+| `slide` | how a scrolled page moves the pixels it has; `fixed` for what an app paints over it |
 | `compact` | narrow windows: `is_compact`, `Compact`, `COMPACT_MAX` (700 px); `Toolbar`, a bar of `Action`s that drop their labels and fold into a "More" menu |
 | `panes` | `PaneStack`: panes side by side while wide, one at a time (sliding) when narrow; `back_button`, `edge` |
 | `pages` | `PageView`: a document's pages in one scrolling column at a zoom (fit width, fit page, zoom about a point, page and screen coordinates, `reveal`, binary-searched visible pages); `blit`, `blit_scaled`, `fill_cut` (pixels cut to a view without a layer) |
@@ -77,7 +78,7 @@ a new program can use it without lite-core.
 | `hitmap` | `scan` and `print`: an app's `hit_at` sampled on a grid into one box per target, printed as `<app> hit <target> x y w h` (the `debug hits` message that `scripts/click-test.py` and `scripts/check-hits.py` read) |
 | `back` | `BackStack`: one order for Escape, newest layer first |
 | `lock` | the session lock (`ext-session-lock-v1`): an app whose `locks_session` is true locks as it starts, gets one surface per output (`Cx::lock_surfaces`, outputs plugged in later too) and hears `session_lock`; only `Cx::unlock_session` ends it ([lock.md](lock.md)) |
-| `hudmenu` | the menus of the top bar (LiteAura's `hudMenuShared.js`): a menu says what it holds as a list of `Part`s (`Figure`: one large value or name with its unit, the line under it, round buttons or a switch; `Heading` with small buttons; `Slide`: icon or mute button, track, readout; `Row`: icon, title, sub line, value, lock, chosen with a check, busy, buttons that come on hover; `Note`, `Link`, `Own` for what the app paints), and a `Sheet` lays it out, scrolls it under its figure, tells what was pressed (`hit`, `along` a slider) and which areas changed (`show` returns `Fresh`), and paints it; the single pieces for popups with a layout of their own (`popup`, `card` (a small card over the desktop: a notification), `shadow` (the soft shadow under it, first for all the cards that stand together; `Cx::soft_shadow` gives it to a dialog's window), `label`, `row`, `note`, `icon_button`); `place` (under a bar button, kept on screen), `covers` (with its shadow) |
+| `hudmenu` | the menus of the top bar (LiteAura's `hudMenuShared.js`): a menu says what it holds as a list of `Part`s (`Figure`: one large value or name with its unit, the line under it, round buttons or a switch; `Heading` with small buttons; `Slide`: icon or mute button, track, readout; `Row`: icon, title, sub line, value, lock, chosen with a check, busy, buttons that come on hover; `Note`, `Link`, `Own` for what the app paints), and a `Sheet` lays it out, scrolls it under its figure, tells what was pressed (`hit`, `along` a slider) and which areas changed (`show` returns `Fresh`), and paints it; the single pieces for popups with a layout of their own (`popup`, `card` (a small card over the desktop: a notification), `shadow` (the soft shadow under one, `shadow_of` under several that stand together; `Cx::soft_shadow` gives it to a dialog's window), `label`, `row`, `note`, `icon_button`); `place` (under a bar button, kept on screen), `covers` (with its shadow) |
 | `notification` | notification cards (LiteAura's `notifications.js` and `notificationCenter.js`): `Banner` (icon, app, time, title, body, action buttons, close; critical with the accent edge) and `Row` (a history row with unread dot and remove button), each with `layout` then `paint`, so hit tests use the same rects |
 | `layout` | settings rows (LiteAura's `controlGroup`/`controlCard`) on cards: a `Row` (title, optional description, control size) is `place`d in a column at its `Pos` in the card (`Pos::of(i, n)`), the control beside the text or under it when there is no room (a title is never cut for its control); `paint_row` draws it with hover and a found highlight; `heading` (the title at the top of a card: the rows under it are `Pos::titled`), `section` (the title of a part made of cards), `group_card`, `Tiles` (cards around content whose height is known only once it is drawn) |
 | `preview` | the card that shows a file without opening it: `over` (over a window, or filling a narrow one), `place` (head with icon, name, line and buttons; body; foot), `paint` ([preview and transport](#preview-and-transport)) |
@@ -173,6 +174,39 @@ clicks lost in `scripts/click-test.py`, 0 after the fix). `scripts/check-hits.py
 lists the places where a paint skips a part after (or before) pushing hits, for
 review.
 
+### Scrolling
+
+A page that scrolls by a few rows shows almost the same picture. lite-ui moves the
+pixels that are there and has the app paint only the strip that came in and what stays
+in place over the page (the top, the scrollbar). Three calls:
+
+```rust
+// paint, always, also when another area is painted; the same view as below:
+self.scroll.pane(cv, self.lay.body);
+// tick, always (at rest it does nothing), and after `scroll.by`:
+cx.mark_scroll(id, self.lay.body, &self.scroll);
+// what the page shows changed: as before
+cx.mark_area(id, self.lay.body);
+```
+
+`view` is what the app cuts the page with (`canvas::clipped`), over a ground that does
+not move with something else: a flat page, or a head that scrolls with it. `Top`,
+`PlayerBar`, the scrollbar, the window's own buttons and every menu or dialog tell of
+themselves; what an app paints over the page by itself needs
+`slide::fixed(cv, r, solid)`; a tone that stays under a list is `head::still_tone`, and
+a `SideColumn` does all of it with `side.mark(cx, id)`. What cannot be moved is painted
+whole, without a word: a menu over the page, the keyboard's ring, glass over the wallpaper copy, a scale with a
+fraction, more than 70% of the view at once.
+
+Two panes of a narrow window often have the same rectangle, and an app may mark both: a
+view that two scrolls want at two places in one frame is painted whole, and a scroll at
+rest whose view shows another one gets one paint and is not heard again until it moves or
+shows. The app comes to rest whatever it marks.
+
+Check an app with `LITE_UI_CHECK_SCROLL=/some/folder`: every frame must be "the same".
+Anything else is something painted over the page that did not say so, or a
+change nobody marked.
+
 ### Cx
 
 | Method | Does |
@@ -190,6 +224,7 @@ review.
 | `mark_all()` | repaint every surface |
 | `any_shown()` | whether any surface is on screen |
 | `mark_area(id, r)` | repaint only `r` |
+| `mark_scroll(id, view, &scroll)` | `view` scrolled: move its pixels, paint what came in ([Scrolling](#scrolling)) |
 | `alpha_manager()` | `wp_alpha_modifier_v1`, for fades done by the compositor |
 | `pointer()` | which surface the pointer is on, and where |
 | `modifiers()` | Ctrl and Shift held now `(ctrl, shift)`, for Ctrl+click and Shift+click (a pointer event carries no modifiers) |
@@ -699,7 +734,8 @@ so an app hands its own icons the same way as lite-ui's. Every icon comes from
 the icon library by its LiteAura name ([icons.md](icons.md)):
 
 ```rust
-icon::draw(cv, "ui/trash", cx, cy, 18.0, muted);       // any catalog name
+icon::draw(cv, "ui/trash", cx, cy, 18.0, muted);       // any catalog name, in the ink of its list
+icon::draw_own(cv, "ui/folder", cx, cy, 40.0, muted);   // the thing itself: a coloured one keeps its colors
 icons::trash(cv, cx, cy, 18.0, muted);                 // the same, as an IconFn
 ```
 
@@ -1935,6 +1971,7 @@ window opens and shrinks like lite-ui's.
 |---|---|
 | `LITE_UI_FONT_DIR` | a folder searched first for the Roboto files |
 | `LITE_UI_TRACE=1` | prints the area, time, scale and the gap since the previous frame of every frame on stderr |
+| `LITE_UI_CHECK_SCROLL=1` | paints every scrolled frame whole as well and prints whether it is the same; with a folder instead of 1 it keeps the pictures that differ |
 | `LITE_UI_TRACE_INPUT=1` | prints every wl_pointer event, what the runtime handed the app, each window's card size and shadow margin, and the clicks apps report as acted (`app::trace_input`), on stderr; for `scripts/click-test.py` |
 | `LITE_UI_MOTION` | `off`, `simple` or `rich`: how much motion, whatever the machine |
 | `LITE_UI_SCALE` | draws every surface at this scale (1, 1.5, 2) whatever the compositor prefers |

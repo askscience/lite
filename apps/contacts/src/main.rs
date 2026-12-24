@@ -491,6 +491,16 @@ impl Contacts {
     /// Repaints the detail pane after a scroll, and the top when its bar comes or goes.
     pub fn mark_detail(&mut self, cx: &mut Cx<Self>) {
         cx.mark_area(self.id, self.lay.detail);
+        self.mark_bar(cx);
+    }
+
+    /// The detail pane scrolled, or is on its way: its pixels move.
+    fn mark_scrolled(&mut self, cx: &mut Cx<Self>) {
+        cx.mark_scroll(self.id, self.lay.dbody, &self.detail_scroll);
+        self.mark_bar(cx);
+    }
+
+    fn mark_bar(&mut self, cx: &mut Cx<Self>) {
         let bar = self.is_barred();
         if std::mem::replace(&mut self.barred, bar) != bar {
             cx.mark_area(self.id, (0.0, 0.0, self.w, top::H));
@@ -1627,10 +1637,10 @@ impl App for Contacts {
                 }
                 if inside(self.lay.body, x, y) && self.pane_live(Pane::List) {
                     if self.list_scroll.by(dy) {
-                        cx.mark_area(id, self.lay.body);
+                        cx.mark_scroll(id, self.lay.body, &self.list_scroll);
                     }
                 } else if inside(self.lay.dbody, x, y) && self.pane_live(Pane::Detail) && self.detail_scroll.by(dy) {
-                    self.mark_detail(cx);
+                    self.mark_scrolled(cx);
                 }
             }
             _ => {}
@@ -1717,11 +1727,11 @@ impl App for Contacts {
         for h in running {
             self.mark_hit(cx, h);
         }
-        if self.list_scroll.running() {
-            cx.mark_area(self.id, self.lay.body);
+        if self.pane_live(Pane::List) {
+            cx.mark_scroll(self.id, self.lay.body, &self.list_scroll);
         }
-        if self.detail_scroll.running() {
-            self.mark_detail(cx);
+        if self.pane_live(Pane::Detail) {
+            self.mark_scrolled(cx);
         }
         if self.dialog_scrolling() {
             cx.mark(self.id);

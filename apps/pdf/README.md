@@ -28,7 +28,7 @@ The desktop entry opens `application/pdf` (`%f`, `file://` URIs work too).
   out, the zoom box (fit width, fit page, 50 to 300 %), zoom in, find, the
   note, text and pen tools, Comments, undo, redo, save; More holds shapes, links,
   print and open. What a narrower window has no room for goes into More too: at
-  700 px and under the bar keeps the rail, the page box, Comments and Save.
+  700 px and under the bar keeps the rail, Comments and Save.
 - **Pages** (`lite_ui::pages::PageView`): one scrolling column, fit width by
   default (at most 200 %), Ctrl+wheel and Ctrl+= / Ctrl+- zoom about the
   pointer, Shift+wheel or the arrows scroll sideways when the page is wider,

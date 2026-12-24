@@ -393,6 +393,16 @@ pub fn tone_down(cv: &mut Canvas, r: R) {
     }
 }
 
+/// [`tone_down`] for a page whose content scrolls while its ground stays, as a column
+/// under a field does: a step of the scroll paints the ground again where it is
+/// ([`crate::slide`]).
+pub fn still_tone(cv: &mut Canvas, r: R) {
+    if theme::current().content_color() > 0.0 {
+        crate::slide::fixed(cv, r, false);
+    }
+    tone_down(cv, r);
+}
+
 /// Whether something shows through the page of a window.
 fn see_through() -> bool {
     theme::base().window_opacity() < 0.999

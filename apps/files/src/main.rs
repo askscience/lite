@@ -1064,16 +1064,17 @@ impl App for Files {
         for h in running {
             self.mark_hit(cx, h);
         }
-        if self.scroll.running() {
-            cx.mark_area(self.id, self.lay.body);
+        // In a narrow window both have the same place: the one that shows.
+        if self.folder_live() {
+            cx.mark_scroll(self.id, self.lay.body, &self.scroll);
         }
         let barred = view::barred(self);
         if barred != self.barred {
             self.barred = barred;
             cx.mark_area(self.id, self.top.area());
         }
-        if self.side_scroll.running() {
-            cx.mark_area(self.id, self.lay.side_view);
+        if !self.panes.is_stacked() || self.panes.top() == Pane::Places {
+            cx.mark_scroll(self.id, self.lay.side_view, &self.side_scroll);
         }
         if !self.pending_out.is_empty() {
             self.jobs_done(cx);

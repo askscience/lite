@@ -266,7 +266,8 @@ impl Contacts {
             return;
         }
         if self.mode != Mode::View {
-            head::tone_down(cv, (d.0, d.1, d.2, GROUND_H));
+            head::still_tone(cv, (d.0, d.1, d.2, GROUND_H));
+            self.detail_scroll.pane(cv, self.lay.dbody);
             return self.paint_editor(cv);
         }
         if self.detail.is_none() {
@@ -277,6 +278,7 @@ impl Contacts {
             }
             return;
         }
+        self.detail_scroll.pane(cv, d);
         let off = self.detail_scroll.offset();
         let made = self.portrait(cv.scale());
         let Contacts { dlay, text, fx, .. } = self;
