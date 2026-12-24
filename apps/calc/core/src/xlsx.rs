@@ -979,12 +979,32 @@ fn wide_ref(s: &str) -> Option<Pos> {
 /// Whether a part is a sheet this app shows: one of cells, or one that is all chart, which
 /// is shown as a sheet with that chart on it.
 pub fn is_sheet(xml: &str) -> bool {
-    Document::parse(xml).map_or(true, |d| matches!(d.root_element().tag_name().name(), "worksheet" | "chartsheet"))
+    matches!(root(xml), "worksheet" | "chartsheet" | "")
+}
+
+/// The name of the outermost element, without reading the rest: a sheet may be large.
+fn root(xml: &str) -> &str {
+    let mut rest = xml;
+    while let Some(at) = rest.find('<') {
+        rest = &rest[at..];
+        let end = match rest {
+            r if r.starts_with("<?") => "?>",
+            r if r.starts_with("<!--") => "-->",
+            r if r.starts_with("<!") => ">",
+            r => {
+                let name = r[1..].split(|c: char| c.is_whitespace() || matches!(c, '/' | '>')).next().unwrap_or_default();
+                return name.rsplit(':').next().unwrap_or(name);
+            }
+        };
+        let Some(to) = rest.find(end) else { break };
+        rest = &rest[to + end.len()..];
+    }
+    ""
 }
 
 /// Whether a sheet is all chart.
 pub fn all_chart(xml: &str) -> bool {
-    Document::parse(xml).is_ok_and(|d| d.root_element().tag_name().name() == "chartsheet")
+    root(xml) == "chartsheet"
 }
 
 /// Resolve a relationship target relative to the part that names it.
@@ -1939,6 +1959,13 @@ mod tests {
         // The other format takes them as they are.
         let ods = crate::ods_io::import(&crate::ods_io::export(&wb).unwrap()).unwrap();
         assert!(ods.sheets[0].cells[&format!("C{}", good.len() + 1)].starts_with('='));
+    }
+
+    #[test]
+    fn a_part_says_what_it_is_at_its_start() {
+        assert_eq!(root("\u{feff}<?xml version=\"1.0\"?>\n<!-- <a> -->\n<x:worksheet xmlns:x=\"y\"><x:a/>"), "worksheet");
+        assert_eq!((root("<chartsheet/>"), root(""), root("<?xml")), ("chartsheet", "", ""));
+        assert!(all_chart("<chartsheet/>") && is_sheet("<chartsheet/>") && !is_sheet("<dialogsheet>"));
     }
 
     #[test]

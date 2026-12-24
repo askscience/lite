@@ -2127,6 +2127,8 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
             let row_default = r.attribute((NS_TABLE, "default-cell-style-name"));
             // The row's cells once: (col, value, style).
             let mut cells: Vec<(u32, (Option<String>, Option<Value>), Option<&str>)> = Vec::new();
+            // The last style asked for, and whether it changes nothing.
+            let mut looked: Option<(&str, bool)> = None;
             // The cells with letters of their own.
             let mut lettered: Vec<(std::ops::Range<u32>, Node)> = Vec::new();
             let mut c = 0u32;
@@ -2162,6 +2164,17 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
                 for i in c..c.saturating_add(rep).min(MAX_COLS) {
                     // Cells that only stand for several have each its column's.
                     let style = if i == c { style } else { given(i) };
+                    // An empty cell that looks like any other is nothing.
+                    if let (None, Some(s)) = (&value.0, style) {
+                        let bare = match looked {
+                            Some((n, bare)) if n == s => bare,
+                            _ => cell_styles.get(s).is_none_or(CellFormat::is_empty),
+                        };
+                        looked = Some((s, bare));
+                        if bare {
+                            continue;
+                        }
+                    }
                     if value.0.is_some() || style.is_some() {
                         cells.push((i, value.clone(), style));
                     } else if own.is_none() && i as usize >= col_defaults.len() {
