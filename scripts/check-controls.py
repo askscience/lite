@@ -44,8 +44,6 @@ REVIEWED = {
     ("apps/capture/src/main.rs", "paint_window", "button"): "a warning banner",
     ("apps/capture/src/widget.rs", "paint_surf", "button"): "the placeholder of a thumbnail",
     ("apps/editor/src/view.rs", "paint_empty", "name"): "lite-ui's Empty, then the recent files",
-    ("apps/files/src/view.rs", "paint_header", "button"): "the folder name of a narrow window",
-    ("apps/files/src/view.rs", "paint_grid", "nav"): "a folder tile",
     ("apps/files/src/view.rs", "paint_look", "empty"): "over the dark ground of a preview",
     ("apps/mail/src/rail.rs", "paint_rail", "button"): "the pill at the end of the folders",
     ("apps/mail/src/reader.rs", "paint_reader", "button"): "a banner and the attachments",

@@ -3,24 +3,22 @@
 //! Ported from LiteAura's Files plugin: the same core (lite-files-core:
 //! listing rules, the `~/.Trash`, archives, bookmarks in SQLite, drives
 //! through udisks2), the same translations (`i18n/`, read with
-//! `lite_ui::i18n`) and the same window: a bar with Back, Forward, the path
-//! (each crumb opens its folder, the last one the path menu), the type filter
-//! (all, photos, videos, documents), the search over the home and the view
-//! switch; below it the places (Home, Recent, Trash, the classic folders, the
-//! bookmarks, the drives with eject), the folder as a list (sortable columns)
-//! or as LiteAura's gallery (subfolders as big glyphs, then the files by day:
-//! pictures in justified rows, documents named under their page), and a
-//! status line. A right click opens the entry menu: open, open with, preview,
+//! `lite_ui::i18n`), in the window all Lite apps share (`lite_ui::top`): the places
+//! at the side (Home, Recent, the classic folders, the Trash, the bookmarks, the
+//! drives with eject) with the disk's free space under them; the folder as a grid
+//! (`gallery`) or as a list with sortable columns; at the top Back, the search over
+//! the home, the view switch, and More with the rest. Inside a folder that is no
+//! place its path stands over it: each crumb opens its folder, the last one the path
+//! menu. The window is sober: it takes no colour from what it shows. A right click opens the entry menu: open, open with, preview,
 //! copy, cut, paste, rename, compress, extract, add to sidebar, move to
 //! Trash (restore and delete for good in the Trash), properties.
 //!
-//! At 700 px and under the window is a stack of two panes, like the other
-//! apps: the places are the floor and the folder slides over them; the bar
-//! then names only the folder on screen and its parents open from it.
+//! At 640 px and under the window is a stack of two panes, like the other
+//! apps: the places are the floor and the folder slides over them.
 //!
 //! Everything slow runs off the UI thread: copies, moves, deletions,
-//! archives, the search and the drive list in one worker (`jobs`), picture
-//! sizes and thumbnails in another (`thumbs`, cached on disk). The folder on
+//! archives, the search and the drive list in one worker (`jobs`), the
+//! thumbnails in another (`thumbs`, cached on disk). The folder on
 //! screen is watched with inotify (`watch`): a change elsewhere shows up.
 //! Painting covers only the rows in view, from a layout made once per folder
 //! and width.
@@ -68,7 +66,8 @@ use lite_ui::menu::ContextMenu;
 use lite_ui::overlay::Modal;
 use lite_ui::panes::PaneStack;
 use lite_ui::scroll::Scroll;
-use lite_ui::{data::KeyValue, i18n, Canvas, Key, Text, R};
+use lite_ui::top::{self, Top};
+use lite_ui::{chrome, data::KeyValue, i18n, parts, Canvas, Key, Text, R};
 use serde_json::{json, Value};
 
 use model::{Clip, Entry, History, Selection, SortKey, TypeFilter, RECENT, TRASH};
@@ -77,11 +76,12 @@ use model::{Clip, Entry, History, Selection, SortKey, TypeFilter, RECENT, TRASH}
 pub const USER: &str = "local";
 pub const APP: &str = "lite-files";
 
-pub const HEADER: f32 = 46.0;
-pub const STATUS: f32 = 28.0;
-pub const ROW: f32 = 34.0;
-pub const COLHEAD: f32 = 30.0;
-pub const SIDE_OPEN: f32 = 200.0;
+pub const HEADER: f32 = top::H;
+pub const ROW: f32 = parts::ROW_ONE;
+pub const COLHEAD: f32 = 34.0;
+/// The path over a folder that is no place.
+pub const CRUMBS: f32 = 40.0;
+pub const SIDE_OPEN: f32 = 210.0;
 pub const SIDE_RAIL: f32 = 60.0;
 pub const DOUBLE_CLICK: Duration = Duration::from_millis(420);
 pub const SEARCH_DELAY: Duration = Duration::from_millis(250);
@@ -130,22 +130,18 @@ pub enum PlaceKind {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Hit {
     Back,
-    Fwd,
     Crumb(u16),
-    /// The path menu (the current crumb's chevron, "…", or the compact name).
+    /// The path menu (the current crumb with its chevron, or "…").
     PathMenu,
     Search,
     SearchClear,
-    Filter(u8),
     ViewToggle,
-    ViewMenu,
     More,
     Done,
     PaneBack,
     Place(u16),
     Unpin(u16),
     Eject(u16),
-    RailToggle,
     Col(u8),
     Entry(u32),
     /// The empty part of the folder.
@@ -153,8 +149,6 @@ pub enum Hit {
     Dlg(DHit),
     /// A part of the preview (the side panel's or the quick look's).
     Look(look::PHit),
-    /// Shows and hides the side panel.
-    PanelToggle,
     /// A part of a share dialog.
     Share(share_ui::SHit),
     /// A card that takes the clicks hitting nothing in it.
@@ -216,7 +210,6 @@ pub enum MenuFor {
     Entries(Vec<String>),
     App,
     Path,
-    View,
     Bookmark(String),
     Volume(usize),
 }
@@ -238,37 +231,29 @@ pub enum Drag {
 /// Window geometry, from `view::layout`.
 #[derive(Default, Debug)]
 pub struct Lay {
-    pub compact: bool,
     pub stacked: bool,
-    pub back: R,
-    pub fwd: R,
-    pub pane_back: R,
+    /// Whether the window has room for the preview at the side.
+    pub panel_fits: bool,
     /// The path bar: (label, path) from the root to the folder on screen.
     pub crumb_items: Vec<(String, String)>,
-    /// Crumb rectangles shown and their index in `crumb_items`.
+    /// Crumb rectangles shown and their index in `crumb_items`; none in a place.
     pub crumbs: Vec<(R, usize)>,
-    /// A title instead of the crumbs (the compact places pane).
-    pub title: String,
-    /// "…" for the collapsed crumbs, the current crumb's chevron, or the compact name.
+    /// "…" for the collapsed crumbs, or the current crumb's chevron.
     pub path_menu: R,
-    pub filter: R,
-    pub filter_labels: bool,
-    pub search: R,
-    pub view_toggle: R,
-    pub view_menu: R,
-    /// The side panel's button, and the panel (empty when hidden).
-    pub panel_toggle: R,
     pub panel: R,
-    pub more: R,
-    pub done: R,
+    /// The ground of the places, the part of it they scroll in, their rows, and the
+    /// disk's tile under them.
     pub side: R,
+    pub side_view: R,
     pub places: Vec<R>,
-    pub rail_toggle: R,
-    /// The folder area: column heads (list), the scrolled body, the status line.
+    pub disk: R,
+    /// The folder area: column heads (list), the scrolled body, what is selected.
     pub main: R,
     pub cols: R,
     pub body: R,
     pub status: R,
+    /// From the sides of the folder area to what is in it.
+    pub pad: f32,
     pub col_size: f32,
     pub col_when: f32,
     pub show_when: bool,
@@ -309,10 +294,15 @@ pub struct Files {
     pub can_mount: bool,
     pub automount: bool,
     pub places: Vec<Place>,
+    pub top: Top<Hit>,
     pub lay: Lay,
+    /// (free, total) bytes of the disk of the folder on screen.
+    pub space: Option<(u64, u64)>,
     pub gallery: gallery::Layout,
     pub gallery_key: (u64, u32),
     pub scroll: Scroll,
+    /// The top stands on the page's tone and names the folder: it is scrolled.
+    pub barred: bool,
     pub side_scroll: Scroll,
     pub thumbs: Option<thumbs::Thumbs>,
     /// A hash of the thumbnails asked for last (not asked again while the same).
@@ -373,7 +363,7 @@ fn load_settings(f: &mut Files) {
     f.hidden = v["hidden"].as_bool().unwrap_or(false);
     f.sort = SortKey::parse(v["sort"].as_str().unwrap_or("name"));
     f.desc = v["dir"] == "desc";
-    f.places_open = v["places"] == "open";
+    f.places_open = v["side"] != "rail";
     f.panel = v["preview"].as_bool().unwrap_or(false);
 }
 
@@ -404,7 +394,7 @@ impl Files {
             sort: SortKey::Name,
             desc: false,
             filter: TypeFilter::All,
-            places_open: false,
+            places_open: true,
             search,
             searching: false,
             search_due: None,
@@ -414,10 +404,13 @@ impl Files {
             can_mount: false,
             automount: true,
             places: Vec::new(),
+            top: Top::default(),
             lay: Lay::default(),
+            space: None,
             gallery: gallery::Layout::default(),
             gallery_key: (u64::MAX, 0),
             scroll: Scroll::default(),
+            barred: false,
             side_scroll: Scroll::default(),
             thumbs: None,
             wanted: 0,
@@ -440,7 +433,7 @@ impl Files {
             look_gen: 0,
             toast: Toast::default(),
             toast_new: false,
-            panes: PaneStack::new(&[Pane::Places, Pane::Folder]),
+            panes: PaneStack::new(&[Pane::Places, Pane::Folder]).max_width(chrome::NARROW),
             clipboard: None,
             typeahead: (String::new(), Instant::now()),
             empty: Empty::default(),
@@ -463,7 +456,7 @@ impl Files {
             "hidden": self.hidden,
             "sort": self.sort.id(),
             "dir": if self.desc { "desc" } else { "asc" },
-            "places": if self.places_open { "open" } else { "rail" },
+            "side": if self.places_open { "open" } else { "rail" },
             "preview": self.panel,
         });
         let _ = lite_core::paths::write_atomic(&settings_path(), v.to_string().as_bytes());
@@ -555,33 +548,19 @@ impl Files {
             }
         }
         self.after_listing();
+        if !self.searching {
+            let at = model::abs(&self.home, &self.target_dir()).filter(|_| !model::is_trash(&self.cwd));
+            self.space = fs_util::disk_space(at.as_deref().unwrap_or(&self.home)).filter(|(total, _)| *total > 0).map(|(total, free)| (free, total));
+        }
         self.list_ms = t0.elapsed().as_secs_f32() * 1000.0;
         if std::env::var_os("LITE_UI_TRACE").is_some() {
             eprintln!("{APP}: listed {} entries in {:.1} ms", self.entries.len(), self.list_ms);
         }
     }
 
-    /// After new entries: known picture sizes, the order, the selection.
+    /// After new entries: the order, the selection.
     pub fn after_listing(&mut self) {
         self.labels.clear();
-        if let Some(th) = &mut self.thumbs {
-            let mut media = Vec::new();
-            for e in &mut self.entries {
-                if e.class == model::Class::Image && e.dims.is_none() {
-                    match th.dims.get(&(e.rel.clone(), e.modified)) {
-                        Some(&d) => e.dims = Some(d),
-                        None => {
-                            if let Some(p) = model::abs(&self.home, &e.rel) {
-                                media.push((e.rel.clone(), p, e.modified));
-                            }
-                        }
-                    }
-                }
-            }
-            // The gallery's order, so the top of it lays out first.
-            media.sort_by_key(|(rel, _, m)| (std::cmp::Reverse(*m), rel.clone()));
-            th.want_dims(self.gen, media);
-        }
         let listed: HashSet<&str> = self.entries.iter().map(|e| e.rel.as_str()).collect();
         self.sel.retain(&listed);
         if !self.reveal.is_empty() {
@@ -601,7 +580,7 @@ impl Files {
     /// The order on screen after a change of view, sort, filter or entries.
     pub fn reorder(&mut self) {
         let keep = self.cwd == RECENT || self.searching;
-        self.order = model::visible(&self.entries, self.hidden, self.filter, self.view == ViewMode::Grid, keep, self.sort, self.desc);
+        self.order = model::visible(&self.entries, self.hidden, self.filter, keep, self.sort, self.desc);
         self.gallery_key = (u64::MAX, 0);
         self.layout_content();
         if let Some(a) = self.sel.anchor.clone() {
@@ -699,26 +678,30 @@ impl Files {
     }
 
     pub fn build_places(&mut self) {
-        let fixed: [(&'static str, &str, &'static str); 3] = [("plugin.files.place.home", "", "ui/home"), ("plugin.files.place.recent", RECENT, "ui/history"), ("plugin.files.place.trash", TRASH, "ui/trash")];
-        let classic: [(&'static str, &str, &'static str); 8] = [
-            ("plugin.files.place.desktop", "Desktop", "ui/folder-desktop"),
+        let place = |(k, p, icon): (&'static str, &str, &'static str)| Place { label: t(k).to_string(), path: p.to_string(), icon: view::place_icon(icon), kind: PlaceKind::Fixed };
+        let sep = || Place { label: String::new(), path: String::new(), icon: "", kind: PlaceKind::Sep };
+        // The desktop, the public folder and the templates show once something is in
+        // them: every home has them and few use them.
+        let used = |p: &str| std::fs::read_dir(self.home.join(p)).is_ok_and(|mut d| d.next().is_some());
+        let mut out: Vec<Place> = [
+            ("plugin.files.place.home", "", "ui/home"),
+            ("plugin.files.place.recent", RECENT, "ui/history"),
             ("plugin.files.place.documents", "Documents", "ui/folder-documents"),
-            ("plugin.files.place.downloads", "Downloads", "ui/folder-downloads"),
-            ("plugin.files.place.music", "Music", "ui/folder-music"),
             ("plugin.files.place.pictures", "Pictures", "ui/folder-pictures"),
+            ("plugin.files.place.music", "Music", "ui/folder-music"),
+            ("plugin.files.place.videos", "Videos", "ui/folder-videos"),
+            ("plugin.files.place.downloads", "Downloads", "ui/folder-downloads"),
+        ]
+        .into_iter()
+        .map(place)
+        .collect();
+        let more = [
+            ("plugin.files.place.desktop", "Desktop", "ui/folder-desktop"),
             ("plugin.files.place.public", "Public", "ui/folder-public"),
             ("plugin.files.place.templates", "Templates", "ui/folder-templates"),
-            ("plugin.files.place.videos", "Videos", "ui/folder-videos"),
         ];
-        let sep = || Place { label: String::new(), path: String::new(), icon: "", kind: PlaceKind::Sep };
-        let mut out = Vec::new();
-        for (k, p, i) in fixed {
-            out.push(Place { label: t(k).to_string(), path: p.to_string(), icon: i, kind: PlaceKind::Fixed });
-        }
-        out.push(sep());
-        for (k, p, i) in classic {
-            out.push(Place { label: t(k).to_string(), path: p.to_string(), icon: view::place_icon(i), kind: PlaceKind::Fixed });
-        }
+        out.extend(more.into_iter().filter(|(_, p, _)| used(p)).map(place));
+        out.push(place(("plugin.files.place.trash", TRASH, "ui/trash")));
         if !self.bookmarks.is_empty() {
             out.push(sep());
             for (path, name, _) in &self.bookmarks {
@@ -817,12 +800,16 @@ impl Files {
         }
         let body = self.lay.body;
         let content_h = match self.view {
-            ViewMode::List => self.order.len() as f32 * ROW + 8.0,
+            ViewMode::List => self.order.len() as f32 * ROW + 24.0,
             ViewMode::Grid => {
+                let grouped = !self.searching && (self.sort == SortKey::Modified || self.cwd == RECENT);
                 let key = (self.gen.wrapping_mul(31).wrapping_add(self.order.len() as u64), body.2 as u32);
                 if self.gallery_key != key {
-                    let (px, pt) = view::gallery_pad(body.2);
-                    self.gallery = gallery::layout(&self.entries, &self.order, body.2 - 2.0 * px - 6.0, body.0 + px, pt, gallery::today());
+                    let pad = self.lay.pad;
+                    let min = if self.w <= chrome::NARROW { 138.0 } else { 128.0 };
+                    let area = gallery::Area { x: body.0 + pad, top: view::BODY_TOP, w: body.2 - 2.0 * pad, min };
+                    let text = &self.text;
+                    self.gallery = gallery::layout(&self.entries, &self.order, area, grouped.then(gallery::today), |s| text.width(s, gallery::NAME, lite_ui::Weight::Regular));
                     self.gallery_key = key;
                 }
                 self.gallery.height
@@ -950,8 +937,8 @@ fn main() {
     }
     let db = open_db();
     app::run(APP, |cx: &mut Cx<Files>| {
-        let id = cx.open_window(WindowSpec { app_id: APP, title: t("plugin.files.appName").to_string(), size: (980, 600), min_size: (320, 360) });
-        cx.set_window_controls(id, Some(HEADER / 2.0));
+        let id = cx.open_window(WindowSpec { app_id: APP, title: t("plugin.files.appName").to_string(), size: (1000, 660), min_size: (320, 360) });
+        cx.set_window_controls(id, Some(top::CY));
         let mut me = Files::new(id, home.clone(), db);
         me.thumbs = thumbs::Thumbs::start();
         me.jobs = jobs::Jobs::start(home.clone());
@@ -1080,8 +1067,13 @@ impl App for Files {
         if self.scroll.running() {
             cx.mark_area(self.id, self.lay.body);
         }
+        let barred = view::barred(self);
+        if barred != self.barred {
+            self.barred = barred;
+            cx.mark_area(self.id, self.top.area());
+        }
         if self.side_scroll.running() {
-            cx.mark_area(self.id, self.lay.side);
+            cx.mark_area(self.id, self.lay.side_view);
         }
         if !self.pending_out.is_empty() {
             self.jobs_done(cx);

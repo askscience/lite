@@ -584,18 +584,18 @@ The file browser, ported from LiteAura's Files plugin
 (`lite-files-core`: listing, search, Recent, Trash, archives, drives,
 bookmarks), gallery and translations.
 
-- Places sidebar (a rail until opened), crumbs, list and gallery views, type
-  filter, search, sorting; selection by click, Ctrl, Shift and rubber band;
+- Places sidebar with the disk's free space (or a rail of icons), crumbs, grid and
+  list, type filter, search, sorting; selection by click, Ctrl, Shift and rubber band;
   context menu; copy, cut and paste, rename, new folder, Trash, compress and
   extract, properties, quick look; drag onto a folder or a place to move.
 - Files open in the app their type belongs to ([default-apps.md](default-apps.md)),
   else in the preview. "Always open with" in the context menu chooses it.
-- The preview (Space over the window, or at the side with the eye button) plays
+- The preview (Space over the window, or at the side from the More menu) plays
   videos and sounds and shows pictures, PDF pages, text and code, Markdown,
   DOCX and ODT, archives, folders and fonts.
 - Thumbnails are made in a worker thread for the items on screen only and kept
   in `~/.cache/lite/thumbnails`.
-- At 700 px and under the places and the folder are a pane stack.
+- At 640 px and under the places and the folder are a pane stack.
 - Share links (context menu, Share link…; More, Shared links; More, File
   sharing) served by a Gokapi server Lite downloads, checks and runs as a
   separate program, made public through Tailscale Funnel or the user's own

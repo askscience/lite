@@ -149,7 +149,7 @@ fn recent_folders(entries: &[Entry], max: usize) -> Vec<String> {
 }
 
 /// LiteAura's widget `formatBytes` (1024 steps, one decimal under 10).
-fn bytes(n: u64) -> String {
+pub fn bytes(n: u64) -> String {
     model::format_size(n)
 }
 
@@ -567,7 +567,7 @@ impl App for Widgets {
 
     fn fd_ready(&mut self, cx: &mut Cx<Self>, _index: usize) {
         let index: std::collections::HashMap<&str, i64> = self.entries.iter().map(|e| (e.rel.as_str(), e.modified)).collect();
-        let arrived = self.thumbs.as_mut().map(|t| t.take(|rel| index.get(rel).copied()).1).unwrap_or(false);
+        let arrived = self.thumbs.as_mut().map(|t| t.take(|rel| index.get(rel).copied())).unwrap_or(false);
         if arrived {
             for s in &self.surfs {
                 cx.mark(s.id);
