@@ -175,14 +175,15 @@
   "plugin.browser.status.openHere": "Otvori stranicu",
   "plugin.browser.print.preparing": "Priprema ispisa…",
   "lite.browser.name": "Preglednik",
-  "lite.browser.weekdays": "pon,uto,sri,čet,pet,sub,ned",
-  "lite.browser.months": "sij,velj,ožu,tra,svi,lip,srp,kol,ruj,lis,stu,pro",
-  "lite.browser.date": "{weekday} {day} {month}",
+  "lite.browser.weekdays": "ponedjeljak,utorak,srijeda,četvrtak,petak,subota,nedjelja",
+  "lite.browser.months": "siječnja,veljače,ožujka,travnja,svibnja,lipnja,srpnja,kolovoza,rujna,listopada,studenoga,prosinca",
+  "lite.browser.date": "{weekday}, {day}. {month}",
   "plugin.browser.shield.onBlocked.few": "Blokiranje oglasa: uključeno, {count} blokirana",
   "plugin.browser.tabs.count.few": "{count} otvorene kartice",
   "lite.browser.crashed": "Ova je stranica prestala raditi. Ponovno je učitajte za novi pokušaj.",
   "lite.browser.lowMemory": "Ovo računalo ima malo memorije: držite otvoreno malo kartica.",
   "lite.browser.openLinkTab": "Otvori poveznicu u novoj kartici",
   "lite.browser.downloadLink": "Preuzmi poveznicu",
-  "lite.browser.recentSites": "Nedavne stranice"
+  "lite.browser.recentSites": "Nedavne stranice",
+  "lite.browser.startPage": "Početna stranica"
 }

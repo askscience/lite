@@ -163,5 +163,10 @@
   "plugin.contacts.date.full": "{day} {month} {year}",
   "plugin.contacts.date.dayMonth": "{day} {month}",
   "plugin.contacts.file.exported": "Запазено в {path}",
-  "lite.contacts.renameGroup": "Преименувай"
+  "lite.contacts.renameGroup": "Преименувай",
+  "lite.contacts.back": "Назад",
+  "lite.contacts.write": "Напиши имейл",
+  "lite.contacts.birthday.today": "Рожден ден, днес",
+  "lite.contacts.birthday.in.one": "Рожден ден, след {count} ден",
+  "lite.contacts.birthday.in.other": "Рожден ден, след {count} дни"
 }

@@ -292,5 +292,18 @@
   "plugin.reader.widget.continue": "Czytaj dalej",
   "plugin.reader.widget.empty": "Brak rozpoczętej książki",
   "plugin.reader.widget.openLibrary": "Otwórz bibliotekę",
-  "plugin.reader.widget.unavailable": "Czytnik niedostępny"
+  "plugin.reader.widget.unavailable": "Czytnik niedostępny",
+  "lite.reader.library": "Biblioteka",
+  "lite.reader.store": "Sklep",
+  "lite.reader.now": "Teraz czytasz",
+  "lite.reader.yours": "Twoja biblioteka",
+  "lite.reader.continue": "Kontynuuj",
+  "lite.reader.new": "Nowa",
+  "lite.reader.chapterOf": "rozdział {n} z {total}",
+  "lite.reader.minutes": "około {count} min",
+  "lite.reader.hours.one": "około {count} godziny",
+  "lite.reader.hours.few": "około {count} godzin",
+  "lite.reader.hours.many": "około {count} godzin",
+  "lite.reader.hours.other": "około {count} godziny",
+  "lite.reader.back": "Wstecz"
 }

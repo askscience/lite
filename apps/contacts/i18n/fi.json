@@ -163,5 +163,10 @@
   "plugin.contacts.date.full": "{day}. {month} {year}",
   "plugin.contacts.date.dayMonth": "{day}. {month}",
   "plugin.contacts.file.exported": "Tallennettu: {path}",
-  "lite.contacts.renameGroup": "Nimeä uudelleen"
+  "lite.contacts.renameGroup": "Nimeä uudelleen",
+  "lite.contacts.back": "Takaisin",
+  "lite.contacts.write": "Kirjoita sähköposti",
+  "lite.contacts.birthday.today": "Syntymäpäivä, tänään",
+  "lite.contacts.birthday.in.one": "Syntymäpäivä, {count} päivän päästä",
+  "lite.contacts.birthday.in.other": "Syntymäpäivä, {count} päivän päästä"
 }

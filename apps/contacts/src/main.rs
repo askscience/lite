@@ -2,13 +2,13 @@
 //!
 //! Ported from LiteAura's Contacts plugin: the same logic (the crate
 //! lite-contacts-core, detached from the plugin), the same SQLite tables and the
-//! same translations (`i18n/`, read with `lite_ui::i18n`). As in LiteAura the
-//! window bar holds the search, New contact and the address book's tools
-//! (select, import, export, birthdays, duplicates, settings); below it a list
-//! pane (filters for everyone, favourites and each group; alphabetical sections
-//! with an A to Z rail) and a detail pane (the contact, or its editor). Wide,
-//! the panes sit side by side; at 700 px and under they are a stack: the list
-//! is the floor and the detail slides over it with a Back button.
+//! same translations (`i18n/`, read with `lite_ui::i18n`). It looks as every app of
+//! Lite does (docs/lite-ui.md, "The look of an app"): the contacts in a column with the
+//! search over them (all, the favourites or a group; a long list goes by letter, with an
+//! A to Z at its edge), beside it the contact that is open, its photo in the head and in
+//! the window's tint, or its form. New contact is in the top, the address book's tools
+//! (groups, select, import, export, birthdays, duplicates, settings) under More. In a
+//! narrow window the column is the floor and the contact slides over it with Back.
 //!
 //! Files: importing, exporting and choosing a photo use lite-ui's file chooser
 //! (`lite_ui::filechooser`), drawn inside the window; Import and Export start
@@ -42,11 +42,12 @@ use lite_contacts_core::carddav::{self, Account};
 use lite_contacts_core::model::Contact;
 use lite_contacts_core::{crypto, ops, store, vcard, MIGRATIONS};
 use lite_ui::anim::Fades;
+use lite_ui::backdrop::Backdrops;
 use lite_ui::app::{self, App, Cx, Id, Pointer, WindowSpec, BTN_LEFT, BTN_RIGHT};
 use lite_ui::button::ButtonKind;
 use lite_ui::canvas::fill_rect;
 use lite_ui::clipboard::Clipboard;
-use lite_ui::compact::{self, Action, Align, Toolbar};
+use lite_ui::compact::{Action, Align, Toolbar};
 use lite_ui::datepicker::DatePicker;
 use lite_ui::dialog::{Confirm, Form, FormPart, Prompt};
 use lite_ui::feedback::Toast;
@@ -58,7 +59,10 @@ use lite_ui::menu::Menu;
 use lite_ui::panes::{self, Frame, PaneStack};
 use lite_ui::pinned::{TagGroup, Pinned, TagEvent, Took};
 use lite_ui::scroll::Scroll;
-use lite_ui::{chrome, i18n, inside, theme, Canvas, Key, Text, Weight, R};
+use lite_ui::tint::Tint;
+use lite_ui::top::{self, Fill, Mini, Top};
+use lite_ui::parts;
+use lite_ui::{chrome, i18n, inside, theme, Canvas, Key, Text, R};
 use serde_json::{json, Value};
 
 use model::{Filter, Row};
@@ -69,9 +73,8 @@ const RENAME_GROUP: u32 = 10;
 /// The one user of a Lite desktop, where LiteAura's code takes a user id.
 pub const USER: &str = "local";
 
-const HEADER: f32 = 46.0;
-/// The detail pane's bar.
-const DBAR: f32 = 46.0;
+/// The hue of the address book.
+pub const OWN: Tint = Tint::new(20.0, 0.07);
 /// Accounts not synced for this long sync when the window opens.
 const SYNC_STALE: chrono::Duration = chrono::Duration::minutes(15);
 
@@ -82,10 +85,12 @@ pub enum Pane {
     Detail,
 }
 
-/// A command of one of the bars.
+/// A command of the top, its More menu or the selection.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Act {
     New,
+    /// The favourites and the groups.
+    Tags,
     Select,
     Import,
     ExportAll,
@@ -106,28 +111,26 @@ pub enum Act {
     SelDelete,
 }
 
-/// The toolbars.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum Bar {
-    Head,
-    Detail,
-    Sel,
-}
-
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Hit {
     Search,
     SearchClear,
     Act(Act),
-    More(Bar),
-    MoreRow(Bar, u8),
+    More,
+    MoreRow(u8),
+    /// The selection's own More menu.
+    SelMore,
+    SelMoreRow(u8),
     Row(u32),
     Rail,
     SelDone,
     Back,
+    /// Writes to the contact's first address, or calls the first number.
+    Mail,
+    Phone,
     /// The copy button of row `n` of the detail.
     Copy(u16),
-    /// The value of row `n` of the detail (a website opens).
+    /// Row `n` of the detail: it opens where something does (a website), else it is copied.
     Value(u16),
     HeroGroup(u16),
     Ed(editor::EHit),
@@ -202,18 +205,14 @@ pub enum Popup {
 /// Window geometry, computed in `layout`.
 #[derive(Default)]
 pub struct Lay {
-    /// The window title (empty in a compact window).
-    pub title: String,
     pub search: R,
     pub list: R,
     pub detail: R,
-    /// The strip above the list (tags or the selection bar); zero height when none.
-    pub strip: R,
     /// The scrolled list.
     pub body: R,
     /// The A to Z rail, when shown.
     pub rail: Option<R>,
-    pub dbar: R,
+    /// What scrolls in the detail pane.
     pub dbody: R,
     pub stacked: bool,
 }
@@ -247,9 +246,10 @@ pub struct Contacts {
     pub editor: Option<editor::Editor>,
     pub detail_scroll: Scroll,
     pub panes: PaneStack<Pane>,
-    pub head_bar: Toolbar<Act>,
-    pub detail_bar: Toolbar<Act>,
-    pub sel_bar: Toolbar<Act>,
+    pub top: Top<Hit>,
+    /// The top stands on a bar: the page under it is scrolled.
+    pub barred: bool,
+    pub sel_bar: Toolbar<Hit>,
     pub lay: Lay,
     pub hits: Vec<(R, Hit)>,
     pub modal_from: usize,
@@ -267,6 +267,9 @@ pub struct Contacts {
     /// A toast was shown since the last tick: it gets placed there.
     pub toast_new: bool,
     pub photos: photos::Photos,
+    /// The photo in the head, and the one it is for.
+    pub backs: Option<Backdrops>,
+    pub photo_shown: String,
     pub worker: Option<sync::Worker>,
     /// Accounts left to sync after the running one (the stale ones at start).
     pub sync_queue: Vec<String>,
@@ -452,105 +455,117 @@ impl Contacts {
         if w < 1.0 {
             return;
         }
-        let compact = compact::is_compact(w);
         let mut l = Lay { stacked: self.panes.is_stacked(), ..Lay::default() };
-        // Header: the window controls (lite-ui's chrome), title (wide), search,
-        // the bar's tools.
-        let cy = HEADER / 2.0;
-        let mut x = chrome::INSET;
-        if !compact {
-            l.title = t("plugin.contacts.appName").to_string();
-            x = chrome::INSET + self.text.width(&l.title, 15.0, Weight::Medium) + 16.0;
-        }
-        let min_search = if compact { 110.0 } else { 160.0 };
-        let right = w - 8.0;
-        let acts = self.head_actions();
-        // The search, the tags button, the tools.
-        let tag_w = lite_ui::pinned::BUTTON + 2.0;
-        let bar_r = (x + min_search + tag_w + 8.0, cy - 16.0, (right - x - min_search - tag_w - 8.0).max(0.0), 32.0);
-        self.head_bar.layout(&self.text, &acts, bar_r, compact);
-        let bar_left = self.head_bar.area().map(|a| a.0).unwrap_or(right);
-        let sw = (bar_left - tag_w - 6.0 - x).clamp(0.0, 420.0);
-        self.tags.button = (bar_left - tag_w - 2.0, cy - 17.0, lite_ui::pinned::BUTTON, 34.0);
-        l.search = (bar_left - tag_w - 6.0 - sw, cy - field::SEARCH_H / 2.0, sw, field::SEARCH_H);
-        // Panes.
-        let body = (0.0, HEADER, w, h - HEADER);
         if l.stacked {
-            l.list = body;
-            l.detail = body;
+            l.list = (0.0, 0.0, w, h);
+            l.detail = l.list;
         } else {
-            let lw = (w * 0.36).clamp(260.0, 340.0).round();
-            l.list = (0.0, HEADER, lw, body.3);
-            l.detail = (lw + 1.0, HEADER, w - lw - 1.0, body.3);
+            l.list = (0.0, 0.0, parts::SIDE_W, h);
+            l.detail = (parts::SIDE_W, 0.0, w - parts::SIDE_W, h);
         }
         self.lay = l;
         self.layout_list();
         self.layout_detail();
+        self.layout_top();
+        self.barred = self.is_barred();
+    }
+
+    fn layout_top(&mut self) {
+        let fill = self.fill();
+        self.top.layout(&self.text, self.w, &fill);
     }
 
     pub fn relayout(&mut self, cx: &mut Cx<Self>) {
         self.layout();
+        self.retint(cx);
         self.fx.reset();
         cx.mark(self.id);
     }
 
-    /// The header's actions, in bar order (the last ones fold first).
-    pub fn head_actions(&self) -> Vec<Action<'static, Act>> {
-        vec![
-            Action::button(Act::New, t("plugin.contacts.newContact"), ButtonKind::Primary).with_icon(icons::plus).keep(),
-            Action::icon(Act::Select, icons::select_all, t("plugin.contacts.select.title")).active(self.selecting),
-            Action::icon(Act::Import, icons::upload, t("plugin.contacts.action.import")),
-            Action::icon(Act::ExportAll, icons::download, t("plugin.contacts.action.exportAll")),
-            Action::icon(Act::Birthdays, icons::calendar, t("plugin.contacts.birthdays.title")),
-            Action::icon(Act::Dupes, icons::layers, t("plugin.contacts.dupes.title")),
-            Action::icon(Act::Settings, icons::gear, t("plugin.contacts.settings.title")),
-        ]
+    /// Whether the page that shows is scrolled under the top.
+    fn is_barred(&self) -> bool {
+        let off = self.detail_scroll.offset();
+        self.pane_live(Pane::Detail) && if self.mode == Mode::View { self.detail.is_some() && top::scrolled(off) } else { off > 4.0 }
     }
 
-    /// The detail bar's actions: the contact's, or the editor's.
-    pub fn detail_actions(&self) -> Vec<Action<'static, Act>> {
-        match (self.mode, &self.detail) {
-            (Mode::Edit | Mode::New, _) => vec![
-                Action::icon(Act::Cancel, icons::close, t("plugin.contacts.action.cancel")),
-                Action::button(Act::Save, t("plugin.contacts.action.save"), ButtonKind::Primary).with_icon(icons::check).keep(),
-            ],
-            (Mode::View, Some(c)) => vec![
-                Action::icon(Act::Favorite, icons::star, t(if c.favorite { "plugin.contacts.action.unfavorite" } else { "plugin.contacts.action.favorite" })).active(c.favorite),
-                Action::icon(Act::Edit, icons::pencil, t("plugin.contacts.action.edit")),
-                Action::icon(Act::ExportOne, icons::download, t("plugin.contacts.action.exportOne")),
-                Action::icon(Act::Delete, icons::trash, t("plugin.contacts.action.delete")).kind(ButtonKind::Danger),
-            ],
-            _ => Vec::new(),
+    /// Repaints the detail pane after a scroll, and the top when its bar comes or goes.
+    pub fn mark_detail(&mut self, cx: &mut Cx<Self>) {
+        cx.mark_area(self.id, self.lay.detail);
+        let bar = self.is_barred();
+        if std::mem::replace(&mut self.barred, bar) != bar {
+            cx.mark_area(self.id, (0.0, 0.0, self.w, top::H));
         }
     }
 
-    /// The selection bar's actions (some need one or two contacts chosen).
-    pub fn sel_actions(&self) -> Vec<Action<'static, Act>> {
+    /// What the top has: New contact and, under More, what the open contact and the
+    /// address book can do; Save and Cancel while a contact is edited.
+    pub fn fill(&self) -> Fill<'static, Hit> {
+        let covers = self.lay.stacked && self.panes.top() == Pane::Detail;
+        let back = covers.then(|| (Hit::Back, t("lite.contacts.back")));
+        if self.mode != Mode::View && self.pane_live(Pane::Detail) {
+            let mut acts = self.edit_actions();
+            let save = acts.pop();
+            return Fill { back, actions: acts, new: save.map(|a| (a.id, a.glyph, a.label)), ..Fill::default() };
+        }
+        let mut actions = Vec::with_capacity(10);
+        actions.push(self.app_actions()[0]);
+        if self.pane_live(Pane::Detail) {
+            // The head has the others.
+            actions.extend(self.contact_actions().into_iter().skip(2).map(Action::in_menu));
+        }
+        if !covers {
+            actions.extend(self.app_actions().into_iter().skip(1).map(Action::in_menu));
+        }
+        Fill { back, actions, ..Fill::default() }
+    }
+
+    /// The address book's: a new contact, then its tools.
+    fn app_actions(&self) -> Vec<Action<'static, Hit>> {
+        let act = |a, icon, name| Action::named(Hit::Act(a), icon, t(name));
+        let mut v = vec![act(Act::New, "ui/user-plus", "plugin.contacts.newContact")];
+        if self.rows.iter().any(|r| r.favorite || !r.groups.is_empty()) {
+            v.push(act(Act::Tags, "ui/filter", "plugin.contacts.filter.label").active(self.filter != Filter::All));
+        }
+        v.extend([
+            act(Act::Select, "ui/select-all", "plugin.contacts.select.title").active(self.selecting),
+            act(Act::Import, "ui/upload", "plugin.contacts.action.import"),
+            act(Act::ExportAll, "ui/download", "plugin.contacts.action.exportAll"),
+            act(Act::Birthdays, "ui/calendar", "plugin.contacts.birthdays.title"),
+            act(Act::Dupes, "ui/layers", "plugin.contacts.dupes.title"),
+            act(Act::Settings, "ui/settings", "plugin.contacts.settings.title"),
+        ]);
+        v
+    }
+
+    /// The open contact's: the first two are in its head.
+    fn contact_actions(&self) -> Vec<Action<'static, Hit>> {
+        let (Mode::View, Some(c)) = (self.mode, &self.detail) else { return Vec::new() };
+        let act = |a, icon, name| Action::named(Hit::Act(a), icon, t(name));
+        vec![
+            act(Act::Favorite, "ui/star", if c.favorite { "plugin.contacts.action.unfavorite" } else { "plugin.contacts.action.favorite" }).active(c.favorite),
+            act(Act::Edit, "ui/pencil", "plugin.contacts.action.edit"),
+            act(Act::ExportOne, "ui/download", "plugin.contacts.action.exportOne"),
+            act(Act::Delete, "ui/trash", "plugin.contacts.action.delete").kind(ButtonKind::Danger),
+        ]
+    }
+
+    /// The form's: Cancel, then Save.
+    fn edit_actions(&self) -> Vec<Action<'static, Hit>> {
+        vec![Action::named(Hit::Act(Act::Cancel), "ui/undo", t("plugin.contacts.action.cancel")), Action::named(Hit::Act(Act::Save), "ui/check", t("plugin.contacts.action.save"))]
+    }
+
+    /// What can be done with the contacts chosen (some need one or two).
+    pub fn sel_actions(&self) -> Vec<Action<'static, Hit>> {
         let n = self.selection.len();
+        let act = |a, icon, name, least| Action::named(Hit::Act(a), icon, t(name)).disabled(n < least);
         vec![
-            Action::icon(Act::SelAll, icons::select_all, t("plugin.contacts.select.all")),
-            Action::icon(Act::SelFavorite, icons::star, t("plugin.contacts.action.favorite")).disabled(n < 1),
-            Action::icon(Act::SelGroup, icons::layers, t("plugin.contacts.action.addToGroup")).disabled(n < 1),
-            Action::icon(Act::SelExport, icons::download, t("plugin.contacts.action.exportSelected")).disabled(n < 1),
-            Action::icon(Act::SelMerge, icons::link, t("plugin.contacts.action.merge")).disabled(n < 2),
-            Action::icon(Act::SelDelete, icons::trash, t("plugin.contacts.action.deleteSelected")).kind(ButtonKind::Danger).disabled(n < 1),
+            act(Act::SelAll, "ui/select-all", "plugin.contacts.select.all", 0),
+            act(Act::SelFavorite, "ui/star", "plugin.contacts.action.favorite", 1),
+            act(Act::SelGroup, "ui/users", "plugin.contacts.action.addToGroup", 1),
+            act(Act::SelExport, "ui/download", "plugin.contacts.action.exportSelected", 1),
+            act(Act::SelMerge, "ui/link", "plugin.contacts.action.merge", 2),
+            act(Act::SelDelete, "ui/trash", "plugin.contacts.action.deleteSelected", 1).kind(ButtonKind::Danger),
         ]
-    }
-
-    pub fn actions_of(&self, bar: Bar) -> Vec<Action<'static, Act>> {
-        match bar {
-            Bar::Head => self.head_actions(),
-            Bar::Detail => self.detail_actions(),
-            Bar::Sel => self.sel_actions(),
-        }
-    }
-
-    pub fn toolbar(&mut self, bar: Bar) -> &mut Toolbar<Act> {
-        match bar {
-            Bar::Head => &mut self.head_bar,
-            Bar::Detail => &mut self.detail_bar,
-            Bar::Sel => &mut self.sel_bar,
-        }
     }
 
     /// Whether pane `p` takes input now: while stacked, only the top one.
@@ -564,7 +579,7 @@ impl Contacts {
     }
 
     fn any_menu(&self) -> bool {
-        self.head_bar.menu_open() || self.detail_bar.menu_open() || self.sel_bar.menu_open()
+        self.top.bar.menu_open() || self.sel_bar.menu_open()
     }
 
     fn rect_of(&self, h: Hit) -> Option<R> {
@@ -593,7 +608,6 @@ impl Contacts {
         lite_ui::glass::fill_window(cv, bg);
         let mut hits = std::mem::take(&mut self.hits);
         hits.clear();
-        self.paint_header(cv, &mut hits);
         if self.lay.stacked {
             let area = self.lay.list;
             match self.panes.frame(self.w) {
@@ -608,11 +622,10 @@ impl Contacts {
                 }
             }
         } else {
-            self.paint_pane(cv, &mut hits, Pane::List);
             self.paint_pane(cv, &mut hits, Pane::Detail);
-            let d = self.lay.detail;
-            fill_rect(cv, d.0 - 1.0, d.1, 1.0, d.3, th.color("control.separator"));
+            self.paint_pane(cv, &mut hits, Pane::List);
         }
+        self.paint_top(cv, &mut hits);
         self.modal_from = hits.len();
         self.paint_menus(cv, &mut hits);
         self.paint_popup(cv, &mut hits);
@@ -638,50 +651,30 @@ impl Contacts {
         }
     }
 
-    fn paint_header(&mut self, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
-        let th = theme::current();
-        let w = self.w;
-        let cy = HEADER / 2.0;
-        if cv.visible(0.0, 0.0, w, HEADER) {
-            fill_rect(cv, 0.0, HEADER - 1.0, w, 1.0, th.color("control.separator"));
-            if !self.lay.title.is_empty() {
-                self.text.draw(cv, &self.lay.title, chrome::INSET, cy + 5.0, 15.0, Weight::Medium, th.color("palette.text"));
-            }
-        }
-        let s = self.lay.search;
-        if s.2 > 40.0 {
-            hits.push((s, Hit::Search));
-            let parts = field::search_bar(cv, &mut self.text, s, &self.search, t("plugin.contacts.search.placeholder"), self.fx.get(Hit::Search), self.fx.get(Hit::SearchClear));
-            if let Some(c) = parts.clear {
-                hits.push((c, Hit::SearchClear));
-            }
-        }
-        self.tags.paint_button(cv);
-        let acts = self.head_actions();
-        for (r, a) in self.head_bar.hits() {
-            hits.push((r, a.map(Hit::Act).unwrap_or(Hit::More(Bar::Head))));
+    fn paint_top(&mut self, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
+        let fill = self.fill();
+        hits.extend(self.top.hits().map(|(r, h)| (r, h.unwrap_or(Hit::More))));
+        let mut picture = None;
+        if let Some(c) = self.detail.as_ref().filter(|c| self.barred && self.mode == Mode::View && c.has_photo) {
+            picture = self.photos.get(&self.db, &c.id, c.photo_rev, top::MINI_PX as u32);
         }
         let fx = &self.fx;
-        self.head_bar.paint(cv, &mut self.text, &acts, |a| fx.get(Hit::Act(a)), fx.get(Hit::More(Bar::Head)));
+        let mini = (self.mode == Mode::View).then_some(Mini { picture, title: &self.dlay.title });
+        self.top.paint(cv, &mut self.text, &fill, mini, self.barred, |h| fx.get(h), fx.get(Hit::More));
     }
 
-    /// The open More menu of a bar, over everything but the dialogs.
+    /// The open More menu, over everything but the dialogs.
     fn paint_menus(&mut self, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
-        for bar in [Bar::Head, Bar::Detail, Bar::Sel] {
-            let acts = self.actions_of(bar);
-            let tb = match bar {
-                Bar::Head => &self.head_bar,
-                Bar::Detail => &self.detail_bar,
-                Bar::Sel => &self.sel_bar,
-            };
-            if !tb.menu_open() {
-                continue;
-            }
-            for (r, i) in tb.menu_rows() {
-                hits.push((r, Hit::MoreRow(bar, i as u8)));
-            }
-            let fx = &self.fx;
-            tb.paint_menu(cv, &mut self.text, &acts, |i| fx.get(Hit::MoreRow(bar, i as u8)));
+        let fx = &self.fx;
+        if self.top.bar.menu_open() {
+            hits.extend(self.top.bar.menu_rows().map(|(r, i)| (r, Hit::MoreRow(i as u8))));
+            let fill = self.fill();
+            self.top.paint_menu(cv, &mut self.text, &fill, |i| fx.get(Hit::MoreRow(i as u8)));
+        }
+        if self.sel_bar.menu_open() {
+            hits.extend(self.sel_bar.menu_rows().map(|(r, i)| (r, Hit::SelMoreRow(i as u8))));
+            let acts = self.sel_actions();
+            self.sel_bar.paint_menu(cv, &mut self.text, &acts, |i| fx.get(Hit::SelMoreRow(i as u8)));
         }
     }
 
@@ -771,6 +764,13 @@ impl Contacts {
     fn act(&mut self, cx: &mut Cx<Self>, a: Act) {
         match a {
             Act::New => self.start_new(cx),
+            Act::Tags => {
+                self.set_focus(cx, Focus::None);
+                let at = self.top.hits().find(|(_, h)| h.is_none()).map(|(r, _)| r);
+                let groups = self.tag_groups();
+                self.tags.open(&self.text, (self.w, self.h), at, groups, "");
+                cx.mark(self.id);
+            }
             Act::Select => {
                 self.selecting = !self.selecting;
                 if !self.selecting {
@@ -910,11 +910,10 @@ impl Contacts {
     }
 
     fn close_menus(&mut self) -> bool {
-        let a = self.head_bar.close_menu().is_some();
-        let b = self.detail_bar.close_menu().is_some();
-        let c = self.sel_bar.close_menu().is_some();
-        let d = self.popup.take().is_some();
-        a || b || c || d
+        let a = self.top.bar.close_menu().is_some();
+        let b = self.sel_bar.close_menu().is_some();
+        let c = self.popup.take().is_some();
+        a || b || c
     }
 
     fn ask_export(&mut self, cx: &mut Cx<Self>, ids: Vec<String>) {
@@ -1128,30 +1127,34 @@ impl Contacts {
                 self.close_menus();
                 self.act(cx, a);
             }
-            Hit::More(bar) => {
-                let acts = self.actions_of(bar);
-                let bounds = (self.w, self.h);
-                let others: Vec<Bar> = [Bar::Head, Bar::Detail, Bar::Sel].into_iter().filter(|b| *b != bar).collect();
-                for b in others {
-                    self.toolbar(b).close_menu();
-                }
-                let text = std::mem::take(&mut self.text);
-                self.toolbar(bar).toggle_menu(&text, &acts, bounds);
-                self.text = text;
+            Hit::More => {
+                self.sel_bar.close_menu();
+                let fill = self.fill();
+                self.top.toggle_menu(&self.text, &fill, (self.w, self.h));
                 self.fx.reset();
                 cx.mark(self.id);
             }
-            Hit::MoreRow(bar, i) => {
-                let acts = self.actions_of(bar);
-                let chosen = match bar {
-                    Bar::Head => self.head_bar.menu_action(&acts, i as usize),
-                    Bar::Detail => self.detail_bar.menu_action(&acts, i as usize),
-                    Bar::Sel => self.sel_bar.menu_action(&acts, i as usize),
-                };
+            Hit::MoreRow(i) => {
+                let chosen = self.top.menu_action(&self.fill(), i as usize);
                 self.close_menus();
                 cx.mark(self.id);
-                if let Some(a) = chosen {
-                    self.act(cx, a);
+                if let Some(h) = chosen {
+                    self.press(cx, h, x, y);
+                }
+            }
+            Hit::SelMore => {
+                self.top.bar.close_menu();
+                let acts = self.sel_actions();
+                self.sel_bar.toggle_menu(&self.text, &acts, (self.w, self.h));
+                self.fx.reset();
+                cx.mark(self.id);
+            }
+            Hit::SelMoreRow(i) => {
+                let chosen = self.sel_bar.menu_action(&self.sel_actions(), i as usize);
+                self.close_menus();
+                cx.mark(self.id);
+                if let Some(h) = chosen {
+                    self.press(cx, h, x, y);
                 }
             }
             Hit::Row(i) => self.press_row(cx, i as usize),
@@ -1165,20 +1168,25 @@ impl Contacts {
                 self.relayout(cx);
             }
             Hit::Back => self.pane_back(cx),
+            Hit::Mail => {
+                if let Some(a) = self.dlay.mail.clone() {
+                    self.open_or_copy(Some(format!("mailto:{a}")), a);
+                }
+            }
+            Hit::Phone => {
+                if let Some(n) = self.dlay.phone.clone() {
+                    let link = lite_core::open::opens_scheme("tel").then(|| format!("tel:{}", n.split_whitespace().collect::<String>()));
+                    self.open_or_copy(link, n);
+                }
+            }
             Hit::Copy(n) => {
                 if let Some(v) = self.dlay.value_of(n as usize) {
-                    match &mut self.clip {
-                        Some(c) => {
-                            c.set(v);
-                            self.info(t("plugin.contacts.toast.copied").to_string());
-                        }
-                        None => self.error(t("plugin.contacts.toast.copyFailed").to_string()),
-                    }
+                    self.copy(v);
                 }
             }
             Hit::Value(n) => {
-                if let Some(url) = self.dlay.link_of(n as usize) {
-                    lite_core::open::later(url);
+                if let Some(v) = self.dlay.value_of(n as usize) {
+                    self.open_or_copy(self.dlay.link_of(n as usize), v);
                 }
             }
             Hit::HeroGroup(n) => {
@@ -1199,6 +1207,25 @@ impl Contacts {
             Hit::Form(p) => self.press_form(cx, p, x, y),
             Hit::Popup(i) => self.pick_popup(cx, i as usize),
             Hit::Modal => {}
+        }
+    }
+
+    fn copy(&mut self, v: String) {
+        match &mut self.clip {
+            Some(c) => {
+                c.set(v);
+                self.info(t("plugin.contacts.toast.copied").to_string());
+            }
+            None => self.error(t("plugin.contacts.toast.copyFailed").to_string()),
+        }
+    }
+
+    /// Opens `link` with its app; where there is no link, or nothing opens a mail
+    /// address, `value` is copied.
+    fn open_or_copy(&mut self, link: Option<String>, value: String) {
+        match link.filter(|l| !l.starts_with("mailto:") || lite_core::open::opens_scheme("mailto")) {
+            Some(l) => lite_core::open::later(l),
+            None => self.copy(value),
         }
     }
 
@@ -1414,18 +1441,19 @@ impl Contacts {
 impl Contacts {
     /// The top bar's window menu: the header's actions (the
     /// selection's while selecting), then the shown contact's.
-    fn menu_list(&self) -> Vec<(Act, chrome::MenuEntry)> {
-        let mut v = chrome::from_actions(&if self.selecting { self.sel_actions() } else { self.head_actions() });
-        v.extend(chrome::from_actions(&self.detail_actions()));
+    fn menu_list(&self) -> Vec<(Hit, chrome::MenuEntry)> {
+        let mut v = chrome::from_actions(&if self.selecting { self.sel_actions() } else { self.app_actions() });
+        v.extend(chrome::from_actions(&if self.mode == Mode::View { self.contact_actions() } else { self.edit_actions() }));
         use chrome::{Spot, Title};
-        chrome::arrange(v, |a| match a {
-            Act::New => Spot::new(Title::File).keys("Ctrl+N"),
-            Act::Save => Spot::new(Title::File).keys("Ctrl+S").line(),
-            Act::Import => Spot::new(Title::File).line(),
-            Act::ExportAll | Act::ExportOne | Act::SelExport => Spot::new(Title::File),
-            Act::Settings => Spot::new(Title::App),
-            Act::Birthdays | Act::Dupes | Act::SelMerge => Spot::new(Title::Tools),
-            Act::Delete | Act::SelDelete => Spot::new(Title::Edit).line(),
+        chrome::arrange(v, |h| match h {
+            Hit::Act(Act::New) => Spot::new(Title::File).keys("Ctrl+N"),
+            Hit::Act(Act::Save) => Spot::new(Title::File).keys("Ctrl+S").line(),
+            Hit::Act(Act::Import) => Spot::new(Title::File).line(),
+            Hit::Act(Act::ExportAll | Act::ExportOne | Act::SelExport) => Spot::new(Title::File),
+            Hit::Act(Act::Settings) => Spot::new(Title::App),
+            Hit::Act(Act::Birthdays | Act::Dupes | Act::SelMerge) => Spot::new(Title::Tools),
+            Hit::Act(Act::Tags) => Spot::new(Title::View),
+            Hit::Act(Act::Delete | Act::SelDelete) => Spot::new(Title::Edit).line(),
             _ => Spot::new(Title::Edit),
         })
     }
@@ -1437,7 +1465,7 @@ impl App for Contacts {
     }
 
     fn window_menu_run(&mut self, cx: &mut Cx<Self>, _id: Id, action: u32) {
-        if let Some(a) = chrome::pick(self.menu_list(), action) {
+        if let Some(Hit::Act(a)) = chrome::pick(self.menu_list(), action) {
             self.act(cx, a);
             cx.mark(self.id);
         }
@@ -1458,6 +1486,13 @@ impl App for Contacts {
         self.popup = None;
         self.close_menus();
         self.panes.resize(self.w);
+        // Where there is room beside the list, its first contact is there from the start.
+        if first && !self.panes.is_stacked() && self.selected.is_none() && self.mode == Mode::View {
+            if let Some(id) = self.rows.first().map(|r| r.id.clone()) {
+                self.detail = store::get(&self.db, USER, &id).ok().flatten();
+                self.selected = self.detail.as_ref().map(|c| c.id.clone());
+            }
+        }
         self.layout();
         self.tags.resize((self.w, self.h));
         self.layout_dialogs();
@@ -1517,7 +1552,7 @@ impl App for Contacts {
         let free = self.dialogs.is_empty() && self.popup.is_none() && !self.any_menu() && self.drag == Drag::None && !self.panes.running();
         if self.tags.is_open() || free {
             // The row belongs to the list: not there when the contact covers it.
-            self.tags.view = if self.pane_live(Pane::List) { R::default() } else { (0.0, 0.0, self.w, HEADER) };
+            self.tags.view = if self.pane_live(Pane::List) { R::default() } else { (0.0, 0.0, 1.0, 1.0) };
             let took = self.tags.pointer(&self.text, ev, Some(self.pointer), (self.w, self.h));
             if self.tags_did(cx, took) {
                 return;
@@ -1552,7 +1587,7 @@ impl App for Contacts {
                     Some(Popup::Date(dp)) => Some(dp.contains(x, y)),
                     None => None,
                 };
-                let in_menu = [&self.head_bar, &self.detail_bar, &self.sel_bar].iter().any(|b| b.menu_contains(x, y));
+                let in_menu = self.top.bar.menu_contains(x, y) || self.sel_bar.menu_contains(x, y);
                 if in_popup == Some(false) || (self.any_menu() && !in_menu) {
                     self.close_menus();
                     self.fx.reset();
@@ -1561,7 +1596,7 @@ impl App for Contacts {
                 }
                 match self.hit_at(x, y) {
                     Some(h) => self.press(cx, h, x, y),
-                    None if y < HEADER && self.dialogs.is_empty() => {
+                    None if y < top::H && self.dialogs.is_empty() => {
                         self.set_focus(cx, Focus::None);
                         cx.begin_move(id);
                     }
@@ -1584,12 +1619,18 @@ impl App for Contacts {
                 if !self.dialogs.is_empty() {
                     return self.scroll_dialog(cx, dy);
                 }
+                if self.top.bar.menu_open() {
+                    if self.top.bar.scroll_menu(dy) {
+                        cx.mark(id);
+                    }
+                    return;
+                }
                 if inside(self.lay.body, x, y) && self.pane_live(Pane::List) {
                     if self.list_scroll.by(dy) {
                         cx.mark_area(id, self.lay.body);
                     }
                 } else if inside(self.lay.dbody, x, y) && self.pane_live(Pane::Detail) && self.detail_scroll.by(dy) {
-                    cx.mark_area(id, self.lay.dbody);
+                    self.mark_detail(cx);
                 }
             }
             _ => {}
@@ -1625,7 +1666,12 @@ impl App for Contacts {
         if k.ctrl && !k.alt {
             match k.letter {
                 Some('n') => return self.start_new(cx),
-                Some('f') => return self.set_focus(cx, Focus::Search),
+                Some('f') => {
+                    if !self.pane_live(Pane::List) {
+                        self.pane_back(cx);
+                    }
+                    return self.set_focus(cx, Focus::Search);
+                }
                 Some('s') if self.editor.is_some() => return self.save_editor(cx),
                 Some('r') => {
                     self.reload();
@@ -1647,7 +1693,7 @@ impl App for Contacts {
                 self.clear_detail();
                 self.layout();
             }
-            cx.mark_area(self.id, (0.0, HEADER, self.w, self.h - HEADER));
+            cx.mark(self.id);
         }
         if let Some(r) = self.toast.rect {
             if self.toast.expire(Instant::now()) {
@@ -1675,7 +1721,7 @@ impl App for Contacts {
             cx.mark_area(self.id, self.lay.body);
         }
         if self.detail_scroll.running() {
-            cx.mark_area(self.id, self.lay.dbody);
+            self.mark_detail(cx);
         }
         if self.dialog_scrolling() {
             cx.mark(self.id);
@@ -1701,6 +1747,7 @@ impl App for Contacts {
             v.push(c.fd());
             v.extend(c.paste_fd());
         }
+        v.extend(self.backs.as_ref().map(Backdrops::fd));
         if let Some(w) = &self.worker {
             v.push(w.fd());
         }
@@ -1710,7 +1757,15 @@ impl App for Contacts {
     fn fd_ready(&mut self, cx: &mut Cx<Self>, index: usize) {
         let clip_fds = self.clip.as_ref().map(|c| 1 + c.paste_fd().is_some() as usize).unwrap_or(0);
         if index >= clip_fds {
-            return self.job_done(cx);
+            return match &mut self.backs {
+                Some(b) if index == clip_fds => {
+                    if b.take() {
+                        self.retint(cx);
+                        cx.mark(self.id);
+                    }
+                }
+                _ => self.job_done(cx),
+            };
         }
         let Some(c) = self.clip.as_mut() else { return };
         if index == 0 {
@@ -1783,13 +1838,14 @@ fn main() {
     let (db, db_path) = open_db();
     app::run(APP, |cx: &mut Cx<Contacts>| {
         let title = t("plugin.contacts.appName").to_string();
-        let id = cx.open_window(WindowSpec { app_id: APP, title, size: (900, 560), min_size: (320, 400) });
-        cx.set_window_controls(id, Some(HEADER / 2.0));
+        let id = cx.open_window(WindowSpec { app_id: APP, title, size: (1000, 660), min_size: (320, 400) });
+        cx.set_window_controls(id, Some(top::CY));
+        cx.set_tint(id, Some(OWN));
         let mut search = TextField::new("");
         search.max_len = 200;
         let bar = |align| {
             let mut b = Toolbar::new(align);
-            (b.gap, b.icon_w, b.icon_size) = (2.0, 32.0, 19.0);
+            (b.gap, b.icon_w) = (2.0, 34.0);
             b
         };
         let mut tags = Pinned::new(APP, false);
@@ -1820,9 +1876,9 @@ fn main() {
             mode: Mode::View,
             editor: None,
             detail_scroll: Scroll::default(),
-            panes: PaneStack::new(&[Pane::List, Pane::Detail]),
-            head_bar: bar(Align::End),
-            detail_bar: bar(Align::End),
+            panes: PaneStack::new(&[Pane::List, Pane::Detail]).max_width(chrome::NARROW),
+            top: Top::default(),
+            barred: false,
             sel_bar: bar(Align::End),
             lay: Lay::default(),
             hits: Vec::new(),
@@ -1838,6 +1894,8 @@ fn main() {
             toast: Toast::default(),
             toast_new: false,
             photos: photos::Photos::default(),
+            backs: Backdrops::new().ok(),
+            photo_shown: String::new(),
             worker: None,
             sync_queue: Vec::new(),
             clip: Clipboard::connect(),

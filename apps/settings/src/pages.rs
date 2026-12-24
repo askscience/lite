@@ -7,20 +7,22 @@
 use lite_core::settings::{WindowMenu, GAP_DEFAULT, GAP_MAX};
 use lite_core::theme::{accent, app_icon, c, dim, fg, n};
 use lite_core::wallpaper;
-use lite_ui::canvas::{blend_pixmap_px, fill_circle, fill_rrect, paint as solid};
+use lite_ui::canvas::{blend_pixmap_px, fill_circle, fill_ring, fill_rrect, round_corners};
 use lite_ui::field::CONTROL_H;
 use lite_ui::layout::{self, Placed, Pos, Row, GROUP_GAP, PAD_X};
-use lite_ui::tiny_skia::{PathBuilder, Pixmap, PixmapPaint, Rect, Stroke, Transform};
+use lite_ui::tiny_skia::{Pixmap, PixmapPaint, Transform};
 use lite_ui::widgets::{self, SWITCH_H, SWITCH_W};
 use lite_ui::menu::Select;
-use lite_ui::{i18n, icon, icons, theme, Canvas, Weight, R};
+use lite_ui::{data, i18n, icon, icons, theme, Canvas, Weight, R};
 
 use crate::{Hit, MenuKind, Slider, Switch, View, LANGUAGES, SWITCHES};
 
 /// The glyphs a set's preview shows: app identities, a folder, a line icon.
 const PREVIEW: [&str; 4] = ["apps/notes", "ui/folder", "apps/calendar", "ui/settings"];
 const PREVIEW_PX: u32 = 22;
-const SEG_MIN: f32 = 66.0;
+/// The space between two choices of a row.
+const CHIP_GAP: f32 = 6.0;
+const SLIDER_H: f32 = 26.0;
 /// The text sizes of the slider: the least, and how far it goes from there.
 const TEXT_MIN: f32 = 0.8;
 const TEXT_SPAN: f32 = 0.8;
@@ -36,16 +38,22 @@ fn choice_index(key: &str, options: &[&str]) -> usize {
     options.iter().position(|o| *o == t.choice(key)).unwrap_or(0)
 }
 
-/// A 2 px ring around `r`.
+/// The corners of a picture to choose from.
+const THUMB_R: f32 = 11.0;
+
+/// A 2 px ring around a picture `r`.
 fn frame(cv: &mut Canvas, r: R, color: Option<lite_ui::tiny_skia::Color>) {
     let Some(color) = color else { return };
-    let mut pb = PathBuilder::new();
-    if let Some(rect) = Rect::from_xywh(r.0 - 2.0, r.1 - 2.0, r.2 + 4.0, r.3 + 4.0) {
-        pb.push_rect(rect);
-    }
-    if let Some(p) = pb.finish() {
-        cv.stroke_path(&p, &solid(color), &Stroke { width: 2.0, ..Stroke::default() }, Transform::identity(), None);
-    }
+    let rad = theme::current().round(THUMB_R);
+    fill_ring(cv, (r.0 - 4.0, r.1 - 4.0, r.2 + 8.0, r.3 + 8.0, rad + 4.0), (r.0 - 2.0, r.1 - 2.0, r.2 + 4.0, r.3 + 4.0, rad + 2.0), color);
+}
+
+/// Wallpaper `k`, small, with its corners cut.
+fn small(k: usize) -> Option<Pixmap> {
+    let mut t = Pixmap::new(96, 54)?;
+    wallpaper::paint(&mut t, k, false);
+    round_corners(&mut t, theme::current().round(THUMB_R));
+    Some(t)
 }
 
 fn pct(v: f32) -> String {
@@ -77,16 +85,26 @@ impl View {
         self.marks.push((key, r.1 - base, r.3));
     }
 
+    /// The place of the next row: a group's title is the top of its card.
+    pub fn after_title(&mut self, pos: Pos) -> Pos {
+        if std::mem::take(&mut self.titled) {
+            pos.titled()
+        } else {
+            pos
+        }
+    }
+
     /// A row titled by `key` (its mark for the search) with `desc` and a
     /// control of `control` size; the caller paints the control.
     #[allow(clippy::too_many_arguments)]
     pub fn row(&mut self, cv: &mut Canvas, x: f32, y: f32, w: f32, key: &'static str, title: &str, desc: &str, control: (f32, f32), pos: Pos, hover: Option<Hit>) -> Placed {
         let row = Row { title, desc, control };
-        let p = layout::place(&self.text, x, y, w, &row, &mut self.lines);
+        let pos = self.after_title(pos);
+        let p = layout::place(&self.text, x, y, w, &row, pos, &mut self.lines);
         let hv = hover.map_or(0.0, |h| self.fx.get(h));
         let found = self.found_value(key);
         let lines = std::mem::take(&mut self.lines);
-        layout::paint_row(cv, &mut self.text, &p, &row, &lines, pos, hv, found);
+        layout::paint_row(cv, &mut self.text, &p, &row, &lines, hv, found);
         self.lines = lines;
         self.mark_row(key, p.r);
         p
@@ -102,32 +120,36 @@ impl View {
         y + p.r.3
     }
 
+    /// One of a few choices, as chips beside the text or in lines under it.
     #[allow(clippy::too_many_arguments)]
     fn seg_row(&mut self, cv: &mut Canvas, x: f32, y: f32, w: f32, key: &'static str, desc: &str, labels: &[&str], sel: usize, hit: fn(usize) -> Hit, pos: Pos) -> f32 {
-        let widest = labels.iter().map(|l| self.text.width(l, 13.0, Weight::Regular) + 22.0).fold(SEG_MIN, f32::max);
-        let sw = (widest * labels.len() as f32).min(w - 2.0 * PAD_X);
-        let p = self.row(cv, x, y, w, key, i18n::t(key), desc, (sw, 30.0), pos, None);
-        let fx = &self.fx;
-        let rects = widgets::segmented(cv, &mut self.text, p.control, labels, sel, |i| fx.get(hit(i)));
-        for (i, r) in rects.into_iter().enumerate() {
+        let widths: Vec<f32> = labels.iter().map(|l| data::chip_width(&self.text, l, false, false)).collect();
+        let inner = w - 2.0 * PAD_X;
+        let line = widths.iter().sum::<f32>() + CHIP_GAP * labels.len().saturating_sub(1) as f32;
+        let mut rects = Vec::with_capacity(labels.len());
+        let end = data::flow(widths.iter().copied(), 0.0, 0.0, inner, data::CHIP_H, CHIP_GAP, &mut rects);
+        // In lines they take the card's whole width.
+        let cw = if line <= inner { line } else { inner };
+        let p = self.row(cv, x, y, w, key, i18n::t(key), desc, (cw, end), pos, None);
+        for (i, (r, label)) in rects.into_iter().zip(labels).enumerate() {
+            let r = (p.control.0 + r.0, p.control.1 + r.1, r.2, r.3);
+            data::chip(cv, &mut self.text, r, label, None, i == sel, self.fx.get(hit(i)), None);
             self.body_hits.push((r, hit(i)));
         }
         y + p.r.3
     }
 
-    /// A slider from 0 to 1 with its value read out beside it.
+    /// A slider from 0 to 1 under its name, as wide as the card, with its value read out at
+    /// the end of the name's line.
     #[allow(clippy::too_many_arguments)]
     pub fn slider_row(&mut self, cv: &mut Canvas, x: f32, y: f32, w: f32, key: &'static str, desc: &str, value: f32, s: Slider, readout: &str, pos: Pos) -> f32 {
-        let cw = 260.0f32.min(w - 2.0 * PAD_X);
-        let p = self.row(cv, x, y, w, key, i18n::t(key), desc, (cw, 28.0), pos, None);
-        // The longest value there is: the track must not change while it is dragged.
-        let rw = if readout.is_empty() { 0.0 } else { (self.text.width("000 ms", 12.5, Weight::Regular) + 6.0).max(44.0) };
-        let (x0, x1) = (p.control.0 + 8.0, p.control.0 + p.control.2 - 8.0 - rw);
+        let p = self.row(cv, x, y, w, key, i18n::t(key), desc, (w - 2.0 * PAD_X, SLIDER_H), pos, None);
+        let (x0, x1) = (p.control.0, p.control.0 + p.control.2);
         let v = match self.drag {
             Some((d, v)) if d == s => v,
             _ => value,
         };
-        widgets::slider(cv, x0, x1, p.control.1 + 14.0, v, true);
+        widgets::slider(cv, x0, x1, p.control.1 + SLIDER_H / 2.0, v, true);
         if !readout.is_empty() {
             let shown = match self.drag {
                 Some((d, _)) if d != s => readout.to_string(),
@@ -136,7 +158,9 @@ impl View {
                 Some((Slider::TextSize, _)) => pct(text_size_at(v)),
                 Some(_) => crate::input::readout(s, v).unwrap_or_else(|| pct(v)),
             };
-            self.text.draw_right(cv, &shown, p.control.0 + p.control.2, p.control.1 + 19.0, 12.5, Weight::Regular, dim());
+            let line = theme::line(layout::TITLE_LINE);
+            let top = if p.pos == Pos::Only { p.inner.1 } else { p.inner.1 + layout::PAD_Y };
+            self.text.draw_right(cv, &shown, x1, lite_ui::text::baseline(top, line, layout::TITLE), layout::DESC, Weight::Regular, dim());
         }
         self.tracks[s as usize] = (x0, x1);
         self.body_hits.push(((x0 - 10.0, p.control.1, x1 - x0 + 20.0, p.control.3), Hit::Slider(s)));
@@ -176,7 +200,13 @@ impl View {
     }
 
     pub fn heading(&mut self, cv: &mut Canvas, x: f32, y: f32, w: f32, key: &str) -> f32 {
-        y + layout::heading(cv, &mut self.text, x, y, w, i18n::t(key))
+        self.titled(cv, x, y, w, i18n::t(key))
+    }
+
+    /// The title of the card the next rows are in.
+    pub fn titled(&mut self, cv: &mut Canvas, x: f32, y: f32, w: f32, title: &str) -> f32 {
+        self.titled = true;
+        y + layout::heading(cv, &mut self.text, x, y, w, title)
     }
 
     /// The ring around a chosen or hovered thumbnail.
@@ -195,26 +225,30 @@ impl View {
 
     pub fn paint_appearance(&mut self, cv: &mut Canvas, x: f32, w: f32, mut y: f32) -> f32 {
         let th = theme::current();
-        // Theme and colours: the theme, its editor, the icons.
+        // The colours taken from the content, what moves, the frost.
+        // The least first.
+        let words = lite_ui::tint::STRENGTHS.iter().rev().map(|k| i18n::tn("lite.settings.content_color", k)).collect::<Vec<_>>();
+        let last = lite_ui::tint::STRENGTHS.len() - 1;
+        let sel = last - choice_index("style.content_color", lite_ui::tint::STRENGTHS);
+        y = self.seg_row(cv, x, y, w, "lite.settings.content_color", i18n::t("lite.settings.content_color.desc"), &words, sel, Hit::ContentColor, Pos::First);
+        y = self.switch_row(cv, x, y, w, "lite.settings.animations", "", Switch::Animations, Pos::Middle);
+        y = self.switch_row(cv, x, y, w, "lite.settings.blur", i18n::t("lite.settings.blur.desc"), Switch::Blur, Pos::Last) + GROUP_GAP;
+
+        // The text of every app: from 80% to 160% in steps of 5%.
+        let k = th.num("style.text_scale");
+        y = self.slider_row(cv, x, y, w, "lite.settings.text_size", "", (k - TEXT_MIN) / TEXT_SPAN, Slider::TextSize, &pct(k), Pos::Only) + GROUP_GAP;
+
+        // The theme, its editor, the icons.
         y = self.heading(cv, x, y, w, "settings.appearance.themeColours");
         let base = th.base.clone();
         let name = self.rd.themes.iter().find(|t| t.id == base).map_or(base.clone(), |t| t.name.clone());
         y = self.select_row(cv, x, y, w, "settings.appearance.theme", "", &name, Hit::ThemeSelect, MenuKind::Theme, Pos::First);
         y = self.link_row(cv, x, y, w, "lite.settings.theme_editor", i18n::t("lite.settings.theme_editor.desc"), "", Hit::ThemeEditor, Pos::Middle);
         y = self.icon_sets(cv, x, y, w);
-        y = self.switch_row(cv, x, y, w, "lite.settings.tinted_icons", "", Switch::Tint, Pos::Middle);
-        let words = lite_ui::tint::STRENGTHS.iter().map(|k| i18n::tn("lite.settings.content_color", k)).collect::<Vec<_>>();
-        let sel = choice_index("style.content_color", lite_ui::tint::STRENGTHS);
-        y = self.seg_row(cv, x, y, w, "lite.settings.content_color", i18n::t("lite.settings.content_color.desc"), &words, sel, Hit::ContentColor, Pos::Middle);
-        y = self.switch_row(cv, x, y, w, "lite.settings.reduced_motion", "", Switch::ReducedMotion, Pos::Last) + GROUP_GAP;
+        y = self.switch_row(cv, x, y, w, "lite.settings.tinted_icons", "", Switch::Tint, Pos::Last) + GROUP_GAP;
 
-        // Glass and window surfaces.
-        y = self.heading(cv, x, y, w, "settings.appearance.windowSurface");
-        let labels = [i18n::t("settings.manifest.auto"), i18n::t("settings.manifest.on"), i18n::t("settings.manifest.off")];
-        let sel = choice_index("style.blur", lite_ui::glass::BLUR);
-        y = self.seg_row(cv, x, y, w, "settings.appearance.glassBlur", i18n::t("lite.settings.glass.desc"), &labels, sel, Hit::Blur, Pos::First);
         let op = th.num("style.window_opacity").clamp(0.5, 1.0);
-        y = self.slider_row(cv, x, y, w, "settings.appearance.windowOpacity", i18n::t("lite.settings.window_opacity.desc"), (op - 0.5) / 0.5, Slider::Opacity, &pct(op), Pos::Last) + GROUP_GAP;
+        y = self.slider_row(cv, x, y, w, "settings.appearance.windowOpacity", i18n::t("lite.settings.window_opacity.desc"), (op - 0.5) / 0.5, Slider::Opacity, &pct(op), Pos::Only) + GROUP_GAP;
 
         // Background.
         self.wallpapers(cv, x, y, w)
@@ -235,7 +269,7 @@ impl View {
             if !cv.visible(tile.0 - 3.0, tile.1 - 3.0, tile.2 + 6.0, tile.3 + 28.0) {
                 continue;
             }
-            fill_rrect(cv, tile.0, tile.1, tile.2, tile.3, 10.0, c("panel.tile"));
+            fill_rrect(cv, tile.0, tile.1, tile.2, tile.3, theme::current().round(THUMB_R), c("panel.tile"));
             let n = PREVIEW.len() as f32;
             let step = (PREVIEW_PX as f32 + 8.0).min((tw - 16.0) / n);
             let gx = tile.0 + (tw - step * n) / 2.0 + (step - PREVIEW_PX as f32) / 2.0;
@@ -268,22 +302,12 @@ impl View {
 
     fn wallpapers(&mut self, cv: &mut Canvas, x: f32, mut y: f32, w: f32) -> f32 {
         if self.thumbs.is_empty() {
-            self.thumbs = (0..wallpaper::PRESETS.len())
-                .filter_map(|k| {
-                    let mut t = Pixmap::new(96, 54)?;
-                    wallpaper::paint(&mut t, k, false);
-                    Some(t)
-                })
-                .collect();
+            self.thumbs = (0..wallpaper::PRESETS.len()).filter_map(small).collect();
         }
         let own = self.settings.wallpaper;
         let kept = if wallpaper::is_picture(own) { Some(own) } else { self.kept };
         if self.picture.as_ref().map(|p| p.0) != kept {
-            self.picture = kept.and_then(|k| {
-                let mut t = Pixmap::new(96, 54)?;
-                wallpaper::paint(&mut t, k, false);
-                Some((k, t))
-            });
+            self.picture = kept.and_then(|k| Some((k, small(k)?)));
         }
         // First the way to a picture of the user's, then the one kept, then the presets;
         // in as many rows as they take.
@@ -301,7 +325,7 @@ impl View {
             self.body_hits.push(((sw.0, sw.1, sw.2, sw.3 + 22.0), hit));
             let label = match tile {
                 None => {
-                    fill_rrect(cv, sw.0, sw.1, sw.2, sw.3, 4.0, c("panel.tile"));
+                    fill_rrect(cv, sw.0, sw.1, sw.2, sw.3, theme::current().round(THUMB_R), c("panel.tile"));
                     icon::draw(cv, "ui/plus", sw.0 + sw.2 / 2.0, sw.1 + sw.3 / 2.0, 24.0, fg());
                     i18n::t("login.addPhoto")
                 }
@@ -398,9 +422,6 @@ impl View {
             y = self.info_row(cv, x, y, w, "settings.power.screenBrightness", i18n::t("settings.power.screenBrightness"), i18n::t("settings.power.screenBacklightUnavailable"), Pos::Only);
         }
         y += GROUP_GAP;
-        // The text of every app: from 80% to 160% in steps of 5%.
-        let k = theme::current().num("style.text_scale");
-        y = self.slider_row(cv, x, y, w, "lite.settings.text_size", i18n::t("lite.settings.text_size.desc"), (k - TEXT_MIN) / TEXT_SPAN, Slider::TextSize, &pct(k), Pos::Only) + GROUP_GAP;
         y = self.paint_screens(cv, x, w, y) + GROUP_GAP;
         self.paint_lock(cv, x, w, y)
     }
@@ -430,10 +451,10 @@ impl View {
         y = self.link_row(cv, x, y, w, "net.wifi", &wifi, "", Hit::Wifi, Pos::First);
         y = self.link_row(cv, x, y, w, "hud.bluetooth", i18n::t("lite.settings.bluetooth.desc"), "", Hit::Bluetooth, Pos::Last) + GROUP_GAP;
         // Remote access: LiteAura's Tailscale assistant.
-        let hr = (x, y, w, layout::HEADING_H);
+        let hr = (x, y, w, layout::SECTION_H);
         self.mark_row("settings.remote.ts.program", hr);
         self.mark_row("settings.remote.publicUrl", hr);
-        y = self.heading(cv, x, y, w, "settings.section.remote");
+        y += layout::section(cv, &mut self.text, x, y, w, i18n::t("settings.section.remote"));
         let fx = &self.fx;
         let mut hits = Vec::new();
         let end = self.ts.paint(cv, &mut self.text, x, w, y, &|h| fx.get(Hit::Ts(h)), &mut hits);

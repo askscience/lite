@@ -340,7 +340,16 @@ fn play(ctx: &Ctx, p: &Value) -> Result<Value, ToolError> {
         load["start"] = json!(start);
     }
     proto::send_json("load", &load);
-    Ok(json!({ "label": sel.label, "count": sel.tracks.len(), "track_ids": ids, "start": start, "shuffle": shuffle, "tracks": brief(&sel.tracks) }))
+    let mut v = json!({ "label": sel.label, "count": sel.tracks.len(), "track_ids": ids, "start": start, "shuffle": shuffle, "tracks": brief(&sel.tracks) });
+    // For who shows it: whose it is and its cover.
+    let first = &sel.tracks[start];
+    if s(p, "album").is_some() && !first.artist.is_empty() {
+        v["artist"] = json!(first.artist);
+    }
+    if let Some(f) = lite_music_core::covers::find(&paths::covers_dir(&ctx.home), &first.cover) {
+        v["cover"] = json!(f);
+    }
+    Ok(v)
 }
 
 fn queue(ctx: &Ctx, p: &Value) -> Result<Value, ToolError> {

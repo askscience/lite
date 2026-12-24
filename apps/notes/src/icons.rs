@@ -6,7 +6,7 @@ use lite_ui::canvas::{paint, Canvas};
 use lite_ui::icon;
 use lite_ui::tiny_skia::{Color, LineCap, PathBuilder, Stroke, Transform};
 
-pub use lite_ui::icons::{archive, doc, download, expand, eye, link, palette, pencil, pin, search, trash, undo};
+pub use lite_ui::icons::{doc, expand, link, pencil, pin};
 
 macro_rules! catalog {
     ($($f:ident => $name:literal,)*) => {

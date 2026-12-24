@@ -122,6 +122,8 @@ pub struct Head {
     eyebrow: (f32, String),
     title: Vec<(f32, String)>,
     title_size: f32,
+    /// How far its texts reach, in steps so that titles of about one length share a picture.
+    reach: f32,
     figure: Option<(f32, f32, String, String)>,
     sub: Vec<(f32, String)>,
     /// How wide the eyebrow and the widest line under the title are.
@@ -194,6 +196,8 @@ impl Head {
         (self.w, self.h, self.kind, self.text, self.title_size) = (w, h, c.kind, (x, tw), size);
         self.eyebrow = (y, if c.eyebrow.is_empty() { String::new() } else { cut(m, c.eyebrow, EYEBROW, Weight::Bold, tw) });
         y += eyebrow_h;
+        let wide = title.iter().map(|l| m.width(l, size, Weight::Bold)).chain(sub.iter().map(|l| m.width(l, SUB, Weight::Regular))).fold(0.0, f32::max);
+        self.reach = ((wide / 60.0).ceil() * 60.0).min(tw);
         self.figure = figure.map(|size| (y, size, c.figure.0.to_string(), c.figure.1.to_string()));
         self.title = title.into_iter().enumerate().map(|(i, l)| (y + i as f32 * line, l)).collect();
         y += title_h + if sub.is_empty() { 0.0 } else { 7.0 };
@@ -220,7 +224,7 @@ impl Head {
         let (x, tw) = (self.text.0 - self.x, self.text.1);
         let mut spots = [Spot::default(); SPOTS];
         let lines = |l: &[(f32, String)], h: f32| match (l.first(), l.last()) {
-            (Some(a), Some(b)) => (x, a.0, tw, b.0 + h - a.0),
+            (Some(a), Some(b)) => (x, a.0, self.reach, b.0 + h - a.0),
             _ => R::default(),
         };
         spots[0] = Spot { r: if self.eyebrow.1.is_empty() { R::default() } else { (x, self.eyebrow.0, self.small.0, theme::line(EYEBROW_H)) }, ink: Ink::Accent, least: 4.8 };
@@ -261,6 +265,19 @@ impl Head {
     /// its graph has a new value.
     pub fn rect(&self, top: f32) -> R {
         (self.x, top.round(), self.w, self.h)
+    }
+
+    /// Changes the large figure without laying the head out again (a clock that runs):
+    /// the area to paint, for a head with its top at `top`. `None`: there is no figure.
+    pub fn set_figure(&mut self, m: &impl Metrics, top: f32, figure: &str) -> Option<R> {
+        let (x, tw) = self.text;
+        let (y, size, shown, _) = self.figure.as_mut()?;
+        let old = m.width(shown, *size, Weight::Light);
+        shown.clear();
+        shown.push_str(figure);
+        let w = old.max(m.width(shown, *size, Weight::Light)).min(tw);
+        // Light figures stand a little out of their line.
+        Some((x - 4.0, top + *y - 4.0, w + 8.0, *size + 8.0))
     }
 
     /// Paints it with a live graph as its ground ([`Kind::Plain`]): `s` on a scale of
@@ -436,6 +453,84 @@ pub struct HeadFade {
     pub(crate) kind: Kind,
     pub(crate) look: HeadLook,
     pub(crate) spots: [Spot; SPOTS],
+}
+
+/// The picture at the top of a page with its texts in the middle of it, as the start page
+/// of the browser has: whole down to two fifths of its height, then it melts into the
+/// page. Its texts are white and centered in `texts`; behind them the picture melts later,
+/// and gets darker, by as much as they need. For [`crate::backdrop::Backdrops::head`]; in plain greys there is none.
+pub fn stage(w: f32, h: f32, scale: f32, texts: R) -> Spec {
+    let fade = Fade::Stage(StageFade { look: HeadLook { see_through: false, ..HeadLook::current() }, texts });
+    Spec { w, h, scale, radius: 0.0, fade, look: Look { dark: false, veil: 1.0, grey: None } }
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct StageFade {
+    look: HeadLook,
+    texts: R,
+}
+
+/// What a white text on a stage has at least.
+const ON_STAGE: f32 = 3.1;
+
+pub(crate) fn compose_stage(picture: &Pixmap, spec: &Spec, f: &StageFade) -> Option<Backdrop> {
+    let (s, w, h) = (spec.scale, spec.w, spec.h);
+    let (dw, dh) = ((w * s).round().max(1.0) as u32, (h * s).round().max(1.0) as u32);
+    let tint = Tint::of_picture(picture);
+    let [page, tone, text, muted, accent] = f.look.colors(tint);
+    // Cut above and below: a little under the middle, where a landscape has its ground.
+    let tall = picture.width() as f32 * h < picture.height() as f32 * w;
+    let mut out = crate::backdrop::cover_at(picture, dw, dh, if tall { 0.6 } else { 0.5 })?;
+    let rgb = |c: Color| [c.red() * 255.0, c.green() * 255.0, c.blue() * 255.0];
+    let opacity = f.look.picture();
+    // How much of the picture shows at `t` of the height, and what it melts into.
+    let line = |y: usize| {
+        let t = (y as f32 + 0.5) / s / h;
+        (opacity * down(0.4, 0.96, t), rgb(mix_ok(tone, page, t)))
+    };
+    // What the white texts need: first the picture melts later behind them, and where that
+    // is still too light it gets darker.
+    let (tx, ty, tw, th) = f.texts;
+    let cells = ((tx * s).max(0.0) as usize, ((tx + tw) * s).min(dw as f32) as usize);
+    let rows = ((ty * s).max(0.0) as usize, ((ty + th) * s).min(dh as f32) as usize);
+    let (mut stay, mut dark) = (0.0f32, 0.0f32);
+    for y in (rows.0..rows.1).step_by(3) {
+        let row = &out.data()[y * dw as usize * 4..][cells.0 * 4..cells.1.max(cells.0) * 4];
+        let n = (row.len() / 4).max(1) as f32;
+        let sum = row.as_chunks::<4>().0.iter().fold([0.0f32; 3], |a, p| std::array::from_fn(|c| a[c] + p[c] as f32));
+        let (m, ground) = line(y);
+        let shown = |m: f32, k: f32| {
+            let c: [f32; 3] = std::array::from_fn(|c| ((sum[c] / n * m + ground[c] * (1.0 - m)) * (1.0 - k) / 255.0).clamp(0.0, 1.0));
+            contrast(Color::WHITE, Color::from_rgba(c[0], c[1], c[2], 1.0).unwrap_or(Color::BLACK)) >= ON_STAGE
+        };
+        let step = |i: i32| i as f32 / 40.0;
+        let r = (0..40).map(step).find(|r| shown(m + (1.0 - m) * r, 0.0)).unwrap_or(1.0);
+        stay = stay.max(r);
+        dark = dark.max((0..32).map(step).find(|&k| shown(m + (1.0 - m) * r, k)).unwrap_or(0.8));
+    }
+    // As wide as the page and soft to its ends, so that no edge of it shows.
+    let (cx, cy, rx, ry) = (tx + tw / 2.0, ty + th / 2.0, (w * 0.6).max(tw), th * 0.8);
+    for (y, d) in out.data_mut().chunks_exact_mut(dw as usize * 4).enumerate() {
+        let (m, ground) = line(y);
+        let dy = (((y as f32 + 0.5) / s - cy).abs() - th / 2.0).max(0.0) / ry;
+        let veiled = (stay > 0.0 || dark > 0.0) && dy < 1.0;
+        for (x, d) in d.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            let g = if veiled {
+                let dx = ((x as f32 + 0.5) / s - cx).abs() / rx;
+                ease(1.0 - dy) * ease(((1.0 - dx) / 0.75).clamp(0.0, 1.0))
+            } else {
+                0.0
+            };
+            let (m, k) = (m + (1.0 - m) * stay * g, 1.0 - dark * g);
+            let under = 1.0 - m * d[3] as f32 / 255.0;
+            for c in 0..3 {
+                d[c] = ((d[c] as f32 * m + ground[c] * under) * k + 0.5).min(255.0) as u8;
+            }
+            d[3] = 255;
+        }
+    }
+    let on_accent = tint.palette(f.look.dark, f.look.strength).on_accent;
+    Some(Backdrop { pixmap: out, tones: Tones { ground: page, text, muted, accent, on_accent }, tint: Some(tint) })
 }
 
 /// From 1 at `a` to 0 at `b`, straight.
@@ -764,6 +859,21 @@ mod tests {
         h.layout(&Half, 1180.0, &Content { kind: Kind::Plain, ..album() });
         assert_eq!((h.square, h.text.0), (None, 34.0));
         theme::test_set("{}");
+    }
+
+    #[test]
+    fn white_texts_read_on_a_stage() {
+        for c in [Color::WHITE, Color::from_rgba8(160, 175, 215, 255), Color::BLACK] {
+            let mut pm = Pixmap::new(60, 40).unwrap();
+            pm.fill(c);
+            let made = compose_stage(&pm, &stage(120.0, 100.0, 1.0, (40.0, 40.0, 40.0, 20.0)), &StageFade { look: HeadLook { dark: false, strength: 1.0, see_through: false, own: [None; 5] }, texts: (40.0, 40.0, 40.0, 20.0) }).unwrap();
+            let p = made.pixmap.pixel(60, 50).unwrap();
+            assert!(contrast(Color::WHITE, Color::from_rgba8(p.red(), p.green(), p.blue(), 255)) >= 3.0, "{c:?}: {p:?}");
+            // Whole at the top, the page at the foot.
+            let (top, foot, page) = (made.pixmap.pixel(2, 2).unwrap(), made.pixmap.pixel(2, 99).unwrap(), made.tones.ground.to_color_u8());
+            assert!((top.red() as i32 - c.to_color_u8().red() as i32).abs() <= 2, "{top:?}");
+            assert!((foot.red() as i32 - page.red() as i32).abs() <= 3, "{foot:?} {page:?}");
+        }
     }
 
     #[test]

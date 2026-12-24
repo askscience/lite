@@ -93,5 +93,15 @@
   "voice.recognitionFailed": "Не удалось распознать речь",
   "voice.playbackUnavailable": "Воспроизведение голоса недоступно",
   "voice.unavailable": "Голос недоступен. Нажмите, чтобы ввести текст",
-  "common.downloadingModel": "Скачивание модели {model}… {percent}%"
+  "common.downloadingModel": "Скачивание модели {model}… {percent}%",
+  "lite.chat.search": "Поиск по чатам",
+  "lite.chat.attach": "Прикрепить файлы",
+  "lite.chat.dock": "Закрепить сбоку",
+  "lite.chat.day.today": "Сегодня",
+  "lite.chat.day.yesterday": "Вчера",
+  "lite.chat.day.week": "На этой неделе",
+  "lite.chat.day.earlier": "Ранее",
+  "lite.chat.back": "Назад",
+  "lite.chat.delete_chat": "Удалить чат",
+  "lite.chat.nothing_found": "Ничего не найдено"
 }

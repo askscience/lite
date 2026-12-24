@@ -172,5 +172,14 @@
   "plugin.feeds.date.year": "{day}. {month} {year}",
   "plugin.feeds.date.full": "{day}. {month} {year} klo {time}",
   "plugin.feeds.settings.loadImages": "Näytä kuvat artikkeleissa",
-  "plugin.feeds.settings.loadImagesHint": "Kuvat ladataan sivustoilta, jotka näkevät näin, että luet"
+  "plugin.feeds.settings.loadImagesHint": "Kuvat ladataan sivustoilta, jotka näkevät näin, että luet",
+  "lite.feeds.foryou": "Sinulle",
+  "lite.feeds.sources": "Lähteet",
+  "lite.feeds.saved": "Tallennetut",
+  "lite.feeds.back": "Takaisin",
+  "lite.feeds.topics": "Aiheet",
+  "lite.feeds.age.minutes": "{n} min",
+  "lite.feeds.age.hours": "{n} t",
+  "lite.feeds.age.yesterday": "eilen",
+  "lite.feeds.age.days": "{n} pv"
 }

@@ -190,5 +190,9 @@
   "plugin.videos.youtube.ready": "Uppspelning från YouTube är klar",
   "plugin.videos.youtube.toolFailed": "Verktyget för YouTube kunde inte hämtas",
   "plugin.videos.youtube.toolVersion": "yt-dlp {v}",
-  "plugin.videos.youtube.working": "Hämtar yt-dlp…"
+  "plugin.videos.youtube.working": "Hämtar yt-dlp…",
+  "lite.videos.left": "{n} min kvar",
+  "lite.videos.added": "Nyligen tillagda",
+  "lite.videos.resume": "Återuppta",
+  "lite.videos.topics": "Ämnen"
 }

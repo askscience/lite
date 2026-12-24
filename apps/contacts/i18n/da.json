@@ -163,5 +163,10 @@
   "plugin.contacts.date.full": "{day}. {month} {year}",
   "plugin.contacts.date.dayMonth": "{day}. {month}",
   "plugin.contacts.file.exported": "Gemt i {path}",
-  "lite.contacts.renameGroup": "Omdøb"
+  "lite.contacts.renameGroup": "Omdøb",
+  "lite.contacts.back": "Tilbage",
+  "lite.contacts.write": "Skriv en e-mail",
+  "lite.contacts.birthday.today": "Fødselsdag, i dag",
+  "lite.contacts.birthday.in.one": "Fødselsdag, om {count} dag",
+  "lite.contacts.birthday.in.other": "Fødselsdag, om {count} dage"
 }

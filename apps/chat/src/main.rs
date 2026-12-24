@@ -3,7 +3,8 @@
 //!
 //! It lives docked on the left edge (a layer surface that pushes windows aside)
 //! or detached as a window, a rounded card either way, drawn on the CPU by the
-//! lite-ui runtime. A turn runs on a worker thread; the UI only reads its events
+//! lite-ui runtime. A window with room shows the list of chats beside the open
+//! one; in a narrow one, and at the side, the list slides over it. A turn runs on a worker thread; the UI only reads its events
 //! (a channel and a wake pipe) and never waits on the network.
 //!
 //! `lite-chat` runs it hidden; `lite-chat toggle|show|hide|new|history|ask <text>`
@@ -25,57 +26,80 @@ mod store;
 mod view;
 mod voice;
 
+use std::cell::RefCell;
 use std::collections::{HashSet, VecDeque};
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
+use std::path::Path;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use lite_core::theme::c;
+use lite_ui::backdrop::{Backdrops, Spec};
 use lite_ui::anim::{self, Anim, Ease, Fades};
 use lite_ui::app::{self, Anchor, App, Cx, Id, KeyboardInteractivity, Layer, LayerSpec, Pointer, WindowSpec, BTN_LEFT, BTN_RIGHT};
-use lite_ui::button::{self, Button, ButtonKind, IconButton};
-use lite_ui::canvas::{clipped, fill_rect};
+use lite_ui::button::{Button, ButtonKind, IconButton, KEY_SMALL, PILL_H};
+use lite_ui::canvas::fill_rect;
 use lite_ui::chart::Tone;
 use lite_ui::clipboard::Clipboard;
+use lite_ui::compact::Action;
 use lite_ui::dialog::{Confirm, DialogEvent, Form};
 use lite_ui::feedback::{self, Empty, Toast};
-use lite_ui::field::TextField;
+use lite_ui::field::{self, TextField};
+use lite_ui::filechooser::{Event as ChooserEvent, FileChooser, Options};
 use lite_ui::geom::inflate;
 use lite_ui::keys::code;
 use lite_ui::menu::Menu;
-use lite_ui::overlay::Modal;
 use lite_ui::panes::{self, Frame, PaneStack};
+use lite_ui::parts;
 use lite_ui::scroll::Scroll;
+use lite_ui::sidecolumn::SideColumn;
 use lite_ui::textarea::{TaEvent, TaStyle, TextArea};
-use lite_ui::{chat, i18n, icons, inside, Canvas, Key, Text, Weight, R};
+use lite_ui::tint::Tint;
+use lite_ui::top::{self, Fill, Mini, Top};
+use lite_ui::{chat, chrome, data, head, i18n, icons, inside, Canvas, Key, Text, Weight, R};
 use serde_json::json;
 
 use agent::{context, AskKind, AskReq, Ctl, Ev, Outbox, Reply, SharedPool, Step, TurnEnd, TurnInput};
 use conf::Conf;
 use net::Cancel;
 use store::{Conversation, Entry, Kind, Row};
-use view::{Hit, Md, Open, PaintCx, Thread, BPAD, GAP};
+use view::{Hit, Md, Open, PaintCx, Thread, Zone, ANSWER_FOOT, BUBBLE, FOLD_GAP, GAP};
 
 const APP: &str = "lite-chat";
-const PANEL_W: u32 = 360;
+/// The hue of the assistant.
+const OWN: Tint = Tint::new(285.0, 0.07);
+const PANEL_W: u32 = 400;
 /// A question asked aloud waits this long for its yes (LiteAura's `VOICE_ASK_TTL`).
 const CONSENT_TTL: Duration = Duration::from_secs(120);
 const FRAME: u32 = app::FRAME;
 /// Width of the docked surface: the card and the room for its shadow.
 const DOCK_W: u32 = PANEL_W + 2 * FRAME;
-const WIN_SIZE: (u32, u32) = (460, 580);
-const HEADER: f32 = 46.0;
-const PAD: f32 = 12.0;
-/// The composer grows up to this many lines.
+const WIN_SIZE: (u32, u32) = (980, 700);
+/// The list of chats beside the open one, and its parts: the search, a day's name, a row.
+const SIDE: f32 = 264.0;
+const FIND: R = (16.0, parts::SIDE_TOP, SIDE - 32.0, 40.0);
+const LIST_TOP: f32 = 116.0;
+const DAY_H: f32 = 33.8;
+/// The conversation: from the edges of its page, where it starts, how wide it gets.
+const PAD: f32 = 20.0;
+const TALK_TOP: f32 = 74.0;
+const TALK_W: f32 = 640.0;
+/// The box one writes in: from the edges, how wide it gets, the text in it, and how far
+/// over it the conversation fades.
+const BOX_PAD: f32 = 16.0;
+const BOX_W: f32 = 672.0;
+const BOX_R: f32 = 22.0;
+const BOX_TEXT: (f32, f32) = (18.0, 13.0);
+const BOX_FADE: f32 = 41.0;
+/// How far its shadow reaches.
+const BOX_REACH: f32 = 26.0;
+/// It grows up to this many lines.
 const INPUT_LINES: u32 = 6;
-const MODEL_LINE: f32 = 22.0;
-const SEND: f32 = 36.0;
 /// While an answer streams, it is laid out and painted at most this often.
 const STREAM_FRAME: Duration = Duration::from_millis(50);
 /// The spinner's pace (about 15 frames a second).
 const SPIN_FRAME: Duration = Duration::from_millis(66);
-const HIST_ROW: f32 = 58.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Place {
@@ -85,9 +109,9 @@ enum Place {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-enum HPane {
+enum Pane {
+    Chat,
     List,
-    View,
 }
 
 /// What to do once a running turn has ended (it was stopped for it).
@@ -133,16 +157,23 @@ struct LiveGeom {
     end: f32,
 }
 
-/// The history modal.
-struct History {
-    entries: Vec<Entry>,
-    nav: PaneStack<HPane>,
+/// A chat that is only read, while the assistant works in the open one.
+struct Peek {
+    conv: Conversation,
+    thread: Thread,
+    open: Open,
     scroll: Scroll,
-    /// A chat opened read-only.
-    view: Option<(Conversation, Thread, Open)>,
-    view_scroll: Scroll,
-    confirm: Option<(usize, Confirm)>,
-    modal: Modal,
+}
+
+/// The list of chats: beside the open one, or over it.
+struct Chats {
+    entries: Vec<Entry>,
+    find: TextField,
+    nav: PaneStack<Pane>,
+    column: SideColumn,
+    /// The days' names and, in `rows`, the chats of `entries`, by their top.
+    days: Vec<(f32, &'static str)>,
+    rows: Vec<(f32, usize)>,
 }
 
 struct Chat {
@@ -198,7 +229,16 @@ struct Chat {
     models: Vec<String>,
     models_note: Option<String>,
     models_cancel: Option<Cancel>,
-    history: Option<History>,
+    chats: Chats,
+    peek: Option<Peek>,
+    /// The chat to delete, once the user says so.
+    confirm: Option<(String, Confirm)>,
+    top: Top<Hit>,
+    /// The top stands on a bar: something is under it.
+    barred: bool,
+    chooser: Option<FileChooser>,
+    /// The pictures of the results.
+    pictures: Option<Backdrops>,
     link: ai::Link,
     failed: bool,
     /// The voice daemon's side: listening, speaking, the spoken question.
@@ -247,56 +287,119 @@ impl Chat {
         }
     }
 
+    /// Whether the list stands beside the open chat.
+    fn split(&self) -> bool {
+        self.place == Place::Window && self.w > chrome::NARROW
+    }
+
+    /// Whether the list covers the chat.
+    fn listing(&self) -> bool {
+        !self.split() && self.chats.nav.top() == Pane::List
+    }
+
+    /// The page of the conversation: beside the list, or all there is.
+    fn area(&self) -> R {
+        let x = if self.split() { SIDE } else { 0.0 };
+        (x, 0.0, self.w - x, self.h)
+    }
+
+    /// The conversation's column: its left edge and its width.
+    fn column(&self) -> (f32, f32) {
+        let a = self.area();
+        let room = (a.2 - 2.0 * PAD).max(100.0);
+        let w = room.min(TALK_W);
+        (a.0 + PAD + ((room - w) / 2.0).floor(), w)
+    }
+
     fn content_w(&self) -> f32 {
-        (self.w - 2.0 * PAD).max(100.0)
+        self.column().1
+    }
+
+    /// The box one writes in.
+    fn box_rect(&self) -> R {
+        let a = self.area();
+        let w = (a.2 - 2.0 * BOX_PAD).min(BOX_W);
+        let h = BOX_TEXT.1 + self.composer_h + 9.0 + KEY_SMALL + 9.0;
+        (a.0 + ((a.2 - w) / 2.0).floor(), self.h - BOX_PAD - h, w, h)
     }
 
     fn composer_rect(&self) -> R {
-        let y = self.h - PAD - MODEL_LINE - 6.0 - self.composer_h;
-        (PAD, y, self.w - 2.0 * PAD - SEND - 8.0, self.composer_h)
+        let b = self.box_rect();
+        (b.0 + BOX_TEXT.0, b.1 + BOX_TEXT.1, b.2 - 2.0 * BOX_TEXT.0, self.composer_h)
     }
 
     fn send_rect(&self) -> R {
-        let c = self.composer_rect();
-        (self.w - PAD - SEND, c.1 + c.3 - SEND, SEND, SEND)
+        let b = self.box_rect();
+        (b.0 + b.2 - 10.0 - KEY_SMALL, b.1 + b.3 - 9.0 - KEY_SMALL, KEY_SMALL, KEY_SMALL)
+    }
+
+    fn attach_rect(&self) -> R {
+        let (b, s) = (self.box_rect(), self.send_rect());
+        (b.0 + 10.0, s.1 + 4.0, 34.0, 34.0)
+    }
+
+    fn model_label(&self) -> &str {
+        match self.conf.model.trim() {
+            "" => t("lite.chat.configure"),
+            m => m,
+        }
     }
 
     fn model_rect(&self) -> R {
-        (PAD - 4.0, self.h - PAD - MODEL_LINE, (self.w - 2.0 * PAD - 30.0).min(240.0), MODEL_LINE)
+        let (a, s) = (self.attach_rect(), self.send_rect());
+        let w = self.text.width(self.model_label(), 12.5, Weight::Regular).ceil() + 34.0;
+        let x = a.0 + a.2;
+        (x, s.1 + 6.0, w.min(s.0 - 44.0 - x), 30.0)
     }
 
     fn gauge_center(&self) -> (f32, f32) {
-        (self.w - PAD - 9.0, self.h - PAD - MODEL_LINE / 2.0)
+        let s = self.send_rect();
+        (s.0 - 21.0, s.1 + s.3 / 2.0)
     }
 
-    /// The conversation's viewport.
-    fn area(&self) -> R {
-        let bottom = self.composer_rect().1 - 8.0;
-        (0.0, HEADER, self.w, (bottom - HEADER).max(0.0))
+    /// What the window keeps free under the conversation.
+    fn foot(&self) -> f32 {
+        self.h - self.box_rect().1 + BOX_FADE
     }
 
     /// The screen y of the thread's top.
     fn top(&self) -> f32 {
-        let a = self.area();
-        let content = self.content_height();
-        if content <= a.3 {
-            a.1
-        } else {
-            a.1 - self.scroll.offset()
-        }
+        TALK_TOP - if self.scroll.scrolls() { self.scroll.offset() } else { 0.0 }
     }
 
+    /// The conversation with the room over and under it.
     fn content_height(&self) -> f32 {
-        self.geom.end.max(self.thread.height)
+        TALK_TOP + self.geom.end.max(self.thread.height) - GAP + self.foot()
+    }
+
+    /// Repaints the conversation's page, and the top when a bar comes or goes there.
+    fn damage_page(&mut self, cx: &mut Cx<Self>) {
+        self.check_bar(cx);
+        let a = self.area();
+        self.damage(cx, a);
+    }
+
+    /// Whether the conversation is under the top.
+    fn under_top(&self) -> bool {
+        let offset = self.peek.as_ref().map_or(self.scroll.offset(), |p| p.scroll.offset());
+        !self.listing() && offset > TALK_TOP - top::H
+    }
+
+    fn check_bar(&mut self, cx: &mut Cx<Self>) {
+        let on = self.under_top();
+        if on != self.barred {
+            self.barred = on;
+            self.damage(cx, (0.0, 0.0, self.w, top::H));
+        }
     }
 
     /// Lays everything out for the card's size.
     fn layout(&mut self) {
         let w = self.content_w();
-        let cw = (self.w - 2.0 * PAD - SEND - 8.0).max(60.0);
-        self.composer.set_rect((PAD, 0.0, cw, 400.0), &self.text);
-        let max_h = INPUT_LINES as f32 * self.composer.style.row_h() + 2.0 * self.composer.style.pad.1;
-        self.composer_h = self.composer.height(1).min(max_h);
+        self.composer_h = self.composer.style.row_h();
+        let c = self.composer_rect();
+        self.composer.set_rect((c.0, 0.0, c.2, 400.0), &self.text);
+        self.composer_h = self.composer.height(1).min(self.most_input());
         let r = self.composer_rect();
         self.composer.set_rect(r, &self.text);
         self.thread.update(&self.text, &self.conv.rows, w, &self.open, 0);
@@ -304,10 +407,13 @@ impl Chat {
         self.fit_scroll(true);
     }
 
-    /// The composer grew or shrank: everything under the header moves.
+    fn most_input(&self) -> f32 {
+        INPUT_LINES as f32 * self.composer.style.row_h()
+    }
+
+    /// The composer grew or shrank: the conversation moves.
     fn check_composer(&mut self, cx: &mut Cx<Self>) {
-        let max_h = INPUT_LINES as f32 * self.composer.style.row_h() + 2.0 * self.composer.style.pad.1;
-        let h = self.composer.height(1).min(max_h);
+        let h = self.composer.height(1).min(self.most_input());
         if (h - self.composer_h).abs() > 0.5 {
             self.composer_h = h;
             let r = self.composer_rect();
@@ -329,27 +435,27 @@ impl Chat {
             return;
         };
         for q in &live.queued {
-            let lines = view::wrap(&self.text, q, view::SIZE, w * 0.82 - 2.0 * BPAD);
-            y += lines.len() as f32 * lite_ui::theme::line(view::LH) + 2.0 * BPAD + GAP;
+            let lines = view::wrap(&self.text, q, view::SIZE, w * 0.82 - 2.0 * BUBBLE.0);
+            y += lines.len() as f32 * lite_ui::theme::line(view::LH) + 2.0 * BUBBLE.1 + GAP;
         }
         g.fold = y;
         if !live.thinking.trim().is_empty() {
-            y += chat::FOLD_H + 4.0;
+            y += chat::FOLD_H;
             if live.fold_open {
-                live.fold_lines = view::wrap(&self.text, &live.thinking, chat::FOLD_TEXT, w - 10.0);
+                live.fold_lines = view::wrap(&self.text, &live.thinking, chat::FOLD_TEXT, chat::fold_text_w(w));
                 y += chat::fold_body_height(live.fold_lines.len());
             }
-            y += GAP;
+            y += FOLD_GAP;
         }
         g.answer = y;
         // The answer: what is finished is laid out once, the rest every frame.
         let cut = stable_cut(&live.text);
         if full || cut != live.stable_at {
             live.stable_at = cut;
-            live.stable = if cut > 0 { view::md_layout(&self.text, &live.text[..cut], w - 2.0 * BPAD) } else { Md::default() };
+            live.stable = if cut > 0 { view::md_layout(&self.text, &live.text[..cut], w) } else { Md::default() };
         }
         let tail = &live.text[live.stable_at..];
-        live.tail = if tail.trim().is_empty() { Md::default() } else { view::md_layout(&self.text, tail, w - 2.0 * BPAD) };
+        live.tail = if tail.trim().is_empty() { Md::default() } else { view::md_layout(&self.text, tail, w) };
         if !live.text.trim().is_empty() {
             y += live_answer_h(live) + GAP;
         }
@@ -424,8 +530,8 @@ impl Chat {
         let id = match place {
             Place::Window => {
                 let id = cx.open_window(WindowSpec { app_id: APP, title: t("lite.chat.title").to_string(), size: WIN_SIZE, min_size: (300, 360) });
-                // Close and Full screen at the left of the header (lite-ui's chrome).
-                cx.set_window_controls(id, Some(HEADER / 2.0));
+                // Close and Full screen at the left of the top (lite-ui's chrome).
+                cx.set_window_controls(id, Some(top::CY));
                 id
             }
             _ => {
@@ -443,8 +549,13 @@ impl Chat {
                 })
             }
         };
+        // At the side as in a window: the assistant's own tones.
+        cx.set_tint(id, Some(OWN));
         self.id = Some(id);
         self.place = place;
+        self.chats.nav.reset();
+        self.chats.nav.settle();
+        self.load_chats();
         if place == Place::Docked {
             self.take_keyboard(cx);
         }
@@ -497,6 +608,7 @@ impl Chat {
         self.has_keyboard = false;
         self.kb_held = false;
         self.menu = None;
+        self.top.bar.close_menu();
         self.update_link();
     }
 
@@ -735,6 +847,7 @@ impl Chat {
     }
 
     fn remember_current(&mut self) {
+        self.load_chats();
         if self.conf.current != self.conv.id {
             self.conf.current = self.conv.id.clone();
             self.conf.save();
@@ -810,7 +923,7 @@ impl Chat {
             }
             Ev::ThinkUnsupported => {
                 self.no_extras.insert(self.extras_key());
-                self.damage(cx, (0.0, 0.0, self.w, HEADER));
+                self.relayout_top(cx);
                 self.update_link();
             }
             Ev::Done(end) => self.finish(cx, *end),
@@ -818,11 +931,12 @@ impl Chat {
                 if self.conv.id == id {
                     self.conv.title = title;
                     self.conv.save();
-                    self.damage(cx, (0.0, 0.0, self.w, HEADER));
                 } else if let Some(mut c) = store::load(&id) {
                     c.title = title;
                     c.save();
                 }
+                self.load_chats();
+                self.damage_all(cx);
             }
             Ev::Summary(id, notes, k) => {
                 if self.conv.id == id {
@@ -937,11 +1051,14 @@ impl Chat {
     // ---------- chats ----------
 
     fn new_chat(&mut self, cx: &mut Cx<Self>) {
+        self.peek = None;
+        self.chats.nav.reset();
         if self.live.is_some() {
             self.after = Some(After::New);
             return self.stop(cx);
         }
         self.conv = Conversation::default();
+        self.forget_pictures();
         self.used = 0;
         self.open.clear();
         self.follow = true;
@@ -959,6 +1076,8 @@ impl Chat {
         let Some(c) = store::load(id) else { return };
         self.used = context::estimate_messages(&c.log);
         self.conv = c;
+        self.peek = None;
+        self.forget_pictures();
         self.open.clear();
         self.follow = true;
         self.remember_current();
@@ -972,6 +1091,7 @@ impl Chat {
     /// chat's own small form stays for a system without lite-settings.
     fn open_settings(&mut self, cx: &mut Cx<Self>) {
         self.menu = None;
+        self.top.bar.close_menu();
         if lite_core::bus::send(lite_core::bus::SETTINGS, "assistant") || spawn_settings() {
             self.damage_all(cx);
             return;
@@ -1029,7 +1149,7 @@ impl Chat {
             }
             if let Some(n) = self.models_note.clone() {
                 self.toast.show(n, false);
-                let r = self.toast.place(&self.text, self.w, self.h);
+                let r = self.place_toast();
                 self.damage(cx, inflate(r, 14.0));
             }
             return;
@@ -1043,80 +1163,256 @@ impl Chat {
         self.damage_all(cx);
     }
 
-    // ---------- history ----------
+    // ---------- the list of chats ----------
 
+    /// Reads the list again and lays it out.
+    fn load_chats(&mut self) {
+        self.chats.entries = store::list();
+        self.layout_chats();
+    }
+
+    /// Places the days and the chats the search leaves.
+    fn layout_chats(&mut self) {
+        use chrono::{Duration as Days, Local, TimeZone};
+        let words = self.chats.find.text().trim().to_lowercase();
+        let today = Local::now().date_naive();
+        let day = |at: u64| match Local.timestamp_opt(at as i64, 0).single().map(|d| d.date_naive()) {
+            Some(d) if d >= today => "lite.chat.day.today",
+            Some(d) if d >= today - Days::days(1) => "lite.chat.day.yesterday",
+            Some(d) if d > today - Days::days(7) => "lite.chat.day.week",
+            _ => "lite.chat.day.earlier",
+        };
+        let row = lite_ui::theme::line(parts::ROW_TWO);
+        let l = &mut self.chats;
+        l.days.clear();
+        l.rows.clear();
+        let mut y = 0.0;
+        for (i, e) in l.entries.iter().enumerate() {
+            let hit = |s: &str| s.to_lowercase().contains(&words);
+            if !words.is_empty() && !hit(&e.title) && !hit(&e.preview) && !e.apps.iter().any(|a| hit(a)) {
+                continue;
+            }
+            let d = day(e.updated);
+            if l.days.last().is_none_or(|(_, last)| *last != d) {
+                l.days.push((y, d));
+                y += DAY_H;
+            }
+            l.rows.push((y, i));
+            y += row;
+        }
+        let shown = self.peek.as_ref().map_or(&self.conv.id, |p| &p.conv.id);
+        let l = &mut self.chats;
+        let chosen = l.rows.iter().find(|(_, i)| l.entries[*i].id == *shown).map(|(y, _)| (*y, *y + row));
+        let w = if self.place == Place::Window && self.w > chrome::NARROW { SIDE } else { self.w };
+        l.column.place((0.0, LIST_TOP, w, (self.h - LIST_TOP).max(0.0)), y + 12.0, chosen);
+    }
+
+    fn find_rect(&self) -> R {
+        if self.split() {
+            FIND
+        } else {
+            (FIND.0, FIND.1, self.w - 2.0 * FIND.0, FIND.3)
+        }
+    }
+
+    /// The list: over the chat where it does not stand beside it, the keys in its search.
     fn open_history(&mut self, cx: &mut Cx<Self>) {
         self.menu = None;
         self.form = None;
-        let entries = store::list();
-        let mut h = History {
-            entries,
-            nav: PaneStack::new(&[HPane::List, HPane::View]).max_width(f32::MAX),
-            scroll: Scroll::default(),
-            view: None,
-            view_scroll: Scroll::default(),
-            confirm: None,
-            modal: Modal::place((self.w, self.h), false, 0.0),
-        };
-        h.nav.resize(self.w);
-        self.history = Some(h);
-        self.layout_history();
+        self.load_chats();
+        if self.split() {
+            self.focus_find(cx, true);
+        } else {
+            self.chats.nav.show(Pane::List);
+        }
+        self.fx.reset();
+        self.relayout_top(cx);
+        self.damage_all(cx);
+    }
+
+    fn close_list(&mut self, cx: &mut Cx<Self>) {
+        self.chats.nav.back();
+        self.focus_find(cx, false);
+        if !self.chats.find.is_empty() {
+            self.chats.find.set("");
+            self.layout_chats();
+        }
+        self.fx.reset();
+        self.relayout_top(cx);
+        self.damage_all(cx);
+    }
+
+    fn focus_find(&mut self, cx: &mut Cx<Self>, on: bool) {
+        self.chats.find.focused = on;
+        self.composer.focused = !on && !self.ask_focus && self.has_keyboard;
+        let (f, c) = (self.find_rect(), self.box_rect());
+        self.damage(cx, inflate(f, 2.0));
+        self.damage(cx, c);
+    }
+
+    fn searched(&mut self, cx: &mut Cx<Self>) {
+        self.chats.column.reset();
+        self.layout_chats();
+        self.damage_list(cx);
+    }
+
+    fn damage_list(&self, cx: &mut Cx<Self>) {
+        let a = self.chats.column.area();
+        self.damage(cx, (0.0, 0.0, a.2, self.h));
+    }
+
+    /// Opens chat `i` of the list. While the assistant works in the open one, the other
+    /// is only read, with a button that goes on with it.
+    fn choose(&mut self, cx: &mut Cx<Self>, i: usize) {
+        let Some(id) = self.chats.entries.get(i).map(|e| e.id.clone()) else { return };
+        self.chats.nav.back();
+        self.chats.find.focused = false;
+        self.fx.reset();
+        if id == self.conv.id {
+            self.peek = None;
+        } else if self.live.is_some() {
+            let Some(conv) = store::load(&id) else { return };
+            self.peek = Some(Peek { conv, thread: Thread::default(), open: Open::default(), scroll: Scroll::default() });
+            self.layout_peek();
+        } else {
+            self.open_chat(cx, &id);
+        }
+        self.composer.focused = self.has_keyboard;
+        self.layout_chats();
+        self.relayout_top(cx);
+        self.check_bar(cx);
+        self.damage_all(cx);
+    }
+
+    fn layout_peek(&mut self) {
+        let (w, h) = (self.content_w(), self.h);
+        let foot = 2.0 * BOX_PAD + PILL_H + BOX_FADE;
+        if let Some(p) = self.peek.as_mut() {
+            p.thread.update(&self.text, &p.conv.rows, w, &p.open, 0);
+            p.scroll.layout(TALK_TOP + p.thread.height - GAP + foot, h);
+        }
+    }
+
+    fn ask_delete(&mut self, cx: &mut Cx<Self>, id: String) {
+        let mut c = Confirm::new(t("lite.chat.delete_confirm").to_string(), t("lite.chat.delete"), t("lite.chat.cancel"), true);
+        c.layout(&self.text, self.w, self.h);
+        self.confirm = Some((id, c));
         self.fx.reset();
         self.damage_all(cx);
     }
 
-    fn layout_history(&mut self) {
-        let (w, h) = (self.w, self.h);
-        let Some(hist) = self.history.as_mut() else { return };
-        let list_h = 40.0 + hist.entries.len().max(1) as f32 * HIST_ROW;
-        let view_h = hist.view.as_ref().map(|(_, t, _)| t.height + 48.0 + 36.0).unwrap_or(0.0);
-        hist.modal = Modal::place((w, h), false, list_h.max(view_h).max(h));
-        let body = hist.modal.body;
-        if let Some((c, th, open)) = hist.view.as_mut() {
-            th.update(&self.text, &c.rows, body.2, open, 0);
-            hist.view_scroll.layout(th.height, body.3 - 40.0 - 44.0);
+    fn delete_chat(&mut self, cx: &mut Cx<Self>, id: &str) {
+        store::delete(id);
+        self.confirm = None;
+        if self.peek.as_ref().is_some_and(|p| p.conv.id == id) {
+            self.peek = None;
         }
-        hist.scroll.layout(list_h, body.3);
-        if let Some((_, c)) = hist.confirm.as_mut() {
-            c.layout(&self.text, w, h);
-        }
-    }
-
-    fn history_open_row(&mut self, cx: &mut Cx<Self>, i: usize) {
-        let Some(hist) = self.history.as_mut() else { return };
-        let Some(e) = hist.entries.get(i) else { return };
-        let Some(c) = store::load(&e.id) else { return };
-        hist.view = Some((c, Thread::default(), Open::default()));
-        hist.view_scroll.reset();
-        hist.nav.show(HPane::View);
-        self.layout_history();
-        self.fx.reset();
-        self.damage_all(cx);
-    }
-
-    fn history_delete(&mut self, cx: &mut Cx<Self>, i: usize) {
-        let Some(hist) = self.history.as_mut() else { return };
-        let Some(e) = hist.entries.get(i).cloned() else { return };
-        store::delete(&e.id);
-        hist.entries.remove(i);
-        hist.confirm = None;
-        if self.conv.id == e.id {
+        if self.conv.id == id {
             if self.live.is_some() {
                 self.after = Some(After::New);
                 self.stop(cx);
             } else {
+                let listing = self.listing();
                 self.new_chat(cx);
+                if listing {
+                    self.chats.nav.show(Pane::List);
+                    self.chats.nav.settle();
+                }
             }
         }
-        self.toast.show(t("lite.chat.deleted").to_string(), false);
-        self.layout_history();
+        self.load_chats();
+        self.notice(cx, t("lite.chat.deleted"));
+        self.relayout_top(cx);
         self.damage_all(cx);
     }
 
-    fn close_history(&mut self, cx: &mut Cx<Self>) {
-        self.history = None;
+    /// The pictures of the chat that was open go.
+    fn forget_pictures(&mut self) {
+        if self.pictures.is_some() {
+            self.pictures = Backdrops::new().ok();
+        }
+    }
+
+    // ---------- the top ----------
+
+    /// What the top has. At the side it has no window controls of the runtime: Close and
+    /// the button that takes it out into a window are its own, at their places.
+    fn fill(&self) -> Fill<'static, Hit> {
+        let window = self.place == Place::Window;
+        let new = Some((Hit::New, "ui/plus", t("lite.chat.new_chat")));
+        if self.listing() {
+            return Fill { back: Some((Hit::Back, t("lite.chat.back"))), new, ..Fill::default() };
+        }
+        let on = self.think_ok() && self.conf.think;
+        let think = Action::named(Hit::Think, if on { "ui/brain" } else { "ui/brain-off" }, t("lite.chat.thinking")).active(on).disabled(!self.think_ok());
+        let history = Action::named(Hit::History, "ui/history", t("lite.chat.history"));
+        let mut actions = Vec::with_capacity(5);
+        if window {
+            actions.push(think);
+            if !self.split() {
+                actions.push(history.in_menu());
+            }
+            actions.push(Action::named(Hit::Detach, "ui/window", t("lite.chat.dock")).in_menu());
+        } else {
+            actions.push(history);
+            actions.push(think.in_menu());
+            actions.push(Action::named(Hit::Settings, "ui/settings", t("lite.chat.settings")).in_menu());
+        }
+        if !self.conv.id.is_empty() {
+            actions.push(Action::named(Hit::DeleteChat, "ui/trash", t("lite.chat.delete_chat")).in_menu());
+        }
+        Fill { actions, settings: window.then(|| (Hit::Settings, t("lite.chat.settings"))), new, ..Fill::default() }
+    }
+
+    fn layout_top(&mut self) {
+        let fill = self.fill();
+        self.top.layout(&self.text, self.w, &fill);
+    }
+
+    fn relayout_top(&mut self, cx: &mut Cx<Self>) {
+        self.layout_top();
+        self.damage(cx, (0.0, 0.0, self.w, top::H));
+    }
+
+    // ---------- files ----------
+
+    /// Chooses files for the message: their paths, that the apps' tools read.
+    fn attach(&mut self, cx: &mut Cx<Self>) {
+        let home = std::env::var("HOME").unwrap_or_else(|_| "/".into());
+        let mut fc = FileChooser::open(Options::open(true).title(t("lite.chat.attach")).start(home));
+        fc.layout(&self.text, self.w, self.h);
+        self.menu = None;
+        self.top.bar.close_menu();
         self.fx.reset();
+        self.chooser = Some(fc);
         self.damage_all(cx);
+    }
+
+    fn chooser_event(&mut self, cx: &mut Cx<Self>, ev: ChooserEvent) {
+        match ev {
+            ChooserEvent::None => {}
+            ChooserEvent::Repaint(Some(r)) => self.damage(cx, r),
+            ChooserEvent::Repaint(None) => self.damage_all(cx),
+            ChooserEvent::Cancel => {
+                self.chooser = None;
+                self.damage_all(cx);
+            }
+            ChooserEvent::Chosen(paths) => {
+                self.chooser = None;
+                let mut s = String::new();
+                for p in &paths {
+                    s.push_str(&p.to_string_lossy());
+                    s.push('\n');
+                }
+                if !self.composer.is_blank() && !self.composer.text().ends_with('\n') {
+                    s.insert(0, '\n');
+                }
+                self.composer.insert(&s, &self.text);
+                self.composer.focused = self.has_keyboard;
+                self.check_composer(cx);
+                self.damage_all(cx);
+            }
+        }
     }
 
     // ---------- misc actions ----------
@@ -1170,9 +1466,15 @@ impl Chat {
         }
     }
 
+    /// Where a notice shows: over the box one writes in.
+    fn place_toast(&mut self) -> R {
+        let (a, h) = (self.area(), self.box_rect().1 + 10.0);
+        self.toast.place_in(&self.text, (a.0, 0.0, a.2, h))
+    }
+
     fn notice(&mut self, cx: &mut Cx<Self>, msg: &str) {
         self.toast.show(msg.to_string(), false);
-        let r = self.toast.place(&self.text, self.w, self.h);
+        let r = self.place_toast();
         self.damage(cx, inflate(r, 14.0));
     }
 
@@ -1185,7 +1487,7 @@ impl Chat {
         if self.conf.think != on {
             self.conf.set_thinking(on);
         }
-        self.damage(cx, (0.0, 0.0, self.w, HEADER));
+        self.relayout_top(cx);
         self.update_link();
     }
 
@@ -1200,6 +1502,59 @@ impl Chat {
             }
             Hit::New => self.new_chat(cx),
             Hit::Settings | Hit::Configure => self.open_settings(cx),
+            Hit::Back => self.close_list(cx),
+            Hit::More => {
+                let fill = self.fill();
+                let r = self.top.toggle_menu(&self.text, &fill, (self.w, self.h));
+                if let Some(r) = r {
+                    self.damage(cx, inflate(r, 30.0));
+                }
+                self.damage(cx, (0.0, 0.0, self.w, top::H));
+            }
+            Hit::MoreRow(i) => {
+                let fill = self.fill();
+                let what = self.top.menu_action(&fill, i as usize);
+                self.top.bar.close_menu();
+                self.fx.reset();
+                self.damage_all(cx);
+                if let Some(h) = what {
+                    self.press(cx, h);
+                }
+            }
+            Hit::DeleteChat => {
+                let id = self.conv.id.clone();
+                if !id.is_empty() {
+                    self.ask_delete(cx, id);
+                }
+            }
+            Hit::Attach => self.attach(cx),
+            Hit::Search => self.focus_find(cx, true),
+            Hit::SearchClear => {
+                self.chats.find.set("");
+                self.searched(cx);
+            }
+            Hit::Chat(i) => self.choose(cx, i as usize),
+            Hit::Trash(i) => {
+                if let Some(id) = self.chats.entries.get(i as usize).map(|e| e.id.clone()) {
+                    self.ask_delete(cx, id);
+                }
+            }
+            Hit::Continue => {
+                if let Some(id) = self.peek.take().map(|p| p.conv.id) {
+                    self.open_chat(cx, &id);
+                    self.layout_chats();
+                    self.relayout_top(cx);
+                    self.damage_all(cx);
+                    self.notice(cx, t("lite.chat.resumed"));
+                }
+            }
+            Hit::Play(row) => {
+                // The player of the Music app: plays, or stops for a moment.
+                let app = self.conv.rows.get(row as usize).and_then(|r| r.data["app"].as_str()).unwrap_or("");
+                if app != "lite-music" || !lite_core::bus::send("lite-music-player", "toggle") {
+                    self.press(cx, Hit::Open(row));
+                }
+            }
             Hit::Send => self.send(cx),
             Hit::Stop => self.stop(cx),
             Hit::Model => self.open_model_menu(cx),
@@ -1236,8 +1591,7 @@ impl Chat {
                 }
                 self.follow = false;
                 self.fit_scroll(false);
-                let a = self.area();
-                self.damage(cx, a);
+                self.damage_page(cx);
             }
             Hit::StepOf(row) => {
                 let row = row as usize;
@@ -1246,15 +1600,14 @@ impl Chat {
                 self.relayout_live(false);
                 self.follow = false;
                 self.fit_scroll(false);
-                let a = self.area();
-                self.damage(cx, a);
+                self.damage_page(cx);
             }
             Hit::HistoryFold(row) | Hit::HistoryStepOf(row) => {
-                if let Some((_, _, open)) = self.history.as_mut().and_then(|h| h.view.as_mut()) {
-                    open.toggle(matches!(hit, Hit::HistoryStepOf(_)), row as usize);
+                if let Some(p) = self.peek.as_mut() {
+                    p.open.toggle(matches!(hit, Hit::HistoryStepOf(_)), row as usize);
                 }
-                self.layout_history();
-                self.damage_all(cx);
+                self.layout_peek();
+                self.damage_page(cx);
             }
             Hit::Open(row) => {
                 if let Some(app) = self.conv.rows.get(row as usize).and_then(|r| r.data["app"].as_str()) {
@@ -1266,10 +1619,8 @@ impl Chat {
             Hit::AskField(_) => {
                 self.ask_focus = true;
                 self.composer.focused = false;
-                let a = self.area();
-                self.damage(cx, a);
-                let r = self.composer_rect();
-                self.damage(cx, r);
+                self.chats.find.focused = false;
+                self.damage_all(cx);
             }
             Hit::MenuRow(i) => {
                 if let Some(m) = self.models.get(i as usize).cloned() {
@@ -1279,49 +1630,15 @@ impl Chat {
                 self.menu = None;
                 self.damage_all(cx);
             }
-            Hit::Form(_) | Hit::Block => {}
-            Hit::HistoryClose => self.close_history(cx),
-            Hit::HistoryBack => {
-                if let Some(h) = self.history.as_mut() {
-                    h.nav.back();
-                }
-                self.fx.reset();
-                self.damage_all(cx);
-            }
-            Hit::HistoryRow(i) => self.history_open_row(cx, i as usize),
-            Hit::HistoryTrash(i) => {
-                if let Some(h) = self.history.as_mut() {
-                    let mut c = Confirm::new(t("lite.chat.delete_confirm").to_string(), t("lite.chat.delete"), t("lite.chat.cancel"), true);
-                    c.layout(&self.text, self.w, self.h);
-                    h.confirm = Some((i as usize, c));
-                }
-                self.fx.reset();
-                self.damage_all(cx);
-            }
+            Hit::Form(_) | Hit::Block | Hit::Composer | Hit::Side => {}
             Hit::ConfirmOk => {
-                if let Some(i) = self.history.as_ref().and_then(|h| h.confirm.as_ref().map(|c| c.0)) {
-                    self.history_delete(cx, i);
+                if let Some(id) = self.confirm.as_ref().map(|c| c.0.clone()) {
+                    self.delete_chat(cx, &id);
                 }
             }
             Hit::ConfirmCancel => {
-                if let Some(h) = self.history.as_mut() {
-                    h.confirm = None;
-                }
+                self.confirm = None;
                 self.damage_all(cx);
-            }
-            Hit::HistoryNew => {
-                self.close_history(cx);
-                self.new_chat(cx);
-            }
-            Hit::HistoryContinue => {
-                let id = self.history.as_ref().and_then(|h| h.view.as_ref().map(|v| v.0.id.clone()));
-                self.close_history(cx);
-                if let Some(id) = id {
-                    if id != self.conv.id {
-                        self.open_chat(cx, &id);
-                    }
-                    self.notice(cx, t("lite.chat.resumed"));
-                }
             }
         }
     }
@@ -1402,7 +1719,8 @@ impl Chat {
     fn pending_rect(&self) -> R {
         let h = if self.geom.merged { chat::STEP_H } else { chat::PENDING_H };
         // The highlight of a line of steps reaches a little outside.
-        (PAD - 2.0, self.top() + self.geom.pending, self.content_w() + 4.0, h)
+        let (x, w) = self.column();
+        (x - 6.0, self.top() + self.geom.pending, w + 12.0, h)
     }
 
     fn step_label(&self) -> String {
@@ -1428,16 +1746,36 @@ impl Chat {
 
     fn paint_card(&mut self, cv: &mut Canvas) {
         let (w, h) = (self.w, self.h);
-        fill_rect(cv, 0.0, 0.0, w, h, c("chat.background"));
+        lite_ui::glass::fill_window(cv, c("palette.panel"));
         std::mem::swap(&mut self.hits, &mut self.prev_hits);
         self.hits.clear();
-        self.paint_conversation(cv);
-        self.paint_header(cv);
-        self.paint_composer(cv);
-        if self.toast.shown() {
-            self.toast.place(&self.text, w, h);
-            self.toast.paint(cv, &mut self.text);
+        if self.split() {
+            self.paint_talk(cv);
+            self.paint_side(cv, true);
+        } else {
+            match self.chats.nav.frame(w) {
+                Frame::Still(Pane::Chat) => self.paint_talk(cv),
+                Frame::Still(Pane::List) => self.paint_side(cv, false),
+                Frame::Slide { dx, .. } => {
+                    self.paint_talk(cv);
+                    panes::edge(cv, (0.0, 0.0, w, h), dx);
+                    cv.shifted(dx, 0.0, |cv| {
+                        fill_rect(cv, 0.0, 0.0, w, h, c("palette.panel"));
+                        self.paint_side(cv, false);
+                    });
+                    self.hits.clear();
+                }
+            }
         }
+        // What scrolled under the top cannot be pressed there.
+        for (r, hit) in &mut self.hits {
+            if hit.zone() == Zone::Thread {
+                let cut = (top::H - r.1).clamp(0.0, r.3);
+                r.1 += cut;
+                r.3 -= cut;
+            }
+        }
+        self.paint_top(cv);
         if let Some(m) = &self.menu {
             let fx = &self.fx;
             m.paint(cv, &mut self.text, |i| fx.get(Hit::MenuRow(i as u16)));
@@ -1447,8 +1785,12 @@ impl Chat {
                 }
             }
         }
-        if self.history.is_some() {
-            self.paint_history(cv);
+        if let Some((_, conf)) = &self.confirm {
+            let fx = &self.fx;
+            conf.paint(cv, &mut self.text, (0.0, 0.0, w, h), [fx.get(Hit::ConfirmCancel), fx.get(Hit::ConfirmOk)]);
+            self.hits.push((conf.card, Hit::Block));
+            self.hits.push((conf.cancel_r, Hit::ConfirmCancel));
+            self.hits.push((conf.ok_r, Hit::ConfirmOk));
         }
         if let Some(f) = &self.form {
             let fx = &self.fx;
@@ -1457,227 +1799,294 @@ impl Chat {
                 self.hits.push((r, Hit::Form(p)));
             }
         }
+        if let Some(fc) = &mut self.chooser {
+            fc.paint(cv, &mut self.text);
+        }
+        if self.toast.shown() {
+            self.place_toast();
+            self.toast.paint(cv, &mut self.text);
+        }
     }
 
-    /// A button of the header, and its hit.
-    fn head_button(&mut self, cv: &mut Canvas, x: f32, hit: Hit, b: IconButton) {
-        let r = (x, 7.0, 32.0, 32.0);
-        b.size(18.0).paint(cv, r, self.fx.get(hit));
-        self.hits.push((r, hit));
+    fn paint_top(&mut self, cv: &mut Canvas) {
+        let fill = self.fill();
+        let fx = &self.fx;
+        self.hits.extend(self.top.hits().map(|(r, k)| (r, k.unwrap_or(Hit::More))));
+        let shown = self.peek.as_ref().map_or(&self.conv, |p| &p.conv);
+        let title = match shown.shown_title() {
+            s if s.is_empty() => t("lite.chat.title").to_string(),
+            s => s,
+        };
+        if cv.visible(0.0, 0.0, self.w, top::H) {
+            self.barred = self.under_top();
+        }
+        self.top.paint(cv, &mut self.text, &fill, Some(Mini { picture: None, title: &title }), self.barred, |h| fx.get(h), fx.get(Hit::More));
+        if self.place == Place::Docked {
+            // Its own controls, where a window has them.
+            for (x, hit, icon) in [(8.0, Hit::Close, "ui/close"), (46.0, Hit::Detach, "ui/window")] {
+                let r = (x, top::CY - 17.0, 34.0, 34.0);
+                IconButton::new(icon).paint(cv, r, fx.get(hit));
+                self.hits.push((r, hit));
+            }
+        }
+        if self.w <= chrome::NARROW && (self.place == Place::Docked || self.listing()) {
+            // The name of the page, between the controls and the actions.
+            let left = chrome::inset(self.w) + 6.0 + if self.listing() { 40.0 } else { 0.0 };
+            let right = self.top.hits().map(|(r, _)| r.0).filter(|x| *x > left).fold(self.w, f32::min);
+            let title = if self.listing() { t("lite.chat.history") } else { &title };
+            self.text.draw_fit(cv, title, left, lite_ui::text::baseline(0.0, top::H, 14.0), 14.0, Weight::Bold, c("palette.text"), right - left - 8.0);
+        }
+        if self.top.bar.menu_open() {
+            self.top.paint_menu(cv, &mut self.text, &fill, |i| fx.get(Hit::MoreRow(i as u8)));
+            self.hits.extend(self.top.bar.menu_rows().map(|(r, i)| (r, Hit::MoreRow(i as u8))));
+        }
     }
 
-    fn paint_header(&mut self, cv: &mut Canvas) {
-        let w = self.w;
-        if !cv.visible(0.0, 0.0, w, HEADER) {
-            return self.keep_hits((0.0, 0.0, w, HEADER));
+    /// The conversation with the box one writes in, or a chat that is only read.
+    fn paint_talk(&mut self, cv: &mut Canvas) {
+        let a = self.area();
+        if !cv.visible(a.0, a.1, a.2, a.3) {
+            self.keep_hits(Zone::Thread);
+            return self.keep_hits(Zone::Composer);
         }
-        fill_rect(cv, 0.0, 0.0, w, HEADER, c("chat.background"));
-        fill_rect(cv, 0.0, HEADER - 1.0, w, 1.0, c("chat.header_line"));
-        let fg = c("chat.text");
-        let step = 32.0;
-        let window = self.place == Place::Window;
-        let mut x = w - 6.0 - 32.0;
-        // Docked, the panel closes with its own X; a window has the runtime's
-        // controls at the left instead.
-        if !window {
-            self.head_button(cv, x, Hit::Close, IconButton::new("ui/close").color(fg));
-            x -= step;
+        let deep = if self.place == Place::Docked { 190.0 } else { 260.0 };
+        head::tone_down(cv, (a.0, 0.0, a.2, deep));
+        if self.peek.is_some() {
+            return self.paint_peek(cv);
         }
-        let r = (x, 7.0, 32.0, 32.0);
-        button::icon_button(cv, r.0 + 16.0, r.1 + 16.0, 32.0, self.fx.get(Hit::Detach));
-        icons::detach(cv, r.0 + 16.0, r.1 + 16.0, 18.0, fg, self.place == Place::Docked);
-        self.hits.push((r, Hit::Detach));
-        x -= step;
-        self.head_button(cv, x, Hit::History, IconButton::new("ui/history").color(fg));
-        x -= step;
-        let on = self.think_ok() && self.conf.think;
-        let think = IconButton::new(if on { "ui/brain" } else { "ui/brain-off" }).color(fg).active(on).disabled(!self.think_ok());
-        self.head_button(cv, x, Hit::Think, think);
-        x -= step;
-        self.head_button(cv, x, Hit::New, IconButton::new("ui/plus").color(fg));
-        x -= step;
-        self.head_button(cv, x, Hit::Settings, IconButton::new("ui/settings").color(fg));
-        let title = if self.conv.title.trim().is_empty() { t("lite.chat.title").to_string() } else { self.conv.title.clone() };
-        let left = if window { lite_ui::chrome::INSET } else { PAD };
-        self.text.draw_fit(cv, &title, left, 28.0, 15.0, Weight::Medium, fg, x - left - 4.0);
+        self.paint_conversation(cv);
+        self.paint_composer(cv);
+    }
+
+    /// The list of chats: the search over it, the days, a row for each.
+    fn paint_side(&mut self, cv: &mut Canvas, beside: bool) {
+        let w = self.chats.column.area().2;
+        if !cv.visible(0.0, 0.0, w, self.h) {
+            return self.keep_hits(Zone::Side);
+        }
+        if beside {
+            parts::side_ground(cv, (0.0, 0.0, w, self.h));
+        } else {
+            head::tone_down(cv, (0.0, 0.0, w, 190.0));
+        }
+        self.hits.push(((0.0, top::H, w, self.h - top::H), Hit::Side));
+        let fr = self.find_rect();
+        let fx = &self.fx;
+        self.hits.push((fr, Hit::Search));
+        let p = field::search_bar(cv, &mut self.text, fr, &self.chats.find, t("lite.chat.search"), fx.get(Hit::Search), fx.get(Hit::SearchClear));
+        self.hits.extend(p.clear.map(|r| (r, Hit::SearchClear)));
+        let l = &self.chats;
+        let area = l.column.area();
+        if l.rows.is_empty() {
+            let none = if l.find.is_empty() { "lite.chat.no_chats" } else { "lite.chat.nothing_found" };
+            self.text.draw_center(cv, t(none), w / 2.0, area.1 + 34.0, 13.5, Weight::Regular, c("palette.muted"));
+            return;
+        }
+        let shown = self.peek.as_ref().map_or(&self.conv.id, |p| &p.conv.id);
+        let row_h = lite_ui::theme::line(parts::ROW_TWO);
+        let trash = |r: R| (r.0 + r.2 - 42.0, r.1 + (r.3 - 34.0) / 2.0, 34.0, 34.0);
+        for (y, i) in &l.rows {
+            let r = l.column.row(*y, row_h, parts::SIDE_PAD);
+            if let Some(seen) = l.column.seen(r) {
+                self.hits.push((seen, Hit::Chat(*i as u16)));
+            }
+            if let Some(seen) = l.column.seen(trash(r)) {
+                self.hits.push((seen, Hit::Trash(*i as u16)));
+            }
+        }
+        let text = &mut self.text;
+        l.column.paint(cv, |cv| {
+            for (y, day) in &l.days {
+                let r = l.column.row(*y, DAY_H, parts::SIDE_PAD);
+                if r.1 < area.1 + area.3 && r.1 + r.3 > area.1 {
+                    text.draw(cv, t(day), r.0 + parts::ROW_PAD, lite_ui::text::baseline(r.1 + 12.0, 16.8, 12.0), 12.0, Weight::Regular, c("palette.muted"));
+                }
+            }
+            for (y, i) in &l.rows {
+                let r = l.column.row(*y, row_h, parts::SIDE_PAD);
+                if r.1 >= area.1 + area.3 || r.1 + r.3 <= area.1 {
+                    continue;
+                }
+                let e = &l.entries[*i];
+                let on = e.id == *shown;
+                let bin = fx.get(Hit::Trash(*i as u16));
+                let hover = fx.get(Hit::Chat(*i as u16)).max(bin);
+                data::row_ground(cv, r, on, hover);
+                // The bin comes with the pointer.
+                let room = r.2 - 2.0 * parts::ROW_PAD - if hover > 0.0 { 32.0 } else { 0.0 };
+                let title = if e.title.is_empty() { t("lite.chat.title") } else { &e.title };
+                parts::row_text(cv, text, r, r.0 + parts::ROW_PAD, room, title, &e.small(), on);
+                if hover > 0.0 {
+                    IconButton::new("ui/trash").size(17.0).color(lite_ui::color::fade(c("palette.muted"), hover)).paint(cv, trash(r), bin);
+                }
+            }
+        });
     }
 
     fn paint_composer(&mut self, cv: &mut Canvas) {
-        let (w, h) = (self.w, self.h);
-        let top = self.composer_rect().1 - 8.0;
-        if !cv.visible(0.0, top, w, h - top) {
-            return self.keep_hits((0.0, top, w, h - top));
+        let a = self.area();
+        let b = self.box_rect();
+        let from = b.1 - BOX_REACH;
+        if !cv.visible(a.0, from, a.2, self.h - from) {
+            return self.keep_hits(Zone::Composer);
         }
-        fill_rect(cv, 0.0, top, w, h - top, c("chat.background"));
+        fade_foot(cv, (a.0, b.1 - BOX_REACH, a.2, self.h - b.1 + BOX_REACH));
+        lite_ui::canvas::soft_shadow(cv, (b.0, b.1, b.2, b.3, BOX_R), 18.0, 8.0, lite_ui::color::rgba(0, 0, 0, 0.11));
+        lite_ui::canvas::fill_rrect(cv, b.0, b.1, b.2, b.3, BOX_R, c("palette.tone"));
+        self.hits.push((b, Hit::Composer));
         self.composer.paint(cv, &mut self.text, t("lite.chat.placeholder"));
+        let ar = self.attach_rect();
+        IconButton::new("ui/plus").paint(cv, ar, self.fx.get(Hit::Attach));
+        self.hits.push((ar, Hit::Attach));
         // Send, or Stop while a turn runs.
         let sr = self.send_rect();
         let busy = self.live.is_some();
         let hit = if busy { Hit::Stop } else { Hit::Send };
-        let on = busy || !self.composer.is_blank();
-        let hov = self.fx.get(hit);
-        let b = IconButton::new(if busy { "ui/stop" } else { "ui/send" }).size(18.0);
-        if on {
-            b.accent().paint(cv, sr, hov);
-        } else {
-            b.fill(c("chat.send_off")).color(c("palette.muted")).paint(cv, sr, 0.0);
-        }
+        let icon = if busy { "ui/stop" } else { "ui/arrow-up" };
+        IconButton::new(icon).key().paint(cv, sr, self.fx.get(hit));
         self.hits.push((sr, hit));
-        // The model line and the context gauge.
+        // The model, and how full its window is once that matters.
         let mr = self.model_rect();
-        let label = if self.conf.model.trim().is_empty() { t("lite.chat.configure").to_string() } else { i18n::tf("lite.chat.model_pick", &[("model", self.conf.model.trim())]) };
+        let label = self.model_label().to_string();
         let muted = c("palette.muted");
-        lite_ui::widgets::highlight(cv, mr, 6.0, 0.06, self.fx.get(Hit::Model));
-        let end = self.text.draw_fit(cv, &label, mr.0 + 4.0, (mr.1 + mr.3 / 2.0 + 12.0 * 0.36).round(), 12.0, Weight::Regular, muted, mr.2 - 22.0);
-        icons::chevron_down(cv, end + 8.0, mr.1 + mr.3 / 2.0, 12.0, muted);
+        lite_ui::access::add(cv, mr, || lite_ui::access::Info::button(&i18n::tf("lite.chat.model_pick", &[("model", &label)])));
+        lite_ui::widgets::highlight(cv, mr, mr.3 / 2.0, 0.06, self.fx.get(Hit::Model));
+        let cy = mr.1 + mr.3 / 2.0;
+        self.text.draw_fit(cv, &label, mr.0 + 8.0, (cy + 12.5 * 0.36).round(), 12.5, Weight::Regular, muted, mr.2 - 33.0);
+        icons::chevron_down(cv, mr.0 + mr.2 - 13.0, cy, 16.0, muted);
         self.hits.push((mr, Hit::Model));
         let limit = self.conf.limit();
-        let frac = self.used as f32 / context::gauge_scale(limit).max(1) as f32;
-        let tone = if frac >= 0.85 {
-            Tone::Hot
-        } else if self.used >= context::summary_threshold(limit) {
-            Tone::Warn
-        } else {
-            Tone::Normal
-        };
-        let (gx, gy) = self.gauge_center();
-        chat::gauge(cv, gx, gy, 18.0, frac, tone);
+        let threshold = context::summary_threshold(limit);
+        if self.used * 2 >= threshold {
+            let frac = self.used as f32 / context::gauge_scale(limit).max(1) as f32;
+            let tone = if frac >= 0.85 {
+                Tone::Hot
+            } else if self.used >= threshold {
+                Tone::Warn
+            } else {
+                Tone::Normal
+            };
+            let (gx, gy) = self.gauge_center();
+            chat::gauge(cv, gx, gy, 18.0, frac, tone);
+        }
     }
 
     fn paint_conversation(&mut self, cv: &mut Canvas) {
         let a = self.area();
-        if !cv.visible(a.0, a.1, a.2, a.3) {
-            return self.keep_hits(a);
-        }
         let top = self.top();
-        let x = PAD;
-        let w = self.content_w();
+        let (x, w) = self.column();
         let mut hits = std::mem::take(&mut self.hits);
         let label = self.step_label();
-        clipped(cv, a, |cv| {
-            if self.conv.rows.iter().all(|r| r.kind == Kind::Note) && self.live.is_none() {
-                let cy = a.1 + a.3 / 2.0;
-                if self.conf.ready() {
-                    self.empty.paint_in(cv, &mut self.text, a, "ui/message-circle", t("lite.chat.empty"), "");
-                } else {
-                    let label = t("lite.chat.configure");
-                    let b = Button::new(label, ButtonKind::Primary);
-                    let bw = b.width(&self.text);
-                    let r = (((self.w - bw) / 2.0).round(), cy - 18.0, bw, 36.0);
-                    b.paint(cv, &mut self.text, r, self.fx.get(Hit::Configure));
-                    hits.push((r, Hit::Configure));
-                }
-                return;
+        if self.conv.rows.iter().all(|r| r.kind == Kind::Note) && self.live.is_none() {
+            let body = (a.0, top::H, a.2, (self.box_rect().1 - top::H).max(0.0));
+            if self.conf.ready() {
+                self.empty.paint_in(cv, &mut self.text, body, "ui/message-circle", t("lite.chat.empty"), "");
+            } else {
+                let b = Button::new(t("lite.chat.configure"), ButtonKind::Primary);
+                let bw = b.width(&self.text);
+                let r = ((a.0 + (a.2 - bw) / 2.0).round(), (body.1 + body.3 / 2.0 - PILL_H / 2.0).round(), bw, PILL_H);
+                b.paint(cv, &mut self.text, r, self.fx.get(Hit::Configure));
+                hits.push((r, Hit::Configure));
             }
-            let fx = &self.fx;
-            let hover = |h: Hit| fx.get(h);
-            let field = self.live.as_ref().and_then(|l| l.ask).map(|(row, _)| (row, &self.ask_field, self.ask_focus && self.has_keyboard));
-            let live = self.live.as_ref().filter(|_| self.geom.merged).map(|l| (label.as_str(), feedback::spinner_angle(l.spin_at.elapsed())));
-            let p = PaintCx { rows: &self.conv.rows, x, top, clip: a, hover: &hover, hover_row: self.hover_row, field, live, inert: false };
-            self.thread.paint(cv, &mut self.text, &p, &mut hits);
-            let Some(l) = &self.live else { return };
+            self.hits = hits;
+            return;
+        }
+        let fx = &self.fx;
+        let hover = |h: Hit| fx.get(h);
+        let field = self.live.as_ref().and_then(|l| l.ask).map(|(row, _)| (row, &self.ask_field, self.ask_focus && self.has_keyboard));
+        let live = self.live.as_ref().filter(|_| self.geom.merged).map(|l| (label.as_str(), feedback::spinner_angle(l.spin_at.elapsed())));
+        let pictures = self.pictures.as_mut().map(RefCell::new);
+        let picture = |slot: u64, file: &Path, spec: &Spec| view::picture(&mut pictures.as_ref()?.borrow_mut(), slot, file, spec);
+        let p = PaintCx { rows: &self.conv.rows, x, top, clip: a, hover: &hover, hover_row: self.hover_row, field, live, picture: &picture, inert: false };
+        self.thread.paint(cv, &mut self.text, &p, &mut hits);
+        if let Some(l) = &self.live {
             let g = self.geom;
+            let line = lite_ui::theme::line(view::LH);
             // Messages typed while it works, waiting for the model.
             let mut y = top + g.queued;
             for q in &l.queued {
-                let lines = view::wrap(&self.text, q, view::SIZE, w * 0.82 - 2.0 * BPAD);
+                let lines = view::wrap(&self.text, q, view::SIZE, w * 0.82 - 2.0 * BUBBLE.0);
                 let widest = lines.iter().map(|&(s, e)| self.text.width(q[s..e].trim_end(), view::SIZE, Weight::Regular)).fold(0.0f32, f32::max);
-                let bw = (widest + 2.0 * BPAD).clamp(40.0, w * 0.82);
-                let bh = lines.len() as f32 * lite_ui::theme::line(view::LH) + 2.0 * BPAD;
-                lite_ui::canvas::fill_rrect(cv, x + w - bw, y, bw, bh, 12.0, c("chat.user_bubble"));
-                let mut ly = y + BPAD;
+                let bw = (widest + 2.0 * BUBBLE.0).ceil().clamp(44.0, w * 0.82);
+                let bh = lines.len() as f32 * line + 2.0 * BUBBLE.1;
+                chat::bubble(cv, (x + w - bw, y, bw, bh), lite_ui::color::fade(c("chat.user_bubble"), 0.75));
+                let mut ly = y + BUBBLE.1;
                 for &(s, e) in &lines {
-                    self.text.draw(cv, q[s..e].trim_end_matches('\n'), x + w - bw + BPAD, ly + 15.0, view::SIZE, Weight::Regular, c("chat.user_text"));
-                    ly += lite_ui::theme::line(view::LH);
+                    self.text.draw(cv, q[s..e].trim_end_matches('\n'), x + w - bw + BUBBLE.0, lite_ui::text::baseline(ly, line, view::SIZE), view::SIZE, Weight::Regular, c("chat.user_text"));
+                    ly += line;
                 }
                 y += bh + GAP;
             }
             if !l.thinking.trim().is_empty() {
-                let r = (x + 2.0, top + g.fold, w - 4.0, chat::FOLD_H);
+                let r = (x, top + g.fold, w, chat::FOLD_H);
                 chat::fold_head(cv, &mut self.text, r, t("lite.chat.thinking"), l.fold_open, fx.get(Hit::Fold(u32::MAX)));
                 hits.push((r, Hit::Fold(u32::MAX)));
                 if l.fold_open {
                     let fh = chat::fold_body_height(l.fold_lines.len());
-                    chat::fold_body(cv, &mut self.text, (x + 2.0, r.1 + chat::FOLD_H + 4.0, w - 4.0, fh), &l.thinking, &l.fold_lines);
+                    chat::fold_body(cv, &mut self.text, (x, r.1 + chat::FOLD_H, w, fh), &l.thinking, &l.fold_lines);
                 }
             }
             if !l.text.trim().is_empty() {
                 let by = top + g.answer;
-                let bh = live_answer_h(l);
-                lite_ui::canvas::fill_rrect(cv, x, by, w, bh, 12.0, c("chat.assistant_bubble"));
                 let clip = (a.1, a.1 + a.3);
-                view::md_paint(cv, &mut self.text, &l.stable, x + BPAD, by + BPAD, w - 2.0 * BPAD, clip, |r, li| hits.push((r, Hit::Link(u32::MAX, li))));
-                let ty = by + BPAD + if l.stable.lines.is_empty() { 0.0 } else { l.stable.height + 8.0 };
-                view::md_paint(cv, &mut self.text, &l.tail, x + BPAD, ty, w - 2.0 * BPAD, clip, |_, _| {});
+                view::md_paint(cv, &mut self.text, &l.stable, x, by, w, clip, |r, li| hits.push((r, Hit::Link(u32::MAX, li))));
+                let ty = by + if l.stable.lines.is_empty() { 0.0 } else { l.stable.height + STABLE_GAP };
+                view::md_paint(cv, &mut self.text, &l.tail, x, ty, w, clip, |_, _| {});
                 if l.stopping {
                     // Stopping: what came stays, dimmed.
-                    let veil = c("chat.background");
-                    lite_ui::canvas::fill_rrect(cv, x, by, w, bh, 12.0, lite_ui::tiny_skia::Color::from_rgba(veil.red(), veil.green(), veil.blue(), 0.45).unwrap_or(veil));
+                    fill_rect(cv, x, by, w, live_answer_h(l), lite_ui::color::fade(c("palette.panel"), 0.45));
                 }
             }
             if l.ask.is_none() && !g.merged {
                 let cy = top + g.pending + chat::PENDING_H / 2.0;
                 let angle = feedback::spinner_angle(l.spin_at.elapsed());
-                chat::pending(cv, &mut self.text, x + 2.0, cy, w - 4.0, &label, angle);
+                chat::pending(cv, &mut self.text, x, cy, w, &label, angle);
             }
-        });
+        }
         self.hits = hits;
         if self.scroll.scrolls() {
             self.scroll.paint_bar(cv, a);
         }
     }
 
-    fn paint_history(&mut self, cv: &mut Canvas) {
-        let (w, h) = (self.w, self.h);
-        let Some(hist) = self.history.as_ref() else { return };
-        let modal = hist.modal;
-        let fx = &self.fx;
-        let title = match hist.nav.top() {
-            HPane::View => hist.view.as_ref().map(|v| v.0.shown_title()).unwrap_or_default(),
-            HPane::List => t("lite.chat.history").to_string(),
-        };
-        modal.paint(cv, &mut self.text, (w, h), &title, fx.get(Hit::HistoryClose));
+    /// A chat that is only read: nothing but its folds opens.
+    fn paint_peek(&mut self, cv: &mut Canvas) {
+        let a = self.area();
+        let (x, _) = self.column();
         let mut hits = std::mem::take(&mut self.hits);
-        hits.push((modal.card, Hit::Block));
-        hits.push((modal.close, Hit::HistoryClose));
-        let body = modal.body;
-        let frame = hist.nav.frame(body.2);
-        let text = &mut self.text;
-        let mut paint_pane = |cv: &mut Canvas, p: HPane, hits: &mut Vec<(R, Hit)>| match p {
-            HPane::List => paint_history_list(cv, text, hist, body, fx, hits),
-            HPane::View => paint_history_view(cv, text, hist, body, fx, hits),
+        let (fx, text) = (&self.fx, &mut self.text);
+        let Some(pk) = &self.peek else { return };
+        if pk.conv.is_empty() {
+            text.draw_center(cv, t("lite.chat.no_messages"), a.0 + a.2 / 2.0, TALK_TOP + 30.0, 13.5, Weight::Regular, c("palette.muted"));
+        }
+        let own = |h: Hit| match h {
+            Hit::Fold(r) => Some(Hit::HistoryFold(r)),
+            Hit::StepOf(r) => Some(Hit::HistoryStepOf(r)),
+            _ => None,
         };
-        // A repaint of another part skips the body: its rows stay clickable.
-        let mut ran = false;
-        clipped(cv, body, |cv| {
-            ran = true;
-            match frame {
-                Frame::Still(p) => paint_pane(cv, p, &mut hits),
-                Frame::Slide { under, over, dx } => {
-                    paint_pane(cv, under, &mut Vec::new());
-                    panes::edge(cv, body, dx);
-                    cv.shifted(dx, 0.0, |cv| {
-                        fill_rect(cv, body.0, body.1, body.2, body.3, c("palette.panel"));
-                        paint_pane(cv, over, &mut Vec::new());
-                    });
-                }
-            }
-        });
-        if !ran {
-            lite_ui::geom::keep_hits(&mut hits, &self.prev_hits, body);
+        let hover = |h: Hit| own(h).map_or(0.0, |h| fx.get(h));
+        let pictures = self.pictures.as_mut().map(RefCell::new);
+        let picture = |slot: u64, file: &Path, spec: &Spec| view::picture(&mut pictures.as_ref()?.borrow_mut(), slot, file, spec);
+        let p = PaintCx { rows: &pk.conv.rows, x, top: TALK_TOP - pk.scroll.offset(), clip: a, hover: &hover, hover_row: None, field: None, live: None, picture: &picture, inert: true };
+        let mut found = Vec::new();
+        pk.thread.paint(cv, text, &p, &mut found);
+        hits.extend(found.into_iter().filter_map(|(r, h)| own(h).map(|h| (r, h))));
+        if pk.scroll.scrolls() {
+            pk.scroll.paint_bar(cv, a);
         }
-        if let Some((_, conf)) = &hist.confirm {
-            conf.paint(cv, &mut self.text, (0.0, 0.0, w, h), [fx.get(Hit::ConfirmCancel), fx.get(Hit::ConfirmOk)]);
-            hits.push((conf.card, Hit::Block));
-            hits.push((conf.cancel_r, Hit::ConfirmCancel));
-            hits.push((conf.ok_r, Hit::ConfirmOk));
-        }
+        let foot = BOX_REACH + BOX_PAD + PILL_H;
+        fade_foot(cv, (a.0, self.h - foot, a.2, foot));
+        let b = Button::new(t("lite.chat.continue"), ButtonKind::Primary);
+        let bw = b.width(text);
+        let r = ((a.0 + (a.2 - bw) / 2.0).round(), self.h - BOX_PAD - PILL_H, bw, PILL_H);
+        b.paint(cv, text, r, fx.get(Hit::Continue));
+        hits.push((r, Hit::Continue));
         self.hits = hits;
     }
 
-    /// Keeps the last frame's hits inside `region`, a part this repaint skips.
-    fn keep_hits(&mut self, region: R) {
-        lite_ui::geom::keep_hits(&mut self.hits, &self.prev_hits, region);
+    /// Keeps the last frame's hits of a part this repaint skips.
+    fn keep_hits(&mut self, zone: Zone) {
+        self.hits.extend(self.prev_hits.iter().filter(|(_, h)| h.zone() == zone));
     }
 
     fn hit_at(&self, x: f32, y: f32) -> Option<Hit> {
@@ -1697,9 +2106,10 @@ impl Chat {
             }
         }
         // The answer under the pointer shows its copy button.
-        let row = if self.history.is_none() && self.form.is_none() && inside(self.area(), x, y) {
+        let over = self.peek.is_some() || self.listing() || matches!(h.map(Hit::zone), Some(Zone::Top | Zone::Side | Zone::Composer | Zone::Over));
+        let row = if !over && inside(self.area(), x, y) {
             let ty = y - self.top();
-            self.thread.blocks.iter().find(|b| matches!(b.body, view::Body::Answer { .. }) && ty >= b.y && ty < b.y + b.h).map(|b| b.row)
+            self.thread.blocks.iter().find(|b| matches!(b.body, view::Body::Answer { .. }) && ty >= b.y && ty < b.y + b.h + GAP).map(|b| b.row)
         } else {
             None
         };
@@ -1707,7 +2117,8 @@ impl Chat {
             for r in [self.hover_row, row].into_iter().flatten() {
                 if let Some(b) = self.thread.block_of(r) {
                     let top = self.top();
-                    self.damage(cx, (0.0, top + b.y + b.h - 30.0, self.w, 32.0));
+                    let (x, w) = self.column();
+                    self.damage(cx, (x + w - view::COPY.0 - 2.0, top + b.y + b.h - 10.0, view::COPY.0 + 4.0, view::COPY.1 + 4.0));
                 }
             }
             self.hover_row = row;
@@ -1719,6 +2130,10 @@ impl Chat {
             if self.ask_field.insert(s) {
                 let a = self.area();
                 self.damage(cx, a);
+            }
+        } else if self.chats.find.focused {
+            if self.chats.find.insert(s) {
+                self.searched(cx);
             }
         } else if self.form.is_none() {
             self.composer.insert(s, &self.text);
@@ -1745,85 +2160,23 @@ impl Chat {
     }
 }
 
-fn paint_history_list(cv: &mut Canvas, text: &mut Text, hist: &History, body: R, fx: &Fades<Hit>, hits: &mut Vec<(R, Hit)>) {
-    let off = hist.scroll.offset();
-    let mut y = body.1 - off;
-    // New chat, first.
-    let nb = Button::new(t("lite.chat.new_chat"), ButtonKind::Secondary).icon(icons::plus).size(13.0);
-    let r = (body.0, y, body.2, 32.0);
-    nb.paint(cv, text, r, fx.get(Hit::HistoryNew));
-    hits.push((r, Hit::HistoryNew));
-    y += 40.0;
-    if hist.entries.is_empty() {
-        text.draw_center(cv, t("lite.chat.no_chats"), body.0 + body.2 / 2.0, y + 30.0, 13.5, Weight::Regular, c("palette.muted"));
-        return;
-    }
-    let now = store::now();
-    for (i, e) in hist.entries.iter().enumerate() {
-        let r = (body.0, y, body.2, HIST_ROW - 4.0);
-        if y + HIST_ROW >= body.1 && y <= body.1 + body.3 {
-            lite_ui::widgets::highlight(cv, r, 10.0, 0.06, fx.get(Hit::HistoryRow(i as u16)));
-            let trash = (r.0 + r.2 - 34.0, r.1 + (r.3 - 30.0) / 2.0, 30.0, 30.0);
-            let when = when_label(e.updated, now);
-            let tw = text.width(&when, 11.5, Weight::Regular);
-            let fg = c("palette.text");
-            let muted = c("palette.muted");
-            text.draw_fit(cv, &e.title, r.0 + 10.0, r.1 + 21.0, 13.5, Weight::Medium, fg, trash.0 - r.0 - 20.0 - tw);
-            text.draw_right(cv, &when, trash.0 - 6.0, r.1 + 21.0, 11.5, Weight::Regular, muted);
-            text.draw_fit(cv, &e.preview, r.0 + 10.0, r.1 + 40.0, 12.0, Weight::Regular, muted, trash.0 - r.0 - 16.0);
-            IconButton::new("ui/trash").size(16.0).color(muted).paint(cv, trash, fx.get(Hit::HistoryTrash(i as u16)));
-            hits.push((r, Hit::HistoryRow(i as u16)));
-            hits.push((trash, Hit::HistoryTrash(i as u16)));
+/// The page over what scrolls under the box one writes in, down `r`: from nothing to all of
+/// it in the first third.
+fn fade_foot(cv: &mut Canvas, r: R) {
+    let page = c("palette.panel");
+    let deep = (r.3 * 0.34).round();
+    let mut y = r.1;
+    while y < r.1 + deep {
+        let k = (y + 1.0 - r.1) / deep;
+        // Without gradients: one step.
+        if !lite_ui::tint::grey() {
+            fill_rect(cv, r.0, y, r.2, 2.0, lite_ui::color::fade(page, k.min(1.0)));
+        } else if k > 0.5 {
+            fill_rect(cv, r.0, y, r.2, 2.0, page);
         }
-        y += HIST_ROW;
+        y += 2.0;
     }
-}
-
-fn paint_history_view(cv: &mut Canvas, text: &mut Text, hist: &History, body: R, fx: &Fades<Hit>, hits: &mut Vec<(R, Hit)>) {
-    let Some((conv, th, _)) = &hist.view else { return };
-    // Back, then the chat, inert, then Continue.
-    panes::back_button(cv, body.0 + 16.0, body.1 + 16.0, fx.get(Hit::HistoryBack));
-    hits.push(((body.0, body.1, 32.0, 32.0), Hit::HistoryBack));
-    let area = (body.0, body.1 + 40.0, body.2, body.3 - 40.0 - 44.0);
-    if conv.rows.iter().all(|r| r.kind == Kind::Note) {
-        text.draw_center(cv, t("lite.chat.no_messages"), body.0 + body.2 / 2.0, area.1 + 30.0, 13.5, Weight::Regular, c("palette.muted"));
-    } else {
-        clipped(cv, area, |cv| {
-            // Only what opens and closes is live here, under names of its own.
-            let own = |h: Hit| match h {
-                Hit::Fold(r) => Some(Hit::HistoryFold(r)),
-                Hit::StepOf(r) => Some(Hit::HistoryStepOf(r)),
-                _ => None,
-            };
-            let hover = |h: Hit| own(h).map_or(0.0, |h| fx.get(h));
-            let p = PaintCx { rows: &conv.rows, x: body.0, top: area.1 - hist.view_scroll.offset(), clip: area, hover: &hover, hover_row: None, field: None, live: None, inert: true };
-            let mut found = Vec::new();
-            th.paint(cv, text, &p, &mut found);
-            for (r, h) in found {
-                let (top, end) = (r.1.max(area.1), (r.1 + r.3).min(area.1 + area.3));
-                if let Some(h) = own(h).filter(|_| end > top) {
-                    hits.push(((r.0, top, r.2, end - top), h));
-                }
-            }
-        });
-        hist.view_scroll.paint_bar(cv, area);
-    }
-    let b = Button::new(t("lite.chat.continue"), ButtonKind::Primary).size(13.0);
-    let bw = b.width(text);
-    let r = (body.0 + body.2 - bw, body.1 + body.3 - 36.0, bw, 36.0);
-    b.paint(cv, text, r, fx.get(Hit::HistoryContinue));
-    hits.push((r, Hit::HistoryContinue));
-}
-
-/// "14:05" today, else the date.
-fn when_label(at: u64, now: u64) -> String {
-    use chrono::{Local, TimeZone};
-    let (Some(d), Some(n)) = (Local.timestamp_opt(at as i64, 0).single(), Local.timestamp_opt(now as i64, 0).single()) else { return String::new() };
-    if d.date_naive() == n.date_naive() {
-        d.format("%H:%M").to_string()
-    } else {
-        d.format("%Y-%m-%d").to_string()
-    }
+    fill_rect(cv, r.0, y, r.2, r.1 + r.3 - y, page);
 }
 
 /// "850", "1.2k", "12k": the size of what is being written.
@@ -1837,11 +2190,14 @@ fn size_label(n: usize) -> String {
     }
 }
 
-/// The height of the live answer's bubble.
+/// Between the finished part of a streaming answer and the rest.
+const STABLE_GAP: f32 = 8.0;
+
+/// The height of the live answer.
 fn live_answer_h(l: &Live) -> f32 {
-    let stable = if l.stable.lines.is_empty() { 0.0 } else { l.stable.height + 8.0 };
+    let stable = if l.stable.lines.is_empty() { 0.0 } else { l.stable.height + STABLE_GAP };
     let tail = if l.tail.lines.is_empty() { 0.0 } else { l.tail.height };
-    (stable + tail).max(lite_ui::theme::line(view::LH)) + 2.0 * BPAD
+    (stable + tail).max(lite_ui::theme::line(view::LH)) + ANSWER_FOOT
 }
 
 /// Where the finished part of a streaming answer ends: after its last blank
@@ -1974,12 +2330,17 @@ impl App for Chat {
         if let Some(f) = self.form.as_mut() {
             f.layout(&self.text, self.w, self.h);
         }
-        if self.history.is_some() {
-            if let Some(h) = self.history.as_mut() {
-                h.nav.resize(self.w);
-            }
-            self.layout_history();
+        self.chats.nav.resize(self.w);
+        self.layout_chats();
+        self.layout_peek();
+        self.layout_top();
+        if let Some((_, conf)) = self.confirm.as_mut() {
+            conf.layout(&self.text, self.w, self.h);
         }
+        if let Some(fc) = self.chooser.as_mut() {
+            fc.layout(&self.text, self.w, self.h);
+        }
+        self.top.bar.close_menu();
         self.menu = None;
     }
 
@@ -1997,6 +2358,7 @@ impl App for Chat {
             MenuEntry::action(1, t("lite.chat.new_chat"), Some("ui/plus")).at(Spot::new(Title::File).keys("Ctrl+N")),
             MenuEntry::action(2, t("lite.chat.history"), Some("ui/history")).at(Spot::new(Title::View)),
             MenuEntry::action(3, t("lite.chat.thinking"), Some("ui/brain")).on(self.think_ok() && self.conf.think).at(Spot::new(Title::View)),
+            MenuEntry::action(5, t("lite.chat.dock"), Some("ui/window")).at(Spot::new(Title::View)),
             MenuEntry::action(4, t("lite.chat.settings"), Some("ui/settings")).at(Spot::new(Title::App)),
         ]
     }
@@ -2007,6 +2369,7 @@ impl App for Chat {
             2 => Hit::History,
             3 => Hit::Think,
             4 => Hit::Settings,
+            5 => Hit::Detach,
             _ => return,
         };
         self.press(cx, hit);
@@ -2022,6 +2385,17 @@ impl App for Chat {
             return;
         }
         let m = self.margin_off();
+        if let Some(fc) = self.chooser.as_mut() {
+            let ev = match ev {
+                Pointer::Enter { x, y } => Pointer::Enter { x: x - m, y: y - m },
+                Pointer::Motion { x, y } => Pointer::Motion { x: x - m, y: y - m },
+                Pointer::Press { button, x, y } => Pointer::Press { button, x: x - m, y: y - m },
+                Pointer::Release { button, x, y } => Pointer::Release { button, x: x - m, y: y - m },
+                other => other,
+            };
+            let ev = fc.pointer(&self.text, ev, cx.modifiers());
+            return self.chooser_event(cx, ev);
+        }
         match ev {
             Pointer::Enter { x, y } | Pointer::Motion { x, y } => {
                 let (x, y) = (x - m, y - m);
@@ -2069,10 +2443,10 @@ impl App for Chat {
                 if button != BTN_LEFT {
                     return;
                 }
-                if let Some(h) = self.history.as_mut() {
-                    if h.nav.running() {
-                        h.nav.settle();
-                    }
+                if self.chats.nav.running() {
+                    self.chats.nav.settle();
+                    self.relayout_top(cx);
+                    return self.damage_all(cx);
                 }
                 let hit = self.hit_at(x, y);
                 if self.menu.is_some() {
@@ -2093,30 +2467,26 @@ impl App for Chat {
                     }
                     return;
                 }
-                if self.history.is_some() {
-                    let confirm = self.history.as_ref().is_some_and(|h| h.confirm.is_some());
+                if self.confirm.is_some() {
                     match hit {
                         Some(h @ (Hit::ConfirmOk | Hit::ConfirmCancel)) => self.press(cx, h),
-                        _ if confirm => {
-                            if let Some(h) = self.history.as_mut() {
-                                h.confirm = None;
-                            }
+                        Some(Hit::Block) => {}
+                        _ => {
+                            self.confirm = None;
                             self.damage_all(cx);
                         }
-                        Some(Hit::Block) => {}
-                        Some(h @ (Hit::HistoryClose | Hit::HistoryBack | Hit::HistoryRow(_) | Hit::HistoryTrash(_) | Hit::HistoryNew | Hit::HistoryContinue | Hit::HistoryFold(_) | Hit::HistoryStepOf(_))) => self.press(cx, h),
-                        _ => self.close_history(cx),
                     }
                     return;
                 }
+                if self.top.bar.menu_open() && !matches!(hit, Some(Hit::MoreRow(_) | Hit::More)) {
+                    self.top.bar.close_menu();
+                    return self.damage_all(cx);
+                }
+                if self.chats.find.focused && !matches!(hit, Some(Hit::Search | Hit::SearchClear | Hit::Chat(_) | Hit::Trash(_) | Hit::Side)) {
+                    self.focus_find(cx, false);
+                }
                 match hit {
-                    Some(h) => {
-                        if !matches!(h, Hit::AskField(_)) && self.ask_focus {
-                            self.ask_focus = false;
-                        }
-                        self.press(cx, h);
-                    }
-                    None if inside(self.composer_rect(), x, y) => {
+                    Some(Hit::Composer) => {
                         if self.ask_focus {
                             self.ask_focus = false;
                             let a = self.area();
@@ -2129,7 +2499,18 @@ impl App for Chat {
                             self.damage(cx, r);
                         }
                     }
-                    None if y < HEADER && self.place == Place::Window => cx.begin_move(id),
+                    Some(Hit::Search) if self.chats.find.focused => {
+                        let f = field::search_parts(self.find_rect(), !self.chats.find.is_empty()).field;
+                        self.chats.find.click(&self.text, f, x, 13.5);
+                        self.damage(cx, f);
+                    }
+                    Some(h) => {
+                        if !matches!(h, Hit::AskField(_)) && self.ask_focus {
+                            self.ask_focus = false;
+                        }
+                        self.press(cx, h);
+                    }
+                    None if y < top::H && self.place == Place::Window => cx.begin_move(id),
                     None => {}
                 }
             }
@@ -2141,21 +2522,30 @@ impl App for Chat {
                     }
                     return;
                 }
-                if let Some(h) = self.history.as_mut() {
-                    let moved = match h.nav.top() {
-                        HPane::List => h.scroll.by(dy),
-                        HPane::View => h.view_scroll.by(dy),
-                    };
-                    if moved {
+                if self.top.bar.menu_open() {
+                    if self.top.bar.scroll_menu(dy) {
                         self.damage_all(cx);
                     }
                     return;
                 }
-                if inside(self.composer_rect(), x, y) {
-                    if self.composer.scroll_by(dy) {
-                        if let Some(r) = self.composer.take_damage() {
-                            self.damage(cx, r);
-                        }
+                if self.form.is_some() || self.confirm.is_some() {
+                    return;
+                }
+                if self.listing() || self.split() && x < SIDE {
+                    if self.chats.column.wheel(x, y, dy) {
+                        self.damage_list(cx);
+                    }
+                    return;
+                }
+                if let Some(p) = self.peek.as_mut() {
+                    if p.scroll.by(dy) {
+                        self.damage_page(cx);
+                    }
+                    return;
+                }
+                if inside(self.composer_rect(), x, y) && self.composer.scroll_by(dy) {
+                    if let Some(r) = self.composer.take_damage() {
+                        self.damage(cx, r);
                     }
                     return;
                 }
@@ -2164,7 +2554,7 @@ impl App for Chat {
                     // Back at the bottom: follow again.
                     let max = (self.content_height() - a.3).max(0.0);
                     self.follow = dy > 0.0 && self.scroll.offset() + dy >= max - 2.0;
-                    self.damage(cx, a);
+                    self.damage_page(cx);
                 }
             }
             _ => {}
@@ -2172,6 +2562,10 @@ impl App for Chat {
     }
 
     fn key(&mut self, cx: &mut Cx<Self>, k: Key) {
+        if let Some(fc) = self.chooser.as_mut() {
+            let ev = fc.key(k);
+            return self.chooser_event(cx, ev);
+        }
         if k.code == code::ESC {
             if self.menu.take().is_some() {
                 return self.damage_all(cx);
@@ -2179,15 +2573,23 @@ impl App for Chat {
             if self.form.is_some() {
                 return self.close_form(cx, false);
             }
-            if let Some(h) = self.history.as_mut() {
-                if h.confirm.take().is_some() {
-                    return self.damage_all(cx);
-                }
-                if h.nav.top() == HPane::View {
-                    h.nav.back();
-                    return self.damage_all(cx);
-                }
-                return self.close_history(cx);
+            if self.confirm.take().is_some() || self.top.bar.close_menu().is_some() {
+                return self.damage_all(cx);
+            }
+            if self.chats.find.focused && !self.chats.find.is_empty() {
+                self.chats.find.set("");
+                return self.searched(cx);
+            }
+            if self.listing() {
+                return self.close_list(cx);
+            }
+            if self.chats.find.focused {
+                return self.focus_find(cx, false);
+            }
+            if self.peek.take().is_some() {
+                self.layout_chats();
+                self.relayout_top(cx);
+                return self.damage_all(cx);
             }
             if self.live.as_ref().is_some_and(|l| !l.stopping) {
                 return self.stop(cx);
@@ -2202,11 +2604,9 @@ impl App for Chat {
             }
             return;
         }
-        if self.history.is_some() {
+        if self.confirm.is_some() {
             if k.code == code::ENTER {
-                if let Some(i) = self.history.as_ref().and_then(|h| h.confirm.as_ref().map(|c| c.0)) {
-                    self.history_delete(cx, i);
-                }
+                self.press(cx, Hit::ConfirmOk);
             }
             return;
         }
@@ -2214,13 +2614,47 @@ impl App for Chat {
         if k.ctrl && !k.alt && !k.shift && letter == Some('n') {
             return self.new_chat(cx);
         }
+        if k.ctrl && !k.alt && !k.shift && letter == Some('f') {
+            if !self.split() && !self.listing() {
+                self.open_history(cx);
+            }
+            return self.focus_find(cx, true);
+        }
+        if self.listing() || self.chats.find.focused {
+            if k.ctrl && letter == Some('v') {
+                if let Some(s) = self.clip.as_mut().and_then(|c| c.request()) {
+                    self.take_paste(cx, &s);
+                }
+                return;
+            }
+            self.chats.find.focused = true;
+            match self.chats.find.key(k) {
+                field::FieldEvent::Changed => self.searched(cx),
+                field::FieldEvent::Submit => {
+                    if let Some(i) = self.chats.rows.first().map(|r| r.1) {
+                        self.choose(cx, i);
+                    }
+                }
+                _ => {
+                    let f = self.find_rect();
+                    self.damage(cx, inflate(f, 2.0));
+                }
+            }
+            return;
+        }
+        if self.peek.is_some() {
+            if k.code == code::ENTER {
+                self.press(cx, Hit::Continue);
+            }
+            return;
+        }
         match k.code {
             code::PAGE_UP | code::PAGE_DOWN => {
                 let a = self.area();
                 let dy = if k.code == code::PAGE_UP { -a.3 * 0.8 } else { a.3 * 0.8 };
                 if self.scroll.by(dy) {
                     self.follow = false;
-                    self.damage(cx, a);
+                    self.damage_page(cx);
                 }
                 return;
             }
@@ -2272,9 +2706,6 @@ impl App for Chat {
             _ => {}
         }
         self.check_composer(cx);
-        // The send button turns on and off with the text.
-        let r = self.send_rect();
-        self.damage(cx, r);
     }
 
     fn key_repeat(&self) -> bool {
@@ -2286,9 +2717,13 @@ impl App for Chat {
             return;
         }
         self.has_keyboard = on;
-        self.composer.focused = on && !self.ask_focus;
+        self.composer.focused = on && !self.ask_focus && !self.chats.find.focused;
         let r = self.composer_rect();
         self.damage(cx, inflate(r, 2.0));
+        if self.chats.find.focused {
+            let f = self.find_rect();
+            self.damage(cx, inflate(f, 2.0));
+        }
         if self.ask_focus {
             let a = self.area();
             self.damage(cx, a);
@@ -2350,7 +2785,7 @@ impl App for Chat {
                 // Only from the first line that changed down to the pending row.
                 let k = view::first_change(&old_tail, &l.tail);
                 let answer_top = top + self.geom.answer;
-                let base = answer_top + BPAD + if l.stable.lines.is_empty() { 0.0 } else { l.stable.height + 8.0 };
+                let base = answer_top + if l.stable.lines.is_empty() { 0.0 } else { l.stable.height + STABLE_GAP };
                 let from = if k == 0 { answer_top } else { l.tail.lines.get(k).map(|ln| base + ln.y).unwrap_or(base + l.tail.height) - 2.0 };
                 let from = from.max(a.1);
                 let to = (top + self.geom.end.max(old_geom.end)).min(a.1 + a.3);
@@ -2372,7 +2807,7 @@ impl App for Chat {
             self.reap();
         }
         if self.toast.expire(now) {
-            let r = self.toast.place(&self.text, self.w, self.h);
+            let r = self.place_toast();
             self.damage(cx, inflate(r, 14.0));
         }
         let running = self.fx.running();
@@ -2382,15 +2817,21 @@ impl App for Chat {
                 self.damage(cx, inflate(r, 2.0));
             }
         }
-        if self.scroll.running() {
-            let a = self.area();
-            self.damage(cx, a);
+        if self.scroll.running() || self.peek.as_ref().is_some_and(|p| p.scroll.running()) {
+            self.damage_page(cx);
         }
-        if let Some(h) = self.history.as_mut() {
-            let moving = h.nav.tick() || h.scroll.running() || h.view_scroll.running();
-            if moving {
-                self.damage_all(cx);
+        if self.chats.nav.tick() {
+            if !self.chats.nav.running() {
+                self.relayout_top(cx);
             }
+            self.damage_all(cx);
+        }
+        if self.chats.column.running() {
+            self.damage_list(cx);
+        }
+        if let Some(fc) = self.chooser.as_mut() {
+            let ev = fc.tick();
+            self.chooser_event(cx, ev);
         }
         if let Some(r) = self.composer.take_damage() {
             self.damage(cx, r);
@@ -2398,7 +2839,10 @@ impl App for Chat {
     }
 
     fn animating(&self, _id: Id) -> bool {
-        self.slide.running() || self.hiding || self.fx_running || self.scroll.running() || self.history.as_ref().is_some_and(|h| h.nav.running() || h.scroll.running() || h.view_scroll.running())
+        self.slide.running() || self.hiding || self.fx_running || self.scroll.running() || self.chats.nav.running()
+            || self.chats.column.running()
+            || self.peek.as_ref().is_some_and(|p| p.scroll.running())
+            || self.chooser.as_ref().is_some_and(|fc| fc.animating())
     }
 
     fn wake_in(&self) -> Option<Duration> {
@@ -2423,6 +2867,7 @@ impl App for Chat {
 
     fn fds(&self) -> Vec<BorrowedFd<'_>> {
         let mut v = vec![self.wake_rd.as_fd()];
+        v.extend(self.pictures.as_ref().map(Backdrops::fd));
         v.extend(self.kb_watch.as_ref().map(|w| w.events.as_fd()));
         if let Some(c) = &self.clip {
             v.push(c.fd());
@@ -2432,6 +2877,17 @@ impl App for Chat {
     }
 
     fn fd_ready(&mut self, cx: &mut Cx<Self>, index: usize) {
+        // The pictures' comes after the turns', when there is one.
+        let index = match (index, self.pictures.as_mut()) {
+            (1, Some(p)) => {
+                if p.take() {
+                    self.damage_page(cx);
+                }
+                return;
+            }
+            (i, Some(_)) if i > 1 => i - 1,
+            (i, _) => i,
+        };
         match index {
             0 => {
                 let mut buf = [0u8; 256];
@@ -2509,7 +2965,7 @@ fn main() {
             conf.current = conv.id.clone();
             conf.save();
         }
-        let mut composer = TextArea::new(TaStyle::field(13.5));
+        let mut composer = TextArea::new(TaStyle { line_h: 20.0, ..TaStyle::default() });
         composer.max_len = 20_000;
         let used = context::estimate_messages(&conv.log);
         let mut me = Chat {
@@ -2533,7 +2989,7 @@ fn main() {
             scroll: Scroll::default(),
             follow: true,
             composer,
-            composer_h: 36.0,
+            composer_h: 20.0,
             ask_field: TextField::default(),
             ask_focus: false,
             has_keyboard: false,
@@ -2555,7 +3011,13 @@ fn main() {
             models: Vec::new(),
             models_note: None,
             models_cancel: None,
-            history: None,
+            chats: Chats { entries: Vec::new(), find: TextField::default(), nav: PaneStack::new(&[Pane::Chat, Pane::List]).max_width(chrome::NARROW), column: SideColumn::default(), days: Vec::new(), rows: Vec::new() },
+            peek: None,
+            confirm: None,
+            top: Top::default(),
+            barred: false,
+            chooser: None,
+            pictures: Backdrops::new().ok(),
             link: ai::Link::default(),
             failed: false,
             voice: voice::Voice::default(),

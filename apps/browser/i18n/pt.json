@@ -175,14 +175,15 @@
   "plugin.browser.status.openHere": "Abrir a página",
   "plugin.browser.print.preparing": "A preparar a impressão…",
   "lite.browser.name": "Navegador",
-  "lite.browser.weekdays": "seg,ter,qua,qui,sex,sáb,dom",
-  "lite.browser.months": "jan,fev,mar,abr,mai,jun,jul,ago,set,out,nov,dez",
-  "lite.browser.date": "{weekday} {day} {month}",
+  "lite.browser.weekdays": "segunda,terça,quarta,quinta,sexta,sábado,domingo",
+  "lite.browser.months": "janeiro,fevereiro,março,abril,maio,junho,julho,agosto,setembro,outubro,novembro,dezembro",
+  "lite.browser.date": "{weekday}, {day} de {month}",
   "plugin.browser.shield.onBlocked.many": "Bloqueio de anúncios: ativado, {count} bloqueados",
   "plugin.browser.tabs.count.many": "{count} abas abertas",
   "lite.browser.crashed": "Esta página deixou de funcionar. Recarregue para tentar novamente.",
   "lite.browser.lowMemory": "Este computador tem pouca memória: mantenha poucos separadores abertos.",
   "lite.browser.openLinkTab": "Abrir ligação num novo separador",
   "lite.browser.downloadLink": "Transferir ligação",
-  "lite.browser.recentSites": "Sites recentes"
+  "lite.browser.recentSites": "Sites recentes",
+  "lite.browser.startPage": "Página inicial"
 }

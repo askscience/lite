@@ -181,5 +181,13 @@
   "plugin.contacts.count.contacts.many": "{count} kuntatt",
   "plugin.contacts.notify.birthdayAge.two": "{name} jagħlaq {count} sentejn",
   "plugin.contacts.notify.birthdayAge.few": "{name} jagħlaq {count} snin",
-  "plugin.contacts.notify.birthdayAge.many": "{name} jagħlaq {count} sena"
+  "plugin.contacts.notify.birthdayAge.many": "{name} jagħlaq {count} sena",
+  "lite.contacts.back": "Lura",
+  "lite.contacts.write": "Ikteb email",
+  "lite.contacts.birthday.today": "Għeluq snin, illum",
+  "lite.contacts.birthday.in.one": "Għeluq snin, fi {count} jum",
+  "lite.contacts.birthday.in.two": "Għeluq snin, fi {count} jumejn",
+  "lite.contacts.birthday.in.few": "Għeluq snin, fi {count} ijiem",
+  "lite.contacts.birthday.in.many": "Għeluq snin, fi {count}-il jum",
+  "lite.contacts.birthday.in.other": "Għeluq snin, fi {count} jum"
 }

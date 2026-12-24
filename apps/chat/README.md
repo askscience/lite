@@ -1,6 +1,6 @@
 # lite-chat
 
-Lite's AI assistant: a chat with any OpenAI-compatible service (OpenAI, DeepSeek, OpenRouter, a local server) that acts through every Lite app's MCP tools. Docked on the left edge, where it pushes windows aside, or detached as a normal window. Answers stream in as full Markdown (pulldown-cmark); tool calls show as cards; destructive tools ask for approval; questions, plans and choices come as cards; thinking goes into a fold; chats are kept in a history.
+Lite's AI assistant: a chat with any OpenAI-compatible service (OpenAI, DeepSeek, OpenRouter, a local server) that acts through every Lite app's MCP tools. Docked on the left edge, where it pushes windows aside, or detached as a window with the chats beside the open one. Answers stream in as full Markdown (pulldown-cmark); tool calls show as one line of steps, results as rows with their picture; destructive tools ask for approval; questions, plans and choices come as cards; thinking goes into a fold; chats are kept by day and can be searched.
 
 Part of the Lite shell; it runs on its own and can be packaged on its own.
 

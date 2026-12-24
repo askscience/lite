@@ -105,5 +105,12 @@
   "plugin.monitor.widget.disk": "Диск",
   "plugin.monitor.widget.battery": "Батарея",
   "plugin.monitor.widget.gpu": "ГП",
-  "lite.monitor.cancel": "Отмена"
+  "lite.monitor.cancel": "Отмена",
+  "lite.monitor.cores": "Ядра: {n}",
+  "lite.monitor.load": "нагрузка {n}",
+  "lite.monitor.running": "Работает {time}",
+  "lite.monitor.details": "Подробности",
+  "lite.monitor.more": "Ещё",
+  "lite.monitor.back": "Назад",
+  "lite.monitor.sort": "Сортировать по"
 }

@@ -377,6 +377,17 @@ fn card_fields(data: &Value) -> Vec<(String, String)> {
     out
 }
 
+/// The picture a result is about, when it names one of this machine: its cover, or the
+/// file it made.
+fn card_picture(data: &Value) -> Option<String> {
+    const KINDS: [&str; 5] = ["png", "jpg", "jpeg", "webp", "gif"];
+    ["cover", "picture", "thumbnail", "image", "path", "file"].iter().filter_map(|k| data.get(*k)?.as_str()).find_map(|p| {
+        let path = std::path::Path::new(p);
+        let kind = path.extension()?.to_str()?.to_ascii_lowercase();
+        (path.is_absolute() && KINDS.contains(&kind.as_str()) && path.is_file()).then(|| p.to_string())
+    })
+}
+
 enum Outcome {
     /// The text the model gets back.
     Result(String),
@@ -1076,6 +1087,9 @@ impl Turn<'_> {
                     let data = res.structured.clone().or_else(|| serde_json::from_str::<Value>(&res.text()).ok()).unwrap_or(Value::Null);
                     let fields: Vec<Value> = card_fields(&data).into_iter().map(|(k, v)| json!([k, v])).collect();
                     record["fields"] = Value::Array(fields);
+                    if let Some(p) = card_picture(&data).filter(|_| !foreign) {
+                        record["picture"] = json!(p);
+                    }
                     clip(&text, RESULT_CAP)
                 }
             }
@@ -1230,5 +1244,11 @@ mod tests {
         assert_eq!(f, vec![("notes".to_string(), "3".to_string())]);
         assert_eq!(parse_args("{\"a\":\"x\ny\"}")["a"], "x\ny");
         assert_eq!(parse_args("nonsense"), json!({}));
+        // Only a picture that is there.
+        assert_eq!(card_picture(&json!({"cover": "/nowhere/a.png", "path": "b.png"})), None);
+        let here = std::env::temp_dir().join(format!("lite-chat-cover-{}.png", std::process::id()));
+        std::fs::write(&here, b"x").unwrap();
+        assert_eq!(card_picture(&json!({"path": here})).as_deref(), here.to_str());
+        let _ = std::fs::remove_file(&here);
     }
 }

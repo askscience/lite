@@ -11,6 +11,7 @@ use lite_ui::field::{self, FieldEvent};
 use lite_ui::geom::inflate;
 use lite_ui::keys::code;
 use lite_ui::menu::{Click, ContextMenu, Entry, Item};
+use lite_ui::top;
 use lite_ui::richtext;
 use lite_ui::{i18n, inside, Key};
 use serde_json::json;
@@ -20,7 +21,7 @@ use crate::data::USER;
 use crate::reading::{self, Sel};
 use crate::typeset::Job as TJob;
 use crate::view::{self, Row};
-use crate::{cmd, t, Act, Ask, Dialog, Hit, Look, MenuFor, Pane, PromptFor, Reader, Tab, COLORS, FIND_DELAY, LIB_FIND_DELAY, SORTS, TABS};
+use crate::{cmd, t, Act, Aloud, Ask, Dialog, Hit, Look, MenuFor, Page, Pane, PromptFor, Reader, Tab, COLORS, FIND_DELAY, LIB_FIND_DELAY, SORTS, TABS};
 
 const FIELD_TEXT: f32 = 13.5;
 /// A press that moves this far is a drag (a selection).
@@ -51,9 +52,9 @@ pub fn hit_at(me: &Reader, x: f32, y: f32) -> Option<Hit> {
             return parts.into_iter().find(|(r, _)| inside(*r, x, y)).map(|(_, h)| h);
         }
     }
-    for (r, k) in me.bar.hits() {
+    for (r, k) in me.top.hits() {
         if inside(r, x, y) {
-            return Some(k.map_or(Hit::More, Hit::Act));
+            return Some(k.unwrap_or(Hit::More));
         }
     }
     let stacked_panel = me.nav.is_stacked() && me.panel.is_some() && me.nav.top() == Pane::Panel;
@@ -64,12 +65,20 @@ pub fn hit_at(me: &Reader, x: f32, y: f32) -> Option<Hit> {
         return None;
     }
     if me.open.is_none() {
-        if me.reflowing.is_some() || !inside(me.lay.grid, x, y) {
+        if me.reflowing.is_some() || me.barred() && y < top::H {
             return None;
         }
-        let off = me.lib_scroll.offset();
-        let (gx, gy) = (x - me.lay.grid.0, y - me.lay.grid.1 + off);
-        return me.lay.cards.iter().position(|r| inside(*r, gx, gy)).map(Hit::Card);
+        if me.page == Page::Store {
+            return me.shop_hit(x, y);
+        }
+        let y = y + me.lib_scroll.offset();
+        if me.lay.view.is_some_and(|r| inside(r, x, y)) {
+            return Some(Hit::View);
+        }
+        if me.hero.is_some() && y < me.head.h {
+            return Some(me.head.actions.iter().position(|r| inside(*r, x, y)).map_or(Hit::HeadArea, |i| Hit::HeadAct(i as u8)));
+        }
+        return me.lay.cards.iter().position(|r| inside(*r, x, y)).map(Hit::Card);
     }
     let panel_shown = me.panel.is_some() && (!me.nav.is_stacked() || stacked_panel);
     if panel_shown && inside(me.lay.panel, x, y) {
@@ -105,14 +114,14 @@ pub fn hit_at(me: &Reader, x: f32, y: f32) -> Option<Hit> {
 fn part_shown(me: &Reader, h: Hit, stacked_panel: bool) -> bool {
     let panel_part = matches!(h, Hit::PanelTab(_) | Hit::PanelClose | Hit::FindField | Hit::FindClear | Hit::Export);
     if me.nav.is_stacked() && me.panel.is_some() {
-        panel_part == stacked_panel || matches!(h, Hit::Back)
+        panel_part == stacked_panel
     } else {
         true
     }
 }
 
 fn hoverable(h: Hit) -> bool {
-    !matches!(h, Hit::Page | Hit::LibSearch | Hit::FindField | Hit::Track)
+    !matches!(h, Hit::Page | Hit::HeadArea | Hit::FindField | Hit::Track)
 }
 
 fn hover(me: &mut Reader, cx: &mut Cx<Reader>, h: Option<Hit>) {
@@ -158,27 +167,28 @@ pub fn pointer(me: &mut Reader, cx: &mut Cx<Reader>, ev: Pointer) {
         }
         return;
     }
-    if me.bar.menu_open() {
+    if me.top.bar.menu_open() {
         match ev {
             Pointer::Motion { x, y } => {
-                let row = me.bar.menu_rows().find(|(r, _)| inside(*r, x, y)).map(|(_, i)| Hit::MoreRow(i as u8));
+                let row = me.top.bar.menu_rows().find(|(r, _)| inside(*r, x, y)).map(|(_, i)| Hit::MoreRow(i as u8));
                 me.fx.hover(row);
                 cx.mark(me.id);
             }
             Pointer::Press { x, y, .. } => {
-                let row = me.bar.menu_rows().find(|(r, _)| inside(*r, x, y)).map(|(_, i)| i);
+                let row = me.top.bar.menu_rows().find(|(r, _)| inside(*r, x, y)).map(|(_, i)| i);
                 let a = {
-                    let acts = view::actions(me);
-                    row.and_then(|i| me.bar.menu_action(&acts, i))
+                    let strip = view::strip();
+                    let fill = view::fill(me, &strip);
+                    row.and_then(|i| me.top.menu_action(&fill, i))
                 };
-                me.bar.close_menu();
+                me.top.bar.close_menu();
                 me.fx.reset();
                 cx.mark(me.id);
                 if let Some(a) = a {
-                    act(me, cx, a);
+                    do_hit(me, cx, a, x, y);
                 }
             }
-            Pointer::Scroll { dy } if me.bar.scroll_menu(dy) => cx.mark(me.id),
+            Pointer::Scroll { dy } if me.top.bar.scroll_menu(dy) => cx.mark(me.id),
             _ => {}
         }
         return;
@@ -205,8 +215,9 @@ pub fn pointer(me: &mut Reader, cx: &mut Cx<Reader>, ev: Pointer) {
 fn scroll(me: &mut Reader, cx: &mut Cx<Reader>, dy: f32) {
     let (x, y) = me.pointer;
     if me.open.is_none() {
-        if inside(me.lay.body, x, y) && me.lib_scroll.by(dy) {
-            cx.mark_area(me.id, me.lay.body);
+        let s = if me.page == Page::Store { &mut me.shop.scroll } else { &mut me.lib_scroll };
+        if s.by(dy) {
+            me.scrolled(cx);
         }
         return;
     }
@@ -295,9 +306,10 @@ fn link_at(me: &Reader, x: f32, y: f32) -> Option<Link> {
 
 fn press(me: &mut Reader, cx: &mut Cx<Reader>, button: u32, x: f32, y: f32) {
     let h = hit_at(me, x, y);
-    if h != Some(Hit::LibSearch) && h != Some(Hit::LibSearchClear) && me.query.focused {
-        me.query.focused = false;
-        cx.mark_area(me.id, me.lay.header);
+    if !matches!(h, Some(Hit::LibSearch | Hit::LibSearchClear | Hit::Find)) && me.page_field().focused {
+        // An empty field closes.
+        me.page_field().focused = false;
+        me.relayout(cx);
     }
     if h != Some(Hit::FindField) && h != Some(Hit::FindClear) && me.find.focused {
         me.find.focused = false;
@@ -316,6 +328,24 @@ fn press(me: &mut Reader, cx: &mut Cx<Reader>, button: u32, x: f32, y: f32) {
     if button == BTN_RIGHT {
         match h {
             Some(Hit::Card(i)) => card_menu(me, cx, i, None, (x, y)),
+            Some(Hit::HeadArea | Hit::HeadAct(_)) => {
+                if let Some(i) = me.hero {
+                    card_menu(me, cx, i, None, (x, y));
+                }
+            }
+            Some(Hit::ShopItem(i)) => {
+                if let Some((m, what)) = me.shop_item_menu(i as usize, (x, y)) {
+                    open_menu(me, cx, m, what);
+                }
+            }
+            Some(Hit::ShopSource(i)) => {
+                if let Some((id, name)) = me.shop_catalog_at(i as usize) {
+                    let mut del = Item::new(cmd::REMOVE, t("plugin.reader.discover.catalog.remove"), "ui/trash");
+                    del.danger = true;
+                    let m = ContextMenu::at(&me.text, vec![Entry::Item(del)], x, y, (me.w, me.h));
+                    open_menu(me, cx, m, MenuFor::Catalog(id, name));
+                }
+            }
             Some(Hit::Page) => {
                 if let Some(id) = offset_at(me, x, y).and_then(|off| me.open.as_ref()?.highlight_at(off)?["highlight_id"].as_str().map(str::to_string)) {
                     highlight_menu(me, cx, id, (x, y));
@@ -329,11 +359,60 @@ fn press(me: &mut Reader, cx: &mut Cx<Reader>, button: u32, x: f32, y: f32) {
         return;
     }
     let Some(h) = h else { return };
+    do_hit(me, cx, h, x, y);
+}
+
+/// What a press on `h` does.
+fn do_hit(me: &mut Reader, cx: &mut Cx<Reader>, h: Hit, x: f32, y: f32) {
     match h {
         Hit::Act(a) => act(me, cx, a),
+        Hit::HeadArea => {}
+        Hit::Go(p) => me.show_page(cx, p),
+        Hit::Find => {
+            me.page_field().focused = true;
+            me.relayout(cx);
+        }
+        Hit::HeadAct(i) => {
+            let Some(b) = me.hero.and_then(|i| me.books.get(i)).cloned() else { return };
+            me.open_row(cx, b, None);
+            if me.open.is_none() {
+                return;
+            }
+            match i {
+                1 => me.show_panel(cx, Tab::Contents),
+                2 => {
+                    me.toggle_aloud(cx);
+                    // The place is known when the chapter is laid out.
+                    if let Some(a) = me.aloud.as_mut() {
+                        *a = Aloud::later();
+                    }
+                }
+                _ => {}
+            }
+        }
+        Hit::View => {
+            let anchor = view::rect_of(me, Hit::View).unwrap_or((me.w - 40.0, 40.0, 34.0, 34.0));
+            if me.page == Page::Store {
+                if let Some((m, what)) = me.shop_view_menu(anchor) {
+                    open_menu(me, cx, m, what);
+                }
+                return;
+            }
+            let mut v: Vec<Entry> = view::filters(me).into_iter().map(|(i, name)| Entry::Item(Item::new(cmd::FILTER + i as u32, name, ["ui/grid", "ui/eye", "ui/check", "ui/scientific"][i]).checked(i == me.filter))).collect();
+            v.push(Entry::Separator);
+            v.extend(sort_entries(me));
+            v.push(Entry::Separator);
+            v.push(Entry::Item(Item::new(cmd::RESCAN, t("plugin.reader.action.rescan"), "ui/refresh").disabled(me.scanning)));
+            open_menu(me, cx, ContextMenu::open(&me.text, v, anchor, (me.w, me.h)), MenuFor::View);
+        }
+        Hit::ShopSource(i) => me.shop_source(cx, i as usize),
+        Hit::ShopNav(i) => me.shop_nav(cx, i as usize),
+        Hit::ShopItem(i) => me.shop_get(cx, i as usize),
+        Hit::ShopMore => me.shop_more(cx),
         Hit::More => {
-            let acts = view::actions(me);
-            me.bar.toggle_menu(&me.text, &acts, (me.w, me.h));
+            let strip = view::strip();
+            let fill = view::fill(me, &strip);
+            me.top.toggle_menu(&me.text, &fill, (me.w, me.h));
             me.fx.reset();
             cx.mark(me.id);
         }
@@ -341,26 +420,25 @@ fn press(me: &mut Reader, cx: &mut Cx<Reader>, button: u32, x: f32, y: f32) {
         Hit::Back => {
             if me.nav.is_stacked() && me.panel.is_some() && me.nav.top() == Pane::Panel {
                 me.close_panel(cx);
+            } else if me.in_shop() {
+                me.shop_back(cx);
             } else {
                 me.close_book(cx, true);
             }
         }
-        Hit::Filter(i) => {
-            me.filter = i as usize;
-            me.lib_scroll.reset();
-            me.load_library(cx);
-        }
         Hit::LibSearch => {
-            me.query.focused = true;
-            let r = field::search_parts(me.lay.search, !me.query.is_empty()).field;
-            me.query.click(&me.text, r, x, FIELD_TEXT);
+            let r = me.lay.search;
+            let field = if me.page == Page::Store { &mut me.shop.query } else { &mut me.query };
+            field.focused = true;
+            let r = field::search_parts(r, !field.is_empty()).field;
+            field.click(&me.text, r, x, FIELD_TEXT);
             cx.mark_area(me.id, me.lay.header);
         }
         Hit::LibSearchClear => {
-            me.query.set("");
-            me.query.focused = true;
-            me.lib_scroll.reset();
-            me.load_library(cx);
+            let field = me.page_field();
+            field.set("");
+            field.focused = true;
+            search_changed(me, cx);
         }
         Hit::Card(i) => {
             if let Some(b) = me.books.get(i).cloned() {
@@ -444,6 +522,21 @@ fn press(me: &mut Reader, cx: &mut Cx<Reader>, button: u32, x: f32, y: f32) {
             cx.mark(me.id);
         }
     }
+}
+
+/// The page's search changed: the library shows it, the Store asks its source.
+fn search_changed(me: &mut Reader, cx: &mut Cx<Reader>) {
+    if me.page == Page::Store {
+        return me.shop_browse(cx);
+    }
+    me.query_due = None;
+    me.lib_scroll.reset();
+    me.load_library(cx);
+}
+
+fn sort_entries(me: &Reader) -> impl Iterator<Item = Entry> {
+    let sort = me.sort;
+    SORTS.iter().enumerate().map(move |(i, (_, k))| Entry::Item(Item::new(cmd::SORT + i as u32, t(k), "ui/list").checked(i == sort)))
 }
 
 fn drag_to(me: &mut Reader, cx: &mut Cx<Reader>, x: f32, y: f32) {
@@ -606,8 +699,8 @@ pub fn act(me: &mut Reader, cx: &mut Cx<Reader>, a: Act) {
             cx.mark_area(me.id, me.lay.header);
         }
         Act::Sort => {
-            let entries = SORTS.iter().enumerate().map(|(i, (_, k))| Entry::Item(Item::new(cmd::SORT + i as u32, t(k), "ui/list").checked(i == me.sort))).collect();
-            let anchor = me.bar.rect_of(Act::Sort).or(me.bar.more).unwrap_or((me.w - 40.0, 8.0, 32.0, 32.0));
+            let entries = sort_entries(me).collect();
+            let anchor = view::rect_of(me, Hit::View).unwrap_or((me.w - 40.0, 8.0, 32.0, 32.0));
             open_menu(me, cx, ContextMenu::open(&me.text, entries, anchor, (me.w, me.h)), MenuFor::Sort);
         }
         Act::Contents => me.show_panel(cx, Tab::Contents),
@@ -629,9 +722,11 @@ pub fn act(me: &mut Reader, cx: &mut Cx<Reader>, a: Act) {
                 Entry::Item(Item::new(cmd::SO_FAR, t("plugin.reader.ai.soFar"), "ui/history")),
                 Entry::Item(Item::new(cmd::PAGE, t("plugin.reader.ai.page"), "ui/info")),
             ];
-            let anchor = me.bar.rect_of(Act::Assistant).or(me.bar.more).unwrap_or((me.w - 40.0, 8.0, 32.0, 32.0));
+            let anchor = me.top.rect_of(Hit::Act(Act::Assistant)).or(me.top.bar.more).unwrap_or((me.w - 40.0, 8.0, 32.0, 32.0));
             open_menu(me, cx, ContextMenu::open(&me.text, entries, anchor, (me.w, me.h)), MenuFor::Assistant);
         }
+        Act::Aloud => me.toggle_aloud(cx),
+        Act::AddCatalog => me.shop_ask_catalog(cx),
         Act::Original => {
             if let Some(o) = &me.open {
                 crate::spawn_detached("lite-pdf", Path::new(&o.row.path));
@@ -641,7 +736,7 @@ pub fn act(me: &mut Reader, cx: &mut Cx<Reader>, a: Act) {
 }
 
 fn open_menu(me: &mut Reader, cx: &mut Cx<Reader>, m: ContextMenu, what: MenuFor) {
-    me.bar.close_menu();
+    me.top.bar.close_menu();
     me.appearance = false;
     me.fx.reset();
     me.menu = Some((m, what));
@@ -704,7 +799,21 @@ fn highlight_menu(me: &mut Reader, cx: &mut Cx<Reader>, id: String, at: (f32, f3
 
 fn menu_item(me: &mut Reader, cx: &mut Cx<Reader>, what: MenuFor, id: u32) {
     match what {
-        MenuFor::Sort => {
+        MenuFor::View if id == cmd::RESCAN => act(me, cx, Act::Rescan),
+        MenuFor::View if (cmd::FILTER..cmd::RESCAN).contains(&id) => {
+            me.filter = (id - cmd::FILTER) as usize;
+            me.lib_scroll.reset();
+            me.load_library(cx);
+        }
+        MenuFor::ShopView => me.shop_view(cx, id),
+        MenuFor::ShopItem(i) => me.shop_item_do(cx, i, id),
+        MenuFor::Catalog(id, name) => {
+            let mut c = Confirm::new(i18n::tf("plugin.reader.discover.catalog.removeConfirm", &[("name", &name)]), t("plugin.reader.discover.catalog.remove"), t("plugin.reader.prompt.cancel"), true);
+            c.layout(&me.text, me.w, me.h);
+            me.dialog = Some(Dialog::Confirm(c, Ask::Catalog(id)));
+            cx.mark(me.id);
+        }
+        MenuFor::Sort | MenuFor::View => {
             let i = (id - cmd::SORT) as usize;
             if i < SORTS.len() {
                 me.sort = i;
@@ -812,6 +921,13 @@ fn dialog_pointer(me: &mut Reader, cx: &mut Cx<Reader>, ev: Pointer) {
                 DialogEvent::Cancel
             }
         }
+        Some(Dialog::Catalog(f)) => {
+            if inside(f.card, x, y) {
+                f.press(&me.text, x, y)
+            } else {
+                DialogEvent::Cancel
+            }
+        }
         None => DialogEvent::None,
     };
     dialog_event(me, cx, e);
@@ -838,6 +954,8 @@ fn dialog_event(me: &mut Reader, cx: &mut Cx<Reader>, e: DialogEvent) {
                     me.load_library(cx);
                     crate::data::notify_widgets();
                 }
+                Dialog::Confirm(_, Ask::Catalog(id)) => me.shop_remove_catalog(cx, &id),
+                Dialog::Catalog(f) => me.shop_add_catalog(&f),
                 Dialog::Confirm(_, Ask::Reflow(row)) => {
                     let path = PathBuf::from(&row.path);
                     me.typeset.urgent(TJob::Reflow { path });
@@ -865,6 +983,12 @@ pub fn key(me: &mut Reader, cx: &mut Cx<Reader>, k: Key) {
         let e = fc.key(k);
         return me.chooser_event(cx, e);
     }
+    if matches!(me.dialog, Some(Dialog::Catalog(_))) && k.ctrl && k.letter.is_some_and(|c| c.eq_ignore_ascii_case(&'v')) {
+        if let Some(s) = me.clip.as_mut().and_then(|c| c.request()) {
+            paste(me, cx, &s);
+        }
+        return;
+    }
     if let Some(d) = &mut me.dialog {
         let e = match d {
             Dialog::Confirm(..) => match k.code {
@@ -873,13 +997,14 @@ pub fn key(me: &mut Reader, cx: &mut Cx<Reader>, k: Key) {
                 _ => DialogEvent::None,
             },
             Dialog::Prompt(p, _) => p.key(k),
+            Dialog::Catalog(f) => f.key(k),
         };
         return dialog_event(me, cx, e);
     }
-    if me.menu.is_some() || me.bar.menu_open() {
+    if me.menu.is_some() || me.top.bar.menu_open() {
         if k.code == code::ESC {
             me.menu = None;
-            me.bar.close_menu();
+            me.top.bar.close_menu();
             cx.mark(me.id);
         }
         return;
@@ -887,24 +1012,26 @@ pub fn key(me: &mut Reader, cx: &mut Cx<Reader>, k: Key) {
     let ctrl = k.ctrl;
     let letter = k.letter.map(|c| c.to_ascii_lowercase());
     // The search fields.
-    if me.query.focused && me.open.is_none() && !ctrl {
+    if me.open.is_none() && !ctrl && me.page_field().focused {
         if k.code == code::ESC {
-            me.query.focused = false;
-            cx.mark_area(me.id, me.lay.header);
-            return;
+            me.page_field().focused = false;
+            if !me.page_field().is_empty() {
+                me.page_field().set("");
+                search_changed(me, cx);
+            }
+            return me.relayout(cx);
         }
-        match me.query.key(k) {
+        match me.page_field().key(k) {
             FieldEvent::Changed => {
-                me.query_due = Some(Instant::now() + LIB_FIND_DELAY);
+                // A source is asked with Enter, not at every letter.
+                if me.page == Page::Library {
+                    me.query_due = Some(Instant::now() + LIB_FIND_DELAY);
+                }
                 me.relayout(cx);
                 return;
             }
             FieldEvent::Moved => return cx.mark_area(me.id, me.lay.header),
-            FieldEvent::Submit => {
-                me.query_due = None;
-                me.load_library(cx);
-                return;
-            }
+            FieldEvent::Submit => return search_changed(me, cx),
             FieldEvent::Ignored => {}
         }
     }
@@ -939,8 +1066,10 @@ pub fn key(me: &mut Reader, cx: &mut Cx<Reader>, k: Key) {
                     me.find.focused = true;
                     cx.mark_area(me.id, me.lay.panel);
                 } else {
-                    me.query.focused = true;
-                    cx.mark_area(me.id, me.lay.header);
+                    if me.page == Page::Library || me.shop.searchable() {
+                        me.page_field().focused = true;
+                        me.relayout(cx);
+                    }
                 }
             }
             Some('d') => me.toggle_bookmark(cx),
@@ -949,7 +1078,7 @@ pub fn key(me: &mut Reader, cx: &mut Cx<Reader>, k: Key) {
                 let s = me.selected_text();
                 me.copy(cx, s);
             }
-            Some('v') if me.query.focused || me.find.focused => {
+            Some('v') if me.page_field().focused || me.find.focused => {
                 if let Some(s) = me.clip.as_mut().and_then(|c| c.request()) {
                     paste(me, cx, &s);
                 }
@@ -959,9 +1088,13 @@ pub fn key(me: &mut Reader, cx: &mut Cx<Reader>, k: Key) {
         return;
     }
     if me.open.is_none() {
-        if k.code == code::ESC && !me.query.is_empty() {
-            me.query.set("");
-            me.load_library(cx);
+        if k.code == code::ESC {
+            if me.page == Page::Store {
+                me.shop_back(cx);
+            } else if !me.query.is_empty() {
+                me.query.set("");
+                me.load_library(cx);
+            }
         }
         return;
     }
@@ -1029,13 +1162,23 @@ fn scroll_lines(me: &mut Reader, cx: &mut Cx<Reader>, dy: f32) {
 
 /// Pasted text: into the focused field.
 pub fn paste(me: &mut Reader, cx: &mut Cx<Reader>, s: &str) {
-    if let Some(Dialog::Prompt(p, _)) = &mut me.dialog {
-        let _ = p;
-        return;
+    match &mut me.dialog {
+        // An address, or a password out of a keyring.
+        Some(Dialog::Catalog(f)) => {
+            if let Some(i) = f.focus() {
+                f.fields[i].field.insert(s.trim());
+                cx.mark(me.id);
+            }
+            return;
+        }
+        Some(_) => return,
+        None => {}
     }
-    if me.query.focused && me.open.is_none() {
-        me.query.insert(s);
-        me.query_due = Some(Instant::now() + LIB_FIND_DELAY);
+    if me.open.is_none() && me.page_field().focused {
+        me.page_field().insert(s);
+        if me.page == Page::Library {
+            me.query_due = Some(Instant::now() + LIB_FIND_DELAY);
+        }
         me.relayout(cx);
     } else if me.find.focused {
         me.find.insert(s);
@@ -1053,6 +1196,33 @@ pub fn debug(me: &mut Reader, cx: &mut Cx<Reader>, d: &str) {
     let rest: Vec<&str> = it.collect();
     let num = |i: usize| rest.get(i).and_then(|s| s.parse::<f64>().ok());
     match what {
+        "click" | "right" => {
+            let (x, y) = (num(0).unwrap_or(0.0) as f32, num(1).unwrap_or(0.0) as f32);
+            let button = if what == "right" { BTN_RIGHT } else { BTN_LEFT };
+            pointer(me, cx, Pointer::Motion { x, y });
+            pointer(me, cx, Pointer::Press { button, x, y });
+            pointer(me, cx, Pointer::Release { button, x, y });
+        }
+        "scroll" => {
+            let dy = num(0).unwrap_or(0.0) as f32;
+            scroll(me, cx, dy);
+        }
+        "source" => me.shop_source(cx, num(0).unwrap_or(0.0) as usize),
+        "find-store" => {
+            me.shop.query.set(&rest.join(" "));
+            me.shop_browse(cx);
+        }
+        "hits" => {
+            for (r, h) in me.top.hits() {
+                eprintln!("hit {h:?} {r:?}");
+            }
+            let all = [Hit::View, Hit::HeadAct(0), Hit::HeadAct(1), Hit::HeadAct(2), Hit::Card(0), Hit::Card(1), Hit::ShopSource(0), Hit::ShopItem(0), Hit::ShopMore];
+            for h in all {
+                if let Some(r) = view::rect_of(me, h) {
+                    eprintln!("hit {h:?} {r:?}");
+                }
+            }
+        }
         "next" => turn(me, cx, true),
         "prev" => turn(me, cx, false),
         "goto" => {
@@ -1119,8 +1289,9 @@ pub fn debug(me: &mut Reader, cx: &mut Cx<Reader>, d: &str) {
             Some("card") => card_menu(me, cx, num(1).unwrap_or(0.0) as usize, None, (me.w / 3.0, me.h / 3.0)),
             Some("sort") => act(me, cx, Act::Sort),
             _ => {
-                let acts = view::actions(me);
-                me.bar.toggle_menu(&me.text, &acts, (me.w, me.h));
+                let strip = view::strip();
+                let fill = view::fill(me, &strip);
+                me.top.toggle_menu(&me.text, &fill, (me.w, me.h));
                 cx.mark(me.id);
             }
         },

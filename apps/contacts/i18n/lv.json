@@ -169,5 +169,11 @@
   "plugin.contacts.age.zero": "{count} gadi",
   "plugin.contacts.birthdays.turns.zero": "aprit {count} gadi",
   "plugin.contacts.count.contacts.zero": "{count} kontakti",
-  "plugin.contacts.notify.birthdayAge.zero": "{name}: aprit {count} gadi"
+  "plugin.contacts.notify.birthdayAge.zero": "{name}: aprit {count} gadi",
+  "lite.contacts.back": "Atpakaļ",
+  "lite.contacts.write": "Rakstīt e-pastu",
+  "lite.contacts.birthday.today": "Dzimšanas diena, šodien",
+  "lite.contacts.birthday.in.zero": "Dzimšanas diena, pēc {count} dienām",
+  "lite.contacts.birthday.in.one": "Dzimšanas diena, pēc {count} dienas",
+  "lite.contacts.birthday.in.other": "Dzimšanas diena, pēc {count} dienām"
 }

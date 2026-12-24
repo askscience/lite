@@ -655,6 +655,67 @@ pub fn day_label(d: NaiveDate, year: bool) -> String {
     }
 }
 
+/// The full names of the days, Sunday first.
+const WEEKDAY_LONG: [&str; 7] = [
+    "lite.calendar.weekday.sunday",
+    "lite.calendar.weekday.monday",
+    "lite.calendar.weekday.tuesday",
+    "lite.calendar.weekday.wednesday",
+    "lite.calendar.weekday.thursday",
+    "lite.calendar.weekday.friday",
+    "lite.calendar.weekday.saturday",
+];
+
+/// The name of a day or a month as the language writes it inside a line: many write it
+/// small ("lun", "3 marzo"), which the full names of the days in the catalog tell.
+pub fn mid_sentence(name: &str) -> String {
+    if i18n::t(WEEKDAY_LONG[1]).starts_with(char::is_lowercase) {
+        name.to_lowercase()
+    } else {
+        name.to_string()
+    }
+}
+
+/// "Saturday 26", as a heading begins.
+pub fn day_name(d: NaiveDate) -> String {
+    let mut letters = i18n::t(WEEKDAY_LONG[weekday0(d)]).chars();
+    let first: String = letters.next().map(|c| c.to_uppercase().collect()).unwrap_or_default();
+    format!("{first}{} {}", letters.as_str(), d.day())
+}
+
+/// The heading over a day's events: "Today", "Tomorrow", "Saturday 26", with the month
+/// and the year where they are not today's.
+pub fn day_heading(d: NaiveDate, today: NaiveDate) -> String {
+    match days_between(today, d) {
+        0 => return i18n::t("plugin.calendar.toolbar.today").to_string(),
+        1 => return i18n::t("plugin.calendar.agenda.tomorrow").to_string(),
+        _ => {}
+    }
+    let mut out = day_name(d);
+    if (d.year(), d.month()) != (today.year(), today.month()) {
+        out.push_str(&format!(" {}", mid_sentence(month_name(d.month()))));
+    }
+    if d.year() != today.year() {
+        out.push_str(&format!(" {}", d.year()));
+    }
+    out
+}
+
+/// What a search found, in order: of a series only the next one, or the last if all are
+/// over.
+pub fn found(items: Vec<Item>, today: NaiveDate) -> Vec<Item> {
+    let mut out: Vec<Item> = Vec::new();
+    for it in items {
+        match out.iter_mut().find(|o| it.recurring && o.series_id == it.series_id) {
+            Some(o) if o.end_date < today => *o = it,
+            Some(_) => {}
+            None => out.push(it),
+        }
+    }
+    out.sort_by(cmp_items);
+    out
+}
+
 /// The time shown for an item on `day` (LiteAura's `fmtTime`).
 pub fn fmt_time(it: &Item, day: NaiveDate) -> String {
     let all_day = || i18n::t("plugin.calendar.event.allDay").to_string();
@@ -843,5 +904,14 @@ mod tests {
         assert_eq!(nth_weekday(d("2026-12-31")), -1);
         let n = form_from_rule("FREQ=DAILY;COUNT=5", date);
         assert_eq!((n.ends, n.count), (Ends::Count, 5));
+    }
+
+    #[test]
+    fn a_search_gives_a_series_once() {
+        let d = |n| NaiveDate::from_ymd_opt(2026, 12, n).unwrap();
+        let one = |id: &str, day, recurring| Item { series_id: id.into(), title: id.into(), date: d(day), end_date: d(day), recurring, ..Item::default() };
+        let got = found(vec![one("a", 1, true), one("b", 2, false), one("a", 8, true), one("a", 15, true), one("c", 3, true)], d(5));
+        let got: Vec<(&str, u32)> = got.iter().map(|i| (i.title.as_str(), i.date.day())).collect();
+        assert_eq!(got, [("b", 2), ("c", 3), ("a", 8)]);
     }
 }

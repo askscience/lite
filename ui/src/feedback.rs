@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use resvg::tiny_skia::{Color, FillRule, GradientStop, LineCap, PathBuilder, Point, RadialGradient, SpreadMode, Stroke, Transform};
 
-use crate::canvas::{fill_rrect, paint, rrect_path, Canvas};
+use crate::canvas::{fill_rrect, paint, Canvas};
 use crate::color::fade;
 use crate::geom::R;
 use crate::icons::IconFn;
@@ -87,8 +87,13 @@ impl Toast {
 
     /// Where it shows in a `w`×`h` window.
     pub fn place(&mut self, text: &Text, w: f32, h: f32) -> R {
-        let tw = (text.width(&self.msg, TOAST, Weight::Medium) + 34.0).ceil().min(w - 32.0);
-        let r = (((w - tw) / 2.0).round(), h - 58.0, tw.round(), 36.0);
+        self.place_in(text, (0.0, 0.0, w, h))
+    }
+
+    /// Where it shows in a part of the window: centred, over its lower edge.
+    pub fn place_in(&mut self, text: &Text, area: R) -> R {
+        let tw = (text.width(&self.msg, TOAST, Weight::Medium) + 34.0).ceil().min(area.2 - 32.0);
+        let r = ((area.0 + (area.2 - tw) / 2.0).round(), area.1 + area.3 - 58.0, tw.round(), 36.0);
         self.rect = Some(r);
         r
     }
@@ -281,6 +286,8 @@ pub struct Empty {
 
 /// The soft square of an empty state and the icon on it.
 const DISC: f32 = 76.0;
+/// How far its light reaches.
+const HALO: f32 = 190.0;
 const ICON: f32 = 26.0;
 const TITLE_SIZE: f32 = 14.0;
 const BODY: f32 = 14.0;
@@ -335,7 +342,7 @@ impl Empty {
         let th = theme::current();
         let cx = r.0 + r.2 / 2.0;
         if th.content_color() > 0.0 {
-            halo(cv, r, th.color("palette.tone"), th.round(18.0));
+            halo(cv, r, th.color("palette.tone"));
         }
         fill_rrect(cv, cx - DISC / 2.0, r.1, DISC, DISC, th.round(24.0), th.color("palette.soft2"));
         icon(cv, cx, r.1 + DISC / 2.0, th.accent_ink());
@@ -363,15 +370,13 @@ impl Empty {
     }
 }
 
-/// The light an empty state stands in: the page's tone round its icon, gone before the
-/// foot (a button may stand there).
-fn halo(cv: &mut Canvas, r: R, tone: Color, radius: f32) {
-    let b = (r.0, r.1 - 40.0, r.2, r.3 + 136.0);
-    let (cx, cy) = (b.0 + b.2 / 2.0, b.1 + b.3 * 0.2);
-    let reach = (b.2 / 2.0).hypot(b.3 * 0.8);
-    let stops = vec![GradientStop::new(0.0, tone), GradientStop::new(0.72, fade(tone, 0.0))];
-    let at = Point::from_xy(cx, cy);
-    let (Some(shader), Some(path)) = (RadialGradient::new(at, at, reach, stops, SpreadMode::Pad, Transform::identity()), rrect_path(b.0, b.1, b.2, b.3, radius)) else { return };
+/// The light an empty state stands in: the page's tone round its icon, gone on every
+/// side before it meets anything.
+fn halo(cv: &mut Canvas, r: R, tone: Color) {
+    let reach = (r.2 / 2.0).min(HALO);
+    let at = Point::from_xy(r.0 + r.2 / 2.0, r.1 + DISC / 2.0);
+    let stops = vec![GradientStop::new(0.0, tone), GradientStop::new(1.0, fade(tone, 0.0))];
+    let (Some(shader), Some(path)) = (RadialGradient::new(at, at, reach, stops, SpreadMode::Pad, Transform::identity()), PathBuilder::from_circle(at.x, at.y, reach)) else { return };
     let mut p = paint(tone);
     p.shader = shader;
     cv.fill_path(&path, &p, FillRule::Winding, Transform::identity(), None);

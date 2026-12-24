@@ -284,5 +284,16 @@
   "plugin.reader.widget.continue": "Verder lezen",
   "plugin.reader.widget.empty": "Geen boek in uitvoering",
   "plugin.reader.widget.openLibrary": "Bibliotheek openen",
-  "plugin.reader.widget.unavailable": "Lezer niet beschikbaar"
+  "plugin.reader.widget.unavailable": "Lezer niet beschikbaar",
+  "lite.reader.library": "Bibliotheek",
+  "lite.reader.store": "Winkel",
+  "lite.reader.now": "Je leest",
+  "lite.reader.yours": "Jouw bibliotheek",
+  "lite.reader.continue": "Doorgaan",
+  "lite.reader.new": "Nieuw",
+  "lite.reader.chapterOf": "hoofdstuk {n} van {total}",
+  "lite.reader.minutes": "ongeveer {count} minuten",
+  "lite.reader.hours.one": "ongeveer {count} uur",
+  "lite.reader.hours.other": "ongeveer {count} uur",
+  "lite.reader.back": "Terug"
 }

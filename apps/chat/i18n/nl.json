@@ -87,5 +87,15 @@
   "voice.recognitionFailed": "Spraakherkenning mislukt",
   "voice.playbackUnavailable": "Weergave van spraak niet beschikbaar",
   "voice.unavailable": "Stem niet beschikbaar. Je kunt nog steeds tikken om te typen",
-  "common.downloadingModel": "Het {model}-model wordt gedownload… {percent}%"
+  "common.downloadingModel": "Het {model}-model wordt gedownload… {percent}%",
+  "lite.chat.search": "Zoeken in chats",
+  "lite.chat.attach": "Bestanden bijvoegen",
+  "lite.chat.dock": "Aan de zijkant houden",
+  "lite.chat.day.today": "Vandaag",
+  "lite.chat.day.yesterday": "Gisteren",
+  "lite.chat.day.week": "Deze week",
+  "lite.chat.day.earlier": "Eerder",
+  "lite.chat.back": "Terug",
+  "lite.chat.delete_chat": "Chat verwijderen",
+  "lite.chat.nothing_found": "Niets gevonden"
 }

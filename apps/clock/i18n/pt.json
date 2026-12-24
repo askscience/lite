@@ -119,5 +119,11 @@
   "plugin.clock.widget.paused": "Em pausa",
   "plugin.clock.widget.empty": "Sem alarmes nem temporizadores",
   "plugin.clock.widget.unavailable": "Relógio indisponível",
-  "plugin.clock.editor.weekdays": "seg,ter,qua,qui,sex,sáb,dom"
+  "plugin.clock.editor.weekdays": "seg,ter,qua,qui,sex,sáb,dom",
+  "lite.clock.date": "{weekday}, {day} de {month}",
+  "lite.clock.weekdays": "segunda,terça,quarta,quinta,sexta,sábado,domingo",
+  "lite.clock.months": "janeiro,fevereiro,março,abril,maio,junho,julho,agosto,setembro,outubro,novembro,dezembro",
+  "lite.clock.sunrise": "Nascer do sol às {time}",
+  "lite.clock.sunset": "Pôr do sol às {time}",
+  "lite.clock.next": "próximo alarme {when}"
 }

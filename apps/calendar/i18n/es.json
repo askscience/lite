@@ -195,5 +195,14 @@
   "plugin.calendar.widget.nothingToday": "Nada hoy",
   "plugin.calendar.widget.nothingSoon": "Nada en los próximos días",
   "plugin.calendar.widget.unavailable": "Calendario no disponible",
-  "plugin.calendar.toast.exported": "Guardado en {path}"
+  "plugin.calendar.toast.exported": "Guardado en {path}",
+  "lite.calendar.weekday.sunday": "domingo",
+  "lite.calendar.weekday.monday": "lunes",
+  "lite.calendar.weekday.tuesday": "martes",
+  "lite.calendar.weekday.wednesday": "miércoles",
+  "lite.calendar.weekday.thursday": "jueves",
+  "lite.calendar.weekday.friday": "viernes",
+  "lite.calendar.weekday.saturday": "sábado",
+  "lite.calendar.search": "Buscar",
+  "common.back": "Atrás"
 }

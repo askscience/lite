@@ -169,5 +169,11 @@
   "plugin.contacts.age.few": "{count} ani",
   "plugin.contacts.birthdays.turns.few": "împlinește {count} ani",
   "plugin.contacts.count.contacts.few": "{count} contacte",
-  "plugin.contacts.notify.birthdayAge.few": "{name} împlinește {count} ani"
+  "plugin.contacts.notify.birthdayAge.few": "{name} împlinește {count} ani",
+  "lite.contacts.back": "Înapoi",
+  "lite.contacts.write": "Scrie un e-mail",
+  "lite.contacts.birthday.today": "Zi de naștere, azi",
+  "lite.contacts.birthday.in.one": "Zi de naștere, peste {count} zi",
+  "lite.contacts.birthday.in.few": "Zi de naștere, peste {count} zile",
+  "lite.contacts.birthday.in.other": "Zi de naștere, peste {count} de zile"
 }

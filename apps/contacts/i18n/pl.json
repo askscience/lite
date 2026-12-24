@@ -175,5 +175,12 @@
   "plugin.contacts.count.contacts.few": "{count} kontakty",
   "plugin.contacts.count.contacts.many": "{count} kontaktów",
   "plugin.contacts.notify.birthdayAge.few": "{name} kończy {count} lata",
-  "plugin.contacts.notify.birthdayAge.many": "{name} kończy {count} lat"
+  "plugin.contacts.notify.birthdayAge.many": "{name} kończy {count} lat",
+  "lite.contacts.back": "Wstecz",
+  "lite.contacts.write": "Napisz e-mail",
+  "lite.contacts.birthday.today": "Urodziny, dzisiaj",
+  "lite.contacts.birthday.in.one": "Urodziny, za {count} dzień",
+  "lite.contacts.birthday.in.few": "Urodziny, za {count} dni",
+  "lite.contacts.birthday.in.many": "Urodziny, za {count} dni",
+  "lite.contacts.birthday.in.other": "Urodziny, za {count} dnia"
 }

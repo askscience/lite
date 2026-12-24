@@ -14,20 +14,46 @@
 
 use pulldown_cmark::{Alignment, CodeBlockKind, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 
-use lite_ui::canvas::{fill_rect, fill_rrect};
+use lite_ui::canvas::{fill_rect, fill_ring, fill_rrect};
 use lite_ui::color::fade;
 use lite_ui::theme;
 use lite_ui::tiny_skia::Color;
 use lite_ui::{icons, Canvas, Text, Weight, R};
 
+/// The sizes a note is rendered with.
+#[derive(Clone, Copy, Debug)]
+pub struct Look {
+    /// The body text and the height of its lines; headings and code follow them.
+    pub size: f32,
+    pub lh: f32,
+    /// The side of a checklist box, its corner, and the space from it to its text.
+    pub tick: f32,
+    pub corner: f32,
+    pub after: f32,
+    /// The space between two blocks, and over each checklist item (which then has no
+    /// other space before it).
+    pub gap: f32,
+    pub over_task: f32,
+    /// How far each level of a list is moved in.
+    pub indent: f32,
+}
+
+impl Look {
+    /// How much lower than [`CARD`]'s the text of a taller line stands.
+    fn drop(&self) -> f32 {
+        ((self.lh - CARD.lh) * 0.6).round()
+    }
+}
+
+/// On a page of its own (the open note), and on a desktop card.
+pub const PAGE: Look = Look { size: 16.0, lh: 26.4, tick: 20.0, corner: 7.0, after: 11.0, gap: 16.0, over_task: 10.0, indent: 31.0 };
+pub const CARD: Look = Look { size: SIZE, lh: 22.0, tick: 15.0, corner: 4.0, after: 6.0, gap: 8.0, over_task: 0.0, indent: 20.0 };
+
+/// The text size the sizes of the styles are for ([`CARD`]'s).
 pub const SIZE: f32 = 14.5;
-pub const LH: f32 = 22.0;
-/// The side of a checklist box.
-pub const BOX: f32 = 15.0;
 /// Hashtag chips: their text size and the pill's room on each side.
 pub const TAG_SIZE: f32 = 12.0;
 pub const TAG_PAD: f32 = 6.0;
-const INDENT: f32 = 20.0;
 const QUOTE: f32 = 14.0;
 const CELL_PAD: f32 = 8.0;
 
@@ -58,8 +84,9 @@ impl Style {
             (false, false, false) => Weight::Regular,
         }
     }
-    pub fn size(&self) -> f32 {
-        match self.heading {
+    pub fn size(&self, look: &Look) -> f32 {
+        let k = look.size / SIZE;
+        k * match self.heading {
             1 => 22.0,
             2 => 18.5,
             3 => 16.0,
@@ -547,13 +574,13 @@ pub struct Line {
 /// Measures text: (text, size, weight) -> width.
 pub type Measure<'a> = dyn FnMut(&str, f32, Weight) -> f32 + 'a;
 
-fn line_metrics(size: f32) -> (f32, f32) {
-    let h = (lite_ui::theme::text_size(size) * 1.43).round().max(lite_ui::theme::line(LH));
+fn line_metrics(size: f32, look: &Look) -> (f32, f32) {
+    let h = (lite_ui::theme::text_size(size) * 1.43).round().max(lite_ui::theme::line(look.lh));
     (h, (h * 0.5 + size * 0.36).round())
 }
 
 /// Wraps spans into lines of fragments between `x0` and `x0 + maxw`.
-fn flow(spans: &[Span], x0: f32, maxw: f32, m: &mut Measure) -> Vec<(Vec<Frag>, f32)> {
+fn flow(spans: &[Span], x0: f32, maxw: f32, look: &Look, m: &mut Measure) -> Vec<(Vec<Frag>, f32)> {
     let mut lines: Vec<(Vec<Frag>, f32)> = Vec::new();
     let mut cur: Vec<Frag> = Vec::new();
     let mut x = 0.0f32;
@@ -566,11 +593,11 @@ fn flow(spans: &[Span], x0: f32, maxw: f32, m: &mut Measure) -> Vec<(Vec<Frag>, 
                 last.text = t;
             }
         }
-        lines.push((std::mem::take(cur), if *size_max > 0.0 { *size_max } else { SIZE }));
+        lines.push((std::mem::take(cur), if *size_max > 0.0 { *size_max } else { look.size }));
         *size_max = 0.0;
     };
     for span in spans {
-        let size = span.style.size();
+        let size = span.style.size(look);
         let w = span.style.weight();
         // Tokens: words with their following spaces, and newlines.
         let mut tokens: Vec<&str> = Vec::new();
@@ -611,7 +638,7 @@ fn flow(spans: &[Span], x0: f32, maxw: f32, m: &mut Measure) -> Vec<(Vec<Frag>, 
                 push_line(&mut lines, &mut cur, &mut size_max);
                 x = 0.0;
             }
-            size_max = size_max.max(SIZE);
+            size_max = size_max.max(look.size);
             cur.push(Frag { x: x0 + x + TAG_PAD, w: tw, text: t.to_string(), style: span.style });
             x += full;
             continue;
@@ -675,13 +702,13 @@ fn flow(spans: &[Span], x0: f32, maxw: f32, m: &mut Measure) -> Vec<(Vec<Frag>, 
     // Fragment widths after trimming.
     for (frags, _) in lines.iter_mut() {
         for f in frags.iter_mut() {
-            f.w = m(&f.text, f.style.size(), f.style.weight());
+            f.w = m(&f.text, f.style.size(look), f.style.weight());
         }
     }
     lines
 }
 
-fn spans_width(spans: &[Span], m: &mut Measure) -> f32 {
+fn spans_width(spans: &[Span], look: &Look, m: &mut Measure) -> f32 {
     // The widest hard line of the cell.
     let mut best = 0.0f32;
     let mut cur = 0.0f32;
@@ -691,34 +718,39 @@ fn spans_width(spans: &[Span], m: &mut Measure) -> f32 {
                 best = best.max(cur);
                 cur = 0.0;
             }
-            cur += m(part, s.style.size(), s.style.weight());
+            cur += m(part, s.style.size(look), s.style.weight());
         }
     }
     best.max(cur)
 }
 
 /// Lays the document out in a column of width `maxw`. Returns the lines and the height.
-pub fn layout(doc: &Doc, maxw: f32, m: &mut Measure) -> (Vec<Line>, f32) {
+pub fn layout(doc: &Doc, maxw: f32, look: &Look, m: &mut Measure) -> (Vec<Line>, f32) {
     let mut out: Vec<Line> = Vec::new();
     let mut y = 0.0f32;
-    for block in &doc.blocks {
+    let task = |b: Option<&Block>| look.over_task > 0.0 && matches!(b, Some(Block::Para { marker: Some(Marker::Task { .. }), .. }));
+    for (i, block) in doc.blocks.iter().enumerate() {
+        if i > 0 && task(Some(block)) {
+            y += look.over_task;
+        }
         match block {
-            Block::Gap => y += 8.0,
+            Block::Gap if task(doc.blocks.get(i + 1)) => {}
+            Block::Gap => y += look.gap,
             Block::Para { spans, indent, quote, marker } => {
                 let qx = *quote as f32 * QUOTE;
-                let ix = qx + *indent as f32 * INDENT;
-                let lines = flow(spans, ix, (maxw - ix).max(40.0), m);
+                let ix = qx + *indent as f32 * look.indent;
+                let lines = flow(spans, ix, (maxw - ix).max(40.0), look, m);
                 for (k, (frags, size)) in lines.into_iter().enumerate() {
-                    let (h, base) = line_metrics(size);
+                    let (h, base) = line_metrics(size, look);
                     let (mut mk, mut task) = (None, None);
                     if k == 0 {
                         match marker {
                             Some(Marker::Text(t)) => {
                                 let st = Style { dim: true, ..Style::default() };
-                                let w = m(t, SIZE, Weight::Regular);
-                                mk = Some(Frag { x: ix - w - 6.0, w, text: t.clone(), style: st });
+                                let w = m(t, look.size, Weight::Regular);
+                                mk = Some(Frag { x: ix - w - look.after.min(8.0), w, text: t.clone(), style: st });
                             }
-                            Some(Marker::Task { done, line }) => task = Some((ix - BOX - 6.0, *done, *line)),
+                            Some(Marker::Task { done, line }) => task = Some((ix - look.tick - look.after, *done, *line)),
                             None => {}
                         }
                     }
@@ -728,8 +760,9 @@ pub fn layout(doc: &Doc, maxw: f32, m: &mut Measure) -> (Vec<Line>, f32) {
             }
             Block::Code { text, indent, quote } => {
                 let qx = *quote as f32 * QUOTE;
-                let ix = qx + *indent as f32 * INDENT;
+                let ix = qx + *indent as f32 * look.indent;
                 let st = Style { mono: true, ..Style::default() };
+                let code = st.size(look);
                 let inner = (maxw - ix - 20.0).max(40.0);
                 let src: Vec<&str> = text.split('\n').collect();
                 let mut rows: Vec<String> = Vec::new();
@@ -739,7 +772,7 @@ pub fn layout(doc: &Doc, maxw: f32, m: &mut Measure) -> (Vec<Line>, f32) {
                     let mut w = 0.0;
                     for c in l.chars() {
                         let mut b = [0u8; 4];
-                        let cw = m(c.encode_utf8(&mut b), 13.0, Weight::Mono);
+                        let cw = m(c.encode_utf8(&mut b), code, Weight::Mono);
                         if w + cw > inner && !cur.is_empty() {
                             rows.push(std::mem::take(&mut cur));
                             w = 0.0;
@@ -754,9 +787,9 @@ pub fn layout(doc: &Doc, maxw: f32, m: &mut Measure) -> (Vec<Line>, f32) {
                 for (k, r) in rows.into_iter().enumerate() {
                     let first = k == 0;
                     let last = k + 1 == n;
-                    let h = lite_ui::theme::line(LH) - 1.0 + if first { 6.0 } else { 0.0 } + if last { 6.0 } else { 0.0 };
-                    let base = if first { 20.0 } else { 14.0 };
-                    let w = m(&r, 13.0, Weight::Mono);
+                    let h = lite_ui::theme::line(look.lh) - 1.0 + if first { 6.0 } else { 0.0 } + if last { 6.0 } else { 0.0 };
+                    let base = if first { 20.0 } else { 14.0 } + look.drop();
+                    let w = m(&r, code, Weight::Mono);
                     let frags = if r.is_empty() { Vec::new() } else { vec![Frag { x: ix + 10.0, w, text: r, style: st }] };
                     out.push(Line { y, h, base, frags, quote: *quote, deco: Deco::Code { first, last, x: ix }, marker: None, task: None });
                     y += h;
@@ -785,7 +818,7 @@ pub fn layout(doc: &Doc, maxw: f32, m: &mut Measure) -> (Vec<Line>, f32) {
                 let mut natural = vec![0.0f32; ncol];
                 for row in std::iter::once(&head_b).chain(rows.iter()) {
                     for (c, cell) in row.iter().enumerate().take(ncol) {
-                        natural[c] = natural[c].max(spans_width(cell, m) + 2.0 * CELL_PAD);
+                        natural[c] = natural[c].max(spans_width(cell, look, m) + 2.0 * CELL_PAD);
                     }
                 }
                 let min_col = 56.0;
@@ -817,7 +850,7 @@ pub fn layout(doc: &Doc, maxw: f32, m: &mut Measure) -> (Vec<Line>, f32) {
                         for (c, &cw) in widths.iter().enumerate().take(ncol) {
                             let empty = Vec::new();
                             let cell = row.get(c).unwrap_or(&empty);
-                            let mut lines = flow(cell, cx + CELL_PAD, cw - 2.0 * CELL_PAD, m);
+                            let mut lines = flow(cell, cx + CELL_PAD, cw - 2.0 * CELL_PAD, look, m);
                             // Alignment inside the cell.
                             let align = aligns.get(c).copied().unwrap_or(Alignment::None);
                             if matches!(align, Alignment::Center | Alignment::Right) {
@@ -843,11 +876,11 @@ pub fn layout(doc: &Doc, maxw: f32, m: &mut Measure) -> (Vec<Line>, f32) {
                             }
                             let pad_top = if k == 0 { 5.0 } else { 0.0 };
                             let pad_bot = if k + 1 == n { 5.0 } else { 0.0 };
-                            let h = lite_ui::theme::line(LH) + pad_top + pad_bot;
+                            let h = lite_ui::theme::line(look.lh) + pad_top + pad_bot;
                             out.push(Line {
                                 y,
                                 h,
-                                base: 14.0 + pad_top,
+                                base: 14.0 + look.drop() + pad_top,
                                 frags,
                                 quote: *quote,
                                 deco: Deco::Table { top: k == 0, head: is_head, x: qx, w: tw },
@@ -870,10 +903,10 @@ pub fn layout(doc: &Doc, maxw: f32, m: &mut Measure) -> (Vec<Line>, f32) {
                                 spans.push(Span { text: ": ".into(), style: Style { bold: true, ..Style::default() } });
                             }
                             spans.extend(row.get(c).cloned().unwrap_or_default());
-                            let lines = flow(&spans, qx + 10.0, (avail - 10.0).max(40.0), m);
+                            let lines = flow(&spans, qx + 10.0, (avail - 10.0).max(40.0), look, m);
                             let n = lines.len();
                             for (k, (frags, size)) in lines.into_iter().enumerate() {
-                                let (h, base) = line_metrics(size);
+                                let (h, base) = line_metrics(size, look);
                                 out.push(Line {
                                     y,
                                     h,
@@ -915,8 +948,6 @@ pub struct Colors {
     pub tag: Color,
     pub accent: Color,
     pub on_accent: Color,
-    pub border: Color,
-    pub box_bg: Color,
 }
 
 impl Colors {
@@ -933,15 +964,13 @@ impl Colors {
             tag: t.color("notes.tag"),
             accent: t.color("palette.accent"),
             on_accent: t.color("palette.on_accent"),
-            border: t.color("control.field_border"),
-            box_bg: t.color("palette.panel"),
         }
     }
 }
 
 /// Draws laid out `lines` with their origin at `o`; only the lines that meet `r`
-/// (and the canvas clip) are drawn. `maxw` is the width they were laid out for.
-pub fn paint(cv: &mut Canvas, text: &mut Text, lines: &[Line], o: (f32, f32), r: R, maxw: f32, c: &Colors) {
+/// (and the canvas clip) are drawn. `maxw` and `look` are what they were laid out for.
+pub fn paint(cv: &mut Canvas, text: &mut Text, lines: &[Line], o: (f32, f32), r: R, maxw: f32, c: &Colors, look: &Look) {
     let (ox, oy) = o;
     for line in lines {
         let ly = oy + line.y;
@@ -970,22 +999,23 @@ pub fn paint(cv: &mut Canvas, text: &mut Text, lines: &[Line], o: (f32, f32), r:
             Deco::None => {}
         }
         if let Some(mk) = &line.marker {
-            text.draw(cv, &mk.text, ox + mk.x, ly + line.base, SIZE, Weight::Regular, c.dim);
+            text.draw(cv, &mk.text, ox + mk.x, ly + line.base, look.size, Weight::Regular, c.dim);
         }
         if let Some((tx, done, _)) = line.task {
-            let by = (ly + line.base - BOX + 2.0).round();
+            let (side, corner) = (look.tick, theme::current().round(look.corner));
+            // Beside the middle of the text's line.
+            let by = (ly + line.base - look.size * 0.36 - side / 2.0).round();
             let bx = (ox + tx).round();
             if done {
-                fill_rrect(cv, bx, by, BOX, BOX, 4.0, c.accent);
-                icons::check(cv, bx + BOX / 2.0, by + BOX / 2.0, BOX, c.on_accent);
+                fill_rrect(cv, bx, by, side, side, corner, c.accent);
+                icons::check(cv, bx + side / 2.0, by + side / 2.0, side * 0.8, c.on_accent);
             } else {
-                fill_rrect(cv, bx, by, BOX, BOX, 4.0, c.border);
-                fill_rrect(cv, bx + 1.5, by + 1.5, BOX - 3.0, BOX - 3.0, 2.5, c.box_bg);
+                fill_ring(cv, (bx, by, side, side, corner), (bx + 1.7, by + 1.7, side - 3.4, side - 3.4, (corner - 1.7).max(0.0)), c.dim);
             }
         }
         for f in &line.frags {
             let st = f.style;
-            let size = st.size();
+            let size = st.size(look);
             let (fx, base) = (ox + f.x, ly + line.base);
             if st.mono && !in_code {
                 fill_rrect(cv, fx - 3.0, ly + 2.0, f.w + 6.0, line.h - 4.0, 4.0, c.inline);
@@ -1025,10 +1055,10 @@ pub enum Hit {
 }
 
 /// What is at (x, y), relative to the lines' origin.
-pub fn hit(lines: &[Line], x: f32, y: f32) -> Option<Hit> {
+pub fn hit(lines: &[Line], x: f32, y: f32, look: &Look) -> Option<Hit> {
     let line = lines.iter().find(|l| y >= l.y && y < l.y + l.h)?;
     if let Some((tx, _, src)) = line.task {
-        if x >= tx - 4.0 && x <= tx + BOX + 4.0 {
+        if x >= tx - 4.0 && x <= tx + look.tick + 4.0 {
             return Some(Hit::Task(src));
         }
     }
@@ -1045,6 +1075,43 @@ pub fn hit(lines: &[Line], x: f32, y: f32) -> Option<Hit> {
     None
 }
 
+/// The place in the Markdown `source` of the text at (x, y), relative to the lines'
+/// origin: where the cursor goes when that place is pressed to write there. Under the
+/// last line it is the end.
+pub fn source_at(lines: &[Line], source: &str, x: f32, y: f32, look: &Look, m: &mut Measure) -> usize {
+    // The rendered text is the source without its marks, in the same order: each
+    // fragment is looked for after the one before.
+    let mut at = 0;
+    for line in lines {
+        let here = y < line.y + line.h;
+        let last = line.frags.len().saturating_sub(1);
+        for (i, f) in line.frags.iter().enumerate() {
+            let start = source[at..].find(f.text.as_str()).map_or(at, |k| at + k);
+            let found = source[start..].starts_with(f.text.as_str());
+            if here && (x < f.x + f.w || i == last) {
+                if !found {
+                    return start;
+                }
+                let mut best = (f32::MAX, 0);
+                for k in f.text.char_indices().map(|(k, _)| k).chain([f.text.len()]) {
+                    let far = (f.x + m(&f.text[..k], f.style.size(look), f.style.weight()) - x).abs();
+                    if far < best.0 {
+                        best = (far, k);
+                    }
+                }
+                return start + best.1;
+            }
+            if found {
+                at = start + f.text.len();
+            }
+        }
+        if here {
+            return at;
+        }
+    }
+    source.len()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1055,7 +1122,7 @@ mod tests {
 
     fn lay(src: &str, w: f32) -> (Vec<Line>, f32) {
         let doc = parse(src);
-        layout(&doc, w, &mut measure)
+        layout(&doc, w, &CARD, &mut measure)
     }
 
     fn texts(lines: &[Line]) -> Vec<String> {
@@ -1113,6 +1180,32 @@ mod tests {
     }
 
     #[test]
+    fn a_point_of_the_rendered_text_is_found_in_the_source() {
+        let src = "Uno **due** tre\n\n- [ ] quattro\n- [x] cinque\n";
+        let (lines, h) = lay(src, 400.0);
+        let at = |line: usize, word: &str, k: usize| {
+            let l = &lines[line];
+            let f = l.frags.iter().find(|f| f.text.contains(word)).unwrap();
+            let x = f.x + measure(&f.text[..f.text.find(word).unwrap() + k], f.style.size(&CARD), Weight::Regular);
+            source_at(&lines, src, x, l.y + 2.0, &CARD, &mut measure)
+        };
+        assert_eq!(at(0, "due", 1), src.find("due").unwrap() + 1);
+        let tasks: Vec<usize> = lines.iter().enumerate().filter(|(_, l)| l.task.is_some()).map(|(i, _)| i).collect();
+        assert_eq!(at(tasks[1], "cinque", 0), src.find("cinque").unwrap());
+        assert_eq!(source_at(&lines, src, 0.0, h + 50.0, &CARD, &mut measure), src.len());
+    }
+
+    #[test]
+    fn a_page_keeps_the_spaces_of_the_look() {
+        let doc = parse("Testo\n\n- [x] uno\n- [ ] due\n\nFine");
+        let (lines, _) = layout(&doc, 400.0, &PAGE, &mut measure);
+        let gaps: Vec<f32> = lines.windows(2).map(|w| (w[1].y - w[0].y - w[0].h).round()).collect();
+        assert_eq!(gaps, vec![10.0, 10.0, 16.0]);
+        // The box is where the text of the page starts, and the item's text after it.
+        assert_eq!((lines[1].task.unwrap().0, lines[1].frags[0].x), (0.0, 31.0));
+    }
+
+    #[test]
     fn links_are_collected() {
         let doc = parse("[a](https://x.y) ![i](https://p/q.png)");
         assert_eq!(doc.links, vec!["https://x.y", "https://p/q.png"]);
@@ -1123,7 +1216,7 @@ mod tests {
         assert_eq!(hashtags("buy #milk, not a#b or #1 (#Città)"), vec![(4, 9, "milk".to_string()), (26, 33, "città".to_string())]);
         let doc = parse("idea #work\n`#code` [#link](https://x)");
         assert_eq!(doc.tags, vec!["work"]);
-        let (lines, _) = layout(&doc, 400.0, &mut measure);
+        let (lines, _) = layout(&doc, 400.0, &CARD, &mut measure);
         assert!(lines[0].frags.iter().any(|f| f.style.tag == Some(0) && f.text == "#work"));
     }
 

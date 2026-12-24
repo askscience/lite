@@ -327,8 +327,8 @@ Its text is `lock.text` and `lock.dim`: like the lock screen it is dark in every
 | `chat.background` | color | `@background` | Background |
 | `chat.header_line` | color | `@veil/6%` | Header line |
 | `chat.text` | color | `@text` | Text |
-| `chat.user_bubble` | color | `#304e8c` | Your messages |
-| `chat.user_text` | color | `@text` | Your message text |
+| `chat.user_bubble` | color | `@accent` | Your messages |
+| `chat.user_text` | color | `@on_accent` | Your message text |
 | `chat.assistant_bubble` | color | `@veil/4.5%` | Replies |
 | `chat.error_bubble` | color | `#aa3c3c/30%` | Errors |
 | `chat.error_text` | color | `#ffc8c4` | Error text |
@@ -348,7 +348,7 @@ Its text is `lock.text` and `lock.dim`: like the lock screen it is dark in every
 | `chat.chip_hover` | color | `@veil/16%` | Model chip hover |
 | `chat.toast` | color | `#343a4a` | Notices |
 | `chat.toast_text` | color | `@text` | Notice text |
-| `chat.card` | color | `@veil/5%` | Tool and ask cards |
+| `chat.card` | color | `@soft` | Tool and ask cards |
 | `chat.card_edge` | color | `@veil/10%` | Card edges, field rules |
 | `chat.card_label` | color | `@muted` | Card labels (app, field names) |
 | `chat.code` | color | `@shade/22%` | The call shown on an approval card |

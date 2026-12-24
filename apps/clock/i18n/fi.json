@@ -119,5 +119,11 @@
   "plugin.clock.widget.paused": "Tauolla",
   "plugin.clock.widget.empty": "Ei herätyksiä eikä ajastimia",
   "plugin.clock.widget.unavailable": "Kello ei ole käytettävissä",
-  "plugin.clock.editor.weekdays": "ma,ti,ke,to,pe,la,su"
+  "plugin.clock.editor.weekdays": "ma,ti,ke,to,pe,la,su",
+  "lite.clock.date": "{weekday} {day}. {month}",
+  "lite.clock.weekdays": "maanantai,tiistai,keskiviikko,torstai,perjantai,lauantai,sunnuntai",
+  "lite.clock.months": "tammikuu,helmikuu,maaliskuu,huhtikuu,toukokuu,kesäkuu,heinäkuu,elokuu,syyskuu,lokakuu,marraskuu,joulukuu",
+  "lite.clock.sunrise": "Auringonnousu klo {time}",
+  "lite.clock.sunset": "Auringonlasku klo {time}",
+  "lite.clock.next": "seuraava herätys {when}"
 }

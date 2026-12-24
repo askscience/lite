@@ -105,5 +105,12 @@
   "plugin.monitor.widget.disk": "Disk",
   "plugin.monitor.widget.battery": "Batéria",
   "plugin.monitor.widget.gpu": "GPU",
-  "lite.monitor.cancel": "Zrušiť"
+  "lite.monitor.cancel": "Zrušiť",
+  "lite.monitor.cores": "Jadrá: {n}",
+  "lite.monitor.load": "záťaž {n}",
+  "lite.monitor.running": "Beží {time}",
+  "lite.monitor.details": "Podrobnosti",
+  "lite.monitor.more": "Viac",
+  "lite.monitor.back": "Späť",
+  "lite.monitor.sort": "Zoradiť podľa"
 }

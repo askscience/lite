@@ -175,12 +175,13 @@
   "plugin.browser.status.openHere": "Avaa sivu",
   "plugin.browser.print.preparing": "Valmistellaan tulostusta…",
   "lite.browser.name": "Selain",
-  "lite.browser.weekdays": "ma,ti,ke,to,pe,la,su",
-  "lite.browser.months": "tammi,helmi,maalis,huhti,touko,kesä,heinä,elo,syys,loka,marras,joulu",
-  "lite.browser.date": "{weekday} {day} {month}",
+  "lite.browser.weekdays": "maanantai,tiistai,keskiviikko,torstai,perjantai,lauantai,sunnuntai",
+  "lite.browser.months": "tammikuu,helmikuu,maaliskuu,huhtikuu,toukokuu,kesäkuu,heinäkuu,elokuu,syyskuu,lokakuu,marraskuu,joulukuu",
+  "lite.browser.date": "{weekday} {day}. {month}",
   "lite.browser.crashed": "Tämä sivu lakkasi toimimasta. Yritä uudelleen lataamalla se uudelleen.",
   "lite.browser.lowMemory": "Tässä tietokoneessa on vähän muistia: pidä auki vain muutama välilehti.",
   "lite.browser.openLinkTab": "Avaa linkki uudessa välilehdessä",
   "lite.browser.downloadLink": "Lataa linkki",
-  "lite.browser.recentSites": "Viimeisimmät sivustot"
+  "lite.browser.recentSites": "Viimeisimmät sivustot",
+  "lite.browser.startPage": "Aloitussivu"
 }

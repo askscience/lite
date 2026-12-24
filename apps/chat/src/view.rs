@@ -5,13 +5,18 @@
 //! blocks.
 
 use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use lite_core::theme::c;
+use lite_ui::backdrop::{self, Backdrop, Backdrops, Fade, Spec};
 use lite_ui::button::{ButtonKind, IconButton};
-use lite_ui::canvas::{fill_rect, fill_rrect};
-use lite_ui::chat::{self, AskOption, AskSpec, AskView, ResultRow, StepDetails, StepRow, StepsHead};
+use lite_ui::canvas::{clipped, fill_rect, fill_rrect};
+use lite_ui::chat::{self, AskOption, AskSpec, AskView, PictureRow, ResultRow, StepDetails, StepRow, StepsHead};
+use lite_ui::color::oklch;
 use lite_ui::field::TextField;
-use lite_ui::text::{self, Text, Weight};
+use lite_ui::text::{self, baseline, Text, Weight};
+use lite_ui::tiny_skia::{Color, IntSize, Pixmap};
 use lite_ui::{i18n, Canvas, R};
 use serde_json::Value;
 
@@ -19,11 +24,20 @@ use crate::md;
 use crate::store::{Kind, Row};
 
 /// Space between blocks.
-pub const GAP: f32 = 10.0;
+pub const GAP: f32 = 14.0;
+/// Under the text of an answer, inside its block.
+pub const ANSWER_FOOT: f32 = 10.0;
 /// Padding inside a bubble.
-pub const BPAD: f32 = 10.0;
-pub const SIZE: f32 = 14.0;
-pub const LH: f32 = 20.0;
+pub const BUBBLE: (f32, f32) = (15.0, 10.0);
+pub const SIZE: f32 = md::SIZE;
+pub const LH: f32 = md::LH;
+/// A line of steps is as tall as a finger needs, but stands closer to what is around it.
+const LINE_LEAD: f32 = 3.0;
+const LINE_TAIL: f32 = 7.0;
+/// Under the head of a fold and under its text.
+pub const FOLD_GAP: f32 = GAP - LINE_TAIL;
+/// Corners of a block of code.
+const CODE_R: f32 = 10.0;
 /// Where a user bubble may reach, as a share of the width.
 const USER_SHARE: f32 = 0.82;
 
@@ -31,14 +45,23 @@ const USER_SHARE: f32 = 0.82;
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Hit {
     Close,
+    /// Out into a window, or back at the side.
     Detach,
     History,
     Think,
     New,
     Settings,
+    Back,
+    More,
+    MoreRow(u8),
+    /// The open chat goes.
+    DeleteChat,
+    /// The box one writes in, its buttons.
+    Composer,
     Send,
     Stop,
     Model,
+    Attach,
     Configure,
     /// Copy the answer of row `.0`.
     Copy(u32),
@@ -51,25 +74,52 @@ pub enum Hit {
     StepOf(u32),
     /// The result of row `.0`: opens its app.
     Open(u32),
+    /// The button of its picture.
+    Play(u32),
     /// Button `.1` of the ask card of row `.0`.
     AskButton(u32, u8),
     AskOption(u32, u8),
     AskField(u32),
     MenuRow(u16),
     Form(lite_ui::dialog::FormPart),
-    HistoryClose,
-    HistoryBack,
-    HistoryRow(u16),
-    HistoryTrash(u16),
-    /// The same as `Fold` and `StepOf`, in the chat read from the history.
+    /// The list of chats: its ground, the search, a chat and its bin.
+    Side,
+    Search,
+    SearchClear,
+    Chat(u16),
+    Trash(u16),
+    /// The same as `Fold` and `StepOf`, in a chat only read.
     HistoryFold(u32),
     HistoryStepOf(u32),
-    HistoryNew,
-    HistoryContinue,
+    /// Goes on with the chat that is read.
+    Continue,
     ConfirmOk,
     ConfirmCancel,
     /// A card that takes presses and does nothing with them.
     Block,
+}
+
+/// The part of the window a hit is in: a part that a repaint skips keeps its own.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Zone {
+    Top,
+    Side,
+    Composer,
+    Thread,
+    /// Menus and dialogs, painted whole every time.
+    Over,
+}
+
+impl Hit {
+    pub fn zone(self) -> Zone {
+        match self {
+            Hit::Close | Hit::Detach | Hit::History | Hit::Think | Hit::New | Hit::Settings | Hit::Back | Hit::More | Hit::DeleteChat => Zone::Top,
+            Hit::Side | Hit::Search | Hit::SearchClear | Hit::Chat(_) | Hit::Trash(_) => Zone::Side,
+            Hit::Composer | Hit::Send | Hit::Stop | Hit::Model | Hit::Attach | Hit::Continue => Zone::Composer,
+            Hit::MoreRow(_) | Hit::MenuRow(_) | Hit::Form(_) | Hit::ConfirmOk | Hit::ConfirmCancel | Hit::Block => Zone::Over,
+            _ => Zone::Thread,
+        }
+    }
 }
 
 /// An answer laid out for drawing.
@@ -106,7 +156,16 @@ pub fn md_paint(cv: &mut Canvas, text: &mut Text, a: &Md, ox: f32, oy: f32, maxw
     let code_c = c("chat.code_text");
     for line in &a.lines {
         let ly = oy + line.y;
-        if ly + line.h < clip.0 || ly > clip.1 || !cv.visible(ox - 20.0, ly, maxw + 20.0, line.h) {
+        if ly + line.h < clip.0 || ly > clip.1 {
+            continue;
+        }
+        // A part this repaint skips is pressed all the same.
+        for f in &line.frags {
+            if let Some(li) = f.style.link {
+                link((ox + f.x, ly, f.w, line.h), li);
+            }
+        }
+        if !cv.visible(ox - 20.0, ly, maxw + 20.0, line.h) {
             continue;
         }
         for q in 0..line.quote {
@@ -117,7 +176,14 @@ pub fn md_paint(cv: &mut Canvas, text: &mut Text, a: &Md, ox: f32, oy: f32, maxw
             md::Deco::Code { first, last, x } => {
                 let top = if first { 2.0 } else { 0.0 };
                 let bot = if last { 2.0 } else { 0.0 };
-                fill_rect(cv, ox + x, ly + top, maxw - x, line.h - top - bot, c("chat.code_background"));
+                let (r, ground) = ((ox + x, ly + top, maxw - x, line.h - top - bot), c("chat.code_background"));
+                if first || last {
+                    // Round at the block's ends: the rest of the shape lies past this line.
+                    let (up, down) = (if first { 0.0 } else { CODE_R }, if last { 0.0 } else { CODE_R });
+                    clipped(cv, r, |cv| fill_rrect(cv, r.0, r.1 - up, r.2, r.3 + up + down, CODE_R, ground));
+                } else {
+                    fill_rect(cv, r.0, r.1, r.2, r.3, ground);
+                }
             }
             md::Deco::Rule { x } => fill_rect(cv, ox + x, ly + 7.0, maxw - x, 1.0, c("chat.rule")),
             md::Deco::Table { top, head, x, w } => {
@@ -142,7 +208,7 @@ pub fn md_paint(cv: &mut Canvas, text: &mut Text, a: &Md, ox: f32, oy: f32, maxw
                 continue;
             }
             if st.mono && !in_code {
-                fill_rrect(cv, fx - 3.0, ly + 2.0, f.w + 6.0, line.h - 4.0, 4.0, c("chat.inline_code"));
+                fill_rrect(cv, fx - 3.0, ly + 2.0, f.w + 6.0, line.h - 4.0, 5.0, c("chat.inline_code"));
             }
             let color = if st.link.is_some() {
                 c("chat.link")
@@ -157,9 +223,8 @@ pub fn md_paint(cv: &mut Canvas, text: &mut Text, a: &Md, ox: f32, oy: f32, maxw
             if st.strike {
                 fill_rect(cv, fx, base - size * 0.3, f.w, 1.2, color);
             }
-            if let Some(li) = st.link {
+            if st.link.is_some() {
                 fill_rect(cv, fx, base + 2.0, f.w, 1.0, c("chat.link_underline"));
-                link((fx, ly, f.w, line.h), li);
             }
         }
     }
@@ -230,6 +295,8 @@ pub struct ToolLook {
     /// It made, changed or removed something.
     pub result: bool,
     pub can_open: bool,
+    /// The file of its picture (an album's cover, a photo).
+    pub picture: Option<PathBuf>,
 }
 
 /// "PDF · Read"
@@ -268,19 +335,28 @@ pub fn tool_look(d: &Value) -> ToolLook {
             status = i18n::tp("lite.chat.tool.found", n.parse().unwrap_or(0), &[]);
         }
     }
-    let title = step_title(&raw, &d["params"]);
+    let picture = Some(s("picture")).filter(|p| ok && !p.is_empty()).map(PathBuf::from);
+    let mut title = step_title(&raw, &d["params"]);
+    // Under a picture, who made it.
+    if picture.is_some() {
+        let by = raw.iter().find(|(k, _)| *k == "artist" || *k == "author").map(|(_, v)| *v);
+        status = by.map_or_else(|| dotted(&app_label, &what), |by| dotted(by, &app_label));
+        if title.is_empty() {
+            title = raw.iter().find(|(k, _)| *k == "label").map(|(_, v)| v.to_string()).unwrap_or_default();
+        }
+    }
     // Records of before have no mark: the name of the tool says it.
     let changes = flag("read_only") != Some(true) && action.split('_').any(|p| CHANGES.contains(&p));
     let can_open = !app.is_empty() && flag("foreign") != Some(true);
     let fields = raw.into_iter().map(|(k, v)| (human_key(k), yes_no(v))).collect();
-    ToolLook { icon: s("icon"), app, app_label, what, status, title, error, fields, result: ok && changes, can_open }
+    ToolLook { icon: s("icon"), app, app_label, what, status, title, error, fields, result: ok && (changes || picture.is_some()), can_open, picture }
 }
 
 /// What a step was about: a name in its result, else in what it was asked.
 fn step_title(fields: &[(&str, &str)], params: &Value) -> String {
     const NAMES: &[&str] = &["title", "name", "subject", "summary"];
     let named = NAMES.iter().find_map(|n| fields.iter().find(|(k, _)| k == n).map(|(_, v)| *v)).filter(|v| !v.trim().is_empty());
-    let asked = || NAMES.iter().chain(&["query", "q", "path", "file", "pdf_id", "url", "expression", "command"]).find_map(|n| params.get(*n).and_then(Value::as_str)).filter(|v| !v.trim().is_empty());
+    let asked = || NAMES.iter().chain(&["album", "playlist", "query", "q", "path", "file", "pdf_id", "url", "expression", "command"]).find_map(|n| params.get(*n).and_then(Value::as_str)).filter(|v| !v.trim().is_empty());
     let line = named.or_else(asked).and_then(|v| v.trim().lines().next()).unwrap_or("");
     // Of a file, its name.
     let line = if line.starts_with('/') || line.starts_with("~/") { line.trim_end_matches('/').rsplit('/').next().unwrap_or(line) } else { line };
@@ -305,7 +381,10 @@ pub struct Step {
 pub struct Made {
     /// The last of the rows it stands for.
     pub row: usize,
-    icon: String,
+    app: String,
+    /// The strip of its row, in the color of its app.
+    color: Color,
+    picture: Option<PathBuf>,
     label: String,
     pub title: String,
     pub repeat: u32,
@@ -324,8 +403,63 @@ pub struct Steps {
     pub made: Vec<Made>,
 }
 
-/// Space above each result's row.
-const MADE_GAP: f32 = 6.0;
+impl Made {
+    fn height(&self) -> f32 {
+        if self.picture.is_some() {
+            chat::PICTURE_H
+        } else {
+            chat::RESULT_H
+        }
+    }
+}
+
+/// The color an app's results have, as in the dock; a server of the user's gets one from
+/// its name.
+fn app_color(app: &str) -> Color {
+    let hue = match app.trim_start_matches("lite-") {
+        "music" => 330,
+        "videos" | "video" => 10,
+        "contacts" => 20,
+        "reader" => 45,
+        "notes" => 90,
+        "feeds" => 150,
+        "monitor" => 195,
+        "browser" => 215,
+        "clock" => 240,
+        "files" => 250,
+        "settings" => 255,
+        "calendar" => 262,
+        other => other.bytes().fold(7u32, |h, b| h.wrapping_mul(31).wrapping_add(b as u32)) % 360,
+    };
+    oklch(0.75, 0.12, hue as f32)
+}
+
+/// The picture `file` for the row of a result in `slot`; made on a thread the first time.
+pub fn picture(all: &mut Backdrops, slot: u64, file: &Path, spec: &Spec) -> Option<Rc<Backdrop>> {
+    all.get(slot, &file.to_string_lossy(), spec, || {
+        let file = file.to_path_buf();
+        Box::new(move |w, h| load_picture(&file, w, h))
+    })
+}
+
+/// Decodes a picture for the row of a result, cut to `w` x `h`; on a thread of its own.
+fn load_picture(path: &Path, w: u32, h: u32) -> Option<Pixmap> {
+    let img = image::open(path).ok()?;
+    let img = if img.width() > 2 * w && img.height() > 2 * h { img.resize_to_fill(w, h, image::imageops::FilterType::Triangle) } else { img };
+    let mut px = img.to_rgba8();
+    for p in px.as_chunks_mut::<4>().0 {
+        let a = p[3] as u32;
+        for c in &mut p[..3] {
+            *c = (*c as u32 * a / 255) as u8;
+        }
+    }
+    let size = IntSize::from_wh(px.width(), px.height())?;
+    backdrop::cover_at(&Pixmap::from_vec(px.into_raw(), size)?, w, h, 0.6)
+}
+
+/// Space above each result's row, and over the first one under its line of steps.
+const MADE_GAP: f32 = GAP;
+const MADE_LEAD: f32 = GAP - LINE_TAIL;
 
 /// The line's text: "PDF · Read", "PDF · Read 12 times", "PDF, Files · 14 steps".
 fn steps_label(looks: &[(usize, ToolLook)]) -> String {
@@ -354,9 +488,9 @@ impl Steps {
         let (made, looks): (Vec<_>, Vec<_>) = all.partition(|(_, l)| l.result);
         let mut s = Steps { head: None, failed: looks.iter().any(|(_, l)| l.error.is_some()), open: open.folds.contains(&at), list: Vec::new(), made: Vec::new() };
         for (row, l) in made {
-            let label = dotted(&l.app_label, &l.what);
-            // Twenty new events are one row, not twenty.
-            match s.made.iter_mut().find(|m| m.label == label && m.icon == l.icon) {
+            let label = if l.picture.is_some() { l.status.clone() } else { dotted(&l.app_label, &l.what) };
+            // Twenty new events are one row, not twenty; a picture is a row of its own.
+            match s.made.iter_mut().find(|m| m.label == label && m.app == l.app && m.picture == l.picture) {
                 Some(m) => {
                     m.row = row;
                     m.repeat += 1;
@@ -364,7 +498,7 @@ impl Steps {
                         m.title = if m.title.is_empty() { l.title } else { format!("{}, {}", m.title, l.title) };
                     }
                 }
-                None => s.made.push(Made { row, icon: l.icon, label, title: l.title, repeat: 1, can_open: l.can_open }),
+                None => s.made.push(Made { row, color: app_color(&l.app), app: l.app, picture: l.picture, label, title: l.title, repeat: 1, can_open: l.can_open }),
             }
         }
         s.head = looks.first().map(|(_, l)| (l.icon.clone(), steps_label(&looks)));
@@ -408,8 +542,9 @@ impl Steps {
     }
 
     fn height(&self) -> f32 {
-        let head = if self.head.is_some() { chat::STEP_H + self.list_h() } else { -MADE_GAP };
-        head + self.made.len() as f32 * (chat::RESULT_H + MADE_GAP)
+        let made: f32 = self.made.iter().map(|m| m.height() + MADE_GAP).sum();
+        let head = if self.head.is_some() { chat::STEP_H + self.list_h() + if made > 0.0 { MADE_LEAD - MADE_GAP } else { 0.0 } } else { -MADE_GAP };
+        head + made
     }
 
     /// `live`: the current step and the spinner's angle while it still works.
@@ -419,12 +554,14 @@ impl Steps {
         let mut y = y;
         if let Some((icon, label)) = &self.head {
             let r = line_rect(x, y, w);
+            // Done: a check, whatever it was. The app's own icon beside an error sign.
+            let icon = if self.failed { icon.as_str() } else { "ui/check" };
             let spec = StepsHead { icon, label: live.map_or(label.as_str(), |l| l.0), failed, open: self.open, busy: live.map(|l| l.1) };
             chat::steps_head(cv, text, r, &spec, (p.hover)(Hit::Fold(row)));
             hits.push((r, Hit::Fold(row)));
             y += chat::STEP_H;
             if !self.list.is_empty() {
-                chat::steps_rule(cv, x + 2.0, y, self.list_h());
+                chat::steps_rule(cv, x, y, self.list_h());
                 let (dx, lw) = chat::steps_inset(w);
                 for s in &self.list {
                     let r = (x + dx, y, lw, chat::STEP_H);
@@ -441,24 +578,44 @@ impl Steps {
                     }
                 }
             }
-            y += MADE_GAP;
+            y += MADE_LEAD;
         }
         for m in &self.made {
-            let r = (x, y, w, chat::RESULT_H);
+            let r = (x, y, w, m.height());
             let hit = Hit::Open(m.row as u32);
             let can_open = m.can_open && !p.inert;
-            chat::result_row(cv, text, r, &ResultRow { icon: &m.icon, label: &m.label, title: &m.title, repeat: m.repeat, can_open }, (p.hover)(hit));
             if can_open {
                 hits.push((r, hit));
             }
-            y += chat::RESULT_H + MADE_GAP;
+            match &m.picture {
+                Some(file) => {
+                    let play = Hit::Play(m.row as u32);
+                    if can_open {
+                        hits.push((chat::picture_button(r), play));
+                    }
+                    if cv.visible(r.0, r.1, r.2, r.3) {
+                        let spec = Spec { w: r.2, h: r.3, scale: cv.scale(), radius: chat::PICTURE_R, fade: Fade::None, look: backdrop::Look::current() };
+                        let made = (p.picture)(m.row as u64 | (p.inert as u64) << 40, file, &spec);
+                        let icon = if !can_open {
+                            ""
+                        } else if m.app == "lite-music" {
+                            "ui/play"
+                        } else {
+                            "ui/chevron-right"
+                        };
+                        chat::picture_row(cv, text, r, &PictureRow { picture: made.as_deref(), title: &m.title, small: &m.label, icon }, [(p.hover)(hit), (p.hover)(play)]);
+                    }
+                }
+                None => chat::result_row(cv, text, r, &ResultRow { color: m.color, label: &m.label, title: &m.title, repeat: m.repeat, can_open }, (p.hover)(hit)),
+            }
+            y += r.3 + MADE_GAP;
         }
     }
 }
 
 /// Where the line of a block of steps is, for a block at (`x`, `y`), `w` wide.
 fn line_rect(x: f32, y: f32, w: f32) -> R {
-    (x + 2.0, y, w - 4.0, chat::STEP_H)
+    (x, y, w, chat::STEP_H)
 }
 
 /// What the user opened, by row.
@@ -577,6 +734,7 @@ impl AskLook {
         buttons.clear();
         buttons.extend(self.buttons.iter().map(|(l, k)| (l.as_str(), *k)));
         AskSpec {
+            plain: self.kind == "question",
             icon: self.icon,
             title: &self.title,
             text: &self.text,
@@ -617,11 +775,29 @@ pub struct Block {
 }
 
 impl Block {
+    /// How much closer it stands to what is before it.
+    fn lead(&self) -> f32 {
+        match &self.body {
+            Body::Steps(s) if s.head.is_some() => LINE_LEAD,
+            _ if self.fold.is_some() => LINE_LEAD,
+            _ => 0.0,
+        }
+    }
+
+    /// Where the next one starts, before its own lead.
+    fn next(&self) -> f32 {
+        let tail = match &self.body {
+            Body::Steps(s) if s.head.is_some() && s.made.is_empty() => LINE_TAIL,
+            _ => 0.0,
+        };
+        self.y + self.h + GAP - tail
+    }
+
     fn fold_h(&self) -> f32 {
         match &self.fold {
             None => 0.0,
-            Some(f) if f.open => chat::FOLD_H + chat::fold_body_height(f.lines.len()) + 4.0,
-            Some(_) => chat::FOLD_H + 4.0,
+            Some(f) if f.open => chat::FOLD_H + chat::fold_body_height(f.lines.len()) + FOLD_GAP,
+            Some(_) => chat::FOLD_H + FOLD_GAP,
         }
     }
 }
@@ -655,7 +831,7 @@ impl Thread {
         let keep = self.blocks.iter().position(|b| b.row + b.rows > from).unwrap_or(self.blocks.len());
         self.blocks.truncate(keep);
         let mut i = self.blocks.last().map(|b| b.row + b.rows).unwrap_or(0);
-        let mut y = self.blocks.last().map(|b| b.y + b.h + GAP).unwrap_or(GAP);
+        let mut y = self.blocks.last().map_or(0.0, Block::next);
         while i < rows.len() {
             let r = &rows[i];
             let mut n = 1;
@@ -665,13 +841,13 @@ impl Thread {
                     continue;
                 }
                 Kind::User => {
-                    let maxw = w * USER_SHARE - 2.0 * BPAD;
+                    let maxw = w * USER_SHARE - 2.0 * BUBBLE.0;
                     let lines = wrap(text, &r.text, SIZE, maxw);
                     let widest = lines.iter().map(|&(a, b)| text.width(r.text[a..b].trim_end(), SIZE, Weight::Regular)).fold(0.0f32, f32::max);
-                    Body::User { lines, w: (widest + 2.0 * BPAD).clamp(40.0, w * USER_SHARE) }
+                    Body::User { lines, w: (widest + 2.0 * BUBBLE.0).ceil().clamp(44.0, w * USER_SHARE) }
                 }
-                Kind::Assistant => Body::Answer { md: md_layout(text, &r.text, w - 2.0 * BPAD), stopped: r.stopped },
-                Kind::Error => Body::Error { lines: wrap(text, &r.text, SIZE, w - 2.0 * BPAD) },
+                Kind::Assistant => Body::Answer { md: md_layout(text, &r.text, w), stopped: r.stopped },
+                Kind::Error => Body::Error { lines: wrap(text, &r.text, SIZE, w - 2.0 * BUBBLE.0) },
                 Kind::Tool => {
                     // Everything up to the next piece of text or card (a note is not shown).
                     n = rows[i..].iter().take_while(|r| matches!(r.kind, Kind::Tool | Kind::Note)).count();
@@ -687,18 +863,22 @@ impl Thread {
             };
             let fold = (r.kind == Kind::Assistant && !r.thinking.trim().is_empty()).then(|| {
                 let opened = open.folds.contains(&i);
-                let lines = if opened { wrap(text, &r.thinking, chat::FOLD_TEXT, w - 10.0) } else { Vec::new() };
+                let lines = if opened { wrap(text, &r.thinking, chat::FOLD_TEXT, chat::fold_text_w(w)) } else { Vec::new() };
                 Fold { open: opened, lines }
             });
             let mut b = Block { row: i, rows: n, y, h: 0.0, fold, body };
             let body_h = match &b.body {
-                Body::User { lines, .. } | Body::Error { lines } => lines.len() as f32 * lite_ui::theme::line(LH) + 2.0 * BPAD,
-                Body::Answer { md, stopped } => md.height + 2.0 * BPAD + if *stopped { 16.0 } else { 0.0 },
+                Body::User { lines, .. } | Body::Error { lines } => lines.len() as f32 * lite_ui::theme::line(LH) + 2.0 * BUBBLE.1,
+                Body::Answer { md, stopped } => md.height + ANSWER_FOOT + if *stopped { 16.0 } else { 0.0 },
                 Body::Steps(s) => s.height(),
                 Body::Ask { view, .. } => view.height,
             };
             b.h = b.fold_h() + body_h;
-            y += b.h + GAP;
+            // Nothing is above the first one.
+            if i > 0 {
+                b.y -= b.lead();
+            }
+            y = b.next();
             self.blocks.push(b);
             i += n;
         }
@@ -718,6 +898,9 @@ impl Thread {
     }
 }
 
+/// The copy button of an answer: from 8 px over its foot.
+pub const COPY: (f32, f32) = (28.0, 24.0);
+
 /// What a thread paints with, besides its blocks.
 pub struct PaintCx<'a> {
     pub rows: &'a [Row],
@@ -733,6 +916,8 @@ pub struct PaintCx<'a> {
     pub field: Option<(usize, &'a TextField, bool)>,
     /// The current step and the spinner's angle, for the line of steps at the end.
     pub live: Option<(&'a str, f32)>,
+    /// The pictures of the results.
+    pub picture: &'a dyn Fn(u64, &Path, &Spec) -> Option<Rc<Backdrop>>,
     /// Inert: a chat read from the history (nothing but its folds opens).
     pub inert: bool,
 }
@@ -749,55 +934,53 @@ impl Thread {
             let row = b.row as u32;
             let mut by = y;
             if let Some(f) = &b.fold {
-                let r = (x + 2.0, by, w - 4.0, chat::FOLD_H);
+                let r = (x, by, w, chat::FOLD_H);
                 chat::fold_head(cv, text, r, i18n::t("lite.chat.thinking"), f.open, (p.hover)(Hit::Fold(row)));
                 hits.push((r, Hit::Fold(row)));
-                by += chat::FOLD_H + 4.0;
+                by += chat::FOLD_H;
                 if f.open {
                     let fh = chat::fold_body_height(f.lines.len());
-                    chat::fold_body(cv, text, (x + 2.0, by, w - 4.0, fh), &p.rows[b.row].thinking, &f.lines);
+                    chat::fold_body(cv, text, (x, by, w, fh), &p.rows[b.row].thinking, &f.lines);
                     by += fh;
                 }
+                by += FOLD_GAP;
             }
             match &b.body {
                 Body::User { lines, w: bw } => {
                     let bx = x + w - bw;
-                    let bh = b.h;
-                    fill_rrect(cv, bx, by, *bw, bh, 12.0, c("chat.user_bubble"));
+                    chat::bubble(cv, (bx, by, *bw, b.h), c("chat.user_bubble"));
                     let src = &p.rows[b.row].text;
-                    let mut ly = by + BPAD;
+                    let mut ly = by + BUBBLE.1;
                     for &(a, e) in lines {
                         let s = src[a..e].trim_end_matches('\n');
                         if !s.is_empty() {
-                            text.draw(cv, s, bx + BPAD, ly + 15.0, SIZE, Weight::Regular, c("chat.user_text"));
+                            text.draw(cv, s, bx + BUBBLE.0, baseline(ly, lite_ui::theme::line(LH), SIZE), SIZE, Weight::Regular, c("chat.user_text"));
                         }
                         ly += lite_ui::theme::line(LH);
                     }
                 }
                 Body::Error { lines } => {
-                    let bh = lines.len() as f32 * lite_ui::theme::line(LH) + 2.0 * BPAD;
-                    fill_rrect(cv, x, by, w, bh, 12.0, c("chat.error_bubble"));
+                    let bh = lines.len() as f32 * lite_ui::theme::line(LH) + 2.0 * BUBBLE.1;
+                    fill_rrect(cv, x, by, w, bh, 14.0, c("chat.error_bubble"));
                     let src = &p.rows[b.row].text;
-                    let mut ly = by + BPAD;
+                    let mut ly = by + BUBBLE.1;
                     for &(a, e) in lines {
-                        text.draw(cv, src[a..e].trim_end_matches('\n'), x + BPAD, ly + 15.0, SIZE, Weight::Regular, c("chat.error_text"));
+                        text.draw(cv, src[a..e].trim_end_matches('\n'), x + BUBBLE.0, baseline(ly, lite_ui::theme::line(LH), SIZE), SIZE, Weight::Regular, c("chat.error_text"));
                         ly += lite_ui::theme::line(LH);
                     }
                 }
                 Body::Answer { md, stopped } => {
-                    let bh = md.height + 2.0 * BPAD + if *stopped { 16.0 } else { 0.0 };
-                    fill_rrect(cv, x, by, w, bh, 12.0, c("chat.assistant_bubble"));
-                    md_paint(cv, text, md, x + BPAD, by + BPAD, w - 2.0 * BPAD, clip, |r, li| hits.push((r, Hit::Link(row, li))));
+                    md_paint(cv, text, md, x, by, w, clip, |r, li| hits.push((r, Hit::Link(row, li))));
                     if *stopped {
-                        chat::stopped_mark(cv, text, x + BPAD, by + bh - BPAD - 2.0, &i18n::t("lite.chat.stopped").to_uppercase());
+                        chat::stopped_mark(cv, text, x, by + md.height + 14.0, &i18n::t("lite.chat.stopped").to_uppercase());
                     }
                     if !p.inert && md.height > 0.0 {
-                        // The copy button of the hovered answer. Its hit exists on
-                        // every answer, so a click lands before the hover repaint.
-                        let cr = (x + w - 30.0, by + bh - 28.0, 26.0, 24.0);
+                        // The copy button of the hovered answer, under its last line. Its
+                        // hit exists on every answer, so a click lands before the hover repaint.
+                        let cr = (x + w - COPY.0, y + b.h - 8.0, COPY.0, COPY.1);
                         hits.push((cr, Hit::Copy(row)));
                         if p.hover_row == Some(b.row) {
-                            IconButton::new("ui/copy").corner(7.0).fill(c("chat.copy_button")).color(c("chat.text")).size(16.0).paint(cv, cr, (p.hover)(Hit::Copy(row)));
+                            IconButton::new("ui/copy").color(c("palette.muted")).size(16.0).paint(cv, cr, (p.hover)(Hit::Copy(row)));
                         }
                     }
                 }
@@ -831,7 +1014,7 @@ impl Thread {
                                 } else {
                                     i18n::t("lite.chat.ask.answer")
                                 };
-                                f.paint(cv, text, r, 13.0, ph);
+                                f.paint(cv, text, r, 14.0, ph);
                                 hits.push((r, Hit::AskField(row)));
                             }
                         }
@@ -940,6 +1123,7 @@ mod tests {
         let shape = |t: &Thread| t.blocks.iter().map(|b| (b.row, b.rows, b.y, b.h)).collect::<Vec<_>>();
         assert_eq!(shape(&live), shape(&again));
         assert_eq!(live.height, again.height);
+        assert_eq!(Hit::Open(3).zone(), Zone::Thread);
         // The question parts the steps; the note is a row; the failure a mark.
         assert_eq!(again.blocks.iter().map(|b| b.row).collect::<Vec<_>>(), [0, 1, 5, 6, 7]);
         let s = steps(&again, 1);
@@ -963,6 +1147,14 @@ mod tests {
         let t = thread(&[failed("notes_delete", "lite-notes")], &open);
         let s = steps(&t, 0);
         assert!(s.failed && s.made.is_empty() && s.list[0].failed && s.list[0].details.is_some());
+        // A picture is a row of its own, with who made it under its name.
+        let mut album = did("music_play", "lite-music", "");
+        album.data["picture"] = json!("/srv/covers/felci.png");
+        album.data["fields"] = json!([["artist", "Il Bosco Alto"]]);
+        album.data["params"] = json!({"album": "Felci"});
+        let t = thread(&[album], &Open::default());
+        let m = &steps(&t, 0).made[0];
+        assert_eq!((m.title.as_str(), m.label.as_str(), t.blocks[0].h), ("Felci", "Il Bosco Alto \u{b7} Music", chat::PICTURE_H));
         // The app's own mark wins over the name; a foreign server opens no program.
         let l = tool_look(&json!({"action": "notes_update_check", "app": "lite-notes", "read_only": true}));
         assert!(!l.result);

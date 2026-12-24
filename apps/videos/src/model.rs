@@ -5,7 +5,7 @@
 //! nothing here draws.
 
 use lite_ui::i18n;
-use lite_ui::media::HeroItem;
+use lite_ui::media::{HeroItem, Shape};
 use lite_ui::pinned::{TagGroup, Tag};
 use lite_videos_core::discover::youtube::{self, VideoResult};
 use lite_videos_core::discover::{self, DVideo, Page, Query, Source};
@@ -57,6 +57,11 @@ impl Card {
         matches!(self.data, Payload::Item(_) | Payload::Disc(_) | Payload::Yt(_))
     }
 
+    /// Whether it has a play button of its own: a press on it opens a page.
+    pub fn plays(&self) -> bool {
+        matches!(self.data, Payload::Show(_) | Payload::List { .. })
+    }
+
     pub fn item(&self) -> Option<&Item> {
         match &self.data {
             Payload::Item(i) => Some(i),
@@ -89,18 +94,26 @@ impl Chip {
 #[derive(Clone, Debug)]
 pub enum Block {
     Chips(Vec<Chip>),
-    /// The home's banner: the first `shown` cards (the Watch button plays
+    /// The home's head: its pictures and texts, one shown at a time (Play goes
     /// from the one shown through the rest of `cards`).
     Hero { items: Vec<(String, HeroItem)>, cards: Vec<Card> },
-    Shelf { title: String, cards: Vec<Card>, first: usize },
+    Shelf { title: String, cards: Vec<Card>, first: usize, shape: Shape },
     Title(String),
-    /// A detail page's head: its title, a line about it, its buttons.
-    Page { title: String, meta: String, acts: Vec<Act> },
+    /// A detail page's head: its picture (or empty), a small line, its title, a line
+    /// about it, its buttons.
+    Page { art: String, eyebrow: String, title: String, meta: String, acts: Vec<Act> },
     Grid { cards: Vec<Card> },
     /// Sub-folders: path, name, videos.
     Folders(Vec<(String, String, i64)>),
     Status { icon: &'static str, title: String, body: String, busy: bool },
     More,
+}
+
+impl Block {
+    /// The shape of its cards.
+    pub fn shape(&self) -> Shape {
+        if let Block::Shelf { shape, .. } = self { *shape } else { Shape::Wide }
+    }
 }
 
 /// The sources of Discover, in the order of its menu.
@@ -220,6 +233,66 @@ fn youtube_hi(v: &VideoResult) -> String {
     }
 }
 
+/// What is left of a video, when it was begun: "Restano 9 min".
+fn left(it: &Item) -> Option<String> {
+    let ms = it.duration_ms - it.resume_ms();
+    (it.duration_ms > 0 && it.resume_ms() > 0 && ms > 0).then(|| i18n::tf("lite.videos.left", &[("n", &((ms + 59_999) / 60_000).to_string())]))
+}
+
+/// `a · b` with `b` going on the line: its first letter small.
+fn joined(a: String, b: Option<String>) -> String {
+    match b {
+        None => a,
+        Some(b) if a.is_empty() => b,
+        Some(b) => {
+            let mut c = b.chars();
+            let first: String = c.next().map(|f| f.to_lowercase().collect()).unwrap_or_default();
+            format!("{a} · {first}{}", c.as_str())
+        }
+    }
+}
+
+/// The episode as the head says it: "Episodio 3", with its season past the first.
+fn episode(it: &Item) -> String {
+    if it.show.is_empty() {
+        String::new()
+    } else if it.season <= 1 && it.episode > 0 {
+        i18n::tf("plugin.videos.meta.episode", &[("n", &it.episode.to_string())])
+    } else {
+        episode_label(it)
+    }
+}
+
+/// A video to go on with: its show's name, the episode and what is left.
+fn begun_card(it: Item) -> Card {
+    let sub = joined(episode(&it), left(&it));
+    let title = if it.show.is_empty() { video_title(&it) } else { it.show.clone() };
+    Card { title, sub, badge: String::new(), ..item_card(it) }
+}
+
+/// A video of the newest: the picture says the rest.
+fn new_card(it: Item) -> Card {
+    if !it.show.is_empty() {
+        return Card { title: it.show.clone(), sub: episode(&it), badge: String::new(), ..item_card(it) };
+    }
+    let sub = if it.year > 0 { Some(it.year.to_string()) } else { None };
+    let c = item_card(it);
+    let sub = sub.unwrap_or_else(|| if c.sub.is_empty() { c.badge.clone() } else { c.sub.clone() });
+    Card { sub, badge: String::new(), ..c }
+}
+
+/// The newest videos of the library, as standing pictures. The ones begun are in the
+/// shelf over it.
+fn added(m: &Videos) -> Option<Block> {
+    let mut v = lib(m, "added", 24);
+    v.retain(|it| it.resume_ms() <= 0);
+    (!v.is_empty()).then(|| Block::Shelf { title: t("lite.videos.added").into(), cards: v.into_iter().map(new_card).collect(), first: 0, shape: Shape::Tall })
+}
+
+fn wide(title: String, cards: Vec<Card>) -> Block {
+    Block::Shelf { title, cards, first: 0, shape: Shape::Wide }
+}
+
 fn items(list: Vec<Item>) -> Vec<Card> {
     list.into_iter().map(item_card).collect()
 }
@@ -279,10 +352,10 @@ pub fn load(m: &mut Videos) {
     match m.saved.section {
         Section::Home if m.query.is_empty() => home(m),
         Section::Home => home_search(m),
+        Section::Library if m.saved.lib == LibView::Lists => lists(m),
         Section::Library if !m.query.is_empty() => library_search(m),
         Section::Library => library_view(m),
         Section::Discover => discover_page(m, 0),
-        Section::Lists => lists(m),
     }
 }
 
@@ -338,8 +411,8 @@ pub fn active_tags(m: &Videos) -> Vec<Tag> {
     Vec::new()
 }
 
-/// The home: a banner (YouTube's picks, else classic films), then
-/// shelves: continue watching, two YouTube shelves, the shows, classic
+/// The home: in its head the video to go on with (else YouTube's picks, else
+/// classic films), then shelves: the others begun, the newest of the library, two YouTube shelves, the shows, classic
 /// films, video podcasts, the other YouTube shelves, space and TED. The
 /// network parts come when they come; an empty shelf is left out.
 fn home(m: &mut Videos) {
@@ -372,10 +445,16 @@ fn disc_of<'a>(m: &'a Videos, key: &str) -> &'a [DVideo] {
 
 pub fn build_home(m: &mut Videos) {
     let mut blocks = Vec::new();
-    let shelf = |title: String, cards: Vec<Card>| Block::Shelf { title, cards, first: 0 };
-    // The banner.
+    let shelf = wide;
+    // The head.
+    let cont = lib(m, "continue", 16);
     let films = disc_of(m, "archive").to_vec();
-    if let Some(first) = m.yt_shelves.first() {
+    let begun = !cont.is_empty();
+    if let Some(it) = cont.first() {
+        let c = begun_card(it.clone());
+        let item = HeroItem { kicker: t("plugin.videos.view.continue").into(), title: c.title, meta: c.sub, ..HeroItem::default() };
+        blocks.push(Block::Hero { items: vec![(c.art, item)], cards: items(cont.clone()) });
+    } else if let Some(first) = m.yt_shelves.first() {
         let cards: Vec<Card> = first.videos.iter().map(yt_card).collect();
         let items = first
             .videos
@@ -400,11 +479,11 @@ pub fn build_home(m: &mut Videos) {
             .collect();
         blocks.push(Block::Hero { items, cards: films.iter().map(dvideo_card).collect() });
     }
-    let cont = lib(m, "continue", 16);
-    if !cont.is_empty() {
-        blocks.push(shelf(t("plugin.videos.view.continue").into(), items(cont)));
+    if cont.len() > 1 {
+        blocks.push(shelf(t("lite.videos.resume").into(), cont.into_iter().skip(1).map(begun_card).collect()));
     }
-    let yt_hero = !m.yt_shelves.is_empty();
+    blocks.extend(added(m));
+    let yt_hero = !begun && !m.yt_shelves.is_empty();
     for (k, s) in m.yt_shelves.iter().enumerate().take(2) {
         let skip = if k == 0 && yt_hero { 5 } else { 0 };
         let cards: Vec<Card> = s.videos.iter().skip(skip).map(yt_card).collect();
@@ -417,7 +496,7 @@ pub fn build_home(m: &mut Videos) {
     if !shows.is_empty() {
         blocks.push(shelf(t("plugin.videos.view.shows").into(), shows));
     }
-    let skip_films = if yt_hero { 0 } else { 5 };
+    let skip_films = if begun || yt_hero { 0 } else { 5 };
     let film_cards: Vec<Card> = films.iter().skip(skip_films).map(dvideo_card).collect();
     if !film_cards.is_empty() {
         blocks.push(shelf(t("plugin.videos.home.classics").into(), film_cards));
@@ -471,7 +550,7 @@ fn build_home_search(m: &mut Videos) {
     let mut b = vec![Block::Title(i18n::tf("plugin.videos.search.results", &[("q", &m.query)]))];
     let mine = library::list(&m.db, USER, &Filter { q: Some(m.query.clone()), limit: Some(24), ..Default::default() }).unwrap_or_default();
     if !mine.is_empty() {
-        b.push(Block::Shelf { title: t("plugin.videos.home.yourVideos").into(), cards: items(mine), first: 0 });
+        b.push(wide(t("plugin.videos.home.yourVideos").into(), items(mine)));
     }
     if !m.ytvideos.is_empty() {
         b.push(Block::Title("YouTube".into()));
@@ -493,16 +572,13 @@ fn library_view(m: &mut Videos) {
         LibView::Overview => {
             let cont = lib(m, "continue", 16);
             if !cont.is_empty() {
-                b.push(Block::Shelf { title: t("plugin.videos.view.continue").into(), cards: items(cont), first: 0 });
+                b.push(wide(t("plugin.videos.view.continue").into(), cont.into_iter().map(begun_card).collect()));
             }
             let shows = show_cards(m, None, false);
             if !shows.is_empty() {
-                b.push(Block::Shelf { title: t("plugin.videos.view.shows").into(), cards: shows, first: 0 });
+                b.push(wide(t("plugin.videos.view.shows").into(), shows));
             }
-            let added = lib(m, "added", 20);
-            if !added.is_empty() {
-                b.push(Block::Shelf { title: t("plugin.videos.view.added").into(), cards: items(added), first: 0 });
-            }
+            b.extend(added(m));
             let all = lib(m, "all", 600);
             if all.is_empty() {
                 b.push(empty_lib());
@@ -513,7 +589,7 @@ fn library_view(m: &mut Videos) {
         }
         LibView::Continue => {
             let v = lib(m, "continue", 200);
-            b.push(if v.is_empty() { status("ui/history", t("plugin.videos.empty.continue"), t("plugin.videos.empty.continueBody")) } else { Block::Grid { cards: items(v) } });
+            b.push(if v.is_empty() { status("ui/history", t("plugin.videos.empty.continue"), t("plugin.videos.empty.continueBody")) } else { Block::Grid { cards: v.into_iter().map(begun_card).collect() } });
         }
         LibView::Shows => {
             let v = show_cards(m, None, false);
@@ -536,6 +612,7 @@ fn library_view(m: &mut Videos) {
             let v = lib(m, "favorites", 600);
             b.push(if v.is_empty() { status("ui/star", t("plugin.videos.empty.favorites"), t("plugin.videos.empty.favoritesBody")) } else { Block::Grid { cards: items(v) } });
         }
+        LibView::Lists => {}
     }
     m.blocks = b;
 }
@@ -551,7 +628,7 @@ fn library_search(m: &mut Videos) {
     let mut b = vec![Block::Title(i18n::tf("plugin.videos.search.results", &[("q", &m.query)]))];
     let shows = show_cards(m, Some(&m.query.clone()), false);
     if !shows.is_empty() {
-        b.push(Block::Shelf { title: t("plugin.videos.view.shows").into(), cards: shows, first: 0 });
+        b.push(wide(t("plugin.videos.view.shows").into(), shows));
     }
     let v = library::list(&m.db, USER, &Filter { q: Some(m.query.clone()), limit: Some(300), ..Default::default() }).unwrap_or_default();
     if !v.is_empty() {
@@ -569,7 +646,8 @@ fn detail(m: &mut Videos, d: &Detail) {
             let eps = library::list(&m.db, USER, &Filter { show: Some(name.clone()), limit: Some(5000), ..Default::default() }).unwrap_or_default();
             let watched = eps.iter().filter(|e| e.watched).count() as i64;
             let meta = [plural("plugin.videos.meta.episodes", eps.len() as i64), i18n::tf("plugin.videos.meta.watchedOf", &[("n", &watched.to_string()), ("total", &eps.len().to_string())])].join(" · ");
-            let mut b = vec![Block::Page { title: name.clone(), meta, acts: vec![Act::Play] }];
+            let art = library::next_episode(&eps).map(item_art).unwrap_or_default();
+            let mut b = vec![Block::Page { art, eyebrow: t("plugin.videos.view.shows").into(), title: name.clone(), meta, acts: vec![Act::Play] }];
             let mut season = None;
             let mut cards = Vec::new();
             for e in eps {
@@ -592,7 +670,8 @@ fn detail(m: &mut Videos, d: &Detail) {
             let vids: Vec<String> = v["videos"].as_array().map(|a| a.iter().filter_map(|x| x["id"].as_str().map(str::to_string)).collect()).unwrap_or_default();
             let list = library::by_ids(&m.db, USER, &vids).unwrap_or_default();
             let title = v["display"].as_str().unwrap_or(path).to_string();
-            let mut b = vec![Block::Page { title, meta: plural("plugin.videos.meta.videos", list.len() as i64), acts: if list.is_empty() { vec![] } else { vec![Act::PlayAll] } }];
+            let art = list.first().map(item_art).unwrap_or_default();
+            let mut b = vec![Block::Page { art, eyebrow: t("plugin.videos.view.folders").into(), title, meta: plural("plugin.videos.meta.videos", list.len() as i64), acts: if list.is_empty() { vec![] } else { vec![Act::PlayAll] } }];
             let f = folders_of(&v);
             if !f.is_empty() {
                 b.push(Block::Folders(f));
@@ -615,7 +694,8 @@ fn detail(m: &mut Videos, d: &Detail) {
                 acts.extend([Act::RenameList, Act::DeleteList]);
             }
             let title = if later { t("plugin.videos.lists.later").to_string() } else { name.clone() };
-            let mut b = vec![Block::Page { title, meta: plural("plugin.videos.meta.videos", list.len() as i64), acts }];
+            let art = list.first().map(item_art).unwrap_or_default();
+            let mut b = vec![Block::Page { art, eyebrow: t("plugin.videos.section.lists").into(), title, meta: plural("plugin.videos.meta.videos", list.len() as i64), acts }];
             if list.is_empty() {
                 b.push(if later { status("ui/history", t("plugin.videos.empty.later"), t("plugin.videos.empty.laterBody")) } else { status("ui/list-ordered", t("plugin.videos.empty.list"), t("plugin.videos.empty.listBody")) });
             } else {
@@ -623,9 +703,39 @@ fn detail(m: &mut Videos, d: &Detail) {
             }
             m.blocks = b;
         }
+        Detail::Video(id) => {
+            let Ok(Some(it)) = library::item(&m.db, USER, id) else {
+                m.blocks = vec![status("ui/video", t("plugin.videos.toast.openFailed"), "")];
+                return;
+            };
+            let mut acts = vec![Act::Play];
+            if it.resume_ms() > 0 {
+                acts.push(Act::PlayFromStart);
+            }
+            acts.extend([Act::Later, if it.favorite { Act::Unfavorite } else { Act::Favorite }, if it.watched { Act::Unwatched } else { Act::Watched }]);
+            if !it.page_url.is_empty() {
+                acts.push(Act::SourcePage);
+            }
+            let source = Source::parse(&it.source).map(|s| s.name().to_string()).unwrap_or_default();
+            let length = if it.duration_ms > 0 { clock(it.duration_ms as f64 / 1000.0) } else { String::new() };
+            let size = if it.height > 0 { format!("{}p", it.height) } else { String::new() };
+            let year = if it.year > 0 { it.year.to_string() } else { String::new() };
+            let meta = [it.author.clone(), year, length, size].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
+            let eyebrow = left(&it).unwrap_or(source);
+            let mut b = vec![Block::Page { art: item_art(&it), eyebrow, title: video_title(&it), meta, acts }];
+            // What stands beside it on the disk.
+            let near = |i: &Item| i.id != it.id && !i.is_stream() && i.folder == it.folder;
+            if !it.is_stream() && !it.folder.is_empty() {
+                let others: Vec<Item> = lib(m, "all", 600).into_iter().filter(near).collect();
+                if !others.is_empty() {
+                    b.push(wide(t("plugin.videos.view.videos").into(), items(others)));
+                }
+            }
+            m.blocks = b;
+        }
         Detail::Topic(name) => {
             m.ytvideos.clear();
-            m.blocks = vec![Block::Page { title: name.clone(), meta: "YouTube".into(), acts: vec![] }, busy()];
+            m.blocks = vec![Block::Page { art: String::new(), eyebrow: "YouTube".into(), title: name.clone(), meta: String::new(), acts: vec![] }, busy()];
             ask(m, Job::YtTopic(name.clone()));
         }
     }

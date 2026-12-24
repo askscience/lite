@@ -93,5 +93,15 @@
   "voice.recognitionFailed": "Rozpoznawanie mowy nie powiodło się",
   "voice.playbackUnavailable": "Odtwarzanie głosu niedostępne",
   "voice.unavailable": "Głos niedostępny. Nadal możesz kliknąć raz, aby wpisać tekst",
-  "common.downloadingModel": "Pobieranie modelu {model}… {percent}%"
+  "common.downloadingModel": "Pobieranie modelu {model}… {percent}%",
+  "lite.chat.search": "Szukaj w czatach",
+  "lite.chat.attach": "Dołącz pliki",
+  "lite.chat.dock": "Przypnij z boku",
+  "lite.chat.day.today": "Dzisiaj",
+  "lite.chat.day.yesterday": "Wczoraj",
+  "lite.chat.day.week": "W tym tygodniu",
+  "lite.chat.day.earlier": "Wcześniej",
+  "lite.chat.back": "Wstecz",
+  "lite.chat.delete_chat": "Usuń czat",
+  "lite.chat.nothing_found": "Nic nie znaleziono"
 }

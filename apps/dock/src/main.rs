@@ -33,6 +33,7 @@ mod now;
 mod shot;
 mod strip;
 
+use std::cell::RefCell;
 use std::os::fd::{AsFd, BorrowedFd};
 use std::rc::Rc;
 use std::sync::mpsc::Receiver;
@@ -48,7 +49,7 @@ use lite_ui::assistant::{self, now_ms};
 use lite_ui::canvas::{fill_circle, fill_ring, fill_rrect, soft_shadow};
 use lite_ui::color::{fade, mix_ok};
 use lite_ui::i18n;
-use lite_ui::image::blend_scaled;
+use lite_ui::image::{blend_faded, blend_scaled};
 use lite_ui::menu::{Click, ContextMenu, Entry, Item as MenuItem, Picture};
 use lite_ui::text::baseline;
 use lite_ui::tiny_skia::{Color, Pixmap, PixmapPaint};
@@ -69,6 +70,9 @@ const CLEAR: f32 = 8.0;
 const NAME_TIME: Duration = Duration::from_millis(280);
 const HOVER_TIME: Duration = Duration::from_millis(160);
 const TONE_TIME: Duration = Duration::from_millis(350);
+/// On a machine with two cores or fewer they take 30 steps a second: a little less than two
+/// frames of a 60 Hz screen, so that a step is on the second one.
+const SLOW_STEP: Duration = Duration::from_millis(28);
 /// How much larger an icon under the pointer is, and how clear the others are.
 const GROWN: f32 = 1.16;
 const CALM: f32 = 0.78;
@@ -178,6 +182,7 @@ struct Dock {
     /// One for each item.
     names: Vec<Name>,
     fx: Fades<Hit>,
+    /// Frames are wanted.
     fx_running: bool,
     /// A name or the colors move, and the last frame of that is still to come.
     moving: bool,
@@ -211,6 +216,23 @@ struct Dock {
     /// is much cheaper than the shadow and the strip on every one. Under the field alone,
     /// or while the pointer is on the dock all of it.
     under: Backdrop,
+    /// Where everything is, while nothing moves ([`Dock::here`]).
+    place: RefCell<Option<Rc<(R, Places)>>>,
+    /// The last frame of a movement: when, what moved in it, and when the next is due.
+    step: Option<Instant>,
+    stepped: Vec<Hit>,
+    next: Option<Instant>,
+    /// The names over the strip that show now, painted once: they come and go as pictures.
+    labels: Vec<Label>,
+}
+
+/// The name of an app over the strip, whole.
+struct Label {
+    name: String,
+    skin: Skin,
+    theme: u64,
+    scale: f32,
+    picture: Pixmap,
 }
 
 /// The painted ground of an area, valid for one strip, colors, theme and surface.
@@ -393,6 +415,7 @@ impl Dock {
 
     /// Opens the name of the app in use and closes the others, each from where it is.
     fn open_names(&mut self) {
+        self.place.take();
         let mut old = std::mem::take(&mut self.names);
         let first = self.id.is_none();
         self.names = self
@@ -458,8 +481,15 @@ impl Dock {
     }
 
     /// The same on the dock's surface as it is.
-    fn here(&self) -> (R, Places) {
-        self.body(self.geom.map_or(0.0, |g| g.w as f32), 1.0, false)
+    fn here(&self) -> Rc<(R, Places)> {
+        if let Some(p) = self.place.borrow().as_ref() {
+            return p.clone();
+        }
+        let p = Rc::new(self.body(self.geom.map_or(0.0, |g| g.w as f32), 1.0, false));
+        if !self.names.iter().any(|n| n.open.running()) {
+            *self.place.borrow_mut() = Some(p.clone());
+        }
+        p
     }
 
     /// Where the dock's surface is on the screen.
@@ -482,6 +512,7 @@ impl Dock {
         let chatting = self.ai.as_ref().is_some_and(|a| a.open);
         let screen = self.output.0 as f32;
         self.strip = Strip::fit(&content, self.size(), screen, !chatting);
+        self.place.take();
         let k = self.strip.k;
         // Room for one name opening while another closes, so the surface keeps its size.
         let w = (self.strip.widest(&content) + strip::NAME_MAX / 2.0 * k + 2.0 * SIDE).ceil() as u32;
@@ -561,6 +592,7 @@ impl Dock {
             }
             self.margin = m;
             self.geom = Some(geom);
+            self.place.take();
             cx.mark(id);
         } else if moved {
             cx.mark(id);
@@ -609,7 +641,8 @@ impl Dock {
         if !self.shown() {
             return None;
         }
-        let (b, p) = self.here();
+        let place = self.here();
+        let (b, p) = &*place;
         let at = |r: R| inside((r.0 + b.0, r.1 + b.1, r.2, r.3 + strip::BOTTOM), x, y);
         if self.ai.is_some() && at(p.assistant) {
             Some(Hit::Assistant)
@@ -638,7 +671,8 @@ impl Dock {
                 }
             }
             (Hit::Assistant, BTN_RIGHT) => {
-                let (b, p) = self.here();
+                let place = self.here();
+                let (b, p) = &*place;
                 self.open_menu_at(cx, (b.0, b.1, p.assistant.2, b.3), MenuOf::Ai);
             }
             (Hit::App(i), BTN_LEFT) => {
@@ -672,7 +706,8 @@ impl Dock {
                 return;
             }
         }
-        let (b, p) = self.here();
+        let place = self.here();
+        let (b, p) = &*place;
         let middles: Vec<f32> = self.items.iter().take_while(|it| it.pinned).zip(&p.apps).map(|(_, r)| b.0 + r.0 + r.2 / 2.0).collect();
         let to = strip::drop_at(&middles, i, x);
         if to != i {
@@ -682,6 +717,7 @@ impl Dock {
             self.items.insert(to, it);
             let n = self.names.remove(i);
             self.names.insert(to, n);
+            self.place.take();
         }
         if let Some(id) = self.id {
             cx.mark(id);
@@ -731,6 +767,65 @@ impl Dock {
         }
     }
 
+    // ---------- movements ----------
+
+    /// Marks what a name on its way, the colors of another window or the pointer changed
+    /// since the last frame: once for every frame that is shown, however often the pointer
+    /// reports, and once more when the movement is over.
+    fn step_movements(&mut self, cx: &mut Cx<Self>) {
+        let running = self.fx.running();
+        let moves = self.turn.running() || self.names.iter().any(|n| n.open.running());
+        self.next = None;
+        let Some(id) = self.id.filter(|_| self.shown()) else {
+            (self.moving, self.fx_running) = (moves, false);
+            self.stepped.clear();
+            return;
+        };
+        let pending = cx.win(id).is_some_and(|d| d.ui.frame_pending());
+        if moves || self.moving || !running.is_empty() || !self.stepped.is_empty() {
+            let slow = lite_ui::machine::is_slow();
+            let now = Instant::now();
+            let next = self.step.filter(|_| slow).map_or(now, |t| t + SLOW_STEP);
+            if pending {
+                self.moving |= moves;
+            } else if next > now {
+                self.moving |= moves;
+                self.next = Some(next);
+            } else {
+                if moves || self.moving {
+                    cx.mark(id);
+                } else {
+                    let place = self.here();
+                    self.mark_apps(cx, id, &place, &running);
+                }
+                self.moving = moves;
+                self.stepped.clone_from(&running);
+                self.step = Some(now);
+                self.next = (slow && (moves || !running.is_empty())).then_some(now + SLOW_STEP);
+            }
+        }
+        // The last frame of a movement comes when the screen shows frames again.
+        self.fx_running = moves || !running.is_empty() || (!pending && (self.moving || !self.stepped.is_empty()));
+        if !self.fx_running && self.labels.len() > 1 {
+            self.labels.clear();
+        }
+    }
+
+    /// Marks the icons and the names over them of `running` and of the last frame.
+    fn mark_apps(&self, cx: &mut Cx<Self>, id: Id, (b, p): &(R, Places), running: &[Hit]) {
+        let wide = self.geom.map_or(0.0, |g| g.w as f32);
+        for h in running.iter().chain(self.stepped.iter().filter(|h| !running.contains(h))) {
+            let Hit::App(i) = *h else { continue };
+            let (Some(r), Some(item)) = (p.apps.get(i), self.items.get(i)) else { continue };
+            let cell = (b.0 + r.0, b.1, r.2, b.3);
+            cx.mark_area(id, self.icon_rect(cell));
+            if !item.focused {
+                let l = self.label_rect(&self.name_of(item), cell, wide);
+                cx.mark_area(id, (l.0 - 1.0, l.1 - 1.0, l.2 + 2.0, l.3 + 6.0));
+            }
+        }
+    }
+
     // ---------- the assistant's field ----------
 
     /// Where the dots are.
@@ -751,7 +846,8 @@ impl Dock {
     /// The field's next step, when it is time and the last one was shown.
     fn step_field(&mut self, cx: &mut Cx<Self>, now: f64) {
         let on = self.field_on();
-        let rect = self.field_rect(self.here().0);
+        let place = self.here();
+        let rect = self.field_rect(place.0);
         let (Some(ai), Some(id)) = (self.ai.as_mut(), self.id) else { return };
         if !on {
             self.field_waits = false;
@@ -772,7 +868,8 @@ impl Dock {
 
     /// Opens the right-click menu of dock item `i`.
     fn open_app_menu(&mut self, cx: &mut Cx<Self>, i: usize) {
-        let (b, p) = self.here();
+        let place = self.here();
+        let (b, p) = &*place;
         let (Some(item), Some(cell)) = (self.items.get(i), p.apps.get(i)) else { return };
         // The focused window first: the window rows act on it.
         let mut windows = item.windows.clone();
@@ -1052,8 +1149,28 @@ impl Dock {
     fn paint_label(&mut self, cv: &mut Canvas, name: &str, r: R, skin: &Skin, t: f32) {
         let b = self.label_rect(name, r, cv.width() as f32);
         let y = b.1 + 4.0 * (1.0 - t);
-        fill_rrect(cv, b.0, y, b.2, b.3, b.3 / 2.0, fade(skin.label, t));
-        self.text.draw(cv, name, b.0 + 13.0, baseline(y, b.3, LABEL), LABEL, Weight::Regular, fade(skin.text, t));
+        if !cv.visible(b.0, y, b.2, b.3) {
+            return;
+        }
+        let (s, theme) = (cv.scale(), theme::generation());
+        let of = |l: &Label| l.name == name && l.skin == *skin && l.theme == theme && l.scale == s;
+        let i = match self.labels.iter().position(of) {
+            Some(i) => i,
+            None => {
+                let Some(mut picture) = Pixmap::new((b.2 * s).ceil() as u32, (b.3 * s).ceil() as u32) else { return };
+                let mut own = Canvas::scaled(picture.as_mut(), 0, 0, b.2 as u32, b.3 as u32, s);
+                fill_rrect(&mut own, 0.0, 0.0, b.2, b.3, b.3 / 2.0, skin.label);
+                self.text.draw(&mut own, name, 13.0, baseline(0.0, b.3, LABEL), LABEL, Weight::Regular, skin.text);
+                self.labels.push(Label { name: name.to_string(), skin: *skin, theme, scale: s, picture });
+                self.labels.len() - 1
+            }
+        };
+        let pm = &self.labels[i].picture;
+        if t > 0.996 {
+            cv.draw_device_pixmap(b.0, b.1, pm.as_ref(), &PixmapPaint::default());
+        } else {
+            blend_faded(cv, pm.as_ref(), b.0, y, t);
+        }
     }
 
     fn label_rect(&self, name: &str, r: R, wide: f32) -> R {
@@ -1062,8 +1179,23 @@ impl Dock {
         (x.round(), r.1 - 6.0 - 28.0, w, 28.0)
     }
 
+    /// Where the icon of the app in `cell` is, at any size, and the dot under it: what
+    /// changes when the pointer comes or goes.
+    fn icon_rect(&self, cell: R) -> R {
+        let k = self.strip.k;
+        let (s, lift) = (strip::ICON * k, n("dock.lift") * k);
+        let big = (s * GROWN).round();
+        let (cx, cy) = (cell.0 + self.strip.pad + s / 2.0, cell.1 + cell.3 / 2.0);
+        let top = cy - big / 2.0 - lift.max(0.0);
+        let end = cell.1 + cell.3 - 9.0 * k;
+        geom::inflate((cx - big / 2.0, top, big, end - top), 1.5)
+    }
+
     /// What plays: the cover melting in from the right, the button, the title.
     fn paint_now(&mut self, cv: &mut Canvas, body: R, p: &Places, skin: &Skin) {
+        if !cv.visible(body.0 + p.now.0, body.1, p.now.2, body.3) {
+            return;
+        }
         let Some(t) = self.now.track() else { return };
         let k = self.strip.k;
         if let Some(pm) = self.now.cover().filter(|_| self.strip.cover) {
@@ -1166,6 +1298,7 @@ impl App for Dock {
                 self.pointer = None;
                 self.drag = None;
                 self.under = Backdrop::default(); // the whole ground is only for the pointer
+                self.labels.clear();
                 self.hover(None);
                 self.hide_at = Some(Instant::now() + Duration::from_secs_f32(n("dock.hide_delay")));
             }
@@ -1310,28 +1443,7 @@ impl App for Dock {
             self.hide_at = None;
             self.update(cx);
         }
-        let running = self.fx.running();
-        self.fx_running = !running.is_empty();
-        let moves = self.turn.running() || self.names.iter().any(|n| n.open.running());
-        if let Some(id) = self.id.filter(|_| self.shown()) {
-            if moves || self.moving {
-                cx.mark(id);
-            } else if !running.is_empty() {
-                let (b, p) = self.here();
-                let wide = self.geom.map_or(0.0, |g| g.w as f32);
-                for h in running {
-                    let Hit::App(i) = h else { continue };
-                    let (Some(r), Some(item)) = (p.apps.get(i), self.items.get(i)) else { continue };
-                    let cell = (b.0 + r.0, b.1, r.2, b.3);
-                    cx.mark_area(id, geom::inflate(cell, 2.0));
-                    if !item.focused {
-                        let l = self.label_rect(&self.name_of(item), cell, wide);
-                        cx.mark_area(id, (l.0 - 1.0, l.1 - 1.0, l.2 + 2.0, l.3 + 6.0));
-                    }
-                }
-            }
-        }
-        self.moving = moves;
+        self.step_movements(cx);
         self.slide_to_place(cx);
         if !self.synced {
             // A dock (re)started next to a window, a running chat and player: what do they do?
@@ -1352,7 +1464,7 @@ impl App for Dock {
     }
 
     fn animating(&self, id: Id) -> bool {
-        self.id == Some(id) && self.shown() && (self.fx_running || self.moving || self.slide.running())
+        self.id == Some(id) && self.shown() && (self.fx_running || self.slide.running())
     }
 
     fn wake_in(&self) -> Option<Duration> {
@@ -1363,7 +1475,8 @@ impl App for Dock {
             let at = if self.field_on() && !self.field_waits { a.face.deadline() } else { a.face.hidden_deadline() };
             at.map(|t| Duration::from_micros(((t - now).max(0.0) * 1000.0) as u64 + 500))
         });
-        [hide, field].into_iter().flatten().min()
+        let step = self.next.map(|t| t.saturating_duration_since(Instant::now()) + Duration::from_micros(500));
+        [hide, field, step].into_iter().flatten().min()
     }
 
     fn fds(&self) -> Vec<BorrowedFd<'_>> {
@@ -1421,6 +1534,11 @@ fn main() {
                 synced: false,
                 field_waits: false,
                 under: Backdrop::default(),
+                place: RefCell::default(),
+                step: None,
+                stepped: Vec::new(),
+                next: None,
+                labels: Vec::new(),
             };
             (dock.fx.fade_in, dock.fx.fade_out) = (HOVER_TIME, HOVER_TIME);
             dock.refresh_windows(cx);

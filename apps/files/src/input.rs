@@ -45,7 +45,6 @@ pub mod cmd {
     pub const EMPTY_TRASH: u32 = 19;
     pub const VIEW_GRID: u32 = 20;
     pub const VIEW_LIST: u32 = 21;
-    pub const TOGGLE_VIEW: u32 = 22;
     pub const AUTOMOUNT: u32 = 23;
     pub const COPY_PATH: u32 = 24;
     pub const SHOW_IN_FOLDER: u32 = 25;
@@ -65,6 +64,9 @@ pub mod cmd {
     /// The preview at the side.
     pub const PANEL: u32 = 39;
     pub const SET_BACKGROUND: u32 = 40;
+    /// The names of the places, or only their icons.
+    pub const NAMES: u32 = 41;
+    pub const SEARCH: u32 = 42;
     /// + crumb index.
     pub const PARENT: u32 = 2000;
     /// + format index (zip, tar.gz, tar).
@@ -140,7 +142,10 @@ impl Files {
 
         v.push(row(cmd::VIEW_GRID, "plugin.files.view.grid", "ui/grid").on(self.view == ViewMode::Grid).at(Spot::new(View).keys("Ctrl+2")));
         v.push(row(cmd::VIEW_LIST, "plugin.files.view.list", "ui/list").on(self.view == ViewMode::List).at(Spot::new(View).keys("Ctrl+1")));
-        if self.lay.panel_toggle.2 > 0.0 {
+        if !self.lay.stacked {
+            v.push(row(cmd::NAMES, "plugin.files.places.showNames", "ui/list").on(self.places_open).at(Spot::new(View)));
+        }
+        if self.lay.panel_fits {
             v.push(row(cmd::PANEL, "plugin.files.ctx.preview", "ui/eye").on(self.panel).at(Spot::new(View)));
         }
         let keys = ["plugin.files.filter.all", "plugin.files.filter.photo", "plugin.files.filter.video", "plugin.files.filter.doc"];
@@ -148,14 +153,12 @@ impl Files {
             let spot = Spot::new(View).sub(t("plugin.files.filter.label"));
             v.push(MenuEntry::action(cmd::FILTER + i as u32, t(key), None).on(*f == self.filter).at(if i == 0 { spot.line() } else { spot }));
         }
-        if self.view == ViewMode::List {
-            let sort = |id, key: &'static str, on| MenuEntry::action(id, t(key), None).on(on).at(Spot::new(View).sub(t("plugin.files.menu.sortBy")));
-            v.push(sort(cmd::SORT_NAME, "plugin.files.column.name", self.sort == SortKey::Name));
-            v.push(sort(cmd::SORT_SIZE, "plugin.files.column.size", self.sort == SortKey::Size));
-            v.push(sort(cmd::SORT_MODIFIED, "plugin.files.column.modified", self.sort == SortKey::Modified));
-            v.push(sort(cmd::SORT_ASC, "plugin.files.sort.ascending", !self.desc));
-            v.push(sort(cmd::SORT_DESC, "plugin.files.sort.descending", self.desc));
-        }
+        let sort = |id, key: &'static str, on| MenuEntry::action(id, t(key), None).on(on).at(Spot::new(View).sub(t("plugin.files.menu.sortBy")));
+        v.push(sort(cmd::SORT_NAME, "plugin.files.column.name", self.sort == SortKey::Name));
+        v.push(sort(cmd::SORT_SIZE, "plugin.files.column.size", self.sort == SortKey::Size));
+        v.push(sort(cmd::SORT_MODIFIED, "plugin.files.column.modified", self.sort == SortKey::Modified));
+        v.push(sort(cmd::SORT_ASC, "plugin.files.sort.ascending", !self.desc));
+        v.push(sort(cmd::SORT_DESC, "plugin.files.sort.descending", self.desc));
         v.push(row(cmd::HIDDEN, "plugin.files.menu.showHidden", "ui/eye").on(self.hidden).at(Spot::new(View).keys("Ctrl+H").line()));
 
         v.push(row(GO_BACK, "plugin.files.toolbar.back", "ui/chevron-left").disabled(self.history.back.is_empty()).at(Spot::new(Go).keys("Alt+←")));
@@ -208,8 +211,9 @@ impl Files {
         let off = self.scroll.offset();
         match self.view {
             ViewMode::List => {
-                let k = ((y - b.1 - 4.0 + off) / ROW).floor();
-                if k < 0.0 || x < b.0 + 8.0 || x > b.0 + b.2 - 8.0 {
+                let k = ((y - b.1 + off) / ROW).floor();
+                let (x0, x1) = view::row_span(self);
+                if k < 0.0 || x < x0 || x > x1 {
                     return None;
                 }
                 self.order.get(k as usize).copied()
@@ -301,7 +305,7 @@ impl Files {
                 }
                 if inside(self.lay.side, x, y) && (!self.panes.is_stacked() || self.panes.top() == Pane::Places) {
                     if self.side_scroll.by(dy) {
-                        cx.mark_area(self.id, self.lay.side);
+                        cx.mark_area(self.id, self.lay.side_view);
                     }
                 } else if inside(self.lay.body, x, y) && self.folder_live() && self.scroll.by(dy) {
                     cx.mark_area(self.id, self.lay.body);
@@ -407,10 +411,10 @@ impl Files {
         let mut inside_v: Vec<String> = Vec::new();
         match self.view {
             ViewMode::List => {
-                let b = self.lay.body;
-                if bx >= b.0 + 8.0 && ax <= b.0 + b.2 - 8.0 {
+                let (x0, x1) = view::row_span(self);
+                if bx >= x0 && ax <= x1 {
                     for (k, &i) in self.order.iter().enumerate() {
-                        let top = 4.0 + k as f32 * ROW;
+                        let top = k as f32 * ROW;
                         if top + ROW > ay && top < by {
                             inside_v.push(self.entries[i].rel.clone());
                         }
@@ -460,7 +464,6 @@ impl Files {
         let right = button == BTN_RIGHT;
         match hit {
             Hit::Back => self.go_back(cx),
-            Hit::Fwd => self.go_forward(cx),
             Hit::Crumb(i) => {
                 if let Some((_, path)) = self.lay.crumb_items.get(i as usize).cloned() {
                     self.navigate(cx, &path);
@@ -470,34 +473,17 @@ impl Files {
                 let r = self.hits.iter().find(|(_, h)| *h == Hit::PathMenu).map(|(r, _)| *r).unwrap_or(self.lay.path_menu);
                 self.open_path_menu(cx, r);
             }
-            Hit::Search => {
-                if self.lay.search.2 <= 40.0 {
-                    // The compact icon opens the field.
-                    self.search.focused = true;
-                    self.relayout(cx);
-                    return;
-                }
-                self.search.focused = true;
-                let parts = field::search_parts(self.lay.search, !self.search.is_empty());
-                self.search.click(&self.text, parts.field, x, 13.5);
-                cx.mark_area(self.id, inflate(self.lay.search, 2.0));
-            }
+            Hit::Search => self.focus_search(cx, Some(x)),
             Hit::SearchClear => {
                 self.search.set("");
                 self.search.focused = true;
                 self.exit_search(cx);
             }
-            Hit::Filter(i) => self.set_filter(cx, TypeFilter::ALL[i as usize]),
             Hit::ViewToggle => self.set_view(cx, if self.view == ViewMode::Grid { ViewMode::List } else { ViewMode::Grid }),
-            Hit::ViewMenu => {
-                let r = self.lay.view_menu;
-                let entries = self.view_entries();
-                self.open_menu(cx, entries, MenuFor::View, Some(r), x, y);
-            }
             Hit::More => {
-                let r = self.lay.more;
+                let r = self.top.hits().find(|(_, h)| h.is_none()).map(|(r, _)| r);
                 let entries = self.app_entries();
-                self.open_menu(cx, entries, MenuFor::App, Some(r), x, y);
+                self.open_menu(cx, entries, MenuFor::App, r, x, y);
             }
             Hit::Done => self.set_select_mode(cx, false),
             Hit::PaneBack => {
@@ -512,11 +498,6 @@ impl Files {
                 }
             }
             Hit::Eject(i) => self.eject(cx, i as usize),
-            Hit::RailToggle => {
-                self.places_open = !self.places_open;
-                self.save_settings();
-                self.relayout(cx);
-            }
             Hit::Col(i) => {
                 let key = [SortKey::Name, SortKey::Size, SortKey::Modified][i as usize];
                 if self.sort == key {
@@ -552,7 +533,6 @@ impl Files {
             }
             Hit::Dlg(d) => self.press_dialog(cx, d, x, y),
             Hit::Share(sh) => self.share_press(cx, sh, x),
-            Hit::PanelToggle => self.toggle_panel(cx),
             Hit::Look(p) if !right => self.press_preview(cx, p, x, y),
             // Beside the quick look: it closes.
             Hit::Modal if matches!(self.dialogs.last(), Some(Dialog::Look(_))) => self.pop_dialog(cx),
@@ -656,51 +636,73 @@ impl Files {
         )
     }
 
-    fn view_entries(&self) -> Vec<MEntry> {
-        let mut v = vec![
-            check(cmd::VIEW_GRID, "plugin.files.view.grid", "ui/grid", self.view == ViewMode::Grid),
-            check(cmd::VIEW_LIST, "plugin.files.view.list", "ui/list", self.view == ViewMode::List),
-            MEntry::Separator,
-            check(cmd::HIDDEN, "plugin.files.menu.showHidden", "ui/eye", self.hidden),
-        ];
-        if self.lay.panel_toggle.2 > 0.0 {
-            v.insert(3, check(cmd::PANEL, "plugin.files.ctx.preview", "ui/eye", self.panel));
-        }
-        if self.view == ViewMode::List {
-            v.push(self.sort_entries());
-        }
-        v
-    }
-
+    /// What More holds: all the window can do that has no button of its own.
     fn app_entries(&self) -> Vec<MEntry> {
         let trashed = model::is_trash(&self.cwd);
-        let mut v = vec![item(cmd::NEW_FOLDER, "plugin.files.menu.newFolder", "ui/folder-plus")];
+        let mut v = Vec::with_capacity(24);
+        if !self.history.forward.is_empty() {
+            v.push(item(GO_FORWARD, "plugin.files.toolbar.forward", "ui/chevron-right"));
+            v.push(MEntry::Separator);
+        }
+        if self.top.field.is_none() && self.top.rect_of(Hit::Search).is_none() {
+            v.push(item(cmd::SEARCH, "plugin.files.toolbar.search", "ui/search"));
+        }
+        v.push(item(cmd::NEW_FOLDER, "plugin.files.menu.newFolder", "ui/folder-plus"));
         if self.clip.is_some() {
             v.push(item(cmd::PASTE, "plugin.files.ctx.paste", "ui/clipboard"));
         }
         v.push(if self.select_mode { item(cmd::DONE, "plugin.files.toolbar.done", "ui/check") } else { item(cmd::SELECT, "plugin.files.menu.select", "ui/select-all") });
         v.push(MEntry::Separator);
-        if self.lay.compact {
-            // The bar's view switch and type filter live here in a narrow window.
-            v.push(check(cmd::VIEW_GRID, "plugin.files.view.grid", "ui/grid", self.view == ViewMode::Grid));
-            v.push(check(cmd::VIEW_LIST, "plugin.files.view.list", "ui/list", self.view == ViewMode::List));
-            let keys = ["plugin.files.filter.all", "plugin.files.filter.photo", "plugin.files.filter.video", "plugin.files.filter.doc"];
-            let items = TypeFilter::ALL.iter().enumerate().map(|(i, f)| plain(cmd::FILTER + i as u32, t(keys[i]).to_string(), *f == self.filter)).collect();
-            v.push(MEntry::Submenu(Item::new(0, t("plugin.files.filter.label"), "ui/image"), items));
-        } else {
-            v.push(MEntry::Item(Item::new(cmd::TOGGLE_VIEW, t("plugin.files.menu.view"), if self.view == ViewMode::Grid { "ui/grid" } else { "ui/list" })));
-        }
+        let views = vec![
+            check(cmd::VIEW_GRID, "plugin.files.view.grid", "ui/grid", self.view == ViewMode::Grid),
+            check(cmd::VIEW_LIST, "plugin.files.view.list", "ui/list", self.view == ViewMode::List),
+        ];
+        v.push(MEntry::Submenu(Item::new(0, t("plugin.files.menu.view"), if self.view == ViewMode::Grid { "ui/grid" } else { "ui/list" }), views));
+        v.push(self.sort_entries());
+        let keys = ["plugin.files.filter.all", "plugin.files.filter.photo", "plugin.files.filter.video", "plugin.files.filter.doc"];
+        let items = TypeFilter::ALL.iter().enumerate().map(|(i, f)| plain(cmd::FILTER + i as u32, t(keys[i]).to_string(), *f == self.filter)).collect();
+        v.push(MEntry::Submenu(Item::new(0, t("plugin.files.filter.label"), "ui/filter"), items));
         v.push(check(cmd::HIDDEN, "plugin.files.menu.showHidden", "ui/eye", self.hidden));
-        if self.view == ViewMode::List {
-            v.push(self.sort_entries());
+        if !self.lay.stacked {
+            v.push(check(cmd::NAMES, "plugin.files.places.showNames", "ui/list", self.places_open));
         }
-        v.push(MEntry::Item(Item::new(cmd::AUTOMOUNT, t("plugin.files.menu.automount"), "ui/usb-drive").checked(self.automount).disabled(!self.can_mount)));
+        if self.lay.panel_fits {
+            v.push(check(cmd::PANEL, "plugin.files.ctx.preview", "ui/image", self.panel));
+        }
+        if self.cwd != RECENT {
+            // The folder on screen; inside one that is no place they are in its path too.
+            v.push(MEntry::Separator);
+            v.push(item(cmd::COPY_PATH, "plugin.files.menu.copyPath", "ui/copy"));
+            v.push(MEntry::Item(Item::new(cmd::BOOKMARK, t("plugin.files.bookmark.add"), "ui/pin").checked(self.is_bookmarked(&self.cwd)).disabled(trashed)));
+            v.push(item(cmd::PROPS, "plugin.files.ctx.properties", "ui/info"));
+        }
         v.push(MEntry::Separator);
+        v.push(MEntry::Item(Item::new(cmd::AUTOMOUNT, t("plugin.files.menu.automount"), "ui/usb-drive").checked(self.automount).disabled(!self.can_mount)));
         v.push(item(cmd::SHARED_LINKS, "plugin.files.menu.sharedLinks", "ui/link"));
         v.push(item(cmd::SHARING, "settings.remote.share.heading", "ui/settings"));
         v.push(MEntry::Separator);
         v.push(danger(cmd::EMPTY_TRASH, "plugin.files.menu.emptyTrash", "ui/trash", !trashed));
         v
+    }
+
+    /// Opens the search, or puts its cursor at `x`.
+    fn focus_search(&mut self, cx: &mut Cx<Self>, x: Option<f32>) {
+        let open = self.top.field.filter(|_| self.view_searching());
+        self.search.focused = true;
+        match (open, x) {
+            (Some(r), Some(x)) => {
+                let parts = field::search_parts(r, !self.search.is_empty());
+                self.search.click(&self.text, parts.field, x, 13.5);
+                cx.mark_area(self.id, self.top.area());
+            }
+            _ => {
+                // What it finds shows in the folder's pane.
+                if self.panes.is_stacked() {
+                    self.panes.show(Pane::Folder);
+                }
+                self.relayout(cx);
+            }
+        }
     }
 
     fn open_path_menu(&mut self, cx: &mut Cx<Self>, anchor: R) {
@@ -709,7 +711,7 @@ impl Files {
         let shown: HashSet<usize> = self.lay.crumbs.iter().map(|(_, i)| *i).collect();
         let n = self.lay.crumb_items.len();
         for i in (0..n.saturating_sub(1)).rev() {
-            if self.lay.compact || !shown.contains(&i) {
+            if !shown.contains(&i) {
                 v.push(MEntry::Item(Item::new(cmd::PARENT + i as u32, self.lay.crumb_items[i].0.clone(), "ui/folder")));
             }
         }
@@ -864,6 +866,13 @@ impl Files {
                 }
             }
             cmd::PANEL => self.toggle_panel(cx),
+            cmd::NAMES => {
+                self.places_open = !self.places_open;
+                self.save_settings();
+                self.relayout(cx);
+            }
+            cmd::SEARCH => self.focus_search(cx, None),
+            GO_FORWARD => self.go_forward(cx),
             cmd::SET_BACKGROUND => {
                 if let Some(f) = targets.first().and_then(|r| model::abs(&self.home, r)) {
                     lite_core::wallpaper::choose(&f);
@@ -933,7 +942,6 @@ impl Files {
             cmd::EMPTY_TRASH => self.ask_confirm(cx, t("plugin.files.dialog.emptyTrash").to_string(), t("plugin.files.menu.emptyTrash"), ConfirmFor::EmptyTrash),
             cmd::VIEW_GRID => self.set_view(cx, ViewMode::Grid),
             cmd::VIEW_LIST => self.set_view(cx, ViewMode::List),
-            cmd::TOGGLE_VIEW => self.set_view(cx, if self.view == ViewMode::Grid { ViewMode::List } else { ViewMode::Grid }),
             cmd::AUTOMOUNT => {
                 let next = !self.automount;
                 match lite_files_core::volumes::set_automount(next) {
@@ -1695,20 +1703,7 @@ impl Files {
     pub fn thumbs_ready(&mut self, cx: &mut Cx<Self>) {
         let Some(th) = &mut self.thumbs else { return };
         let index: std::collections::HashMap<&str, i64> = self.entries.iter().map(|e| (e.rel.as_str(), e.modified)).collect();
-        let (dims, thumbs) = th.take(|rel| index.get(rel).copied());
-        if !dims.is_empty() {
-            let map: std::collections::HashMap<String, (u32, u32)> = dims.into_iter().map(|(r, w, h)| (r, (w, h))).collect();
-            for e in &mut self.entries {
-                if let Some(&d) = map.get(&e.rel) {
-                    e.dims = Some(d);
-                }
-            }
-            if self.view == ViewMode::Grid {
-                self.gallery_key = (u64::MAX, 0);
-                self.layout_content();
-                cx.mark_area(self.id, self.lay.body);
-            }
-        }
+        let thumbs = th.take(|rel| index.get(rel).copied());
         if thumbs {
             cx.mark_area(self.id, self.lay.body);
             if !self.preview.film_shows() {
@@ -1789,10 +1784,7 @@ impl Files {
             match k.letter {
                 Some('1') => return self.set_view(cx, ViewMode::List),
                 Some('2') => return self.set_view(cx, ViewMode::Grid),
-                Some('f') | Some('l') => {
-                    self.search.focused = true;
-                    return self.relayout(cx);
-                }
+                Some('f') | Some('l') => return self.focus_search(cx, None),
                 Some('h') => return self.toggle_hidden(cx),
                 Some('d') => {
                     let t = self.targets();
@@ -1985,13 +1977,13 @@ impl Files {
             _ => match self.search.key(k) {
                 FieldEvent::Changed => {
                     self.search_due = Some(Instant::now() + SEARCH_DELAY);
-                    cx.mark_area(self.id, inflate(self.lay.search, 2.0));
+                    cx.mark_area(self.id, self.top.area());
                 }
                 FieldEvent::Submit => {
                     self.search_due = None;
                     self.run_search(cx);
                 }
-                FieldEvent::Moved => cx.mark_area(self.id, inflate(self.lay.search, 2.0)),
+                FieldEvent::Moved => cx.mark_area(self.id, self.top.area()),
                 FieldEvent::Ignored => {}
             },
         }
@@ -2008,14 +2000,14 @@ impl Files {
         } else if self.search.focused {
             self.search.insert(&line);
             self.search_due = Some(Instant::now() + SEARCH_DELAY);
-            cx.mark_area(self.id, inflate(self.lay.search, 2.0));
+            cx.mark_area(self.id, self.top.area());
         }
     }
 
     // ---------- test hooks ----------
 
     /// `debug …` messages, for the screenshot tests: `go <path>`, `view
-    /// list|grid`, `select <name>[,<name>…]`, `menu [app|path|view]`,
+    /// list|grid`, `select <name>[,<name>…]`, `menu [app|path]`,
     /// `props`, `look`, `rename`, `delete`, `newfolder`, `filter <i>`,
     /// `places open|rail`, `pane places|folder`, `search <text>`, `cut`,
     /// `panel on|off`, `preview play|mute|page|zoom|state` (the last on
@@ -2048,7 +2040,6 @@ impl Files {
                 let (x, y) = self.anchor_of_selection().unwrap_or((cx_, cy_));
                 match arg {
                     "app" => self.press(cx, Hit::More, x, y, BTN_LEFT),
-                    "view" => self.press(cx, Hit::ViewMenu, x, y, BTN_LEFT),
                     "path" => self.press(cx, Hit::PathMenu, x, y, BTN_LEFT),
                     _ => {
                         let t = self.targets();
@@ -2200,7 +2191,7 @@ impl Files {
         match self.view {
             ViewMode::List => {
                 let k = self.order.iter().position(|&i| self.entries[i].rel == *a)?;
-                Some((b.0 + 120.0, b.1 + 4.0 + k as f32 * ROW - off + ROW / 2.0))
+                Some((b.0 + 120.0, b.1 + k as f32 * ROW - off + ROW / 2.0))
             }
             ViewMode::Grid => {
                 let c = self.gallery.cells.iter().find(|c| self.entries[c.idx].rel == *a)?;

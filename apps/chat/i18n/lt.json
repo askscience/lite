@@ -93,5 +93,15 @@
   "voice.recognitionFailed": "Kalbos atpažinimas nepavyko",
   "voice.playbackUnavailable": "Balso atkūrimas nepasiekiamas",
   "voice.unavailable": "Balsas nepasiekiamas. Vis tiek galite bakstelėti vieną kartą ir rašyti",
-  "common.downloadingModel": "Atsisiunčiamas {model} modelis… {percent}%"
+  "common.downloadingModel": "Atsisiunčiamas {model} modelis… {percent}%",
+  "lite.chat.search": "Ieškoti pokalbiuose",
+  "lite.chat.attach": "Pridėti failų",
+  "lite.chat.dock": "Laikyti šone",
+  "lite.chat.day.today": "Šiandien",
+  "lite.chat.day.yesterday": "Vakar",
+  "lite.chat.day.week": "Šią savaitę",
+  "lite.chat.day.earlier": "Anksčiau",
+  "lite.chat.back": "Atgal",
+  "lite.chat.delete_chat": "Ištrinti pokalbį",
+  "lite.chat.nothing_found": "Nieko nerasta"
 }

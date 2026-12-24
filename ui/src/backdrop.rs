@@ -123,6 +123,8 @@ pub enum Fade {
     None,
     /// The head of a page ([`crate::head::Head::spec`]).
     Head(crate::head::HeadFade),
+    /// A picture with its texts in the middle ([`crate::head::stage`]).
+    Stage(crate::head::StageFade),
 }
 
 /// A backdrop's shape.
@@ -150,7 +152,7 @@ impl Spec {
         match self.fade {
             Fade::Right { picture, .. } => (part(picture, w), h),
             Fade::Down { picture, .. } => (w, part(picture, h)),
-            Fade::Under { .. } | Fade::None | Fade::Head(_) => (w, h),
+            Fade::Under { .. } | Fade::None | Fade::Head(_) | Fade::Stage(_) => (w, h),
         }
     }
 }
@@ -262,6 +264,9 @@ pub fn compose(picture: &Pixmap, spec: &Spec) -> Option<Backdrop> {
     if let Fade::Head(f) = &spec.fade {
         return crate::head::compose(picture, spec, f);
     }
+    if let Fade::Stage(f) = &spec.fade {
+        return crate::head::compose_stage(picture, spec, f);
+    }
     let (w, h) = spec.size();
     let (pw, ph) = (picture.width().min(w) as usize, picture.height().min(h) as usize);
     let grey = spec.look.grey.filter(|_| !matches!(spec.fade, Fade::Under { .. } | Fade::None));
@@ -274,7 +279,7 @@ pub fn compose(picture: &Pixmap, spec: &Spec) -> Option<Backdrop> {
         Fade::Right { text, .. } => (false, w as usize, pw as f32, Some(text * k)),
         Fade::Down { text, .. } => (true, h as usize, ph as f32, Some(text * k)),
         Fade::Under { text } => (true, h as usize, ph as f32, Some(text * k)),
-        Fade::None | Fade::Head(_) => (true, h as usize, f32::INFINITY, None),
+        Fade::None | Fade::Head(_) | Fade::Stage(_) => (true, h as usize, f32::INFINITY, None),
     };
     // In greys a picture is cut before the text.
     let end = match (grey, text) {

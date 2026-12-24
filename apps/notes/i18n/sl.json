@@ -127,5 +127,7 @@
   "plugin.notes.date.months": "jan,feb,mar,apr,maj,jun,jul,avg,sep,okt,nov,dec",
   "plugin.notes.toast.exported": "Shranjeno v {path}",
   "plugin.notes.confirm.cancel": "Prekliči",
-  "plugin.notes.view.pinned": "Pripeto"
+  "plugin.notes.view.pinned": "Pripeto",
+  "lite.notes.back": "Nazaj",
+  "lite.notes.edited.today": "Urejeno danes ob {time}"
 }

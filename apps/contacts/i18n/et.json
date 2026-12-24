@@ -163,5 +163,10 @@
   "plugin.contacts.date.full": "{day}. {month} {year}",
   "plugin.contacts.date.dayMonth": "{day}. {month}",
   "plugin.contacts.file.exported": "Salvestatud: {path}",
-  "lite.contacts.renameGroup": "Nimeta ümber"
+  "lite.contacts.renameGroup": "Nimeta ümber",
+  "lite.contacts.back": "Tagasi",
+  "lite.contacts.write": "Kirjuta e-kiri",
+  "lite.contacts.birthday.today": "Sünnipäev, täna",
+  "lite.contacts.birthday.in.one": "Sünnipäev, {count} päeva pärast",
+  "lite.contacts.birthday.in.other": "Sünnipäev, {count} päeva pärast"
 }

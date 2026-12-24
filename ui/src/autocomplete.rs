@@ -240,7 +240,7 @@ impl Autocomplete {
         let th = theme::current();
         let r = self.rect;
         let radius = th.num("style.control_radius") + 2.0;
-        widgets::card(cv, r, radius, th.color("palette.panel"));
+        crate::glass::card(cv, crate::glass::Kind::Menu, r, radius, th.color("control.menu"));
         // Its keys come from the field it belongs to.
         let _parts = access::quiet(cv);
         let (fg, muted) = (th.color("palette.text"), th.color("palette.muted"));

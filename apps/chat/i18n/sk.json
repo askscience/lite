@@ -93,5 +93,15 @@
   "voice.recognitionFailed": "Rozpoznávanie reči zlyhalo",
   "voice.playbackUnavailable": "Prehrávanie hlasu nie je dostupné",
   "voice.unavailable": "Hlas nie je dostupný. Jediným klepnutím môžete písať",
-  "common.downloadingModel": "Sťahuje sa model {model}… {percent} %"
+  "common.downloadingModel": "Sťahuje sa model {model}… {percent} %",
+  "lite.chat.search": "Hľadať v chatoch",
+  "lite.chat.attach": "Pripojiť súbory",
+  "lite.chat.dock": "Pripnúť na stranu",
+  "lite.chat.day.today": "Dnes",
+  "lite.chat.day.yesterday": "Včera",
+  "lite.chat.day.week": "Tento týždeň",
+  "lite.chat.day.earlier": "Skôr",
+  "lite.chat.back": "Späť",
+  "lite.chat.delete_chat": "Odstrániť chat",
+  "lite.chat.nothing_found": "Nič sa nenašlo"
 }

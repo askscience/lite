@@ -119,5 +119,11 @@
   "plugin.clock.widget.paused": "På pause",
   "plugin.clock.widget.empty": "Ingen alarmer eller timere",
   "plugin.clock.widget.unavailable": "Ur er ikke tilgængeligt",
-  "plugin.clock.editor.weekdays": "man,tir,ons,tor,fre,lør,søn"
+  "plugin.clock.editor.weekdays": "man,tir,ons,tor,fre,lør,søn",
+  "lite.clock.date": "{weekday} {day}. {month}",
+  "lite.clock.weekdays": "mandag,tirsdag,onsdag,torsdag,fredag,lørdag,søndag",
+  "lite.clock.months": "januar,februar,marts,april,maj,juni,juli,august,september,oktober,november,december",
+  "lite.clock.sunrise": "Solopgang kl. {time}",
+  "lite.clock.sunset": "Solnedgang kl. {time}",
+  "lite.clock.next": "næste alarm {when}"
 }

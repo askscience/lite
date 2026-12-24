@@ -1,62 +1,83 @@
-//! Processes: the list pane (column headers that sort, rows, the tree) and the
-//! detail pane (command line, figures, End process and Force quit). Side by
-//! side while the window is wide, one at a time when narrow (`PaneStack`, the
-//! detail slides in with a Back button). LiteAura: `renderProcesses` and
+//! Processes: the list (column heads that sort, rows, the tree) and beside it the process
+//! that is chosen: its graph, its figures, End process, and under More Force quit. Side by
+//! side while the window is wide, one at a time when narrow (`PaneStack`, the process
+//! slides in and the window's top has Back). LiteAura: `renderProcesses` and
 //! `renderDetail` in `web/plugin.js`.
 
-use lite_monitor_core::procs::ProcInfo;
+use lite_monitor_core::procs::{clock_ticks, ProcInfo};
 use lite_ui::app::Cx;
-use lite_ui::button::{Button, ButtonKind};
-use lite_ui::canvas::{clipped, fill_rect};
+use lite_ui::button::{Button, ButtonKind, IconButton, PILL_H, ROUND};
+use lite_ui::canvas::clipped;
 use lite_ui::chart::{self, Tone};
-use lite_ui::data;
-use lite_ui::feedback::{self, Tone as BadgeTone};
 use lite_ui::keys::{self, Key};
-use lite_ui::{i18n, inside, panes, theme, Canvas, Text, Weight, R};
+use lite_ui::parts::{self, ColumnHead, ROW_PAD};
+use lite_ui::text::{baseline, TITLE_SPACING};
+use lite_ui::{data, i18n, inside, theme, top, Canvas, Text, Weight, R};
 
 use crate::model::{self, Col};
-use crate::{icons, paint_panes, Hit, Monitor, Pane};
+use crate::overview::{self, COL_GAP, COL_W, COL_W_NARROW};
+use crate::{paint_panes, Hit, Monitor, Pane};
 
-/// Width of the detail pane beside the list (LiteAura: 260 to 340 px).
-const DETAIL_W: f32 = 340.0;
-const HEAD_H: f32 = 30.0;
-const ROW_H: f32 = 34.0;
-const ROW_H_COMPACT: f32 = 48.0;
-const DBAR: f32 = 52.0;
-const PAD: f32 = 12.0;
-const GAP: f32 = 8.0;
-const INDENT: f32 = 14.0;
-const D_PAD_X: f32 = 14.0;
-const CMD: f32 = 11.5;
-const CMD_LINE: f32 = 16.5;
-const NOTE: f32 = 11.5;
-const NOTE_LINE: f32 = 15.5;
-const BUTTON_H: f32 = 36.0;
+/// The column heads: under the window's top.
+const HEAD_Y: f32 = 66.0;
+const HEAD_H: f32 = 36.1;
+const LETTER: f32 = 36.0;
+/// A step of the tree.
+const INDENT: f32 = 18.0;
+// The chosen process, from the top of its column.
+const BADGE: f32 = 64.0;
+const TITLE: f32 = 28.0;
+const TITLE_LINE: f32 = 30.24;
+const LINE: f32 = 20.3;
+/// Its graph: the tile, and the drawing in it.
+const TILE_H: f32 = 130.3;
+const GRAPH_H: f32 = 64.0;
+/// A row of its names and values.
+const PAIR: f32 = 29.3;
+const CMD: f32 = 12.0;
+const CMD_LINE: f32 = 17.4;
+const NOTE: f32 = 12.5;
+const NOTE_LINE: f32 = 18.1;
+/// Between its parts.
+const SPACE: f32 = 18.0;
+
+type Pairs = Vec<(String, String)>;
 
 /// The laid-out Processes view.
 #[derive(Default)]
 pub struct Lay {
     pub list: R,
     pub detail: R,
-    pub compact: bool,
     pub row_h: f32,
-    /// Columns: which, x from the list's left, width.
+    /// The numbers of the list, from its left: which, x, width.
     pub cols: Vec<(Col, f32, f32)>,
-    // Detail, y from the top of its scrolled body.
-    pub title: String,
+    // The chosen process, y from the top of its column.
     pub has_proc: bool,
-    cmd: String,
-    cmd_lines: Vec<(usize, usize)>,
-    kv_y: f32,
-    note: String,
-    note_lines: Vec<(usize, usize)>,
-    note_y: f32,
+    pad: f32,
+    name: String,
+    ran: String,
+    cpu: String,
+    tile_y: f32,
+    pairs: Pairs,
+    pairs_y: f32,
     pub end_r: R,
-    pub force_r: R,
+    pub more_r: R,
     protected: Option<&'static str>,
     prot_lines: Vec<(usize, usize)>,
     prot_y: f32,
-    body_h: f32,
+    rest: Pairs,
+    rest_y: f32,
+    note: String,
+    note_lines: Vec<(usize, usize)>,
+    note_y: f32,
+    cmd: String,
+    cmd_lines: Vec<(usize, usize)>,
+    cmd_y: f32,
+    h: f32,
+}
+
+fn shown(list: &Pairs) -> Vec<(&str, &str)> {
+    list.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect()
 }
 
 /// Word wrap that also breaks a word longer than the line (a command line's
@@ -100,16 +121,25 @@ impl Monitor {
         } else {
             model::flat_rows(&snap.processes, self.sort, self.search.text(), &mut self.rows);
         }
+        // The panel beside the list is about something from the start: the first row, once
+        // there are figures to sort by.
+        if self.selected.is_none() && self.search.is_empty() {
+            let first = self.rows.first().map(|r| &snap.processes[r.0]);
+            self.selected = first.filter(|p| p.cpu > 0.0 || self.sort.col != model::Col::Cpu).map(|p| (p.pid, p.start));
+        }
     }
 
+    /// Where the rows are: the column heads and the window's top stay over them.
     fn list_body(&self) -> R {
         let l = self.lay.list;
-        (l.0, l.1 + HEAD_H, l.2, (l.3 - HEAD_H).max(0.0))
+        let y = HEAD_Y + theme::line(HEAD_H);
+        (l.0, l.1 + y, l.2, (l.3 - y).max(0.0))
     }
 
+    /// Where the chosen process shows: its column under the window's top.
     fn detail_body(&self) -> R {
         let d = self.lay.detail;
-        (d.0, d.1 + DBAR, d.2, (d.3 - DBAR).max(0.0))
+        (d.0, d.1 + top::H, d.2, (d.3 - top::H).max(0.0))
     }
 
     /// Whether pane `p` takes input (stacked, only the top one).
@@ -119,120 +149,109 @@ impl Monitor {
 
     pub fn layout_list(&mut self) {
         let body = self.body();
-        let compact = self.compact();
-        let stacked = self.panes.is_stacked();
-        self.lay.compact = compact;
-        self.lay.row_h = if compact { ROW_H_COMPACT } else { ROW_H };
-        if stacked {
-            self.lay.list = body;
-            self.lay.detail = body;
-        } else {
-            let dw = DETAIL_W.min(body.2 * 0.5).max(260.0_f32.min(body.2 * 0.5));
-            self.lay.list = (body.0, body.1, body.2 - dw, body.3);
-            self.lay.detail = (body.0 + body.2 - dw, body.1, dw, body.3);
-        }
-        // Columns.
-        let lw = self.lay.list.2;
-        self.lay.cols.clear();
-        let fixed: &[(Col, f32)] = if compact { &[(Col::Cpu, 58.0), (Col::Mem, 76.0)] } else { &[(Col::User, 110.0), (Col::Cpu, 64.0), (Col::Mem, 84.0), (Col::Pid, 64.0)] };
-        let mut fixed_w: f32 = fixed.iter().map(|c| c.1).sum::<f32>() + GAP * fixed.len() as f32;
-        let mut user_w = 110.0;
-        if !compact {
-            // The user column gives up to 50 px before the name gets narrower than 80.
-            let name_w = lw - 2.0 * PAD - fixed_w;
-            if name_w < 80.0 {
-                user_w = (110.0 - (80.0 - name_w)).max(60.0);
-                fixed_w -= 110.0 - user_w;
+        self.lay.row_h = theme::line(parts::ROW_TWO);
+        let beside = parts::details_w(self.w).filter(|_| !self.panes.is_stacked());
+        match beside {
+            None => {
+                self.lay.list = body;
+                self.lay.detail = body;
+            }
+            Some(dw) => {
+                self.lay.list = (body.0, body.1, body.2 - dw, body.3);
+                self.lay.detail = (body.0 + body.2 - dw, body.1, dw, body.3);
             }
         }
-        let name_w = (lw - 2.0 * PAD - fixed_w).max(40.0);
-        let mut x = PAD;
-        self.lay.cols.push((Col::Name, x, name_w));
-        x += name_w + GAP;
-        for &(c, w) in fixed {
-            let w = if c == Col::User { user_w } else { w };
-            self.lay.cols.push((c, x, w));
-            x += w + GAP;
+        // The numbers, from the right; the name has the rest.
+        let narrow = beside.is_none();
+        let pad = parts::page_pad(self.w);
+        let (cw, cols): (f32, &[Col]) = if narrow { (COL_W_NARROW, &[Col::Mem, Col::Cpu]) } else { (COL_W, &[Col::Mem, Col::Cpu, Col::Pid]) };
+        let mut right = self.lay.list.2 - pad;
+        self.lay.cols.clear();
+        for &c in cols {
+            self.lay.cols.push((c, right - cw, cw));
+            right -= cw + COL_GAP;
         }
-        let content = self.rows.len() as f32 * self.lay.row_h + 2.0 + 12.0;
-        self.list_scroll.layout(content, self.list_body().3);
+        self.lay.cols.push((Col::Name, pad, (right - pad).max(40.0)));
+        self.lay.cols.reverse();
+        self.list_scroll.layout(self.rows.len() as f32 * self.lay.row_h + 24.0, self.list_body().3);
         self.layout_detail();
     }
 
     fn layout_detail(&mut self) {
         let d = self.lay.detail;
-        let inner = d.2 - 2.0 * D_PAD_X;
-        let back = if self.panes.is_stacked() { 44.0 } else { 0.0 };
+        self.lay.pad = if self.panes.is_stacked() { parts::page_pad(d.2) } else { parts::DETAILS_PAD };
+        let inner = (d.2 - 2.0 * self.lay.pad).max(40.0);
         let Some(p) = self.current().cloned() else {
             self.lay.has_proc = false;
-            self.lay.title = self.text.fit(i18n::t("plugin.monitor.detail.title"), 15.0, Weight::Medium, d.2 - 2.0 * D_PAD_X - back);
-            self.lay.body_h = self.empty.layout(&self.text, "", inner) + 40.0;
-            self.detail_scroll.layout(self.lay.body_h, self.detail_body().3);
+            self.detail_scroll.layout(0.0, self.detail_body().3);
             return;
         };
-        let l = self.loc;
-        self.lay.has_proc = true;
-        self.lay.title = self.text.fit(&p.name, 15.0, Weight::Medium, d.2 - 2.0 * D_PAD_X - back);
-        let mut y = 12.0;
-        self.lay.cmd.clone_from(&p.cmd);
-        if p.cmd.is_empty() {
-            self.lay.cmd_lines.clear();
-        } else {
-            wrap_anywhere(&self.text, &p.cmd, CMD, Weight::Mono, inner, &mut self.lay.cmd_lines);
-            y += self.lay.cmd_lines.len() as f32 * lite_ui::theme::line(CMD_LINE) + 12.0;
-        }
-        let mem = format!("{} ({})", model::bytes(p.mem as f64, l), model::percent(p.mem_pct, l));
-        let mut rows: Vec<(&str, String)> = vec![
-            (i18n::t("plugin.monitor.col.pid"), p.pid.to_string()),
-            (i18n::t("plugin.monitor.parent"), p.ppid.to_string()),
-            (i18n::t("plugin.monitor.col.user"), p.user.clone()),
-            (i18n::t("plugin.monitor.state"), model::state_label(&p.state)),
-            (i18n::t("plugin.monitor.col.cpu"), model::percent(p.cpu, l)),
-            (i18n::t("plugin.monitor.card.memory"), mem),
-            (i18n::t("plugin.monitor.threads"), model::number(p.threads as f64, 0, l)),
+        let (l, t) = (self.loc, i18n::t);
+        let lay = &mut self.lay;
+        lay.has_proc = true;
+        let snap = self.snap.as_ref();
+        let uptime = snap.map_or(0.0, |s| s.cpu.uptime);
+        lay.ran = i18n::tf("lite.monitor.running", &[("time", &model::age(p.start, clock_ticks() as f64, uptime))]);
+        lay.cpu = format!("{} {}", t("plugin.monitor.col.cpu"), model::percent(p.cpu, l));
+        let mut y = parts::DETAILS_TOP + BADGE + 14.0 + theme::line(TITLE_LINE) + 7.0 + theme::line(LINE) + SPACE;
+        lay.tile_y = y;
+        y += TILE_H + SPACE;
+        // As the row says it, with its number.
+        let parent = snap.and_then(|s| s.processes.iter().find(|q| q.pid == p.ppid)).map_or_else(|| p.ppid.to_string(), |q| format!("{} · {}", q.name, q.pid));
+        lay.pairs = vec![
+            (t("plugin.monitor.col.pid").into(), p.pid.to_string()),
+            (t("plugin.monitor.col.user").into(), p.user.clone()),
+            (t("plugin.monitor.card.memory").into(), model::bytes(p.mem as f64, l)),
+            (t("plugin.monitor.threads").into(), model::number(p.threads as f64, 0, l)),
+            (t("plugin.monitor.parent").into(), parent),
         ];
-        // GPU rows only when the core has GPU figures for it.
+        lay.pairs_y = y;
+        y += lay.pairs.len() as f32 * theme::line(PAIR) - 9.0 + 20.0;
+        let ew = Button::new(t("plugin.monitor.end"), ButtonKind::Danger).width(&self.text).min(inner - ROUND - 8.0);
+        lay.end_r = (lay.pad, y + (ROUND - PILL_H) / 2.0, ew, PILL_H);
+        lay.more_r = (lay.pad + ew + 8.0, y, ROUND, ROUND);
+        y += ROUND + SPACE;
+        let note_line = theme::line(NOTE_LINE);
+        lay.protected = p.protected;
+        lay.prot_lines.clear();
+        if let Some(code) = p.protected {
+            self.text.wrap(model::protected_text(code), NOTE, Weight::Regular, inner, &mut lay.prot_lines);
+            lay.prot_y = y;
+            y += lay.prot_lines.len() as f32 * note_line + SPACE;
+        }
+        // The rest: what the first list leaves out.
+        lay.rest = vec![(t("plugin.monitor.state").into(), model::state_label(&p.state)), (t("plugin.monitor.widget.ram").into(), model::percent(p.mem_pct, l))];
         if let Some(v) = p.gpu_mem.filter(|v| *v > 0) {
-            rows.push((i18n::t("plugin.monitor.vram"), model::bytes(v as f64, l)));
+            lay.rest.push((t("plugin.monitor.vram").into(), model::bytes(v as f64, l)));
         }
         if let Some(b) = p.gpu_busy {
-            rows.push((i18n::t("plugin.monitor.gpuShort"), model::percent(b, l)));
+            lay.rest.push((t("plugin.monitor.gpuShort").into(), model::percent(b, l)));
         }
         if let Some(ai) = p.ai {
-            rows.push((i18n::t("plugin.monitor.aiKind"), ai.to_string()));
+            lay.rest.push((t("plugin.monitor.aiKind").into(), ai.to_string()));
         }
-        self.lay.kv_y = y;
-        y += self.kv.layout(&self.text, rows.iter().map(|(k, v)| (*k, v.as_str())), inner, 0.0) + 12.0;
-        self.lay.note.clear();
-        self.lay.note_lines.clear();
+        lay.rest_y = y;
+        y += lay.rest.len() as f32 * theme::line(PAIR) - 9.0 + SPACE;
+        lay.note.clear();
+        lay.note_lines.clear();
         if p.cpu > 100.0 {
-            let n = model::number(self.snap.as_ref().map(|s| s.cpu.cores.len()).unwrap_or(1) as f64, 0, l);
-            self.lay.note = i18n::tf("plugin.monitor.cpuNote", &[("n", &n)]);
-            self.text.wrap(&self.lay.note, NOTE, Weight::Regular, inner, &mut self.lay.note_lines);
-            self.lay.note_y = y;
-            y += self.lay.note_lines.len() as f32 * lite_ui::theme::line(NOTE_LINE) + 12.0;
+            let n = model::number(snap.map_or(1, |s| s.cpu.cores.len()) as f64, 0, l);
+            lay.note = i18n::tf("plugin.monitor.cpuNote", &[("n", &n)]);
+            self.text.wrap(&lay.note, NOTE, Weight::Regular, inner, &mut lay.note_lines);
+            lay.note_y = y;
+            y += lay.note_lines.len() as f32 * note_line + SPACE;
         }
-        let end = Button::new(i18n::t("plugin.monitor.end"), ButtonKind::Ghost).icon(icons::stop);
-        let force = Button::new(i18n::t("plugin.monitor.force"), ButtonKind::Danger).icon(icons::close);
-        let (ew, fw) = (end.width(&self.text).min(inner), force.width(&self.text).min(inner));
-        let x = D_PAD_X;
-        self.lay.end_r = (x, y, ew, BUTTON_H);
-        if ew + 8.0 + fw <= inner {
-            self.lay.force_r = (x + ew + 8.0, y, fw, BUTTON_H);
-            y += BUTTON_H + 12.0;
-        } else {
-            self.lay.force_r = (x, y + BUTTON_H + 8.0, fw, BUTTON_H);
-            y += 2.0 * BUTTON_H + 8.0 + 12.0;
+        lay.cmd.clone_from(&p.cmd);
+        lay.cmd_lines.clear();
+        if !p.cmd.is_empty() {
+            wrap_anywhere(&self.text, &p.cmd, CMD, Weight::Mono, inner, &mut lay.cmd_lines);
+            lay.cmd_y = y;
+            y += lay.cmd_lines.len() as f32 * theme::line(CMD_LINE) + SPACE;
         }
-        self.lay.protected = p.protected;
-        self.lay.prot_lines.clear();
-        if let Some(code) = p.protected {
-            self.text.wrap(model::protected_text(code), NOTE, Weight::Regular, inner, &mut self.lay.prot_lines);
-            self.lay.prot_y = y;
-            y += self.lay.prot_lines.len() as f32 * lite_ui::theme::line(NOTE_LINE) + 12.0;
-        }
-        self.lay.body_h = y + 6.0;
-        self.detail_scroll.layout(self.lay.body_h, self.detail_body().3);
+        lay.name = p.name;
+        lay.h = y;
+        self.detail_scroll.layout(y - top::H, self.detail_body().3);
+        self.trail.assign(self.trails.of(p.pid, p.start));
     }
 
     /// Scrolls the selected row into view.
@@ -240,20 +259,27 @@ impl Monitor {
         let Some((pid, start)) = self.selected else { return };
         let Some(snap) = &self.snap else { return };
         if let Some(i) = self.rows.iter().position(|r| snap.processes[r.0].pid == pid && snap.processes[r.0].start == start) {
-            let top = 2.0 + i as f32 * self.lay.row_h;
-            self.list_scroll.reveal(top, top + self.lay.row_h);
+            let y = i as f32 * self.lay.row_h;
+            self.list_scroll.reveal(y, y + self.lay.row_h);
         }
     }
 
     fn row_rect(&self, i: usize) -> R {
         let b = self.list_body();
-        (b.0, b.1 + 2.0 + i as f32 * self.lay.row_h - self.list_scroll.offset(), b.2, self.lay.row_h)
+        let x = parts::page_pad(self.w) - ROW_PAD;
+        (b.0 + x, b.1 + i as f32 * self.lay.row_h - self.list_scroll.offset(), b.2 - 2.0 * x, self.lay.row_h)
     }
 
-    /// A detail body rectangle (content coordinates) on the window.
+    /// A rectangle of the chosen process's column on the window.
     fn detail_to_window(&self, r: R) -> R {
-        let b = self.detail_body();
-        (b.0 + r.0, b.1 + r.1 - self.detail_scroll.offset(), r.2, r.3)
+        let d = self.lay.detail;
+        (d.0 + r.0, d.1 + r.1 - self.detail_scroll.offset(), r.2, r.3)
+    }
+
+    /// The head of column `i`: the whole height of the row, to be easy to hit.
+    fn head_rect(&self, i: usize) -> Option<R> {
+        let (_, x, w) = *self.lay.cols.get(i)?;
+        Some((self.lay.list.0 + x, self.lay.list.1 + HEAD_Y, w, theme::line(HEAD_H)))
     }
 
     pub fn list_hit(&self, x: f32, y: f32) -> Option<Hit> {
@@ -261,49 +287,28 @@ impl Monitor {
             return None;
         }
         if self.live(Pane::List) && inside(self.lay.list, x, y) {
-            let l = self.lay.list;
-            if y < l.1 + HEAD_H {
-                return self.lay.cols.iter().position(|(_, cx, w)| x >= l.0 + cx && x < l.0 + cx + w + GAP).map(|i| Hit::Col(i as u8));
+            if let Some(i) = (0..self.lay.cols.len()).find(|i| self.head_rect(*i).is_some_and(|r| inside(r, x, y))) {
+                return Some(Hit::Col(i as u8));
             }
             let b = self.list_body();
             if !inside(b, x, y) {
                 return None;
             }
-            let i = ((y - b.1 - 2.0 + self.list_scroll.offset()) / self.lay.row_h).floor();
-            return (i >= 0.0 && (i as usize) < self.rows.len()).then_some(Hit::Row(i as u32));
+            let i = ((y - b.1 + self.list_scroll.offset()) / self.lay.row_h).floor();
+            return (i >= 0.0 && (i as usize) < self.rows.len() && inside(self.row_rect(i as usize), x, y)).then_some(Hit::Row(i as u32));
         }
-        if self.live(Pane::Detail) && inside(self.lay.detail, x, y) {
-            let d = self.lay.detail;
-            if self.panes.is_stacked() && y < d.1 + DBAR && inside((d.0 + 10.0, d.1 + DBAR / 2.0 - 16.0, 32.0, 32.0), x, y) {
-                return Some(Hit::Back);
-            }
-            if !self.lay.has_proc || !inside(self.detail_body(), x, y) {
-                return None;
-            }
-            if inside(self.detail_to_window(self.lay.end_r), x, y) {
-                return Some(Hit::End);
-            }
-            if inside(self.detail_to_window(self.lay.force_r), x, y) {
-                return Some(Hit::Force);
-            }
+        if self.live(Pane::Detail) && self.lay.has_proc && inside(self.detail_body(), x, y) {
+            return [(self.lay.end_r, Hit::End), (self.lay.more_r, Hit::ProcMore)].into_iter().find(|(r, _)| inside(self.detail_to_window(*r), x, y)).map(|(_, h)| h);
         }
         None
     }
 
     pub fn list_rect_of(&self, h: Hit) -> Option<R> {
         match h {
-            Hit::Col(i) => {
-                let (_, x, w) = *self.lay.cols.get(i as usize)?;
-                let l = self.lay.list;
-                Some((l.0 + x, l.1, w + GAP, HEAD_H))
-            }
+            Hit::Col(i) => self.head_rect(i as usize),
             Hit::Row(i) => Some(self.row_rect(i as usize)),
-            Hit::Back => {
-                let d = self.lay.detail;
-                Some((d.0 + 10.0, d.1 + DBAR / 2.0 - 16.0, 32.0, 32.0))
-            }
             Hit::End => Some(self.detail_to_window(self.lay.end_r)),
-            Hit::Force => Some(self.detail_to_window(self.lay.force_r)),
+            Hit::ProcMore => Some(self.detail_to_window(self.lay.more_r)),
             _ => None,
         }
     }
@@ -369,15 +374,10 @@ impl Monitor {
     // ---------- Painting ----------
 
     pub fn paint_processes(&mut self, cv: &mut Canvas) {
-        let stacked = self.panes.is_stacked();
         paint_panes(self, cv, |m, cv, p| match p {
             Pane::List => m.paint_list(cv),
             Pane::Detail => m.paint_detail(cv),
         });
-        if !stacked {
-            let d = self.lay.detail;
-            fill_rect(cv, d.0, d.1, 1.0, d.3, theme::current().color("control.separator"));
-        }
     }
 
     fn paint_list(&mut self, cv: &mut Canvas) {
@@ -385,91 +385,49 @@ impl Monitor {
         if !cv.visible(l.0, l.1, l.2, l.3) {
             return;
         }
-        let th = theme::current();
-        let (fg, muted) = (th.color("palette.text"), th.color("palette.muted"));
-        let line = th.color("monitor.card_edge");
-        // Column headers.
-        fill_rect(cv, l.0, l.1 + HEAD_H - 1.0, l.2, 1.0, line);
-        let hy = (l.1 + HEAD_H / 2.0 + 10.5 * 0.36).round();
-        for (i, &(col, x, w)) in self.lay.cols.iter().enumerate() {
-            let sorted = self.sort.col == col;
-            let c = if sorted || self.fx.get(Hit::Col(i as u8)) > 0.5 { fg } else { muted };
-            let label = col.label().to_uppercase();
-            let right = col != Col::Name && col != Col::User;
-            let lw = self.text.width(&label, 10.5, Weight::Mono);
-            let arrow = if sorted { 15.0 } else { 0.0 };
-            let lx = if right { l.0 + x + w - lw - arrow } else { l.0 + x };
-            self.text.draw_fit(cv, &label, lx, hy, 10.5, Weight::Mono, c, w - arrow);
-            if sorted {
-                let ax = (lx + lw.min(w - arrow) + 9.0).round();
-                if self.sort.dir < 0 {
-                    lite_ui::icons::chevron_down(cv, ax, l.1 + HEAD_H / 2.0, 12.0, c);
-                } else {
-                    lite_ui::icons::chevron_up(cv, ax, l.1 + HEAD_H / 2.0, 12.0, c);
-                }
-            }
-        }
+        let heads: [ColumnHead; 4] = std::array::from_fn(|i| {
+            let (col, x, w) = self.lay.cols.get(i).copied().unwrap_or((Col::Pid, 0.0, 0.0));
+            ColumnHead { label: if w > 0.0 { col.label() } else { "" }, x: l.0 + x, w, end: col != Col::Name, sorted: self.sort.col == col, hover: self.fx.get(Hit::Col(i as u8)) }
+        });
+        parts::column_heads(cv, &mut self.text, l.1 + HEAD_Y, theme::line(HEAD_H), &heads[..self.lay.cols.len().min(4)]);
         let body = self.list_body();
         let Some(snap) = self.snap.clone() else { return };
         if self.rows.is_empty() {
-            let title = i18n::t("plugin.monitor.noMatch");
-            let w = body.2;
-            let h = self.empty.layout(&self.text, "", w);
-            self.empty.paint(cv, &mut self.text, (body.0, body.1 + 40.0, w, h), icons::search, title, "");
+            self.empty.paint_in(cv, &mut self.text, body, "ui/search", i18n::t("plugin.monitor.noMatch"), "");
             return;
         }
         let off = self.list_scroll.offset();
         let row_h = self.lay.row_h;
-        let first = (((off - 2.0) / row_h).floor().max(0.0)) as usize;
+        let first = (off / row_h).floor().max(0.0) as usize;
         let last = (((off + body.3) / row_h).ceil() as usize + 1).min(self.rows.len());
-        let selected_bg = data::selected_fill();
-        let l_ = self.loc;
-        let cols = self.lay.cols.clone();
-        let compact = self.lay.compact;
-        let (rows, text, fx, sel) = (&self.rows, &mut self.text, &self.fx, self.selected);
+        let loc = self.loc;
+        let rects: Vec<R> = (first..last).map(|i| self.row_rect(i)).collect();
+        let (rows, text, fx, sel, cols) = (&self.rows, &mut self.text, &self.fx, self.selected, &self.lay.cols);
         clipped(cv, body, |cv| {
-            for (i, &(pi, depth)) in rows.iter().enumerate().take(last).skip(first) {
-                let r = (body.0, body.1 + 2.0 + i as f32 * row_h - off, body.2, row_h);
+            for (i, r) in (first..last).zip(rects) {
                 if !cv.visible(r.0, r.1, r.2, r.3) {
                     continue;
                 }
+                let (pi, depth) = rows[i];
                 let p = &snap.processes[pi];
-                if sel == Some((p.pid, p.start)) {
-                    fill_rect(cv, r.0, r.1, r.2, r.3, selected_bg);
-                } else {
-                    data::row_hover(cv, (r.0 + 4.0, r.1, r.2 - 8.0, r.3), fx.get(Hit::Row(i as u32)));
-                }
-                let cy = r.1 + r.3 / 2.0;
-                for &(col, x, w) in &cols {
-                    let x = r.0 + x;
+                let on = sel == Some((p.pid, p.start));
+                data::row_ground(cv, r, on, fx.get(Hit::Row(i as u32)));
+                for &(col, x, w) in cols {
+                    let right = body.0 + x + w;
                     match col {
-                        Col::Name => {
-                            let indent = depth.min(10) as f32 * INDENT;
-                            let nc = if p.protected.is_some() { muted } else { fg };
-                            let name_y = if compact { (r.1 + 21.0).round() } else { (cy + 12.5 * 0.36).round() };
-                            let badge_w = p.ai.map(|a| feedback::badge_width(text, a) + 6.0).unwrap_or(0.0);
-                            let room = (w - indent - badge_w).max(16.0);
-                            let end = text.draw_fit(cv, &p.name, x + indent, name_y, 12.5, Weight::Regular, nc, room);
-                            if let Some(a) = p.ai {
-                                let bw = feedback::badge_width(text, a);
-                                feedback::badge(cv, text, end + 6.0 + bw, name_y - 4.0, a, BadgeTone::Accent);
-                            }
-                            if compact {
-                                let sub = format!("{} · {}", p.user, p.pid);
-                                text.draw_fit(cv, &sub, x + indent, (r.1 + 37.0).round(), 10.5, Weight::Mono, muted, w - indent);
-                            }
+                        Col::Name | Col::User => {
+                            let x = body.0 + x + depth.min(8) as f32 * INDENT;
+                            parts::letter(cv, text, (x, r.1 + (r.3 - LETTER) / 2.0, LETTER, LETTER), &model::letter(&p.name));
+                            let x = x + LETTER + COL_GAP;
+                            overview::named(cv, text, r, x, right - x, &p.name, &p.user, p.ai, on);
                         }
-                        Col::User => {
-                            text.draw_fit(cv, &p.user, x, (cy + 12.5 * 0.36).round(), 12.5, Weight::Regular, muted, w);
+                        Col::Cpu if p.cpu >= 80.0 => {
+                            let ink = chart::tone_color(Tone::Hot, theme::current().color("palette.text"));
+                            text.draw_right(cv, &model::percent(p.cpu, loc), right, baseline(r.1, r.3, 14.0), 14.0, Weight::Medium, ink);
                         }
-                        Col::Cpu | Col::Mem | Col::Pid => {
-                            let (s, c) = match col {
-                                Col::Cpu => (model::percent(p.cpu, l_), chart::tone_color(if p.cpu >= 80.0 { Tone::Hot } else { Tone::Normal }, fg)),
-                                Col::Mem => (model::bytes(p.mem as f64, l_), fg),
-                                _ => (p.pid.to_string(), muted),
-                            };
-                            text.draw_right(cv, &s, x + w, (cy + 11.5 * 0.36).round(), 11.5, Weight::Mono, c);
-                        }
+                        Col::Cpu => _ = parts::row_figure(cv, text, r, right, &model::percent(p.cpu, loc)),
+                        Col::Mem => _ = parts::row_note(cv, text, r, right, &model::bytes(p.mem as f64, loc)),
+                        Col::Pid => _ = parts::row_note(cv, text, r, right, &p.pid.to_string()),
                     }
                 }
             }
@@ -482,57 +440,60 @@ impl Monitor {
         if !cv.visible(d.0, d.1, d.2, d.3) {
             return;
         }
-        let th = theme::current();
-        let (fg, muted) = (th.color("palette.text"), th.color("palette.muted"));
-        // Bar: Back (stacked) and the title.
-        fill_rect(cv, d.0, d.1 + DBAR - 1.0, d.2, 1.0, th.color("monitor.card_edge"));
-        let mut tx = d.0 + D_PAD_X;
-        if self.panes.is_stacked() {
-            panes::back_button(cv, d.0 + 26.0, d.1 + DBAR / 2.0, self.fx.get(Hit::Back));
-            tx = d.0 + 48.0;
+        if !self.panes.is_stacked() {
+            parts::side_ground(cv, d);
         }
-        self.text.draw(cv, &self.lay.title, tx, (d.1 + DBAR / 2.0 + 15.0 * 0.36).round(), 15.0, Weight::Medium, fg);
         let body = self.detail_body();
         if !self.lay.has_proc {
             let key = if self.selected.is_some() { "plugin.monitor.detail.gone" } else { "plugin.monitor.detail.pick" };
-            let h = self.empty.layout(&self.text, "", body.2);
-            self.empty.paint(cv, &mut self.text, (body.0, body.1 + 30.0, body.2, h), icons::list, i18n::t(key), "");
+            self.empty.paint_in(cv, &mut self.text, body, "ui/list", i18n::t(key), "");
             return;
         }
+        let th = theme::current();
+        let (fg, muted) = (th.color("palette.text"), th.color("palette.muted"));
         let off = self.detail_scroll.offset();
-        let (lay, text, kv, fx) = (&self.lay, &mut self.text, &self.kv, &self.fx);
-        let x = body.0 + D_PAD_X;
+        let (lay, text, fx, trail) = (&self.lay, &mut self.text, &self.fx, &self.trail);
+        let w = d.2 - 2.0 * lay.pad;
         clipped(cv, body, |cv| {
-            let top = body.1 - off;
-            let mut y = top + 12.0 + CMD;
-            for &(a, b) in &lay.cmd_lines {
-                if let Some(s) = lay.cmd.get(a..b) {
-                    text.draw(cv, s, x, y.round(), CMD, Weight::Mono, muted);
-                }
-                y += lite_ui::theme::line(CMD_LINE);
+            let (x, top) = (d.0 + lay.pad, d.1 - off);
+            let mut y = top + parts::DETAILS_TOP;
+            parts::letter(cv, text, (x, y, BADGE, BADGE), &model::letter(&lay.name));
+            y += BADGE + 14.0;
+            let line = theme::line(TITLE_LINE);
+            let name = text.fit(&lay.name, TITLE, Weight::Bold, w);
+            text.draw_spaced(cv, &name, x, baseline(y, line, TITLE), TITLE, Weight::Bold, TITLE_SPACING, fg);
+            y += line + 7.0;
+            text.draw_fit(cv, &lay.ran, x, baseline(y, theme::line(LINE), 14.0), 14.0, Weight::Regular, muted, w);
+            let tile = (x, top + lay.tile_y, w, TILE_H);
+            parts::tile(cv, tile);
+            text.draw_fit(cv, &lay.cpu, x + parts::TILE_X, baseline(tile.1 + parts::TILE_Y, LINE, 14.0), 14.0, Weight::Bold, fg, w - 2.0 * parts::TILE_X);
+            let graph = (x + parts::TILE_X, tile.1 + tile.3 - parts::TILE_Y - GRAPH_H, w - 2.0 * parts::TILE_X, GRAPH_H);
+            // A quiet process stays low; one that works fills the graph.
+            chart::sparkline(cv, graph, trail, chart::scale_max(trail.iter(), false, 25.0), model::TRAIL, None);
+            parts::pairs(cv, text, x, top + lay.pairs_y, w, PAIR, &shown(&lay.pairs));
+            let off = lay.protected.is_some();
+            let at = |r: R| (d.0 + r.0, top + r.1, r.2, r.3);
+            Button::new(i18n::t("plugin.monitor.end"), ButtonKind::Danger).disabled(off).paint(cv, text, at(lay.end_r), fx.get(Hit::End));
+            let more = at(lay.more_r);
+            lite_ui::access::add(cv, more, || lite_ui::access::Info::button(i18n::t("lite.monitor.more")).disabled(off));
+            {
+                let _q = lite_ui::access::quiet(cv);
+                IconButton::new("ui/more").soft().disabled(off).paint(cv, more, fx.get(Hit::ProcMore));
             }
-            kv.paint(cv, text, x, top + lay.kv_y, body.2 - 2.0 * D_PAD_X, |_| 0.0, |_| fg);
-            let mut y = top + lay.note_y + NOTE;
-            for &(a, b) in &lay.note_lines {
-                if let Some(s) = lay.note.get(a..b) {
-                    text.draw(cv, s, x, y.round(), NOTE, Weight::Regular, muted);
-                }
-                y += lite_ui::theme::line(NOTE_LINE);
-            }
-            let disabled = lay.protected.is_some();
-            let at = |r: R| (body.0 + r.0, top + r.1, r.2, r.3);
-            Button::new(i18n::t("plugin.monitor.end"), ButtonKind::Ghost).icon(icons::stop).disabled(disabled).paint(cv, text, at(lay.end_r), fx.get(Hit::End));
-            Button::new(i18n::t("plugin.monitor.force"), ButtonKind::Danger).icon(icons::close).disabled(disabled).paint(cv, text, at(lay.force_r), fx.get(Hit::Force));
-            if let Some(code) = lay.protected {
-                let msg = model::protected_text(code);
-                let mut y = top + lay.prot_y + NOTE;
-                for &(a, b) in &lay.prot_lines {
-                    if let Some(s) = msg.get(a..b) {
-                        text.draw(cv, s, x, y.round(), NOTE, Weight::Regular, muted);
+            let lines = |cv: &mut Canvas, text: &mut Text, s: &str, lines: &[(usize, usize)], y: f32, size: f32, step: f32, w: Weight| {
+                let step = theme::line(step);
+                for (i, &(a, b)) in lines.iter().enumerate() {
+                    if let Some(s) = s.get(a..b) {
+                        text.draw(cv, s, x, baseline(top + y + i as f32 * step, step, size), size, w, muted);
                     }
-                    y += lite_ui::theme::line(NOTE_LINE);
                 }
+            };
+            if let Some(code) = lay.protected {
+                lines(cv, text, model::protected_text(code), &lay.prot_lines, lay.prot_y, NOTE, NOTE_LINE, Weight::Regular);
             }
+            parts::pairs(cv, text, x, top + lay.rest_y, w, PAIR, &shown(&lay.rest));
+            lines(cv, text, &lay.note, &lay.note_lines, lay.note_y, NOTE, NOTE_LINE, Weight::Regular);
+            lines(cv, text, &lay.cmd, &lay.cmd_lines, lay.cmd_y, CMD, CMD_LINE, Weight::Mono);
         });
         self.detail_scroll.paint_bar(cv, body);
     }

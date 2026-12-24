@@ -4,24 +4,39 @@
 //! layout finds there (a binary search), and the thumbnails missing from
 //! that range are asked for once.
 
-use lite_ui::button::{icon_button, tool_button, IconButton};
+use lite_ui::button::tool_button;
 use lite_ui::canvas::{blend_pixmap_px, clipped, fill_rect, fill_ring, fill_rrect, shadow};
-use lite_ui::compact::is_compact;
-use lite_ui::data::{nav_icon, nav_row, row_ground, selected_fill, NAV_ICON, NAV_ICON_X};
-use lite_ui::feedback::Tone;
-use lite_ui::field::{self, SEARCH_H};
+use lite_ui::compact::Action;
+use lite_ui::data::{nav_icon, nav_row, row_ground, NAV_ICON, NAV_ICON_X};
+use lite_ui::feedback::{self, Tone};
+use lite_ui::field;
 use lite_ui::icons::{self, IconFn};
 use lite_ui::media::{self, Shape};
 use lite_ui::overlay::Modal;
 use lite_ui::panes::{self, Frame};
-use lite_ui::tabs::{self, Tab};
+use lite_ui::parts::{self, ColumnHead};
+use lite_ui::text::baseline as line_at;
 use lite_ui::tiny_skia::{Color, Pixmap};
-use lite_ui::{icon, rgba, theme, widgets, Canvas, Text, Weight, R};
+use lite_ui::top::{self, Fill, Mini};
+use lite_ui::{color, icon, rgba, theme, Canvas, Text, Weight, R};
 
 use crate::gallery::{self, Kind};
 use crate::model::{self, Class, ClipOp, Entry, SortKey, TypeFilter, RECENT};
 use crate::thumbs::{Req, Source, Thumbs};
-use crate::{look, t, DHit, Dialog, Drag, Files, Hit, Pane, PlaceKind, ViewMode, COLHEAD, HEADER, ROW, SIDE_OPEN, SIDE_RAIL, STATUS};
+use crate::{look, t, DHit, Dialog, Drag, Files, Hit, Pane, PlaceKind, ViewMode, COLHEAD, CRUMBS, HEADER, ROW, SIDE_OPEN, SIDE_RAIL};
+
+/// From the top of the folder's body to its first row of cells.
+pub const BODY_TOP: f32 = parts::SIDE_TOP - HEADER;
+/// The corners of a cell of the grid, and of the box in it.
+const CELL_R: f32 = 14.0;
+const BOX_R: f32 = 12.0;
+/// The glyph of a folder and of a file in its box.
+const FOLDER_GLYPH: f32 = 28.0;
+const FILE_GLYPH: f32 = 20.0;
+/// The tile with the disk's free space.
+const DISK_H: f32 = 87.0;
+/// The line with what is selected.
+const STATUS: f32 = 30.0;
 
 macro_rules! glyphs {
     ($($f:ident => $name:literal,)*) => {
@@ -32,7 +47,6 @@ macro_rules! glyphs {
 }
 
 glyphs! {
-    ic_video => "ui/video",
     ic_eject => "ui/eject",
 }
 
@@ -51,12 +65,9 @@ pub fn folder_icon(name: &str) -> &'static str {
     }
 }
 
-/// The base set draws every special folder alike, so the places name theirs
-/// by content instead (LiteAura's `CONTENT_GLYPHS`); a coloured set keeps them.
+/// The places name theirs by content (LiteAura's `CONTENT_GLYPHS`), in the ink of the
+/// column whatever the icon set.
 pub fn place_icon(name: &'static str) -> &'static str {
-    if name == "ui/folder" || icon::exists(name) {
-        return name;
-    }
     match name {
         "ui/folder-desktop" => "ui/monitor",
         "ui/folder-documents" => "ui/doc",
@@ -80,7 +91,7 @@ pub fn entry_icon(e: &Entry) -> &'static str {
     }
     match e.class {
         Class::Image => "ui/image",
-        Class::Pdf => "ui/doc",
+        Class::Pdf | Class::Office | Class::Text => "ui/doc",
         Class::Video => "ui/video",
         Class::Audio => "ui/music",
         Class::Archive => "ui/archive",
@@ -103,30 +114,51 @@ pub fn draw_icon(cv: &mut Canvas, name: &str, cx: f32, cy: f32, s: f32, c: Color
     }
 }
 
-/// The gallery's padding (x, top) for a body `w` wide.
-pub fn gallery_pad(w: f32) -> (f32, f32) {
-    if w < 560.0 {
-        (6.0, 8.0)
-    } else {
-        (22.0, 12.0)
-    }
-}
-
 pub fn baseline(r: R, size: f32) -> f32 {
     (r.1 + r.3 / 2.0 + size * 0.36).round()
 }
 
-fn filter_tabs() -> [Tab<'static>; 4] {
-    [
-        Tab { label: t("plugin.files.filter.all"), icon: icons::grid },
-        Tab { label: t("plugin.files.filter.photo"), icon: icons::image },
-        Tab { label: t("plugin.files.filter.video"), icon: ic_video },
-        Tab { label: t("plugin.files.filter.doc"), icon: icons::doc },
-    ]
+/// The blue of folders, the same on every ground.
+fn folder_blue() -> Color {
+    rgba(0x52, 0x94, 0xe2, 1.0)
 }
 
-fn filter_index(f: TypeFilter) -> usize {
-    TypeFilter::ALL.iter().position(|x| *x == f).unwrap_or(0)
+impl Files {
+    /// Whether the search is open: a field in the top.
+    pub fn view_searching(&self) -> bool {
+        self.search.focused || !self.search.is_empty()
+    }
+}
+
+/// The rows of the list, from their left edge to the right one (the hover of a row
+/// reaches a little past the page's padding).
+pub fn row_span(f: &Files) -> (f32, f32) {
+    let (b, pad) = (f.lay.body, f.lay.pad - parts::ROW_PAD);
+    (b.0 + pad, b.0 + b.2 - pad)
+}
+
+/// What the window puts in its top.
+fn fill(f: &Files) -> Fill<'static, Hit> {
+    let stacked = f.panes.is_stacked();
+    let places = stacked && f.panes.top() == Pane::Places;
+    let mut actions = Vec::with_capacity(3);
+    if f.select_mode {
+        actions.push(Action::named(Hit::Done, "ui/check", t("plugin.files.toolbar.done")).active(true));
+    }
+    if !places {
+        let icon = if f.view == ViewMode::Grid { "ui/grid" } else { "ui/list" };
+        actions.push(Action::named(Hit::ViewToggle, icon, t("plugin.files.toolbar.toggleView")));
+    }
+    // More is always there, with a menu of the window's own (`Files::app_entries`).
+    actions.push(Action::named(Hit::More, "ui/more", t("plugin.files.toolbar.menu")).in_menu());
+    let back = if stacked { (!places).then_some(Hit::PaneBack) } else { (!f.history.back.is_empty()).then_some(Hit::Back) };
+    Fill {
+        back: back.map(|h| (h, t("plugin.files.toolbar.back"))),
+        search: Some((Hit::Search, t("plugin.files.toolbar.search"))),
+        searching: f.view_searching(),
+        actions,
+        ..Fill::default()
+    }
 }
 
 /// The narrowest window with room for the preview at the side.
@@ -136,136 +168,78 @@ const PANEL_MIN: f32 = 760.0;
 
 pub fn layout(f: &mut Files) {
     let (w, h) = (f.w, f.h);
-    let compact = is_compact(w);
     let stacked = f.panes.is_stacked();
-    let mut l = crate::Lay { compact, stacked, ..Default::default() };
-    let cy = HEADER / 2.0;
-    let btn = |x: f32| (x, cy - 17.0, 34.0, 34.0);
-    // The window controls come first (lite-ui's chrome): the header starts after them.
-    let left = lite_ui::chrome::INSET;
+    let mut l = crate::Lay { stacked, pad: parts::page_pad(w), panel_fits: w >= PANEL_MIN, ..Default::default() };
+    let filled = fill(f);
+    f.top.layout(&f.text, w, &filled);
     let drive = model::volume_id(&f.cwd).and_then(|id| f.volumes.iter().find(|v| v.id == id)).map(|v| v.label.clone());
     l.crumb_items = model::crumbs(&f.cwd, f.home_label(), t("plugin.files.place.trash"), t("plugin.files.place.recent"), drive.as_deref());
-    let places_pane = stacked && f.panes.top() == Pane::Places && !f.panes.running();
-    if compact {
-        l.more = btn(w - 8.0 - 34.0);
-        let mut right = l.more.0 - 4.0;
-        if f.select_mode {
-            l.done = btn(right - 34.0);
-            right = l.done.0 - 4.0;
-        }
-        let mut x = left;
-        if stacked && f.panes.top() == Pane::Folder {
-            l.pane_back = (left - 2.0, cy - 16.0, 32.0, 32.0);
-            x = left + 34.0;
-        }
-        if places_pane {
-            l.title = t("plugin.files.appName").to_string();
-        } else {
-            let sw = (right - x - 8.0).min(220.0);
-            let open = f.search.focused || !f.search.is_empty();
-            if open {
-                l.search = (x, cy - SEARCH_H / 2.0, (right - x - 4.0).max(60.0), SEARCH_H);
-            } else {
-                l.search = (right - 34.0, cy - 17.0, 34.0, 34.0);
-                let name_w = (l.search.0 - 6.0 - x).max(0.0);
-                l.path_menu = (x, cy - 16.0, name_w, 32.0);
-                let _ = sw;
-            }
-        }
-    } else {
-        l.back = btn(left - 4.0);
-        l.fwd = btn(left + 32.0);
-        l.more = btn(w - 8.0 - 34.0);
-        let mut right = l.more.0 - 2.0;
-        if f.select_mode {
-            l.done = btn(right - 34.0);
-            right = l.done.0 - 2.0;
-        }
-        l.view_menu = (right - 22.0, cy - 17.0, 22.0, 34.0);
-        l.view_toggle = btn(l.view_menu.0 - 34.0);
-        // The side panel's button, where the panel has room.
-        let mut end = l.view_toggle.0;
-        if w >= PANEL_MIN {
-            l.panel_toggle = btn(end - 36.0);
-            end = l.panel_toggle.0;
-        }
-        let room = end - 8.0 - 86.0;
-        let sw = (room * 0.32).clamp(150.0, 260.0);
-        l.search = (end - 10.0 - sw, cy - SEARCH_H / 2.0, sw, SEARCH_H);
-        let tabs = filter_tabs();
-        let lw = (l.search.0 - 10.0 - 86.0 - 160.0).clamp(4.0 * 34.0, 4.0 * 104.0);
-        let mut fr = (l.search.0 - 10.0 - lw, cy - 16.0, lw, 32.0);
-        l.filter_labels = tabs::labels_fit(&f.text, fr, &tabs);
-        if !l.filter_labels {
-            fr = (l.search.0 - 10.0 - 4.0 * 34.0, cy - 16.0, 4.0 * 34.0, 32.0);
-        }
-        l.filter = fr;
-        let end = l.filter.0 - 12.0;
-        layout_crumbs(f, &mut l, left + 72.0, end);
-    }
     // Panes.
-    let top = HEADER;
+    let mut y = HEADER;
     if stacked {
-        l.side = (0.0, top, w, h - top);
-        l.main = (0.0, top, w, h - top);
+        l.side = (0.0, y, w, h - y);
+        l.side_view = l.side;
+        l.main = l.side;
     } else {
         let sw = if f.places_open { SIDE_OPEN } else { SIDE_RAIL };
-        l.side = (0.0, top, sw, h - top);
-        let pw = if f.panel && w >= PANEL_MIN { (w * 0.3).clamp(260.0, 420.0).round() } else { 0.0 };
-        l.main = (sw + 1.0, top, w - sw - 1.0 - pw, h - top);
+        l.side = (0.0, 0.0, sw, h);
+        l.side_view = (0.0, y, sw, h - y);
+        let pw = if f.panel && l.panel_fits { (w * 0.3).clamp(260.0, 420.0).round() } else { 0.0 };
+        l.main = (sw, y, w - sw - pw, h - y);
         if pw > 0.0 {
-            l.panel = (w - pw, top, pw, h - top);
+            l.panel = (w - pw, y, pw, h - y);
         }
     }
     let m = l.main;
-    l.status = (m.0, m.1 + m.3 - STATUS, m.2, STATUS);
-    if f.view == ViewMode::List {
-        l.cols = (m.0, m.1, m.2, COLHEAD);
-        l.body = (m.0, m.1 + COLHEAD, m.2, m.3 - COLHEAD - STATUS);
-    } else {
-        l.cols = (m.0, m.1, 0.0, 0.0);
-        l.body = (m.0, m.1, m.2, m.3 - STATUS);
+    // The path, where the places do not say it: in a folder that is none of them, and
+    // over any but the home while they are out of sight.
+    let is_place = f.places.iter().any(|p| p.kind != PlaceKind::Sep && p.path == f.cwd);
+    if !f.searching && if stacked { !f.cwd.is_empty() } else { !is_place } {
+        let (from, to) = (m.0 + l.pad - 8.0, m.0 + m.2 - l.pad);
+        layout_crumbs(f, &mut l, from, to, y + 5.0);
+        y += CRUMBS;
     }
-    l.show_when = l.body.2 >= 480.0;
-    let right = l.body.0 + l.body.2 - 20.0;
+    if f.view == ViewMode::List {
+        l.cols = (m.0, y + 4.0, m.2, COLHEAD);
+        y += 4.0 + COLHEAD;
+    }
+    l.body = (m.0, y, m.2, (h - y).max(0.0));
+    let right = m.0 + m.2 - l.pad;
+    l.status = (m.0 + l.pad, h - 16.0 - STATUS, (m.2 - 2.0 * l.pad).min(420.0), STATUS);
+    l.show_when = m.2 - 2.0 * l.pad >= 480.0;
     l.col_when = if l.show_when { right - 150.0 } else { right };
-    l.col_size = if l.show_when { l.col_when - 18.0 } else { right };
+    l.col_size = if l.show_when { l.col_when - 24.0 } else { right };
     // Places.
     let open = stacked || f.places_open;
-    let s = l.side;
-    let mut y = s.1 + 8.0;
+    let s = l.side_view;
+    let mut y = parts::SIDE_TOP;
+    let pad = if open { parts::SIDE_PAD } else { 8.0 };
     for p in &f.places {
-        if p.kind == PlaceKind::Sep {
-            l.places.push((s.0 + 12.0, y, s.2 - 24.0, 13.0));
-            y += 13.0;
-        } else if open {
-            l.places.push((s.0 + 8.0, y, s.2 - 16.0, 34.0));
-            y += 36.0;
-        } else {
-            l.places.push((s.0 + 8.0, y, s.2 - 16.0, 38.0));
-            y += 40.0;
-        }
+        let h = if p.kind == PlaceKind::Sep { 14.0 } else { parts::ROW_ONE };
+        l.places.push((s.0 + pad, y, s.2 - 2.0 * pad, h));
+        y += h;
     }
-    let foot = if stacked { 0.0 } else { 52.0 };
-    f.side_scroll.layout(y - s.1 + 8.0, s.3 - foot);
-    l.rail_toggle = if stacked { (0.0, 0.0, 0.0, 0.0) } else { (s.0 + 12.0, s.1 + s.3 - 44.0, 36.0, 36.0) };
+    if open && f.space.is_some() {
+        l.disk = (s.0 + 16.0, y + 16.0, s.2 - 32.0, DISK_H);
+        y += 16.0 + DISK_H;
+    }
+    f.side_scroll.layout(y - s.1 + 16.0, s.3);
     f.lay = l;
 }
 
-fn layout_crumbs(f: &Files, l: &mut crate::Lay, x0: f32, x1: f32) {
+fn layout_crumbs(f: &Files, l: &mut crate::Lay, x0: f32, x1: f32, y: f32) {
     let items = &l.crumb_items;
     let n = items.len();
-    let widths: Vec<f32> = items.iter().enumerate().map(|(i, (s, _))| f.text.width(s, 13.5, if i + 1 == n { Weight::Medium } else { Weight::Regular }) + 16.0).collect();
+    let widths: Vec<f32> = items.iter().enumerate().map(|(i, (s, _))| f.text.width(s, CRUMB, if i + 1 == n { Weight::Bold } else { Weight::Regular }) + 16.0).collect();
     const SEP: f32 = 14.0;
     const CHEV: f32 = 22.0;
     let total: f32 = widths.iter().sum::<f32>() + SEP * n.saturating_sub(1) as f32 + CHEV;
     let room = (x1 - x0).max(0.0);
-    let cy = HEADER / 2.0;
     let mut first = 0;
     let mut ellipsis = false;
     if total > room && n > 1 {
         // "… / parent / current": drop crumbs from the left until it fits.
-        let ell = f.text.width("…", 13.5, Weight::Regular) + 16.0 + SEP;
+        let ell = f.text.width("…", CRUMB, Weight::Regular) + 16.0 + SEP;
         let mut used = total + ell;
         while first < n - 1 && used > room {
             used -= widths[first] + SEP;
@@ -275,19 +249,22 @@ fn layout_crumbs(f: &Files, l: &mut crate::Lay, x0: f32, x1: f32) {
     }
     let mut x = x0;
     if ellipsis {
-        let ew = f.text.width("…", 13.5, Weight::Regular) + 16.0;
-        l.path_menu = (x, cy - 15.0, ew, 30.0);
+        let ew = f.text.width("…", CRUMB, Weight::Regular) + 16.0;
+        l.path_menu = (x, y, ew, 30.0);
         x += ew + SEP;
     }
     for (i, &wi) in widths.iter().enumerate().take(n).skip(first) {
         let w = if i + 1 == n { wi.min((x1 - x - CHEV).max(30.0)) } else { wi };
-        l.crumbs.push(((x, cy - 15.0, w, 30.0), i));
+        l.crumbs.push(((x, y, w, 30.0), i));
         x += w + if i + 1 < n { SEP } else { 0.0 };
     }
     if !ellipsis && f.cwd != RECENT {
-        l.path_menu = (x, cy - 15.0, CHEV, 30.0);
+        l.path_menu = (x, y, CHEV, 30.0);
     }
 }
+
+/// Size of the path's words.
+const CRUMB: f32 = 14.0;
 
 // ---------- painting ----------
 
@@ -307,7 +284,6 @@ pub fn paint(f: &mut Files, cv: &mut Canvas) {
     // Inside the card's rounded corners.
     let inset = 0.3 * th.num("style.radius") + 1.0;
     cv.cover(over.map(|x| (x.card.0 + inset, x.card.1 + inset, x.card.2 - 2.0 * inset, x.card.3 - 2.0 * inset)));
-    paint_header(f, cv, &mut hits);
     let mut want = Vec::new();
     if f.lay.stacked {
         let area = f.lay.main;
@@ -324,11 +300,10 @@ pub fn paint(f: &mut Files, cv: &mut Canvas) {
         }
     } else {
         paint_pane(f, cv, &mut hits, &mut want, Pane::Places);
-        let s = f.lay.side;
-        fill_rect(cv, s.0 + s.2, s.1, 1.0, s.3, th.color("control.separator"));
         paint_pane(f, cv, &mut hits, &mut want, Pane::Folder);
         paint_panel(f, cv, &mut hits);
     }
+    paint_top(f, cv, &mut hits);
     cv.cover(None);
     f.modal_from = hits.len();
     paint_drag(f, cv);
@@ -381,134 +356,59 @@ fn paint_pane(f: &mut Files, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>, want: &m
     }
 }
 
-fn paint_header(f: &mut Files, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
-    let th = theme::current();
-    let (fg, muted, faint) = (th.color("palette.text"), th.color("palette.muted"), th.color("palette.faint"));
-    let w = f.w;
-    let cy = HEADER / 2.0;
-    if cv.visible(0.0, 0.0, w, HEADER) {
-        fill_rect(cv, 0.0, HEADER - 1.0, w, 1.0, th.color("control.separator"));
-    }
-    let l = &f.lay;
+/// Whether the folder is scrolled so far that the top names it.
+pub fn barred(f: &Files) -> bool {
+    f.folder_live() && top::scrolled(f.scroll.offset())
+}
+
+fn paint_top(f: &mut Files, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
+    let filled = fill(f);
+    hits.extend(f.top.hits().map(|(r, h)| (r, h.unwrap_or(Hit::More))));
+    let title = if f.searching { t("plugin.files.toolbar.search") } else { f.lay.crumb_items.last().map_or("", |c| c.0.as_str()) };
+    let barred = barred(f);
     let fx = &f.fx;
-    let tool = |cv: &mut Canvas, r: R, icon: IconFn, color: Color, h: Hit| {
-        tool_button(cv, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, 32.0, icon, color, fx.get(h));
-    };
-    if l.back.2 > 0.0 {
-        let on = !f.history.back.is_empty();
-        hits.push((l.back, Hit::Back));
-        tool(cv, l.back, icons::arrow_left, if on { muted } else { faint }, Hit::Back);
-        let on = !f.history.forward.is_empty();
-        hits.push((l.fwd, Hit::Fwd));
-        let r = l.fwd;
-        if cv.visible(r.0, r.1, r.2, r.3) {
-            icon_button(cv, r.0 + r.2 / 2.0, cy, 32.0, fx.get(Hit::Fwd));
-            mirrored_icon(cv, "ui/arrow-left", r.0 + r.2 / 2.0, cy, 19.0, if on { muted } else { faint });
-        }
-    }
-    if l.pane_back.2 > 0.0 {
-        hits.push((l.pane_back, Hit::PaneBack));
-        panes::back_button(cv, l.pane_back.0 + l.pane_back.2 / 2.0, cy, fx.get(Hit::PaneBack));
-    }
-    if !l.title.is_empty() {
-        f.text.draw(cv, &l.title, 16.0, cy + 5.0, 15.0, Weight::Medium, fg);
-    }
-    // The path.
-    let n = l.crumb_items.len();
-    if l.compact {
-        let r = l.path_menu;
-        if r.2 > 30.0 {
-            hits.push((r, Hit::PathMenu));
-            widgets::highlight(cv, r, 8.0, 0.07, fx.get(Hit::PathMenu));
-            let label = l.crumb_items.last().map(|c| c.0.as_str()).unwrap_or("");
-            let end = f.text.draw_fit(cv, label, r.0 + 6.0, baseline(r, 14.5), 14.5, Weight::Medium, fg, r.2 - 30.0);
-            if f.cwd != RECENT || n > 1 {
-                icons::chevron_down(cv, end + 10.0, cy, 14.0, muted);
-            }
-        }
-    } else {
-        for (k, &(r, i)) in l.crumbs.iter().enumerate() {
-            let current = i + 1 == n;
-            let h = Hit::Crumb(i as u16);
-            if !(current && f.cwd == RECENT) {
-                hits.push((r, if current { Hit::PathMenu } else { h }));
-            }
-            let hover = fx.get(if current { Hit::PathMenu } else { h });
-            widgets::highlight(cv, r, 8.0, 0.07, hover);
-            let label = &l.crumb_items[i].0;
-            let wgt = if current { Weight::Medium } else { Weight::Regular };
-            let color = if current || hover > 0.5 { fg } else { muted };
-            f.text.draw_fit(cv, label, r.0 + 8.0, baseline(r, 13.5), 13.5, wgt, color, r.2 - 16.0);
-            if !current {
-                f.text.draw(cv, "/", r.0 + r.2 + 3.0, baseline(r, 13.5), 13.5, Weight::Regular, faint);
-            }
-            let _ = k;
-        }
-        let pm = l.path_menu;
-        if pm.2 > 0.0 {
-            hits.push((pm, Hit::PathMenu));
-            let first = l.crumbs.first().map(|c| c.0 .0).unwrap_or(0.0);
-            if pm.0 < first {
-                widgets::highlight(cv, pm, 8.0, 0.07, fx.get(Hit::PathMenu));
-                f.text.draw(cv, "…", pm.0 + 8.0, baseline(pm, 13.5), 13.5, Weight::Regular, muted);
-                f.text.draw(cv, "/", pm.0 + pm.2 + 3.0, baseline(pm, 13.5), 13.5, Weight::Regular, faint);
-            } else {
-                icons::chevron_down(cv, pm.0 + pm.2 / 2.0, cy, 14.0, muted);
-            }
-        }
-        // The type filter.
-        let tabs = filter_tabs();
-        for i in 0..4 {
-            hits.push((tabs::rect(l.filter, 4, i), Hit::Filter(i as u8)));
-        }
-        tabs::paint(cv, &mut f.text, l.filter, &tabs, filter_index(f.filter), l.filter_labels, |i| fx.get(Hit::Filter(i as u8)));
-        // The view switch.
-        hits.push((l.view_toggle, Hit::ViewToggle));
-        tool(cv, l.view_toggle, if f.view == ViewMode::Grid { icons::grid } else { icons::list }, muted, Hit::ViewToggle);
-        if l.panel_toggle.2 > 0.0 {
-            hits.push((l.panel_toggle, Hit::PanelToggle));
-            tool(cv, l.panel_toggle, icons::eye, if f.panel { th.color("palette.accent") } else { muted }, Hit::PanelToggle);
-        }
-        hits.push((l.view_menu, Hit::ViewMenu));
-        let r = l.view_menu;
-        IconButton::new("ui/chevron-down").corner(8.0).size(13.0).color(muted).paint(cv, r, fx.get(Hit::ViewMenu));
-    }
-    // The search.
-    let s = l.search;
-    if s.2 > 40.0 {
-        hits.push((s, Hit::Search));
-        let parts = field::search_bar(cv, &mut f.text, s, &f.search, t("plugin.files.search.placeholder"), fx.get(Hit::Search), fx.get(Hit::SearchClear));
+    f.top.paint(cv, &mut f.text, &filled, Some(Mini { picture: None, title }), barred, |h| fx.get(h), fx.get(Hit::More));
+    if let Some(r) = f.top.field {
+        hits.push((r, Hit::Search));
+        let parts = field::search_bar(cv, &mut f.text, r, &f.search, t("plugin.files.search.placeholder"), fx.get(Hit::Search), fx.get(Hit::SearchClear));
         if let Some(c) = parts.clear {
             hits.push((c, Hit::SearchClear));
         }
-    } else if s.2 > 0.0 {
-        hits.push((s, Hit::Search));
-        tool(cv, s, icons::search, muted, Hit::Search);
     }
-    if l.done.2 > 0.0 {
-        hits.push((l.done, Hit::Done));
-        tool(cv, l.done, icons::check, th.color("palette.accent"), Hit::Done);
-    }
-    hits.push((l.more, Hit::More));
-    tool(cv, l.more, icons::more, muted, Hit::More);
 }
 
-/// An icon drawn mirrored (Forward is Back's arrow turned round, as in LiteAura).
-fn mirrored_icon(cv: &mut Canvas, name: &str, cx: f32, cy: f32, s: f32, c: Color) {
-    let side = s.round() as u32;
-    let Some(pm) = icon::pixmap(name, side, c) else { return };
-    let (x0, y0) = ((cx - side as f32 / 2.0).round() as i32, (cy - side as f32 / 2.0).round() as i32);
-    if let Some(mut flip) = lite_ui::tiny_skia::Pixmap::new(pm.width(), pm.height()) {
-        let w = pm.width() as usize;
-        let src = pm.data();
-        let dst = flip.data_mut();
-        for row in 0..pm.height() as usize {
-            for col in 0..w {
-                let (si, di) = ((row * w + col) * 4, (row * w + (w - 1 - col)) * 4);
-                dst[di..di + 4].copy_from_slice(&src[si..si + 4]);
-            }
+/// The path of a folder that is no place.
+fn paint_crumbs(f: &mut Files, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
+    let l = &f.lay;
+    let Some(&(first, _)) = l.crumbs.first() else { return };
+    let th = theme::current();
+    let (fg, muted) = (th.color("palette.text"), th.color("palette.muted"));
+    let fx = &f.fx;
+    let n = l.crumb_items.len();
+    for &(r, i) in &l.crumbs {
+        let current = i + 1 == n;
+        let h = if current { Hit::PathMenu } else { Hit::Crumb(i as u16) };
+        if !(current && f.cwd == RECENT) {
+            hits.push((r, h));
         }
-        blend_pixmap_px(cv, flip.as_ref(), 0, 0, flip.width(), flip.height(), x0, y0);
+        let hover = fx.get(h);
+        lite_ui::data::row_hover(cv, r, hover);
+        let (wgt, ink) = if current { (Weight::Bold, fg) } else { (Weight::Regular, color::mix(muted, fg, hover)) };
+        f.text.draw_fit(cv, &l.crumb_items[i].0, r.0 + 8.0, line_at(r.1, r.3, CRUMB), CRUMB, wgt, ink, r.2 - 16.0);
+        if !current {
+            f.text.draw(cv, "/", r.0 + r.2 + 3.0, line_at(r.1, r.3, CRUMB), CRUMB, Weight::Regular, muted);
+        }
+    }
+    let pm = l.path_menu;
+    if pm.2 > 0.0 {
+        hits.push((pm, Hit::PathMenu));
+        if pm.0 < first.0 {
+            lite_ui::data::row_hover(cv, pm, fx.get(Hit::PathMenu));
+            f.text.draw(cv, "…", pm.0 + 8.0, line_at(pm.1, pm.3, CRUMB), CRUMB, Weight::Regular, muted);
+            f.text.draw(cv, "/", pm.0 + pm.2 + 3.0, line_at(pm.1, pm.3, CRUMB), CRUMB, Weight::Regular, muted);
+        } else {
+            icons::chevron_down(cv, pm.0 + pm.2 / 2.0, pm.1 + pm.3 / 2.0, 14.0, muted);
+        }
     }
 }
 
@@ -526,13 +426,15 @@ fn place_active(f: &Files, path: &str) -> bool {
 fn paint_places(f: &mut Files, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
     let th = theme::current();
     let s = f.lay.side;
+    if !f.lay.stacked {
+        parts::side_ground(cv, s);
+    }
     if !cv.visible(s.0, s.1, s.2, s.3) {
         return lite_ui::geom::keep_hits(hits, &f.prev_hits, s);
     }
     let open = f.lay.stacked || f.places_open;
     let off = f.side_scroll.offset();
-    let foot = if f.lay.stacked { 0.0 } else { 52.0 };
-    let view = (s.0, s.1, s.2, s.3 - foot);
+    let view = f.lay.side_view;
     let (muted, faint) = (th.color("palette.muted"), th.color("palette.faint"));
     let drop = match &f.drag {
         Drag::Move { target, .. } => target.clone(),
@@ -547,7 +449,6 @@ fn paint_places(f: &mut Files, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
                 continue;
             }
             if p.kind == PlaceKind::Sep {
-                fill_rect(cv, r.0, (r.1 + r.3 / 2.0).round(), r.2, 1.0, th.color("control.separator"));
                 continue;
             }
             hits.push((r, Hit::Place(i as u16)));
@@ -561,10 +462,10 @@ fn paint_places(f: &mut Files, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
             let trail = matches!(p.kind, PlaceKind::Bookmark) || matches!(p.kind, PlaceKind::Volume(v) if f.volumes.get(v).is_some_and(|v| v.mounted || v.can_eject));
             if open {
                 let room = r.2 - 46.0 - if trail { 28.0 } else { 0.0 };
-                let label = f.text.fit(&p.label, 13.5, Weight::Medium, room);
+                let label = f.text.fit(&p.label, lite_ui::data::NAV_TEXT, Weight::Medium, room);
                 let fg = nav_row(cv, &mut f.text, r, &label, "", Tone::Neutral, active, hover);
                 let fg = if missing { faint } else { fg };
-                draw_icon(cv, p.icon, r.0 + NAV_ICON_X, r.1 + r.3 / 2.0, 18.0, if active { th.color("palette.accent") } else { fg });
+                draw_icon(cv, p.icon, r.0 + NAV_ICON_X, r.1 + r.3 / 2.0, NAV_ICON, fg);
                 if trail && (hover > 0.0 || active || matches!(p.kind, PlaceKind::Volume(_))) {
                     let b = (r.0 + r.2 - 30.0, r.1 + (r.3 - 26.0) / 2.0, 26.0, 26.0);
                     let (h, ic): (Hit, IconFn) = match p.kind {
@@ -579,7 +480,19 @@ fn paint_places(f: &mut Files, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
                 draw_icon(cv, p.icon, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, NAV_ICON, if missing && !active { faint } else { c });
             }
             if drop.as_deref() == Some(p.path.as_str()) && p.path != RECENT {
-                drop_ring(cv, r, 8.0);
+                drop_ring(cv, r, lite_ui::data::row_radius());
+            }
+        }
+        if let (Some((free, total)), true) = (f.space, f.lay.disk.2 > 0.0) {
+            let r = f.lay.disk;
+            let r = (r.0, r.1 - off, r.2, r.3);
+            if r.1 < view.1 + view.3 && cv.visible(r.0, r.1, r.2, r.3) {
+                let size = |k, n| lite_ui::i18n::tf(k, &[("size", &model::format_size(n))]);
+                parts::tile(cv, r);
+                let room = r.2 - 2.0 * parts::TILE_X;
+                let words = (r.0, r.1 + parts::TILE_Y, r.2, 40.6);
+                parts::row_text(cv, &mut f.text, words, r.0 + parts::TILE_X, room, &size("plugin.files.widget.free", free), &size("plugin.files.widget.ofTotal", total), false);
+                feedback::progress(cv, (r.0 + parts::TILE_X, r.1 + 67.0, room, 4.0), 1.0 - free as f32 / total as f32, false);
             }
         }
     };
@@ -589,12 +502,6 @@ fn paint_places(f: &mut Files, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
         clipped(cv, view, draw);
     }
     f.side_scroll.paint_bar(cv, view);
-    let rt = f.lay.rail_toggle;
-    if rt.2 > 0.0 {
-        hits.push((rt, Hit::RailToggle));
-        let ic: IconFn = if f.places_open { icons::chevron_left } else { icons::chevron_right };
-        tool_button(cv, rt.0 + rt.2 / 2.0, rt.1 + rt.3 / 2.0, 32.0, ic, muted, f.fx.get(Hit::RailToggle));
-    }
 }
 
 fn drop_ring(cv: &mut Canvas, r: R, radius: f32) {
@@ -610,6 +517,7 @@ fn paint_folder(f: &mut Files, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>, want: 
     let th = theme::current();
     let body = f.lay.body;
     hits.push((body, Hit::Content));
+    paint_crumbs(f, cv, hits);
     if f.view == ViewMode::List {
         paint_cols(f, cv, hits);
     }
@@ -646,36 +554,35 @@ fn paint_folder(f: &mut Files, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>, want: 
 }
 
 fn paint_cols(f: &mut Files, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
-    let th = theme::current();
     let c = f.lay.cols;
     if !cv.visible(c.0, c.1, c.2, c.3) {
         return lite_ui::geom::keep_hits(hits, &f.prev_hits, c);
     }
-    fill_rect(cv, c.0, c.1 + c.3 - 1.0, c.2, 1.0, th.color("control.separator"));
-    let muted = th.color("palette.muted");
-    let y = baseline(c, 12.0);
-    let cols: [(SortKey, &str, f32, bool); 3] = [
-        (SortKey::Name, t("plugin.files.column.name"), c.0 + 48.0, false),
-        (SortKey::Size, t("plugin.files.column.size"), f.lay.col_size, true),
-        (SortKey::Modified, t("plugin.files.column.modified"), f.lay.col_when, false),
+    let l = &f.lay;
+    let name_x = row_span(f).0 + NAME_X;
+    let cols = [
+        (SortKey::Name, "plugin.files.column.name", name_x, l.col_size - SIZE_W - name_x - 8.0, false),
+        (SortKey::Size, "plugin.files.column.size", l.col_size - SIZE_W, SIZE_W, true),
+        (SortKey::Modified, "plugin.files.column.modified", l.col_when, 150.0, false),
     ];
-    for (i, (key, label, x, right)) in cols.into_iter().enumerate() {
-        if key == SortKey::Modified && !f.lay.show_when {
-            continue;
-        }
-        let w = f.text.width(label, 12.0, Weight::Medium);
-        let lx = if right { x - w - if f.sort == key { 16.0 } else { 0.0 } } else { x };
-        let r = (lx - 8.0, c.1 + 3.0, w + 16.0 + if f.sort == key { 16.0 } else { 0.0 }, c.3 - 6.0);
-        hits.push((r, Hit::Col(i as u8)));
-        widgets::highlight(cv, r, 6.0, 0.07, f.fx.get(Hit::Col(i as u8)));
-        let color = if f.sort == key { th.color("palette.text") } else { muted };
-        f.text.draw(cv, label, lx, y, 12.0, Weight::Medium, color);
-        if f.sort == key {
+    let shown = &cols[..if l.show_when { 3 } else { 2 }];
+    let heads: Vec<ColumnHead> = shown.iter().enumerate().map(|(i, &(key, label, x, w, end))| ColumnHead { label: t(label), x, w, end, sorted: f.sort == key, hover: f.fx.get(Hit::Col(i as u8)) }).collect();
+    parts::column_heads(cv, &mut f.text, c.1, c.3, &heads);
+    let ink = theme::current().accent_ink();
+    for (i, h) in heads.iter().enumerate() {
+        hits.push(((h.x, c.1, h.w, c.3), Hit::Col(i as u8)));
+        if h.sorted {
+            let w = f.text.width(h.label, parts::SMALL, Weight::Bold);
+            let x = if h.end { h.x + h.w - w - 10.0 } else { h.x + w + 10.0 };
             let ic: IconFn = if f.desc { icons::chevron_down } else { icons::chevron_up };
-            ic(cv, lx + w + 9.0, c.1 + c.3 / 2.0, 11.0, color);
+            ic(cv, x, c.1 + c.3 / 2.0, 12.0, ink);
         }
     }
 }
+
+/// Where the name starts in a row of the list, and the width of the sizes.
+const NAME_X: f32 = 46.0;
+const SIZE_W: f32 = 90.0;
 
 /// Whether entry `idx` is cut (it shows faded until pasted).
 fn is_cut(f: &Files, e: &Entry) -> bool {
@@ -686,7 +593,7 @@ fn paint_list(f: &mut Files, cv: &mut Canvas) {
     let th = theme::current();
     let body = f.lay.body;
     let off = f.scroll.offset();
-    let (fg, muted, accent) = (th.color("palette.text"), th.color("palette.muted"), th.color("palette.accent"));
+    let (fg, muted, faint) = (th.color("palette.text"), th.color("palette.muted"), th.color("palette.faint"));
     let first = ((off / ROW).floor() as usize).min(f.order.len());
     let last = (((off + body.3) / ROW).ceil() as usize + 1).min(f.order.len());
     let today = gallery::today();
@@ -695,27 +602,24 @@ fn paint_list(f: &mut Files, cv: &mut Canvas) {
         _ => None,
     };
     let any_cut = f.clip.as_ref().is_some_and(|c| c.op == ClipOp::Cut);
+    let (x0, x1) = row_span(f);
     for k in first..last {
         let idx = f.order[k];
-        let y = body.1 + 4.0 + k as f32 * ROW - off;
-        let r = (body.0 + 8.0, y, body.2 - 16.0, ROW);
+        let r = (x0, body.1 + k as f32 * ROW - off, x1 - x0, ROW);
         if !cv.visible(r.0, r.1, r.2, r.3) {
             continue;
         }
         let e = &f.entries[idx];
-        let selected = f.sel.contains(&e.rel);
-        row_ground(cv, r, selected, f.fx.get(Hit::Entry(idx as u32)));
+        row_ground(cv, r, f.sel.contains(&e.rel), f.fx.get(Hit::Entry(idx as u32)));
         if drop.as_deref() == Some(e.rel.as_str()) {
-            drop_ring(cv, r, 8.0);
+            drop_ring(cv, r, lite_ui::data::row_radius());
         }
         let cut = any_cut && is_cut(f, e);
-        let (fg, muted) = if cut { (th.color("palette.faint"), th.color("palette.faint")) } else { (fg, muted) };
-        let ic = if e.dir { accent } else { muted };
-        draw_icon(cv, entry_icon(e), r.0 + 20.0, r.1 + ROW / 2.0, 18.0, if cut { muted } else { ic });
-        let by = baseline(r, 13.5);
-        let size_w = 90.0;
-        let name_room = f.lay.col_size - size_w - (r.0 + 40.0) - 8.0;
-        f.text.draw_fit(cv, &e.name, r.0 + 40.0, by, 13.5, Weight::Regular, fg, name_room);
+        let ic = if cut { faint } else if e.dir { folder_blue() } else { fg };
+        draw_icon(cv, entry_icon(e), r.0 + NAV_ICON_X, r.1 + ROW / 2.0, 18.0, ic);
+        let (fg, muted) = if cut { (faint, faint) } else { (fg, muted) };
+        let room = f.lay.col_size - SIZE_W - (r.0 + NAME_X) - 8.0;
+        f.text.draw_fit(cv, &e.name, r.0 + NAME_X, line_at(r.1, r.3, 14.0), 14.0, Weight::Regular, fg, room);
         if f.labels.len() != f.entries.len() || f.labels_day != today {
             f.labels = vec![None; f.entries.len()];
             f.labels_day = today;
@@ -732,9 +636,10 @@ fn paint_list(f: &mut Files, cv: &mut Canvas) {
             };
             (size, crate::ops::when_label(e.modified, today))
         });
-        f.text.draw_right(cv, size, f.lay.col_size, baseline(r, 12.5), 12.5, Weight::Regular, muted);
+        let y = line_at(r.1, r.3, parts::SMALL);
+        f.text.draw_right(cv, size, f.lay.col_size, y, parts::SMALL, Weight::Regular, muted);
         if f.lay.show_when {
-            f.text.draw_fit(cv, when, f.lay.col_when, baseline(r, 12.5), 12.5, Weight::Regular, muted, 150.0);
+            f.text.draw_fit(cv, when, f.lay.col_when, y, parts::SMALL, Weight::Regular, muted, 150.0);
         }
     }
 }
@@ -744,10 +649,8 @@ fn paint_grid(f: &mut Files, cv: &mut Canvas, want: &mut Vec<Req>) {
     let body = f.lay.body;
     let off = f.scroll.offset();
     let dy = body.1 - off;
-    let (fg, muted, accent) = (th.color("palette.text"), th.color("palette.muted"), th.color("palette.accent"));
-    let narrow = body.2 < 560.0;
-    let (px, _) = gallery_pad(body.2);
-    // Group headings.
+    let (fg, faint) = (th.color("palette.text"), th.color("palette.faint"));
+    // The dates over the files, in the order of the last change.
     let today = gallery::today();
     for &(y, when) in &f.gallery.heads {
         let y = y + dy;
@@ -762,8 +665,7 @@ fn paint_grid(f: &mut Files, cv: &mut Canvas, want: &mut Vec<Req>) {
             gallery::When::Day(d) => crate::ops::date_label(d, today),
             gallery::When::Month(d) => crate::ops::month_label(d),
         };
-        let up: String = label.chars().flat_map(char::to_uppercase).collect();
-        f.text.draw(cv, &up, body.0 + px, (y + 11.0).round(), 10.5, Weight::Mono, muted);
+        f.text.draw(cv, &label, body.0 + f.lay.pad + gallery::PAD_X, line_at(y, gallery::HEAD_H, 15.0), 15.0, Weight::Bold, fg);
     }
     let drop = match &f.drag {
         Drag::Move { target, .. } => target.clone(),
@@ -771,136 +673,96 @@ fn paint_grid(f: &mut Files, cv: &mut Canvas, want: &mut Vec<Req>) {
     };
     let any_cut = f.clip.as_ref().is_some_and(|c| c.op == ClipOp::Cut);
     let cells: Vec<gallery::Cell> = f.gallery.visible(off - 40.0, off + body.3 + 40.0).copied().collect();
-    let mut lines = Vec::new();
+    let (soft, soft2) = (th.color("palette.soft"), th.color("palette.soft2"));
+    let (cell_r, box_r) = (th.round(CELL_R), th.round(BOX_R));
     for c in cells {
         let e = &f.entries[c.idx];
-        let (x, y, w, h) = (c.x, c.y + dy, c.w, c.h);
-        let (bx, by, bw, bh) = c.bounds();
-        if !cv.visible(bx, by + dy, bw, bh) {
+        let r = (c.x, c.y + dy, c.w, c.h);
+        if !cv.visible(r.0, r.1, r.2, r.3) {
             continue;
         }
-        let selected = f.sel.contains(&e.rel);
         let hover = f.fx.get(Hit::Entry(c.idx as u32));
+        if f.sel.contains(&e.rel) {
+            fill_rrect(cv, r.0, r.1, r.2, r.3, cell_r, soft2);
+        } else if hover > 0.004 {
+            fill_rrect(cv, r.0, r.1, r.2, r.3, cell_r, color::fade(soft, hover));
+        }
         let cut = any_cut && is_cut(f, e);
-        let dropping = drop.as_deref() == Some(e.rel.as_str());
-        match c.kind {
-            Kind::Folder => {
-                let r = (bx, by + dy, bw, bh);
-                if selected {
-                    fill_rrect(cv, r.0, r.1, r.2, r.3, 10.0, selected_fill());
-                } else {
-                    widgets::highlight(cv, r, 10.0, 0.07, hover);
-                }
-                if dropping {
-                    drop_ring(cv, r, 10.0);
-                }
-                let g = f.gallery.folder_glyph;
-                draw_icon(cv, entry_icon(e), x + w / 2.0, y + 6.0 + (h - 6.0) / 2.0, g, if cut { muted } else { accent });
-            }
-            Kind::Media => {
-                let radius = if narrow { 4.0 } else { 8.0 };
-                let (exact, pm) = thumb(f.thumbs.as_mut(), e, w, h, cv.scale());
-                if !exact {
-                    ask(f.thumbs.as_ref(), &f.home, e, w, h, cv.scale(), radius, want);
-                }
-                match pm {
-                    Some(pm) => {
-                        media::artwork(cv, (x, y, w, h), Some(&pm), "", Shape::Square);
-                        if cut {
-                            fill_rrect(cv, x, y, w, h, radius, with_alpha(th.color("palette.panel"), 0.5));
-                        }
-                    }
-                    None => {
-                        fill_rrect(cv, x, y, w, h, radius, th.color("control.field"));
-                        let ic = if e.class == Class::Video { "ui/video" } else { "ui/image" };
-                        draw_icon(cv, ic, x + w / 2.0, y + h / 2.0, (h * 0.28).min(40.0), th.color("palette.faint"));
-                    }
-                }
-                if e.class == Class::Video {
-                    let (cx, cy) = (x + w - 18.0, y + h - 18.0);
-                    lite_ui::canvas::fill_circle(cv, cx, cy, 12.0, rgba(0, 0, 0, 0.55));
-                    icons::play(cv, cx + 1.0, cy, 12.0, rgba(255, 255, 255, 1.0));
-                }
-                if hover > 0.05 && !selected {
-                    // The name rides the picture's bottom edge under the pointer.
-                    let a = hover * 0.59;
-                    fill_rrect(cv, x, y + h - 30.0, w, 30.0, radius, rgba(0, 0, 0, a));
-                    let right = if e.class == Class::Video { 40.0 } else { 10.0 };
-                    f.text.draw_fit(cv, &e.name, x + 10.0, y + h - 11.0, 12.0, Weight::Medium, rgba(255, 255, 255, hover), w - 10.0 - right);
-                }
-                if selected {
-                    let (o, wd) = if narrow { (0.0, 3.0) } else { (4.0, 2.0) };
-                    fill_ring(cv, (x - o, y - o, w + 2.0 * o, h + 2.0 * o, radius + o), (x - o + wd, y - o + wd, w + 2.0 * o - 2.0 * wd, h + 2.0 * o - 2.0 * wd, (radius + o - wd).max(0.0)), accent);
-                }
-                if dropping {
-                    drop_ring(cv, (x, y, w, h), radius);
-                }
-            }
+        let (x, y, w, h) = c.picture();
+        let y = y + dy;
+        let (mx, my) = (x + w / 2.0, y + h / 2.0);
+        // The picture, the first page, or a glyph on the box.
+        let (px, py, pw, ph) = match c.kind {
             Kind::Page => {
                 let ar = gallery::aspect_of(e);
-                let room = (h - 8.0).max(1.0);
-                let sw = (w - 8.0).min((room * ar).round());
-                let sh = (sw / ar).round();
-                let (sx, sy) = ((x + (w - sw) / 2.0).round(), (y + (h - sh) / 2.0).round());
-                // The sheet and its shadow are drawn once per size and copied.
-                let sheet = page_sheet(&mut f.sheets, sw as u32, sh as u32);
-                blend_pixmap_px(cv, sheet.as_ref(), 0, 0, sheet.width(), sheet.height(), sx as i32 - SHEET_PAD as i32, sy as i32 - SHEET_PAD as i32);
-                let pdf = e.class == Class::Pdf;
-                let (exact, pm) = if pdf { thumb(f.thumbs.as_mut(), e, sw, sh, cv.scale()) } else { (true, None) };
-                if !exact {
-                    ask(f.thumbs.as_ref(), &f.home, e, sw, sh, cv.scale(), 0.0, want);
-                }
-                match pm {
-                    Some(pm) => media::artwork(cv, (sx, sy, sw, sh), Some(&pm), "", Shape::Square),
-                    None => {
-                        draw_icon(cv, entry_icon(e), sx + sw / 2.0, sy + sh / 2.0 - 6.0, (sw * 0.32).min(40.0), rgba(120, 120, 120, 1.0));
-                        if !e.ext.is_empty() {
-                            let ext = e.ext.to_uppercase();
-                            f.text.draw_center(cv, &ext, sx + sw / 2.0, sy + sh / 2.0 + sw * 0.2 + 6.0, 10.0, Weight::Mono, rgba(120, 120, 120, 1.0));
-                        }
-                    }
-                }
-                if selected {
-                    fill_ring(cv, (sx - 4.0, sy - 4.0, sw + 8.0, sh + 8.0, 6.0), (sx - 2.0, sy - 2.0, sw + 4.0, sh + 4.0, 4.0), accent);
-                }
-                if cut {
-                    fill_rect(cv, sx, sy, sw, sh, with_alpha(th.color("palette.panel"), 0.5));
-                }
-                if dropping {
-                    drop_ring(cv, (x, y, w, h), 6.0);
-                }
+                let sh = (h - 12.0).min((w - 16.0) / ar).round();
+                let sw = (sh * ar).round();
+                ((mx - sw / 2.0).round(), (my - sh / 2.0).round(), sw, sh)
             }
-            Kind::Glyph => {
-                if !selected {
-                    widgets::highlight(cv, (x, y, w, h), 10.0, 0.06, hover);
-                }
-                let g = f.gallery.glyph;
-                draw_icon(cv, entry_icon(e), x + w / 2.0, y + h / 2.0, g, if selected { accent } else if cut { th.color("palette.faint") } else { muted });
+            _ => (x, y, w, h),
+        };
+        let (exact, pm) = match c.kind {
+            Kind::Media | Kind::Page => thumb(f.thumbs.as_mut(), e, pw, ph, cv.scale()),
+            _ => (true, None),
+        };
+        if !exact {
+            ask(f.thumbs.as_ref(), &f.home, e, pw, ph, cv.scale(), if c.kind == Kind::Media { box_r } else { 0.0 }, want);
+        }
+        if c.kind != Kind::Media || pm.is_none() {
+            let ground = if c.kind == Kind::Folder { color::fade(color::oklch(0.62, 0.09, 250.0), 0.25) } else { soft };
+            fill_rrect(cv, x, y, w, h, box_r, ground);
+        }
+        match pm {
+            Some(pm) if c.kind == Kind::Media => media::artwork(cv, (x, y, w, h), Some(&pm), "", Shape::Square),
+            Some(pm) => {
+                // The sheet and its shadow are drawn once per size and copied.
+                let sheet = page_sheet(&mut f.sheets, pw as u32, ph as u32);
+                blend_pixmap_px(cv, sheet.as_ref(), 0, 0, sheet.width(), sheet.height(), px as i32 - SHEET_PAD as i32, py as i32 - SHEET_PAD as i32);
+                media::artwork(cv, (px, py, pw, ph), Some(&pm), "", Shape::Square);
+            }
+            None => {
+                let (size, ink) = if c.kind == Kind::Folder { (FOLDER_GLYPH, folder_blue()) } else { (FILE_GLYPH, fg) };
+                draw_icon(cv, entry_icon(e), mx, my, size, if cut { faint } else { ink });
             }
         }
-        // The name under a folder or a captioned item: two lines, centered.
-        if c.kind == Kind::Folder || c.caption {
-            let size = if narrow { 12.0 } else { 12.5 };
-            let top = y + h + if c.kind == Kind::Folder { 4.0 } else { gallery::NAME_GAP };
-            let maxw = w - 12.0;
-            f.text.wrap(&e.name, size, Weight::Medium, maxw, &mut lines);
-            let n = lines.len();
-            for (li, &(a, b)) in lines.iter().take(2).enumerate() {
-                let mut s = e.name[a..b].trim_end().to_string();
-                if li == 1 && n > 2 {
-                    s = f.text.fit(&e.name[a..], size, Weight::Medium, maxw);
-                }
-                let lw = f.text.width(&s, size, Weight::Medium);
-                let ly = top + 1.0 + li as f32 * 16.0;
-                let lx = (x + (w - lw) / 2.0).round();
-                if selected {
-                    fill_rrect(cv, lx - 6.0, ly, lw + 12.0, 16.0, 6.0, accent);
-                }
-                let color = if selected { th.color("palette.on_accent") } else if cut { th.color("palette.faint") } else { fg };
-                f.text.draw(cv, &s, lx, (ly + 12.0).round(), size, Weight::Medium, color);
-            }
+        if cut {
+            fill_rrect(cv, x, y, w, h, box_r, with_alpha(th.color("palette.panel"), 0.5));
+        }
+        if drop.as_deref() == Some(e.rel.as_str()) {
+            drop_ring(cv, r, cell_r);
+        }
+        let ink = if cut { faint } else { fg };
+        let (one, two) = name_lines(&f.text, &e.name, w);
+        let top = y + h + gallery::NAME_GAP;
+        for (k, line) in [Some(one), two].into_iter().flatten().enumerate() {
+            f.text.draw_center(cv, &line, mx, line_at(top + k as f32 * gallery::NAME_H, gallery::NAME_H, gallery::NAME), gallery::NAME, Weight::Regular, ink);
         }
     }
+}
+
+/// A name in the lines it takes under its box, two at the most: broken at a space where
+/// there is one, inside a word that is longer than the line, cut at the end of the second.
+fn name_lines(text: &Text, name: &str, room: f32) -> (String, Option<String>) {
+    const S: f32 = gallery::NAME;
+    if text.width(name, S, Weight::Regular) <= room {
+        return (name.to_string(), None);
+    }
+    let (mut end, mut space) = (0, 0);
+    for (i, c) in name.char_indices() {
+        let next = i + c.len_utf8();
+        if text.width(&name[..next], S, Weight::Regular) > room {
+            break;
+        }
+        end = next;
+        if c.is_whitespace() {
+            space = next;
+        }
+    }
+    let at = if space > 0 { space } else { end };
+    if at == 0 {
+        return (text.fit(name, S, Weight::Regular, room), None);
+    }
+    (name[..at].trim_end().to_string(), Some(text.fit(name[at..].trim_start(), S, Weight::Regular, room)))
 }
 
 /// The thumbnail of `e` for a box, in device pixels, and whether it is the
@@ -978,22 +840,20 @@ pub fn status_text(f: &Files) -> (String, String) {
     (left, if bytes > 0 { model::format_size(bytes) } else { String::new() })
 }
 
+/// What is selected, over the foot of the folder: only while there is more than one, or
+/// while things are being picked.
 fn paint_status(f: &mut Files, cv: &mut Canvas) {
-    let th = theme::current();
     let s = f.lay.status;
-    if !cv.visible(s.0, s.1, s.2, s.3) {
+    if (f.sel.len() < 2 && !f.select_mode) || !cv.visible(s.0, s.1, s.2, s.3) {
         return;
     }
-    fill_rect(cv, s.0, s.1, s.2, 1.0, th.color("control.separator"));
+    let th = theme::current();
     let (left, right) = status_text(f);
-    let muted = th.color("palette.muted");
-    let y = baseline(s, 12.0);
-    let left_up: String = left.chars().flat_map(char::to_uppercase).collect();
-    let rw = if right.is_empty() { 0.0 } else { f.text.width(&right, 11.0, Weight::Mono) + 16.0 };
-    f.text.draw_fit(cv, &left_up, s.0 + 16.0, y, 11.0, Weight::Mono, muted, s.2 - 32.0 - rw);
-    if !right.is_empty() {
-        f.text.draw_right(cv, &right, s.0 + s.2 - 16.0, y, 11.0, Weight::Mono, muted);
-    }
+    let line = if right.is_empty() { left } else { format!("{left} · {right}") };
+    let w = (f.text.width(&line, 13.0, Weight::Medium) + 28.0).min(s.2);
+    shadow(cv, s.0, s.1, w, s.3, s.3 / 2.0, 3, 0.08, 2.0);
+    fill_rrect(cv, s.0, s.1, w, s.3, s.3 / 2.0, th.color("palette.accent"));
+    f.text.draw_fit(cv, &line, s.0 + 14.0, line_at(s.1, s.3, 13.0), 13.0, Weight::Medium, th.color("palette.on_accent"), w - 28.0);
 }
 
 fn paint_drag(f: &mut Files, cv: &mut Canvas) {

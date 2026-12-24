@@ -186,7 +186,7 @@ pub const BASE: &[Entry] = &[
     Entry::color("control.meter_fill", "@accent"),
     Entry::color("control.warn", "#d98a1c"),
     // The assistant's chat ([`crate::chat`]): tool and ask cards, the gauge.
-    Entry::color("chat.card", "@veil/5%"),
+    Entry::color("chat.card", "@soft"),
     Entry::color("chat.card_edge", "@veil/10%"),
     Entry::color("chat.card_label", "@muted"),
     Entry::color("chat.code", "@shade/22%"),

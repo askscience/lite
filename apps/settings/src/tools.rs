@@ -973,14 +973,15 @@ impl View {
         // One line each: a list to look through, the rest is a press away.
         let desc = self.text.fit(desc, layout::DESC, lite_ui::Weight::Regular, w - shift - 2.0 * layout::PAD_X - control.0 - layout::GAP);
         let row = Row { title, desc: &desc, control };
-        let mut p = layout::place(&self.text, x + shift, y, w - shift, &row, &mut self.lines);
-        p.r = (x, p.r.1, w, p.r.3);
+        let pos = self.after_title(pos);
+        let mut p = layout::place(&self.text, x + shift, y, w - shift, &row, pos, &mut self.lines);
+        (p.r.0, p.r.2, p.inner.0, p.inner.2) = (x, w, x, w);
         let (hv, found) = (self.fx.get(hit), self.found_value(key));
         let lines = std::mem::take(&mut self.lines);
-        layout::paint_row(cv, &mut self.text, &p, &row, &lines, pos, hv, found);
+        layout::paint_row(cv, &mut self.text, &p, &row, &lines, hv, found);
         self.lines = lines;
         if cv.visible(p.r.0, p.r.1, p.r.2, p.r.3) {
-            icon::draw(cv, name, x + layout::PAD_X + ICON / 2.0, y + p.r.3 / 2.0, ICON, fg());
+            icon::draw(cv, name, x + layout::PAD_X + ICON / 2.0, p.inner.1 + p.inner.3 / 2.0, ICON, fg());
         }
         p
     }

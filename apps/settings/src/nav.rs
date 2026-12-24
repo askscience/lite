@@ -13,7 +13,6 @@ use lite_ui::i18n;
 pub enum Cat {
     Appearance,
     Desktop,
-    Input,
     Display,
     Sound,
     Network,
@@ -22,13 +21,18 @@ pub enum Cat {
     /// The MCP servers: under Assistant, not in the sidebar.
     Tools,
     Voice,
-    Apps,
+    /// The mouse and the touchpad.
+    Input,
+    Keyboard,
     Language,
+    Apps,
     Updates,
     About,
 }
 
-pub const CATS: [Cat; 13] = [Cat::Appearance, Cat::Desktop, Cat::Input, Cat::Display, Cat::Sound, Cat::Network, Cat::Sync, Cat::Assistant, Cat::Voice, Cat::Apps, Cat::Language, Cat::Updates, Cat::About];
+pub const CATS: [Cat; 14] = [
+    Cat::Appearance, Cat::Desktop, Cat::Display, Cat::Sound, Cat::Network, Cat::Sync, Cat::Assistant, Cat::Voice, Cat::Input, Cat::Keyboard, Cat::Language, Cat::Apps, Cat::Updates, Cat::About,
+];
 
 impl Cat {
     /// The word used on the command line and in messages (`lite-settings open sound`).
@@ -37,6 +41,7 @@ impl Cat {
             Cat::Appearance => "appearance",
             Cat::Desktop => "desktop",
             Cat::Input => "input",
+            Cat::Keyboard => "keyboard",
             Cat::Display => "display",
             Cat::Sound => "sound",
             Cat::Network => "network",
@@ -67,14 +72,15 @@ impl Cat {
     /// Its icon in the icon library.
     pub fn icon(self) -> &'static str {
         match self {
-            Cat::Appearance => "ui/droplet",
-            Cat::Desktop => "ui/grid",
-            Cat::Input => "ui/keyboard",
+            Cat::Appearance => "ui/palette",
+            Cat::Desktop => "ui/window",
+            Cat::Input => "ui/mouse",
+            Cat::Keyboard => "ui/keyboard",
             Cat::Display => "ui/monitor",
-            Cat::Sound => "hud/volume-2",
-            Cat::Network => "hud/wifi-3",
+            Cat::Sound => "ui/volume",
+            Cat::Network => "ui/network",
             Cat::Sync => "ui/refresh",
-            Cat::Assistant => "ui/message-circle",
+            Cat::Assistant => "ui/brain",
             Cat::Tools => "ui/plugins",
             Cat::Voice => "ui/mic",
             Cat::Apps => "ui/launcher",
@@ -89,7 +95,8 @@ impl Cat {
         match self {
             Cat::Appearance => "settings.section.appearance",
             Cat::Desktop => "settings.section.desktop",
-            Cat::Input => "lite.settings.section.input",
+            Cat::Input => "settings.section.pointer",
+            Cat::Keyboard => "settings.section.keyboard",
             Cat::Display => "common.display",
             Cat::Sound => "hud.sound",
             Cat::Network => "hud.network",
@@ -98,7 +105,7 @@ impl Cat {
             Cat::Tools => "lite.settings.section.tools",
             Cat::Voice => "settings.section.voice",
             Cat::Apps => "lite.settings.section.apps",
-            Cat::Language => "lite.settings.section.language",
+            Cat::Language => "settings.voice.language",
             Cat::Updates => "plugins.tabUpdates",
             Cat::About => "plugins.about",
         }
@@ -108,7 +115,8 @@ impl Cat {
         match self {
             Cat::Appearance => "settings.section.appearance.desc",
             Cat::Desktop => "lite.settings.section.desktop.desc",
-            Cat::Input => "lite.settings.section.input.desc",
+            Cat::Input => "settings.section.pointer.desc",
+            Cat::Keyboard => "settings.keyboard.physical",
             Cat::Display => "lite.settings.section.display.desc",
             Cat::Sound => "lite.settings.section.sound.desc",
             Cat::Network => "lite.settings.section.network.desc",
@@ -152,15 +160,17 @@ const fn ea(cat: Cat, key: &'static str, also: &'static str) -> Entry {
 
 /// Every setting, in page order.
 pub const INDEX: &[Entry] = &[
+    e(Cat::Appearance, "lite.settings.content_color"),
+    ea(Cat::Appearance, "lite.settings.animations", "lite.settings.reduced_motion"),
+    ea(Cat::Appearance, "lite.settings.blur", "settings.appearance.glassBlur"),
+    e(Cat::Appearance, "lite.settings.text_size"),
     e(Cat::Appearance, "settings.appearance.theme"),
     e(Cat::Appearance, "lite.settings.theme_editor"),
-    e(Cat::Appearance, "settings.appearance.glassBlur"),
+    e(Cat::Appearance, "lite.settings.icon_set"),
+    e(Cat::Appearance, "lite.settings.tinted_icons"),
     e(Cat::Appearance, "settings.appearance.windowOpacity"),
     ea(Cat::Appearance, "settings.appearance.background.heading", "lite.settings.search.wallpaper"),
     ea(Cat::Appearance, "settings.appearance.background.animated", "settings.appearance.background.heading"),
-    e(Cat::Appearance, "lite.settings.icon_set"),
-    e(Cat::Appearance, "lite.settings.tinted_icons"),
-    e(Cat::Appearance, "lite.settings.reduced_motion"),
     e(Cat::Desktop, "settings.desktop.layout"),
     e(Cat::Desktop, "settings.desktop.gap"),
     e(Cat::Desktop, "hud.windowMenu"),
@@ -173,16 +183,7 @@ pub const INDEX: &[Entry] = &[
     e(Cat::Desktop, "lite.settings.clipboard.size"),
     e(Cat::Desktop, "lite.settings.widgets_edit"),
     e(Cat::Desktop, "lite.settings.widgets_add"),
-    ea(Cat::Input, "settings.pointer.speed", "settings.section.pointer"),
-    ea(Cat::Input, "settings.pointer.tapToClick", "settings.pointer.touchpad"),
-    ea(Cat::Input, "settings.pointer.naturalScroll", "settings.section.pointer"),
-    ea(Cat::Input, "settings.pointer.disableWhileTyping", "settings.pointer.touchpad"),
-    ea(Cat::Input, "settings.pointer.leftHanded", "settings.section.pointer"),
-    ea(Cat::Input, "settings.keyboard.hwLayout", "settings.section.keyboard"),
-    ea(Cat::Input, "settings.keyboard.repeatDelay", "settings.section.keyboard"),
-    ea(Cat::Input, "settings.keyboard.repeatRate", "settings.section.keyboard"),
     e(Cat::Display, "settings.power.screenBrightness"),
-    e(Cat::Display, "lite.settings.text_size"),
     e(Cat::Display, "lite.settings.screens"),
     e(Cat::Display, "lite.settings.screens.scale"),
     e(Cat::Display, "lite.settings.screens.resolution"),
@@ -230,6 +231,16 @@ pub const INDEX: &[Entry] = &[
     ea(Cat::Tools, "lite.settings.tools.add", "lite.settings.tools.words"),
     ea(Cat::Tools, "lite.settings.tools.apps", "lite.settings.tools.words"),
     e(Cat::Voice, "settings.voice.language"),
+    ea(Cat::Input, "settings.pointer.speed", "settings.section.pointer"),
+    ea(Cat::Input, "settings.pointer.tapToClick", "settings.pointer.touchpad"),
+    ea(Cat::Input, "settings.pointer.naturalScroll", "settings.section.pointer"),
+    ea(Cat::Input, "settings.pointer.disableWhileTyping", "settings.pointer.touchpad"),
+    ea(Cat::Input, "settings.pointer.leftHanded", "settings.section.pointer"),
+    ea(Cat::Keyboard, "settings.keyboard.hwLayout", "settings.section.keyboard"),
+    ea(Cat::Keyboard, "settings.keyboard.repeatDelay", "settings.section.keyboard"),
+    ea(Cat::Keyboard, "settings.keyboard.repeatRate", "settings.section.keyboard"),
+    e(Cat::Language, "settings.system.interfaceLanguage"),
+    e(Cat::Language, "lite.settings.weather_place"),
     e(Cat::Apps, "lite.settings.apps.web"),
     e(Cat::Apps, "lite.settings.apps.mail"),
     e(Cat::Apps, "lite.settings.apps.photos"),
@@ -242,8 +253,6 @@ pub const INDEX: &[Entry] = &[
     e(Cat::Apps, "lite.settings.apps.text"),
     e(Cat::Apps, "lite.settings.apps.folders"),
     e(Cat::Apps, "lite.settings.apps.archives"),
-    e(Cat::Language, "settings.system.interfaceLanguage"),
-    e(Cat::Language, "lite.settings.weather_place"),
     e(Cat::Updates, "lite.settings.updates_check"),
     e(Cat::Updates, "lite.settings.store"),
     e(Cat::About, "lite.settings.about.tier"),

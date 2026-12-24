@@ -169,5 +169,11 @@
   "plugin.contacts.age.few": "{count} godine",
   "plugin.contacts.birthdays.turns.few": "puni {count} godine",
   "plugin.contacts.count.contacts.few": "{count} kontakta",
-  "plugin.contacts.notify.birthdayAge.few": "{name} puni {count} godine"
+  "plugin.contacts.notify.birthdayAge.few": "{name} puni {count} godine",
+  "lite.contacts.back": "Natrag",
+  "lite.contacts.write": "Napiši e-poruku",
+  "lite.contacts.birthday.today": "Rođendan, danas",
+  "lite.contacts.birthday.in.one": "Rođendan, za {count} dan",
+  "lite.contacts.birthday.in.few": "Rođendan, za {count} dana",
+  "lite.contacts.birthday.in.other": "Rođendan, za {count} dana"
 }

@@ -87,5 +87,15 @@
   "voice.recognitionFailed": "Talegenkendelsen mislykkedes",
   "voice.playbackUnavailable": "Stemmeafspilning er utilgængelig",
   "voice.unavailable": "Stemmen er utilgængelig. Du kan stadig trykke én gang for at skrive",
-  "common.downloadingModel": "Overfører modellen {model}… {percent}%"
+  "common.downloadingModel": "Overfører modellen {model}… {percent}%",
+  "lite.chat.search": "Søg i chats",
+  "lite.chat.attach": "Vedhæft filer",
+  "lite.chat.dock": "Hold ved siden",
+  "lite.chat.day.today": "I dag",
+  "lite.chat.day.yesterday": "I går",
+  "lite.chat.day.week": "Denne uge",
+  "lite.chat.day.earlier": "Tidligere",
+  "lite.chat.back": "Tilbage",
+  "lite.chat.delete_chat": "Slet chat",
+  "lite.chat.nothing_found": "Intet fundet"
 }

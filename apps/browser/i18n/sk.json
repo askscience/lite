@@ -175,9 +175,9 @@
   "plugin.browser.status.openHere": "Otvoriť stránku",
   "plugin.browser.print.preparing": "Príprava tlače…",
   "lite.browser.name": "Prehliadač",
-  "lite.browser.weekdays": "Po,Ut,St,Št,Pi,So,Ne",
-  "lite.browser.months": "jan,feb,mar,apr,máj,jún,júl,aug,sep,okt,nov,dec",
-  "lite.browser.date": "{weekday} {day} {month}",
+  "lite.browser.weekdays": "pondelok,utorok,streda,štvrtok,piatok,sobota,nedeľa",
+  "lite.browser.months": "januára,februára,marca,apríla,mája,júna,júla,augusta,septembra,októbra,novembra,decembra",
+  "lite.browser.date": "{weekday} {day}. {month}",
   "plugin.browser.shield.onBlocked.few": "Blokovanie reklám: zapnuté, {count} zablokované požiadavky",
   "plugin.browser.shield.onBlocked.many": "Blokovanie reklám: zapnuté, {count} zablokovanej požiadavky",
   "plugin.browser.tabs.count.few": "{count} otvorené karty",
@@ -186,5 +186,6 @@
   "lite.browser.lowMemory": "Tento počítač má málo pamäte: nechávajte otvorených len pár kariet.",
   "lite.browser.openLinkTab": "Otvoriť odkaz na novej karte",
   "lite.browser.downloadLink": "Stiahnuť odkaz",
-  "lite.browser.recentSites": "Nedávne stránky"
+  "lite.browser.recentSites": "Nedávne stránky",
+  "lite.browser.startPage": "Úvodná stránka"
 }

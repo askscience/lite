@@ -127,5 +127,7 @@
   "plugin.notes.date.months": "Jan,Fra,Mar,Apr,Mej,Ġun,Lul,Aww,Set,Ott,Nov,Diċ",
   "plugin.notes.toast.exported": "Ġie salvat fi {path}",
   "plugin.notes.confirm.cancel": "Ikkanċella",
-  "plugin.notes.view.pinned": "Imwaħħla"
+  "plugin.notes.view.pinned": "Imwaħħla",
+  "lite.notes.back": "Lura",
+  "lite.notes.edited.today": "Mibdula llum fil-{time}"
 }

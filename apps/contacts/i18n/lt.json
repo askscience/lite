@@ -175,5 +175,12 @@
   "plugin.contacts.count.contacts.few": "{count} kontaktai",
   "plugin.contacts.count.contacts.many": "{count} kontakto",
   "plugin.contacts.notify.birthdayAge.few": "{name}: sueina {count} metai",
-  "plugin.contacts.notify.birthdayAge.many": "{name}: sueina {count} metų"
+  "plugin.contacts.notify.birthdayAge.many": "{name}: sueina {count} metų",
+  "lite.contacts.back": "Atgal",
+  "lite.contacts.write": "Rašyti el. laišką",
+  "lite.contacts.birthday.today": "Gimtadienis, šiandien",
+  "lite.contacts.birthday.in.one": "Gimtadienis, po {count} dienos",
+  "lite.contacts.birthday.in.few": "Gimtadienis, po {count} dienų",
+  "lite.contacts.birthday.in.many": "Gimtadienis, po {count} dienos",
+  "lite.contacts.birthday.in.other": "Gimtadienis, po {count} dienų"
 }

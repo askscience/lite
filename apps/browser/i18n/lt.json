@@ -175,9 +175,9 @@
   "plugin.browser.status.openHere": "Atidaryti puslapį",
   "plugin.browser.print.preparing": "Ruošiamasi spausdinti…",
   "lite.browser.name": "Naršyklė",
-  "lite.browser.weekdays": "Pr,An,Tr,Kt,Pn,Št,Sk",
-  "lite.browser.months": "saus.,vas.,kov.,bal.,geg.,birž.,liep.,rugp.,rugs.,spal.,lapkr.,gruod.",
-  "lite.browser.date": "{weekday} {day} {month}",
+  "lite.browser.weekdays": "pirmadienis,antradienis,trečiadienis,ketvirtadienis,penktadienis,šeštadienis,sekmadienis",
+  "lite.browser.months": "sausio,vasario,kovo,balandžio,gegužės,birželio,liepos,rugpjūčio,rugsėjo,spalio,lapkričio,gruodžio",
+  "lite.browser.date": "{weekday}, {month} {day} d.",
   "plugin.browser.shield.onBlocked.few": "Reklamų blokavimas: įjungtas, užblokuoti {count} elementai",
   "plugin.browser.shield.onBlocked.many": "Reklamų blokavimas: įjungtas, užblokuota {count} elemento",
   "plugin.browser.tabs.count.few": "Atidarytos {count} kortelės",
@@ -186,5 +186,6 @@
   "lite.browser.lowMemory": "Šis kompiuteris turi mažai atminties: laikykite atidarytas kelias korteles.",
   "lite.browser.openLinkTab": "Atidaryti nuorodą naujoje kortelėje",
   "lite.browser.downloadLink": "Atsisiųsti nuorodą",
-  "lite.browser.recentSites": "Naujausios svetainės"
+  "lite.browser.recentSites": "Naujausios svetainės",
+  "lite.browser.startPage": "Pradžios puslapis"
 }

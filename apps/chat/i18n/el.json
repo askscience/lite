@@ -87,5 +87,15 @@
   "voice.recognitionFailed": "Η αναγνώριση ομιλίας απέτυχε",
   "voice.playbackUnavailable": "Η αναπαραγωγή φωνής δεν είναι διαθέσιμη",
   "voice.unavailable": "Η φωνή δεν είναι διαθέσιμη. Μπορείτε ακόμη να πατήσετε για πληκτρολόγηση",
-  "common.downloadingModel": "Λήψη του μοντέλου {model}… {percent}%"
+  "common.downloadingModel": "Λήψη του μοντέλου {model}… {percent}%",
+  "lite.chat.search": "Αναζήτηση στις συνομιλίες",
+  "lite.chat.attach": "Επισύναψη αρχείων",
+  "lite.chat.dock": "Διατήρηση στο πλάι",
+  "lite.chat.day.today": "Σήμερα",
+  "lite.chat.day.yesterday": "Χθες",
+  "lite.chat.day.week": "Αυτή την εβδομάδα",
+  "lite.chat.day.earlier": "Νωρίτερα",
+  "lite.chat.back": "Πίσω",
+  "lite.chat.delete_chat": "Διαγραφή συνομιλίας",
+  "lite.chat.nothing_found": "Δεν βρέθηκε τίποτα"
 }

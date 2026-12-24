@@ -105,5 +105,12 @@
   "plugin.monitor.widget.disk": "Levy",
   "plugin.monitor.widget.battery": "Akku",
   "plugin.monitor.widget.gpu": "GPU",
-  "lite.monitor.cancel": "Peruuta"
+  "lite.monitor.cancel": "Peruuta",
+  "lite.monitor.cores": "{n} ydintä",
+  "lite.monitor.load": "kuorma {n}",
+  "lite.monitor.running": "Käynnissä {time}",
+  "lite.monitor.details": "Tiedot",
+  "lite.monitor.more": "Lisää",
+  "lite.monitor.back": "Takaisin",
+  "lite.monitor.sort": "Lajitteluperuste"
 }

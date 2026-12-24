@@ -113,8 +113,6 @@
   "plugin.videos.meta.category": "Medija",
   "plugin.videos.meta.description": "Vaizdo įrašai: jūsų pačių vaizdo įrašai ir nemokamas teisėtas srautinis perdavimas viename grotuve",
   "plugin.videos.meta.episode": "{n} serija",
-  "plugin.videos.meta.episodes.few": "{n} serijos",
-  "plugin.videos.meta.episodes.many": "{n} serijos",
   "plugin.videos.meta.episodes.one": "{n} serija",
   "plugin.videos.meta.episodes.other": "{n} serijų",
   "plugin.videos.meta.season": "{n} sezonas",
@@ -122,8 +120,6 @@
   "plugin.videos.meta.specials": "Papildoma medžiaga",
   "plugin.videos.meta.summary": "Vaizdo įrašai: vietinė vaizdo įrašų biblioteka ir nemokamas teisėtas srautinis perdavimas",
   "plugin.videos.meta.upNext": "Toliau",
-  "plugin.videos.meta.videos.few": "{n} vaizdo įrašai",
-  "plugin.videos.meta.videos.many": "{n} vaizdo įrašo",
   "plugin.videos.meta.videos.one": "{n} vaizdo įrašas",
   "plugin.videos.meta.videos.other": "{n} vaizdo įrašų",
   "plugin.videos.meta.watched": "Žiūrėta",
@@ -194,5 +190,13 @@
   "plugin.videos.youtube.ready": "YouTube atkūrimas paruoštas",
   "plugin.videos.youtube.toolFailed": "Nepavyko gauti YouTube įrankio",
   "plugin.videos.youtube.toolVersion": "yt-dlp {v}",
-  "plugin.videos.youtube.working": "Gaunama yt-dlp…"
+  "plugin.videos.youtube.working": "Gaunama yt-dlp…",
+  "lite.videos.left": "Liko {n} min.",
+  "lite.videos.added": "Neseniai pridėta",
+  "lite.videos.resume": "Tęsti",
+  "plugin.videos.meta.episodes.few": "{n} serijos",
+  "plugin.videos.meta.episodes.many": "{n} serijos",
+  "plugin.videos.meta.videos.few": "{n} vaizdo įrašai",
+  "plugin.videos.meta.videos.many": "{n} vaizdo įrašo",
+  "lite.videos.topics": "Temos"
 }

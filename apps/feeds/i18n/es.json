@@ -172,5 +172,14 @@
   "plugin.feeds.date.year": "{day} {month} {year}",
   "plugin.feeds.date.full": "{day} {month} {year}, {time}",
   "plugin.feeds.settings.loadImages": "Mostrar imágenes en los artículos",
-  "plugin.feeds.settings.loadImagesHint": "Las imágenes se cargan desde los sitios, que así ven que estás leyendo"
+  "plugin.feeds.settings.loadImagesHint": "Las imágenes se cargan desde los sitios, que así ven que estás leyendo",
+  "lite.feeds.foryou": "Para ti",
+  "lite.feeds.sources": "Fuentes",
+  "lite.feeds.saved": "Guardados",
+  "lite.feeds.back": "Atrás",
+  "lite.feeds.topics": "Temas",
+  "lite.feeds.age.minutes": "{n} min",
+  "lite.feeds.age.hours": "{n} h",
+  "lite.feeds.age.yesterday": "ayer",
+  "lite.feeds.age.days": "{n} d"
 }

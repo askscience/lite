@@ -254,20 +254,6 @@ pub fn sort(entries: &[Entry], order: &mut [usize], key: SortKey, desc: bool) {
     });
 }
 
-/// The gallery's own order: folders by name, then files newest first.
-pub fn gallery_order(entries: &[Entry], order: &mut [usize]) {
-    order.sort_by(|&i, &j| {
-        let (a, b) = (&entries[i], &entries[j]);
-        b.dir.cmp(&a.dir).then_with(|| {
-            if a.dir {
-                natural_cmp(&a.key, &b.key)
-            } else {
-                b.modified.cmp(&a.modified).then_with(|| natural_cmp(&a.key, &b.key))
-            }
-        })
-    });
-}
-
 /// The bar's type filter: everything, photos, videos or documents (folders
 /// always stay, to keep the way around).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -294,11 +280,9 @@ impl TypeFilter {
 
 /// What shows: the indices of `entries` passing the hidden and type filters,
 /// in the view's order (`keep` keeps the listing's order: Recent, search).
-pub fn visible(entries: &[Entry], hidden: bool, filter: TypeFilter, gallery: bool, keep: bool, key: SortKey, desc: bool) -> Vec<usize> {
+pub fn visible(entries: &[Entry], hidden: bool, filter: TypeFilter, keep: bool, key: SortKey, desc: bool) -> Vec<usize> {
     let mut v: Vec<usize> = (0..entries.len()).filter(|&i| (hidden || !entries[i].hidden) && filter.matches(&entries[i])).collect();
-    if gallery {
-        gallery_order(entries, &mut v);
-    } else if !keep {
+    if !keep {
         sort(entries, &mut v, key, desc);
     }
     v
@@ -667,14 +651,12 @@ mod tests {
         assert_eq!(names(&v, &o)[2..], ["a.png", "b.txt"]);
         sort(&v, &mut o, SortKey::Modified, false);
         assert_eq!(names(&v, &o), ["Zeta", "alpha", "a.png", "b.txt"]);
-        gallery_order(&v, &mut o);
-        assert_eq!(names(&v, &o), ["alpha", "Zeta", "b.txt", "a.png"]);
     }
 
     #[test]
     fn filters_keep_folders_and_hide_dot_files() {
         let v = vec![e("Pics", true, 0, 0), e("a.jpg", false, 1, 0), e("b.mp4", false, 1, 0), e("c.pdf", false, 1, 0), e(".hid", false, 1, 0)];
-        let shown = |f, hidden| names(&v, &visible(&v, hidden, f, false, false, SortKey::Name, false));
+        let shown = |f, hidden| names(&v, &visible(&v, hidden, f, false, SortKey::Name, false));
         assert_eq!(shown(TypeFilter::All, false), ["Pics", "a.jpg", "b.mp4", "c.pdf"]);
         assert_eq!(shown(TypeFilter::All, true).len(), 5);
         assert_eq!(shown(TypeFilter::Photo, false), ["Pics", "a.jpg"]);

@@ -19,7 +19,7 @@ pub struct View {
 pub const VIEWS: &[View] = &[
     View { id: "unread", icon: "ui/eye", count: Some("unread") },
     View { id: "all", icon: "ui/list", count: None },
-    View { id: "starred", icon: "ui/star", count: Some("starred") },
+    View { id: "starred", icon: "ui/pin", count: Some("starred") },
     View { id: "podcasts", icon: "ui/broadcast", count: Some("podcasts") },
     View { id: "queue", icon: "ui/list-ordered", count: Some("queue") },
     View { id: "downloads", icon: "ui/download", count: Some("downloads") },
@@ -165,6 +165,18 @@ pub fn format_when(iso: &str, now: DateTime<Utc>) -> String {
     } else {
         i18n::tf("plugin.feeds.date.year", &[("day", &day), ("month", &mon), ("year", &d.year().to_string())])
     }
+}
+
+/// The age as the list says it, without "ago": "28 min", "5 h", "yesterday", "3 d".
+pub fn format_when_short(iso: &str, now: DateTime<Utc>) -> String {
+    let key = match age_parts(iso, now) {
+        Some(("minutes", n)) => ("lite.feeds.age.minutes", n),
+        Some(("hours", n)) => ("lite.feeds.age.hours", n),
+        Some(("days", 1)) => ("lite.feeds.age.yesterday", 1),
+        Some(("days", n)) => ("lite.feeds.age.days", n),
+        _ => return format_when(iso, now),
+    };
+    i18n::tf(key.0, &[("n", &key.1.to_string())])
 }
 
 /// The article header's date and time, local.

@@ -163,5 +163,10 @@
   "plugin.contacts.date.full": "{month} {day}, {year}",
   "plugin.contacts.date.dayMonth": "{month} {day}",
   "plugin.contacts.file.exported": "Saved to {path}",
-  "lite.contacts.renameGroup": "Rename"
+  "lite.contacts.renameGroup": "Rename",
+  "lite.contacts.back": "Back",
+  "lite.contacts.write": "Write an email",
+  "lite.contacts.birthday.today": "Birthday, today",
+  "lite.contacts.birthday.in.one": "Birthday, in {count} day",
+  "lite.contacts.birthday.in.other": "Birthday, in {count} days"
 }

@@ -229,6 +229,31 @@ pub async fn fetch(url: &str) -> Result<Preview, AppError> {
     Ok(preview)
 }
 
+/// The most bytes of a picture that are read.
+const MAX_PICTURE: usize = 4 * 1024 * 1024;
+
+/// The bytes of a picture of the news, from a public address only and without saying
+/// where it is shown. `None`: it is not there, is no picture or is too large.
+pub async fn picture(url: &str) -> Option<Vec<u8>> {
+    let pin = ensure_public_target(url).await.ok()?;
+    let mut builder = crate::http::client_builder().timeout(FETCH_TIMEOUT);
+    if let Some((host, addrs)) = pin {
+        builder = builder.resolve_to_addrs(&host, &addrs);
+    }
+    let sent = builder.build().ok()?.get(url).header("accept", "image/webp,image/png,image/jpeg,image/gif").send().await;
+    let response = sent.ok().filter(|r| r.status().is_success())?;
+    let mut body = Vec::new();
+    let mut stream = response.bytes_stream();
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk.ok()?;
+        if body.len() + chunk.len() > MAX_PICTURE {
+            return None;
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Some(body)
+}
+
 /// Truncate at a UTF-8 boundary so a multibyte character is never split.
 /// Only the tests need the standalone helper now; the fetch path caps the
 /// streamed body while reading it.

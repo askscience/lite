@@ -105,5 +105,12 @@
   "plugin.monitor.widget.disk": "Disk",
   "plugin.monitor.widget.battery": "Baterija",
   "plugin.monitor.widget.gpu": "GPU",
-  "lite.monitor.cancel": "Odustani"
+  "lite.monitor.cancel": "Odustani",
+  "lite.monitor.cores": "Jezgre: {n}",
+  "lite.monitor.load": "opterećenje {n}",
+  "lite.monitor.running": "Radi već {time}",
+  "lite.monitor.details": "Pojedinosti",
+  "lite.monitor.more": "Više",
+  "lite.monitor.back": "Natrag",
+  "lite.monitor.sort": "Razvrstaj po"
 }

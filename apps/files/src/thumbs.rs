@@ -1,4 +1,4 @@
-//! Thumbnails and picture sizes, made off the UI thread.
+//! Thumbnails, made off the UI thread.
 //!
 //! One worker thread takes the latest wanted list from the window (what is on
 //! screen, replaced on every paint that misses, so a fast scroll never queues
@@ -6,7 +6,7 @@
 //! socket the window polls. Thumbnails are cached on disk in
 //! `~/.cache/lite/thumbnails`, named by the file's path, size, mtime and the
 //! size asked (an edited file never shows a stale picture), at two sizes
-//! only: 256 px for the Atom's gallery boxes, 384 px for bigger ones. A JPEG
+//! only: 256 px for the grid's boxes, 384 px for bigger ones. A JPEG
 //! is decoded at an eighth, a quarter or half its size straight from the DCT
 //! (`JpegDecoder::scale`), so a 12 MP photo never becomes 48 MB of pixels.
 //! The pixmap handed back is cut to the box (cover) at its exact size: the
@@ -56,18 +56,12 @@ pub struct Req {
 
 pub type Key = (String, u32, u32);
 
-enum Done {
-    Thumb(Key, Option<Pixmap>),
-    /// Picture sizes of folder generation `gen`.
-    Dims(u64, Vec<(String, u32, u32)>),
-}
+/// An answer: the thumbnail, or none when the file gave no picture.
+struct Done(Key, Option<Pixmap>);
 
 #[derive(Default)]
 struct Queue {
     reqs: VecDeque<Req>,
-    dims: Option<(u64, Vec<(String, PathBuf)>)>,
-    /// The folder whose sizes are wanted (0: none).
-    dims_gen: u64,
     quit: bool,
 }
 
@@ -82,10 +76,6 @@ pub struct Thumbs {
     pending: HashSet<Key>,
     /// Files that gave no picture (by path and mtime).
     failed: HashSet<(String, i64)>,
-    /// Picture sizes read so far, by path and mtime.
-    pub dims: HashMap<(String, i64), (u32, u32)>,
-    /// The folder the last sizes were asked for.
-    dims_gen: u64,
 }
 
 /// The disk cache.
@@ -105,7 +95,7 @@ impl Thumbs {
         let (tx, rx) = channel();
         let sh = shared.clone();
         std::thread::Builder::new().name("thumbs".into()).spawn(move || worker(sh, tx, wake_tx)).ok()?;
-        Some(Thumbs { shared, rx, wake, cache: HashMap::new(), bytes: 0, clock: 0, pending: HashSet::new(), failed: HashSet::new(), dims: HashMap::new(), dims_gen: 0 })
+        Some(Thumbs { shared, rx, wake, cache: HashMap::new(), bytes: 0, clock: 0, pending: HashSet::new(), failed: HashSet::new() })
     }
 
     pub fn fd(&self) -> BorrowedFd<'_> {
@@ -175,67 +165,34 @@ impl Thumbs {
         let (lock, _) = &*self.shared;
         let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
         q.reqs.clear();
-        q.dims = None;
-        q.dims_gen = 0;
         self.pending.clear();
     }
 
-    /// Reads the sizes of `media` (path, absolute path) for folder `gen`, the
-    /// ones not known yet.
-    pub fn want_dims(&mut self, gen: u64, media: Vec<(String, PathBuf, i64)>) {
-        self.dims_gen = gen;
-        let missing: Vec<(String, PathBuf)> = media.into_iter().filter(|(rel, _, m)| !self.dims.contains_key(&(rel.clone(), *m))).map(|(r, p, _)| (r, p)).collect();
-        if missing.is_empty() {
-            return;
-        }
-        let (lock, cv) = &*self.shared;
-        let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
-        q.dims = Some((gen, missing));
-        q.dims_gen = gen;
-        cv.notify_one();
-    }
-
-    /// Takes what the worker made. Returns the sizes that arrived for the
-    /// folder on screen (the layout needs them) and whether thumbnails came.
-    pub fn take(&mut self, mtime_of: impl Fn(&str) -> Option<i64>) -> (Vec<(String, u32, u32)>, bool) {
+    /// Takes what the worker made: whether thumbnails came.
+    pub fn take(&mut self, mtime_of: impl Fn(&str) -> Option<i64>) -> bool {
         let mut buf = [0u8; 64];
         while matches!(self.wake.read(&mut buf), Ok(n) if n > 0) {}
-        let mut dims = Vec::new();
         let mut thumbs = false;
-        while let Ok(d) = self.rx.try_recv() {
-            match d {
-                Done::Thumb(key, pm) => {
-                    self.pending.remove(&key);
-                    match pm {
-                        Some(pm) => {
-                            self.bytes += pm.data().len();
-                            self.clock += 1;
-                            if let Some((old, _)) = self.cache.insert(key, (Rc::new(pm), self.clock)) {
-                                self.bytes -= old.data().len();
-                            }
-                            thumbs = true;
-                        }
-                        None => {
-                            if let Some(m) = mtime_of(&key.0) {
-                                self.failed.insert((key.0, m));
-                            }
-                        }
+        while let Ok(Done(key, pm)) = self.rx.try_recv() {
+            self.pending.remove(&key);
+            match pm {
+                Some(pm) => {
+                    self.bytes += pm.data().len();
+                    self.clock += 1;
+                    if let Some((old, _)) = self.cache.insert(key, (Rc::new(pm), self.clock)) {
+                        self.bytes -= old.data().len();
                     }
+                    thumbs = true;
                 }
-                Done::Dims(gen, list) => {
-                    for (rel, w, h) in list {
-                        if let Some(m) = mtime_of(&rel) {
-                            self.dims.insert((rel.clone(), m), (w, h));
-                        }
-                        if gen == self.dims_gen {
-                            dims.push((rel, w, h));
-                        }
+                None => {
+                    if let Some(m) = mtime_of(&key.0) {
+                        self.failed.insert((key.0, m));
                     }
                 }
             }
         }
         self.trim();
-        (dims, thumbs)
+        thumbs
     }
 
     /// Drops the least recently used pixmaps past the budget.
@@ -290,40 +247,14 @@ fn worker(shared: Arc<(Mutex<Queue>, Condvar)>, tx: Sender<Done>, mut wake: Unix
                 if q.quit {
                     return;
                 }
-                if let Some(d) = q.dims.take() {
-                    break Err(d);
-                }
                 if let Some(r) = q.reqs.pop_front() {
-                    break Ok(r);
+                    break r;
                 }
                 q = cv.wait(q).unwrap_or_else(|e| e.into_inner());
             }
         };
-        let done = match job {
-            Ok(r) => {
-                let pm = make(&dir, &r);
-                Done::Thumb((r.rel, r.w, r.h), pm)
-            }
-            Err((gen, mut list)) => {
-                // In slices of 200 in the folder's order: the top of the
-                // gallery lays out first, and a new folder takes over fast.
-                let rest = list.split_off(list.len().min(200));
-                let mut out = Vec::new();
-                for (rel, path) in list {
-                    if let Some((w, h)) = media_dims(&path) {
-                        out.push((rel, w, h));
-                    }
-                }
-                if !rest.is_empty() {
-                    let mut q = shared.0.lock().unwrap_or_else(|e| e.into_inner());
-                    if q.dims.is_none() && q.dims_gen == gen {
-                        q.dims = Some((gen, rest));
-                    }
-                }
-                Done::Dims(gen, out)
-            }
-        };
-        if tx.send(done).is_err() {
+        let pm = make(&dir, &job);
+        if tx.send(Done((job.rel, job.w, job.h), pm)).is_err() {
             return;
         }
         let _ = wake.write(&[1]);

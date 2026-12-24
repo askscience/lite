@@ -195,5 +195,14 @@
   "plugin.calendar.widget.nothingToday": "Täna pole midagi",
   "plugin.calendar.widget.nothingSoon": "Järgmistel päevadel pole midagi",
   "plugin.calendar.widget.unavailable": "Kalender pole saadaval",
-  "plugin.calendar.toast.exported": "Salvestatud kausta {path}"
+  "plugin.calendar.toast.exported": "Salvestatud kausta {path}",
+  "lite.calendar.weekday.sunday": "pühapäev",
+  "lite.calendar.weekday.monday": "esmaspäev",
+  "lite.calendar.weekday.tuesday": "teisipäev",
+  "lite.calendar.weekday.wednesday": "kolmapäev",
+  "lite.calendar.weekday.thursday": "neljapäev",
+  "lite.calendar.weekday.friday": "reede",
+  "lite.calendar.weekday.saturday": "laupäev",
+  "lite.calendar.search": "Otsi",
+  "common.back": "Tagasi"
 }

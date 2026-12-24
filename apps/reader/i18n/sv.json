@@ -284,5 +284,16 @@
   "plugin.reader.widget.continue": "Fortsätt läsa",
   "plugin.reader.widget.empty": "Ingen påbörjad bok",
   "plugin.reader.widget.openLibrary": "Öppna biblioteket",
-  "plugin.reader.widget.unavailable": "Läsaren är inte tillgänglig"
+  "plugin.reader.widget.unavailable": "Läsaren är inte tillgänglig",
+  "lite.reader.library": "Bibliotek",
+  "lite.reader.store": "Butik",
+  "lite.reader.now": "Du läser",
+  "lite.reader.yours": "Ditt bibliotek",
+  "lite.reader.continue": "Fortsätt",
+  "lite.reader.new": "Ny",
+  "lite.reader.chapterOf": "kapitel {n} av {total}",
+  "lite.reader.minutes": "ungefär {count} minuter",
+  "lite.reader.hours.one": "ungefär {count} timme",
+  "lite.reader.hours.other": "ungefär {count} timmar",
+  "lite.reader.back": "Tillbaka"
 }

@@ -105,5 +105,12 @@
   "plugin.monitor.widget.disk": "Disks",
   "plugin.monitor.widget.battery": "Akumulators",
   "plugin.monitor.widget.gpu": "GPU",
-  "lite.monitor.cancel": "Atcelt"
+  "lite.monitor.cancel": "Atcelt",
+  "lite.monitor.cores": "{n} kodoli",
+  "lite.monitor.load": "slodze {n}",
+  "lite.monitor.running": "Darbojas {time}",
+  "lite.monitor.details": "Sīkāka informācija",
+  "lite.monitor.more": "Vairāk",
+  "lite.monitor.back": "Atpakaļ",
+  "lite.monitor.sort": "Kārtot pēc"
 }

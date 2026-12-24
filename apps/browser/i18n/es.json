@@ -175,14 +175,15 @@
   "plugin.browser.status.openHere": "Abrir la página",
   "plugin.browser.print.preparing": "Preparando la impresión…",
   "lite.browser.name": "Navegador",
-  "lite.browser.weekdays": "lun,mar,mié,jue,vie,sáb,dom",
-  "lite.browser.months": "ene,feb,mar,abr,may,jun,jul,ago,sep,oct,nov,dic",
-  "lite.browser.date": "{weekday} {day} {month}",
+  "lite.browser.weekdays": "lunes,martes,miércoles,jueves,viernes,sábado,domingo",
+  "lite.browser.months": "enero,febrero,marzo,abril,mayo,junio,julio,agosto,septiembre,octubre,noviembre,diciembre",
+  "lite.browser.date": "{weekday}, {day} de {month}",
   "plugin.browser.shield.onBlocked.many": "Bloqueo de anuncios: activado, {count} bloqueados",
   "plugin.browser.tabs.count.many": "{count} pestañas abiertas",
   "lite.browser.crashed": "Esta página dejó de funcionar. Recarga para intentarlo de nuevo.",
   "lite.browser.lowMemory": "Este ordenador tiene poca memoria: mantén pocas pestañas abiertas.",
   "lite.browser.openLinkTab": "Abrir enlace en una pestaña nueva",
   "lite.browser.downloadLink": "Descargar enlace",
-  "lite.browser.recentSites": "Sitios recientes"
+  "lite.browser.recentSites": "Sitios recientes",
+  "lite.browser.startPage": "Página de inicio"
 }

@@ -3,21 +3,21 @@
 //!
 //! Ported from LiteAura's Calendar plugin: the same logic (the crate
 //! lite-calendar-core, detached from the plugin), the same SQLite tables and the
-//! same translations (`i18n/`, read with `lite_ui::i18n`). The window is the
-//! plugin's: a bar with the view switch (Month, Week, Day, Agenda), the dates
-//! shown, New event, the arrows, Today and Calendars; under it the view
-//! ([`views`]).
+//! same translations (`i18n/`, read with `lite_ui::i18n`). The top (`lite_ui::top`) has
+//! the four pages, the search, Today and Calendars under More, and New event; each page
+//! has its dates as a large title with Previous and Next beside it ([`views`]).
 //!
-//! - **Month**: a large month title, the weekday row and the grid (today as an
-//!   ink pill, events as coloured dot lines, three a day and "+N"), then the
-//!   selected day's events. In a narrow window (700 px and under) the day's
-//!   events are a pane that slides over the month, with Back.
+//! - **Month**: the days, a dot under those with events, and beside them the coming
+//!   days from the chosen one. An event dropped on a day moves there. In a narrow window
+//!   (640 px and under) the coming days are a pane that slides over the month, with Back.
 //! - **Week** and **Day**: a time grid (44 px an hour, opened at 07:00) under an
 //!   all-day strip; overlapping events side by side and a red line at the
 //!   current time. Week shows three days under 620 px. Events move by dragging,
 //!   their bottom edge resizes them, a click on a free slot adds a one-hour
 //!   event there.
 //! - **Agenda**: the coming days, 60 at a time.
+//! - A **search** shows what it found in every page's place, from a year ago to two years
+//!   ahead, a series once.
 //!
 //! The event editor, the Calendars panel and the CalDAV account form are modals
 //! ([`editor`], [`panel`]). Reminders fire with the window closed: the process
@@ -25,7 +25,7 @@
 //! as a small card at the top right of the screen ([`remind`]); the desktop
 //! widget's process starts it when it is not running ([`widget`]).
 //!
-//! Keyboard: Ctrl+N new event, T today, Left/Right previous/next, 1 to 4 the
+//! Keyboard: Ctrl+N new event, Ctrl+F search, T today, Left/Right previous/next, 1 to 4 the
 //! views, Page Up/Down scroll, Esc closes what is open.
 
 mod editor;
@@ -49,19 +49,21 @@ use lite_calendar_core::{transfer, MIGRATIONS};
 use lite_compat::Db;
 use lite_ui::anim::Fades;
 use lite_ui::app::{self, App, Cx, Id, Pointer, WindowSpec, BTN_LEFT};
-use lite_ui::button::ButtonKind;
 use lite_ui::canvas::fill_rect;
-use lite_ui::compact::{self, Action, Align, Toolbar};
+use lite_ui::compact::Action;
 use lite_ui::datepicker::{Date, DatePicker, Part};
 use lite_ui::dialog::{Confirm, DialogEvent, Prompt};
 use lite_ui::feedback::Toast;
+use lite_ui::field::{self, FieldEvent, TextField};
 use lite_ui::filechooser::{Event as ChooserEvent, FileChooser, Filter as FileFilter, Options};
 use lite_ui::geom::inflate;
 use lite_ui::menu::Menu;
 use lite_ui::panes::{self, Frame, PaneStack};
+use lite_ui::parts::{self, PageTitle};
 use lite_ui::scroll::Scroll;
-use lite_ui::tabs::{self, Tab};
-use lite_ui::{chrome, i18n, inside, keys, theme, Canvas, Key, Text, Weight, R};
+use lite_ui::tint::Tint;
+use lite_ui::top::{self, Fill, Mini, Top};
+use lite_ui::{chrome, i18n, inside, keys, theme, Canvas, Key, Text, R};
 
 use editor::Editor;
 use model::Item;
@@ -71,7 +73,17 @@ pub const APP: &str = "lite-calendar";
 /// The one user of a Lite desktop, where LiteAura's code takes a user id.
 pub const USER: &str = "local";
 
-pub const HEADER: f32 = 46.0;
+/// The app's own tones.
+const OWN: Tint = Tint::new(262.0, 0.07);
+/// From the edges of a page to its title and its days.
+pub const PAD: f32 = 30.0;
+pub const TITLE_TOP: f32 = parts::DETAILS_TOP;
+/// How many of the coming days stand beside the month.
+pub const SIDE_DAYS: i64 = 30;
+const SIDE_PAD: f32 = 16.0;
+/// How far a search looks, in days.
+const FIND_BACK: i64 = 366;
+const FIND_AHEAD: i64 = 731;
 /// Week shows three days in a window narrower than this.
 const NARROW_WEEK: f32 = 620.0;
 const AGENDA_STEP: i64 = 60;
@@ -97,12 +109,12 @@ impl View {
         }
     }
 
-    fn icon(self) -> lite_ui::icons::IconFn {
+    fn icon(self) -> &'static str {
         match self {
-            View::Month => icons::grid,
-            View::Week => icons::arranger,
-            View::Day => icons::calendar,
-            View::Agenda => icons::list,
+            View::Month => "ui/calendar",
+            View::Week => "ui/list",
+            View::Day => "ui/sun",
+            View::Agenda => "ui/align-justify",
         }
     }
 
@@ -136,18 +148,15 @@ pub enum Hit {
     Next,
     Today,
     Calendars,
-    /// A view folded into the More menu.
-    ViewAction(u8),
+    Search,
+    SearchClear,
     More,
     MoreRow(u8),
     Back,
     /// A day of the month grid.
     Cell(u16),
-    /// An event chip of a month cell: (cell, chip).
-    Chip(u16, u8),
-    /// A row of the day's events or of the agenda, and its tools.
+    /// An event of the coming days or of the agenda, and its Delete button.
     Row(u16),
-    RowEdit(u16),
     RowDelete(u16),
     /// A day heading of the time grid.
     DayHead(u8),
@@ -281,16 +290,6 @@ pub enum Layer {
     Confirm(Confirm, Confirmed),
 }
 
-/// The header after layout.
-#[derive(Default)]
-struct HeaderLay {
-    tabs: Option<R>,
-    tab_labels: bool,
-    title: String,
-    title_r: R,
-    back: bool,
-}
-
 pub struct Cal {
     /// The window; `None` while the process waits for reminders without it.
     id: Option<Id>,
@@ -308,16 +307,19 @@ pub struct Cal {
     pub accounts: Vec<Account>,
     loaded: (NaiveDate, NaiveDate),
     agenda_days: i64,
-    head: HeaderLay,
-    bar: Toolbar<Hit>,
+    top: Top<Hit>,
+    pub title: PageTitle,
+    /// The title in words, for the bar of a scrolled page.
+    title_text: String,
+    search: TextField,
     panes: PaneStack<Pane>,
     month: views::MonthLay,
     detail: views::ListLay,
     agenda: views::ListLay,
     grid: views::GridLay,
-    /// The month (wide: with the day under it) and the agenda.
+    /// The month, the agenda and what a search found.
     scroll: Scroll,
-    /// The day's events as a pane of their own (narrow).
+    /// The coming days.
     detail_scroll: Scroll,
     /// The time grid's hours.
     grid_scroll: Scroll,
@@ -350,10 +352,6 @@ pub struct Cal {
 /// not running).
 fn notify_widgets() {
     lite_core::bus::send(&lite_core::widgets::bus_name(APP), "refresh");
-}
-
-pub fn baseline(r: R, size: f32) -> f32 {
-    (r.1 + r.3 / 2.0 + size * 0.36).round()
 }
 
 pub fn today() -> NaiveDate {
@@ -411,25 +409,10 @@ fn save_view(v: View) {
     let _ = std::fs::write(state_path(), v.name());
 }
 
-/// The bar's actions; the views too when the switch folded into More.
-fn actions(view: View, views_folded: bool) -> Vec<Action<'static, Hit>> {
-    let mut acts = vec![
-        Action::button(Hit::NewEvent, i18n::t("plugin.calendar.toolbar.newEvent"), ButtonKind::Primary).with_icon(icons::plus).keep(),
-        Action::icon(Hit::Prev, icons::chevron_left, i18n::t("plugin.calendar.toolbar.previous")).keep(),
-        Action::icon(Hit::Next, icons::chevron_right, i18n::t("plugin.calendar.toolbar.next")).keep(),
-        Action::icon(Hit::Today, icons::history, i18n::t("plugin.calendar.toolbar.today")),
-        Action::icon(Hit::Calendars, icons::layers, i18n::t("plugin.calendar.calendars.title")),
-    ];
-    if views_folded {
-        for (i, v) in View::ALL.iter().enumerate() {
-            acts.push(Action::icon(Hit::ViewAction(i as u8), v.icon(), i18n::t(v.key())).active(*v == view).in_menu());
-        }
-    }
-    acts
-}
+type Pages = [(Hit, &'static str, &'static str); 4];
 
-fn view_tabs() -> [Tab<'static>; 4] {
-    View::ALL.map(|v| Tab { label: i18n::t(v.key()), icon: v.icon() })
+fn pages() -> Pages {
+    std::array::from_fn(|i| (Hit::Tab(i as u8), i18n::t(View::ALL[i].key()), View::ALL[i].icon()))
 }
 
 impl Cal {
@@ -454,6 +437,26 @@ impl Cal {
             Err(e) => eprintln!("{APP}: calendars: {e}"),
         }
         self.accounts = caldav::list_accounts(&self.db, USER).unwrap_or_default();
+    }
+
+    /// Whether a search has something to look for.
+    pub fn finding(&self) -> bool {
+        !self.search.text().trim().is_empty()
+    }
+
+    /// Whether the page is a list (the agenda, what a search found).
+    pub fn lists(&self) -> bool {
+        self.view == View::Agenda || self.finding()
+    }
+
+    /// The days to read: more than [`Cal::view_range`] where the coming days stand
+    /// beside the month.
+    fn data_range(&self) -> (NaiveDate, NaiveDate) {
+        if self.finding() {
+            return (model::add_days(self.today, -FIND_BACK), model::add_days(self.today, FIND_AHEAD));
+        }
+        let (from, to) = self.view_range();
+        (from, if self.view == View::Month { model::add_days(to, SIDE_DAYS) } else { to })
     }
 
     /// The days the view covers.
@@ -483,14 +486,18 @@ impl Cal {
 
     /// Reads what the view shows again and lays it out.
     pub fn load(&mut self) {
-        let (from, to) = self.view_range();
+        let (from, to) = self.data_range();
         self.load_calendars();
-        let q = RangeQuery { from: model::iso(from), to: model::iso(to), limit: 5000, ..Default::default() };
+        let search = self.finding().then(|| self.search.text().trim().to_string());
+        let q = RangeQuery { from: model::iso(from), to: model::iso(to), limit: 5000, search, ..Default::default() };
         match store::occurrences(&self.db, USER, &q) {
             Ok(occ) => {
                 let cals = &self.calendars;
                 self.items = occ.iter().filter_map(|o| Item::from_occurrence(o, cals)).collect();
                 self.items.sort_by(model::cmp_items);
+                if self.finding() {
+                    self.items = model::found(std::mem::take(&mut self.items), self.today);
+                }
                 self.loaded = (from, to);
             }
             Err(e) => self.fail("plugin.calendar.toast.loadFailed", e),
@@ -530,17 +537,17 @@ impl Cal {
     // ---------- Navigation ----------
 
     fn select(&mut self, cx: &mut Cx<Self>, date: NaiveDate, open: bool) {
-        let before = self.view_range();
+        let before = self.data_range();
         self.selected = date;
-        if self.view_range() != before {
+        self.detail_scroll.reset();
+        if self.data_range() != before {
             self.load();
         } else {
             self.relayout();
         }
         if open && self.view == View::Month && self.panes.is_stacked() {
-            self.detail_scroll.reset();
             self.panes.show(Pane::Day);
-            self.layout_header();
+            self.layout_top();
         }
         self.mark_all(cx);
     }
@@ -561,8 +568,9 @@ impl Cal {
             self.panes.reset();
         }
         self.scroll.reset();
+        self.detail_scroll.reset();
         self.load();
-        self.layout_header();
+        self.layout_top();
         self.mark_all(cx);
     }
 
@@ -571,11 +579,15 @@ impl Cal {
         self.selected = self.today;
         self.grid_scrolled = false;
         self.scroll.reset();
+        self.detail_scroll.reset();
         self.load();
         self.mark_all(cx);
     }
 
     fn set_view(&mut self, cx: &mut Cx<Self>, v: View) {
+        if self.search.focused || !self.search.is_empty() {
+            self.end_search(cx);
+        }
         if v == self.view {
             return;
         }
@@ -584,9 +596,30 @@ impl Cal {
         self.agenda_days = AGENDA_STEP;
         self.scroll.reset();
         self.panes.reset();
-        self.bar.close_menu();
+        self.top.bar.close_menu();
         self.load();
-        self.layout_header();
+        self.layout_top();
+        self.mark_all(cx);
+    }
+
+    /// Closes the search: the page is back.
+    fn end_search(&mut self, cx: &mut Cx<Self>) {
+        let had = self.finding();
+        self.search.focused = false;
+        self.search.set("");
+        if had {
+            self.scroll.reset();
+            self.load();
+        }
+        self.layout_top();
+        self.mark_all(cx);
+    }
+
+    /// The text of the search changed.
+    fn searched(&mut self, cx: &mut Cx<Self>) {
+        self.scroll.reset();
+        self.load();
+        self.layout_top();
         self.mark_all(cx);
     }
 
@@ -597,11 +630,14 @@ impl Cal {
         self.layers.clear();
         self.popup = None;
         self.selected = when;
+        self.search.focused = false;
+        self.search.set("");
         self.load();
+        self.layout_top();
         if self.view == View::Month && self.panes.is_stacked() {
             self.panes.show(Pane::Day);
             self.panes.settle();
-            self.layout_header();
+            self.layout_top();
         }
         let found = self.items.iter().find(|i| i.on(when) && (i.event_id == id || i.series_id == id)).cloned();
         if let Some(it) = found {
@@ -702,7 +738,7 @@ impl Cal {
         let mut fc = FileChooser::open(opts.start(documents_dir()).dates(file_date));
         fc.layout(&self.text, self.w, self.h);
         self.popup = None;
-        self.bar.close_menu();
+        self.top.bar.close_menu();
         self.fx.reset();
         self.chooser = Some((fc, what));
         self.mark_all(cx);
@@ -802,72 +838,100 @@ impl Cal {
             return;
         }
         self.relayout();
-        self.layout_header();
+        self.layout_top();
         self.layout_layers();
         if self.toast.shown() {
             self.toast.place(&self.text, self.w, self.h);
         }
     }
 
-    fn layout_header(&mut self) {
-        let w = self.w;
-        if w <= 0.0 {
-            return;
-        }
-        let compact = compact::is_compact(w);
-        let cy = HEADER / 2.0;
-        let back = self.view == View::Month && self.panes.is_stacked() && self.panes.top() == Pane::Day;
-        let mut l = HeaderLay { back, ..HeaderLay::default() };
-        let right = w - 8.0;
-        let tabs = view_tabs();
-        let label_w = tabs.iter().map(|t| self.text.width(t.label, 13.0, Weight::Medium)).fold(0.0, f32::max);
-        let full = 4.0 * (label_w + 46.0);
-        let icons_w = 4.0 * 38.0;
-        // The window controls come first (lite-ui's chrome).
-        let left = if l.back { chrome::INSET + 34.0 } else { chrome::INSET };
-        // What the bar needs with Today and Calendars folded.
-        let new_w = if compact { 32.0 } else { self.text.width(i18n::t("plugin.calendar.toolbar.newEvent"), 13.5, Weight::Medium) + 46.0 };
-        let least = new_w + 3.0 * 36.0;
-        let title_room = if compact { 72.0 } else { 150.0 };
-        let tabs_w = if !compact && left + full + 12.0 + title_room + least + 72.0 <= right { full } else { icons_w };
-        let folded = l.back || left + tabs_w + 12.0 + title_room + least > right;
-        l.tab_labels = !folded && tabs_w == full;
-        l.tabs = (!folded).then_some((left, cy - 16.0, tabs_w, 32.0));
-        let start = l.tabs.map(|t| t.0 + t.2 + 12.0).unwrap_or(left);
-        let acts = actions(self.view, folded);
-        self.bar.gap = 4.0;
-        self.bar.icon_w = 32.0;
-        let bar_r = (start + title_room, cy - 16.0, (right - start - title_room).max(0.0), 32.0);
-        self.bar.layout(&self.text, &acts, bar_r, compact);
-        let end = self.bar.area().map(|a| a.0).unwrap_or(right);
-        l.title_r = (start, 0.0, (end - start - 8.0).max(0.0), HEADER);
-        self.head = l;
-        self.update_title();
+    /// Whether the coming days cover the month (a narrow window), with Back.
+    fn over(&self) -> bool {
+        self.view == View::Month && !self.finding() && self.panes.is_stacked() && self.panes.top() == Pane::Day
     }
 
-    /// The bar's title: the dates shown.
-    fn update_title(&mut self) {
+    /// What the top of the window has.
+    fn fill<'a>(&self, pages: &'a Pages) -> Fill<'a, Hit> {
+        Fill {
+            pages,
+            page: View::ALL.iter().position(|v| *v == self.view).unwrap_or(0),
+            back: self.over().then(|| (Hit::Back, i18n::t("common.back"))),
+            search: Some((Hit::Search, i18n::t("lite.calendar.search"))),
+            searching: self.search.focused || !self.search.is_empty(),
+            actions: vec![
+                Action::named(Hit::Today, "ui/history", i18n::t("plugin.calendar.toolbar.today")).in_menu(),
+                Action::named(Hit::Calendars, "ui/layers", i18n::t("plugin.calendar.calendars.title")).in_menu(),
+            ],
+            settings: None,
+            new: Some((Hit::NewEvent, "ui/plus", i18n::t("plugin.calendar.toolbar.newEvent"))),
+        }
+    }
+
+    fn layout_top(&mut self) {
+        if self.w <= 0.0 {
+            return;
+        }
+        let pages = pages();
+        let fill = self.fill(&pages);
+        self.top.layout(&self.text, self.w, &fill);
+    }
+
+    /// Whether the page is scrolled so far that the top is a bar.
+    fn barred(&self) -> bool {
+        (self.lists() || self.view == View::Month && !self.over()) && top::scrolled(self.scroll.offset())
+    }
+
+    /// The page's title: the dates shown, and the year after it.
+    fn layout_title(&mut self) {
         let d = self.selected;
-        self.head.title = match self.view {
-            View::Month if self.head.back => model::day_label(d, true),
-            View::Month => format!("{} {}", model::month_name(d.month()), d.year()),
-            View::Day => model::day_label(d, true),
-            View::Week | View::Agenda => {
-                let (a, b) = self.view_range();
-                if (a.month(), a.year()) == (b.month(), b.year()) {
-                    format!("{}–{} {} {}", a.day(), b.day(), model::month_name(a.month()), a.year())
-                } else if a.year() == b.year() {
-                    format!("{} {} – {} {} {}", a.day(), model::month_name(a.month()), b.day(), model::month_name(b.month()), b.year())
-                } else {
-                    format!("{} {} {} – {} {} {}", a.day(), model::month_name(a.month()), a.year(), b.day(), model::month_name(b.month()), b.year())
+        let month = |d: NaiveDate| model::mid_sentence(model::month_name(d.month()));
+        // Two months do not fit beside the buttons of a narrow window.
+        let short = |d: NaiveDate| if self.w <= chrome::NARROW { month(d).chars().take(3).collect() } else { month(d) };
+        let mut year = d.year().to_string();
+        let title = if self.finding() {
+            year.clear();
+            i18n::tp("plugin.calendar.count.events", self.items.len() as i64, &[])
+        } else {
+            match self.view {
+                View::Month => model::month_name(d.month()).to_string(),
+                View::Day => format!("{} {}", model::day_name(d), month(d)),
+                View::Week | View::Agenda => {
+                    let (a, b) = self.view_range();
+                    year = b.year().to_string();
+                    if (a.month(), a.year()) == (b.month(), b.year()) {
+                        format!("{}–{} {}", a.day(), b.day(), month(a))
+                    } else if a.year() == b.year() || self.w <= chrome::NARROW {
+                        format!("{} {} – {} {}", a.day(), short(a), b.day(), short(b))
+                    } else {
+                        format!("{} {} {} – {} {}", a.day(), short(a), a.year(), b.day(), short(b))
+                    }
                 }
             }
         };
+        let buttons = if self.finding() { 0 } else { 2 };
+        self.title.layout(&self.text, (PAD, TITLE_TOP, self.main_w() - 2.0 * PAD), parts::title_size(self.w), &title, &year, buttons);
+        self.title_text = if year.is_empty() { title } else { format!("{title} {year}") };
     }
 
-    /// The body under the header.
-    pub fn body(&self) -> R {
-        (0.0, HEADER, self.w, (self.h - HEADER).max(0.0))
+    /// Width of the page: the month leaves room for the coming days beside it.
+    pub fn main_w(&self) -> f32 {
+        if self.view == View::Month && !self.finding() && !self.panes.is_stacked() {
+            views::month_w(self.w)
+        } else {
+            self.w
+        }
+    }
+
+    /// Where the coming days are: their columns, from their top to the window's foot.
+    pub fn side_list(&self) -> R {
+        let (x, pad) = if self.panes.is_stacked() { (0.0, parts::page_pad(self.w)) } else { (self.main_w(), SIDE_PAD) };
+        (x + pad, TITLE_TOP, (self.w - x - 2.0 * pad).max(40.0), (self.h - TITLE_TOP).max(0.0))
+    }
+
+    /// Where the events of the agenda or of a search are, under the title.
+    pub fn page_list(&self) -> R {
+        let y = TITLE_TOP + self.title.h + 22.0;
+        (PAD, y, (self.w - 2.0 * PAD).max(40.0), (self.h - y).max(0.0))
     }
 
     fn relayout(&mut self) {
@@ -875,12 +939,14 @@ impl Cal {
             return;
         }
         self.today = today();
+        self.layout_title();
+        if self.lists() {
+            return views::layout_agenda(self);
+        }
         match self.view {
             View::Month => views::layout_month(self),
-            View::Week | View::Day => views::layout_grid(self),
-            View::Agenda => views::layout_agenda(self),
+            _ => views::layout_grid(self),
         }
-        self.update_title();
     }
 
     pub fn layout_layers(&mut self) {
@@ -912,20 +978,28 @@ impl Cal {
         lite_ui::glass::fill_window(cv, th.color("palette.panel"));
         let mut hits = std::mem::take(&mut self.hits);
         hits.clear();
-        match self.view {
-            View::Month => self.paint_month_view(cv, &mut hits),
-            View::Week | View::Day => views::paint_grid(self, cv, &mut hits),
-            View::Agenda => views::paint_agenda(self, cv, &mut hits),
+        if self.lists() {
+            views::paint_agenda(self, cv, &mut hits);
+        } else {
+            match self.view {
+                View::Month => self.paint_month_view(cv, &mut hits),
+                _ => views::paint_grid(self, cv, &mut hits),
+            }
         }
-        self.paint_header(cv, &mut hits);
+        // What scrolled under the top cannot be pressed there.
+        for (r, _) in &mut hits {
+            let cut = (top::H - r.1).clamp(0.0, r.3);
+            r.1 += cut;
+            r.3 -= cut;
+        }
+        self.paint_top(cv, &mut hits);
         views::paint_drag(self, cv);
         if self.layers.is_empty() {
-            for (r, i) in self.bar.menu_rows() {
-                hits.push((r, Hit::MoreRow(i as u8)));
-            }
-            let acts = actions(self.view, self.head.tabs.is_none());
+            hits.extend(self.top.bar.menu_rows().map(|(r, i)| (r, Hit::MoreRow(i as u8))));
+            let pages = pages();
+            let fill = self.fill(&pages);
             let fx = &self.fx;
-            self.bar.paint_menu(cv, &mut self.text, &acts, |i| fx.get(Hit::MoreRow(i as u8)));
+            self.top.paint_menu(cv, &mut self.text, &fill, |i| fx.get(Hit::MoreRow(i as u8)));
         }
         self.paint_layers(cv, &mut hits);
         self.paint_popup(cv, &mut hits);
@@ -940,12 +1014,13 @@ impl Cal {
 
     fn paint_month_view(&mut self, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
         if !self.panes.is_stacked() {
-            return views::paint_month(self, cv, hits);
+            views::paint_month(self, cv, hits);
+            return views::paint_side(self, cv, hits);
         }
-        let area = self.body();
+        let area = (0.0, 0.0, self.w, self.h);
         match self.panes.frame(area.2) {
             Frame::Still(Pane::Month) => views::paint_month(self, cv, hits),
-            Frame::Still(Pane::Day) => views::paint_detail_pane(self, cv, hits),
+            Frame::Still(Pane::Day) => views::paint_side(self, cv, hits),
             Frame::Slide { dx, .. } => {
                 let mut scratch = std::mem::take(&mut self.spare_hits);
                 scratch.clear();
@@ -954,57 +1029,25 @@ impl Cal {
                 let bg = theme::current().color("palette.panel");
                 cv.shifted(dx, 0.0, |cv| {
                     fill_rect(cv, area.0, area.1, area.2, area.3, bg);
-                    views::paint_detail_pane(self, cv, &mut scratch);
+                    views::paint_side(self, cv, &mut scratch);
                 });
                 self.spare_hits = scratch;
             }
         }
     }
 
-    fn paint_header(&mut self, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
-        let w = self.w;
-        let cy = HEADER / 2.0;
-        if self.head.back {
-            hits.push(((chrome::INSET - 6.0, cy - 16.0, 32.0, 32.0), Hit::Back));
-        }
-        if let Some(r) = self.head.tabs {
-            for i in 0..4 {
-                hits.push((tabs::rect(r, 4, i), Hit::Tab(i as u8)));
-            }
-        }
-        for (r, h) in self.bar.hits() {
-            hits.push((r, h.unwrap_or(Hit::More)));
-        }
-        if !cv.visible(0.0, 0.0, w, HEADER) {
-            return;
-        }
-        let th = theme::current();
-        fill_rect(cv, 0.0, 0.0, w, HEADER, th.color("palette.panel"));
-        let month_top = self.view == View::Month && !self.head.back && self.scroll.offset() < 2.0;
-        if !month_top {
-            fill_rect(cv, 0.0, HEADER - 1.0, w, 1.0, th.color("control.separator"));
-        }
-        if self.head.back {
-            panes::back_button(cv, chrome::INSET + 10.0, cy, self.fx.get(Hit::Back));
-        }
-        if let Some(r) = self.head.tabs {
-            let sel = View::ALL.iter().position(|v| *v == self.view).unwrap_or(0);
-            let fx = &self.fx;
-            tabs::paint(cv, &mut self.text, r, &view_tabs(), sel, self.head.tab_labels, |i| fx.get(Hit::Tab(i as u8)));
-        }
-        // The month view names its month in the large title; the bar shows it
-        // once that scrolled away (LiteAura's `calendar-month-label`).
-        let show_title = self.view != View::Month || self.head.back || self.scroll.offset() >= self.month.hero_h * 0.6;
-        if show_title && !self.head.title.is_empty() {
-            let r = self.head.title_r;
-            let size = 13.0;
-            let tw = self.text.width(&self.head.title, size, Weight::Medium).min(r.2);
-            let x = (r.0 + (r.2 - tw) / 2.0).round();
-            self.text.draw_fit(cv, &self.head.title, x, baseline(r, size), size, Weight::Medium, th.color("palette.text"), r.2);
-        }
-        let acts = actions(self.view, self.head.tabs.is_none());
+    fn paint_top(&mut self, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
+        let pages = pages();
+        let fill = self.fill(&pages);
+        hits.extend(self.top.hits().map(|(r, k)| (r, k.unwrap_or(Hit::More))));
+        let bar = self.barred();
         let fx = &self.fx;
-        self.bar.paint(cv, &mut self.text, &acts, |h| fx.get(h), fx.get(Hit::More));
+        self.top.paint(cv, &mut self.text, &fill, Some(Mini { picture: None, title: &self.title_text }), bar, |h| fx.get(h), fx.get(Hit::More));
+        if let Some(r) = self.top.field {
+            hits.push((r, Hit::Search));
+            let p = field::search_bar(cv, &mut self.text, r, &self.search, i18n::t("lite.calendar.search"), fx.get(Hit::Search), fx.get(Hit::SearchClear));
+            hits.extend(p.clear.map(|c| (c, Hit::SearchClear)));
+        }
     }
 
     fn paint_layers(&mut self, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
@@ -1093,6 +1136,8 @@ impl Cal {
         match h {
             // A layer's part: the card it is on may scroll, repaint the layer.
             Hit::L(_) => self.mark_all(cx),
+            // The button lies on its event, which shows as hovered too.
+            Hit::RowDelete(n) => self.mark_hit(cx, Hit::Row(n)),
             _ => {
                 if let Some(r) = self.rect_of(h) {
                     self.mark_area(cx, inflate(r, 6.0));
@@ -1110,7 +1155,8 @@ impl Cal {
 
     /// Whether a press on `h` may start a drag.
     fn drags(&self, h: Hit) -> bool {
-        matches!(h, Hit::Chip(..) | Hit::Seg(_) | Hit::SegEdge(_)) && self.layers.is_empty()
+        let row = matches!(h, Hit::Row(_)) && self.view == View::Month && !self.finding() && !self.panes.is_stacked();
+        (row || matches!(h, Hit::Seg(_) | Hit::SegEdge(_))) && self.layers.is_empty()
     }
 
     /// A double click: the same target twice within 400 ms.
@@ -1123,7 +1169,23 @@ impl Cal {
 
     fn press(&mut self, cx: &mut Cx<Self>, hit: Hit, x: f32, y: f32) {
         match hit {
-            Hit::Tab(i) | Hit::ViewAction(i) => self.set_view(cx, View::ALL[i as usize]),
+            Hit::Tab(i) => self.set_view(cx, View::ALL[i as usize]),
+            Hit::Search => {
+                if !self.search.focused {
+                    self.search.focused = true;
+                    self.panes.reset();
+                    self.layout_top();
+                }
+                if let Some(r) = self.top.field.filter(|_| x > 0.0) {
+                    self.search.click(&self.text, field::search_parts(r, !self.search.is_empty()).field, x, 13.5);
+                }
+                self.mark_all(cx);
+            }
+            Hit::SearchClear => {
+                self.search.set("");
+                self.search.focused = true;
+                self.searched(cx);
+            }
             Hit::NewEvent => {
                 let d = self.selected;
                 self.open_new(d, "", "", false);
@@ -1134,15 +1196,16 @@ impl Cal {
             Hit::Today => self.goto_today(cx),
             Hit::Calendars => self.open_calendars(cx),
             Hit::More => {
-                let acts = actions(self.view, self.head.tabs.is_none());
-                self.bar.toggle_menu(&self.text, &acts, (self.w, self.h));
+                let pages = pages();
+                let fill = self.fill(&pages);
+                self.top.toggle_menu(&self.text, &fill, (self.w, self.h));
                 self.fx.reset();
                 self.mark_all(cx);
             }
             Hit::MoreRow(i) => {
-                let acts = actions(self.view, self.head.tabs.is_none());
-                let chosen = self.bar.menu_action(&acts, i as usize);
-                self.bar.close_menu();
+                let pages = pages();
+                let chosen = self.top.menu_action(&self.fill(&pages), i as usize);
+                self.top.bar.close_menu();
                 self.fx.reset();
                 self.mark_all(cx);
                 if let Some(h) = chosen {
@@ -1151,7 +1214,7 @@ impl Cal {
             }
             Hit::Back => {
                 self.panes.back();
-                self.layout_header();
+                self.layout_top();
                 self.mark_all(cx);
             }
             Hit::Modal | Hit::Menu(_) | Hit::Pick(_) | Hit::L(_) => {}
@@ -1171,7 +1234,8 @@ impl Cal {
         self.layers.clear();
         self.popup = None;
         self.drag = None;
-        self.bar.close_menu();
+        self.top.bar.close_menu();
+        self.search = TextField::new("");
         cx.destroy(id);
         self.w = 0.0;
         self.remind.plan(&self.db);
@@ -1193,7 +1257,8 @@ impl Cal {
     fn open_window(&mut self, cx: &mut Cx<Self>) {
         if self.id.is_none() {
             let id = cx.open_window(window_spec());
-            cx.set_window_controls(id, Some(HEADER / 2.0));
+            cx.set_window_controls(id, Some(top::CY));
+            cx.set_tint(id, Some(OWN));
             self.id = Some(id);
             self.w = 0.0;
             self.today = today();
@@ -1374,6 +1439,7 @@ impl Cal {
         if k.ctrl && !k.alt {
             match k.letter {
                 Some('n') => self.press(cx, Hit::NewEvent, 0.0, 0.0),
+                Some('f') => self.press(cx, Hit::Search, 0.0, 0.0),
                 Some('r') => {
                     self.load();
                     self.mark_all(cx);
@@ -1382,12 +1448,24 @@ impl Cal {
             }
             return;
         }
+        if self.search.focused && !self.top.bar.menu_open() {
+            if k.code == code::ESC {
+                return self.end_search(cx);
+            }
+            match self.search.key(k) {
+                FieldEvent::Changed => self.searched(cx),
+                FieldEvent::Ignored if matches!(k.code, code::UP | code::DOWN | code::PAGE_UP | code::PAGE_DOWN) => {}
+                _ => return self.mark_area(cx, self.top.area()),
+            }
+        }
         match k.code {
             code::ESC => {
-                if self.bar.menu_open() {
-                    self.bar.close_menu();
+                if self.top.bar.menu_open() {
+                    self.top.bar.close_menu();
                     self.mark_all(cx);
-                } else if self.head.back {
+                } else if !self.search.is_empty() {
+                    self.end_search(cx);
+                } else if self.over() {
                     self.press(cx, Hit::Back, 0.0, 0.0);
                 } else {
                     self.close_window(cx);
@@ -1432,14 +1510,27 @@ impl Cal {
 
     fn scroll_body(&mut self, cx: &mut Cx<Self>, dy: f32) {
         let moved = match self.view {
+            _ if self.finding() => self.scroll.by(dy),
             View::Week | View::Day => self.grid_scroll.by(dy),
-            View::Month if self.head.back => self.detail_scroll.by(dy),
+            View::Month if self.over() || self.pointer.0 >= self.main_w() => self.detail_scroll.by(dy),
             _ => self.scroll.by(dy),
         };
         if moved {
-            // The month's header line and title follow its scroll.
-            self.mark_area(cx, (0.0, 0.0, self.w, self.h));
+            self.mark_scrolled(cx);
         }
+    }
+
+    /// What a scroll moves: the hours, the coming days, or the page with its top.
+    fn mark_scrolled(&self, cx: &mut Cx<Self>) {
+        let area = if !self.lists() && matches!(self.view, View::Week | View::Day) {
+            views::hours_area(self)
+        } else if self.over() || self.detail_scroll.running() && !self.scroll.running() && !self.panes.is_stacked() {
+            let x = if self.panes.is_stacked() { 0.0 } else { self.main_w() };
+            (x, 0.0, self.w - x, self.h)
+        } else {
+            (0.0, 0.0, self.w, self.h)
+        };
+        self.mark_area(cx, area);
     }
 
     fn layer_scrolling(&self) -> bool {
@@ -1464,15 +1555,23 @@ impl Cal {
 }
 
 impl Cal {
-    /// The top bar's window menu: the four views, then the bar's actions.
+    /// The top bar's window menu: the four views, then the actions.
     fn menu_list(&self) -> Vec<(Hit, chrome::MenuEntry)> {
-        let shown = View::ALL.iter().position(|v| *v == self.view).unwrap_or(0);
-        let mut v = chrome::from_tabs(&view_tabs(), shown, |i| Hit::Tab(i as u8));
-        v.extend(chrome::from_actions(&actions(self.view, false)));
+        let pages = pages();
+        let fill = self.fill(&pages);
+        let mut v: Vec<_> = pages.iter().enumerate().map(|(i, (h, name, icon))| (*h, chrome::MenuEntry::section(0, *name, Some(icon), i == fill.page))).collect();
+        v.extend(chrome::from_actions(&[
+            Action::named(Hit::NewEvent, "ui/plus", i18n::t("plugin.calendar.toolbar.newEvent")),
+            Action::named(Hit::Prev, "ui/chevron-left", i18n::t("plugin.calendar.toolbar.previous")),
+            Action::named(Hit::Next, "ui/chevron-right", i18n::t("plugin.calendar.toolbar.next")),
+            Action::named(Hit::Search, "ui/search", i18n::t("lite.calendar.search")),
+        ]));
+        v.extend(chrome::from_actions(&fill.actions));
         use chrome::{Spot, Title};
         chrome::arrange(v, |h| match h {
             Hit::NewEvent => Spot::new(Title::File).keys("Ctrl+N"),
             Hit::Calendars => Spot::new(Title::View).line(),
+            Hit::Search => Spot::new(Title::Edit).keys("Ctrl+F"),
             Hit::Today => Spot::new(Title::Go).keys("T"),
             Hit::Prev => Spot::new(Title::Go).keys("←"),
             Hit::Next => Spot::new(Title::Go).keys("→"),
@@ -1516,7 +1615,7 @@ impl App for Cal {
         self.w = w as f32;
         self.h = h as f32;
         self.popup = None;
-        self.bar.close_menu();
+        self.top.bar.close_menu();
         if self.panes.resize(self.w) {
             self.panes.settle();
         }
@@ -1635,7 +1734,7 @@ impl App for Cal {
             Pointer::Press { button: BTN_LEFT, x, y } => {
                 if self.panes.running() {
                     self.panes.settle();
-                    self.layout_header();
+                    self.layout_top();
                     self.mark_all(cx);
                     return;
                 }
@@ -1650,10 +1749,16 @@ impl App for Cal {
                     self.mark_all(cx);
                     return;
                 }
-                if self.bar.menu_open() && !self.bar.menu_contains(x, y) && self.hit_at(x, y) != Some(Hit::More) {
-                    self.bar.close_menu();
+                if self.top.bar.menu_open() && !self.top.bar.menu_contains(x, y) && self.hit_at(x, y) != Some(Hit::More) {
+                    self.top.bar.close_menu();
                     self.mark_all(cx);
                     return;
+                }
+                // A press elsewhere leaves the search: closed when it is empty.
+                if self.search.focused && !matches!(self.hit_at(x, y), Some(Hit::Search | Hit::SearchClear)) {
+                    self.search.focused = false;
+                    self.layout_top();
+                    self.mark_all(cx);
                 }
                 match self.hit_at(x, y) {
                     Some(Hit::Menu(i)) => self.menu_pick(cx, i as usize),
@@ -1662,7 +1767,7 @@ impl App for Cal {
                     Some(Hit::Modal) => {}
                     Some(h) if self.drags(h) => views::start_drag(self, h, x, y),
                     Some(h) => self.press(cx, h, x, y),
-                    None if y < HEADER => cx.begin_move(id),
+                    None if y < top::H => cx.begin_move(id),
                     None => {}
                 }
             }
@@ -1697,9 +1802,7 @@ impl App for Cal {
                     }
                     return;
                 }
-                if y >= HEADER {
-                    self.scroll_body(cx, dy);
-                }
+                self.scroll_body(cx, dy);
             }
             _ => {}
         }
@@ -1739,7 +1842,7 @@ impl App for Cal {
         let all = (0.0, 0.0, self.w, self.h);
         if self.panes.tick() {
             if !self.panes.running() {
-                self.layout_header();
+                self.layout_top();
             }
             self.mark_area(cx, all);
         }
@@ -1750,7 +1853,7 @@ impl App for Cal {
                 self.mark_all(cx);
             } else if matches!(self.view, View::Week | View::Day) {
                 // The current time's line moves.
-                self.mark_area(cx, self.body());
+                self.mark_area(cx, views::hours_area(self));
             }
         }
         if self.toast.expire(now) {
@@ -1763,8 +1866,10 @@ impl App for Cal {
         for h in running {
             self.mark_hit(cx, h);
         }
-        if self.scroll.running() || self.grid_scroll.running() || self.detail_scroll.running() || self.layer_scrolling() {
+        if self.layer_scrolling() {
             self.mark_area(cx, all);
+        } else if self.scroll.running() || self.grid_scroll.running() || self.detail_scroll.running() {
+            self.mark_scrolled(cx);
         }
         if let Some((fc, _)) = &mut self.chooser {
             let ev = fc.tick();
@@ -1848,7 +1953,8 @@ fn main() {
     app::run(APP, |cx: &mut Cx<Cal>| {
         let id = (!windowless).then(|| cx.open_window(window_spec()));
         if let Some(id) = id {
-            cx.set_window_controls(id, Some(HEADER / 2.0));
+            cx.set_window_controls(id, Some(top::CY));
+            cx.set_tint(id, Some(OWN));
         }
         let open_later = msg.strip_prefix("open ").map(|rest| {
             let mut p = rest.split_whitespace();
@@ -1870,9 +1976,11 @@ fn main() {
             accounts: Vec::new(),
             loaded: (t, t),
             agenda_days: AGENDA_STEP,
-            head: HeaderLay::default(),
-            bar: Toolbar::new(Align::End),
-            panes: PaneStack::new(&[Pane::Month, Pane::Day]).max_width(compact::COMPACT_MAX),
+            top: Top::default(),
+            title: PageTitle::default(),
+            title_text: String::new(),
+            search: TextField::new(""),
+            panes: PaneStack::new(&[Pane::Month, Pane::Day]).max_width(chrome::NARROW),
             month: views::MonthLay::default(),
             detail: views::ListLay::default(),
             agenda: views::ListLay::default(),

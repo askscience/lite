@@ -288,5 +288,17 @@
   "plugin.reader.widget.continue": "Nastavi čitati",
   "plugin.reader.widget.empty": "Nema započete knjige",
   "plugin.reader.widget.openLibrary": "Otvori knjižnicu",
-  "plugin.reader.widget.unavailable": "Čitač nije dostupan"
+  "plugin.reader.widget.unavailable": "Čitač nije dostupan",
+  "lite.reader.library": "Knjižnica",
+  "lite.reader.store": "Trgovina",
+  "lite.reader.now": "Čitate",
+  "lite.reader.yours": "Vaša knjižnica",
+  "lite.reader.continue": "Nastavi",
+  "lite.reader.new": "Novo",
+  "lite.reader.chapterOf": "poglavlje {n} od {total}",
+  "lite.reader.minutes": "oko {count} min",
+  "lite.reader.hours.one": "oko {count} sat",
+  "lite.reader.hours.few": "oko {count} sata",
+  "lite.reader.hours.other": "oko {count} sati",
+  "lite.reader.back": "Natrag"
 }

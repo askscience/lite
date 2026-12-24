@@ -408,34 +408,37 @@ lite-power [open|close|toggle]
 
 ## lite-settings
 
-Settings is an ordinary window (`app_id` `lite-settings`, close and maximize
-buttons, the window menu) with a sidebar of categories and a search field.
+Settings is an ordinary window (`app_id` `lite-settings`, the window menu) with the
+categories at the side, the page of the chosen one beside them and the search in the
+window's top. It is sober: no colour from the content.
 Closing the window keeps the process, so the next open is instant; the session
 starts it with no window.
 
 | Category | What it holds |
 |---|---|
-| Appearance | Theme & colours (theme, theme editor, icon set, accent-tinted icons), Window surface (glass blur Automatic/On/Off, window opacity), Background (Add photo, the picture kept from before, Night, Dawn, Forest; Animated for one that moves) |
+| Appearance | Color from the content (grey, soft, full), animations, blur (where the graphics card does it, or off; always on is in the theme editor); Text size (80% to 160%, every app at once); Theme & colours (theme, theme editor, icon set, accent-tinted icons); window opacity; Background (Add photo, the picture kept from before, Night, Dawn, Forest; Animated for one that moves) |
 | Desktop | Layout (windows or tiling), Gap, Window menu (menu bar, one item, off), Dock (show it, intellihide, icon size), Apps in the dock (click to pin or unpin), Widgets (arrange, add: they open lite-widgets) |
-| Mouse, touchpad, keyboard | Of the devices there are: the touchpad's and the mouse's speed, scroll direction, tapping, typing guard, left hand; the physical keyboard's layout, a second one, repeat delay and rate |
-| Display | Screen brightness (the backlight); Text size (80% to 160%, every app at once); for each screen its scale with the room it leaves, resolution, refresh rate, on or off, and a map to drag them into place when there are several ([session.md](session.md#screens)) |
+| Mouse & touchpad | Of the devices there are: the touchpad's and the mouse's speed, scroll direction, tapping, typing guard, left hand |
+| Keyboard | The physical keyboard's layout, a second one, repeat delay and rate |
+| Display | Screen brightness (the backlight); for each screen its scale with the room it leaves, resolution, refresh rate, on or off, and a map to drag them into place when there are several ([session.md](session.md#screens)) |
 | Sound | Volume and mute (lite-sys mixer); Sound devices opens the quick menu's sound page |
 | Network | Wi-Fi and Bluetooth (links to the quick menu's pages), Remote: Tailscale and its public URL (below) |
 | Sync | Settings, themes, AI services and the browser the same on one's computers ([sync.md](sync.md)): the switch, this computer's name, the computers, the servers and adding one, the recovery code, what to sync, handing over sign-ins, how they find each other, what other computers replaced |
 | Assistant | AI providers and models ([ai.md](ai.md)), and a row to Voice |
 | Voice | Lite's speech engines ([voice.md](voice.md#settings)) |
-| Language and region | The interface language: Automatic (the system's) or one of the 26 |
+| Language | The interface language: Automatic (the system's) or one of the 26; the place of the weather |
 | Updates | Check for updates, open the Store (lite-store) |
 | About | Hardware class (lite-hw tier), processor, memory, graphics; system, kernel, compositor, version |
 
-- **Rows.** Every setting is a row of a grouped card: title, an optional
-  description under it, the control on the right (under the text when the
-  column is narrow). The rows are `lite_ui::layout`.
-- **Search.** The field above the categories (Ctrl+F, or just type) matches
+- **Rows.** Every setting is a row of a card: title, an optional description under it,
+  the control on the right (under the text when there is no room for it). A slider lies
+  under its name, as wide as the card. The rows and cards are `lite_ui::layout`.
+- **Search.** The field in the top (Ctrl+F, or just type) shows its results in the
+  place of the page; it matches
   every word of the query against category names and every setting's title,
   accents and case folded. A result opens its category, scrolls the setting
   into view and highlights it for a moment.
-- **Compact.** Under 700 px the window is a pane stack: the category list
+- **Compact.** Up to 640 px the window is a pane stack: the category list
   (with each category's description or current value), then the page with a
   back button (Esc goes back).
 - **Quick menu duplicates.** Wi-Fi, Bluetooth and sound devices are links to
@@ -449,7 +452,8 @@ settings itself.
 
 ```sh
 lite-settings [open|close|toggle] [CATEGORY]          # appearance, desktop, display, sound, network,
-                                                     # sync, assistant, voice, language, updates, about
+                                                     # sync, assistant, voice, input, keyboard,
+                                                     # language, apps, updates, about
 lite-settings tailscale [PORT[:HTTPS_PORT][/PATH]]   # the Tailscale page
 lite-settings --tailscale-daemon                     # the private Tailscale's supervisor
 lite-settings assistant                              # the Assistant page
@@ -518,7 +522,7 @@ lite-theme [open|close|toggle]
 The AI assistant: a chat with any OpenAI-compatible service that acts through
 every Lite app's MCP tools. It is a rounded card like the panels, docked on the
 left edge (a layer surface that keeps its width free of windows) or detached as
-a floating window; dragging its header moves the window. How a turn works
+a window with the list of chats beside the open one; dragging its top moves it. How a turn works
 (tools, approvals, thinking, the context window) is in [chat.md](chat.md).
 
 - Answers stream in and show as Markdown (pulldown-cmark): headings, bold, italic,
@@ -538,21 +542,25 @@ a floating window; dragging its header moves the window. How a turn works
   focused through sway).
 - While it works, a spinner and a status line say what it does (Thinking,
   Writing with the size so far, the app it uses); the model's reasoning goes into
-  a Thinking fold; each tool call shows as a card (app, what it did, the main
-  fields of the result, a button that opens the app). Identical calls in a row
-  fold into one card with ×N.
+  a Thinking fold; what the apps do is one slim line that opens to the steps, and
+  what was made or changed a row that opens its app ([chat.md](chat.md)).
 - Approval, question, plan and choice cards wait for an answer; typing while it
   works steers the next step. Stop (the Send button turns into it, or Escape)
   keeps what was written, marked Stopped.
-- Header: settings, new chat, thinking on or off, history, detach or dock,
-  and close when docked; the detached window has lite-ui's Close and Full
-  screen at the left instead ([lite-ui.md](lite-ui.md#window-controls)) and
-  gives the top bar's menu New chat, History, Thinking and Service. History lists the chats (title, last message, time); a click shows one,
-  Continue opens it, the bin deletes it after a confirmation.
-- Composer: grows to six lines; Enter sends, Shift+Enter starts a new line,
-  Ctrl+V pastes, Ctrl+N starts a new chat, Page Up and Down scroll. Under it the
-  model name opens the service's model list, and a gauge shows how full the
-  model's context window is.
+- The top is the one of every app ([lite-ui.md](lite-ui.md#the-look-of-an-app)):
+  thinking on or off, More (keep at the side, delete), settings and New chat; at
+  the side Close and the button that takes it out into a window stand at its left,
+  history beside the rest. The top bar's menu has New chat, History, Thinking and
+  Settings.
+- The chats, by day, with a search over their titles, last words and apps: beside
+  the open chat in a window, over it at the side and in narrow windows. A click
+  opens one; while the assistant works, the other one is only read, and Continue
+  goes on with it. The bin on a row deletes it after a confirmation.
+- The box one writes in grows to six lines; Enter sends, Shift+Enter starts a new
+  line, Ctrl+V pastes, Ctrl+N starts a new chat, Ctrl+F searches the chats, Page
+  Up and Down scroll. The plus attaches files: their paths go into the message,
+  for the apps' tools to read. The model's name opens the service's model list,
+  and a gauge comes up when the model's context window fills.
 - A right click copies a message; the copy button copies an answer.
 - The settings button opens Settings › Assistant, where the service, model,
   name and thinking level are chosen for the chat and the rest of Lite
@@ -609,18 +617,18 @@ The file browser, ported from LiteAura's Files plugin
 (`lite-files-core`: listing, search, Recent, Trash, archives, drives,
 bookmarks), gallery and translations.
 
-- Places sidebar (a rail until opened), crumbs, list and gallery views, type
-  filter, search, sorting; selection by click, Ctrl, Shift and rubber band;
+- Places sidebar with the disk's free space (or a rail of icons), crumbs, grid and
+  list, type filter, search, sorting; selection by click, Ctrl, Shift and rubber band;
   context menu; copy, cut and paste, rename, new folder, Trash, compress and
   extract, properties, quick look; drag onto a folder or a place to move.
 - Files open in the app their type belongs to ([default-apps.md](default-apps.md)),
   else in the preview. "Always open with" in the context menu chooses it.
-- The preview (Space over the window, or at the side with the eye button) plays
+- The preview (Space over the window, or at the side from the More menu) plays
   videos and sounds and shows pictures, PDF pages, text and code, Markdown,
   DOCX and ODT, archives, folders and fonts.
 - Thumbnails are made in a worker thread for the items on screen only and kept
   in `~/.cache/lite/thumbnails`.
-- At 700 px and under the places and the folder are a pane stack.
+- At 640 px and under the places and the folder are a pane stack.
 - Share links (context menu, Share link…; More, Shared links; More, File
   sharing) served by a Gokapi server Lite downloads, checks and runs as a
   separate program, made public through Tailscale Funnel or the user's own
@@ -647,9 +655,12 @@ The news and podcast reader, ported from LiteAura's Feeds plugin
 (`lite-feeds-core`: RSS, Atom and JSON parsing, feed discovery, conditional
 fetches, full-text extraction, OPML, the SQLite store) and translations.
 
-- Side (views, folders, feeds with unread counts), article list, reader; at
-  700 px and under the three are a pane stack.
-- The reader draws the article with `lite_ui::richtext`: headings, lists,
+- Three pages: For you (what is not read, or the newest when all is), Sources
+  (a column with views, folders and feeds and their unread counts, and the
+  articles of the chosen one; at 640 px and under the column is a page before
+  them) and Saved. The first article stands in the head with its picture, the
+  others are rows; an article opens as a page of its own.
+- The article is drawn with `lite_ui::richtext`: headings, lists,
   quotes, code, links, pictures decoded in a worker and cached on disk.
 - Add a feed by address or site, feed settings, folders, mark read and starred,
   search, OPML import and export with the file chooser. Folders, feeds and saved
@@ -884,14 +895,22 @@ reflow through PdfCraft, the library scan, search, the SQLite store, free
 book discovery) and translations. Chapters become `lite_ui::richtext`
 documents with the book's styles.
 
-- Library with covers (decoded in a worker, cached on disk), filters, search,
-  sort, import with the file chooser, card menu.
+- Library: the book being read in the head (its cover, chapter, what is left to
+  read; Continue, Contents, Read aloud) and the others as cards with their covers
+  (decoded in a worker, cached on disk). Filters, order and the rescan are behind
+  the button beside the title; search, import with the file chooser, card menu.
+- Store: free books from Project Gutenberg, Standard Ebooks, arXiv and the OPDS
+  catalogues the user adds. It opens on the sources, none chosen: nothing goes to
+  the network before one is. A press on a book downloads it into `~/Books` and
+  opens it.
 - Paginated (one or two columns) or scrolling reading; themes (auto, light,
   sepia, dark), font, size, line spacing, margins, justified text, publisher
   styles; contents, bookmarks, highlights with notes and export, search in
   the book, footnotes in a card, links, pictures.
 - Only the current chapter and its neighbours are laid out, on a worker
   thread; a page turn paints in about 2 ms on the laptop.
+- Reading aloud from the page shown, through [lite-voice](#lite-voice), a passage
+  at a time; the pages turn with it, and turning one by hand ends it.
 - At 700 px and under the panel covers the book (pane stack).
 
 ```sh
@@ -900,8 +919,8 @@ lite-reader --widgets     # the Reading widget
 lite-reader --mcp         # the MCP server: reader_library, reader_open, reader_read, ...
 ```
 
-- Messages: `show`, `open <id> [chapter:offset]`, `open <path>`,
-  `path <file>`, `refresh`, `debug …` (tests).
+- Messages: `show`, `library`, `store`, `open <id> [chapter:offset]`, `open <path>`,
+  `path <file>`, `refresh`, `voice …` (from lite-voice), `debug …` (tests).
 
 Files: `~/.local/share/lite/reader/reader.db` (books, places, bookmarks,
 highlights, settings), `~/.cache/lite/reader` (covers, chapter lengths,
@@ -957,12 +976,13 @@ PeerTube, Wikimedia Commons, NASA, TED and video podcasts, the SQLite
 store) and translations. Playback is Lite's own: ffmpeg decodes, the frames
 go to a subsurface, the sound to lite-audio ([video.md](video.md)).
 
-- Home (hero, shelves: Continue watching, YouTube topics, your shows,
-  classic films, podcasts, space, TED), Library (overview, continue,
-  shows, films, folders, recent, favourites), Discover (seven sources and
-  their views), Lists, search over YouTube and the library; show, folder,
-  list and topic pages; card menus (Watch later, add to a list,
-  favourite, open the show).
+- Three pages: Home (the video to go on with in the head, then Resume,
+  Recently added and the shelves of the online source and your shows),
+  Library (a column with overview, continue, shows, films, folders, recent,
+  favourites and Lists) and the online source, called by its name (YouTube
+  and six others, with their views and topics); search over the page shown;
+  show, folder, list, topic and video pages with their picture in the head;
+  card menus (Watch later, add to a list, favourite, open the show).
 - The player: header with the title, picture, progress, back and forward
   10 s, previous and next, volume, subtitles (beside the file, inside it,
   YouTube and Discover captions), speed, full screen (the bar and the
@@ -971,8 +991,8 @@ go to a subsurface, the sound to lite-audio ([video.md](video.md)).
   Down, F, M, C, Shift+N and Shift+P, Escape.
 - Resume where you stopped, watched marks, counted plays; the Continue
   watching widget.
-- Compact (700 px and under): the side rail folds to icons, the toolbar
-  drops its labels.
+- Narrow (640 px and under): the library's column is a line of chips, the
+  pages in the top keep the name of the open one.
 
 ```sh
 lite-videos [FILE...]     # the window (plays the files given)
@@ -1128,9 +1148,11 @@ no picture of the page is ever made ([apps/browser/README.md](../apps/browser/RE
 
 - Tabs, incognito tabs, the address bar with suggestions and inline
   completion, back, forward, reload, the ad blocking shield with its count,
-  the bookmark star, downloads and the menu. Under 700 px one row: back, the
-  address, the tab count (a Tabs panel) and the menu.
-- The start page: date, bookmark grid, news related to the user's searches.
+  the bookmark star, downloads, More and the gear. At 640 px and under downloads,
+  the list of pages and More are in the gear's menu. The window wears the color of the
+  site shown, or of the start page's picture; private tabs are neutral.
+- The start page: the time over the desktop's picture, a search field, the bookmarks
+  and a cell that adds one, news related to the user's searches with their pictures.
 - Panels: History, Bookmarks, Downloads, Passwords (locked by the login
   password), Tabs, Import (Firefox, Chrome, Chromium, Brave, Edge, Vivaldi,
   Opera, LibreWolf).

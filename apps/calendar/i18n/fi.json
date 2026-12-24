@@ -195,5 +195,14 @@
   "plugin.calendar.widget.nothingToday": "Ei mitään tänään",
   "plugin.calendar.widget.nothingSoon": "Ei mitään lähipäivinä",
   "plugin.calendar.widget.unavailable": "Kalenteri ei ole käytettävissä",
-  "plugin.calendar.toast.exported": "Tallennettu kohteeseen {path}"
+  "plugin.calendar.toast.exported": "Tallennettu kohteeseen {path}",
+  "lite.calendar.weekday.sunday": "sunnuntai",
+  "lite.calendar.weekday.monday": "maanantai",
+  "lite.calendar.weekday.tuesday": "tiistai",
+  "lite.calendar.weekday.wednesday": "keskiviikko",
+  "lite.calendar.weekday.thursday": "torstai",
+  "lite.calendar.weekday.friday": "perjantai",
+  "lite.calendar.weekday.saturday": "lauantai",
+  "lite.calendar.search": "Etsi",
+  "common.back": "Takaisin"
 }

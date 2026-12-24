@@ -87,5 +87,15 @@
   "voice.recognitionFailed": "Taligenkänningen misslyckades",
   "voice.playbackUnavailable": "Uppspelning av röst är inte tillgänglig",
   "voice.unavailable": "Rösten är inte tillgänglig. Du kan fortfarande trycka en gång för att skriva",
-  "common.downloadingModel": "Laddar ner modellen {model}… {percent} %"
+  "common.downloadingModel": "Laddar ner modellen {model}… {percent} %",
+  "lite.chat.search": "Sök i chattar",
+  "lite.chat.attach": "Bifoga filer",
+  "lite.chat.dock": "Fäst vid sidan",
+  "lite.chat.day.today": "I dag",
+  "lite.chat.day.yesterday": "I går",
+  "lite.chat.day.week": "Den här veckan",
+  "lite.chat.day.earlier": "Tidigare",
+  "lite.chat.back": "Tillbaka",
+  "lite.chat.delete_chat": "Ta bort chatt",
+  "lite.chat.nothing_found": "Inget hittades"
 }

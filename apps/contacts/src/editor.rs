@@ -20,6 +20,7 @@ use lite_ui::field::{self, FieldEvent, TextField, ToggleRow, LABEL_GAP, LABEL_H}
 use lite_ui::filechooser::{Filter as FileFilter, Options};
 use lite_ui::keys::code;
 use lite_ui::menu::{Menu, Select};
+use lite_ui::parts::{self, PageTitle};
 use lite_ui::textarea::{TaEvent, TaStyle, TextArea};
 use lite_ui::tiny_skia::Pixmap;
 use lite_ui::{i18n, theme, Canvas, Key, Text, Weight, R};
@@ -28,10 +29,10 @@ use serde_json::{json, Value};
 use crate::model::{self, Filter, OTHER_LABELS, PHONE_LABELS};
 use crate::{icons, photos, t, ChooseFor, Contacts, Focus, Hit, Mode, Pane, Popup, USER};
 
-const FIELD_H: f32 = 34.0;
+const FIELD_H: f32 = 36.0;
 const SIZE: f32 = 13.5;
 const PHOTO: f32 = 88.0;
-const TOOL: f32 = 32.0;
+const TOOL: f32 = 34.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Kind {
@@ -131,6 +132,7 @@ struct Lay {
     captions: Vec<(f32, f32, f32, &'static str)>,
     hairlines: Vec<(f32, f32, f32)>,
     avatar: (f32, f32),
+    title: PageTitle,
     height: f32,
 }
 
@@ -415,11 +417,13 @@ impl Editor {
         l.parts.clear();
         l.captions.clear();
         l.hairlines.clear();
-        let pad = (b.2 * 0.04).clamp(14.0, 40.0).round();
+        let pad = parts::page_pad(b.2);
         let x0 = b.0 + pad;
         let w = (b.2 - 2.0 * pad).clamp(40.0, 760.0);
         let narrow = b.2 <= 560.0;
-        let mut y = b.1 + 20.0;
+        let title = t(if self.id.is_some() { "plugin.contacts.editContact" } else { "plugin.contacts.newContact" });
+        l.title.layout(text, (x0, b.1 + parts::DETAILS_TOP - lite_ui::top::H, w), parts::title_size(b.2), title, "", 0);
+        let mut y = b.1 + parts::DETAILS_TOP - lite_ui::top::H + l.title.h + 22.0;
         // Photo and name grid.
         let (gx, gw, gy);
         if narrow {
@@ -652,7 +656,7 @@ impl Contacts {
         if let Some(r) = self.editor.as_ref().and_then(|e| e.rect_of(ef)) {
             let top = r.1 - self.lay.dbody.1;
             if self.detail_scroll.reveal(top - 8.0, top + r.3.min(self.lay.dbody.3 - 16.0) + 8.0) {
-                cx.mark_area(self.id, self.lay.dbody);
+                self.mark_detail(cx);
             }
         }
     }
@@ -698,6 +702,7 @@ impl Contacts {
         let (fg, muted, accent) = (th.color("palette.text"), th.color("palette.muted"), th.color("palette.accent"));
         clipped(cv, b, |cv| {
             cv.shifted(0.0, -off, |cv| {
+                e.lay.title.paint(cv, text, 0.0);
                 // Photo.
                 let (ax, ay) = e.lay.avatar;
                 let pm = match &e.photo {

@@ -22,5 +22,7 @@ wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 rustix = { version = "0.38", features = ["event", "fs", "pipe"] }
 memmap2 = "0.9"
 serde_json = "1"
+# The pictures of results (a cover, a photo).
+image = { version = "0.24", default-features = false, features = ["jpeg", "png", "webp"] }
 pulldown-cmark = { version = "0.13", default-features = false }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }

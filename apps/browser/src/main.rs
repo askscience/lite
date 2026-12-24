@@ -9,8 +9,10 @@ mod home;
 mod login;
 mod mcp;
 mod page;
+mod pictures;
 mod popups;
 mod state;
+mod tone;
 mod worker;
 
 use std::path::PathBuf;

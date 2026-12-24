@@ -175,9 +175,9 @@
   "plugin.browser.status.openHere": "Відкрити сторінку",
   "plugin.browser.print.preparing": "Підготовка до друку…",
   "lite.browser.name": "Браузер",
-  "lite.browser.weekdays": "пн,вт,ср,чт,пт,сб,нд",
-  "lite.browser.months": "січ,лют,бер,кві,тра,чер,лип,сер,вер,жов,лис,гру",
-  "lite.browser.date": "{weekday} {day} {month}",
+  "lite.browser.weekdays": "понеділок,вівторок,середа,четвер,п'ятниця,субота,неділя",
+  "lite.browser.months": "січня,лютого,березня,квітня,травня,червня,липня,серпня,вересня,жовтня,листопада,грудня",
+  "lite.browser.date": "{weekday}, {day} {month}",
   "plugin.browser.shield.onBlocked.few": "Блокування реклами: увімкнено, заблоковано {count}",
   "plugin.browser.shield.onBlocked.many": "Блокування реклами: увімкнено, заблоковано {count}",
   "plugin.browser.tabs.count.few": "{count} відкриті вкладки",
@@ -186,5 +186,6 @@
   "lite.browser.lowMemory": "У цього комп’ютера мало пам’яті: тримайте відкритими небагато вкладок.",
   "lite.browser.openLinkTab": "Відкрити посилання в новій вкладці",
   "lite.browser.downloadLink": "Завантажити за посиланням",
-  "lite.browser.recentSites": "Нещодавні сайти"
+  "lite.browser.recentSites": "Нещодавні сайти",
+  "lite.browser.startPage": "Початкова сторінка"
 }
