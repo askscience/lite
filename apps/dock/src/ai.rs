@@ -1,13 +1,11 @@
-//! The AI button of the dock: what lite-chat tells it, what its gestures and its
-//! menu send back (LiteAura: `app.js` tapOrb/typeOrb/long press, and the voice
-//! bar's `orbMenu` of `contextMenu.js`). The button itself (plate, dots,
-//! gestures) is lite-ui's `orb`; the messages are listed in docs/messages.md.
+//! The assistant at the left end of the dock: what lite-chat tells it, what its gestures and its
+//! menu send back. The field of dots and the gestures are lite-ui's `assistant`; the
+//! messages are listed in docs/messages.md.
 
 use lite_core::bus;
-use lite_ui::dots::Voice;
+use lite_ui::assistant::{Assistant, Gesture, Voice};
 use lite_ui::i18n;
 use lite_ui::menu::{Entry, Item};
-use lite_ui::orb::{Gesture, Orb};
 
 /// Whether thinking can be turned on, and is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -33,8 +31,8 @@ pub mod id {
 
 /// What the dock knows of the assistant.
 pub struct Ai {
-    pub orb: Orb,
-    /// The last state lite-chat reported (the button may show another one
+    pub face: Assistant,
+    /// The last state lite-chat reported (the field may show another one
     /// while a long press holds it).
     chat_state: Voice,
     /// The chat panel is open.
@@ -49,13 +47,15 @@ pub struct Ai {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Change {
     None,
-    /// The button's look: repaint it.
+    /// The field's look: repaint it.
     Look,
+    /// How much room the rest of the strip has.
+    Room,
 }
 
 impl Ai {
     pub fn new() -> Ai {
-        Ai { orb: Orb::new(), chat_state: Voice::Idle, open: false, think: Think::Unsupported, name: None, wake_word: false }
+        Ai { face: Assistant::new(), chat_state: Voice::Idle, open: false, think: Think::Unsupported, name: None, wake_word: false }
     }
 
     fn listening(&self) -> bool {
@@ -73,20 +73,16 @@ impl Ai {
             "state" => {
                 let Some(v) = Voice::from_name(arg) else { return Change::None };
                 self.chat_state = v;
-                self.orb.set_state(v, now);
-                Change::Look
-            }
-            "step" => {
-                self.orb.step(if arg.is_empty() { None } else { Some(arg) }, now);
+                self.face.set_state(v, now);
                 Change::Look
             }
             "asks" => {
-                self.orb.set_asks(arg == "1", now);
+                self.face.set_asks(arg == "1");
                 Change::Look
             }
             "open" => {
                 self.open = arg == "1";
-                Change::None
+                Change::Room
             }
             "think" => {
                 self.think = match arg {
@@ -100,19 +96,11 @@ impl Ai {
                 self.name = if arg.is_empty() { None } else { Some(arg.to_string()) };
                 Change::None
             }
-            "level" => {
-                let mut it = arg.split_whitespace().map(|s| s.parse::<f32>().unwrap_or(f32::NAN));
-                let level = it.next().unwrap_or(f32::NAN);
-                let pan = it.next().unwrap_or(0.0);
-                self.orb.level(level, pan, now);
-                // The dots pick it up on their next frame (paced, capped).
-                Change::None
-            }
             _ => Change::None,
         }
     }
 
-    /// A gesture on the button: what LiteAura's app does with it.
+    /// A gesture on the field.
     pub fn gesture(&mut self, g: Gesture, now: f64) {
         match g {
             // Type: reopen the chat (a turn running behind it shows again); plain
@@ -141,9 +129,9 @@ impl Ai {
                 }
             },
             // Hold: start listening (for the wake word when it is on). Release
-            // keeps the mic open: the button only drops the held look.
+            // keeps the mic open: the field only drops the held look.
             Gesture::LongPressStart => {
-                self.orb.set_state(Voice::Conversation, now);
+                self.face.set_state(Voice::Conversation, now);
                 if !self.listening() {
                     if self.turn_running() {
                         bus::send(bus::CHAT, "stop");
@@ -153,12 +141,12 @@ impl Ai {
             }
             Gesture::LongPressEnd => {
                 let back = if self.chat_state.audible() || self.chat_state == Voice::Error { self.chat_state } else { Voice::Idle };
-                self.orb.set_state(back, now);
+                self.face.set_state(back, now);
             }
         }
     }
 
-    /// The right-click menu (LiteAura `orbMenu`).
+    /// The right-click menu.
     pub fn menu(&self) -> Vec<Entry> {
         let t = |k: &str| i18n::tn("lite.dock.ai", k).to_string();
         let can_think = self.think != Think::Unsupported;
@@ -235,16 +223,15 @@ mod tests {
         lite_ui::theme::register(lite_ui::theme::BASE);
         let mut ai = Ai::new();
         assert_eq!(ai.message("state processing", 0.0), Change::Look);
-        assert_eq!(ai.orb.state(), Voice::Processing);
+        assert_eq!(ai.face.state(), Voice::Processing);
         assert!(ai.turn_running());
         assert_eq!(ai.message("state nonsense", 0.0), Change::None);
-        assert_eq!(ai.orb.state(), Voice::Processing);
-        ai.message("step web_search", 0.0);
-        assert!(ai.orb.sig.tool.is_some());
-        ai.message("step", 0.0);
-        assert!(ai.orb.sig.tool.is_none() && !ai.orb.sig.stepping);
+        assert_eq!(ai.face.state(), Voice::Processing);
+        // What an older chat still says changes nothing.
+        assert_eq!(ai.message("step web_search", 0.0), Change::None);
+        assert_eq!(ai.message("level 0.7 -0.5", 0.0), Change::None);
         ai.message("asks 1", 0.0);
-        assert!(ai.orb.asks());
+        assert!(ai.face.asks());
         ai.message("open 1", 0.0);
         assert!(ai.open);
         ai.message("think on", 0.0);
@@ -253,9 +240,6 @@ mod tests {
         assert_eq!(ai.think, Think::Unsupported);
         ai.message("name My helper", 0.0);
         assert_eq!(ai.name.as_deref(), Some("My helper"));
-        ai.message("state speaking", 0.0);
-        ai.message("level 0.7 -0.5", 10.0);
-        assert!(ai.orb.sig.pan < 0.0);
     }
 
     #[test]
@@ -292,12 +276,12 @@ mod tests {
         std::env::set_var("PATH", "/nonexistent");
         ai.chat_state = Voice::Listening;
         ai.gesture(Gesture::LongPressStart, 0.0);
-        assert_eq!(ai.orb.state(), Voice::Conversation);
+        assert_eq!(ai.face.state(), Voice::Conversation);
         ai.gesture(Gesture::LongPressEnd, 10.0);
-        assert_eq!(ai.orb.state(), Voice::Listening);
+        assert_eq!(ai.face.state(), Voice::Listening);
         ai.chat_state = Voice::Idle;
         ai.gesture(Gesture::LongPressStart, 20.0);
         ai.gesture(Gesture::LongPressEnd, 30.0);
-        assert_eq!(ai.orb.state(), Voice::Idle);
+        assert_eq!(ai.face.state(), Voice::Idle);
     }
 }

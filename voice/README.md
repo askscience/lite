@@ -173,7 +173,7 @@ The licences of what is inside are in the archive too (`engine/licenses/`).
 
 ## Not done
 
-- Preload on the AI button's press (the request exists; the dock does not
+- Preload on a press on the assistant's dots (the request exists; the dock does not
   send it yet).
 - Wake word, conversation mode, barge-in.
 - Whisper, and GPU engines of Lite's own: designed in [docs/voice.md](../docs/voice.md).

@@ -15,7 +15,6 @@
 
 mod auth;
 mod daemon;
-mod media;
 mod screen;
 
 use std::io::{BufRead, BufReader, Read, Write};

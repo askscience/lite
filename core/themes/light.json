@@ -22,7 +22,6 @@
   "style": { "edge": "@veil/12%", "shadow_strength": 0.5 },
   "control": { "scrollbar": "@veil/24%" },
   "bar": { "background": "#f3f4f7/90%" },
-  "dock": { "background": "#ffffff/90%" },
   "launcher": { "backdrop": "#f3f4f7/88%", "search_icon": "@muted" },
   "panel": { "backdrop": "@shade/12%", "settings_backdrop": "@shade/25%" },
   "power": { "poweroff": "#d23c3c" },

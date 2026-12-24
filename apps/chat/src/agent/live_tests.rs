@@ -147,7 +147,7 @@ fn run_turn(inp: TurnInput, pool: &SharedPool, mut react: impl FnMut(&Seen, &Han
             Err(e) => panic!("no event: {e}"),
         };
         let s = match ev {
-            Ev::Step(s, _) => Seen::Step(format!("{s:?}")),
+            Ev::Step(s) => Seen::Step(format!("{s:?}")),
             Ev::Thinking(_) => Seen::Thinking,
             Ev::Delta(d) => Seen::Delta(d),
             Ev::LiveReset => Seen::Reset,

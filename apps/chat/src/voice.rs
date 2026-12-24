@@ -27,8 +27,6 @@ pub enum Outcome {
     /// The assistant asked something aloud and has finished speaking: listen
     /// for the answer, with nothing to press.
     Listen,
-    /// Show the dots this level (`ai level`).
-    Level(f32),
     /// The words heard: the question.
     Ask(String),
     /// A quiet note when the panel is open (an i18n key).
@@ -127,7 +125,6 @@ impl Voice {
                 }
                 Outcome::None
             }
-            Reply::Level(l) if matches!(self.phase, Phase::Listening | Phase::Speaking) => Outcome::Level(l),
             Reply::Level(_) | Reply::Partial(_) | Reply::Status => Outcome::None,
             Reply::Download(p) if self.hearing() => {
                 self.phase = Phase::Warming;
@@ -210,7 +207,7 @@ mod tests {
         assert_eq!(v.reply(Reply::Download(37)), Outcome::Download(30));
         assert_eq!(v.reply(Reply::Download(39)), Outcome::None);
         v.reply(Reply::State("listening".into()));
-        assert_eq!(v.reply(Reply::Level(0.5)), Outcome::Level(0.5));
+        assert_eq!(v.reply(Reply::Level(0.5)), Outcome::None);
         assert_eq!(v.reply(Reply::Partial("apri".into())), Outcome::None);
         assert_eq!(v.reply(Reply::Text(" apri il calendario ".into())), Outcome::Ask("apri il calendario".into()));
         assert_eq!(v.phase(), "");

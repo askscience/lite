@@ -24,7 +24,7 @@ The window side (panel, detach, Markdown, settings) is in
 | `apps/chat/src/agent/stream.rs` | server-sent events into an answer (text, reasoning, calls, usage) |
 | `apps/chat/src/net.rs` | `curl` requests, streaming, cancel |
 | `apps/chat/src/store.rs` | conversations on disk |
-| `apps/chat/src/ai.rs` | the link with lite-dock's AI button |
+| `apps/chat/src/ai.rs` | the link with the assistant's dots in lite-dock |
 | `apps/chat/src/voice.rs` | the voice daemon's side: listening once for a question, reading the answer aloud ([voice.md](voice.md#the-chat-and-the-dock)) |
 | `ui/src/chat.rs` | lite-ui's chat controls: pending row, thinking fold, line of steps, result row, ask card, stopped mark, context gauge |
 
@@ -125,7 +125,7 @@ annotations (MCP's default is destructive) asks first. The approval card shows t
 app, the call and its arguments, and three buttons: **Deny** (the model is told
 not to try again), **Allow for this chat** (no more approvals in this
 conversation), **Allow**. A card that waits while the panel is closed makes the
-AI button's ring breathe (`ai asks 1`).
+assistant's dots in the dock livelier (`ai asks 1`).
 
 A tool of a server the user added ([mcp.md](mcp.md#the-users-servers)) asks at the
 server's first use, even when it says it only reads; the card names the
@@ -199,7 +199,7 @@ lite-chat [show|hide|toggle|new|history|stop|think on|think off]
 `ask` starts lite-chat when it is not running. The messages it takes and the
 ones it sends to lite-dock are in [messages.md](messages.md).
 
-`listen single` (the AI button's double tap or long press) asks lite-voice to
+`listen single` (a double tap or a long press on the assistant's dots) asks lite-voice to
 listen once; the words heard become the question, as `ask` would send them,
 and the answer is read aloud after a spoken question (Settings › Voice says
 when). `stop` also stops the reading.

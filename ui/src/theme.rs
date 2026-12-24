@@ -198,34 +198,6 @@ pub const BASE: &[Entry] = &[
     // Settings > Appearance.
     Entry::choice("icons.set", "slot-beauty", crate::icon::SETS),
     Entry::flag("icons.tint", "false"),
-    // The AI button ([`crate::orb`]): LiteAura's voice bar settings (orb_style,
-    // orb_color, orb_border, orb_radius, orb_effect, orb_react) and its plates.
-    Entry::choice("orb.style", "aurora", crate::orb::STYLES),
-    Entry::choice("orb.color", "accent", crate::orb::COLORS),
-    Entry::choice("orb.border", "palette", crate::orb::BORDERS),
-    Entry::number("orb.radius", "50", 0.0, 50.0, 1.0),
-    Entry::choice("orb.effect", "glyph", crate::dots::Effect::NAMES),
-    Entry::choice("orb.react", "both", crate::dots::React::NAMES),
-    Entry::color("orb.second", "#be82ff"),
-    Entry::color("orb.accent_ink", "@on_accent"),
-    Entry::color("orb.accent_line", "@on_accent/38%"),
-    Entry::color("orb.bar_plate", "@panel"),
-    Entry::color("orb.bar_line", "@veil/10%"),
-    Entry::color("orb.bar_ink", "@text"),
-    Entry::color("orb.dark_plate", "#101115/88%"),
-    Entry::color("orb.dark_line", "#ffffff/12%"),
-    Entry::color("orb.dark_ink", "#f2f2f0"),
-    Entry::color("orb.light_plate", "#ffffff/94%"),
-    Entry::color("orb.light_line", "#000000/10%"),
-    Entry::color("orb.light_ink", "#0b0b0c"),
-    Entry::color("orb.aurora_plate", "#0e0f14/90%"),
-    Entry::color("orb.aurora_glow", "@accent/38%"),
-    Entry::color("orb.aurora_glow2", "@orb.second/34%"),
-    Entry::color("orb.aurora_line", "#ffffff/10%"),
-    Entry::color("orb.aurora_ink", "@accent"),
-    Entry::color("orb.muted", "@muted"),
-    Entry::color("orb.error", "@danger"),
-    Entry::color("orb.ring", "@accent/70%"),
 ];
 
 /// The words of `style.text_antialias`.
@@ -1179,12 +1151,17 @@ pub fn to_hex(c: Color) -> String {
     }
 }
 
+/// Keys of older versions: a file that still has them is not wrong, they do nothing.
+fn retired(k: &str) -> bool {
+    k.starts_with("orb.") || ["dock.separator", "dock.dot_focused", "dock.hover"].contains(&k)
+}
+
 fn resolve(name: String, base: String, mut specs: FxMap<String, Value>, user: FxMap<String, Value>) -> Theme {
     for (k, v) in &user {
         specs.insert(k.clone(), v.clone());
     }
     for k in specs.keys() {
-        if entry(k).is_none() {
+        if entry(k).is_none() && !retired(k) {
             eprintln!("lite-ui theme: unknown key {k}");
         }
     }
@@ -1367,6 +1344,19 @@ mod tests {
         assert_eq!(t.color("palette.accent"), parse_hex("#6fa8ff").unwrap());
         assert_eq!(t.color("palette.text"), parse_hex("#eef2f7").unwrap());
         assert_eq!(t.num("style.radius"), 18.0);
+    }
+
+    #[test]
+    fn a_theme_of_before_keeps_the_rest() {
+        // The assistant's looks are gone (`orb.*`), and some keys of the dock: a file
+        // that still sets them loads, and what else it says counts.
+        let t = theme(
+            r##"{ "orb": { "style": "aurora", "effect": "eq", "react": "both", "radius": 20, "second": "#ff0000" },
+            "orb.ring": "@orb.second/70%", "dock": { "separator": "@veil/14%", "hover": 0.1 }, "style": { "radius": 9 } }"##,
+        );
+        assert_eq!(t.num("style.radius"), 9.0);
+        assert!(t.user.keys().filter(|k| entry(k).is_none()).all(|k| retired(k)), "nothing to complain about");
+        assert_eq!(t.color("palette.accent"), parse_hex("#6fa8ff").unwrap());
     }
 
     #[test]

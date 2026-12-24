@@ -16,7 +16,9 @@
 //! m.paint(cv, &mut text, |i| fx.get(i));
 //! ```
 
-use resvg::tiny_skia::Color;
+use std::rc::Rc;
+
+use resvg::tiny_skia::{Color, Pixmap, PixmapPaint};
 
 use crate::access::{self, Info, Role};
 use crate::canvas::Canvas;
@@ -267,10 +269,23 @@ impl Menu {
 pub enum Entry {
     /// A small capitalised title (the menu's subject).
     Heading(String),
+    /// The menu's subject as a picture of it (a window), its name on it.
+    Picture(Picture),
     Item(Item),
     Separator,
     /// A row that opens a menu beside it (on hover or click).
     Submenu(Item, Vec<Entry>),
+}
+
+/// The head of a menu about something that has a picture ([`Entry::Picture`]).
+#[derive(Clone, Debug, Default)]
+pub struct Picture {
+    pub title: String,
+    /// The picture, made at [`ContextMenu::picture_size`] in device pixels; a smaller
+    /// one (an icon) stands in the middle.
+    pub picture: Option<Rc<Pixmap>>,
+    /// The button at its top right: only its `id` and `label` count.
+    pub close: Option<Item>,
 }
 
 /// An action of a [`ContextMenu`]: `id` is what a click returns.
@@ -338,6 +353,12 @@ const CTX_TEXT: f32 = LABEL;
 const CTX_HEAD: f32 = 10.5;
 const CTX_HEAD_H: f32 = 24.0;
 const CTX_SEP_H: f32 = 9.0;
+/// A picture's height, the space under it and its corners; the least width of a menu
+/// with one.
+const CTX_PIC_H: f32 = 118.0;
+const CTX_PIC_GAP: f32 = 6.0;
+const CTX_PIC_R: f32 = 12.0;
+const CTX_PIC_W: f32 = 240.0;
 const CTX_MIN_W: f32 = 200.0;
 const CTX_MAX_W: f32 = 320.0;
 /// Shortcuts: their size, and the space before them.
@@ -427,6 +448,10 @@ impl ContextMenu {
                     h += ROW_H;
                 }
                 Entry::Separator => h += CTX_SEP_H,
+                Entry::Picture(_) => {
+                    widest = widest.max(CTX_PIC_W - 2.0 * PAD - 2.0 * ROW_PAD - lead(columns(entries)));
+                    h += CTX_PIC_H + CTX_PIC_GAP;
+                }
             }
         }
         // Padding, check, gap, icon, gap, label, padding.
@@ -444,6 +469,7 @@ impl ContextMenu {
                     CTX_HEAD_H
                 }
                 Entry::Separator => CTX_SEP_H,
+                Entry::Picture(_) => CTX_PIC_H + CTX_PIC_GAP,
                 _ => ROW_H,
             };
             rows.push((rect.0 + PAD, y, rect.2 - 2.0 * PAD, h));
@@ -457,6 +483,33 @@ impl ContextMenu {
     /// The rectangle of entry `i` (outside the card while it is scrolled away).
     pub fn row_rect(&self, i: usize) -> Option<R> {
         self.rows.get(i).map(|r| (r.0, r.1 - self.off, r.2, r.3))
+    }
+
+    /// Where the picture of [`Entry::Picture`] is, if the menu has one.
+    fn picture_rect(&self) -> Option<R> {
+        let i = self.entries.iter().position(|e| matches!(e, Entry::Picture(_)))?;
+        self.row_rect(i).map(|r| (r.0, r.1, r.2, CTX_PIC_H))
+    }
+
+    /// The size to make the picture at, logical pixels.
+    pub fn picture_size(&self) -> Option<(f32, f32)> {
+        self.picture_rect().map(|r| (r.2, r.3))
+    }
+
+    /// Gives the open menu its picture; returns the area to repaint.
+    pub fn set_picture(&mut self, pm: Rc<Pixmap>) -> Option<R> {
+        let r = self.picture_rect()?;
+        for e in &mut self.entries {
+            if let Entry::Picture(p) = e {
+                p.picture = Some(pm.clone());
+            }
+        }
+        Some(r)
+    }
+
+    /// The button on the picture `r`.
+    fn close_rect(r: R) -> R {
+        (r.0 + r.2 - 34.0, r.1 + 2.0, 32.0, 32.0)
     }
 
     /// The wheel over the menu, `dy` as [`crate::app::Pointer::Scroll`] gives it, at
@@ -636,6 +689,10 @@ impl ContextMenu {
         };
         match &self.entries[i] {
             Entry::Item(it) if !it.disabled => Click::Item(it.id),
+            Entry::Picture(p) => match (&p.close, self.picture_rect()) {
+                (Some(it), Some(r)) if inside(ContextMenu::close_rect(r), x, y) => Click::Item(it.id),
+                _ => Click::Inside,
+            },
             Entry::Submenu(it, _) if !it.disabled => {
                 self.open_sub(text, i);
                 Click::Inside
@@ -683,6 +740,7 @@ impl ContextMenu {
                 Entry::Separator => {
                     crate::canvas::fill_rect(cv, rr.0 + ROW_PAD, (mid - 0.5).round(), rr.2 - 2.0 * ROW_PAD, 1.0, th.color("control.separator"));
                 }
+                Entry::Picture(p) => paint_picture(cv, text, p, (rr.0, rr.1, rr.2, CTX_PIC_H)),
                 Entry::Heading(s) => {
                     text.draw_fit(cv, s, rr.0 + ROW_PAD, (rr.1 + 6.0 + CTX_HEAD).round(), CTX_HEAD, Weight::Medium, muted, rr.2 - 20.0);
                 }
@@ -725,9 +783,66 @@ impl ContextMenu {
     }
 }
 
+fn paint_picture(cv: &mut Canvas, text: &mut Text, p: &Picture, r: R) {
+    let th = theme::current();
+    let s = cv.scale();
+    let mut on_picture = false;
+    match &p.picture {
+        Some(pm) if pm.width() as f32 >= r.2 * s - 1.5 => {
+            cv.draw_device_pixmap(r.0, r.1, (**pm).as_ref(), &PixmapPaint::default());
+            // Dark enough under the name, whatever the picture shows.
+            crate::canvas::shade_down(cv, r, th.round(CTX_PIC_R), 0.45, Color::BLACK, 0.6, 1.0);
+            on_picture = true;
+        }
+        other => {
+            crate::canvas::fill_rrect(cv, r.0, r.1, r.2, r.3, th.round(CTX_PIC_R), th.color("palette.soft"));
+            if let Some(pm) = other {
+                let (w, h) = (pm.width() as f32 / s, pm.height() as f32 / s);
+                cv.draw_device_pixmap(r.0 + (r.2 - w) / 2.0, r.1 + (r.3 - h) / 2.0, (**pm).as_ref(), &PixmapPaint::default());
+            }
+        }
+    }
+    let ink = if on_picture { Color::WHITE } else { th.color("palette.text") };
+    text.draw_fit(cv, &p.title, r.0 + 12.0, r.1 + r.3 - 13.0, LABEL, Weight::Bold, ink, r.2 - 24.0);
+    if let Some(it) = &p.close {
+        let c = ContextMenu::close_rect(r);
+        access::add(cv, c, || Info::new(Role::Button, &it.label));
+        let (x, y) = (c.0 + c.2 / 2.0, c.1 + c.3 / 2.0);
+        if on_picture {
+            crate::canvas::fill_circle(cv, x, y, 12.0, crate::color::rgba(0, 0, 0, 0.32));
+        }
+        crate::icon::draw(cv, "ui/close", x, y, 16.0, ink);
+    }
+}
+
+impl ContextMenu {
+    /// The radius to cut the corners of a picture with before it is given.
+    pub fn picture_radius() -> f32 {
+        theme::current().round(CTX_PIC_R)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_picture_heads_a_menu() {
+        let close = Item { id: 9, label: "Close".into(), ..Item::default() };
+        let head = Entry::Picture(Picture { title: "Notes".into(), picture: None, close: Some(close) });
+        let mut m = ContextMenu::at(&Fixed, vec![head, Entry::Item(Item::new(1, "New", "ui/plus"))], 100.0, 100.0, (800.0, 600.0));
+        assert_eq!(m.rect.2, CTX_PIC_W);
+        assert_eq!(m.picture_size(), Some((CTX_PIC_W - 2.0 * PAD, CTX_PIC_H)));
+        let r = m.picture_rect().unwrap();
+        assert_eq!(m.click(&Fixed, r.0 + r.2 - 18.0, r.1 + 18.0), Click::Item(9));
+        assert_eq!(m.click(&Fixed, r.0 + 20.0, r.1 + 60.0), Click::Inside);
+        assert_eq!(m.click(&Fixed, r.0 + 20.0, r.1 + CTX_PIC_H + CTX_PIC_GAP + 10.0), Click::Item(1));
+        // The keys pass it by; its picture comes later.
+        m.first();
+        assert_eq!(m.hover, Some(1));
+        assert_eq!(m.set_picture(Rc::new(Pixmap::new(4, 4).unwrap())), Some(r));
+        assert!(matches!(&m.entries[0], Entry::Picture(p) if p.picture.is_some()));
+    }
 
     /// Every character is 10 px wide.
     struct Fixed;

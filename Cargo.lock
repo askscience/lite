@@ -3856,7 +3856,9 @@ name = "lite-dock"
 version = "0.1.9"
 dependencies = [
  "lite-core",
+ "lite-sys",
  "lite-ui",
+ "rustix 0.38.44",
 ]
 
 [[package]]

@@ -82,7 +82,7 @@ pub const ENTRIES: &[Entry] = &[
     // Laid over the blur, under the body: darkens or colors the frost.
     Entry::color("glass.tint", "@shade/0%"),
     Entry::number("glass.bar", "0.6", 0.2, 1.0, 0.05),
-    Entry::number("glass.dock", "0.6", 0.2, 1.0, 0.05),
+    Entry::number("glass.dock", "0.9", 0.2, 1.0, 0.05),
     Entry::number("glass.panel", "0.75", 0.2, 1.0, 0.05),
     Entry::number("glass.menu", "0.8", 0.2, 1.0, 0.05),
 ];

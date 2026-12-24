@@ -12,7 +12,7 @@ a new program can use it without lite-core.
 | `text` | `Text`: fonts, glyph cache, measuring, ellipsis, drawing; `draw_fit`, `draw_right`, `draw_center`, `cut`; `wrap` (word wrap into reusable ranges); the `Metrics` trait |
 | `icon` | icons by name from the icon library (LiteAura's catalog and sets): `draw`, `pixmap`, `exists`, `preview`, `generation`; set, theme override and base resolution, accent tint, memory and disk caches ([icons.md](icons.md)) |
 | `icons` | `IconFn`, the shape every icon-taking control accepts, and the catalog names controls use most as `IconFn`s (`icons::trash` draws `ui/trash`); `logout` and `detach`, still drawn with paths |
-| `image` | SVG and PNG icon files (other programs' icons) at a given size |
+| `image` | SVG and PNG icon files (other programs' icons) at a given size; `cover_file`, a picture file cut to a size (on a thread); `halved`, a large picture made small with every pixel counted; `blend_scaled`, a small one that grows or moves between the pixels |
 | `widgets` | card, `card_shell` (shadow and edge only), `card_shadow` (the shadow alone), `card_edge_inside` (the edge inside a card whose shadow the compositor draws), `compositor_shadow` (the card's shadow as SwayFX parameters), `window` (a whole surface drawn as a rounded card), highlight, switch, slider, separator, icon tile, `segmented`, `swatch`, `checkerboard`; re-exports `button`, `icon_button`, `Button`, `ButtonKind` |
 | `button` | `Button` (label, icon, four kinds, text size, disabled), `button`; `IconButton`, every button that is only an icon (size, shape, color, face, active, selected, disabled), with `tool_button` and `round_button` as short forms; `icon_button` (the hover alone, for an icon the app draws) |
 | `field` | form controls: `label` (the caption over a control), `frame` (the box of a field), `TextField` (one line, `secret` for passwords; `paint_labelled` with its caption), `checkbox`, `round_check`, `text_box`, `Spin` and `spin` (a number spinner), `search_bar` (a search pill with a clear button), `ToggleRow` (a switch with its label and hint), `hint` and `hint_height` (the wrapped help or error line under a control, `field({ hint })`) |
@@ -21,8 +21,8 @@ a new program can use it without lite-core.
 | `tabs` | the strip of an app's pages: `tabs::paint` (equal cells in a given rectangle); [`top`](#the-top) places the one of a window; `Strip`, a document tab strip (capitals, unsaved dot, close button, +; tabs shrink and scroll to the active one) |
 | `chrome` | a window's controls (LiteAura's `.tile-header-controls`): Close and Full screen at the left of the header, `INSET` (where the app's own header starts), `rect`, `hit`, `paint`; the window menu the top bar shows (`MenuEntry`, `from_actions`, `from_tabs`, `from_menu`, `numbered`, `pick`, the `app-menu` messages) and its strings in 26 languages ([Window controls](#window-controls)) |
 | `menu` | `Select` (the closed control, `lead` room for an icon: its label cut before the chevron, open, hovered, disabled, small) and `Menu`, its drop-down list with the check on the chosen item (also an action menu with icons); `ContextMenu`, a right-click menu with a heading, separators, check marks, disabled rows and submenus; `Menu::open_choices` and `paint_choices` give every item an icon |
-| `orb` | `Orb`, the AI button (LiteAura's sphere): plate styles, the dots, states, the asks ring, `Gestures` (tap, double tap, long press with LiteAura's timings) |
-| `dots` | the dot grid of LiteAura's voice bar: `Grid` layout, `Signal` (voice level, bands, tool steps), `Dots` (glyph, eq, ripple and firefly effects, cross-fades, sleep), `Demo` (the settings preview loop), `glyphs` (the 13 tool glyphs) |
+| `assistant` | `Assistant`, the assistant's look everywhere: a field of dots with a wave through it, calm at rest and full at work, its states (`Voice`) and its `Gestures` (tap, double tap, long press with LiteAura's timings) ([assistant](#assistant)) |
+| `tone` | the tone of the window in use, for the dock, the launcher and the menus of the bar: `Follower`, `ask`, `parse`; the runtime answers for every app ([Tone](#tone)) |
 | `datepicker` | `DatePicker`, a month calendar (Monday first, or any `first_weekday`), and `Date`, a small calendar date |
 | `chipstrip` | `ChipStrip`: a row of chips that never wraps; wider than its row it scrolls sideways (wheel, drag past `SLOP` (8 px; a row that fits never drags, so a wobbly click is still a click), `reveal`) and `paint_fades` fades the edge with more (LiteAura's `.music-chips--scroll`); chips act on release unless the row was dragged |
 | `pinned` | tags, categories and topics (`Pinned`): one button that opens a menu with all of them (a card, a sheet in a narrow window; grouped, with a search), each with a pin; the pinned ones and the one in use in a single line of chips; `Pins`, the file they are kept in, and `tool`, the MCP tool that lists and changes them. See [Tags](#pinned) |
@@ -575,6 +575,28 @@ pills, tabs and chips, `Bold` for titles, eyebrows, card titles. `Text::draw_spa
 `text::TITLE_SPACING`, `HEADING_SPACING`, `FIGURE_SPACING`; `text::baseline(top, line height,
 size)` is where a browser puts a line, for a box taken from the design.
 
+### Tone
+
+What lies beside the window in use (the dock, the launcher, the menus of the bar) can stand in its tone. An app
+does nothing for it: `cx.set_tint` is all, and the runtime tells who asks, on the app's
+socket ([messages.md](messages.md#the-tone-of-a-window)). The side that asks keeps a
+`tone::Follower`:
+
+```rust
+let mut tone = Follower::new("lite-dock");              // its own name: where the answers go
+if tone.focus(app_id_of_the_focused_window) { repaint() }  // another window has the focus
+if tone.message(msg) { repaint() }                       // App::message
+cx.set_tint(id, tone.tint());                            // or theme::wear(tone.tint())
+```
+
+A program that looks at the focus before its first `App::tick` has no socket for the answer yet:
+it calls `tone.again()` in that tick.
+
+There is one message when the focus changes, one answer, and another one only when the tint
+changes; at rest there is none. `tone::ask(app, me)` asks once, for a window without the
+focus. A sober app, one that does not answer and every other program give `None`, the theme's
+own tone.
+
 ### Plain greys
 
 `style.content_color` `grey` is the light choice, for a slow machine and for who wants no
@@ -888,46 +910,47 @@ Headings show in small capitals; a checked item shows a check mark, a disabled
 one is faint and does not click. lite-dock shows it on its own full-screen
 overlay surface, since the dock's surface is too small to hold it.
 
-### orb and dots
+A menu about something that can be seen starts with `Entry::Picture(Picture { title,
+picture, close })`: its picture 118 px high with the title on it and a close button
+(`close.id` is what a click returns). Open the menu at once, make the picture on a thread
+at `picture_size()` in device pixels with corners of `ContextMenu::picture_radius()`, and
+give it with `set_picture`, which returns the area to repaint. Before it comes, and for a
+smaller one (an icon), there is a plain ground.
 
-`Orb` is the AI button: a plate in one of LiteAura's `orb_style`s with the dot
-grid of the voice bar on it. The owner feeds it the assistant's state and draws
-it where it wants:
+### assistant
+
+The assistant's one look, the same everywhere: 27 columns by 10 rows of dots with a wave
+through them, fading out to the right so they melt into what they lie on. There is no
+ground, border or text, and nothing to choose.
 
 ```rust
-let mut orb = Orb::new();                       // Orb::demo() plays LiteAura's preview loop
-orb.set_state(Voice::Processing, now_ms());     // disabled, warming, idle, listening, ...
-orb.step(Some("web_search"), now);              // a tool glyph; None clears it
-orb.level(0.6, 0.0, now);                       // voice level and pan, for the audio look
-orb.set_asks(true, now);                        // the breathing accent ring
-// animating(): true while a frame must follow; tick(now) says whether to repaint
-if orb.tick(now) { cx.mark_area(id, orb.area(r)); }
-orb.resize(r.2, r.3, now);
-orb.paint(cv, r, now);                          // r in whole pixels
+let mut face = Assistant::new();
+face.set_state(Voice::Processing, now_ms());   // disabled, warming, idle, listening, ...
+face.set_asks(true);                           // it waits for an answer
+face.set_hover(true);                          // under the pointer
+if face.tick(now) { cx.mark_area(id, rect); }  // only while it shows; else face.expire(now)
+face.paint(cv, r, radius, face.ink(accent));   // at the left of r, as high as r; the ground first
+// App::wake_in: face.deadline(), or face.hidden_deadline() while nobody sees it
 ```
 
-The dots draw one still frame and then sleep: `animating()` turns false and
-`tick` returns false until a state, step or level arrives, so an idle button
-costs no CPU. While they move, frames follow the display; machines with two
-physical cores or fewer take at most 30 a second (`LITE_DOTS_FPS` overrides,
-0 = the display's pace). `orb.sync_theme()` reads the `orb.*` theme keys again
-(call it from `theme_changed`); `set_paused(true)` stops the demo of a preview
-that is out of sight.
+- `level()` is where the wave goes: 0.16 at rest, 0.6 under the pointer or while it asks, 1
+  while it listens, thinks or speaks.
+- At rest it takes 10 steps a second, 6 on a machine with two cores or fewer; 25 while
+  livelier. With reduced motion `tick` is true only when the state changes. Off or warming
+  up it is faint and still.
+- In plain greys (`tint::grey()`) it is one still picture at rest and moves only when
+  `level()` is higher; it is 150 px wide and ends there without fading.
+- It is `reach()` wide for a height of 62 px, and scales with the height. Mark that part only,
+  and keep a copy of the ground under it if the ground costs something (lite-dock does).
+- After each step call `ui.pace(true)` and take no other while `ui.frame_pending()`: on a
+  screen that is off no frame is ever shown, so nothing runs.
+- `sync_theme()` reads reduced motion and the grey choice again (call it from `theme_changed`).
 
 `Gestures` is LiteAura's sphere input: `press(now)` on the primary button,
 `release(now)` and `poll(now)` give a `Gesture` (`Tap` 500 ms after a release
 with no second tap, `DoubleTap` by any of LiteAura's three paths including the
 late one within 300 ms, `LongPressStart` after 400 ms held, `LongPressEnd`);
-`deadline()` is when to poll next (for `wake_in`), `pressed()` the pressed look
-(`PRESS_SCALE`, one pixel lower).
-
-The `dots` module holds the parts: `Grid::layout(w, h, scale)` (a pitch of about
-7 device pixels, at least five rows, a vertical layout when the area is tall),
-`Signal` (16 bands, a history of 96 samples every 45 ms, peaks), `Dots` (mode by
-`React`, cross-fades between idle, audio and tool looks, the four effects) and
-`glyphs::dot_glyph(action)` (LiteAura's prefix table: `web_search` gives the
-search glyph, an unknown tool the spark). Dots are painted straight into the
-canvas pixels, about 8 times faster than tiny-skia circles.
+`deadline()` is when to poll next (for `wake_in`).
 
 ### compact
 
@@ -1637,10 +1660,8 @@ added to the matching module when an app needs them, never drawn inside one app.
 | `menu.js` | `menu`: `Menu` (menuSurface, menuItem) |
 | article and mail bodies (HTML in the browser) | `richtext`: `Doc`, `layout`, `paint`, `hit` (the app converts its HTML or Markdown to a `Doc`) |
 | `../filePicker.js` | `filechooser`: `FileChooser` (pickPaths, pickFolder, pickFilesFromShell; acceptMatcher as `Filter`), and the save mode LiteAura gets from the browser's download; `folder_icon`/`file_icon` (folderIconFor, entryIcon) |
-| `../contextMenu.js` | `menu`: `ContextMenu`, `Entry`, `Item` (headings, separators, checked, disabled, submenus) |
-| `../voiceDots.js` | `dots`: `Grid`, `Signal`, `Dots`, `Demo` (the settings preview), `now_ms` |
-| `../voiceDotGlyphs.js` | `dots::glyphs`: `GLYPHS`, `dot_glyph` (dotGlyph) |
-| `../sphere.js`, `sphere.css` | `orb`: `Orb`, `Gestures`, `plate` (orb styles), `asks_ring`, `Look` |
+| `../contextMenu.js` | `menu`: `ContextMenu`, `Entry`, `Item`, `Picture` (headings, separators, checked, disabled, submenus) |
+| `../sphere.js` | `assistant`: `Gestures`; its look is Lite's own (`Assistant`), in place of the sphere and of `../voiceDots.js` |
 | `notifications.js` | not in lite-ui (desktop notifications belong to the shell) |
 | `overlay.js` | `overlay`: `veil` (under modal), `Modal` (modal); `dialog` for small dialogs; `popover` (popover.js); sheet, floating, tooltip: not yet |
 | `panes.js` | `panes::PaneStack` (paneStack) |
@@ -1895,7 +1916,6 @@ window opens and shrinks like lite-ui's.
 | `LITE_UI_SCALE` | draws every surface at this scale (1, 1.5, 2) whatever the compositor prefers |
 | `LITE_UI_TEXT_PLAIN=1` | text without x-height snapping and contrast curve (to compare) |
 | `LITE_UI_SWIZZLE=1` | converts buffers to BGRA even when RGBA upload is possible |
-| `LITE_DOTS_FPS` | the most frames a second for the dots of `orb` (0: the display's pace; unset: 30 on machines with two cores or fewer) |
 | `LITE_UI_CPU_FADE=1` | panels fade on the CPU even when the compositor could do it |
 | `LITE_LANG` | the interface language for `i18n` (else `LC_ALL`, `LC_MESSAGES`, `LANG`) |
 | `LITE_I18N_DIR` | a folder of catalogs (`<app>/<code>.json`) searched instead of the installed ones |
