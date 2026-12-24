@@ -294,6 +294,11 @@ release binaries costs most of a release, and pushes are many a day; run the
 workflow by hand instead (publish off). Artifacts are kept one day, the signed
 repositories (`site-*`) five.
 
+A release also keeps what did not change: a package whose version and release are already online goes out as
+that very file (`LITE_KEEP`), so installed systems fetch only what has a new version. What changes a package,
+its code, a shared library in it, its dependencies or the distribution it is built on, must therefore raise
+its version or release.
+
 ## One package on its own
 
 [`publish-one.yml`](../.github/workflows/publish-one.yml) publishes a single package without releasing all of Lite:

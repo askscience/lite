@@ -19,6 +19,9 @@
 #   HOST_UID           when set, the output is given to this user at the end
 #   LITE_BASE          a published site: its repository is kept and only the
 #                      packages in LITE_NFPM_DIR replace theirs (publish-one.yml)
+#   LITE_KEEP          a published site: a package it already has in the same
+#                      version and release goes out as that very file, so systems
+#                      do not fetch again what did not change
 #
 # Nothing here knows the real keys: the workflow passes them from the
 # repository secrets, local tests pass throwaway keys and their public halves.
@@ -88,16 +91,27 @@ apk_key() {
 # nfpm for every package; the file names are the ones each package manager expects.
 build() { # build <out dir>
     mkdir -p "$1"
+    kept=0
     while IFS="$(printf '\t')" read -r name version release arch; do
         case $FMT in
             deb) f="${name}_${version}-${release}_$( [ "$arch" = all ] && echo all || echo amd64).deb" ;;
             rpm) f="$name-$version-$release.$( [ "$arch" = all ] && echo noarch || echo x86_64).rpm" ;;
             apk) f="$name-$version-r$release.apk" ;;
         esac
+        case $FMT in
+            deb) there="apt/pool/main/l/$name/$f" ;;
+            rpm) there="rpm/packages/$f" ;;
+            apk) there="apk/x86_64/$f" ;;
+        esac
+        if [ -n "${LITE_KEEP:-}" ] && [ -f "$LITE_KEEP/$there" ]; then
+            cp "$LITE_KEEP/$there" "$1/$f"
+            kept=$((kept + 1))
+            continue
+        fi
         "$NFPM" package -f "$CFG/$name.yaml" -p "$FMT" -t "$1/$f" > "$WORK/nfpm.log" 2>&1 ||
             { cat "$WORK/nfpm.log" >&2; die "nfpm failed for $name"; }
     done < "$CFG/packages.tsv"
-    echo "$(ls "$1" | wc -l) packages"
+    echo "$(ls "$1" | wc -l) packages, $kept of them as published"
 }
 
 # The repository to start from: empty, or the published one.
