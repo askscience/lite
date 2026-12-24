@@ -434,18 +434,17 @@ fn blend_px(cv: &mut Canvas, x: i32, y: i32, w: i32, h: i32, c: Color) {
         }
         let (chunks, rest) = line.as_chunks_mut::<16>();
         for c in chunks {
-            let mut t = c.map(u16::from);
-            for t in &mut t {
-                *t = *t * inv + 128;
+            let mut t = [0u16; 16];
+            for (t, b) in t.iter_mut().zip(c.iter()) {
+                *t = *b as u16 * inv + 128;
             }
             for t in &mut t {
                 *t = (*t + (*t >> 8)) >> 8;
             }
-            let mut out = t.map(|t| t as u8);
-            for (o, s) in out.iter_mut().zip(src16) {
-                *o = o.wrapping_add(s);
+            // No `array::map` here: it stays a call.
+            for ((b, t), s) in c.iter_mut().zip(t.iter()).zip(src16.iter()) {
+                *b = (*t as u8).wrapping_add(*s);
             }
-            *c = out;
         }
         for (j, b) in rest.iter_mut().enumerate() {
             let t = *b as u16 * inv + 128;
@@ -1005,6 +1004,24 @@ mod tests {
             }
         }
     }
+
+    /// A color over whole pixels: each byte as the formula has it, also at the end of a row
+    /// that is no multiple of the step, and nothing at all for a clear one.
+    #[test]
+    fn a_color_is_laid_byte_by_byte_the_same() {
+        let ground: Vec<u8> = (0..11 * 3).flat_map(|i| [(i * 7) as u8, (i * 5) as u8, i as u8, 255]).collect();
+        for a in [0u8, 1, 40, 128, 254, 255] {
+            let mut pm = Pixmap::from_vec(ground.clone(), resvg::tiny_skia::IntSize::from_wh(11, 3).unwrap()).unwrap();
+            let c = Color::from_rgba8(200, 90, 30, a);
+            blend_px(&mut Canvas::new(pm.as_mut(), 0, 0, 11, 3), 0, 0, 11, 3, c);
+            let p = c.premultiply().to_color_u8();
+            let s = [p.red(), p.green(), p.blue(), p.alpha()];
+            for (i, (now, was)) in pm.data().iter().zip(&ground).enumerate() {
+                let t = *was as u32 * (255 - a as u32) + 128;
+                assert_eq!(*now as u32, s[i & 3] as u32 + ((t + (t >> 8)) >> 8), "byte {i} at {a}");
+            }
+        }
+    }
 }
 
 /// Runs `draw` on a canvas that only shows inside `r` (surface pixels), then lays
@@ -1098,24 +1115,6 @@ pub fn round_corners(p: &mut Pixmap, r: f32) {
                 let q = |c: u8| (c as f32 * keep) as u8;
                 *k = resvg::tiny_skia::PremultipliedColorU8::from_rgba(q(k.red()), q(k.green()), q(k.blue()), q(k.alpha()))
                     .unwrap_or(resvg::tiny_skia::PremultipliedColorU8::TRANSPARENT);
-            }
-        }
-    }
-
-    /// A color over whole pixels: each byte as the formula has it, also at the end of a row
-    /// that is no multiple of the step, and nothing at all for a clear one.
-    #[test]
-    fn a_color_is_laid_byte_by_byte_the_same() {
-        let ground: Vec<u8> = (0..11 * 3).flat_map(|i| [(i * 7) as u8, (i * 5) as u8, i as u8, 255]).collect();
-        for a in [0u8, 1, 40, 128, 254, 255] {
-            let mut pm = Pixmap::from_vec(ground.clone(), resvg::tiny_skia::IntSize::from_wh(11, 3).unwrap()).unwrap();
-            let c = Color::from_rgba8(200, 90, 30, a);
-            blend_px(&mut Canvas::new(pm.as_mut(), 0, 0, 11, 3), 0, 0, 11, 3, c);
-            let p = c.premultiply().to_color_u8();
-            let s = [p.red(), p.green(), p.blue(), p.alpha()];
-            for (i, (now, was)) in pm.data().iter().zip(&ground).enumerate() {
-                let t = *was as u32 * (255 - a as u32) + 128;
-                assert_eq!(*now as u32, s[i & 3] as u32 + ((t + (t >> 8)) >> 8), "byte {i} at {a}");
             }
         }
     }
