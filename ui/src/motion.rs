@@ -144,6 +144,8 @@ pub(crate) struct Stage {
     /// What scrolls, and what lies still over it ([`crate::slide`]).
     panes: Vec<Pane>,
     fixed: Vec<Fixed>,
+    /// Those of the paint before.
+    kept: Vec<Fixed>,
 }
 
 thread_local! {
@@ -468,7 +470,7 @@ impl Stage {
         self.chosen.clear();
         self.rows.clear();
         self.panes.clear();
-        self.fixed.clear();
+        self.kept = std::mem::take(&mut self.fixed);
         for p in &mut self.parts {
             p.seen = false;
         }
@@ -478,6 +480,14 @@ impl Stage {
     /// After a paint of `areas` (device pixels, at `s`) on a surface of `size` logical
     /// pixels: what is to move.
     pub(crate) fn end(&mut self, areas: &[IRect], s: f32, size: (f32, f32)) -> Option<Plan> {
+        // An app may leave out what is not in the damaged area: it lies there all the same.
+        for f in std::mem::take(&mut self.kept) {
+            let r = (f.r.0.max(0.0), f.r.1.max(0.0), (f.r.0 + f.r.2).min(size.0) - f.r.0.max(0.0), (f.r.1 + f.r.3).min(size.1) - f.r.1.max(0.0));
+            let gone = r.2 <= 0.0 || r.3 <= 0.0 || covered(r, areas, s) >= 0.999;
+            if !gone && self.fixed.len() < 63 && !self.fixed.iter().any(|o| near(o.r, f.r)) {
+                self.fixed.push(f);
+            }
+        }
         let ready = std::mem::replace(&mut self.ready, true);
         let theme = std::mem::take(&mut self.theme);
         let acted = self.acted(ACT);
@@ -1163,6 +1173,20 @@ mod tests {
         // The app leaves out what is not in the damaged area.
         assert!(paint(&mut s, &[IRect { x: 0, y: 0, w: 40, h: 40 }], page).0.is_none());
         assert!(paint(&mut s, &[WHOLE], menu).0.is_none(), "it was there all along");
+    }
+
+    #[test]
+    fn what_lies_over_a_page_is_known_when_it_was_not_painted() {
+        let mut s = Stage::default();
+        let bar = (0.0, 100.0, 200.0, 40.0);
+        let over = |s: &Stage| s.fixed.iter().filter(|f| near(f.r, bar)).count();
+        paint(&mut s, &[WHOLE], |cv| fixed(Fixed { r: cv.on_surface(bar).0, solid: false }));
+        let up = IRect { x: 0, y: 0, w: 40, h: 40 };
+        paint(&mut s, &[up], page);
+        paint(&mut s, &[up], page);
+        assert_eq!(over(&s), 1);
+        paint(&mut s, &[WHOLE], page);
+        assert_eq!(over(&s), 0, "it is gone");
     }
 
     #[test]
