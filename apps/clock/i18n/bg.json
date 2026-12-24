@@ -119,5 +119,11 @@
   "plugin.clock.widget.paused": "На пауза",
   "plugin.clock.widget.empty": "Няма аларми или таймери",
   "plugin.clock.widget.unavailable": "Часовникът не е достъпен",
-  "plugin.clock.editor.weekdays": "пн,вт,ср,чт,пт,сб,нд"
+  "plugin.clock.editor.weekdays": "пн,вт,ср,чт,пт,сб,нд",
+  "lite.clock.date": "{weekday}, {day} {month}",
+  "lite.clock.weekdays": "понеделник,вторник,сряда,четвъртък,петък,събота,неделя",
+  "lite.clock.months": "януари,февруари,март,април,май,юни,юли,август,септември,октомври,ноември,декември",
+  "lite.clock.sunrise": "Изгрев в {time}",
+  "lite.clock.sunset": "Залез в {time}",
+  "lite.clock.next": "следваща аларма {when}"
 }

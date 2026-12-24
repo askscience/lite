@@ -119,5 +119,11 @@
   "plugin.clock.widget.paused": "Peatatud",
   "plugin.clock.widget.empty": "Äratusi ega taimereid pole",
   "plugin.clock.widget.unavailable": "Kell pole saadaval",
-  "plugin.clock.editor.weekdays": "E,T,K,N,R,L,P"
+  "plugin.clock.editor.weekdays": "E,T,K,N,R,L,P",
+  "lite.clock.date": "{weekday}, {day}. {month}",
+  "lite.clock.weekdays": "esmaspäev,teisipäev,kolmapäev,neljapäev,reede,laupäev,pühapäev",
+  "lite.clock.months": "jaanuar,veebruar,märts,aprill,mai,juuni,juuli,august,september,oktoober,november,detsember",
+  "lite.clock.sunrise": "Päikesetõus kell {time}",
+  "lite.clock.sunset": "Päikeseloojang kell {time}",
+  "lite.clock.next": "järgmine äratus {when}"
 }

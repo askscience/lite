@@ -119,5 +119,11 @@
   "plugin.clock.widget.paused": "На паузе",
   "plugin.clock.widget.empty": "Нет будильников и таймеров",
   "plugin.clock.widget.unavailable": "Часы недоступны",
-  "plugin.clock.editor.weekdays": "Пн,Вт,Ср,Чт,Пт,Сб,Вс"
+  "plugin.clock.editor.weekdays": "Пн,Вт,Ср,Чт,Пт,Сб,Вс",
+  "lite.clock.date": "{weekday}, {day} {month}",
+  "lite.clock.weekdays": "понедельник,вторник,среда,четверг,пятница,суббота,воскресенье",
+  "lite.clock.months": "января,февраля,марта,апреля,мая,июня,июля,августа,сентября,октября,ноября,декабря",
+  "lite.clock.sunrise": "Восход в {time}",
+  "lite.clock.sunset": "Закат в {time}",
+  "lite.clock.next": "следующий будильник {when}"
 }

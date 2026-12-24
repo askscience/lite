@@ -1,25 +1,24 @@
-//! The Timers tab: the presets (saved ones, then the built in) in the menu
-//! behind the button beside "+", the ones the user pinned in a line of chips
-//! that start a timer at once, and a card per timer with its live countdown, a
+//! The Timer page, under the stopwatch and its laps: the presets (saved ones, then the
+//! built in) in the menu behind the button beside "+", the ones the user pinned in a line
+//! of chips that start a timer at once, and a tile per timer with its live countdown, a
 //! progress bar and pause or resume, add a minute, restart and delete.
 //!
 //! A running timer repaints only its digits and its bar, once a second.
 
 use lite_clock_core::store::{self, Timer};
 use lite_ui::app::Cx;
+use lite_ui::button::{IconButton, ICON};
 use lite_ui::canvas::fill_rrect;
 use lite_ui::color::fade;
 use lite_ui::geom::inflate;
-use lite_ui::icons::IconFn;
 use lite_ui::pinned::{Tag, TagEvent, TagGroup, Took};
-use lite_ui::{button, feedback, i18n, Canvas, Weight, R};
+use lite_ui::{feedback, i18n, parts, Canvas, R};
 
 use crate::model::{self, BUILTIN_PRESETS};
-use crate::{icons, up, Clock, Hit, PAD, USER};
+use crate::alarms::{time_and_line, TIME_LINE};
+use crate::{icons, up, Clock, Hit, USER};
 
-const CARD_H: f32 = 144.0;
-const GAP: f32 = 10.0;
-const MIN_CARD: f32 = 220.0;
+const GAP: f32 = 4.0;
 
 /// What a preset in the tags menu starts: the length and the name.
 pub struct Preset {
@@ -30,8 +29,8 @@ pub struct Preset {
 
 pub struct TimerItem {
     pub t: Timer,
-    pub title: String,
-    pub total: String,
+    /// "Pasta · 10:00".
+    pub line: String,
     pub remaining: String,
     /// The whole seconds `remaining` shows.
     pub secs: i64,
@@ -72,12 +71,15 @@ pub fn next_second(timers: &[TimerItem], now: i64) -> Option<i64> {
 
 /// The digits of a card in `r`.
 fn digits_r(r: R) -> R {
-    (r.0 + 12.0, r.1 + 34.0, r.2 - 24.0, 48.0)
+    (r.0 + parts::TILE_X - 4.0, r.1 + parts::TILE_Y, r.2 - 2.0 * parts::TILE_X - TOOLS_W, TIME_LINE)
 }
 
 fn bar_r(r: R) -> R {
-    (r.0 + 14.0, r.1 + 88.0, r.2 - 28.0, 4.0)
+    (r.0 + parts::TILE_X, r.1 + r.3 - 11.0, r.2 - 2.0 * parts::TILE_X, 4.0)
 }
+
+/// The four buttons of a tile.
+const TOOLS_W: f32 = 4.0 * ICON + 3.0 * GAP;
 
 impl Clock {
     pub fn load_timers(&mut self) {
@@ -94,8 +96,8 @@ impl Clock {
                 let mut remaining = String::with_capacity(12);
                 model::format_span(&mut remaining, secs * 1000, false, false);
                 let title = if t.label.is_empty() { i18n::t("plugin.clock.ring.timer").to_string() } else { t.label.clone() };
-                let total = model::span(t.duration_ms);
-                TimerItem { t, title, total, remaining, secs, frac, r: zero, tools: Vec::new() }
+                let line = format!("{title} · {}", model::span(t.duration_ms));
+                TimerItem { t, line, remaining, secs, frac, r: zero, tools: Vec::new() }
             })
             .collect();
         let saved = store::list_presets(&self.db, USER).unwrap_or_default();
@@ -118,43 +120,38 @@ impl Clock {
     }
 
     pub fn layout_timers(&mut self, y: f32) -> f32 {
-        let x = PAD + 2.0;
-        let max = self.w - 2.0 * PAD - 4.0;
+        let mut y = self.layout_laps(y);
         let row = self.tags.row_h();
-        self.tags.place(&self.text, (x, y + 2.0, if row > 0.0 { max } else { 0.0 }, row));
+        let x = self.pad();
+        let max = if row > 0.0 { self.w - 2.0 * x } else { 0.0 };
+        self.tags.place(&self.text, (x, y + 2.0, max, row));
         self.tags_y = y + 2.0;
-        let mut y = y + if row > 0.0 { row + 8.0 } else { 0.0 };
+        y += if row > 0.0 { row + 10.0 } else { 0.0 };
         if self.timers.is_empty() {
             return self.layout_empty(y - 24.0, i18n::t("plugin.clock.timers.emptyBody"));
         }
-        let area = self.w - 2.0 * PAD;
-        let cols = (((area + GAP) / (MIN_CARD + GAP)).floor() as usize).max(1);
-        let cw = ((area - GAP * (cols - 1) as f32) / cols as f32).floor();
-        let n = self.timers.len();
-        for (i, item) in self.timers.iter_mut().enumerate() {
-            let (col, row) = (i % cols, i / cols);
-            let r = (PAD + col as f32 * (cw + GAP), y + row as f32 * (CARD_H + GAP), cw, CARD_H);
+        for i in 0..self.timers.len() {
+            let r = self.cell(i, y);
+            let item = &mut self.timers[i];
             item.r = r;
             item.tools.clear();
-            let i = i as u16;
-            let toggle = match item.t.state.as_str() {
-                "running" | "paused" => Some(Hit::TimerToggle(i)),
-                _ => None,
-            };
-            let ty = r.1 + r.3 - 12.0 - 32.0;
-            for (k, hit) in toggle.into_iter().chain([Hit::TimerExtend(i), Hit::TimerRestart(i), Hit::TimerDelete(i)]).enumerate() {
-                let tr = (r.0 + 8.0 + k as f32 * 36.0, ty, 32.0, 32.0);
+            let n = i as u16;
+            let toggle = matches!(item.t.state.as_str(), "running" | "paused").then_some(Hit::TimerToggle(n));
+            let mut x = r.0 + r.2 - parts::TILE_X + 6.0;
+            for hit in [Some(Hit::TimerDelete(n)), Some(Hit::TimerRestart(n)), Some(Hit::TimerExtend(n)), toggle].into_iter().flatten() {
+                x -= ICON;
+                let tr = (x, r.1 + (r.3 - ICON) / 2.0 - 4.0, ICON, ICON);
+                x -= GAP;
                 item.tools.push((tr, hit));
                 self.hits.push((tr, hit, true));
             }
         }
-        y += n.div_ceil(cols) as f32 * (CARD_H + GAP);
-        y
+        self.cells_end(self.timers.len(), y)
     }
 
     pub fn paint_timers(&mut self, cv: &mut Canvas, off: f32) {
         let th = lite_ui::theme::current();
-        let muted = th.color("palette.muted");
+        self.paint_laps(cv, off);
         self.tags.view = self.body();
         self.tags.shift_to(self.tags_y - off);
         self.tags.paint_row(cv, &mut self.text);
@@ -162,35 +159,29 @@ impl Clock {
             self.paint_empty(cv, off, icons::timer, i18n::t("plugin.clock.timers.emptyTitle"), i18n::t("plugin.clock.timers.emptyBody"));
             return;
         }
-        let radius = th.num("style.control_radius") + 2.0;
-        let accent = th.color("palette.accent");
-        let wide = self.w >= 520.0;
         for item in &self.timers {
             let r = up(item.r, off);
             if !cv.visible(r.0, r.1, r.2, r.3) {
                 continue;
             }
-            let done = item.t.state == "done";
-            let border = if done { fade(accent, 0.45) } else { th.color("control.separator") };
-            fill_rrect(cv, r.0, r.1, r.2, r.3, radius, border);
-            fill_rrect(cv, r.0 + 1.0, r.1 + 1.0, r.2 - 2.0, r.3 - 2.0, radius - 1.0, th.color("palette.panel"));
-            let total_x = self.text.draw_right(cv, &item.total, r.0 + r.2 - 14.0, r.1 + 25.0, 11.0, Weight::Mono, muted);
-            self.text.draw_fit(cv, &item.title, r.0 + 14.0, r.1 + 25.0, 14.0, Weight::Medium, th.color("palette.text"), total_x - 8.0 - (r.0 + 14.0));
-            let size = if wide { 40.0 } else { 34.0 };
-            let fg = if item.t.state == "paused" { muted } else { th.color("palette.text") };
+            let (done, paused) = (item.t.state == "done", item.t.state == "paused");
+            parts::tile(cv, r);
+            if done {
+                fill_rrect(cv, r.0, r.1, r.2, r.3, th.round(16.0), fade(th.color("palette.accent"), 0.16));
+            }
             let digits = if done { i18n::t("plugin.clock.timers.done") } else { item.remaining.as_str() };
-            self.text.draw(cv, digits, r.0 + 14.0, r.1 + 72.0, size, Weight::Medium, fg);
-            feedback::progress(cv, up(bar_r(item.r), off), item.frac, item.t.state == "paused");
+            let right = item.tools.last().map_or(r.0 + r.2, |t| t.0 .0) - 8.0;
+            time_and_line(cv, &mut self.text, r, right, digits, &item.line, if paused { 0.6 } else { 1.0 });
+            feedback::progress(cv, up(bar_r(item.r), off), item.frac, paused);
             for &(tr, hit) in &item.tools {
-                let tr = up(tr, off);
-                let (icon, color): (IconFn, _) = match hit {
-                    Hit::TimerToggle(_) if item.t.state == "running" => (icons::pause, th.color("palette.text")),
-                    Hit::TimerToggle(_) => (icons::play, th.color("palette.text")),
-                    Hit::TimerExtend(_) => (lite_ui::icons::plus, th.color("palette.text")),
-                    Hit::TimerRestart(_) => (lite_ui::icons::refresh, th.color("palette.text")),
-                    _ => (icons::trash, th.color("palette.danger")),
+                let icon = match hit {
+                    Hit::TimerToggle(_) if paused => "ui/play",
+                    Hit::TimerToggle(_) => "ui/pause",
+                    Hit::TimerExtend(_) => "ui/plus",
+                    Hit::TimerRestart(_) => "ui/refresh",
+                    _ => "ui/trash",
                 };
-                button::tool_button(cv, tr.0 + tr.2 / 2.0, tr.1 + tr.3 / 2.0, 32.0, icon, color, self.fx.get(hit));
+                IconButton::new(icon).paint(cv, up(tr, off), self.fx.get(hit));
             }
         }
     }
@@ -221,7 +212,8 @@ impl Clock {
         }
         match took.event {
             Some(TagEvent::Open) => {
-                self.tags.open(&self.text, (self.w, self.h), None, self.preset_groups.clone(), "");
+                let at = self.top.rect_of(Hit::Tags).or(self.top.bar.more);
+                self.tags.open(&self.text, (self.w, self.h), at, self.preset_groups.clone(), "");
                 cx.mark(self.id);
             }
             Some(TagEvent::Apply(t) | TagEvent::Clear(t)) => {

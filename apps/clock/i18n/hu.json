@@ -119,5 +119,11 @@
   "plugin.clock.widget.paused": "Szüneteltetve",
   "plugin.clock.widget.empty": "Nincs ébresztő vagy időzítő",
   "plugin.clock.widget.unavailable": "Az Óra nem érhető el",
-  "plugin.clock.editor.weekdays": "h,k,sze,cs,p,szo,v"
+  "plugin.clock.editor.weekdays": "h,k,sze,cs,p,szo,v",
+  "lite.clock.date": "{month} {day}., {weekday}",
+  "lite.clock.weekdays": "hétfő,kedd,szerda,csütörtök,péntek,szombat,vasárnap",
+  "lite.clock.months": "január,február,március,április,május,június,július,augusztus,szeptember,október,november,december",
+  "lite.clock.sunrise": "Napkelte: {time}",
+  "lite.clock.sunset": "Napnyugta: {time}",
+  "lite.clock.next": "következő ébresztés {when}"
 }

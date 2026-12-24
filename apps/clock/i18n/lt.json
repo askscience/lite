@@ -119,5 +119,11 @@
   "plugin.clock.widget.paused": "Pristabdyta",
   "plugin.clock.widget.empty": "Nėra žadintuvų ar laikmačių",
   "plugin.clock.widget.unavailable": "Laikrodis nepasiekiamas",
-  "plugin.clock.editor.weekdays": "Pr,An,Tr,Kt,Pn,Št,Sk"
+  "plugin.clock.editor.weekdays": "Pr,An,Tr,Kt,Pn,Št,Sk",
+  "lite.clock.date": "{weekday}, {month} {day} d.",
+  "lite.clock.weekdays": "pirmadienis,antradienis,trečiadienis,ketvirtadienis,penktadienis,šeštadienis,sekmadienis",
+  "lite.clock.months": "sausio,vasario,kovo,balandžio,gegužės,birželio,liepos,rugpjūčio,rugsėjo,spalio,lapkričio,gruodžio",
+  "lite.clock.sunrise": "Saulėtekis {time}",
+  "lite.clock.sunset": "Saulėlydis {time}",
+  "lite.clock.next": "kitas žadintuvas {when}"
 }

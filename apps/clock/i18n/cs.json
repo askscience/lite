@@ -119,5 +119,11 @@
   "plugin.clock.widget.paused": "Pozastaveno",
   "plugin.clock.widget.empty": "Žádné budíky ani časovače",
   "plugin.clock.widget.unavailable": "Hodiny nejsou dostupné",
-  "plugin.clock.editor.weekdays": "po,út,st,čt,pá,so,ne"
+  "plugin.clock.editor.weekdays": "po,út,st,čt,pá,so,ne",
+  "lite.clock.date": "{weekday} {day}. {month}",
+  "lite.clock.weekdays": "pondělí,úterý,středa,čtvrtek,pátek,sobota,neděle",
+  "lite.clock.months": "ledna,února,března,dubna,května,června,července,srpna,září,října,listopadu,prosince",
+  "lite.clock.sunrise": "Východ slunce v {time}",
+  "lite.clock.sunset": "Západ slunce v {time}",
+  "lite.clock.next": "další budík {when}"
 }

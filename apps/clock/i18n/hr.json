@@ -119,5 +119,11 @@
   "plugin.clock.widget.paused": "Pauzirano",
   "plugin.clock.widget.empty": "Nema alarma ni mjerača vremena",
   "plugin.clock.widget.unavailable": "Sat nije dostupan",
-  "plugin.clock.editor.weekdays": "pon,uto,sri,čet,pet,sub,ned"
+  "plugin.clock.editor.weekdays": "pon,uto,sri,čet,pet,sub,ned",
+  "lite.clock.date": "{weekday}, {day}. {month}",
+  "lite.clock.weekdays": "ponedjeljak,utorak,srijeda,četvrtak,petak,subota,nedjelja",
+  "lite.clock.months": "siječnja,veljače,ožujka,travnja,svibnja,lipnja,srpnja,kolovoza,rujna,listopada,studenoga,prosinca",
+  "lite.clock.sunrise": "Izlazak sunca u {time}",
+  "lite.clock.sunset": "Zalazak sunca u {time}",
+  "lite.clock.next": "sljedeći alarm {when}"
 }

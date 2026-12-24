@@ -119,5 +119,11 @@
   "plugin.clock.widget.paused": "Σε παύση",
   "plugin.clock.widget.empty": "Κανένα ξυπνητήρι ή χρονόμετρο",
   "plugin.clock.widget.unavailable": "Το Ρολόι δεν είναι διαθέσιμο",
-  "plugin.clock.editor.weekdays": "Δευ,Τρι,Τετ,Πεμ,Παρ,Σαβ,Κυρ"
+  "plugin.clock.editor.weekdays": "Δευ,Τρι,Τετ,Πεμ,Παρ,Σαβ,Κυρ",
+  "lite.clock.date": "{weekday} {day} {month}",
+  "lite.clock.weekdays": "Δευτέρα,Τρίτη,Τετάρτη,Πέμπτη,Παρασκευή,Σάββατο,Κυριακή",
+  "lite.clock.months": "Ιανουαρίου,Φεβρουαρίου,Μαρτίου,Απριλίου,Μαΐου,Ιουνίου,Ιουλίου,Αυγούστου,Σεπτεμβρίου,Οκτωβρίου,Νοεμβρίου,Δεκεμβρίου",
+  "lite.clock.sunrise": "Ανατολή στις {time}",
+  "lite.clock.sunset": "Δύση στις {time}",
+  "lite.clock.next": "επόμενο ξυπνητήρι {when}"
 }
