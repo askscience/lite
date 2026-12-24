@@ -816,7 +816,15 @@ fn join_condition(op: &str, val: &str) -> String {
     format!("{sym}{val}")
 }
 
-/// A cell's text as files have it, and the rows and columns it fills when it is an array
+/// Whether a formula is one the file itself brought, moved or not: the program that wrote
+/// it can read it, whatever it looks like here.
+fn told(sheet: &Sheet, raw: &str) -> bool {
+    let bones = |s: &str| s.chars().filter(|c| !c.is_ascii_alphanumeric() && *c != '$').collect::<String>();
+    sheet.kept.0.values().any(|k| k.raw == raw || bones(&k.raw) == bones(raw))
+}
+
+/// A cell's text as files have it: a formula that would leave an `.xlsx` damaged for other
+/// programs is text there. And the rows and columns it fills when it is an array
 /// formula; one of the cells such a formula fills holds its value.
 #[allow(clippy::too_many_arguments)]
 pub fn written<'r>(sheet: &Sheet, forms: &engine::Forms, at: usize, key: &str, raw: &'r str, values: &BTreeMap<String, Value>, filled: &HashMap<&str, (Pos, usize, usize)>) -> (std::borrow::Cow<'r, str>, Option<(u32, u32)>) {
@@ -825,6 +833,9 @@ pub fn written<'r>(sheet: &Sheet, forms: &engine::Forms, at: usize, key: &str, r
     }
     if !raw.trim_start().starts_with('=') {
         return (raw.into(), None);
+    }
+    if parse_ref(key).is_some_and(|p| !forms.ods() && forms.refused(raw, at, p)) && !told(sheet, raw) {
+        return (format!("'{raw}").into(), None);
     }
     let (f, list) = parse_ref(key).map_or((raw.to_string(), false), |p| forms.write(raw, at, p));
     // Without the cells that are their own by now.
@@ -1883,6 +1894,33 @@ mod tests {
         read_sheet(&doc, &[], (&RichTexts::default(), &|_| CellFormat::default()), &[], &HashSet::new(), &mut s, &mut Room::default());
         assert_eq!(s.cells["B2"], "=A2*2");
         assert_eq!(s.cells["B3"], "=A3*2");
+    }
+
+    #[test]
+    fn a_formula_that_would_damage_the_file_is_text_in_it() {
+        let long = format!("=LEN(\"{}\")", "x".repeat(300));
+        let bad = ["=SUM(", "=1+*2", "=A1:", "=Nope!A1", "=SUM()", "=1+IF(A2)", "=PI(3)", &long];
+        let good = ["=SUM(A1:A2)", "=Unknown(A1)", "=nobody+1", "=S!A1", "=IF(A1,,2)", "=ROUND(A1;1)", "=#REF!+1", "=-A1%"];
+        let mut s = Sheet::named("S");
+        for (i, f) in good.iter().chain(&bad).enumerate() {
+            s.cells.insert(format!("C{}", i + 1), f.to_string());
+        }
+        // What a file brought stays a formula, also when it moved.
+        s.cells.insert("D1".into(), "=A5~~B9".into());
+        s.kept.0.insert("D9".into(), crate::eval::Kept { raw: "=A4~~B8".into(), value: Value::Number(1.0), seen: None });
+        let wb = Workbook { sheets: vec![s], ..Default::default() };
+        let back = import(&export(&wb).unwrap()).unwrap();
+        let is = |i: usize| back.sheets[0].cells[&format!("C{}", i + 1)].clone();
+        for (i, f) in good.iter().enumerate() {
+            assert!(is(i).starts_with('='), "{f}: {}", is(i));
+        }
+        for (i, f) in bad.iter().enumerate() {
+            assert_eq!(is(good.len() + i), format!("'{f}"));
+        }
+        assert!(back.sheets[0].cells["D1"].starts_with('='));
+        // The other format takes them as they are.
+        let ods = crate::ods_io::import(&crate::ods_io::export(&wb).unwrap()).unwrap();
+        assert!(ods.sheets[0].cells[&format!("C{}", good.len() + 1)].starts_with('='));
     }
 
     #[test]

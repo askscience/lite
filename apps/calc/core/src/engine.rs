@@ -1186,6 +1186,24 @@ impl<'a> Forms<'a> {
         Some(out)
     }
 
+    pub fn ods(&self) -> bool {
+        self.ods
+    }
+
+    /// Whether other programs call an `.xlsx` with this formula in it damaged, and drop the
+    /// formula or the whole file: broken syntax, a sheet that is not there, too few or too
+    /// many values for a function, more letters than a formula takes there.
+    pub fn refused(&self, raw: &str, sheet: usize, at: Pos) -> bool {
+        let Some(src) = raw.trim_start().strip_prefix('=') else { return false };
+        let Ok(toks) = tokenize(src) else { return true };
+        let bad = |t: &Tok| match t {
+            Tok::Sheet(s) => !s.contains(['[', ':']) && !self.scope.sheets.contains_key(&s.to_lowercase()),
+            Tok::Str(s) => s.chars().count() > 255,
+            _ => false,
+        };
+        toks.iter().any(bad) || parse_pieces(toks, Key::at(sheet as u16, at), &self.scope, 0, self.ods).map_or(true, |(e, _)| miscounted(&e))
+    }
+
     /// A formula as files have it, and whether it has to be an array formula there.
     pub fn write(&self, raw: &str, sheet: usize, at: Pos) -> (String, bool) {
         let flat = if self.ods { self.flat(raw, sheet, at) } else { None };
@@ -1213,6 +1231,31 @@ impl<'a> Forms<'a> {
         let (raw, bare) = (written(&outer, "", ""), written(&all, "", ""));
         let asks = self.read(&bare, sheet, at);
         if inner.is_empty() || asks.as_ref() == Some(&raw) { (bare, inner.is_empty() && asks.is_some()) } else { (written(&all, "SINGLE(", ")"), true) }
+    }
+}
+
+/// The fewest and the most values some functions take: with others a file is damaged.
+fn takes(name: &str) -> Option<(usize, usize)> {
+    Some(match name {
+        "PI" | "NOW" | "TODAY" | "RAND" | "TRUE" | "FALSE" | "NA" => (0, 0),
+        "ABS" | "SQRT" | "INT" | "EXP" | "LN" | "LOG10" | "SIN" | "COS" | "TAN" | "ASIN" | "ACOS" | "ATAN" | "SIGN" | "FACT" | "DEGREES" | "RADIANS" | "LEN" | "UPPER" | "LOWER" | "PROPER" | "TRIM" | "CLEAN" | "CODE" | "CHAR"
+        | "NOT" | "YEAR" | "MONTH" | "DAY" | "HOUR" | "MINUTE" | "SECOND" | "ISBLANK" | "ISNUMBER" | "ISTEXT" | "ISERROR" | "ISERR" | "ISNA" | "ISLOGICAL" | "COUNTBLANK" | "ROWS" | "COLUMNS" => (1, 1),
+        "SUM" | "AVERAGE" | "MIN" | "MAX" | "COUNT" | "COUNTA" | "PRODUCT" | "MEDIAN" | "AND" | "OR" | "CONCATENATE" => (1, 255),
+        "ROUND" | "ROUNDUP" | "ROUNDDOWN" | "MOD" | "POWER" | "ATAN2" | "COUNTIF" | "IFERROR" | "EXACT" | "REPT" | "LARGE" | "SMALL" | "TEXT" => (2, 2),
+        "IF" | "SUMIF" | "AVERAGEIF" | "MATCH" | "FIND" | "SEARCH" => (2, 3),
+        "VLOOKUP" | "HLOOKUP" => (3, 4),
+        "DATE" | "TIME" | "MID" => (3, 3),
+        "LEFT" | "RIGHT" => (1, 2),
+        _ => return None,
+    })
+}
+
+fn miscounted(e: &Expr) -> bool {
+    match e {
+        Expr::Call(name, args) => takes(name).is_some_and(|(a, b)| !(a..=b).contains(&args.len())) || args.iter().any(miscounted),
+        Expr::Neg(a) | Expr::Percent(a) | Expr::One(a) => miscounted(a),
+        Expr::Bin(_, a, b) | Expr::Span(a, b) => miscounted(a) || miscounted(b),
+        _ => false,
     }
 }
 

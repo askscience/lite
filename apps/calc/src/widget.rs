@@ -6,6 +6,8 @@ use std::path::Path;
 use lite_office::widget::{self, Kind, PREVIEW_W};
 use lite_ui::canvas::{fill_rect, Canvas};
 use lite_ui::icon;
+use lite_ui::media::Shape;
+use lite_ui::tint::Tint;
 use lite_ui::text::{Text, Weight};
 use lite_ui::tiny_skia::{Color, Pixmap};
 
@@ -46,6 +48,21 @@ pub fn first_page(path: &Path) -> Option<Pixmap> {
     Some(pm)
 }
 
+/// What this app is, for its widget and its start page.
+pub const KIND: Kind = Kind {
+    app: APP,
+    store: STORE,
+    icon: app_icon,
+    glyph: "apps/calc",
+    hue: lite_ui::widget::Hue::Green,
+    tint: Tint::new(155.0, 0.045),
+    slide: false,
+    shape: Shape::Wide,
+    title: "plugin.calc.widget.recent.name",
+    empty: "plugin.calc.widget.empty",
+    first_page,
+};
+
 pub fn run() {
-    widget::run(Kind { app: APP, store: STORE, icon: app_icon, hue: lite_ui::widget::Hue::Green, slide: false, empty: "plugin.calc.widget.empty", first_page });
+    widget::run(KIND);
 }

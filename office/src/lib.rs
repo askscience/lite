@@ -1,7 +1,8 @@
 //! What Lite's office apps share (lite-word, lite-calc, lite-impress):
 //!
 //! - [`keep`]: what a save would drop from a file, and what is carried over as it is;
-//! - [`shell`]: the window around a document (bar, formatting row, status line, popups);
+//! - [`shell`]: the window around a document (top, formatting row, status line, popups);
+//! - [`start`]: the start page, the recent documents as cards;
 //! - [`widget`]: the Recent documents desktop widget;
 //! - [`jobs`]: work on threads;
 //! - [`files`]: recent documents, saving in one step with earlier versions,
@@ -20,6 +21,7 @@ pub mod metafile;
 pub mod pdf;
 pub mod repair;
 pub mod shell;
+pub mod start;
 pub mod strict;
 pub mod widget;
 pub mod xml;

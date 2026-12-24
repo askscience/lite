@@ -6,7 +6,7 @@ documents, reads `.rtf`, Markdown, HTML and plain text, exports PDF.
 Ported from LiteAura's `word` plugin: see PORTING.md.
 
 ```sh
-lite-word                 # the window (Documents menu: recent files, templates)
+lite-word                 # the window, on the recent files
 lite-word FILE            # with this file (a running window opens it)
 lite-word --widgets       # the Recent documents widget process
 lite-word --mcp           # the MCP server
@@ -18,8 +18,11 @@ lite-word --mcp           # the MCP server
   `wordcraft-layout`), so what you type on is what the PDF prints: footnotes,
   endnotes, tables, pictures, headers, cover and contents in place. Under
   700 px the text is reflowed to the window's width instead.
-- **Bar**: Documents (recent files, open, templates, save as, delete), the
-  title, undo, redo, save, find, preview, outline, comments, design, the
+- **Start page** (`lite_office::start`): the recent files as cards with a picture of
+  their first page, Open and New. The window opens on it, and its tab stays beside
+  the document's; a file asked for on the command line opens at once.
+- **Bar**: the start page's tab, the document's tab (its menu: open, templates,
+  save as, title, delete), undo, redo, save, find, preview, outline, comments, design, the
   assistant, export (PDF, Word, OpenDocument, Markdown, HTML), new.
 - **Formatting row** (`lite_ui::formatbar`): style, font, size, bold, italic,
   underline, strike, colors (`lite_ui::swatches`), alignment, lists and
@@ -94,7 +97,9 @@ closed with a certificate, or with a password by programs from before Office
 ## Data
 
 `~/.local/share/lite/word/`: `recent.json`, `versions/<file>/` (8 a file, 64 MB
-in all), `recovery/`. Documents are ordinary files, by default in Documents.
+in all), `recovery/`,
+`pages/` (pictures of the recent files, readable by the user alone; none of a file
+with a password). Documents are ordinary files, by default in Documents.
 
 ## MCP server
 

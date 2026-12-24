@@ -28,7 +28,7 @@ use lite_impress::{foreign, stage};
 use lite_office::files::{self, Recovery, Store};
 use lite_office::jobs::Jobs;
 use lite_office::keep::Lost;
-use lite_office::shell::{Ev, Shell, HEADER};
+use lite_office::shell::{Ev, Shell};
 use lite_ui::app::{self, App, Cx, Id, Pointer, WindowSpec};
 use lite_ui::boxtext::Editor;
 use lite_ui::dnd::Dropped;
@@ -53,6 +53,9 @@ pub enum Act {
     // The bar
     Undo,
     Redo,
+    Open,
+    SaveAs,
+    Delete,
     Save,
     Insert,
     Present,
@@ -240,7 +243,7 @@ pub fn filter() -> Filter {
 impl Impress {
     fn new(id: Id, started: Instant) -> Impress {
         Impress {
-            sh: Shell::new(id, "apps/impress"),
+            sh: Shell::new(id, widget::KIND, Act::New, None, Act::Open),
             d: Doc::new(""),
             stage: Default::default(),
             at: 0,
@@ -295,6 +298,7 @@ impl Impress {
     // ---------- The document ----------
 
     fn show_deck(&mut self, cx: &mut Cx<Self>, d: Doc) {
+        self.sh.go(cx, false);
         self.d = d;
         self.at = 0;
         self.object = None;
@@ -589,13 +593,16 @@ impl Impress {
     // ---------- Layout ----------
 
     pub fn sync(&mut self, cx: &mut Cx<Self>) {
-        (self.sh.dirty, self.sh.title) = (self.d.dirty(), self.title());
+        let title = self.title();
+        let named = self.sh.dirty != self.d.dirty() || self.sh.title != title;
+        (self.sh.dirty, self.sh.title) = (self.d.dirty(), title);
         let (acts, look) = (view::actions(self), view::look(self));
         let tools = view::tools(self, &look);
         self.sh.layout(&acts, &tools);
         drop(tools);
         self.shown = Some(look);
-        cx.mark_area(self.sh.id, (0.0, 0.0, self.sh.w, HEADER + self.sh.lay.format.3));
+        cx.mark_area(self.sh.id, self.sh.lay.format);
+        self.sh.sync(cx, &acts, named);
         let st = view::status(self);
         if st != self.status {
             self.status = st;
@@ -634,7 +641,7 @@ impl Impress {
 impl App for Impress {
     /// Tab goes to the next box or cell; a running show takes every key.
     fn own_key(&self, _id: Id, k: &Key) -> bool {
-        self.show.is_some() || (k.code == lite_ui::keys::code::TAB && self.sh.popup.is_none() && !self.sh.bar.menu_open())
+        self.show.is_some() || (k.code == lite_ui::keys::code::TAB && self.sh.popup.is_none() && !self.sh.menu_open() && !self.sh.home)
     }
 
     fn paint(&mut self, _id: Id, cv: &mut Canvas) {
@@ -698,7 +705,7 @@ impl App for Impress {
     }
 
     fn focus(&mut self, cx: &mut Cx<Self>, _id: Id, on: bool) {
-        if on && !self.d.dirty() && !self.loading {
+        if on && !self.d.dirty() && !self.loading && !self.sh.home {
             if let (Some(p), Some(m)) = (self.d.path.clone(), self.d.mtime) {
                 if files::mtime(&p).is_some_and(|n| n != m) {
                     self.load(cx, p, None);
@@ -756,10 +763,7 @@ impl App for Impress {
 
     fn fds(&self) -> Vec<std::os::fd::BorrowedFd<'_>> {
         let mut v = vec![self.jobs.fd()];
-        if let Some(c) = &self.sh.clip {
-            v.push(c.fd());
-            v.extend(c.paste_fd());
-        }
+        v.extend(self.sh.fds());
         v
     }
 
@@ -767,10 +771,7 @@ impl App for Impress {
         if index == 0 {
             return self.answers(cx);
         }
-        let Some(c) = self.sh.clip.as_mut() else { return };
-        if index == 1 {
-            c.dispatch();
-        } else if let Some(s) = c.paste_ready() {
+        if let Some(s) = self.sh.fd_ready(cx, index - 1) {
             input::pasted(self, cx, s);
         }
     }
@@ -815,8 +816,11 @@ fn main() {
     }
     app::run(APP, |cx: &mut Cx<Impress>| {
         let id = cx.open_window(WindowSpec { app_id: APP, title: "Impress".to_string(), size: (980, 640), min_size: (320, 320) });
-        cx.set_window_controls(id, Some(HEADER / 2.0));
+        cx.set_window_controls(id, Some(lite_ui::top::CY));
         let mut me = Impress::new(id, started);
+        // With a file or a new document asked for, its page; else the start page.
+        let home = cmds.iter().all(|c| !c.starts_with("open ") && c != "new");
+        me.sh.go(cx, home);
         for c in &cmds {
             me.command(cx, c);
         }

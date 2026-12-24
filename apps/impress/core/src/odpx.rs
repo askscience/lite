@@ -867,7 +867,19 @@ mod tests {
         let slides: Vec<DeckSlide> = vec![model::canonical_slide(serde_json::from_value(json!({ "title": "x" })).unwrap())];
         let ours = deck_to_odp("aurora", &slides, &HashMap::new()).unwrap();
         let sdk = odp::slides_to_odp("aurora", &[slides[0].base.clone()]).unwrap();
-        assert_eq!(ours, sdk);
+        // Part by part: every part also has the time it was written, in steps of two seconds.
+        let parts = |bytes: Vec<u8>| -> Vec<(String, bool, Vec<u8>)> {
+            let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+            (0..zip.len())
+                .map(|i| {
+                    let mut f = zip.by_index(i).unwrap();
+                    let mut data = Vec::new();
+                    std::io::Read::read_to_end(&mut f, &mut data).unwrap();
+                    (f.name().to_string(), f.compression() == zip::CompressionMethod::Stored, data)
+                })
+                .collect()
+        };
+        assert_eq!(parts(ours), parts(sdk));
     }
 
     #[test]

@@ -2,6 +2,7 @@
 //!
 //! - `recent.json`: the documents opened lately, newest first (the documents
 //!   menu, the widget and the assistant's list; LiteAura kept them in a table).
+//! - `pages/`: a picture of the first page of each of them.
 //! - `versions/<file key>/`: the file as it was before each save over it, at
 //!   most [`VERSIONS`] and [`VERSION_BYTES`].
 //! - `recovery/`: a copy of unsaved work, written while the user types and
@@ -10,6 +11,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use lite_ui::tiny_skia::Pixmap;
 use serde_json::{json, Value};
 
 pub const RECENT_MAX: usize = 50;
@@ -210,6 +212,13 @@ impl Store {
         Ok(())
     }
 
+    /// The first page of `path` as a picture, for the start page and the widget: drawn by
+    /// `draw` once for each state of the file and kept beside the recent list, readable
+    /// by the user alone. Slow: for a thread. A document with a password has none.
+    pub fn page_picture(&self, path: &Path, draw: fn(&Path) -> Option<Pixmap>) -> Option<Pixmap> {
+        page_picture(&self.dir().join("pages"), path, draw)
+    }
+
     fn version_dir(&self, path: &Path) -> PathBuf {
         self.dir().join("versions").join(key(path))
     }
@@ -304,6 +313,51 @@ pub struct Recovery {
 
 fn running(pid: u64, app: &str) -> bool {
     pid != 0 && std::fs::read_to_string(format!("/proc/{pid}/comm")).is_ok_and(|c| c.contains(app))
+}
+
+/// [`Store::page_picture`] in the folder `dir`.
+fn page_picture(dir: &Path, path: &Path, draw: fn(&Path) -> Option<Pixmap>) -> Option<Pixmap> {
+    let meta = std::fs::metadata(path).ok()?;
+    let at = meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos());
+    let own = format!("{}-", key(path));
+    let file = dir.join(format!("{own}{at}-{}.png", meta.len()));
+    // Until there is a picture the file holds a mark for each time it was begun: what ends
+    // the program, or cannot be drawn, is not tried at every start.
+    const TRIES: usize = 2;
+    let mut tries = 0;
+    if let Ok(b) = std::fs::read(&file) {
+        if b.iter().any(|c| *c != b'.') {
+            return Pixmap::decode_png(&b).ok();
+        }
+        tries = b.len();
+        if tries >= TRIES {
+            return None;
+        }
+    }
+    // The pictures of what the file was before go, whether it can be drawn or not.
+    let mut kept: Vec<(SystemTime, PathBuf)> = Vec::new();
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        if e.file_name().to_string_lossy().starts_with(&own) {
+            let _ = std::fs::remove_file(e.path());
+        } else {
+            kept.push((e.metadata().and_then(|m| m.modified()).unwrap_or(UNIX_EPOCH), e.path()));
+        }
+    }
+    if kept.len() > RECENT_MAX {
+        kept.sort();
+        kept[..kept.len() - RECENT_MAX].iter().for_each(|k| _ = std::fs::remove_file(&k.1));
+    }
+    use std::os::unix::fs::DirBuilderExt;
+    std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir).ok()?;
+    std::fs::write(&file, &b".."[..tries + 1]).ok()?;
+    // Text layout goes deep in nested tables.
+    let from = path.to_path_buf();
+    let pm = std::thread::Builder::new().stack_size(8 << 20).spawn(move || draw(&from)).ok()?.join().ok().flatten();
+    let _ = match pm.as_ref().and_then(|p| p.encode_png().ok()) {
+        Some(png) => lite_core::paths::write_atomic(&file, &png),
+        None => std::fs::write(&file, [b'.'; TRIES]),
+    };
+    pm
 }
 
 /// FNV-1a of a path, as a file name.
@@ -483,6 +537,30 @@ mod tests {
         assert!(!f.exists() && t.is_file());
         assert!(st.recent().is_empty());
         let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn a_page_is_drawn_once_for_each_state_of_the_file() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static DRAWN: AtomicUsize = AtomicUsize::new(0);
+        fn draw(p: &Path) -> Option<Pixmap> {
+            DRAWN.fetch_add(1, Ordering::Relaxed);
+            let b = std::fs::read(p).ok()?;
+            (b != b"broken").then(|| Pixmap::new(b.len() as u32, 4)).flatten()
+        }
+        let dir = std::env::temp_dir().join(format!("lite-pages-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("a.odt");
+        std::fs::write(&f, b"123").unwrap();
+        let width = || page_picture(&dir.join("pages"), &f, draw).map(|p| p.width());
+        assert_eq!((width(), width(), DRAWN.load(Ordering::Relaxed)), (Some(3), Some(3), 1));
+        std::fs::write(&f, b"12345").unwrap();
+        assert_eq!((width(), width(), DRAWN.load(Ordering::Relaxed)), (Some(5), Some(5), 2));
+        let count = || std::fs::read_dir(dir.join("pages")).unwrap().count();
+        assert_eq!(count(), 1);
+        std::fs::write(&f, b"broken").unwrap();
+        assert_eq!((width(), width(), count(), DRAWN.load(Ordering::Relaxed)), (None, None, 1, 3));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

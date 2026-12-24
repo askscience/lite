@@ -12,7 +12,6 @@ use lite_ui::pages;
 use lite_ui::text::Weight;
 use lite_ui::tiny_skia::{Color, Pixmap};
 use lite_ui::{Key, R};
-use lite_office::shell::HEADER;
 
 use crate::stage::{self, Show};
 use crate::Impress;
@@ -88,7 +87,7 @@ pub fn start(me: &mut Impress, cx: &mut Cx<Impress>, slide: usize) {
 
 pub fn stop(me: &mut Impress, cx: &mut Cx<Impress>) {
     let Some(p) = me.show.take() else { return };
-    cx.set_window_controls(me.sh.id, Some(HEADER / 2.0));
+    cx.set_window_controls(me.sh.id, Some(lite_ui::top::CY));
     if !p.full {
         cx.set_fullscreen(me.sh.id, false);
     }

@@ -17,7 +17,9 @@ use lite_ui::backdrop::{self, Backdrops, Fade, Load, Look, Spec};
 use lite_ui::canvas::Canvas;
 use lite_ui::icons::IconFn;
 use lite_ui::tiny_skia::Pixmap;
+use lite_ui::media::Shape;
 use lite_ui::recents::{self, Hit, Recents};
+use lite_ui::tint::Tint;
 use lite_ui::widget as wui;
 use lite_ui::{i18n, Text, R};
 
@@ -28,17 +30,24 @@ const RECENT_MAX: usize = 12;
 /// The big page is drawn this wide (LiteAura's `PREVIEW_WIDTH`).
 pub const PREVIEW_W: f32 = 480.0;
 
-/// What differs from one office app to the next.
+/// What differs from one office app to the next, for its widget and its start page.
 #[derive(Clone, Copy)]
 pub struct Kind {
     pub app: &'static str,
     pub store: Store,
     pub icon: IconFn,
+    /// The same icon by its catalog name.
+    pub glyph: &'static str,
     /// The color of its widgets.
     pub hue: wui::Hue,
+    /// The tones of its start page and of its strip.
+    pub tint: Tint,
     /// Its pages are slides (16:9).
     pub slide: bool,
-    /// Translation key of the empty state.
+    /// The shape of its cards on the start page.
+    pub shape: Shape,
+    /// Translation keys: the start page's title, and what an empty list says.
+    pub title: &'static str,
     pub empty: &'static str,
     /// The first page of a document, about [`PREVIEW_W`] wide.
     pub first_page: fn(&std::path::Path) -> Option<Pixmap>,
@@ -162,9 +171,9 @@ impl Widgets {
         recents::sheet(cv, r);
         let (Some(d), Some(pages)) = (self.docs.first(), &mut self.pages) else { return };
         let spec = Spec { w: r.2, h: r.3, scale: cv.scale(), radius: recents::SHEET_R, fade: Fade::None, look: Look { dark: false, veil: 1.0, grey: None } };
-        let (path, draw) = (d.path.clone(), self.kind.first_page as fn(&std::path::Path) -> Option<Pixmap>);
+        let (path, store, draw) = (d.path.clone(), self.kind.store, self.kind.first_page);
         let id = format!("{} {:?}", path.display(), files::mtime(&path));
-        match pages.get(slot, &id, &spec, || Box::new(move |w, h| draw(&path).and_then(|pm| backdrop::cover_at(&pm, w, h, 0.0))) as Load) {
+        match pages.get(slot, &id, &spec, || Box::new(move |w, h| store.page_picture(&path, draw).and_then(|pm| backdrop::cover_at(&pm, w, h, 0.0))) as Load) {
             Some(page) => page.paint(cv, r),
             None => (self.kind.icon)(cv, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, 40.0, wui::tint()),
         }

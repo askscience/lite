@@ -38,13 +38,11 @@ pub fn event(me: &mut Impress, cx: &mut Cx<Impress>, e: Ev) -> bool {
         Ev::Form(tag::PASSWORD, f) => me.unlock(cx, lite_office::crypt::Secret::new(f.value(0).to_string())),
         Ev::Done | Ev::Status(_) | Ev::Form(..) => {}
         Ev::Do(a) => act(me, cx, a),
-        Ev::Documents => documents(me, cx),
-        Ev::Title => {
-            if me.d.path.is_none() {
-                let title = me.title();
-                me.sh.prompt(cx, t("plugin.impress.layout.title"), &title, t("lite.office.ok"), t("lite.office.cancel"), tag::TITLE);
-            }
-        }
+        Ev::Home => go(me, cx, true),
+        Ev::Document => go(me, cx, false),
+        Ev::Open(p) if me.d.path.as_ref() == Some(&p) => go(me, cx, false),
+        Ev::Open(p) => me.leave(cx, Next::Open(p)),
+        Ev::Title => documents(me, cx),
         Ev::Menu(what, id) => menu(me, cx, what, id),
         Ev::Answer(what, n) => answer(me, cx, what, n),
         Ev::Text(what, s) => text(me, cx, what, s.trim()),
@@ -156,6 +154,9 @@ pub fn act(me: &mut Impress, cx: &mut Cx<Impress>, a: Act) {
     match a {
         Act::Undo | Act::Redo => step(me, cx, a == Act::Undo),
         Act::Save => me.save(cx),
+        Act::Open => menu(me, cx, tag::DOCUMENTS, 2),
+        Act::SaveAs => menu(me, cx, tag::DOCUMENTS, 4),
+        Act::Delete => menu(me, cx, tag::DOCUMENTS, 5),
         Act::Present => {
             let i = me.at;
             present::start(me, cx, i);
@@ -436,24 +437,26 @@ pub fn add_picture(me: &mut Impress, cx: &mut Cx<Impress>, p: Picture, name: &st
 
 // ---------- Menus ----------
 
+/// The menu of the open document, under its tab.
 fn documents(me: &mut Impress, cx: &mut Cx<Impress>) {
     commit(me, cx);
-    let mut rows = vec![
-        item(1, t("plugin.impress.toolbar.newDeck"), "ui/plus"),
-        item(2, t("lite.office.open"), "ui/folder-open"),
+    let file = me.d.path.is_some();
+    let rows = vec![
         Entry::Item(Item::new(3, t("lite.office.save"), "ui/save").disabled(!me.d.dirty())),
-        item(4, t("lite.office.saveAs"), "ui/save"),
-        Entry::Item(Item::new(5, t("plugin.impress.toolbar.deleteDeck"), "ui/trash").disabled(me.d.path.is_none())),
+        Entry::Item(Item::new(4, t("lite.office.saveAs"), "ui/save")),
+        Entry::Item(Item::new(6, format!("{}…", t("plugin.impress.layout.title")), "ui/pencil").disabled(file)),
         Entry::Separator,
+        Entry::Item(Item::new(5, t("plugin.impress.toolbar.deleteDeck"), "ui/trash").disabled(!file)),
     ];
-    let room = ((me.sh.h - 280.0) / 32.0).clamp(3.0, 10.0) as usize;
-    let recent: Vec<_> = STORE.recent().into_iter().filter(|r| Some(&r.path) != me.d.path.as_ref()).take(room).collect();
-    if recent.is_empty() {
-        rows.push(Entry::Item(Item::new(0, t("plugin.impress.menu.empty"), "ui/present").disabled(true)));
-    }
-    rows.extend(recent.iter().enumerate().map(|(i, r)| item(100 + i as u32, r.title.clone(), "ui/present")));
-    let at = me.sh.lay.documents;
+    let at = me.sh.lay.title;
     me.sh.menu(cx, rows, at, tag::DOCUMENTS);
+}
+
+/// Shows the start page, or the open document.
+fn go(me: &mut Impress, cx: &mut Cx<Impress>, home: bool) {
+    commit(me, cx);
+    me.sh.go(cx, home);
+    me.relayout(cx);
 }
 
 fn slide_menu(me: &mut Impress, cx: &mut Cx<Impress>, at: (f32, f32)) {
@@ -514,10 +517,9 @@ fn menu(me: &mut Impress, cx: &mut Cx<Impress>, what: u32, id: u32) {
                 let q = i18n::tf("plugin.impress.dialog.deleteDeck", &[("title", &me.title())]);
                 me.sh.ask(cx, &q, "", &[(t("plugin.impress.toolbar.deleteDeck"), ButtonKind::Danger), (t("lite.office.cancel"), ButtonKind::Ghost)], tag::DELETE);
             }
-            n if n >= 100 => {
-                if let Some(r) = STORE.recent().into_iter().filter(|r| Some(&r.path) != me.d.path.as_ref()).nth(i - 100) {
-                    me.leave(cx, Next::Open(r.path));
-                }
+            6 => {
+                let title = me.title();
+                me.sh.prompt(cx, t("plugin.impress.layout.title"), &title, t("lite.office.ok"), t("lite.office.cancel"), tag::TITLE);
             }
             _ => {}
         },
@@ -742,6 +744,7 @@ fn answer(me: &mut Impress, cx: &mut Cx<Impress>, what: u32, n: usize) {
                         STORE.forget(&p);
                         crate::notify_widgets();
                         me.new_document(cx);
+                        go(me, cx, true);
                     }
                     Err(e) => me.sh.say(cx, format!("{}: {e}", t("plugin.impress.toast.deleteFailed")), true),
                 }
@@ -1445,10 +1448,11 @@ fn retype(me: &mut Impress, cx: &mut Cx<Impress>, back: bool) {
 /// Files let go over the window: pictures go on the slide, a deck is opened.
 pub fn dropped(me: &mut Impress, cx: &mut Cx<Impress>, at: (f32, f32), what: Dropped) {
     let on = inside(me.page, at.0, at.1).then(|| view::to_page(me, at.0, at.1));
+    let home = me.sh.home;
     match what {
         Dropped::Files(files) => {
             let name = |p: &Path| p.file_name().unwrap_or_default().to_string_lossy().into_owned();
-            let pictures: Vec<_> = files.iter().filter(|p| Filter::images().matches(&name(p))).cloned().collect();
+            let pictures: Vec<_> = files.iter().filter(|p| !home && Filter::images().matches(&name(p))).cloned().collect();
             if !pictures.is_empty() {
                 commit(me, cx);
                 me.busy(cx);
@@ -1460,6 +1464,7 @@ pub fn dropped(me: &mut Impress, cx: &mut Cx<Impress>, at: (f32, f32), what: Dro
                 me.leave(cx, Next::Open(p));
             }
         }
+        Dropped::Picture(_) if home => {}
         Dropped::Picture(bytes) => {
             commit(me, cx);
             me.busy(cx);
@@ -1480,6 +1485,8 @@ pub fn debug(me: &mut Impress, cx: &mut Cx<Impress>, d: &str) {
             let (f, s) = (f.to_string(), s.replace("\\n", "\n"));
             me.change(cx, None, |sl| doc::set_field(sl, &f, &s));
         }
+        "home" => go(me, cx, rest != "off"),
+        "documents" => documents(me, cx),
         "act" => {
             let all = [Act::Undo, Act::Redo, Act::Save, Act::Insert, Act::Present, Act::Export, Act::AddSlide, Act::CopySlide, Act::DropSlide, Act::Layout, Act::Theme, Act::Transition, Act::Reveal, Act::Notes, Act::Fill, Act::Ink, Act::Bold, Act::Behind, Act::Italic, Act::Underline, Act::Left, Act::Center, Act::Right, Act::Bullets, Act::Numbers, Act::Indent, Act::Outdent, Act::Size, Act::Stroke, Act::VAlign, Act::RowAdd, Act::RowDel, Act::ColAdd, Act::ColDel, Act::Front, Act::Back, Act::Copy, Act::Drop, Act::ApplyAll];
             if let Some(a) = all.into_iter().find(|a| format!("{a:?}").eq_ignore_ascii_case(rest)) {
@@ -1503,7 +1510,7 @@ pub fn debug(me: &mut Impress, cx: &mut Cx<Impress>, d: &str) {
         "stop" => present::stop(me, cx),
         "close" => {
             me.sh.popup = None;
-            me.sh.bar.close_menu();
+            me.sh.close_menu();
             me.sh.tools.close_panel();
             cx.mark(me.sh.id);
         }

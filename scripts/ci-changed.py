@@ -19,6 +19,7 @@ Compares HEAD with where the branch left REF (default origin/master) and prints
   qwen      true when asked with [build: qwen-tts], never by itself: the engine
             of Qwen3-TTS is built once and pinned (voice/native/qwen-tts.sh)
 
+`[readers: RUN]` alone builds nothing: the job `readers` takes the programs of that run.
 A commit message can ask for more: `[build: lite-files lite-pdf]` adds crates
 (lite-browser and `games` too), `[build: all]` takes the whole workspace.
 Crates new in the branch need nothing: they are in the workspace's Cargo.toml.
@@ -71,6 +72,8 @@ def main() -> None:
     for m in re.findall(r"\[build:([^\]]*)\]", a.message):
         asked |= set(m.replace(",", " ").split())
     everything = "all" in asked
+    # The programs of an earlier run are only read again: nothing to build.
+    again = re.search(r"\[readers: *\d+\]", a.message) is not None
 
     # The folders that are workspaces of their own.
     alone = {
@@ -103,6 +106,8 @@ def main() -> None:
             break
         changed |= more
 
+    if again:
+        changed = set()
     skip = per_distro()
     build = sorted(n for n in changed if pkgs[n]["bin"] and n not in skip)
     touched = lambda *prefixes: any(f.startswith(prefixes) for f in pushed)

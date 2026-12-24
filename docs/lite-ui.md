@@ -1137,7 +1137,8 @@ state and does the edits.
 ### formatbar and swatches
 
 A formatting row keeps every tool at any width: the groups that do not fit move,
-from the end, into a small panel under a More button.
+from the end, into a small panel under a More button. Icons are bare: groups are told
+apart by the room between them, the active tool by a soft pill.
 
 ```rust
 let items = [Item::select(Tool::Style, "Heading 1", 110.0), Item::tool(Tool::Bold, icons::bold).group().active(true),

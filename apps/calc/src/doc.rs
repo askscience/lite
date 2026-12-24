@@ -1337,6 +1337,20 @@ mod tests {
         }
     }
 
+    /// Excel calls a file with broken syntax in it damaged.
+    #[test]
+    fn a_broken_formula_goes_into_an_xlsx_as_text() {
+        for f in [Format::Ods, Format::Xlsx] {
+            let mut d = Doc::opened(load("a", doc().snap().encode(f).unwrap().bytes).unwrap(), None, "a", Locale::of("en", "TRUE", "FALSE"));
+            d.set_cells(vec![(0, 4, Some("=SUM(A1:".into())), (1, 4, Some("=1+1".into()))], at(0, 4));
+            let w = d.snap().encode(f).unwrap();
+            assert_eq!(w.lost, vec![], "{f:?}");
+            let back = load("a", w.bytes).unwrap().wb;
+            assert_eq!(back.sheets[0].cells["E2"], "=1+1");
+            assert_eq!(back.sheets[0].cells["E1"].starts_with('\''), f == Format::Xlsx, "{}", back.sheets[0].cells["E1"]);
+        }
+    }
+
     #[test]
     fn a_formula_of_several_values_fills_their_cells() {
         for f in [Format::Ods, Format::Xlsx] {

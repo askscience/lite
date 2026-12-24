@@ -6,7 +6,7 @@ with formulas, formats, filters, frozen panes and charts.
 Ported from LiteAura's `calc` plugin: see PORTING.md.
 
 ```sh
-lite-calc                 # the window (Spreadsheets menu: recent files)
+lite-calc                 # the window, on the recent files
 lite-calc FILE            # with this file (a running window opens it)
 lite-calc --widgets       # the Recent spreadsheets widget process
 lite-calc --mcp           # the MCP server
@@ -14,6 +14,9 @@ lite-calc --mcp           # the MCP server
 
 ## The window
 
+- **Start page** (`lite_office::start`): the recent files as cards with a picture of
+  their first page, Open and New. The window opens on it, and its tab stays beside
+  the document's; a file asked for on the command line opens at once.
 - **Grid** (`lite_ui::grid`): only the rows and columns on screen are laid out
   and painted, at any zoom; frozen panes, column and row sizes by dragging,
   a double click on an edge fits the column.
@@ -116,7 +119,8 @@ as long as the cells it reads stay the same.
 
 ## Data
 
-`~/.local/share/lite/calc/`: `recent.json`, `versions/`, `recovery/`.
+`~/.local/share/lite/calc/`: `recent.json`, `versions/`, `recovery/`,
+`pages/` (pictures of the recent files, none of a file with a password).
 
 ## MCP server
 

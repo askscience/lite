@@ -1,7 +1,8 @@
-//! The window around a document (LiteAura's office pattern): a bar with the
-//! documents button, the title and the commands, a formatting row, the document,
-//! a status line, and over them the menus, dialogs, color palettes, the file
-//! chooser and the toast.
+//! The window around a document: Lite's top ([`lite_ui::top`]) with two pages, the start
+//! page ([`crate::start`]) and the open document, and the commands; a formatting row, the
+//! document, a status line, and over them the menus, dialogs, color palettes, the file
+//! chooser and the toast. The app's own tint is on the start page and on the top; the
+//! document lies on the theme's plain ground.
 //!
 //! The app describes its commands ([`Action`]) and formatting tools
 //! ([`Item`]) from its state, hands pointer and key events to the shell first,
@@ -10,15 +11,16 @@
 
 use std::collections::VecDeque;
 use std::hash::Hash;
+use std::os::fd::BorrowedFd;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use lite_ui::anim::Fades;
 use lite_ui::app::{App, Cx, Id, Pointer, BTN_LEFT};
-use lite_ui::button::{icon_button, Button, ButtonKind};
-use lite_ui::canvas::{fill_circle, fill_rect, Canvas};
+use lite_ui::button::{Button, ButtonKind};
+use lite_ui::canvas::{fill_rect, Canvas};
 use lite_ui::clipboard::Clipboard;
-use lite_ui::compact::{self, Action, Align, Toolbar};
+use lite_ui::compact::{self, Action};
 use lite_ui::dialog::{self, DialogEvent, Form, Prompt};
 use lite_ui::feedback::{self, Toast};
 use lite_ui::filechooser::{Event as ChooserEvent, FileChooser, Options};
@@ -29,18 +31,28 @@ use lite_ui::keys::code;
 use lite_ui::menu::{Click, ContextMenu, Entry};
 use lite_ui::swatches::{Pick, Swatches};
 use lite_ui::text::Weight;
-use crate::keep::Lost;
-use lite_ui::{chrome, icon, inside, theme, Key, Text, R};
+use lite_ui::top::{self, Fill, Mini, Top};
+use lite_ui::{chrome, inside, theme, Key, Text, R};
 
-pub const HEADER: f32 = 46.0;
+use crate::keep::Lost;
+use crate::start::{Hit, Start};
+use crate::widget::Kind;
+
+pub const HEADER: f32 = top::H;
 pub const STATUS: f32 = 26.0;
-const BTN: f32 = 32.0;
+/// The sizes of the strip's cells ([`lite_ui::tabs`]): one with an icon alone, and from
+/// the edge of one with a name to its icon, where all have theirs and where one has.
+const CELL: f32 = 38.0;
+const CELL_PADS: (f32, f32) = (15.0, 11.0);
 
 /// Something of the shell under the pointer.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Part<A> {
-    Documents,
+    /// The strip: the start page, the open document.
+    Home,
     Title,
+    /// Something of the start page.
+    Start(Hit),
     Do(A),
     More,
     MoreRow(u8),
@@ -59,8 +71,14 @@ pub enum Ev<A> {
     /// Dealt with.
     Done,
     Do(A),
-    Documents,
+    /// The start page is asked for.
+    Home,
+    /// The document is, from the start page.
+    Document,
+    /// The open document's own menu: its tab, pressed again.
     Title,
+    /// A file of the start page.
+    Open(PathBuf),
     Status(u8),
     /// Item `id` of the menu opened with `tag`.
     Menu(u32, u32),
@@ -98,9 +116,8 @@ pub enum Popup {
 #[derive(Clone, Copy, Default, Debug)]
 pub struct Lay {
     pub compact: bool,
-    pub documents: R,
+    /// The document's tab.
     pub title: R,
-    pub bar: R,
     pub format: R,
     /// The document's room.
     pub body: R,
@@ -112,7 +129,20 @@ pub struct Shell<A: Copy + Eq + Hash> {
     pub w: f32,
     pub h: f32,
     pub text: Text,
-    pub bar: Toolbar<A>,
+    pub top: Top<Part<A>>,
+    /// What the app is; the start page.
+    pub kind: Kind,
+    pub start: Start,
+    /// The start page shows ([`Shell::go`]).
+    pub home: bool,
+    /// The commands of the key button, of the search button, and the one that opens a file.
+    new: A,
+    find: Option<A>,
+    open: A,
+    /// What the commands were like when the top was painted last.
+    shown: Vec<(bool, bool)>,
+    /// The title, as long as the strip has room for it.
+    name: String,
     pub tools: FormatBar<A>,
     pub fx: Fades<Part<A>>,
     pub lay: Lay,
@@ -122,7 +152,6 @@ pub struct Shell<A: Copy + Eq + Hash> {
     pub busy: Option<Instant>,
     pub title: String,
     pub dirty: bool,
-    pub icon: &'static str,
     pub clip: Option<Clipboard>,
     pub pointer: (f32, f32),
     /// The status line: left and right texts, and the areas the app made clickable.
@@ -143,16 +172,42 @@ fn scrolled(m: &ContextMenu) -> f32 {
     m.row_rect(0).map_or(0.0, |r| m.rect.1 - r.1)
 }
 
+/// The two pages of the window.
+fn pages<'a, A>(name: &'a str, icon: &'a str) -> [(Part<A>, &'a str, &'a str); 2] {
+    [(Part::Home, t("lite.office.home"), "ui/home"), (Part::Title, name, icon)]
+}
+
+/// The app's commands in the window's top.
+fn fill<'a, A: Copy + PartialEq>(pages: &'a [(Part<A>, &'a str, &'a str)], home: bool, acts: &[Action<'a, A>], new: A, find: Option<A>) -> Fill<'a, Part<A>> {
+    let named = |id: A| acts.iter().find(|a| a.id == id && !a.disabled).map(|a| a.label);
+    Fill {
+        pages,
+        page: usize::from(!home),
+        search: find.and_then(|f| Some((Part::Do(f), named(f)?))),
+        actions: acts.iter().filter(|a| a.id != new && Some(a.id) != find).map(|a| a.map(Part::Do)).collect(),
+        new: named(new).map(|n| (Part::Do(new), "ui/plus", n)),
+        ..Fill::default()
+    }
+}
+
 impl<A: Copy + Eq + Hash> Shell<A> {
-    pub fn new(id: Id, icon: &'static str) -> Shell<A> {
-        let mut bar = Toolbar::new(Align::End);
-        (bar.gap, bar.icon_w, bar.icon_size) = (2.0, BTN, 18.0);
+    /// `new`, `find` and `open`: the commands of the key button, of the search button, and
+    /// of the start page's button.
+    pub fn new(id: Id, kind: Kind, new: A, find: Option<A>, open: A) -> Shell<A> {
         Shell {
             id,
             w: 0.0,
             h: 0.0,
             text: Text::new(),
-            bar,
+            top: Top::default(),
+            kind,
+            start: Start::default(),
+            home: false,
+            new,
+            find,
+            open,
+            shown: Vec::new(),
+            name: String::new(),
             tools: FormatBar::default(),
             fx: Fades::default(),
             lay: Lay::default(),
@@ -161,7 +216,6 @@ impl<A: Copy + Eq + Hash> Shell<A> {
             busy: None,
             title: String::new(),
             dirty: false,
-            icon,
             clip: Clipboard::connect(),
             pointer: (0.0, 0.0),
             status: Vec::new(),
@@ -175,29 +229,71 @@ impl<A: Copy + Eq + Hash> Shell<A> {
 
     // ---------- Layout ----------
 
+    /// Shows the start page, or the document. The app lays its window out again.
+    pub fn go<T: App>(&mut self, cx: &mut Cx<T>, home: bool) {
+        if home {
+            self.start.load(&self.kind);
+            self.start.scroll.reset();
+        } else if self.home {
+            self.start.leave();
+        }
+        if self.home != home {
+            self.tools.close_panel();
+            self.close_menu();
+            self.fx.reset();
+        }
+        self.home = home;
+        cx.set_tint(self.id, home.then_some(self.kind.tint));
+        cx.mark(self.id);
+    }
+
+    /// The recent documents changed.
+    pub fn refresh<T: App>(&mut self, cx: &mut Cx<T>) {
+        if self.home {
+            self.start.load(&self.kind);
+            self.start.layout(&self.text, &self.kind, self.w, self.h);
+            cx.mark(self.id);
+        }
+    }
+
+    pub fn menu_open(&self) -> bool {
+        self.top.bar.menu_open()
+    }
+
+    pub fn close_menu(&mut self) {
+        self.top.bar.close_menu();
+    }
+
+    /// The title in the strip, with the mark of unsaved work.
+    fn fit_name(&mut self) {
+        let narrow = self.w <= chrome::NARROW;
+        // Beside it: the window's buttons, the other tab, More, the key button, and in a
+        // narrow window one command.
+        let room = if narrow { self.w - chrome::inset(self.w) - 2.0 * CELL - 5.0 * 38.0 } else { self.w * 0.2 };
+        let max = room.clamp(44.0, 230.0);
+        let mark = if self.dirty { " \u{2022}" } else { "" };
+        let room = max - if self.dirty { self.text.width(mark, 14.0, Weight::Medium) } else { 0.0 };
+        self.name = self.text.fit(&self.title, 14.0, Weight::Medium, room);
+        self.name.push_str(mark);
+    }
+
     /// Places the shell for the window's size; [`Lay::body`] is the app's.
     pub fn layout(&mut self, acts: &[Action<A>], tools: &[Item<A>]) {
         let (w, h) = (self.w, self.h);
-        let compact = compact::is_compact(w);
-        let by = ((HEADER - BTN) / 2.0).round();
+        self.fit_name();
+        let pages = pages(&self.name, self.kind.glyph);
+        self.top.layout(&self.text, w, &fill(&pages, self.home, acts, self.new, self.find));
         let l = &mut self.lay;
-        l.compact = compact;
-        l.documents = (chrome::INSET - 4.0, by, BTN + 4.0, BTN);
-        let tx = l.documents.0 + l.documents.2 + 4.0;
-        let title_min = if compact { 56.0 } else { 120.0 };
-        l.bar = (tx + title_min, by, (w - 8.0 - tx - title_min).max(BTN), BTN);
-        self.bar.layout(&self.text, acts, l.bar, compact);
-        let left = self.bar.area().map_or(w - 8.0, |r| r.0);
-        l.title = (tx, by, (left - 8.0 - tx).max(0.0), BTN);
+        l.compact = compact::is_compact(w);
+        l.title = self.top.rect_of(Part::Title).unwrap_or_default();
         let fh = if self.format_on && !tools.is_empty() { formatbar::HEIGHT } else { 0.0 };
         l.format = (0.0, HEADER, w, fh);
-        if fh > 0.0 {
-            self.tools.layout(tools, l.format);
-        } else {
-            self.tools.layout(&[], l.format);
-        }
+        self.tools.layout(if fh > 0.0 { tools } else { &[] }, l.format);
         l.status = (0.0, h - STATUS, w, STATUS);
         l.body = (0.0, HEADER + fh, w, (h - HEADER - fh - STATUS).max(0.0));
+        if self.home {
+            self.start.layout(&self.text, &self.kind, w, h);
+        }
         if self.toast.rect.is_some() {
             self.toast.place(&self.text, w, h);
         }
@@ -210,22 +306,34 @@ impl<A: Copy + Eq + Hash> Shell<A> {
         }
     }
 
+    /// Marks the top to be painted again when a command came on or off, or the title or its
+    /// mark changed (then the app lays the shell out before).
+    pub fn sync<T: App>(&mut self, cx: &mut Cx<T>, acts: &[Action<A>], named: bool) {
+        let same = self.shown.iter().copied().eq(acts.iter().map(|a| (a.active, a.disabled)));
+        if !same {
+            self.shown.clear();
+            self.shown.extend(acts.iter().map(|a| (a.active, a.disabled)));
+        }
+        if !same || named {
+            cx.mark_area(self.id, self.top.area());
+        }
+    }
+
     /// The window has a new size: popups tied to a place close.
     pub fn resized(&mut self, w: u32, h: u32) {
         (self.w, self.h) = (w as f32, h as f32);
         if matches!(self.popup, Some(Popup::Menu(..) | Popup::Colors(..))) {
             self.popup = None;
         }
-        self.bar.close_menu();
+        self.close_menu();
     }
 
     pub fn rect_of(&self, p: Part<A>) -> Option<R> {
         match p {
-            Part::Documents => Some(self.lay.documents),
-            Part::Title => Some(self.lay.title),
-            Part::Do(a) => self.bar.rect_of(a),
-            Part::More => self.bar.more,
-            Part::MoreRow(i) => self.bar.menu_rows().nth(i as usize).map(|r| r.0),
+            Part::Home | Part::Title | Part::Do(_) => self.top.rect_of(p),
+            Part::Start(h) => self.start.rect_of(h),
+            Part::More => self.top.bar.more,
+            Part::MoreRow(i) => self.top.bar.menu_rows().nth(i as usize).map(|r| r.0),
             Part::Tool(a) => self.tools.rect_of(a),
             Part::ToolMore => self.tools.more,
             Part::Answer(i) => match &self.popup {
@@ -240,11 +348,11 @@ impl<A: Copy + Eq + Hash> Shell<A> {
 
     /// Where the popup of command `a` hangs from.
     pub fn anchor(&self, a: A) -> R {
-        self.tools.rect_of(a).or_else(|| self.bar.rect_of(a)).or(self.bar.more).unwrap_or((self.w / 2.0, HEADER, 1.0, 1.0))
+        self.tools.rect_of(a).filter(|_| !self.home).or_else(|| self.top.rect_of(Part::Do(a))).or(self.top.bar.more).unwrap_or((self.w / 2.0, HEADER, 1.0, 1.0))
     }
 
     fn open<T: App>(&mut self, cx: &mut Cx<T>, p: Popup) {
-        self.bar.close_menu();
+        self.close_menu();
         self.tools.close_panel();
         self.fx.reset();
         self.popup = Some(p);
@@ -357,24 +465,24 @@ impl<A: Copy + Eq + Hash> Shell<A> {
     }
 
     fn part_at(&self, x: f32, y: f32) -> Option<Part<A>> {
+        if let Some((_, k)) = self.top.hits().find(|(r, _)| inside(*r, x, y)) {
+            return Some(k.unwrap_or(Part::More));
+        }
+        if self.home {
+            return self.start.hit(x, y).filter(|_| y >= HEADER).map(Part::Start);
+        }
         if let Some(a) = self.tools.at(x, y) {
             return Some(Part::Tool(a));
         }
         if self.tools.on_more(x, y) {
             return Some(Part::ToolMore);
         }
-        if let Some((_, k)) = self.bar.hits().find(|(r, _)| inside(*r, x, y)) {
-            return Some(k.map_or(Part::More, Part::Do));
-        }
-        if inside(self.lay.documents, x, y) {
-            return Some(Part::Documents);
-        }
         self.status.iter().find(|(r, _)| inside(*r, x, y)).map(|(_, i)| Part::Status(*i))
     }
 
     /// Whether (x, y) is on the shell rather than the document.
     fn on_shell(&self, x: f32, y: f32) -> bool {
-        !inside(self.lay.body, x, y) || self.tools.panel().is_some_and(|r| inside(r, x, y))
+        self.home || !inside(self.lay.body, x, y) || self.tools.panel().is_some_and(|r| inside(r, x, y))
     }
 
     pub fn pointer<T: App>(&mut self, cx: &mut Cx<T>, ev: Pointer, acts: &[Action<A>], tools: &[Item<A>]) -> Ev<A> {
@@ -392,26 +500,27 @@ impl<A: Copy + Eq + Hash> Shell<A> {
         if self.popup.is_some() {
             return self.popup_pointer(cx, ev);
         }
-        if self.bar.menu_open() {
+        if self.menu_open() {
             match ev {
                 Pointer::Motion { x, y } => {
-                    let row = self.bar.menu_rows().position(|(r, _)| inside(r, x, y));
+                    let row = self.top.bar.menu_rows().position(|(r, _)| inside(r, x, y));
                     self.hover(cx, row.map(|i| Part::MoreRow(i as u8)));
                     return Ev::Done;
                 }
                 Pointer::Scroll { dy } => {
-                    if self.bar.scroll_menu(dy) {
+                    if self.top.bar.scroll_menu(dy) {
                         cx.mark(self.id);
                     }
                     return Ev::Done;
                 }
                 Pointer::Press { x, y, .. } => {
-                    let row = self.bar.menu_rows().find(|(r, _)| inside(*r, x, y)).map(|(_, i)| i);
-                    let a = row.and_then(|i| self.bar.menu_action(acts, i));
-                    self.bar.close_menu();
+                    let row = self.top.bar.menu_rows().find(|(r, _)| inside(*r, x, y)).map(|(_, i)| i);
+                    let pages = pages(&self.name, self.kind.glyph);
+                    let a = row.and_then(|i| self.top.menu_action(&fill(&pages, self.home, acts, self.new, self.find), i));
+                    self.close_menu();
                     self.fx.reset();
                     cx.mark(self.id);
-                    return a.map_or(Ev::Done, Ev::Do);
+                    return if let Some(Part::Do(a)) = a { Ev::Do(a) } else { Ev::Done };
                 }
                 _ => return Ev::Done,
             }
@@ -420,18 +529,18 @@ impl<A: Copy + Eq + Hash> Shell<A> {
             Pointer::Enter { x, y } | Pointer::Motion { x, y } => {
                 let p = self.part_at(x, y);
                 self.hover(cx, p);
-                if p.is_none() && !self.on_shell(x, y) {
-                    return Ev::Pass;
-                }
                 // A drag that began on the document goes on over the shell.
-                Ev::Pass
+                if self.home { Ev::Done } else { Ev::Pass }
             }
             Pointer::Leave => {
                 self.hover(cx, None);
-                Ev::Pass
+                if self.home { Ev::Done } else { Ev::Pass }
             }
-            Pointer::Release { .. } => Ev::Pass,
-            Pointer::Scroll { .. } => {
+            Pointer::Release { .. } => if self.home { Ev::Done } else { Ev::Pass },
+            Pointer::Scroll { dy } => {
+                if self.home && self.start.scroll.by(dy) {
+                    cx.mark(self.id);
+                }
                 if self.on_shell(self.pointer.0, self.pointer.1) {
                     Ev::Done
                 } else {
@@ -451,9 +560,6 @@ impl<A: Copy + Eq + Hash> Shell<A> {
                         return Ev::Pass;
                     }
                     if y < HEADER && button == BTN_LEFT {
-                        if inside(self.lay.title, x, y) && self.clicks == 2 {
-                            return Ev::Title;
-                        }
                         cx.begin_move(self.id);
                     }
                     return Ev::Done;
@@ -462,8 +568,12 @@ impl<A: Copy + Eq + Hash> Shell<A> {
                     return Ev::Done;
                 }
                 match p {
-                    Part::Documents => Ev::Documents,
+                    Part::Home if self.home => Ev::Done,
+                    Part::Home => Ev::Home,
+                    Part::Title if self.home => Ev::Document,
                     Part::Title => Ev::Title,
+                    Part::Start(Hit::Open) => Ev::Do(self.open),
+                    Part::Start(Hit::File(i)) => self.start.docs.get(i as usize).map_or(Ev::Done, |d| Ev::Open(d.path.clone())),
                     Part::Status(i) => Ev::Status(i),
                     Part::Do(a) => {
                         if acts.iter().any(|t| t.id == a && !t.disabled) {
@@ -473,7 +583,8 @@ impl<A: Copy + Eq + Hash> Shell<A> {
                         }
                     }
                     Part::More => {
-                        self.bar.toggle_menu(&self.text, acts, (self.w, self.h));
+                        let pages = pages(&self.name, self.kind.glyph);
+                        self.top.toggle_menu(&self.text, &fill(&pages, self.home, acts, self.new, self.find), (self.w, self.h));
                         self.fx.reset();
                         cx.mark(self.id);
                         Ev::Done
@@ -687,14 +798,44 @@ impl<A: Copy + Eq + Hash> Shell<A> {
                 }
                 Ev::Done
             }
-            None if k.code == code::ESC && (self.bar.menu_open() || self.tools.panel().is_some()) => {
-                self.bar.close_menu();
+            None if k.code == code::ESC && (self.menu_open() || self.tools.panel().is_some()) => {
+                self.close_menu();
                 self.tools.close_panel();
                 cx.mark(id);
                 Ev::Done
             }
+            None if self.home => match k.code {
+                code::ESC => Ev::Document,
+                // The commands that need no document.
+                _ if k.ctrl && matches!(k.letter, Some('n' | 'o' | 'w' | 'q')) => Ev::Pass,
+                _ => Ev::Done,
+            },
             None => Ev::Pass,
         }
+    }
+
+    /// The descriptors the shell waits on, after the app's own.
+    pub fn fds(&self) -> Vec<BorrowedFd<'_>> {
+        let clip = self.clip.iter().flat_map(|c| std::iter::once(c.fd()).chain(c.paste_fd()));
+        // The start page's last: it comes and goes.
+        clip.chain(self.start.fd()).collect()
+    }
+
+    /// Descriptor `index` of [`Shell::fds`] is ready: the text that was pasted, if it is.
+    pub fn fd_ready<T: App>(&mut self, cx: &mut Cx<T>, index: usize) -> Option<String> {
+        let n = self.clip.as_ref().map_or(0, |c| 1 + usize::from(c.paste_fd().is_some()));
+        if index >= n {
+            if self.start.take() {
+                cx.mark(self.id);
+            }
+            return None;
+        }
+        let c = self.clip.as_mut()?;
+        if index == 0 {
+            c.dispatch();
+            return None;
+        }
+        c.paste_ready()
     }
 
     /// Advances the shell's motions; an event the file chooser had waiting.
@@ -719,11 +860,14 @@ impl<A: Copy + Eq + Hash> Shell<A> {
         if self.busy.is_some() {
             cx.mark_area(self.id, self.lay.title);
         }
+        if self.home && self.start.scroll.running() {
+            cx.mark(self.id);
+        }
         self.later.pop_front()
     }
 
     pub fn animating(&self) -> bool {
-        self.fx.current().is_some() && self.fx_moving() || self.busy.is_some() || matches!(&self.popup, Some(Popup::Files(f, _)) if f.animating())
+        self.fx.current().is_some() && self.fx_moving() || self.busy.is_some() || (self.home && self.start.scroll.running()) || matches!(&self.popup, Some(Popup::Files(f, _)) if f.animating())
     }
 
     fn fx_moving(&self) -> bool {
@@ -737,48 +881,49 @@ impl<A: Copy + Eq + Hash> Shell<A> {
 
     // ---------- Painting ----------
 
-    /// The bar and the formatting row (over the document).
+    /// The top and the formatting row (over the document), or the start page.
     pub fn paint(&mut self, cv: &mut Canvas, acts: &[Action<A>], tools: &[Item<A>], status: (&str, &str)) {
-        let th = theme::current();
-        let (fg, muted, line) = (th.color("palette.text"), th.color("palette.muted"), th.color("control.separator"));
+        if self.home {
+            let fx = &self.fx;
+            self.start.paint(cv, &mut self.text, &self.kind, |h| fx.get(Part::Start(h)));
+            return self.paint_top(cv, acts);
+        }
         let l = self.lay;
-        if cv.visible(0.0, 0.0, self.w, HEADER) {
-            fill_rect(cv, 0.0, 0.0, self.w, HEADER, opaque(th.color("palette.panel")));
-            let d = l.documents;
-            let (cx, cy) = (d.0 + d.2 / 2.0, d.1 + d.3 / 2.0);
-            icon_button(cv, cx, cy, BTN, self.fx.get(Part::Documents));
-            icon::draw(cv, self.icon, cx - 4.0, cy, 20.0, fg);
-            lite_ui::icons::chevron_down(cv, d.0 + d.2 - 7.0, cy + 1.0, 10.0, muted);
-            let t = l.title;
-            let mut x = t.0;
-            if let Some(since) = self.busy {
-                feedback::spinner(cv, x + 9.0, cy, 16.0, feedback::spinner_angle(since.elapsed()), th.color("palette.accent"));
-                x += 24.0;
+        {
+            let _tint = theme::wear(Some(self.kind.tint));
+            self.paint_top(cv, acts);
+            if l.format.3 > 0.0 && cv.visible(l.format.0, l.format.1, l.format.2, l.format.3) {
+                fill_rect(cv, l.format.0, l.format.1, l.format.2, l.format.3, theme::current().color("palette.tone"));
+                let fx = &self.fx;
+                self.tools.paint(cv, &mut self.text, tools, |a| fx.get(Part::Tool(a)), fx.get(Part::ToolMore));
             }
-            let base = (cy + 5.0).round();
-            let room = (t.0 + t.2 - x - if self.dirty { 14.0 } else { 0.0 }).max(0.0);
-            let end = self.text.draw_fit(cv, &self.title, x, base, 14.0, Weight::Medium, fg, room);
-            if self.dirty {
-                fill_circle(cv, end + 8.0, base - 5.0, 3.5, th.color("palette.accent"));
-            }
-            let fx = &self.fx;
-            self.bar.paint(cv, &mut self.text, acts, |a| fx.get(Part::Do(a)), fx.get(Part::More));
-            fill_rect(cv, 0.0, HEADER - 1.0, self.w, 1.0, line);
         }
-        if l.format.3 > 0.0 && cv.visible(l.format.0, l.format.1, l.format.2, l.format.3) {
-            fill_rect(cv, l.format.0, l.format.1, l.format.2, l.format.3, opaque(th.color("palette.panel")));
-            let fx = &self.fx;
-            self.tools.paint(cv, &mut self.text, tools, |a| fx.get(Part::Tool(a)), fx.get(Part::ToolMore));
-            fill_rect(cv, 0.0, l.format.1 + l.format.3 - 1.0, self.w, 1.0, line);
-        }
+        let th = theme::current();
+        let muted = th.color("palette.muted");
         let s = l.status;
         if cv.visible(s.0, s.1, s.2, s.3) {
             fill_rect(cv, s.0, s.1, s.2, s.3, opaque(th.color("palette.panel")));
-            fill_rect(cv, s.0, s.1, s.2, 1.0, line);
             let base = (s.1 + s.3 / 2.0 + 4.0).round();
             let rw = self.text.width(status.1, 11.5, Weight::Regular);
             self.text.draw_fit(cv, status.0, 12.0, base, 11.5, Weight::Regular, muted, (s.2 - rw - 40.0).max(0.0));
             self.text.draw_right(cv, status.1, s.2 - 12.0, base, 11.5, Weight::Regular, muted);
+        }
+    }
+
+    fn paint_top(&mut self, cv: &mut Canvas, acts: &[Action<A>]) {
+        // The spinner stands for the document's icon.
+        let pages = pages(&self.name, if self.busy.is_some() { "" } else { self.kind.glyph });
+        let fill = fill(&pages, self.home, acts, self.new, self.find);
+        let bar = !self.home || self.start.scrolled();
+        let mini = Mini { picture: None, title: t(self.kind.title) };
+        let fx = &self.fx;
+        self.top.paint(cv, &mut self.text, &fill, Some(mini).filter(|_| self.home), bar, |k| fx.get(k), fx.get(Part::More));
+        if let Some(since) = self.busy {
+            let (c, home) = (self.lay.title, self.top.rect_of(Part::Home).unwrap_or_default());
+            let pad = if home.2 > CELL + 1.0 { CELL_PADS.0 } else { CELL_PADS.1 };
+            let x = if c.2 > CELL + 1.0 { c.0 + pad + 8.0 } else { c.0 + c.2 / 2.0 };
+            let ink = theme::current().color(if self.home { "palette.text" } else { "palette.on_accent" });
+            feedback::spinner(cv, x, c.1 + c.3 / 2.0, 14.0, feedback::spinner_angle(since.elapsed()), ink);
         }
     }
 
@@ -787,10 +932,11 @@ impl<A: Copy + Eq + Hash> Shell<A> {
         let win = (0.0, 0.0, self.w, self.h);
         let fx = &self.fx;
         self.tools.paint_panel(cv, &mut self.text, tools, |a| fx.get(Part::Tool(a)));
-        if self.bar.menu_open() {
+        if self.menu_open() {
             // Rows by their place among those shown.
-            let rows: Vec<usize> = self.bar.menu_rows().map(|(_, i)| i).collect();
-            self.bar.paint_menu(cv, &mut self.text, acts, |i| rows.iter().position(|r| *r == i).map_or(0.0, |n| fx.get(Part::MoreRow(n as u8))));
+            let rows: Vec<usize> = self.top.bar.menu_rows().map(|(_, i)| i).collect();
+            let pages = pages(&self.name, self.kind.glyph);
+            self.top.paint_menu(cv, &mut self.text, &fill(&pages, self.home, acts, self.new, self.find), |i| rows.iter().position(|r| *r == i).map_or(0.0, |n| fx.get(Part::MoreRow(n as u8))));
         }
         match &mut self.popup {
             Some(Popup::Menu(m, _)) => m.paint(cv, &mut self.text),

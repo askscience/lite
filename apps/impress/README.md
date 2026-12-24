@@ -6,7 +6,7 @@ decks, presents full screen, exports PDF.
 Ported from LiteAura's `impress` plugin: see PORTING.md.
 
 ```sh
-lite-impress                 # the window (Presentations menu: recent files)
+lite-impress                 # the window, on the recent files
 lite-impress FILE            # with this file (a running window opens it)
 lite-impress --widgets       # the Recent presentations widget process
 lite-impress --mcp           # the MCP server
@@ -14,6 +14,9 @@ lite-impress --mcp           # the MCP server
 
 ## The window
 
+- **Start page** (`lite_office::start`): the recent files as cards with a picture of
+  their first page, Open and New. The window opens on it, and its tab stays beside
+  the document's; a file asked for on the command line opens at once.
 - **Stage**: the slide, typed on directly (`lite_ui::boxtext`): title, lists,
   columns, quote, free text, table cells. Text shrinks to its box as in the
   exported file.
@@ -80,7 +83,8 @@ form controls of `.odp` files show only their outline; they are kept in the file
 
 ## Data
 
-`~/.local/share/lite/impress/`: `recent.json`, `versions/`, `recovery/`.
+`~/.local/share/lite/impress/`: `recent.json`, `versions/`, `recovery/`,
+`pages/` (pictures of the recent files, none of a file with a password).
 
 ## MCP server
 

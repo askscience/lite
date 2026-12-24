@@ -186,6 +186,83 @@ jobs:
           # shellcheck disable=SC2086
           cargo test --release --no-fail-fast $TEST
 
+  # Files that Word, Calc and Impress wrote, read by LibreOffice and by Office's own
+  # schemas (scripts/office-readers.py): with [readers] in the message, or with
+  # [readers: RUN] to take the programs of an earlier run and build nothing.
+  readers:
+    if: contains(github.event.head_commit.message, '[readers')
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      MESSAGE: ${{ github.event.head_commit.message }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Programs of an earlier run
+        id: earlier
+        run: |
+          set -eu
+          run=$(printf '%s' "$MESSAGE" | sed -n 's/.*\[readers: *\([0-9][0-9]*\)\].*/\1/p' | head -1)
+          if [ -n "$run" ]; then
+            gh run download "$run" -n lite-bin -D bin
+            chmod +x bin/lite-*
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.earlier.outputs.found != 'true'
+      - uses: Swatinem/rust-cache@v2
+        if: steps.earlier.outputs.found != 'true'
+        with:
+          shared-key: lite-readers
+      - name: Build
+        if: steps.earlier.outputs.found != 'true'
+        env:
+          RUSTFLAGS: -C target-cpu=x86-64
+          CARGO_INCREMENTAL: "0"
+          CARGO_PROFILE_RELEASE_LTO: "off"
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+        run: |
+          set -eu
+          cargo build --release -p lite-word -p lite-calc -p lite-impress --bins
+          mkdir -p bin
+          cp target/release/lite-word target/release/lite-calc target/release/lite-impress bin/
+      - name: The other programs
+        run: |
+          set -eu
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends libreoffice-writer libreoffice-calc libreoffice-impress poppler-utils fonts-dejavu-core fonts-liberation >/dev/null
+          python3 -m venv "$RUNNER_TEMP/py"
+          "$RUNNER_TEMP/py/bin/pip" install -q python-docx==1.2.0 openpyxl==3.1.5 python-pptx==1.0.2 pillow
+          dotnet build -v q -c Release scripts/ooxml-check -o "$RUNNER_TEMP/ooxml"
+          soffice --version
+      # Test files of Apache POI and of the ODF Toolkit; they stay out of the repository.
+      - name: Files of other programs
+        run: |
+          set -eu
+          get() { git clone -q --depth 1 --filter=blob:none --sparse -b "$2" "https://github.com/$1" "$3"; (cd "$3" && shift 3 && git sparse-checkout set "$@"); }
+          get apache/poi REL_5_4_1 "$RUNNER_TEMP/corpus/poi" test-data/document test-data/spreadsheet test-data/slideshow
+          get tdf/odftoolkit v0.13.0 "$RUNNER_TEMP/corpus/odf" odfdom/src/test/resources
+      - name: Read them
+        run: |
+          set -eu
+          each=$(printf '%s' "$MESSAGE" | sed -n 's/.*\[each: *\([0-9][0-9]*\)\].*/\1/p' | head -1)
+          "$RUNNER_TEMP/py/bin/python" -I -u scripts/office-readers.py --bin bin --corpus "$RUNNER_TEMP/corpus" --each "${each:-25}" --ooxml "$RUNNER_TEMP/ooxml/ooxml-check.dll" -o readers-out
+      - name: Summary
+        if: always()
+        run: '{ echo "~~~"; head -c 900000 readers-out/report.txt; echo "~~~"; } >> "$GITHUB_STEP_SUMMARY"'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: office-readers
+          path: |
+            readers-out/report.txt
+            readers-out/new
+          if-no-files-found: ignore
+          retention-days: 3
+
   # lite-sync-server as it is installed: the .deb, .rpm and .apk (artifact
   # lite-sync-server-packages), unsigned, and each tried in its distribution.
   server-packages:
