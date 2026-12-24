@@ -146,38 +146,35 @@ dynamic loader), which its window pays too. A server runs only while a client
 uses it and stops after 60 s idle ([mcp.md](mcp.md#the-client-and-the-lazy-pool)).
 Not measured on the netbook yet.
 
-## The AI button (lite-dock)
+## The dock (lite-dock)
 
-Measured on the development laptop (16 threads, release build, a 44 px button
-with a 6×6 grid, sway headless), not yet on the netbook:
+CPU in % of one core, the dock and the sway that shows it, 13 pinned apps, a window open and
+music shown. Builds of check.yml in a private headless sway: the development laptop at
+1536x960 under SwayFX (15 s for each row), the netbook (Atom N2600) at 1024x600 with sway's
+software renderer (30 s).
 
-| | 60 frames/s (the display) | 30 frames/s (`LITE_DOTS_FPS=30`) |
+| | laptop | netbook |
 |---|---|---|
-| idle | 0 % CPU, no frame after the first | same |
-| processing (thinking dots) | dock 2.1 %, sway 5.9 % | dock 1.0 %, sway 2.9 % |
-| tool glyph | dock 2.0 %, sway 5.7 % | dock 1.0 %, sway 3.0 % |
-| audio (level every 50 ms) | dock 2.5 %, sway 5.9 % | dock 1.2 %, sway 2.8 % |
-| paint per frame (48×48 area) | about 0.10 ms, upload 0.01 ms | same |
+| at rest | dock 0.3, sway 0.7 | dock 2.0, sway 1.3 |
+| at rest in plain greys, or with reduced motion | 0, 0 | 0, 0 |
+| the assistant at work | dock 0.9, sway 2.1 | dock 9.3, sway 5.0 |
+| pointer on the dots | dock 0.9, sway 2.0 | dock 8.3, sway 4.9 |
+| pointer going over the icons without a pause | dock 8.3, sway 6.3 | dock 49, sway 28 |
+| hidden, under a full screen window, or the screen off | 0, 0 | 0, 0 |
 
-- The dots sleep: after the still frame of a state, `animating` is false and
-  nothing runs until a message changes something. The error look ends on a timer.
-- At 30 frames a second the dock and sway do half the work and the dots, which
-  move slowly and ease by elapsed time, look the same. Machines with two physical
-  cores or fewer (the netbook) take 30 by themselves.
-- Dots are painted straight into the canvas pixels: 9.5, 13.5 and 17.7 µs for 25,
-  36 and 49 dots, against 73, 106 and 145 µs with tiny-skia circles under a mask
-  (`cargo test --release -p lite-ui bench_paint -- --ignored --nocapture`). The
-  whole button paints in 14 µs, its step in 0.4 µs (`bench_orb`).
-- The plate is drawn once per size, theme and state into a cached pixmap.
-- The dock background under the button (shadow, edge and body layers) is kept
-  for the button's frames: on a frame every 16 ms the layers cost about 0.27 ms
-  (cold caches, low clock), the copy almost nothing. The frame went from 0.29 ms
-  to 0.10 ms, the dock's CPU from 3.3 % to 2.1 %.
-- A level message does not paint by itself: the next paced frame shows it.
-- Memory: dock RSS 6.1 MB without the button, 6.2 MB with it, 6.3 MB after the
-  animations ran (PSS 3.9 MB, 4.0 MB, 4.1 MB).
-- lite-settings' preview plays LiteAura's demo loop only while the panel is open
-  and the preview is on screen: 2.8 % CPU while visible, 0 % once closed.
+- At rest the wave takes 10 steps a second, 6 on two cores or fewer, and only the field's
+  rectangle (134x62) is painted and shown; at work and under the pointer 25.
+- No step is taken while the last one was not shown, so a screen that is off stops the field
+  without a message about it. After work or the pointer the wave needs about two seconds to
+  calm down at the lively pace, in plain greys too.
+- The dots are written straight into the pixels, without paths: 270 dots paint in 0.06 ms on
+  the laptop.
+- The ground (shadow, edge and strip) is painted once and copied: under the field alone at
+  rest, all of it while the pointer is on the dock.
+- An icon that grows is one picture made at its largest size and scaled down by
+  `image::blend_scaled`; no size in between is made.
+- Hiding moves the surface by its margin and paints nothing.
+- Memory: RSS 7.0 MB on the laptop, 7.2 MB on the netbook (private and written: 1.5 MB).
 
 ## The assistant (lite-chat)
 
