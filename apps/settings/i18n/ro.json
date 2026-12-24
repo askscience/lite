@@ -567,5 +567,10 @@
   "lite.settings.download.queued": "În așteptare",
   "lite.settings.music.nonCommercial": "Doar pentru uz necomercial (CC BY-NC 4.0).",
   "lite.settings.download.freed": "Șters: {size} eliberați",
-  "lite.settings.download.noEngine": "Nu există un motor gata făcut pentru acest sistem: {name} trebuie compilat din codul sursă."
+  "lite.settings.download.noEngine": "Nu există un motor gata făcut pentru acest sistem: {name} trebuie compilat din codul sursă.",
+  "lite.settings.content_color": "Culoare din conținut",
+  "lite.settings.content_color.desc": "Antetul paginii și comenzile preiau nuanța a ceea ce privești.",
+  "lite.settings.content_color.full": "Deplină",
+  "lite.settings.content_color.soft": "Discretă",
+  "lite.settings.content_color.off": "Dezactivată"
 }

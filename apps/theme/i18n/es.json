@@ -205,5 +205,21 @@
   "lite.theme.key.overview.backdrop": "Fondo",
   "lite.theme.key.overview.desk": "Paneles",
   "lite.theme.key.overview.tile": "Mosaicos",
-  "lite.theme.key.overview.faded": "Sombreado"
+  "lite.theme.key.overview.faded": "Sombreado",
+  "lite.theme.key.style.content_color": "Color del contenido",
+  "lite.theme.choice.style.content_color.full": "Completo",
+  "lite.theme.choice.style.content_color.soft": "Suave",
+  "lite.theme.choice.style.content_color.off": "Desactivado",
+  "lite.theme.key.palette.tone": "Segundo tono de la página",
+  "lite.theme.key.palette.soft": "Relleno suave",
+  "lite.theme.key.palette.soft2": "Relleno suave más fuerte",
+  "lite.theme.key.palette.key": "Botón principal",
+  "lite.theme.key.palette.on_key": "Icono del botón principal",
+  "lite.theme.key.control.button_danger_text": "Texto de los botones de peligro",
+  "lite.theme.key.control.chip": "Etiquetas",
+  "lite.theme.key.control.chip_text": "Texto de la etiqueta elegida",
+  "lite.theme.key.control.accent_soft": "Relleno suave del acento",
+  "lite.theme.key.control.round_hover": "Botón redondo bajo el ratón",
+  "lite.theme.key.control.key_shadow": "Sombra del botón principal",
+  "lite.theme.key.control.menu": "Menús"
 }

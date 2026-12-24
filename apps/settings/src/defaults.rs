@@ -119,7 +119,7 @@ impl View {
         let open = self.menu.as_ref().is_some_and(|m| m.1 == MenuKind::DefaultApp(k));
         let c = p.control;
         Select::new(&label).open(open).lead(ICON_LEAD).paint(cv, &mut self.text, c, self.fx.get(hit));
-        icon(cv, &mut self.text, &self.apps, &id, &label, c.0 + 18.0, c.1 + c.3 / 2.0);
+        icon(cv, &mut self.text, &self.apps, &id, &label, c.0 + 22.0, c.1 + c.3 / 2.0);
         self.body_hits.push((c, hit));
         y + p.r.3
     }

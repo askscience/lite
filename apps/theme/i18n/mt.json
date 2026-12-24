@@ -205,5 +205,21 @@
   "lite.theme.key.overview.backdrop": "Sfond",
   "lite.theme.key.overview.desk": "Pannelli",
   "lite.theme.key.overview.tile": "Kaxxi",
-  "lite.theme.key.overview.faded": "Dell"
+  "lite.theme.key.overview.faded": "Dell",
+  "lite.theme.key.style.content_color": "Kulur mill-kontenut",
+  "lite.theme.choice.style.content_color.full": "Sħiħ",
+  "lite.theme.choice.style.content_color.soft": "Ħafif",
+  "lite.theme.choice.style.content_color.off": "Mitfi",
+  "lite.theme.key.palette.tone": "It-tieni ton tal-paġna",
+  "lite.theme.key.palette.soft": "Mili ħafif",
+  "lite.theme.key.palette.soft2": "Mili ħafif aktar qawwi",
+  "lite.theme.key.palette.key": "Buttuna ewlenija",
+  "lite.theme.key.palette.on_key": "Ikona tal-buttuna ewlenija",
+  "lite.theme.key.control.button_danger_text": "Test tal-buttuni ta’ periklu",
+  "lite.theme.key.control.chip": "Tikketti",
+  "lite.theme.key.control.chip_text": "Test tat-tikketta magħżula",
+  "lite.theme.key.control.accent_soft": "Mili ħafif tal-aċċent",
+  "lite.theme.key.control.round_hover": "Buttuna tonda taħt il-maws",
+  "lite.theme.key.control.key_shadow": "Dell tal-buttuna ewlenija",
+  "lite.theme.key.control.menu": "Menus"
 }

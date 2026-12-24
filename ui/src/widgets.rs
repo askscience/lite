@@ -215,8 +215,8 @@ pub fn highlight(cv: &mut Canvas, r: R, radius: f32, strength: f32, t: f32) {
     }
 }
 
-pub const SWITCH_W: f32 = 40.0;
-pub const SWITCH_H: f32 = 22.0;
+pub const SWITCH_W: f32 = 44.0;
+pub const SWITCH_H: f32 = 26.0;
 
 /// An on/off switch at (x, y); `t` goes from 0 (off) to 1 (on), so it can slide.
 pub fn switch(cv: &mut Canvas, x: f32, y: f32, t: f32) {
@@ -225,16 +225,15 @@ pub fn switch(cv: &mut Canvas, x: f32, y: f32, t: f32) {
     let t = motion::follow(cv, (x, y, SWITCH_W, SWITCH_H), 2, t, Follow::Flip);
     let th = theme::current();
     let track = mix(th.color("control.switch_off"), th.color("control.switch_on"), t.clamp(0.0, 1.0));
-    fill_rrect(cv, x, y, SWITCH_W, SWITCH_H, SWITCH_H / 2.0, track);
-    knob(cv, &th, x + 11.0 + 18.0 * t, y + 11.0, 8.0);
+    fill_rrect(cv, x, y, SWITCH_W, SWITCH_H, th.pill(SWITCH_H), track);
+    knob(cv, &th, x + 13.0 + 18.0 * t, y + 13.0, 10.0);
 }
 
 /// The knob of a switch or a slider, on a soft shadow (`control.knob_shadow`).
 fn knob(cv: &mut Canvas, th: &theme::Theme, cx: f32, cy: f32, r: f32) {
     let shade = th.color("control.knob_shadow");
     if shade.alpha() > 0.0 {
-        fill_circle(cv, cx, cy + 1.0, r + 1.0, fade(shade, 0.5));
-        fill_circle(cv, cx, cy + 0.5, r + 0.5, fade(shade, 0.5));
+        crate::canvas::soft_shadow(cv, (cx - r, cy - r, 2.0 * r, 2.0 * r, r), 4.0, 1.0, fade(shade, 0.6));
     }
     fill_circle(cv, cx, cy, r, th.color("control.knob"));
 }
@@ -242,15 +241,15 @@ fn knob(cv: &mut Canvas, th: &theme::Theme, cx: f32, cy: f32, r: f32) {
 /// A horizontal slider from `x0` to `x1` around `cy`, at `value` (0..=1).
 pub fn slider(cv: &mut Canvas, x0: f32, x1: f32, cy: f32, value: f32, active: bool) {
     let pad = crate::nav::SLIDER_PAD;
-    access::add(cv, (x0 - pad, cy - 12.0, x1 - x0 + 2.0 * pad, 24.0), || Info::new(Role::Slider, "").value(value.clamp(0.0, 1.0)));
+    access::add(cv, (x0 - pad, cy - 13.0, x1 - x0 + 2.0 * pad, 26.0), || Info::new(Role::Slider, "").value(value.clamp(0.0, 1.0)));
     let th = theme::current();
-    fill_rrect(cv, x0, cy - 2.0, x1 - x0, 4.0, 2.0, th.color("control.slider_track"));
+    fill_rrect(cv, x0, cy - 3.0, x1 - x0, 6.0, 3.0, th.color("control.slider_track"));
     let kx = x0 + (x1 - x0) * value.clamp(0.0, 1.0);
     let col = th.color(if active { "control.slider_fill" } else { "control.slider_inactive" });
     if kx > x0 {
-        fill_rrect(cv, x0, cy - 2.0, kx - x0, 4.0, 2.0, col);
+        fill_rrect(cv, x0, cy - 3.0, kx - x0, 6.0, 3.0, col);
     }
-    knob(cv, &th, kx, cy, 8.0);
+    knob(cv, &th, kx, cy, 9.0);
 }
 
 /// A thin vertical separator.
@@ -293,30 +292,42 @@ pub fn icon_tile(cv: &mut Canvas, text: &mut Text, icon: Option<&Pixmap>, name: 
 
 pub use crate::button::{button, icon_button, Button, ButtonKind};
 
-/// The ground of a segmented control `r` of `n` cells and the pill under the selected
+/// How far apart the pills of a segmented control are.
+const SEGMENT_GAP: f32 = 6.0;
+
+/// The pill in cell `c` of the segmented control `r`: the outer ones reach its ends.
+fn segment_pill(r: R, c: R) -> R {
+    let (a, b) = (if c.0 <= r.0 + 0.5 { 0.0 } else { SEGMENT_GAP / 2.0 }, if c.0 + c.2 >= r.0 + r.2 - 1.0 { 0.0 } else { SEGMENT_GAP / 2.0 });
+    (c.0 + a, c.1, (c.2 - a - b).max(0.0), c.3)
+}
+
+/// The pills of a segmented control `r` of `n` cells and the accent on the selected
 /// one, which slides there from the one selected before. `cell(i)` is where cell `i` is.
 /// Returns where the pill is, in cells.
 pub(crate) fn segment_ground(cv: &mut Canvas, th: &theme::Theme, r: R, n: usize, selected: usize, cell: impl Fn(usize) -> R) -> f32 {
-    fill_rrect(cv, r.0, r.1, r.2, r.3, r.3 / 2.0, th.color("control.segment"));
-    if selected >= n {
-        return -1.0;
+    let radius = th.pill(r.3);
+    let at = if selected >= n { -1.0 } else { motion::follow(cv, r, 0x100 + n as u32, selected as f32, Follow::Place).clamp(0.0, (n - 1) as f32) };
+    for i in (0..n).filter(|i| *i as f32 != at) {
+        let p = segment_pill(r, cell(i));
+        fill_rrect(cv, p.0, p.1, p.2, p.3, radius, th.color("control.segment"));
     }
-    let at = motion::follow(cv, r, 0x100 + n as u32, selected as f32, Follow::Place).clamp(0.0, (n - 1) as f32);
-    let (a, b, t) = (cell(at.floor() as usize), cell(at.ceil() as usize), at.fract());
-    let pill = (a.0 + (b.0 - a.0) * t + 2.0, a.1 + 2.0, a.2 + (b.2 - a.2) * t - 4.0, a.3 - 4.0);
-    fill_rrect(cv, pill.0, pill.1, pill.2, pill.3, pill.3 / 2.0, th.color("control.segment_selected"));
+    if selected >= n {
+        return at;
+    }
+    let (a, b, t) = (segment_pill(r, cell(at.floor() as usize)), segment_pill(r, cell(at.ceil() as usize)), at.fract());
+    let pill = (a.0 + (b.0 - a.0) * t, a.1, a.2 + (b.2 - a.2) * t, a.3);
+    fill_rrect(cv, pill.0, pill.1, pill.2, pill.3, radius, th.color("control.segment_selected"));
     at
 }
 
-/// Cell `i` of a segmented control (`sr`, inset 2 px) with the pill at `at`: a hover
-/// layer when it is not the selected one. Returns the color for its label.
-pub(crate) fn segment_cell(cv: &mut Canvas, th: &theme::Theme, sr: R, i: usize, selected: bool, at: f32, hover: f32) -> Color {
+/// Cell `i` (`sr`) of the segmented control `r` with the accent at `at`: a hover layer when it is not the selected one. Returns the color for its label.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn segment_cell(cv: &mut Canvas, th: &theme::Theme, r: R, sr: R, i: usize, selected: bool, at: f32, hover: f32) -> Color {
     if !selected {
-        let inner = (sr.0 + 2.0, sr.1 + 2.0, sr.2 - 4.0, sr.3 - 4.0);
-        highlight(cv, inner, inner.3 / 2.0, 0.08, hover);
+        highlight(cv, segment_pill(r, sr), th.pill(sr.3), 0.08, hover);
     }
     let on = (1.0 - (at - i as f32).abs()).clamp(0.0, 1.0);
-    mix(th.color("palette.text"), th.color("control.button_text"), on)
+    mix(th.color("palette.text"), th.color("palette.on_accent"), on)
 }
 
 /// A row of mutually exclusive choices filling `r`; returns the rectangle of each.
@@ -330,11 +341,11 @@ pub fn segmented(cv: &mut Canvas, text: &mut Text, r: R, labels: &[&str], select
     for (i, label) in labels.iter().enumerate() {
         let sr = (r.0 + i as f32 * seg_w, r.1, seg_w, r.3);
         access::add(cv, sr, || Info::new(Role::Choice, label).on(i == selected));
-        let fg = segment_cell(cv, &th, sr, i, i == selected, at, hover(i));
+        let fg = segment_cell(cv, &th, r, sr, i, i == selected, at, hover(i));
         let size = 13.0;
-        let label = text.fit(label, size, Weight::Regular, sr.2 - 10.0);
-        let lw = text.width(&label, size, Weight::Regular);
-        text.draw(cv, &label, (sr.0 + (sr.2 - lw) / 2.0).round(), (sr.1 + sr.3 / 2.0 + size * 0.36).round(), size, Weight::Regular, fg);
+        let label = text.fit(label, size, Weight::Medium, sr.2 - 14.0);
+        let lw = text.width(&label, size, Weight::Medium);
+        text.draw(cv, &label, (sr.0 + (sr.2 - lw) / 2.0).round(), (sr.1 + sr.3 / 2.0 + size * 0.36).round(), size, Weight::Medium, fg);
         out.push(sr);
     }
     out

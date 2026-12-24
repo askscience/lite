@@ -570,5 +570,10 @@
   "lite.settings.download.queued": "W kolejce",
   "lite.settings.music.nonCommercial": "Tylko do użytku niekomercyjnego (CC BY-NC 4.0).",
   "lite.settings.download.freed": "Usunięto: zwolniono {size}",
-  "lite.settings.download.noEngine": "Nie ma gotowego silnika dla tego systemu: {name} trzeba zbudować z kodu źródłowego."
+  "lite.settings.download.noEngine": "Nie ma gotowego silnika dla tego systemu: {name} trzeba zbudować z kodu źródłowego.",
+  "lite.settings.content_color": "Kolor z treści",
+  "lite.settings.content_color.desc": "Nagłówek strony i przyciski przyjmują odcień tego, co oglądasz.",
+  "lite.settings.content_color.full": "Pełny",
+  "lite.settings.content_color.soft": "Łagodny",
+  "lite.settings.content_color.off": "Wyłączony"
 }

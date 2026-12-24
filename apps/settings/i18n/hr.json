@@ -567,5 +567,10 @@
   "lite.settings.download.queued": "U redu čekanja",
   "lite.settings.music.nonCommercial": "Samo za nekomercijalnu upotrebu (CC BY-NC 4.0).",
   "lite.settings.download.freed": "Izbrisano: oslobođeno {size}",
-  "lite.settings.download.noEngine": "Nema gotovog pogona za ovaj sustav: {name} treba izgraditi iz izvornog koda."
+  "lite.settings.download.noEngine": "Nema gotovog pogona za ovaj sustav: {name} treba izgraditi iz izvornog koda.",
+  "lite.settings.content_color": "Boja iz sadržaja",
+  "lite.settings.content_color.desc": "Zaglavlje stranice i kontrole preuzimaju nijansu onoga što gledate.",
+  "lite.settings.content_color.full": "Puna",
+  "lite.settings.content_color.soft": "Blaga",
+  "lite.settings.content_color.off": "Isključeno"
 }

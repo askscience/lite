@@ -1,6 +1,9 @@
-//! A tab strip: equal segments with an icon and a label, the selected one filled
-//! with the accent; when the labels do not fit, icons only. It is
-//! [`crate::widgets::segmented`] with icons, and shares its look.
+//! The tabs of a window: a rounded strip, each tab an icon and a name, the chosen one
+//! filled with the accent, which slides from one to the other. Where the names do not
+//! fit the icons stay.
+//!
+//! A window's own pages go through [`crate::top`], which places the strip beside the
+//! window's buttons; a strip inside a page is laid out in equal parts:
 //!
 //! ```ignore
 //! let tabs = [Tab { label: "Alarms", icon: my_icons::alarm }, Tab { label: "Timers", icon: my_icons::timer }];
@@ -9,13 +12,17 @@
 //! let hit = tabs::rect(r, tabs.len(), i);
 //! ```
 
+use resvg::tiny_skia::Color;
+
 use crate::access::{self, Info, Role};
 use crate::canvas::{fill_rrect, Canvas};
+use crate::color::{from_oklab, mix, to_oklab};
 use crate::geom::R;
 use crate::icons::IconFn;
-use crate::text::{Metrics, Text, Weight};
+use crate::motion::{self, Follow};
+use crate::text::{baseline, Metrics, Text, Weight};
 use crate::theme;
-use crate::widgets::{self, segment_cell, segment_ground};
+use crate::widgets;
 
 /// One tab: its label and icon.
 #[derive(Clone, Copy, Debug)]
@@ -24,8 +31,15 @@ pub struct Tab<'a> {
     pub icon: IconFn,
 }
 
-const SIZE: f32 = 13.0;
+const SIZE: f32 = 14.0;
+/// Where the names would not fit at [`SIZE`].
+const SIZE_SMALL: f32 = 13.0;
 const ICON: f32 = 16.0;
+const ICON_GAP: f32 = 7.0;
+/// The height of a strip beside the window's buttons.
+pub const PAGES_H: f32 = 36.0;
+/// From the strip's edge to its tabs.
+const INSET: f32 = 3.0;
 
 /// Segment `i` of `n` in `r`, on whole pixels.
 pub fn rect(r: R, n: usize, i: usize) -> R {
@@ -36,7 +50,7 @@ pub fn rect(r: R, n: usize, i: usize) -> R {
 /// Whether every label fits beside its icon in a strip `r`.
 pub fn labels_fit(text: &Text, r: R, tabs: &[Tab]) -> bool {
     let w = r.2 / tabs.len().max(1) as f32;
-    tabs.iter().all(|t| text.width(t.label, SIZE, Weight::Medium) + ICON + 6.0 + 16.0 <= w)
+    tabs.iter().all(|t| text.width(t.label, SIZE_SMALL, Weight::Medium) + ICON + ICON_GAP + 12.0 <= w)
 }
 
 /// Whether the strip shows its labels: never in a compact window (LiteAura's
@@ -45,52 +59,162 @@ pub fn labels_shown(text: &Text, r: R, tabs: &[Tab], compact: bool) -> bool {
     !compact && labels_fit(text, r, tabs)
 }
 
-/// Paints the strip in `r` (a pill), `selected` filled; with `labels` false, icons
-/// only. `hover(i)` goes from 0 to 1.
+/// The ground of a strip: the page's tone, light enough to carry the names over any
+/// picture. A theme that sets `control.segment` has its own.
+fn ground(th: &theme::Theme) -> Color {
+    if th.sets("control.segment") {
+        return th.color("control.segment");
+    }
+    let lift = if th.is_dark() { Color::WHITE } else { Color::BLACK };
+    let (a, b) = (to_oklab(th.color("palette.tone")), to_oklab(lift));
+    // 55% of the tone and the rest of a fifth of white or black.
+    let (x, y) = (0.55, 0.45 * 0.2);
+    from_oklab([0, 1, 2].map(|i| (a[i] * x + b[i] * y) / (x + y)), x + y)
+}
+
+/// The strip `r` and the accent under tab `selected`, on its way there. `cells` are
+/// where the tabs are. Returns where it is, in tabs.
+fn strip(cv: &mut Canvas, th: &theme::Theme, r: R, cells: &[R], selected: usize) -> f32 {
+    let n = cells.len();
+    fill_rrect(cv, r.0, r.1, r.2, r.3, th.pill(r.3), ground(th));
+    if selected >= n {
+        return -1.0;
+    }
+    let at = motion::follow(cv, r, 0x100 + n as u32, selected as f32, Follow::Place).clamp(0.0, (n - 1) as f32);
+    let (a, b, t) = (cells[at.floor() as usize], cells[at.ceil() as usize], at.fract());
+    fill_rrect(cv, a.0 + (b.0 - a.0) * t, a.1, a.2 + (b.2 - a.2) * t, a.3, th.pill(a.3), th.color("control.segment_selected"));
+    at
+}
+
+/// The color of tab `i` with the accent at `at`, and its hover.
+fn cell_ink(cv: &mut Canvas, th: &theme::Theme, c: R, i: usize, selected: usize, at: f32, hover: f32) -> Color {
+    if i != selected {
+        let _q = access::quiet(cv);
+        widgets::highlight(cv, c, th.pill(c.3), 0.07, hover);
+    }
+    mix(th.color("palette.text"), th.color("palette.on_accent"), (1.0 - (at - i as f32).abs()).clamp(0.0, 1.0))
+}
+
+/// Paints the strip in `r`, `selected` filled; with `labels` false, icons only.
+/// `hover(i)` goes from 0 to 1.
 pub fn paint(cv: &mut Canvas, text: &mut Text, r: R, tabs: &[Tab], selected: usize, labels: bool, hover: impl Fn(usize) -> f32) {
-    if !cv.visible(r.0, r.1, r.2, r.3) {
+    if !cv.visible(r.0, r.1, r.2, r.3) || tabs.is_empty() {
         return;
     }
     let th = theme::current();
-    let at = segment_ground(cv, &th, r, tabs.len(), selected, |i| rect(r, tabs.len(), i));
-    for (i, tab) in tabs.iter().enumerate() {
-        let sr = rect(r, tabs.len(), i);
-        access::add(cv, sr, || Info::new(Role::Choice, tab.label).on(i == selected));
-        let fg = segment_cell(cv, &th, sr, i, i == selected, at, hover(i));
-        let cy = sr.1 + sr.3 / 2.0;
+    let n = tabs.len();
+    let inner = (r.0 + INSET, r.1 + INSET, r.2 - 2.0 * INSET, r.3 - 2.0 * INSET);
+    let cells: Vec<R> = (0..n).map(|i| rect(inner, n, i)).collect();
+    let at = strip(cv, &th, r, &cells, selected);
+    // One size for the whole strip.
+    let room = inner.2 / n as f32 - ICON - ICON_GAP - 10.0;
+    let size = if tabs.iter().all(|t| text.width(t.label, SIZE, Weight::Medium) <= room) { SIZE } else { SIZE_SMALL };
+    for (i, (tab, c)) in tabs.iter().zip(&cells).enumerate() {
+        access::add(cv, rect(r, n, i), || Info::new(Role::Choice, tab.label).on(i == selected));
+        let fg = cell_ink(cv, &th, *c, i, selected, at, hover(i));
+        let cy = c.1 + c.3 / 2.0;
         if labels {
-            let lw = text.width(tab.label, SIZE, Weight::Medium);
-            let x = (sr.0 + (sr.2 - lw - ICON - 6.0) / 2.0).round();
+            let label = text.fit(tab.label, size, Weight::Medium, room.max(20.0) + 6.0);
+            let w = text.width(&label, size, Weight::Medium) + ICON + ICON_GAP;
+            let x = (c.0 + (c.2 - w) / 2.0).round();
             (tab.icon)(cv, x + ICON / 2.0, cy, ICON, fg);
-            text.draw(cv, tab.label, x + ICON + 6.0, (cy + SIZE * 0.36).round(), SIZE, Weight::Medium, fg);
+            text.draw(cv, &label, x + ICON + ICON_GAP, baseline(c.1, c.3, size), size, Weight::Medium, fg);
         } else {
-            (tab.icon)(cv, sr.0 + sr.2 / 2.0, cy, ICON + 2.0, fg);
+            (tab.icon)(cv, c.0 + c.2 / 2.0, cy, ICON + 2.0, fg);
         }
     }
 }
 
-/// A section of an app in its header (LiteAura's Music and Videos): a pill with
-/// its icon by name and `label`, the icon alone when `label` is empty.
+/// How much of the names of a window's pages shows.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub(crate) enum Names {
+    #[default]
+    All,
+    /// The chosen page's only (a narrow window).
+    Chosen,
+    None,
+}
+
+/// A window's pages (`(name, icon by name)`), each as wide as its name.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Pages {
+    pub r: R,
+    pub cells: Vec<R>,
+    names: Names,
+}
+
+impl Pages {
+    /// The strip from `x`, centered at `cy`.
+    pub fn place(m: &impl Metrics, items: &[(&str, &str)], at: usize, x: f32, cy: f32, names: Names) -> Pages {
+        let pad = if names == Names::All { 15.0 } else { 11.0 };
+        let y = cy - PAGES_H / 2.0;
+        let mut cx = x + INSET;
+        let cells: Vec<R> = items
+            .iter()
+            .enumerate()
+            .map(|(i, (label, _))| {
+                let named = names == Names::All || (names == Names::Chosen && i == at);
+                let w = 2.0 * pad + ICON + if named { ICON_GAP + m.width(label, SIZE, Weight::Medium) } else { 0.0 };
+                let c = (cx, y + INSET, w, PAGES_H - 2.0 * INSET);
+                cx += w;
+                c
+            })
+            .collect();
+        Pages { r: (x, y, cx + INSET - x, PAGES_H), cells, names }
+    }
+
+    /// Fits icons alone into `w`.
+    pub fn squeeze(&mut self, w: f32) {
+        let n = self.cells.len().max(1) as f32;
+        let cw = ((w - 2.0 * INSET) / n).max(22.0);
+        for (i, c) in self.cells.iter_mut().enumerate() {
+            c.0 = self.r.0 + INSET + i as f32 * cw;
+            c.2 = cw;
+        }
+        self.r.2 = n * cw + 2.0 * INSET;
+    }
+
+    pub fn paint(&self, cv: &mut Canvas, text: &mut Text, items: &[(&str, &str)], at: usize, hover: impl Fn(usize) -> f32) {
+        let r = self.r;
+        if self.cells.is_empty() || !cv.visible(r.0, r.1, r.2, r.3) {
+            return;
+        }
+        let th = theme::current();
+        let on = strip(cv, &th, r, &self.cells, at);
+        let pad = if self.names == Names::All { 15.0 } else { 11.0 };
+        for (i, ((label, icon), c)) in items.iter().zip(&self.cells).enumerate() {
+            access::add(cv, *c, || Info::new(Role::Choice, label).icon(icon).on(i == at));
+            let fg = cell_ink(cv, &th, *c, i, at, on, hover(i));
+            let named = self.names == Names::All || (self.names == Names::Chosen && i == at);
+            crate::icon::draw(cv, icon, if named { c.0 + pad + ICON / 2.0 } else { c.0 + c.2 / 2.0 }, c.1 + c.3 / 2.0, ICON, fg);
+            if named {
+                text.draw(cv, label, c.0 + pad + ICON + ICON_GAP, baseline(c.1, c.3, SIZE), SIZE, Weight::Medium, fg);
+            }
+        }
+    }
+}
+
+/// One tab by itself, for a header that is not made with [`crate::top`] yet: its icon by
+/// name and `label`, the icon alone when `label` is empty.
 #[allow(clippy::too_many_arguments)]
 pub fn section(cv: &mut Canvas, text: &mut Text, r: R, icon: &str, label: &str, selected: bool, hover: f32) {
     access::add(cv, r, || Info::new(Role::Choice, label).icon(icon).on(selected));
     let th = theme::current();
-    let radius = r.3 / 2.0;
+    let c = (r.0, r.1 + INSET, r.2, (r.3 - 2.0 * INSET).max(8.0));
     if selected {
-        crate::motion::chosen(cv, r);
-        fill_rrect(cv, r.0, r.1, r.2, r.3, radius, crate::data::selected_fill());
-    } else {
-        widgets::highlight(cv, r, radius, 0.07, hover);
+        motion::chosen(cv, r);
+        fill_rrect(cv, c.0, c.1, c.2, c.3, th.pill(c.3), th.color("control.segment_selected"));
     }
-    let ink = th.color(if selected { "palette.accent" } else { "palette.muted" });
-    let cy = r.1 + r.3 / 2.0;
+    let ink = cell_ink(cv, &th, c, 0, !selected as usize, if selected { 0.0 } else { -1.0 }, hover);
+    let cy = c.1 + c.3 / 2.0;
     if label.is_empty() {
-        crate::icon::draw(cv, icon, r.0 + r.2 / 2.0, cy, ICON + 2.0, ink);
+        crate::icon::draw(cv, icon, c.0 + c.2 / 2.0, cy, ICON + 2.0, ink);
         return;
     }
-    crate::icon::draw(cv, icon, r.0 + 19.0, cy, ICON, ink);
-    let fg = th.color(if selected { "palette.text" } else { "palette.muted" });
-    text.draw(cv, label, r.0 + 34.0, (cy + 13.5 * 0.36).round(), 13.5, Weight::Medium, fg);
+    let label = text.fit(label, SIZE, Weight::Medium, c.2 - ICON - ICON_GAP - 6.0);
+    let x = (c.0 + (c.2 - ICON - ICON_GAP - text.width(&label, SIZE, Weight::Medium)) / 2.0).round();
+    crate::icon::draw(cv, icon, x + ICON / 2.0, cy, ICON, ink);
+    text.draw(cv, &label, x + ICON + ICON_GAP, baseline(c.1, c.3, SIZE), SIZE, Weight::Medium, ink);
 }
 
 // ---------- Document tabs ----------
@@ -266,9 +390,9 @@ impl Strip {
             let h = hover(StripHit::Tab(i)).max(hover(StripHit::Close(i)));
             if on {
                 crate::motion::chosen(cv, tr);
-                fill_rrect(cv, tr.0, tr.1, tr.2, tr.3, tr.3 / 2.0, th.color("control.button_secondary"));
+                fill_rrect(cv, tr.0, tr.1, tr.2, tr.3, tr.3 / 2.0, th.color("palette.soft2"));
             }
-            let color = if on { fg } else { crate::color::mix(muted, fg, h) };
+            let color = if on { fg } else { mix(muted, fg, h) };
             let mut x = tr.0 + 10.0;
             let cy = tr.1 + tr.3 / 2.0;
             if t.dirty {
@@ -349,6 +473,20 @@ mod tests {
         assert!(s.tabs[25].rect.2 >= 60.0);
         assert!(s.tabs[0].rect.2 == 0.0);
         assert!(s.first <= 25);
+    }
+
+    #[test]
+    fn pages_are_as_wide_as_their_names() {
+        let items = [("Home", "ui/home"), ("Library", "ui/music")];
+        let p = Pages::place(&Fixed, &items, 1, 98.0, 27.0, Names::All);
+        assert_eq!(p.cells[0], (101.0, 12.0, 30.0 + 16.0 + 7.0 + 28.0, 30.0));
+        assert_eq!(p.cells[1].0, p.cells[0].0 + p.cells[0].2);
+        assert_eq!((p.r.1, p.r.3), (9.0, 36.0));
+        // A narrow window names the chosen one alone.
+        let n = Pages::place(&Fixed, &items, 1, 86.0, 27.0, Names::Chosen);
+        assert_eq!(n.cells[0].2, 38.0);
+        assert_eq!(n.cells[1].2, 38.0 + 7.0 + 49.0);
+        assert_eq!(Pages::place(&Fixed, &items, 1, 86.0, 27.0, Names::None).r.2, 6.0 + 76.0);
     }
 
     fn i_dirty(n: &str) -> bool {

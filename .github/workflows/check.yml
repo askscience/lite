@@ -126,7 +126,8 @@ jobs:
           retention-days: 3
 
       # What the headless tests need (scripts/lock-test.py --bin): the pointer and
-      # keyboard stand-ins, and a lock screen that takes a test password.
+      # keyboard stand-ins, the sheet of lite-ui's parts, and a lock screen that takes a
+      # test password.
       - name: Programs for the headless tests
         if: contains(env.BUILD, 'lite-lock')
         run: |
@@ -134,8 +135,8 @@ jobs:
           mkdir -p test-bin/examples
           cargo build --release -p lite-lock --features lite-lock/test-password
           cp "target/$TARGET/release/lite-lock" test-bin/
-          cargo build --release -p lite-ui --example typebot --example clickbot
-          cp "target/$TARGET"/release/examples/typebot "target/$TARGET"/release/examples/clickbot test-bin/examples/
+          cargo build --release -p lite-ui --example typebot --example clickbot --example controls
+          cp "target/$TARGET"/release/examples/typebot "target/$TARGET"/release/examples/clickbot "target/$TARGET"/release/examples/controls test-bin/examples/
           strip test-bin/lite-lock test-bin/examples/*
 
       - uses: actions/upload-artifact@v4

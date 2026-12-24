@@ -205,5 +205,21 @@
   "lite.theme.key.overview.backdrop": "Baggrund",
   "lite.theme.key.overview.desk": "Paneler",
   "lite.theme.key.overview.tile": "Fliser",
-  "lite.theme.key.overview.faded": "Nedtoning"
+  "lite.theme.key.overview.faded": "Nedtoning",
+  "lite.theme.key.style.content_color": "Farve fra indholdet",
+  "lite.theme.choice.style.content_color.full": "Fuld",
+  "lite.theme.choice.style.content_color.soft": "Blød",
+  "lite.theme.choice.style.content_color.off": "Fra",
+  "lite.theme.key.palette.tone": "Sidens anden tone",
+  "lite.theme.key.palette.soft": "Blød udfyldning",
+  "lite.theme.key.palette.soft2": "Stærkere blød udfyldning",
+  "lite.theme.key.palette.key": "Hovedknap",
+  "lite.theme.key.palette.on_key": "Hovedknappens ikon",
+  "lite.theme.key.control.button_danger_text": "Tekst på fareknapper",
+  "lite.theme.key.control.chip": "Mærkater",
+  "lite.theme.key.control.chip_text": "Tekst på valgt mærkat",
+  "lite.theme.key.control.accent_soft": "Blød accentudfyldning",
+  "lite.theme.key.control.round_hover": "Rund knap under musen",
+  "lite.theme.key.control.key_shadow": "Hovedknappens skygge",
+  "lite.theme.key.control.menu": "Menuer"
 }

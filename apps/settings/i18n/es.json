@@ -565,5 +565,10 @@
   "lite.settings.download.queued": "En cola",
   "lite.settings.music.nonCommercial": "Solo para uso no comercial (CC BY-NC 4.0).",
   "lite.settings.download.freed": "Eliminado: {size} liberados",
-  "lite.settings.download.noEngine": "No hay un motor listo para este sistema: hay que compilar {name} desde su código fuente."
+  "lite.settings.download.noEngine": "No hay un motor listo para este sistema: hay que compilar {name} desde su código fuente.",
+  "lite.settings.content_color": "Color del contenido",
+  "lite.settings.content_color.desc": "La cabecera y los controles toman el tono de lo que estás viendo.",
+  "lite.settings.content_color.full": "Completo",
+  "lite.settings.content_color.soft": "Suave",
+  "lite.settings.content_color.off": "Desactivado"
 }

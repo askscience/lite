@@ -78,7 +78,7 @@ fn bar_y(b: &Browser) -> f32 {
 /// The y of the window controls' row.
 /// Whether (`x`, `y`) is on a window control.
 pub fn on_controls(b: &Browser, x: f32, y: f32) -> bool {
-    chrome::hit(controls_cy(b), x, y).is_some()
+    chrome::hit(b.w, controls_cy(b), x, y).is_some()
 }
 
 fn controls_cy(b: &Browser) -> f32 {
@@ -154,7 +154,7 @@ pub fn layout(b: &mut Browser) -> f32 {
     let ccy = controls_cy(b);
     let mut push = |r: R, h: Hit| b.hits.push((r, h));
     for c in Control::ALL {
-        push(chrome::rect(c, ccy), Hit::Ctl(c));
+        push(chrome::rect(c, b.w, ccy), Hit::Ctl(c));
     }
     let tr = address_text_rect(b);
     b.address.set_rect(tr, &b.text);
@@ -203,7 +203,7 @@ pub fn paint(b: &mut Browser, cv: &mut Canvas) {
         Some(Hit::Ctl(c)) => Some(c),
         _ => None,
     };
-    chrome::paint(cv, controls_cy(b), ffi::is_fullscreen(), hover_ctl);
+    chrome::paint(cv, b.w, controls_cy(b), ffi::is_fullscreen(), hover_ctl);
     let tab = b.tab();
     let (back, fwd, loading, progress) = tab.map(|t| (t.back, t.forward, t.loading, t.progress)).unwrap_or_default();
     if !b.compact() {

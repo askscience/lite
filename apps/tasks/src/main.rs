@@ -1528,8 +1528,8 @@ impl Tasks {
 
     fn dialog_rect(&self) -> R {
         match &self.dialog {
-            Some(Dialog::Confirm { lines, .. }) => dialog::place((self.w, self.h), 380.0, 140.0 + lines.len() as f32 * lite_ui::theme::line(20.0)),
-            _ => dialog::place((self.w, self.h), 400.0, 330.0),
+            Some(Dialog::Confirm { lines, .. }) => dialog::place((self.w, self.h), 380.0, 158.0 + lines.len() as f32 * lite_ui::theme::line(20.0)),
+            _ => dialog::place((self.w, self.h), 400.0, 356.0),
         }
     }
 

@@ -570,5 +570,10 @@
   "lite.settings.download.queued": "V čakalni vrsti",
   "lite.settings.music.nonCommercial": "Samo za nekomercialno uporabo (CC BY-NC 4.0).",
   "lite.settings.download.freed": "Izbrisano: sproščeno {size}",
-  "lite.settings.download.noEngine": "Za ta sistem ni pripravljenega mehanizma: {name} je treba zgraditi iz izvorne kode."
+  "lite.settings.download.noEngine": "Za ta sistem ni pripravljenega mehanizma: {name} je treba zgraditi iz izvorne kode.",
+  "lite.settings.content_color": "Barva iz vsebine",
+  "lite.settings.content_color.desc": "Glava strani in gumbi prevzamejo odtenek tega, kar gledate.",
+  "lite.settings.content_color.full": "Polna",
+  "lite.settings.content_color.soft": "Nežna",
+  "lite.settings.content_color.off": "Izklopljeno"
 }

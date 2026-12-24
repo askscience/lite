@@ -27,6 +27,48 @@ pub fn over(base: Color, top: Color) -> Color {
     Color::from_rgba(l(base.red(), top.red()), l(base.green(), top.green()), l(base.blue(), top.blue()), 1.0).unwrap_or(base)
 }
 
+/// A color from its OKLCH lightness (0 to 1), chroma and hue (degrees), as CSS
+/// `oklch()` gives it: what the screen cannot show is cut channel by channel.
+pub fn oklch(l: f32, c: f32, h: f32) -> Color {
+    let (sin, cos) = h.to_radians().sin_cos();
+    from_oklab([l, c * cos, c * sin], 1.0)
+}
+
+/// The OKLCH lightness, chroma and hue (0 to 360) of `c`.
+pub fn to_oklch(c: Color) -> (f32, f32, f32) {
+    let [l, a, b] = to_oklab(c);
+    (l, (a * a + b * b).sqrt(), b.atan2(a).to_degrees().rem_euclid(360.0))
+}
+
+/// OKLab of a color, its opacity left out.
+pub fn to_oklab(c: Color) -> [f32; 3] {
+    let f = |v: f32| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+    let (r, g, b) = (f(c.red()), f(c.green()), f(c.blue()));
+    let l = (0.412_221_46 * r + 0.536_332_55 * g + 0.051_445_995 * b).cbrt();
+    let m = (0.211_903_5 * r + 0.680_699_5 * g + 0.107_396_96 * b).cbrt();
+    let s = (0.088_302_46 * r + 0.281_718_85 * g + 0.629_978_7 * b).cbrt();
+    [0.210_454_26 * l + 0.793_617_8 * m - 0.004_072_047 * s, 1.977_998_5 * l - 2.428_592_2 * m + 0.450_593_7 * s, 0.025_904_037 * l + 0.782_771_77 * m - 0.808_675_77 * s]
+}
+
+/// The color of an OKLab value.
+pub fn from_oklab([l, a, b]: [f32; 3], alpha: f32) -> Color {
+    let cube = |v: f32| v * v * v;
+    let x = cube(l + 0.396_337_78 * a + 0.215_803_76 * b);
+    let y = cube(l - 0.105_561_346 * a - 0.063_854_17 * b);
+    let z = cube(l - 0.089_484_18 * a - 1.291_485_5 * b);
+    let f = |v: f32| (if v <= 0.003_130_8 { 12.92 * v } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 }).clamp(0.0, 1.0);
+    let (r, g, b) = (4.076_741_7 * x - 3.307_711_6 * y + 0.230_969_93 * z, -1.268_438 * x + 2.609_757_4 * y - 0.341_319_4 * z, -0.004_196_086 * x - 0.703_418_6 * y + 1.707_614_7 * z);
+    Color::from_rgba(f(r), f(g), f(b), alpha.clamp(0.0, 1.0)).unwrap_or(Color::BLACK)
+}
+
+/// [`mix`] in OKLab, as CSS mixes the tones of a page: no grey or dark band in between.
+pub fn mix_ok(a: Color, b: Color, t: f32) -> Color {
+    let t = t.clamp(0.0, 1.0);
+    let (x, y) = (to_oklab(a), to_oklab(b));
+    let l = |i: usize| x[i] + (y[i] - x[i]) * t;
+    from_oklab([l(0), l(1), l(2)], a.alpha() + (b.alpha() - a.alpha()) * t)
+}
+
 /// Relative luminance of `c` (0 black, 1 white), as WCAG defines it.
 pub fn luminance(c: Color) -> f32 {
     let l = |v: f32| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
@@ -93,6 +135,20 @@ pub fn hsv_rgb(h: f32, s: f32, v: f32) -> (f32, f32, f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn oklch_as_a_browser_shows_it() {
+        let near = |c: Color, r: i32, g: i32, b: i32| {
+            let c = c.to_color_u8();
+            assert!((c.red() as i32 - r).abs() <= 1 && (c.green() as i32 - g).abs() <= 1 && (c.blue() as i32 - b).abs() <= 1, "{c:?}");
+        };
+        near(oklch(0.215, 0.04575, 25.0), 0x2b, 0x10, 0x0e);
+        near(oklch(0.82, 0.11375, 285.0), 0xbc, 0xba, 0xff);
+        near(oklch(0.77, 0.0162, 250.0), 0xad, 0xb5, 0xbe);
+        let (l, ch, h) = to_oklch(oklch(0.6, 0.1, 200.0));
+        assert!((l - 0.6).abs() < 0.01 && (ch - 0.1).abs() < 0.01 && (h - 200.0).abs() < 2.0, "{l} {ch} {h}");
+        near(mix_ok(Color::BLACK, Color::WHITE, 1.0), 255, 255, 255);
+    }
 
     #[test]
     fn contrast_as_wcag() {

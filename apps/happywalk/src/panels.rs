@@ -531,7 +531,7 @@ impl Panels {
     fn hit(&self, x: f32, y: f32) -> Option<Act> {
         let p = self.part_at(x, y)?;
         if p == Part::Window {
-            return chrome::hit(21.0, x, y).map(|c| match c {
+            return chrome::hit(self.card(Part::Window).map_or(0.0, |r| r.2), 21.0, x, y).map(|c| match c {
                 chrome::Control::Close => Act::Close,
                 chrome::Control::Fullscreen => Act::Fullscreen,
             });
@@ -700,7 +700,7 @@ impl Panels {
                     Some(Act::Fullscreen) => Some(chrome::Control::Fullscreen),
                     _ => None,
                 };
-                chrome::paint(cv, 21.0, self.full, hover);
+                chrome::paint(cv, self.card(Part::Window).map_or(0.0, |r| r.2), 21.0, self.full, hover);
             }
             Part::Map => self.paint_map(cv, card, &mut hits),
             Part::Tools => self.paint_tools(cv, card, &mut hits),
@@ -746,7 +746,7 @@ impl Panels {
         let cells = widgets::segmented(cv, &mut self.text, bar, &["", "", ""], chosen, |i| over[i]);
         let t = theme::current();
         for (i, (cell, (ride, glyph))) in cells.into_iter().zip(RIDES).enumerate() {
-            let ink = t.color(if i == chosen { "control.button_text" } else { "palette.text" });
+            let ink = t.color(if i == chosen { "palette.on_accent" } else { "palette.text" });
             icon::draw(cv, glyph, cell.0 + cell.2 / 2.0, cell.1 + cell.3 / 2.0, 18.0, ink);
             hits.push((cell, Act::Ride(ride)));
         }
@@ -952,7 +952,7 @@ impl Panels {
             let wide = cuts.iter().map(|(a, b)| self.text.width(l.text[*a..*b].trim_end(), 14.0, Weight::Regular)).fold(0.0, f32::max);
             let (bw, bh) = ((wide + 25.0).ceil(), cuts.len() as f32 * step + 14.0);
             let bx = if you { x + width - bw } else { x };
-            let (bg, fg) = if you { (t.color("palette.accent"), t.color("control.button_text")) } else { (fade(ink, 0.07), ink) };
+            let (bg, fg) = if you { (t.color("palette.accent"), t.color("palette.on_accent")) } else { (fade(ink, 0.07), ink) };
             fill_rrect(cv, bx, y, bw, bh, 15.0, bg);
             for (i, (a, b)) in cuts.iter().enumerate() {
                 self.text.draw(cv, l.text[*a..*b].trim_end(), bx + 12.0, (y + 11.0 + step / 2.0 + i as f32 * step).round(), 14.0, Weight::Regular, fg);

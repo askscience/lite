@@ -479,7 +479,7 @@ impl<K: Copy + PartialEq> Column<K> {
                     text.draw_fit(cv, sub, x, r.1 + 40.0, 12.0, Weight::Regular, muted, room);
                 }
             }
-            Cell::Button { label, icon, kind, disabled } => Button { label, icon: *icon, kind: *kind, size: button::BUTTON_TEXT, disabled: *disabled }.paint(cv, text, r, h),
+            Cell::Button { label, icon, kind, disabled } => Button { label, icon: *icon, glyph: "", kind: *kind, size: button::BUTTON_TEXT, disabled: *disabled }.paint(cv, text, r, h),
             Cell::Tool { icon, active } => {
                 let (cx, c) = (r.0 + r.2 / 2.0, if *active { accent } else { muted });
                 button::icon_button(cv, cx, cy, r.2, h);

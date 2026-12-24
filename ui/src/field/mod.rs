@@ -38,7 +38,7 @@ pub use spin::{spin, spin_parts, Spin, SpinParts, SPIN_H, SPIN_W};
 pub use toggle::{ToggleRow, TOGGLE_ROW_H};
 
 use crate::access::{self, Info, Role};
-use crate::canvas::{fill_rect, fill_rrect, Canvas};
+use crate::canvas::{fill_rect, fill_ring, fill_rrect, Canvas};
 use crate::emoji;
 use crate::geom::R;
 use crate::keys::{code, Key};
@@ -58,13 +58,26 @@ pub fn label(cv: &mut Canvas, text: &mut Text, x: f32, y: f32, w: f32, label: &s
     text.draw_fit(cv, label, x, (y + 12.0).round(), LABEL_SIZE, Weight::Medium, th.color("palette.text"), w);
 }
 
-/// The box of a field: its border (the focus color while `focused`) and its
-/// ground, for a control that lays out its own content (a select, an address).
+/// How far the text of a field starts from its left edge.
+pub const INSET: f32 = 14.0;
+/// The line around a focused field.
+const RING: f32 = 1.5;
+
+/// The corners of a field `h` tall.
+pub fn radius(h: f32) -> f32 {
+    (theme::current().num("style.control_radius") + 1.0).min(h / 2.0)
+}
+
+/// The box of a field: its soft ground, and the accent around it while `focused`,
+/// for a control that lays out its own content (a select, an address).
 pub fn frame(cv: &mut Canvas, r: R, radius: f32, focused: bool) {
     let th = theme::current();
+    fill_rrect(cv, r.0, r.1, r.2, r.3, radius, th.color("control.field"));
     let border = th.color(if focused { "control.field_focus" } else { "control.field_border" });
-    fill_rrect(cv, r.0, r.1, r.2, r.3, radius, border);
-    fill_rrect(cv, r.0 + 1.0, r.1 + 1.0, r.2 - 2.0, r.3 - 2.0, (radius - 1.0).max(0.0), th.color("control.field"));
+    if border.alpha() > 0.0 {
+        let inner = (r.0 + RING, r.1 + RING, r.2 - 2.0 * RING, r.3 - 2.0 * RING, (radius - RING).max(0.0));
+        fill_ring(cv, (r.0, r.1, r.2, r.3, radius), inner, border);
+    }
 }
 
 /// What a key did to the field.
@@ -237,7 +250,7 @@ impl TextField {
 
     /// Puts the cursor at the char nearest to `x`, for a field drawn at `r`.
     pub fn click(&mut self, text: &Text, r: R, x: f32, size: f32) {
-        let mut pos = r.0 + 10.0 - self.shift(text, r, size);
+        let mut pos = r.0 + INSET - self.shift(text, r, size);
         let mut best = 0;
         for (_, c) in emoji::pieces(&self.shown()) {
             let w = text.piece(c, size, Weight::Regular);
@@ -254,7 +267,7 @@ impl TextField {
     fn shift(&self, text: &Text, r: R, size: f32) -> f32 {
         let before: String = self.shown().chars().take(self.cursor).collect();
         let cx = text.width(&before, size, Weight::Regular);
-        (cx - (r.2 - 20.0)).max(0.0)
+        (cx - (r.2 - 2.0 * INSET)).max(0.0)
     }
 
     /// Draws the field in `r`, the text at `size`, `placeholder` when empty.
@@ -262,9 +275,7 @@ impl TextField {
         if !cv.visible(r.0, r.1, r.2, r.3) {
             return;
         }
-        let th = theme::current();
-        let radius = th.num("style.control_radius").min(r.3 / 2.0);
-        frame(cv, r, radius, self.focused && !access::elsewhere());
+        frame(cv, r, radius(r.3), self.focused && !access::elsewhere());
         self.paint_text(cv, text, r, size, placeholder, (r.0 + 4.0, r.1, r.2 - 8.0, r.3));
     }
 
@@ -280,7 +291,7 @@ impl TextField {
     }
 
     /// Draws only the text, the cursor and the placeholder of a field laid out
-    /// at `r` (the text starts 10 px in, as in [`TextField::paint`]), for a
+    /// at `r` (the text starts [`INSET`] px in, as in [`TextField::paint`]), for a
     /// control that draws its own frame (a search bar). `click` takes the same `r`.
     pub fn paint_bare(&self, cv: &mut Canvas, text: &mut Text, r: R, size: f32, placeholder: &str) {
         if cv.visible(r.0, r.1, r.2, r.3) {
@@ -293,13 +304,16 @@ impl TextField {
         let focused = self.focused && !access::elsewhere();
         let th = theme::current();
         let base = (r.1 + r.3 / 2.0 + size * 0.36).round();
-        let x = r.0 + 10.0;
+        let x = r.0 + INSET;
+        // The caret, a little taller than the letters, in the middle of the field.
+        let tall = (theme::line(size * 1.3)).min(r.3 - 6.0).round();
+        let caret = ((r.1 + (r.3 - tall) / 2.0).round(), tall);
         if self.text.is_empty() {
             if !focused || !placeholder.is_empty() {
-                text.draw_fit(cv, placeholder, x, base, size, Weight::Regular, th.color("palette.faint"), inner.0 + inner.2 - x);
+                text.draw_fit(cv, placeholder, x, base, size, Weight::Regular, th.color("palette.muted"), inner.0 + inner.2 - x);
             }
             if focused {
-                fill_rect(cv, x - 1.0, r.1 + 7.0, 1.5, r.3 - 14.0, th.color("control.cursor"));
+                fill_rect(cv, x - 1.0, caret.0, 1.5, caret.1, th.color("control.cursor"));
             }
             return;
         }
@@ -312,7 +326,7 @@ impl TextField {
         crate::canvas::clipped(cv, inner, |c| {
             text.draw(c, &s, x - shift, base, size, Weight::Regular, fg);
             if focused {
-                fill_rect(c, cx.round() - 0.5, r.1 + 7.0, 1.5, r.3 - 14.0, cursor);
+                fill_rect(c, cx.round() - 0.5, caret.0, 1.5, caret.1, cursor);
             }
         });
     }

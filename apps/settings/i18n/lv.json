@@ -566,5 +566,10 @@
   "lite.settings.download.queued": "Rindā",
   "lite.settings.music.nonCommercial": "Tikai nekomerciālai lietošanai (CC BY-NC 4.0).",
   "lite.settings.download.freed": "Dzēsts: atbrīvoti {size}",
-  "lite.settings.download.noEngine": "Šai sistēmai nav gatava dziņa: {name} ir jākompilē no pirmkoda."
+  "lite.settings.download.noEngine": "Šai sistēmai nav gatava dziņa: {name} ir jākompilē no pirmkoda.",
+  "lite.settings.content_color": "Krāsa no satura",
+  "lite.settings.content_color.desc": "Lapas galvene un vadīklas pārņem tā toni, ko skatāt.",
+  "lite.settings.content_color.full": "Pilna",
+  "lite.settings.content_color.soft": "Maiga",
+  "lite.settings.content_color.off": "Izslēgta"
 }

@@ -568,5 +568,10 @@
   "lite.settings.download.queued": "Eilėje",
   "lite.settings.music.nonCommercial": "Tik nekomerciniam naudojimui (CC BY-NC 4.0).",
   "lite.settings.download.freed": "Ištrinta: atlaisvinta {size}",
-  "lite.settings.download.noEngine": "Šiai sistemai nėra paruošto variklio: {name} reikia sukompiliuoti iš pirminio kodo."
+  "lite.settings.download.noEngine": "Šiai sistemai nėra paruošto variklio: {name} reikia sukompiliuoti iš pirminio kodo.",
+  "lite.settings.content_color": "Spalva iš turinio",
+  "lite.settings.content_color.desc": "Puslapio antraštė ir valdikliai įgauna to, ką žiūrite, atspalvį.",
+  "lite.settings.content_color.full": "Visa",
+  "lite.settings.content_color.soft": "Švelni",
+  "lite.settings.content_color.off": "Išjungta"
 }

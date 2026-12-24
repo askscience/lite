@@ -29,9 +29,24 @@ use crate::theme;
 use crate::widgets;
 
 /// Height of a menu row.
-pub const ROW_H: f32 = 32.0;
+pub const ROW_H: f32 = 36.0;
+/// Room at the sides of a row, and the size of its label.
+const ROW_PAD: f32 = 11.0;
+const LABEL: f32 = 14.0;
 const PAD: f32 = 6.0;
 const MAX_ROWS: usize = 9;
+
+/// The corners of a menu at the normal `style.radius`.
+pub(crate) const MENU_R: f32 = 15.0;
+
+/// The soft fill of the row under the pointer.
+fn row_light(cv: &mut Canvas, r: R, t: f32) {
+    access::add(cv, r, Info::default);
+    if t > 0.004 {
+        let th = theme::current();
+        crate::canvas::fill_rrect(cv, r.0, r.1, r.2, r.3, th.num("style.control_radius"), fade(th.color("palette.soft2"), t.min(1.0)));
+    }
+}
 
 /// The icon of every closed select, and of one that opens something else (a
 /// calendar).
@@ -77,7 +92,7 @@ impl<'a> Select<'a> {
     }
 
     /// Room before the label ([`ICON_LEAD`]) for a picture the caller draws: an
-    /// app's icon, centred 18 px from the left edge.
+    /// app's icon, centred 22 px from the left edge.
     pub fn lead(self, lead: f32) -> Select<'a> {
         Select { lead, ..self }
     }
@@ -94,12 +109,12 @@ impl<'a> Select<'a> {
         }
         access::add(cv, r, || Info::new(Role::Select, self.label).on(self.open).disabled(self.disabled));
         let th = theme::current();
-        let radius = th.num("style.control_radius").min(r.3 / 2.0);
+        let radius = crate::field::radius(r.3);
         crate::field::frame(cv, r, radius, self.open);
         if !self.disabled {
             widgets::highlight(cv, r, radius, 0.05, hover);
         }
-        let (size, pad, room, chevron) = if self.small { (12.0, 8.0, 30.0, 13.0) } else { (SELECT_TEXT, 10.0, 40.0, 16.0) };
+        let (size, pad, room, chevron) = if self.small { (12.0, 10.0, 32.0, 14.0) } else { (SELECT_TEXT, 14.0, 44.0, 18.0) };
         let (ink, dim) = if self.disabled { ("palette.faint", "palette.faint") } else { ("palette.text", "palette.muted") };
         let cy = r.1 + r.3 / 2.0;
         text.draw_fit(cv, self.label, r.0 + pad + self.lead, (cy + size * 0.36).round(), size, Weight::Regular, th.color(ink), (r.2 - room - self.lead).max(0.0));
@@ -127,7 +142,7 @@ pub struct Menu {
 }
 
 /// Room a leading icon takes before a label.
-pub const ICON_LEAD: f32 = 26.0;
+pub const ICON_LEAD: f32 = 27.0;
 
 impl Menu {
     /// A menu for `items` under (or over) `anchor`, inside a window of `bounds`
@@ -150,14 +165,14 @@ impl Menu {
     }
 
     fn open_lead(text: &impl Metrics, items: &[String], selected: Option<usize>, anchor: R, bounds: (f32, f32), lead: f32) -> Menu {
-        let widest = items.iter().map(|s| text.width(s, 13.5, Weight::Regular)).fold(0.0, f32::max);
+        let widest = items.iter().map(|s| text.width(s, LABEL, Weight::Regular)).fold(0.0, f32::max);
         let w = (widest + lead + 44.0).max(anchor.2).min(bounds.0 - 16.0);
         let rows = items.len().min(MAX_ROWS);
         let h = rows as f32 * ROW_H + 2.0 * PAD;
         let rect = overlay::popover(anchor, w, h, bounds);
         let fitted = items
             .iter()
-            .map(|s| match cut_with(text, s, 13.5, Weight::Regular, w - lead - 44.0) {
+            .map(|s| match cut_with(text, s, LABEL, Weight::Regular, w - lead - 44.0) {
                 None => s.clone(),
                 Some(i) => format!("{}…", &s[..i]),
             })
@@ -209,7 +224,7 @@ impl Menu {
         let th = theme::current();
         let (fg, accent) = (th.color("palette.text"), th.color("palette.accent"));
         self.paint_rows(cv, text, hover, |_| fg, |cv, text, i, rr, _| {
-            icon(cv, text, i, rr.0 + 10.0 + 8.0, rr.1 + rr.3 / 2.0);
+            icon(cv, text, i, rr.0 + ROW_PAD + 8.0, rr.1 + rr.3 / 2.0);
             if self.selected == Some(i) {
                 icons::check(cv, rr.0 + rr.2 - 16.0, rr.1 + rr.3 / 2.0, 16.0, accent);
             }
@@ -223,7 +238,7 @@ impl Menu {
         let lead = self.lead;
         self.paint_rows(cv, text, hover, &color, |cv, text, i, rr, fg| {
             if lead > 0.0 {
-                icon(cv, text, i, rr.0 + 10.0 + 8.0, rr.1 + rr.3 / 2.0, fg);
+                icon(cv, text, i, rr.0 + ROW_PAD + 8.0, rr.1 + rr.3 / 2.0, fg);
             }
         });
     }
@@ -231,15 +246,15 @@ impl Menu {
     fn paint_rows(&self, cv: &mut Canvas, text: &mut Text, hover: impl Fn(usize) -> f32, color: impl Fn(usize) -> Color, mut extra: impl FnMut(&mut Canvas, &mut Text, usize, R, Color)) {
         let th = theme::current();
         let r = self.rect;
-        widgets::card(cv, r, th.num("style.control_radius") + 2.0, th.color("palette.panel"));
+        widgets::card(cv, r, th.round(MENU_R), th.color("control.menu"));
         access::menu(cv, r, self.first, self.items.len().saturating_sub(self.rows()));
         for i in self.first..self.first + self.rows() {
             let Some(rr) = self.row_rect(i) else { continue };
-            widgets::highlight(cv, rr, th.num("style.control_radius") - 2.0, 0.09, hover(i));
-            let base = (rr.1 + rr.3 / 2.0 + 13.5 * 0.36).round();
+            row_light(cv, rr, hover(i));
+            let base = (rr.1 + rr.3 / 2.0 + LABEL * 0.36).round();
             let fg = color(i);
             access::add(cv, rr, || Info::new(Role::MenuItem, &self.items[i]).on(self.selected == Some(i)).disabled(fg == th.color("palette.faint")));
-            text.draw(cv, &self.items[i], rr.0 + 10.0 + self.lead, base, 13.5, Weight::Regular, fg);
+            text.draw(cv, &self.items[i], rr.0 + ROW_PAD + self.lead, base, LABEL, Weight::Regular, fg);
             extra(cv, text, i, rr, fg);
         }
     }
@@ -319,19 +334,20 @@ pub enum Click {
     Outside,
 }
 
-const CTX_TEXT: f32 = 13.0;
+const CTX_TEXT: f32 = LABEL;
 const CTX_HEAD: f32 = 10.5;
 const CTX_HEAD_H: f32 = 24.0;
 const CTX_SEP_H: f32 = 9.0;
 const CTX_MIN_W: f32 = 200.0;
-const CTX_MAX_W: f32 = 300.0;
+const CTX_MAX_W: f32 = 320.0;
 /// Shortcuts: their size, and the space before them.
 const CTX_KEYS: f32 = 12.0;
 const CTX_KEYS_GAP: f32 = 22.0;
 /// How much wider a menu with shortcuts may be.
 const CTX_KEYS_MAX: f32 = 100.0;
-/// Check, icon and chevron columns.
-const CTX_MARK: f32 = 14.0;
+/// Check, icon and chevron columns, and the room after them.
+const CTX_MARK: f32 = 16.0;
+const CTX_GAP: f32 = 11.0;
 
 /// A right-click menu (LiteAura `contextMenu.js`): items with an icon, a check
 /// and a disabled look, shortcuts, headings, separators, and submenus that open
@@ -345,6 +361,9 @@ pub struct ContextMenu {
     pub rect: R,
     /// The rows as they lie with nothing scrolled ([`ContextMenu::row_rect`]).
     rows: Vec<R>,
+    /// Whether any row is checked, and whether any has an icon: else there is no
+    /// column for it.
+    columns: (bool, bool),
     /// How far the rows are scrolled up, and how far they can be.
     off: f32,
     max: f32,
@@ -352,6 +371,17 @@ pub struct ContextMenu {
     /// The open submenu: the row it belongs to and its menu.
     pub sub: Option<(usize, Box<ContextMenu>)>,
     bounds: (f32, f32),
+}
+
+/// Whether any of `entries` is checked, and whether any has an icon.
+fn columns(entries: &[Entry]) -> (bool, bool) {
+    let any = |f: &dyn Fn(&Item) -> bool| entries.iter().any(|e| matches!(e, Entry::Item(it) | Entry::Submenu(it, _) if f(it)));
+    (any(&|it| it.checked), any(&|it| it.icon.is_some()))
+}
+
+/// The room of those columns before the labels.
+fn lead((marks, icons): (bool, bool)) -> f32 {
+    (marks as u8 + icons as u8) as f32 * (CTX_MARK + CTX_GAP)
 }
 
 impl ContextMenu {
@@ -382,7 +412,7 @@ impl ContextMenu {
         for e in entries {
             match e {
                 Entry::Heading(s) => {
-                    widest = widest.max(text.width(&s.to_uppercase(), CTX_HEAD, Weight::Medium) - 2.0 * CTX_MARK - 16.0);
+                    widest = widest.max(text.width(&s.to_uppercase(), CTX_HEAD, Weight::Medium) - lead(columns(entries)));
                     h += CTX_HEAD_H;
                 }
                 Entry::Item(it) => {
@@ -393,14 +423,14 @@ impl ContextMenu {
                     h += ROW_H;
                 }
                 Entry::Submenu(it, _) => {
-                    widest = widest.max(text.width(&it.label, CTX_TEXT, Weight::Regular) + CTX_MARK + 8.0);
+                    widest = widest.max(text.width(&it.label, CTX_TEXT, Weight::Regular) + CTX_MARK + CTX_GAP);
                     h += ROW_H;
                 }
                 Entry::Separator => h += CTX_SEP_H,
             }
         }
         // Padding, check, gap, icon, gap, label, padding.
-        let w = (widest + 2.0 * PAD + 20.0 + 2.0 * (CTX_MARK + 8.0)).min(CTX_MAX_W) + keys.min(CTX_KEYS_MAX);
+        let w = (widest + 2.0 * PAD + 2.0 * ROW_PAD + lead(columns(entries))).min(CTX_MAX_W) + keys.min(CTX_KEYS_MAX);
         (w.ceil().max(CTX_MIN_W), h)
     }
 
@@ -420,7 +450,8 @@ impl ContextMenu {
             y += h;
         }
         let max = (y + PAD - rect.1 - rect.3).max(0.0);
-        ContextMenu { entries, rect, rows, off: 0.0, max, hover: None, sub: None, bounds }
+        let columns = columns(&entries);
+        ContextMenu { entries, rect, rows, columns, off: 0.0, max, hover: None, sub: None, bounds }
     }
 
     /// The rectangle of entry `i` (outside the card while it is scrolled away).
@@ -617,8 +648,8 @@ impl ContextMenu {
     pub fn paint(&self, cv: &mut Canvas, text: &mut Text) {
         let th = theme::current();
         let r = self.rect;
-        let radius = th.num("style.control_radius") + 2.0;
-        crate::glass::card(cv, crate::glass::Kind::Menu, r, radius, th.color("palette.panel"));
+        let radius = th.round(MENU_R);
+        crate::glass::card(cv, crate::glass::Kind::Menu, r, radius, th.color("control.menu"));
         access::menu(cv, r, 0, 0);
         if self.max > 0.0 {
             let view = (r.0, r.1 + PAD, r.2, r.3 - 2.0 * PAD);
@@ -650,39 +681,43 @@ impl ContextMenu {
             let mid = rr.1 + rr.3 / 2.0;
             match e {
                 Entry::Separator => {
-                    crate::canvas::fill_rect(cv, rr.0 + 6.0, (mid - 0.5).round(), rr.2 - 12.0, 1.0, th.color("control.separator"));
+                    crate::canvas::fill_rect(cv, rr.0 + ROW_PAD, (mid - 0.5).round(), rr.2 - 2.0 * ROW_PAD, 1.0, th.color("control.separator"));
                 }
                 Entry::Heading(s) => {
-                    text.draw_fit(cv, s, rr.0 + 10.0, (rr.1 + 6.0 + CTX_HEAD).round(), CTX_HEAD, Weight::Medium, muted, rr.2 - 20.0);
+                    text.draw_fit(cv, s, rr.0 + ROW_PAD, (rr.1 + 6.0 + CTX_HEAD).round(), CTX_HEAD, Weight::Medium, muted, rr.2 - 20.0);
                 }
                 Entry::Item(it) | Entry::Submenu(it, _) => {
                     let open = self.sub.as_ref().is_some_and(|(k, _)| *k == i);
                     access::add(cv, rr, || Info::new(Role::MenuItem, &it.label).on(it.checked).disabled(it.disabled));
                     if self.hover == Some(i) || open {
-                        widgets::highlight(cv, rr, (th.num("style.control_radius") - 2.0).max(0.0), 0.09, 1.0);
+                        row_light(cv, rr, 1.0);
                     }
                     let k = if it.disabled { 0.4 } else { 1.0 };
-                    let label = fade(if it.danger { danger } else if it.checked { accent } else { fg }, k);
-                    let icon_c = fade(if it.danger { danger } else { muted }, k);
-                    let mut x = rr.0 + 10.0;
+                    let label = fade(if it.danger { danger } else if it.checked { th.accent_ink() } else { fg }, k);
+                    let icon_c = fade(if it.danger { danger } else { fg }, k);
+                    let mut x = rr.0 + ROW_PAD;
                     if it.checked {
                         crate::icon::draw(cv, "ui/check", x + CTX_MARK / 2.0, mid, CTX_MARK, fade(accent, k));
                     }
-                    x += CTX_MARK + 8.0;
+                    if self.columns.0 {
+                        x += CTX_MARK + CTX_GAP;
+                    }
                     if let Some(name) = it.icon {
                         crate::icon::draw(cv, name, x + CTX_MARK / 2.0, mid, CTX_MARK, icon_c);
                     }
-                    x += CTX_MARK + 8.0;
+                    if self.columns.1 {
+                        x += CTX_MARK + CTX_GAP;
+                    }
                     let chevron = matches!(e, Entry::Submenu(..));
-                    let mut max = rr.0 + rr.2 - 10.0 - x - if chevron { CTX_MARK + 8.0 } else { 0.0 };
+                    let mut max = rr.0 + rr.2 - ROW_PAD - x - if chevron { CTX_MARK + CTX_GAP } else { 0.0 };
                     if let Some(keys) = &it.keys {
                         let kw = text.width(keys, CTX_KEYS, Weight::Regular);
-                        text.draw_right(cv, keys, rr.0 + rr.2 - 10.0, (mid + CTX_KEYS * 0.36).round(), CTX_KEYS, Weight::Regular, fade(muted, k));
+                        text.draw_right(cv, keys, rr.0 + rr.2 - ROW_PAD, (mid + CTX_KEYS * 0.36).round(), CTX_KEYS, Weight::Regular, fade(muted, k));
                         max -= kw + 10.0;
                     }
                     text.draw_fit(cv, &it.label, x, (mid + CTX_TEXT * 0.36).round(), CTX_TEXT, Weight::Regular, label, max);
                     if chevron {
-                        crate::icon::draw(cv, "ui/chevron-right", rr.0 + rr.2 - 10.0 - CTX_MARK / 2.0, mid, CTX_MARK, icon_c);
+                        crate::icon::draw(cv, "ui/chevron-right", rr.0 + rr.2 - ROW_PAD - CTX_MARK / 2.0, mid, CTX_MARK, icon_c);
                     }
                 }
             }

@@ -568,5 +568,10 @@
   "lite.settings.download.queued": "Vo fronte",
   "lite.settings.music.nonCommercial": "Iba na nekomerčné použitie (CC BY-NC 4.0).",
   "lite.settings.download.freed": "Odstránené: uvoľnené {size}",
-  "lite.settings.download.noEngine": "Pre tento systém nie je žiadny hotový engine: {name} treba zostaviť zo zdrojového kódu."
+  "lite.settings.download.noEngine": "Pre tento systém nie je žiadny hotový engine: {name} treba zostaviť zo zdrojového kódu.",
+  "lite.settings.content_color": "Farba z obsahu",
+  "lite.settings.content_color.desc": "Hlavička stránky a ovládacie prvky preberú odtieň toho, čo si prezeráte.",
+  "lite.settings.content_color.full": "Plná",
+  "lite.settings.content_color.soft": "Jemná",
+  "lite.settings.content_color.off": "Vypnuté"
 }

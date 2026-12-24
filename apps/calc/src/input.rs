@@ -954,7 +954,7 @@ fn press(me: &mut Calc, cx: &mut Cx<Calc>, button: u32, x: f32, y: f32) {
                 let r = me.parts.iter().find(|p| p.1 == Hit::Formula).map(|p| p.0).unwrap_or_default();
                 if let Some(e) = &mut me.edit {
                     (e.in_bar, e.quick, e.pick) = (true, false, None);
-                    e.field.click(&me.sh.text, (r.0 + 6.0, r.1, r.2 - 12.0, r.3), x, 13.0);
+                    e.field.click(&me.sh.text, (r.0 + 2.0, r.1, r.2 - 4.0, r.3), x, 13.0);
                 }
                 cx.mark_area(me.sh.id, me.lay_bar);
             }
@@ -965,7 +965,7 @@ fn press(me: &mut Calc, cx: &mut Cx<Calc>, button: u32, x: f32, y: f32) {
     if let (Some(r), Some(e)) = (view::edit_rect(me), &mut me.edit) {
         if inside(r, x, y) {
             let _cell = lite_ui::theme::unscaled();
-            e.field.click(&me.sh.text, (r.0 + 4.0, r.1, r.2 - 8.0, r.3), x, 13.0 * me.zoom);
+            e.field.click(&me.sh.text, r, x, 13.0 * me.zoom);
             (e.quick, e.pick) = (false, None);
             return cx.mark_area(me.sh.id, r);
         }

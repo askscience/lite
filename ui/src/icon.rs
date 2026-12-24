@@ -532,12 +532,13 @@ fn color_key(c: Color) -> u32 {
 impl Lib {
     /// Follows the theme: a change of what icons depend on starts the cache over.
     fn sync(&mut self) {
-        let g = theme::generation();
+        // The theme's own accent, not a page's: glyphs are kept for every window.
+        let g = theme::base_generation();
         if self.seen_theme == Some(g) {
             return;
         }
         self.seen_theme = Some(g);
-        let cfg = Config::of(&theme::current());
+        let cfg = Config::of(&theme::base());
         if self.root.is_some() && cfg == self.cfg {
             return;
         }

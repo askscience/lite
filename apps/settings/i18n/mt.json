@@ -570,5 +570,10 @@
   "lite.settings.download.queued": "Fil-kju",
   "lite.settings.music.nonCommercial": "Għal użu mhux kummerċjali biss (CC BY-NC 4.0).",
   "lite.settings.download.freed": "Imħassar: {size} meħlusa",
-  "lite.settings.download.noEngine": "M'hemmx magna lesta għal din is-sistema: {name} irid jinbena mill-kodiċi sors tiegħu."
+  "lite.settings.download.noEngine": "M'hemmx magna lesta għal din is-sistema: {name} irid jinbena mill-kodiċi sors tiegħu.",
+  "lite.settings.content_color": "Kulur mill-kontenut",
+  "lite.settings.content_color.desc": "Ir-ras tal-paġna u l-kontrolli jieħdu l-lewn ta’ dak li qed tara.",
+  "lite.settings.content_color.full": "Sħiħ",
+  "lite.settings.content_color.soft": "Ħafif",
+  "lite.settings.content_color.off": "Mitfi"
 }

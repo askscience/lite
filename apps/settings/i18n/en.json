@@ -564,5 +564,10 @@
   "lite.settings.download.queued": "Queued",
   "lite.settings.music.nonCommercial": "For non-commercial use only (CC BY-NC 4.0).",
   "lite.settings.download.freed": "Deleted: {size} freed",
-  "lite.settings.download.noEngine": "There is no ready-made engine for this system: {name} has to be built from its source."
+  "lite.settings.download.noEngine": "There is no ready-made engine for this system: {name} has to be built from its source.",
+  "lite.settings.content_color": "Color from the content",
+  "lite.settings.content_color.desc": "The head of a page and its controls take the color of what you are looking at.",
+  "lite.settings.content_color.full": "Full",
+  "lite.settings.content_color.soft": "Soft",
+  "lite.settings.content_color.off": "Off"
 }

@@ -314,6 +314,35 @@ pub fn fill_device_rect(cv: &mut Canvas, x: i32, y: i32, w: i32, h: i32, color: 
     blend_px(cv, x, y, w, h, color);
 }
 
+/// Lays `color` over the lower part of `r`, from nothing at `from` (0 to 1 of its
+/// height) to `strength` at its bottom: what a title on a picture stands on. It grows
+/// evenly with a `bend` of 1, sooner with less. The bottom corners are cut round like the
+/// picture's.
+pub fn shade_down(cv: &mut Canvas, r: R, radius: f32, from: f32, color: Color, strength: f32, bend: f32) {
+    if !cv.visible(r.0, r.1, r.2, r.3) {
+        return;
+    }
+    let (x0, x1, y1) = (cv.dev(r.0), cv.dev(r.0 + r.2), cv.dev(r.1 + r.3));
+    let y0 = cv.dev(r.1 + r.3 * from);
+    let rad = radius * cv.scale();
+    let (top, bottom) = (cv.origin().1, cv.origin().1 + cv.raw_height() as i32);
+    for y in y0.max(top)..y1.min(bottom) {
+        let t = (y as f32 + 0.5 - y0 as f32) / (y1 - y0).max(1) as f32;
+        let c = crate::color::fade(color, strength * if bend == 1.0 { t } else { t.powf(bend) });
+        let dy = y as f32 + 0.5 - (y1 as f32 - rad);
+        let inset = if dy > 0.0 { rad - (rad * rad - dy * dy).max(0.0).sqrt() } else { 0.0 };
+        let whole = inset.ceil() as i32;
+        blend_px(cv, x0 + whole, y, x1 - x0 - 2 * whole, 1, c);
+        // The pixel the curve crosses.
+        let part = whole as f32 - inset;
+        if whole > 0 && part > 0.05 {
+            for x in [x0 + whole - 1, x1 - whole] {
+                blend_px(cv, x, y, 1, 1, crate::color::fade(c, part));
+            }
+        }
+    }
+}
+
 /// Writes `px` over every pixel of `area` (premultiplied RGBA). Sixteen bytes per
 /// store: a `copy_from_slice` of four bytes is a call of memcpy for every pixel,
 /// which was most of the time of a full repaint on the netbook.

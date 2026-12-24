@@ -22,7 +22,7 @@
 //! `slots` points; everything else is plain rectangles. Repainting a chart after a
 //! reading costs its rectangle, nothing else.
 
-use resvg::tiny_skia::{Color, FillRule, LineCap, LineJoin, PathBuilder, Stroke, Transform};
+use resvg::tiny_skia::{Color, FillRule, GradientStop, LineCap, LineJoin, LinearGradient, PathBuilder, Point, SpreadMode, Stroke, Transform};
 
 use crate::canvas::{fill_rect, fill_rrect, paint, Canvas};
 use crate::color::fade;
@@ -159,46 +159,62 @@ pub fn nearest(r: R, slots: usize, len: usize, x: f32) -> Option<usize> {
 
 // ---------- Sparkline ----------
 
-/// A sparkline of `s` in `r` on a scale of `max`: a baseline, the area under the
-/// line and the line (`control.chart_*`). `cross`, the sample under the pointer,
-/// adds a vertical hairline there; the caller draws its [`tip`].
+/// A sparkline of `s` in `r` on a scale of `max`: a soft line and the area under it
+/// (`control.chart_*`). `cross`, the sample under the pointer, adds a vertical hairline
+/// there; the caller draws its [`tip`].
 pub fn sparkline(cv: &mut Canvas, r: R, s: &Series, max: f32, slots: usize, cross: Option<usize>) {
-    if !cv.visible(r.0 - 2.0, r.1 - 2.0, r.2 + 4.0, r.3 + 4.0) {
+    area(cv, r, s, max, slots, None);
+    if let Some(i) = cross.filter(|i| *i < s.len()) {
+        let x = point_x(r, slots, s.len(), i).round() - 0.5;
+        fill_rect(cv, x.max(r.0), r.1, 1.0, r.3, fade(theme::current().color("palette.muted"), 0.6));
+    }
+}
+
+/// The line of `s` and the area under it. With `from`, two places across `r` (0 to 1),
+/// it comes out of nothing between them: a graph as the ground of a head, behind the
+/// texts at its left ([`crate::head::Head::paint_chart`]).
+pub fn area(cv: &mut Canvas, r: R, s: &Series, max: f32, slots: usize, from: Option<(f32, f32)>) {
+    let n = s.len();
+    if n == 0 || !cv.visible(r.0 - 2.0, r.1 - 2.0, r.2 + 4.0, r.3 + 4.0) {
         return;
     }
     let th = theme::current();
-    fill_rect(cv, r.0, (r.1 + r.3 - 1.0).round(), r.2, 1.0, th.color("control.chart_base"));
-    let n = s.len();
-    if n == 0 {
-        return;
-    }
     let mut line = PathBuilder::new();
+    let mut last = (0.0, 0.0);
     for (i, v) in s.iter().enumerate() {
         let (x, y) = (point_x(r, slots, n, i), value_y(r, v, max));
         if i == 0 {
             line.move_to(x, y);
         } else {
-            line.line_to(x, y);
+            // Level at every sample, so it never goes past one.
+            let m = (last.0 + x) / 2.0;
+            line.cubic_to(m, last.1, m, y, x, y);
         }
+        last = (x, y);
     }
     if n == 1 {
         // One sample is a dot-sized segment, so it still shows.
-        let y = value_y(r, s.get(0).unwrap_or(0.0), max);
-        line.line_to(r.0 + r.2 - 0.5, y);
+        line.line_to(r.0 + r.2 - 0.5, last.1);
     }
     let Some(stroke_path) = line.clone().finish() else { return };
     line.line_to(r.0 + r.2, r.1 + r.3);
     line.line_to(point_x(r, slots, n, 0), r.1 + r.3);
     line.close();
+    let fill = |c: Color| {
+        let mut p = paint(c);
+        if let Some((a, b)) = from {
+            let stops = vec![GradientStop::new(a, fade(c, 0.0)), GradientStop::new(b, c)];
+            if let Some(g) = LinearGradient::new(Point::from_xy(r.0, 0.0), Point::from_xy(r.0 + r.2, 0.0), stops, SpreadMode::Pad, Transform::identity()) {
+                p.shader = g;
+            }
+        }
+        p
+    };
     if let Some(area) = line.finish() {
-        cv.fill_path(&area, &paint(th.color("control.chart_area")), FillRule::Winding, Transform::identity(), None);
+        cv.fill_path(&area, &fill(th.color("control.chart_area")), FillRule::Winding, Transform::identity(), None);
     }
     let st = Stroke { width: 2.0, line_cap: LineCap::Round, line_join: LineJoin::Round, ..Stroke::default() };
-    cv.stroke_path(&stroke_path, &paint(th.color("control.chart_line")), &st, Transform::identity(), None);
-    if let Some(i) = cross.filter(|i| *i < n) {
-        let x = point_x(r, slots, n, i).round() - 0.5;
-        fill_rect(cv, x.max(r.0), r.1, 1.0, r.3, fade(th.color("palette.muted"), 0.6));
-    }
+    cv.stroke_path(&stroke_path, &fill(th.color("control.chart_line")), &st, Transform::identity(), None);
 }
 
 /// Where the readout of a sample at `x` of chart `r` goes: just above the chart,

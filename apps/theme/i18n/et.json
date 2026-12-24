@@ -205,5 +205,21 @@
   "lite.theme.key.overview.backdrop": "Taust",
   "lite.theme.key.overview.desk": "Paneelid",
   "lite.theme.key.overview.tile": "Paanid",
-  "lite.theme.key.overview.faded": "Varjund"
+  "lite.theme.key.overview.faded": "Varjund",
+  "lite.theme.key.style.content_color": "Värv sisust",
+  "lite.theme.choice.style.content_color.full": "Täielik",
+  "lite.theme.choice.style.content_color.soft": "Pehme",
+  "lite.theme.choice.style.content_color.off": "Väljas",
+  "lite.theme.key.palette.tone": "Lehe teine toon",
+  "lite.theme.key.palette.soft": "Pehme täide",
+  "lite.theme.key.palette.soft2": "Tugevam pehme täide",
+  "lite.theme.key.palette.key": "Põhinupp",
+  "lite.theme.key.palette.on_key": "Põhinupu ikoon",
+  "lite.theme.key.control.button_danger_text": "Ohunuppude tekst",
+  "lite.theme.key.control.chip": "Sildid",
+  "lite.theme.key.control.chip_text": "Valitud sildi tekst",
+  "lite.theme.key.control.accent_soft": "Pehme rõhuvärvi täide",
+  "lite.theme.key.control.round_hover": "Ümar nupp hiire all",
+  "lite.theme.key.control.key_shadow": "Põhinupu vari",
+  "lite.theme.key.control.menu": "Menüüd"
 }

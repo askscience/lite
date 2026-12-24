@@ -205,5 +205,21 @@
   "lite.theme.key.overview.backdrop": "Pozadina",
   "lite.theme.key.overview.desk": "Ploče",
   "lite.theme.key.overview.tile": "Pločice",
-  "lite.theme.key.overview.faded": "Zasjenjenje"
+  "lite.theme.key.overview.faded": "Zasjenjenje",
+  "lite.theme.key.style.content_color": "Boja iz sadržaja",
+  "lite.theme.choice.style.content_color.full": "Puna",
+  "lite.theme.choice.style.content_color.soft": "Blaga",
+  "lite.theme.choice.style.content_color.off": "Isključeno",
+  "lite.theme.key.palette.tone": "Drugi ton stranice",
+  "lite.theme.key.palette.soft": "Blaga ispuna",
+  "lite.theme.key.palette.soft2": "Jača blaga ispuna",
+  "lite.theme.key.palette.key": "Glavni gumb",
+  "lite.theme.key.palette.on_key": "Ikona glavnog gumba",
+  "lite.theme.key.control.button_danger_text": "Tekst opasnih gumba",
+  "lite.theme.key.control.chip": "Oznake",
+  "lite.theme.key.control.chip_text": "Tekst odabrane oznake",
+  "lite.theme.key.control.accent_soft": "Blaga ispuna isticanja",
+  "lite.theme.key.control.round_hover": "Okrugli gumb pod mišem",
+  "lite.theme.key.control.key_shadow": "Sjena glavnog gumba",
+  "lite.theme.key.control.menu": "Izbornici"
 }

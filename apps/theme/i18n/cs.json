@@ -205,5 +205,21 @@
   "lite.theme.key.overview.backdrop": "Pozadí",
   "lite.theme.key.overview.desk": "Panely",
   "lite.theme.key.overview.tile": "Dlaždice",
-  "lite.theme.key.overview.faded": "Ztmavení"
+  "lite.theme.key.overview.faded": "Ztmavení",
+  "lite.theme.key.style.content_color": "Barva z obsahu",
+  "lite.theme.choice.style.content_color.full": "Plná",
+  "lite.theme.choice.style.content_color.soft": "Jemná",
+  "lite.theme.choice.style.content_color.off": "Vypnuto",
+  "lite.theme.key.palette.tone": "Druhý tón stránky",
+  "lite.theme.key.palette.soft": "Jemná výplň",
+  "lite.theme.key.palette.soft2": "Silnější jemná výplň",
+  "lite.theme.key.palette.key": "Hlavní tlačítko",
+  "lite.theme.key.palette.on_key": "Ikona hlavního tlačítka",
+  "lite.theme.key.control.button_danger_text": "Text nebezpečných tlačítek",
+  "lite.theme.key.control.chip": "Štítky",
+  "lite.theme.key.control.chip_text": "Text vybraného štítku",
+  "lite.theme.key.control.accent_soft": "Jemná výplň zvýraznění",
+  "lite.theme.key.control.round_hover": "Kulaté tlačítko pod myší",
+  "lite.theme.key.control.key_shadow": "Stín hlavního tlačítka",
+  "lite.theme.key.control.menu": "Nabídky"
 }

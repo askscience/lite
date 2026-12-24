@@ -205,5 +205,21 @@
   "lite.theme.key.overview.backdrop": "Фон",
   "lite.theme.key.overview.desk": "Панели",
   "lite.theme.key.overview.tile": "Плочки",
-  "lite.theme.key.overview.faded": "Затъмняване"
+  "lite.theme.key.overview.faded": "Затъмняване",
+  "lite.theme.key.style.content_color": "Цвят от съдържанието",
+  "lite.theme.choice.style.content_color.full": "Пълен",
+  "lite.theme.choice.style.content_color.soft": "Мек",
+  "lite.theme.choice.style.content_color.off": "Изкл.",
+  "lite.theme.key.palette.tone": "Втори тон на страницата",
+  "lite.theme.key.palette.soft": "Меко запълване",
+  "lite.theme.key.palette.soft2": "По-силно меко запълване",
+  "lite.theme.key.palette.key": "Основен бутон",
+  "lite.theme.key.palette.on_key": "Икона на основния бутон",
+  "lite.theme.key.control.button_danger_text": "Текст на бутоните за опасност",
+  "lite.theme.key.control.chip": "Етикети",
+  "lite.theme.key.control.chip_text": "Текст на избрания етикет",
+  "lite.theme.key.control.accent_soft": "Меко акцентно запълване",
+  "lite.theme.key.control.round_hover": "Кръгъл бутон под мишката",
+  "lite.theme.key.control.key_shadow": "Сянка на основния бутон",
+  "lite.theme.key.control.menu": "Менюта"
 }

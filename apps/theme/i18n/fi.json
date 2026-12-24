@@ -205,5 +205,21 @@
   "lite.theme.key.overview.backdrop": "Tausta",
   "lite.theme.key.overview.desk": "Paneelit",
   "lite.theme.key.overview.tile": "Ruudut",
-  "lite.theme.key.overview.faded": "Varjostus"
+  "lite.theme.key.overview.faded": "Varjostus",
+  "lite.theme.key.style.content_color": "Väri sisällöstä",
+  "lite.theme.choice.style.content_color.full": "Täysi",
+  "lite.theme.choice.style.content_color.soft": "Hillitty",
+  "lite.theme.choice.style.content_color.off": "Pois",
+  "lite.theme.key.palette.tone": "Sivun toinen sävy",
+  "lite.theme.key.palette.soft": "Hillitty täyttö",
+  "lite.theme.key.palette.soft2": "Vahvempi hillitty täyttö",
+  "lite.theme.key.palette.key": "Pääpainike",
+  "lite.theme.key.palette.on_key": "Pääpainikkeen kuvake",
+  "lite.theme.key.control.button_danger_text": "Vaarapainikkeiden teksti",
+  "lite.theme.key.control.chip": "Tunnisteet",
+  "lite.theme.key.control.chip_text": "Valitun tunnisteen teksti",
+  "lite.theme.key.control.accent_soft": "Hillitty korostustäyttö",
+  "lite.theme.key.control.round_hover": "Pyöreä painike hiiren alla",
+  "lite.theme.key.control.key_shadow": "Pääpainikkeen varjo",
+  "lite.theme.key.control.menu": "Valikot"
 }

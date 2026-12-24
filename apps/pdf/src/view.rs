@@ -771,7 +771,7 @@ fn paint_mode(me: &mut Pdf, cv: &mut Canvas) {
             Hit::ShapeBox | Hit::ShapeOval => {
                 let on = (hit == Hit::ShapeOval) == me.oval;
                 if on {
-                    fill_rrect(cv, pr.0, pr.1, pr.2, pr.3, 8.0, th.color("control.chip_active"));
+                    fill_rrect(cv, pr.0, pr.1, pr.2, pr.3, 8.0, th.color("control.accent_soft"));
                 }
                 let icon: IconFn = if hit == Hit::ShapeOval { icons::oval } else { icons::shape };
                 tool_button(cv, pr.0 + BTN / 2.0, pr.1 + BTN / 2.0, BTN, icon, th.color("palette.text"), me.fx.get(hit));

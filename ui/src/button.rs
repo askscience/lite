@@ -1,6 +1,7 @@
-//! Buttons: a text button with an optional leading icon in four looks
-//! ([`Button`]) and a button that is only an icon ([`IconButton`]: bare, on the
-//! accent, on a color or over a picture, at rest, on, chosen or disabled).
+//! Buttons: a pill with a label and an optional leading icon in four looks
+//! ([`Button`]) and a button that is only an icon ([`IconButton`]: bare, the key button
+//! of a page, round and soft beside it, on a color or over a picture, at rest, on,
+//! chosen or disabled).
 //! LiteAura: `button.js` (`button`, `iconButton`, `toolButton`).
 //!
 //! [`crate::widgets`] re-exports [`button`], [`icon_button`], [`Button`] and
@@ -21,21 +22,35 @@ use crate::widgets::highlight;
 /// How a button looks.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ButtonKind {
-    /// The main action: accent background.
+    /// The main action: the key color (`palette.key`).
     Primary,
-    /// Any other action: a faint background.
+    /// Any other action: a soft fill.
     Secondary,
     /// No background until hovered.
     Ghost,
-    /// Like `Ghost`, in the danger color (delete).
+    /// What deletes: the danger color, filled.
     Danger,
 }
+
+/// Height of a pill in a page or a dialog.
+pub const PILL_H: f32 = 40.0;
+/// Side of a page's key button, of the smaller one (a player, a toolbar) and of the
+/// round buttons beside the first.
+pub const KEY: f32 = 54.0;
+pub const KEY_SMALL: f32 = 42.0;
+pub const ROUND: f32 = 42.0;
+/// Side of a bare icon button of a window's top bar, and its icon.
+pub const ICON: f32 = 34.0;
+pub const ICON_GLYPH: f32 = 20.0;
+/// How far a key button reaches out of its rectangle: its shadow, and the little it
+/// grows under the pointer. Repaint this much around it when its hover changes.
+pub const KEY_REACH: f32 = 22.0;
 
 /// Text size of a [`button`].
 pub const BUTTON_TEXT: f32 = 14.0;
 const BUTTON_ICON: f32 = 16.0;
 /// Room around the label of a button sized by [`Button::width`].
-const BUTTON_PAD: f32 = 12.0;
+const BUTTON_PAD: f32 = 18.0;
 
 /// A button with a label, a leading icon or both. [`button`] is the plain text
 /// one; build this for an icon or another text size:
@@ -48,6 +63,8 @@ const BUTTON_PAD: f32 = 12.0;
 pub struct Button<'a> {
     pub label: &'a str,
     pub icon: Option<IconFn>,
+    /// The leading icon by catalog name instead (`ui/book`); empty: `icon`'s.
+    pub glyph: &'a str,
     pub kind: ButtonKind,
     /// Text size; the icon is 16 px whatever it is.
     pub size: f32,
@@ -57,12 +74,17 @@ pub struct Button<'a> {
 
 impl<'a> Button<'a> {
     pub fn new(label: &'a str, kind: ButtonKind) -> Button<'a> {
-        Button { label, icon: None, kind, size: BUTTON_TEXT, disabled: false }
+        Button { label, icon: None, glyph: "", kind, size: BUTTON_TEXT, disabled: false }
     }
 
     /// With a leading icon.
     pub fn icon(self, icon: IconFn) -> Button<'a> {
         Button { icon: Some(icon), ..self }
+    }
+
+    /// With a leading catalog icon by name; none when `glyph` is empty.
+    pub fn named(self, glyph: &'a str) -> Button<'a> {
+        Button { glyph, ..self }
     }
 
     /// With text of `size` px.
@@ -84,10 +106,12 @@ impl<'a> Button<'a> {
     }
 
     fn icon_w(&self) -> f32 {
-        match (self.icon, self.label.is_empty()) {
-            (None, _) => 0.0,
-            (Some(_), true) => BUTTON_ICON,
-            (Some(_), false) => BUTTON_ICON + 6.0,
+        if self.icon.is_none() && self.glyph.is_empty() {
+            0.0
+        } else if self.label.is_empty() {
+            BUTTON_ICON
+        } else {
+            BUTTON_ICON + 8.0
         }
     }
 
@@ -108,16 +132,17 @@ impl<'a> Button<'a> {
         let down = if self.disabled { 0.0 } else { crate::motion::pressed(cv, r, hover) };
         // A press takes the ground in by a pixel; the label stays where it is.
         let r = (r.0 + down, r.1 + down, r.2 - 2.0 * down, r.3 - 2.0 * down);
-        let radius = th.num("style.control_radius").min(r.3 / 2.0);
+        let radius = th.pill(r.3);
         let fg = match self.kind {
             _ if self.disabled => {
                 let bg = match self.kind {
                     ButtonKind::Primary => Some("control.button"),
                     ButtonKind::Secondary => Some("control.button_secondary"),
-                    _ => None,
+                    ButtonKind::Danger => Some("control.button_danger"),
+                    ButtonKind::Ghost => None,
                 };
                 if let Some(bg) = bg {
-                    fill_rrect(cv, r.0, r.1, r.2, r.3, radius, fade(th.color(bg), 0.5));
+                    fill_rrect(cv, r.0, r.1, r.2, r.3, radius, fade(th.color(bg), if self.kind == ButtonKind::Secondary { 0.5 } else { 0.35 }));
                 }
                 th.color("palette.faint")
             }
@@ -135,8 +160,8 @@ impl<'a> Button<'a> {
                 th.color("palette.text")
             }
             ButtonKind::Danger => {
-                highlight(cv, r, radius, 0.10, hover);
-                th.color("palette.danger")
+                fill_rrect(cv, r.0, r.1, r.2, r.3, radius, mix(th.color("control.button_danger"), Color::WHITE, 0.08 * hover));
+                th.color("control.button_danger_text")
             }
         };
         press_layer(cv, r, radius, down);
@@ -145,10 +170,12 @@ impl<'a> Button<'a> {
         let max = (r.2 - 16.0 - iw).max(8.0);
         let mut x = (r.0 + (r.2 - (lw.min(max) + iw)) / 2.0).round();
         let cy = r.1 + r.3 / 2.0;
-        if let Some(draw) = self.icon {
+        if !self.glyph.is_empty() {
+            icon::draw(cv, self.glyph, x + BUTTON_ICON / 2.0, cy, BUTTON_ICON, fg);
+        } else if let Some(draw) = self.icon {
             draw(cv, x + BUTTON_ICON / 2.0, cy, BUTTON_ICON, fg);
-            x += iw;
         }
+        x += iw;
         if !self.label.is_empty() {
             text.draw_fit(cv, self.label, x, (cy + self.size * 0.36).round(), self.size, Weight::Medium, fg, max);
         }
@@ -179,8 +206,10 @@ enum Glyph<'a> {
 enum Face {
     /// Nothing until hovered.
     Bare,
-    /// The accent (a window's main action, play).
-    Accent,
+    /// The key color on a soft shadow (a page's main action, play).
+    Key,
+    /// A soft disc (what stands beside the key button).
+    Soft,
     /// A color of its own.
     Fill(Color),
     /// A dark see-through disc, for a button over a picture.
@@ -190,7 +219,9 @@ enum Face {
 /// Size of the glyph of an [`IconButton`] on nothing and on a face, as a part
 /// of the button.
 const GLYPH: f32 = 0.6;
-const FACE_GLYPH: f32 = 0.42;
+const FACE_GLYPH: f32 = 0.476;
+/// Play and pause are drawn a little smaller, and so is any sign on the large key.
+const PLAY_GLYPH: f32 = 0.375;
 
 /// A button that is only an icon. Round, with nothing behind it until hovered,
 /// unless told otherwise:
@@ -199,7 +230,8 @@ const FACE_GLYPH: f32 = 0.42;
 /// IconButton::new("ui/trash").color(muted).paint(cv, r, hover);
 /// IconButton::new("ui/undo").disabled(!can_undo).paint(cv, r, hover);
 /// IconButton::draw(icons::brush).corner(8.0).selected(on).paint(cv, r, hover);
-/// IconButton::play(playing).paint(cv, r, hover);                 // accent disc
+/// IconButton::play(playing).paint(cv, r, hover);                 // the key button
+/// IconButton::new("ui/heart").soft().paint(cv, r, hover);         // beside it
 /// IconButton::new("ui/chevron-left").over_picture().paint(cv, r, hover);
 /// ```
 #[derive(Clone, Copy, Debug)]
@@ -230,10 +262,10 @@ impl<'a> IconButton<'a> {
         IconButton::with(Glyph::Draw(icon))
     }
 
-    /// The play button of a player: the accent disc with play, or pause while
-    /// `playing`.
+    /// The play button of a page or a player: the key button ([`KEY`] or
+    /// [`KEY_SMALL`]) with play, or pause while `playing`.
     pub fn play(playing: bool) -> IconButton<'a> {
-        IconButton::new(if playing { "ui/pause" } else { "ui/play" }).accent()
+        IconButton::new(if playing { "ui/pause" } else { "ui/play" }).key()
     }
 
     /// The icon's size in px (60% of the button, 42% on a face).
@@ -256,9 +288,20 @@ impl<'a> IconButton<'a> {
         IconButton { strength, ..self }
     }
 
-    /// On the accent: a window's main action.
+    /// The key button: a page's main action, one on a page. It reaches [`KEY_REACH`]
+    /// out of its rectangle.
+    pub fn key(self) -> IconButton<'a> {
+        IconButton { face: Face::Key, ..self }
+    }
+
+    /// [`IconButton::key`], under its first name.
     pub fn accent(self) -> IconButton<'a> {
-        IconButton { face: Face::Accent, ..self }
+        self.key()
+    }
+
+    /// On a soft disc: the other actions of a page, beside its key button.
+    pub fn soft(self) -> IconButton<'a> {
+        IconButton { face: Face::Soft, ..self }
     }
 
     /// On a color of its own.
@@ -287,7 +330,12 @@ impl<'a> IconButton<'a> {
     }
 
     fn glyph_px(&self, r: R) -> f32 {
-        let part = if matches!(self.face, Face::Bare) { GLYPH } else { FACE_GLYPH };
+        let part = match (self.face, self.glyph) {
+            (Face::Bare, _) => GLYPH,
+            (Face::Key, Glyph::Name("ui/play" | "ui/pause")) => PLAY_GLYPH,
+            (Face::Key, _) if r.2.min(r.3) >= 50.0 => PLAY_GLYPH,
+            _ => FACE_GLYPH,
+        };
         self.px.unwrap_or_else(|| (r.2.min(r.3) * part).round())
     }
 
@@ -296,11 +344,11 @@ impl<'a> IconButton<'a> {
             return if matches!(self.face, Face::Picture) { rgba(255, 255, 255, 0.3) } else { th.color("palette.faint") };
         }
         if self.active {
-            return th.color("palette.accent");
+            return th.accent_ink();
         }
         self.color.unwrap_or_else(|| match self.face {
-            Face::Bare | Face::Fill(_) => th.color("palette.text"),
-            Face::Accent => th.color("control.button_text"),
+            Face::Bare | Face::Soft | Face::Fill(_) => th.color("palette.text"),
+            Face::Key => th.color("control.button_text"),
             Face::Picture => rgba(255, 255, 255, 0.92),
         })
     }
@@ -337,8 +385,15 @@ impl<'a> IconButton<'a> {
                 }
                 highlight(cv, area, radius, self.strength, hover);
             }
-            Face::Accent if self.disabled => plate(cv, fade(th.color("control.button"), 0.5)),
-            Face::Accent => plate(cv, mix(th.color("control.button"), th.color("control.button_hover"), hover)),
+            Face::Key if self.disabled => plate(cv, fade(th.color("control.button"), 0.35)),
+            Face::Key => {
+                // It grows a little under the pointer.
+                let more = 0.025 * d * hover;
+                let a = (area.0 - more, area.1 - more, area.2 + 2.0 * more, area.3 + 2.0 * more);
+                key_shadow(cv, &th, a, radius + more);
+                fill_rrect(cv, a.0, a.1, a.2, a.3, radius + more, th.color("control.button"));
+            }
+            Face::Soft => plate(cv, mix(th.color("control.button_secondary"), th.color("control.round_hover"), hover)),
             Face::Fill(c) => {
                 plate(cv, if self.disabled { fade(c, 0.5) } else { c });
                 highlight(cv, area, radius, self.strength, hover);
@@ -353,6 +408,14 @@ impl<'a> IconButton<'a> {
             }
             Glyph::Draw(draw) => draw(cv, cx, cy, px, ink),
         }
+    }
+}
+
+/// The soft shadow a key button stands on.
+fn key_shadow(cv: &mut Canvas, th: &theme::Theme, r: R, radius: f32) {
+    if th.flag("style.shadows") {
+        let c = th.color("control.key_shadow");
+        crate::canvas::soft_shadow(cv, (r.0, r.1, r.2, r.3, radius), 16.0, 5.0, fade(c, (0.56 * th.num("style.shadow_strength")).min(1.0)));
     }
 }
 
@@ -375,10 +438,10 @@ pub fn tool_button(cv: &mut Canvas, cx: f32, cy: f32, size: f32, icon: IconFn, c
     IconButton::draw(icon).color(color).paint(cv, square(cx, cy, size), hover);
 }
 
-/// A round accent button centered at (cx, cy) with `icon` (a window's main
-/// action, "add"), its icon larger than on other faces.
+/// A round key button centered at (cx, cy) with `icon` (a window's main
+/// action, "add").
 pub fn round_button(cv: &mut Canvas, cx: f32, cy: f32, size: f32, icon: IconFn, hover: f32) {
-    IconButton::draw(icon).accent().size((size * 0.62).round()).paint(cv, square(cx, cy, size), hover);
+    IconButton::draw(icon).key().paint(cv, square(cx, cy, size), hover);
 }
 
 #[cfg(test)]
@@ -401,7 +464,10 @@ mod tests {
     #[test]
     fn glyph_sizes() {
         assert_eq!(IconButton::draw(blank).glyph_px(R40), 24.0);
-        assert_eq!(IconButton::play(true).glyph_px(R40), 17.0);
+        assert_eq!(IconButton::play(true).glyph_px((0.0, 0.0, KEY, KEY)), 20.0);
+        assert_eq!(IconButton::play(true).glyph_px((0.0, 0.0, KEY_SMALL, KEY_SMALL)), 16.0);
+        assert_eq!(IconButton::draw(blank).soft().glyph_px((0.0, 0.0, ROUND, ROUND)), 20.0);
+        assert_eq!(IconButton::draw(blank).glyph_px((0.0, 0.0, ICON, ICON)), ICON_GLYPH);
         assert_eq!(IconButton::play(true).size(26.0).glyph_px(R40), 26.0);
         // The short side counts.
         assert_eq!(IconButton::draw(blank).glyph_px((0.0, 0.0, 40.0, 20.0)), 12.0);
@@ -411,7 +477,7 @@ mod tests {
     fn a_disabled_button_shows_no_hover() {
         let b = IconButton::draw(blank).disabled(true);
         assert_eq!(shot(b, 0.0), shot(b, 1.0));
-        for b in [IconButton::draw(blank), IconButton::draw(blank).accent(), IconButton::draw(blank).over_picture()] {
+        for b in [IconButton::draw(blank), IconButton::draw(blank).soft(), IconButton::draw(blank).over_picture()] {
             assert_ne!(shot(b, 0.0), shot(b, 1.0));
         }
     }
@@ -422,7 +488,7 @@ mod tests {
         let red = rgba(255, 0, 0, 1.0);
         let b = IconButton::draw(blank).color(red);
         assert_eq!(b.ink(&th), red);
-        assert_eq!(b.active(true).ink(&th), th.color("palette.accent"));
+        assert_eq!(b.active(true).ink(&th), th.accent_ink());
         assert_eq!(b.active(true).disabled(true).ink(&th), th.color("palette.faint"));
         assert_eq!(IconButton::play(false).ink(&th), th.color("control.button_text"));
     }

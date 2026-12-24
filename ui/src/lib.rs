@@ -9,6 +9,9 @@
 //!   aligned and word-wrapped with no allocation).
 //! - [`icons`], [`widgets`]: vector icons and controls (cards, switches, sliders, tiles,
 //!   buttons with icons, segmented choices, progress bars, color swatches).
+//! - [`tint`]: the tones of a page from one hue, from a picture or from an app's own
+//!   colour; every control takes them. [`head`]: the head of a page, its picture fading
+//!   into them, and the bar it becomes. [`playerbar`]: the bar of what plays.
 //! - [`button`]: buttons with a label and an icon, icon buttons.
 //! - [`field`], [`textarea`], [`picker`], [`scroll`]: form controls (a one-line text
 //!   field, check boxes, a number spinner), a multi-line editor, a color picker
@@ -112,6 +115,7 @@ pub mod formatbar;
 pub mod geom;
 pub mod glyphs;
 pub mod grid;
+pub mod head;
 pub mod hitmap;
 pub mod hosted;
 pub mod glass;
@@ -141,9 +145,11 @@ pub mod overlay;
 pub mod pages;
 pub mod pagestrip;
 pub mod panes;
+pub mod parts;
 pub mod pianoroll;
 pub mod picker;
 pub mod pinned;
+pub mod playerbar;
 pub mod plot;
 pub mod preview;
 pub mod qr;
@@ -161,7 +167,9 @@ pub mod tabs;
 pub mod text;
 pub mod textarea;
 pub mod timeline;
+pub mod tint;
 pub mod theme;
+pub mod top;
 pub mod transport;
 pub mod typing;
 pub mod video;
@@ -176,6 +184,7 @@ pub use geom::{inside, overlaps, R};
 pub use keys::{Key, Keymap};
 pub use surface::Surface;
 pub use text::{Text, Weight};
+pub use tint::Tint;
 
 pub use resvg;
 pub use resvg::tiny_skia;

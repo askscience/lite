@@ -41,21 +41,21 @@ pub fn round_check(cv: &mut Canvas, cx: f32, cy: f32, d: f32, done: bool, ring: 
     }
 }
 
-/// A square checkbox filling `r` (rounded by a quarter of its side).
+/// A square checkbox filling `r` (20 px, rounded by a third of its side).
 pub fn checkbox(cv: &mut Canvas, r: R, checked: bool, hover: f32) {
     access::add(cv, r, || Info::new(Role::Switch, "").on(checked));
     if !cv.visible(r.0 - 1.0, r.1 - 1.0, r.2 + 2.0, r.3 + 2.0) {
         return;
     }
     let th = theme::current();
-    let rad = (r.2 * 0.25).round();
+    let rad = th.round(r.2 * 0.35).min(r.2 / 2.0);
     if checked {
         fill_rrect(cv, r.0, r.1, r.2, r.3, rad, th.color("palette.accent"));
         icons::check(cv, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, r.2 * 0.8, th.color("palette.on_accent"));
         return;
     }
-    let border = mix(th.color("control.field_border"), th.color("palette.muted"), 0.5 + 0.5 * hover);
-    fill_ring(cv, (r.0, r.1, r.2, r.3, rad), (r.0 + 1.5, r.1 + 1.5, r.2 - 3.0, r.3 - 3.0, (rad - 1.5).max(0.0)), border);
+    let border = mix(th.color("palette.muted"), th.color("palette.text"), hover);
+    fill_ring(cv, (r.0, r.1, r.2, r.3, rad), (r.0 + 1.7, r.1 + 1.7, r.2 - 3.4, r.3 - 3.4, (rad - 1.7).max(0.0)), border);
 }
 
 /// A square check box drawn in the text color (for a widget over the wallpaper): a ring of

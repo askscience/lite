@@ -19,6 +19,9 @@
 //! text as it has to be for this very picture: the smallest veil with which the
 //! faintest text keeps 4.5:1 over its brightest (or darkest) pixel. In a transparent
 //! theme the plain part lets the desktop through a little, as far as that allows.
+//!
+//! The picture of a page's head ([`crate::head`]) is made here too
+//! ([`Backdrops::head`]), and the tint it gives its window ([`Backdrops::tint`]).
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{Read, Write};
@@ -115,6 +118,8 @@ pub enum Fade {
     Under { text: f32 },
     /// The whole card, with no text on it.
     None,
+    /// The head of a page ([`crate::head::Head::spec`]).
+    Head(crate::head::HeadFade),
 }
 
 /// A backdrop's shape.
@@ -142,7 +147,7 @@ impl Spec {
         match self.fade {
             Fade::Right { picture, .. } => (part(picture, w), h),
             Fade::Down { picture, .. } => (w, part(picture, h)),
-            Fade::Under { .. } | Fade::None => (w, h),
+            Fade::Under { .. } | Fade::None | Fade::Head(_) => (w, h),
         }
     }
 }
@@ -151,6 +156,8 @@ impl Spec {
 pub struct Backdrop {
     pub pixmap: Pixmap,
     pub tones: Tones,
+    /// Of a head: the tint of its picture.
+    pub tint: Option<crate::tint::Tint>,
 }
 
 impl Backdrop {
@@ -249,6 +256,9 @@ fn veil(pm: &Pixmap, from: usize, down: bool, t: &Tones, look: Look) -> (f32, f3
 
 /// Lays `picture` (of [`Spec::picture`]'s size) out as a backdrop.
 pub fn compose(picture: &Pixmap, spec: &Spec) -> Option<Backdrop> {
+    if let Fade::Head(f) = &spec.fade {
+        return crate::head::compose(picture, spec, f);
+    }
     let (w, h) = spec.size();
     let (pw, ph) = (picture.width().min(w) as usize, picture.height().min(h) as usize);
     let tones = Tones::of(dominant(picture), spec.look.dark);
@@ -260,7 +270,7 @@ pub fn compose(picture: &Pixmap, spec: &Spec) -> Option<Backdrop> {
         Fade::Right { text, .. } => (false, w as usize, pw as f32, Some(text * k)),
         Fade::Down { text, .. } => (true, h as usize, ph as f32, Some(text * k)),
         Fade::Under { text } => (true, h as usize, ph as f32, Some(text * k)),
-        Fade::None => (true, h as usize, f32::INFINITY, None),
+        Fade::None | Fade::Head(_) => (true, h as usize, f32::INFINITY, None),
     };
     let under = matches!(spec.fade, Fade::Under { .. });
     // The share of the ground along the fade, in 256ths, and the opacity.
@@ -318,7 +328,7 @@ pub fn compose(picture: &Pixmap, spec: &Spec) -> Option<Backdrop> {
     if spec.radius > 0.0 {
         round_corners(&mut out, spec.radius * k);
     }
-    Some(Backdrop { pixmap: out, tones })
+    Some(Backdrop { pixmap: out, tones, tint: None })
 }
 
 /// A picture made of a color alone, for what has none of its own: a slanting
@@ -364,6 +374,10 @@ pub fn cover_at(pm: &Pixmap, w: u32, h: u32, at: f32) -> Option<Pixmap> {
 
 /// Gives the picture cut and scaled to `w` x `h` device pixels; runs on the worker.
 pub type Load = Box<dyn FnOnce(u32, u32) -> Option<Pixmap> + Send>;
+
+/// Gives the whole picture, uncut and as it is (some 600 px a side are enough); runs on
+/// the worker.
+pub type Whole = Box<dyn FnOnce() -> Option<Pixmap> + Send>;
 
 #[derive(Clone, Debug, PartialEq)]
 struct Key {
@@ -447,6 +461,21 @@ impl Backdrops {
             }
         }
         s.shown.as_ref().map(|(_, b)| b.clone())
+    }
+
+    /// The picture of a page's head ([`crate::head`]), as [`Backdrops::get`] does for a
+    /// card.
+    pub fn head(&mut self, slot: u64, id: &str, spec: &Spec, load: impl FnOnce() -> Whole) -> Option<Rc<Backdrop>> {
+        self.get(slot, id, spec, || {
+            let whole = load();
+            Box::new(move |_, _| whole())
+        })
+    }
+
+    /// The tint of the picture in `slot`, for [`crate::app::Cx::set_tint`]: once there is
+    /// one, the last one until the next is there.
+    pub fn tint(&self, slot: u64) -> Option<crate::tint::Tint> {
+        self.slots.get(&slot).and_then(|s| s.shown.as_ref()).and_then(|(_, b)| b.tint)
     }
 
     /// Paints the ground of the card `slot`: the picture (its id and what loads it), or

@@ -16,24 +16,26 @@
 //! }
 //! ```
 
-use crate::canvas::{fill_rrect, Canvas};
+use crate::canvas::Canvas;
 use crate::field::{FieldEvent, TextField, ToggleRow};
 use crate::geom::{inside, R};
 use crate::keys::{code, Key};
 use crate::menu::{Menu, Select};
 use crate::scroll::Scroll;
-use crate::text::{Text, Weight};
+use crate::text::{self, Spaced, Text, Weight};
 use crate::theme;
 use crate::button::{Button, ButtonKind};
-use crate::overlay::veil;
+use crate::overlay::{self, veil};
 use crate::widgets;
 
 // ---------- Dialog frame ----------
 
 /// Height of the buttons of a dialog [`frame`].
-pub const BUTTON_H: f32 = 34.0;
-const PAD: f32 = 18.0;
-const TITLE_H: f32 = 44.0;
+pub const BUTTON_H: f32 = crate::button::PILL_H;
+const PAD: f32 = 22.0;
+const TITLE: f32 = 19.0;
+/// From the card's top to the body: its padding, the title and the room under it.
+const TITLE_H: f32 = 60.0;
 
 /// Where a dialog of `w` x `h` sits in a window of `win`: centered, kept 12 px
 /// inside it.
@@ -48,9 +50,15 @@ pub fn place(win: (f32, f32), w: f32, h: f32) -> R {
 pub fn frame(cv: &mut Canvas, text: &mut Text, win: (f32, f32), r: R, title: &str) -> R {
     veil(cv, (0.0, 0.0, win.0, win.1));
     let th = theme::current();
-    widgets::card(cv, r, th.num("style.radius"), th.color("palette.panel"));
-    text.draw_fit(cv, title, r.0 + PAD, r.1 + 30.0, 16.0, Weight::Medium, th.color("palette.text"), r.2 - 2.0 * PAD);
+    ground(cv, r);
+    text.draw_fit(cv, title, r.0 + PAD, text::baseline(r.1 + PAD, 27.5, TITLE), TITLE, Weight::Bold, th.color("palette.text"), r.2 - 2.0 * PAD);
     body(r)
+}
+
+/// The card of a dialog: the page's second tone.
+pub fn ground(cv: &mut Canvas, r: R) {
+    let th = theme::current();
+    widgets::card(cv, r, th.round(overlay::DIALOG_R), th.color("palette.tone"));
 }
 
 /// The body of a dialog card `r`.
@@ -67,7 +75,7 @@ pub fn buttons(text: &Text, r: R, labels: &[&str]) -> Vec<R> {
         .iter()
         .rev()
         .map(|l| {
-            let w = (text.width(l, 14.0, Weight::Medium) + 28.0).max(84.0).min(r.2 / labels.len() as f32 - 8.0);
+            let w = (text.width(l, 14.0, Weight::Medium) + 36.0).ceil().max(72.0).min(r.2 / labels.len() as f32 - 8.0);
             x -= w;
             let b = (x, y, w, BUTTON_H);
             x -= 8.0;
@@ -83,7 +91,90 @@ pub fn buttons(text: &Text, r: R, labels: &[&str]) -> Vec<R> {
 const MSG: f32 = 14.0;
 const LINE: f32 = 20.0;
 /// Text size of the confirmation's buttons.
-const CONFIRM_TEXT: f32 = 13.5;
+const CONFIRM_TEXT: f32 = 14.0;
+/// A longer question than this is read as a text, not as a title.
+const TITLE_MAX: usize = 90;
+
+/// A message as a dialog shows it: the question as its title, what follows it (after a
+/// line break or the question mark) as the text under it.
+#[derive(Debug, Default)]
+struct Words {
+    title: Vec<(usize, usize)>,
+    body: Vec<(usize, usize)>,
+    /// Where the text under the title starts in the message.
+    from: usize,
+}
+
+impl Words {
+    /// The end of the question and the start of the rest.
+    fn split(s: &str) -> (usize, usize) {
+        let rest = |at: usize| (at, at + s[at..].len() - s[at..].trim_start().len());
+        let mut chars = s.char_indices().peekable();
+        while let Some((i, c)) = chars.next() {
+            let next = chars.peek().map(|n| n.1);
+            let ends = match c {
+                '\n' => return if i <= TITLE_MAX { rest(i) } else { (0, 0) },
+                '?' | '\u{61f}' => next.is_none_or(char::is_whitespace),
+                '\u{ff1f}' => true,
+                _ => false,
+            };
+            if ends {
+                let (a, b) = rest(i + c.len_utf8());
+                return if a <= TITLE_MAX { (a, b) } else { (0, 0) };
+            }
+        }
+        if s.len() <= TITLE_MAX {
+            (s.len(), s.len())
+        } else {
+            (0, 0)
+        }
+    }
+
+    /// Breaks `s` in lines `w` wide; returns their height.
+    fn layout(&mut self, text: &Text, s: &str, w: f32) -> f32 {
+        let (end, from) = Words::split(s);
+        text::wrap(&Spaced(text, text::HEADING_SPACING), &s[..end], TITLE, Weight::Bold, w, &mut self.title);
+        text.wrap(&s[from..], MSG, Weight::Regular, w, &mut self.body);
+        self.from = from;
+        self.title.len() as f32 * theme::line(TITLE_LINE) + self.gap() + self.body.len() as f32 * theme::line(LINE)
+    }
+
+    fn gap(&self) -> f32 {
+        if self.title.is_empty() || self.body.is_empty() {
+            0.0
+        } else {
+            7.0
+        }
+    }
+
+    fn paint(&self, cv: &mut Canvas, text: &mut Text, s: &str, x: f32, mut y: f32) {
+        let th = theme::current();
+        for &(a, b) in &self.title {
+            if let Some(line) = s.get(a..b) {
+                text.draw_spaced(cv, line, x, text::baseline(y, theme::line(TITLE_LINE), TITLE), TITLE, Weight::Bold, text::HEADING_SPACING, th.color("palette.text"));
+            }
+            y += theme::line(TITLE_LINE);
+        }
+        y += self.gap();
+        let ink = th.color(if self.title.is_empty() { "palette.text" } else { "palette.muted" });
+        for &(a, b) in &self.body {
+            if let Some(line) = s.get(self.from + a..self.from + b) {
+                text.draw(cv, line, x, text::baseline(y, theme::line(LINE), MSG), MSG, Weight::Regular, ink);
+            }
+            y += theme::line(LINE);
+        }
+    }
+}
+
+const TITLE_LINE: f32 = 27.0;
+
+/// The two buttons at the bottom right of a card: cancel and ok.
+fn two_buttons(text: &Text, c: R, cancel: &Button, ok: &Button) -> (R, R) {
+    let (bw_ok, bw_cancel) = (ok.width(text).max(72.0), cancel.width(text).max(72.0));
+    let y = c.1 + c.3 - PAD - BUTTON_H;
+    let ok_r = (c.0 + c.2 - PAD - bw_ok, y, bw_ok, BUTTON_H);
+    ((ok_r.0 - 8.0 - bw_cancel, y, bw_cancel, BUTTON_H), ok_r)
+}
 
 /// A question with a cancel and a confirm button, centered over a window.
 ///
@@ -99,7 +190,7 @@ pub struct Confirm {
     pub cancel: String,
     /// The confirm button is a destructive action (drawn in the danger color).
     pub danger: bool,
-    lines: Vec<(usize, usize)>,
+    words: Words,
     pub card: R,
     pub cancel_r: R,
     pub ok_r: R,
@@ -108,7 +199,7 @@ pub struct Confirm {
 impl Confirm {
     pub fn new(message: String, ok: &str, cancel: &str, danger: bool) -> Confirm {
         let zero = (0.0, 0.0, 0.0, 0.0);
-        Confirm { message, ok: ok.to_string(), cancel: cancel.to_string(), danger, lines: Vec::new(), card: zero, cancel_r: zero, ok_r: zero }
+        Confirm { message, ok: ok.to_string(), cancel: cancel.to_string(), danger, words: Words::default(), card: zero, cancel_r: zero, ok_r: zero }
     }
 
     fn ok_button(&self) -> Button<'_> {
@@ -121,37 +212,20 @@ impl Confirm {
 
     /// Places the dialog in a `w`×`h` window.
     pub fn layout(&mut self, text: &Text, w: f32, h: f32) {
-        let cw = (w - 48.0).clamp(200.0, 340.0);
-        text.wrap(&self.message, MSG, Weight::Medium, cw - 40.0, &mut self.lines);
-        let ch = 24.0 + self.lines.len() as f32 * theme::line(LINE) + 22.0 + 36.0 + 18.0;
+        let cw = (w - 48.0).clamp(200.0, 420.0);
+        let ch = 2.0 * PAD + self.words.layout(text, &self.message, cw - 2.0 * PAD) + 20.0 + BUTTON_H;
         self.card = (((w - cw) / 2.0).round(), ((h - ch) / 2.0).round(), cw, ch.round());
-        let bw_ok = self.ok_button().width(text).max(88.0);
-        let bw_cancel = self.cancel_button().width(text).max(88.0);
-        let by = self.card.1 + self.card.3 - 18.0 - 36.0;
-        let right = self.card.0 + cw - 18.0;
-        self.ok_r = (right - bw_ok, by, bw_ok, 36.0);
-        self.cancel_r = (self.ok_r.0 - 8.0 - bw_cancel, by, bw_cancel, 36.0);
+        let (cancel, ok) = two_buttons(text, self.card, &self.cancel_button(), &self.ok_button());
+        (self.cancel_r, self.ok_r) = (cancel, ok);
     }
 
     /// Paints the veil over `window` and the dialog; `hover` of cancel and ok.
     pub fn paint(&self, cv: &mut Canvas, text: &mut Text, window: R, hover: [f32; 2]) {
         veil(cv, window);
-        let th = theme::current();
         let c = self.card;
-        widgets::card(cv, c, th.num("style.radius"), th.color("palette.panel"));
-        let fg = th.color("palette.text");
-        let mut y = c.1 + 24.0 + MSG;
-        for &(a, b) in &self.lines {
-            if let Some(line) = self.message.get(a..b) {
-                text.draw(cv, line, c.0 + 20.0, y.round(), MSG, Weight::Medium, fg);
-            }
-            y += theme::line(LINE);
-        }
+        ground(cv, c);
+        self.words.paint(cv, text, &self.message, c.0 + PAD, c.1 + PAD);
         self.cancel_button().paint(cv, text, self.cancel_r, hover[0]);
-        if self.danger {
-            let r = self.ok_r;
-            fill_rrect(cv, r.0, r.1, r.2, r.3, th.num("style.control_radius"), th.color("control.button_danger"));
-        }
         self.ok_button().paint(cv, text, self.ok_r, hover[1]);
     }
 }
@@ -171,7 +245,7 @@ pub enum DialogEvent {
     Cancel,
 }
 
-const FIELD_H: f32 = 36.0;
+const FIELD_H: f32 = 40.0;
 const FIELD_TEXT: f32 = 13.5;
 
 fn field_key(f: &mut TextField, k: Key) -> DialogEvent {
@@ -200,7 +274,7 @@ pub struct Prompt {
     pub field: TextField,
     pub ok: String,
     pub cancel: String,
-    lines: Vec<(usize, usize)>,
+    words: Words,
     pub card: R,
     pub field_r: R,
     pub cancel_r: R,
@@ -213,7 +287,7 @@ impl Prompt {
         let zero = (0.0, 0.0, 0.0, 0.0);
         let mut field = TextField::new(value);
         field.focused = true;
-        Prompt { message, field, ok: ok.to_string(), cancel: cancel.to_string(), lines: Vec::new(), card: zero, field_r: zero, cancel_r: zero, ok_r: zero }
+        Prompt { message, field, ok: ok.to_string(), cancel: cancel.to_string(), words: Words::default(), card: zero, field_r: zero, cancel_r: zero, ok_r: zero }
     }
 
     /// The text typed.
@@ -223,35 +297,24 @@ impl Prompt {
 
     /// Places the dialog in a `w`×`h` window.
     pub fn layout(&mut self, text: &Text, w: f32, h: f32) {
-        let cw = (w - 48.0).clamp(220.0, 380.0).min(w - 16.0);
-        text.wrap(&self.message, MSG, Weight::Medium, cw - 40.0, &mut self.lines);
-        let ch = 24.0 + self.lines.len() as f32 * theme::line(LINE) + 12.0 + FIELD_H + 20.0 + 36.0 + 18.0;
+        let cw = (w - 48.0).clamp(220.0, 420.0).min(w - 16.0);
+        let top = PAD + self.words.layout(text, &self.message, cw - 2.0 * PAD) + 14.0;
+        let ch = top + FIELD_H + 20.0 + BUTTON_H + PAD;
         self.card = (((w - cw) / 2.0).round(), ((h - ch) / 2.0).max(8.0).round(), cw, ch.round());
         let c = self.card;
-        self.field_r = (c.0 + 20.0, c.1 + 24.0 + self.lines.len() as f32 * theme::line(LINE) + 12.0 - 6.0, cw - 40.0, FIELD_H);
+        self.field_r = (c.0 + PAD, c.1 + top, cw - 2.0 * PAD, FIELD_H);
         let ok = Button::new(&self.ok, ButtonKind::Primary).size(CONFIRM_TEXT);
         let cancel = Button::new(&self.cancel, ButtonKind::Secondary).size(CONFIRM_TEXT);
-        let (bw_ok, bw_cancel) = (ok.width(text).max(88.0), cancel.width(text).max(88.0));
-        let by = c.1 + c.3 - 18.0 - 36.0;
-        let right = c.0 + cw - 18.0;
-        self.ok_r = (right - bw_ok, by, bw_ok, 36.0);
-        self.cancel_r = (self.ok_r.0 - 8.0 - bw_cancel, by, bw_cancel, 36.0);
+        let (cancel, ok) = two_buttons(text, c, &cancel, &ok);
+        (self.cancel_r, self.ok_r) = (cancel, ok);
     }
 
     /// Paints the veil over `window` and the dialog; `hover` of cancel and ok.
     pub fn paint(&self, cv: &mut Canvas, text: &mut Text, window: R, hover: [f32; 2]) {
         veil(cv, window);
-        let th = theme::current();
         let c = self.card;
-        widgets::card(cv, c, th.num("style.radius"), th.color("palette.panel"));
-        let fg = th.color("palette.text");
-        let mut y = c.1 + 24.0 + MSG;
-        for &(a, b) in &self.lines {
-            if let Some(line) = self.message.get(a..b) {
-                text.draw(cv, line, c.0 + 20.0, y.round(), MSG, Weight::Medium, fg);
-            }
-            y += theme::line(LINE);
-        }
+        ground(cv, c);
+        self.words.paint(cv, text, &self.message, c.0 + PAD, c.1 + PAD);
         self.field.paint(cv, text, self.field_r, FIELD_TEXT, "");
         Button::new(&self.cancel, ButtonKind::Secondary).size(CONFIRM_TEXT).paint(cv, text, self.cancel_r, hover[0]);
         Button::new(&self.ok, ButtonKind::Primary).size(CONFIRM_TEXT).paint(cv, text, self.ok_r, hover[1]);
@@ -696,6 +759,19 @@ mod tests {
         assert_eq!(place((300.0, 200.0), 400.0, 300.0), (12.0, 12.0, 276.0, 176.0));
         let b = body((0.0, 0.0, 400.0, 300.0));
         assert_eq!(b, (PAD, TITLE_H, 400.0 - 2.0 * PAD, 300.0 - TITLE_H - BUTTON_H - 2.0 * PAD + 4.0));
+    }
+
+    #[test]
+    fn a_question_is_the_title_and_the_rest_its_text() {
+        let cut = |s: &str| {
+            let (a, b) = Words::split(s);
+            (s[..a].to_string(), s[b..].to_string())
+        };
+        assert_eq!(cut("Delete \"A?b\"? It goes to the trash."), ("Delete \"A?b\"?".into(), "It goes to the trash.".into()));
+        assert_eq!(cut("Name\nOf the folder"), ("Name".into(), "Of the folder".into()));
+        assert_eq!(cut("New name"), ("New name".into(), String::new()));
+        let long = "a word and ".repeat(12);
+        assert_eq!(cut(&long).0, "");
     }
 
     fn key(code: u32, ch: Option<char>) -> Key {

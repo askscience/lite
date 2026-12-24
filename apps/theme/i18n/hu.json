@@ -205,5 +205,21 @@
   "lite.theme.key.overview.backdrop": "Háttér",
   "lite.theme.key.overview.desk": "Panelek",
   "lite.theme.key.overview.tile": "Csempék",
-  "lite.theme.key.overview.faded": "Árnyalat"
+  "lite.theme.key.overview.faded": "Árnyalat",
+  "lite.theme.key.style.content_color": "Szín a tartalomból",
+  "lite.theme.choice.style.content_color.full": "Teljes",
+  "lite.theme.choice.style.content_color.soft": "Lágy",
+  "lite.theme.choice.style.content_color.off": "Ki",
+  "lite.theme.key.palette.tone": "Az oldal második tónusa",
+  "lite.theme.key.palette.soft": "Lágy kitöltés",
+  "lite.theme.key.palette.soft2": "Erősebb lágy kitöltés",
+  "lite.theme.key.palette.key": "Fő gomb",
+  "lite.theme.key.palette.on_key": "A fő gomb ikonja",
+  "lite.theme.key.control.button_danger_text": "Veszélyt jelző gombok szövege",
+  "lite.theme.key.control.chip": "Címkék",
+  "lite.theme.key.control.chip_text": "A kijelölt címke szövege",
+  "lite.theme.key.control.accent_soft": "Lágy kiemelő kitöltés",
+  "lite.theme.key.control.round_hover": "Kerek gomb az egér alatt",
+  "lite.theme.key.control.key_shadow": "A fő gomb árnyéka",
+  "lite.theme.key.control.menu": "Menük"
 }

@@ -1,7 +1,7 @@
-//! The search bar (LiteAura: `searchBar`): a pill with a magnifier at the start,
-//! a bare one-line field and, while it holds text, a clear button at the end.
-//! At rest the pill is a faint plate (`control.search`, `control.search_hover`
-//! under the pointer); focused it takes the field color and an accent ring.
+//! The search bar (LiteAura: `searchBar`): a field with a magnifier at the start
+//! and, while it holds text, a clear button at the end. At rest it is a soft plate
+//! (`control.search`, `control.search_hover` under the pointer); focused it takes the
+//! field color and an accent ring.
 //!
 //! ```ignore
 //! let parts = field::search_bar(cv, &mut text, r, &search, "Search contacts", hover, clear_hover);
@@ -10,7 +10,7 @@
 //! ```
 
 
-use super::TextField;
+use super::{TextField, INSET};
 use crate::button::IconButton;
 use crate::access::{self, Info, Role};
 use crate::canvas::{fill_rrect, Canvas};
@@ -24,6 +24,9 @@ use crate::theme;
 pub const SEARCH_H: f32 = 34.0;
 /// Text size of the search field.
 const SIZE: f32 = 13.5;
+/// Where the magnifier's middle and the text are, from the left edge.
+const GLASS: f32 = 23.0;
+const TEXT: f32 = 41.0;
 /// The clear button's side.
 const CLEAR: f32 = 28.0;
 
@@ -31,7 +34,7 @@ const CLEAR: f32 = 28.0;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SearchParts {
     /// The rectangle to hand to [`TextField::click`] and
-    /// [`TextField::paint_bare`] (its text starts 10 px in).
+    /// [`TextField::paint_bare`] (its text starts [`super::INSET`] px in).
     pub field: R,
     /// The clear button, while there is text.
     pub clear: Option<R>,
@@ -39,13 +42,13 @@ pub struct SearchParts {
 
 /// The parts of a search bar laid out in `r`, with or without text.
 pub fn search_parts(r: R, has_text: bool) -> SearchParts {
-    let text_x = r.0 + r.3 * 0.9 + 2.0;
+    let text_x = r.0 + TEXT;
     let clear = has_text.then(|| (r.0 + r.2 - 3.0 - CLEAR, r.1 + (r.3 - CLEAR) / 2.0, CLEAR, CLEAR));
     let end = match clear {
-        Some(c) => c.0 + 10.0,
-        None => r.0 + r.2 - 12.0 + 10.0,
+        Some(c) => c.0 + INSET,
+        None => r.0 + r.2 - 12.0 + INSET,
     };
-    let x = text_x - 10.0;
+    let x = text_x - INSET;
     SearchParts { field: (x, r.1, (end - x).max(20.0), r.3), clear }
 }
 
@@ -58,7 +61,7 @@ pub fn search_bar(cv: &mut Canvas, text: &mut Text, r: R, f: &TextField, placeho
         return parts;
     }
     let th = theme::current();
-    let radius = r.3 / 2.0;
+    let radius = super::radius(r.3);
     let focused = f.focused && !access::elsewhere();
     if focused {
         super::frame(cv, r, radius, true);
@@ -66,7 +69,7 @@ pub fn search_bar(cv: &mut Canvas, text: &mut Text, r: R, f: &TextField, placeho
         fill_rrect(cv, r.0, r.1, r.2, r.3, radius, mix(th.color("control.search"), th.color("control.search_hover"), hover));
     }
     let icon = if focused { th.color("palette.text") } else { th.color("palette.muted") };
-    icons::search(cv, r.0 + r.3 * 0.45 + 2.0, r.1 + r.3 / 2.0, 16.0, icon);
+    icons::search(cv, r.0 + GLASS, r.1 + r.3 / 2.0, 16.0, icon);
     // The placeholder ends in an ellipsis inside the pill, never under the clear
     // button or a control beside it (typed text is clipped by the field).
     access::add(cv, r, || Info::new(Role::Field, placeholder).on(f.focused));
@@ -77,7 +80,7 @@ pub fn search_bar(cv: &mut Canvas, text: &mut Text, r: R, f: &TextField, placeho
     if f.is_empty() && !placeholder.is_empty() {
         let fr = parts.field;
         let base = (fr.1 + fr.3 / 2.0 + SIZE * 0.36).round();
-        text.draw_fit(cv, placeholder, fr.0 + 10.0, base, SIZE, Weight::Regular, th.color("palette.faint"), (fr.2 - 18.0).max(0.0));
+        text.draw_fit(cv, placeholder, fr.0 + INSET, base, SIZE, Weight::Regular, th.color("palette.muted"), (fr.2 - 2.0 * INSET).max(0.0));
     }
     if let Some(c) = parts.clear {
         IconButton::new("ui/close").size(16.0).color(th.color("palette.muted")).paint(cv, c, clear_hover);
@@ -94,13 +97,13 @@ mod tests {
         let r = (100.0, 10.0, 240.0, SEARCH_H);
         let empty = search_parts(r, false);
         assert_eq!(empty.clear, None);
-        // The text starts after the magnifier (0.9 of the height, plus 2).
-        assert!((empty.field.0 + 10.0 - (100.0 + SEARCH_H * 0.9 + 2.0)).abs() < 1e-3);
+        // The text starts after the magnifier.
+        assert!((empty.field.0 + INSET - (100.0 + TEXT)).abs() < 1e-3);
         // and ends 12 px before the pill's end.
-        assert!((empty.field.0 + empty.field.2 - 10.0 - (340.0 - 12.0)).abs() < 1e-3);
+        assert!((empty.field.0 + empty.field.2 - INSET - (340.0 - 12.0)).abs() < 1e-3);
         let full = search_parts(r, true);
         let c = full.clear.unwrap();
         assert_eq!(c, (340.0 - 3.0 - CLEAR, 10.0 + (SEARCH_H - CLEAR) / 2.0, CLEAR, CLEAR));
-        assert!(full.field.0 + full.field.2 - 10.0 <= c.0 + 0.01);
+        assert!(full.field.0 + full.field.2 - INSET <= c.0 + 0.01);
     }
 }
