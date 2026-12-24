@@ -841,6 +841,15 @@ impl Photos {
         }
     }
 
+    /// The page scrolled, or is on its way: its pixels move.
+    pub fn mark_scrolled(&mut self, cx: &mut Cx<Self>) {
+        if view::barred(self) == self.barred {
+            cx.mark_scroll(self.id, self.lay.body, &self.scroll);
+        } else {
+            self.mark_page(cx);
+        }
+    }
+
     /// Source of the pictures of `ids`, read from the store in one query for
     /// those not known yet.
     pub fn ensure_sources(&mut self, ids: &[i64]) {
@@ -1909,12 +1918,8 @@ impl App for Photos {
         for h in running {
             self.mark_hit(cx, h);
         }
-        if self.side.running() {
-            cx.mark_area(self.id, self.side.area());
-        }
-        if self.scroll.running() {
-            self.mark_page(cx);
-        }
+        self.side.mark(cx, self.id);
+        self.mark_scrolled(cx);
         if self.chips.running() {
             cx.mark_area(self.id, view::chips_view(self));
         }

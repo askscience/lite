@@ -319,19 +319,19 @@ impl Monitor {
         }
         if self.live(Pane::List) && inside(self.list_body(), x, y) {
             if self.list_scroll.by(dy) {
-                cx.mark_area(self.id, self.list_body());
+                cx.mark_scroll(self.id, self.list_body(), &self.list_scroll);
             }
         } else if self.live(Pane::Detail) && inside(self.detail_body(), x, y) && self.detail_scroll.by(dy) {
-            cx.mark_area(self.id, self.detail_body());
+            cx.mark_scroll(self.id, self.detail_body(), &self.detail_scroll);
         }
     }
 
     pub fn tick_list(&mut self, cx: &mut Cx<Self>) {
-        if self.list_scroll.running() {
-            cx.mark_area(self.id, self.list_body());
+        if self.live(Pane::List) {
+            cx.mark_scroll(self.id, self.list_body(), &self.list_scroll);
         }
-        if self.detail_scroll.running() {
-            cx.mark_area(self.id, self.detail_body());
+        if self.live(Pane::Detail) {
+            cx.mark_scroll(self.id, self.detail_body(), &self.detail_scroll);
         }
     }
 
@@ -342,13 +342,13 @@ impl Monitor {
             keys::code::DOWN => 1,
             keys::code::PAGE_UP => {
                 if self.list_scroll.by(-self.list_body().3 * 0.9) {
-                    cx.mark_area(self.id, self.list_body());
+                    cx.mark_scroll(self.id, self.list_body(), &self.list_scroll);
                 }
                 return;
             }
             keys::code::PAGE_DOWN => {
                 if self.list_scroll.by(self.list_body().3 * 0.9) {
-                    cx.mark_area(self.id, self.list_body());
+                    cx.mark_scroll(self.id, self.list_body(), &self.list_scroll);
                 }
                 return;
             }
@@ -382,6 +382,7 @@ impl Monitor {
 
     fn paint_list(&mut self, cv: &mut Canvas) {
         let l = self.lay.list;
+        self.list_scroll.pane(cv, self.list_body());
         if !cv.visible(l.0, l.1, l.2, l.3) {
             return;
         }
@@ -437,6 +438,7 @@ impl Monitor {
 
     fn paint_detail(&mut self, cv: &mut Canvas) {
         let d = self.lay.detail;
+        self.detail_scroll.pane(cv, self.detail_body());
         if !cv.visible(d.0, d.1, d.2, d.3) {
             return;
         }

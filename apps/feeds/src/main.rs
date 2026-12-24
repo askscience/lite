@@ -1184,6 +1184,17 @@ impl Feeds {
         }
     }
 
+    /// The page scrolled, or is on its way: its pixels move.
+    fn mark_scrolled(&mut self, cx: &mut Cx<Self>) {
+        if self.barred() != self.was_barred {
+            self.mark_page(cx);
+        } else if self.art.is_some() {
+            cx.mark_scroll(self.id, self.lay.art, &self.art_scroll);
+        } else if self.lay.list {
+            cx.mark_scroll(self.id, self.lay.body, &self.list_scroll);
+        }
+    }
+
     /// All the window can do beside the open article.
     pub fn head_actions(&self) -> Vec<Action<'static, Act>> {
         vec![
@@ -1287,7 +1298,7 @@ impl Feeds {
         } else {
             if self.lay.rail {
                 if self.lay.narrow {
-                    lite_ui::head::tone_down(cv, (0.0, 0.0, self.w, 330.0));
+                    lite_ui::head::still_tone(cv, (0.0, 0.0, self.w, 330.0));
                 }
                 self.paint_side(cv, &mut hits);
             }
@@ -1977,7 +1988,7 @@ impl Feeds {
     fn scroll_page(&mut self, cx: &mut Cx<Self>, dy: f32) {
         if self.art.is_some() {
             if self.art_scroll.by(dy) {
-                self.mark_page(cx);
+                self.mark_scrolled(cx);
             }
         } else if self.lay.list && self.list_scroll.by(dy) {
             self.list_scrolled(cx);
@@ -2060,7 +2071,7 @@ impl Feeds {
 
     /// The list scrolled: rows scrolled past are read, the next page loads near the end.
     fn list_scrolled(&mut self, cx: &mut Cx<Self>) {
-        self.mark_page(cx);
+        self.mark_scrolled(cx);
         self.read_scrolled_past(cx);
         let off = self.list_scroll.offset();
         if self.has_more && off + self.lay.body.3 > self.list.height - 400.0 {
@@ -2266,7 +2277,7 @@ impl App for Feeds {
                 }
                 if self.lay.rail && inside(self.lay.side, x, y) {
                     if self.side_scroll.by(dy) {
-                        cx.mark_area(id, self.lay.side);
+                        cx.mark_scroll(id, self.lay.side, &self.side_scroll);
                     }
                 } else {
                     self.scroll_page(cx, dy);
@@ -2351,15 +2362,13 @@ impl App for Feeds {
         for h in running {
             self.mark_hit(cx, h);
         }
-        if self.side_scroll.running() {
-            cx.mark_area(self.id, self.lay.side);
+        if self.lay.rail {
+            cx.mark_scroll(self.id, self.lay.side, &self.side_scroll);
         }
         if self.list_scroll.running() {
             self.list_scrolled(cx);
         }
-        if self.art_scroll.running() {
-            self.mark_page(cx);
-        }
+        self.mark_scrolled(cx);
         if self.dialog_scrolling() {
             cx.mark(self.id);
         }

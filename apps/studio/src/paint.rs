@@ -157,6 +157,9 @@ impl Studio {
                 continue;
             }
             let a = view.area;
+            if v == V::Browser {
+                view.sy.pane(cv, view.zone_rect(Zone::Main));
+            }
             if !cv.visible(a.0, a.1, a.2, a.3) {
                 continue;
             }

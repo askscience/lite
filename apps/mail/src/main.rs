@@ -1528,6 +1528,15 @@ impl Mail {
         }
     }
 
+    /// The message scrolled, or is on its way: its pixels move.
+    fn mark_scrolled(&mut self, cx: &mut Cx<Self>) {
+        if self.is_barred() == self.barred {
+            cx.mark_scroll(self.id, self.lay.reader, &self.reader_scroll);
+        } else {
+            self.mark_reader(cx);
+        }
+    }
+
     /// What the top has: the way back, the search, the filters, Sync, the accounts and a
     /// new message.
     fn fill(&self) -> Fill<'static, Hit> {
@@ -2134,7 +2143,7 @@ impl Mail {
             code::PAGE_DOWN | code::PAGE_UP => {
                 let dy = if k.code == code::PAGE_DOWN { 1.0 } else { -1.0 } * (self.lay.reader.3 - 60.0).max(60.0);
                 if self.reader_scroll.by(dy) {
-                    self.mark_reader(cx);
+                    self.mark_scrolled(cx);
                 }
                 return;
             }
@@ -2231,7 +2240,7 @@ impl Mail {
 
     /// The list scrolled: the next page loads near the end.
     fn list_scrolled(&mut self, cx: &mut Cx<Self>) {
-        cx.mark_area(self.id, self.lay.list_body);
+        cx.mark_scroll(self.id, self.lay.list_body, &self.list_scroll);
         let off = self.list_scroll.offset();
         if (self.rows.len() as i64) < self.total && off + self.lay.list_body.3 > self.list.height - 600.0 {
             self.load_more();
@@ -2492,14 +2501,14 @@ impl Mail {
                     }
                 } else if inside(l.rail, x, y) && self.pane_live(Pane::Rail) && !(l.stacked && self.panes.top() != Pane::Rail) {
                     if self.rail_scroll.by(dy) {
-                        cx.mark_area(id, self.lay.rail);
+                        cx.mark_scroll(id, self.lay.folders, &self.rail_scroll);
                     }
                 } else if inside(l.list_body, x, y) && self.pane_live(Pane::List) && (!l.stacked || self.panes.top() == Pane::List) {
                     if self.list_scroll.by(dy) {
                         self.list_scrolled(cx);
                     }
                 } else if inside(l.reader, x, y) && self.pane_live(Pane::Reader) && self.reader_scroll.by(dy) {
-                    self.mark_reader(cx);
+                    self.mark_scrolled(cx);
                 }
             }
             _ => {}
@@ -2736,14 +2745,16 @@ impl App for Mail {
         if self.manager.as_mut().is_some_and(|m| m.running()) || self.signature.as_mut().is_some_and(|s| s.running()) {
             cx.mark(self.id);
         }
-        if self.rail_scroll.running() {
-            cx.mark_area(self.id, self.lay.rail);
+        if self.pane_live(Pane::Rail) {
+            cx.mark_scroll(self.id, self.lay.folders, &self.rail_scroll);
         }
         if self.list_scroll.running() {
             self.list_scrolled(cx);
+        } else if self.pane_live(Pane::List) {
+            cx.mark_scroll(self.id, self.lay.list_body, &self.list_scroll);
         }
-        if self.reader_scroll.running() {
-            self.mark_reader(cx);
+        if self.pane_live(Pane::Reader) {
+            self.mark_scrolled(cx);
         }
         if self.setup_scroll.running() {
             cx.mark(self.id);

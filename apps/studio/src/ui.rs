@@ -459,6 +459,7 @@ fn hbar(cv: &mut Canvas, r: R, off: f32, content: f32, view: f32) {
     }
     let w = (r.2 * view / content).max(24.0);
     let x = r.0 + (r.2 - w) * (off / (content - view)).clamp(0.0, 1.0);
+    lite_ui::slide::fixed(cv, (r.0, r.1 + r.3 - 5.0, r.2, 3.0), false);
     fill_rrect(cv, x, r.1 + r.3 - 5.0, w, 3.0, 1.5, theme::current().color("control.scrollbar"));
 }
 

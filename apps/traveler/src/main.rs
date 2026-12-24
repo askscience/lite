@@ -940,6 +940,13 @@ impl Traveler {
         }
     }
 
+    /// The panel scrolled, or is on its way: its pixels move.
+    pub fn mark_panel(&self, cx: &mut Cx<Self>) {
+        if let Some(w) = self.win {
+            cx.mark_scroll(w, self.col.view(), &self.col.scroll);
+        }
+    }
+
     pub fn mark_all(&self, cx: &mut Cx<Self>) {
         if let Some(w) = self.win {
             cx.mark(w);
@@ -1222,8 +1229,8 @@ impl App for Traveler {
         if self.view.tick() {
             self.mark(cx, self.map_r);
         }
-        if self.col.scroll.running() {
-            self.mark(cx, self.panel_r);
+        if self.shows(Pane::Panel) {
+            self.mark_panel(cx);
         }
         if self.toast.expire(now) {
             self.mark_all(cx);

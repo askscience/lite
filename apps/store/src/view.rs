@@ -159,6 +159,7 @@ impl Store {
         self.tags.set_active(active);
         self.tags.place(&self.text, (0.0, 0.0, 0.0, 0.0));
         self.tags.view = if self.barred { (0.0, top::H, self.w, (self.h - top::H).max(0.0)) } else { body };
+        self.scroll.pane(cv, body);
         clipped(cv, body, |cv| {
             if !matches!(self.page(), Page::Home | Page::App(_) | Page::UpdatesList) {
                 head::tone_down(cv, (0.0, -off, self.w, 280.0));
@@ -915,6 +916,7 @@ impl Store {
         let Some(d) = self.index.as_ref().and_then(|ix| ix.detail(i)) else { return };
         let Some(s) = d.shots.get(k) else { return };
         overlay::veil(cv, (0.0, 0.0, self.w, self.h));
+        lite_ui::slide::fixed(cv, (0.0, 0.0, self.w, self.h), false);
         fill_rect(cv, 0.0, 0.0, self.w, self.h, fade(Color::BLACK, 0.55));
         let pad = if self.compact { 12.0 } else { 56.0 };
         let (bw, bh) = (self.w - 2.0 * pad, self.h - 2.0 * pad - 30.0);

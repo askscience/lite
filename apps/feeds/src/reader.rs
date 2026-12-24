@@ -176,6 +176,7 @@ impl Feeds {
                 hits.push(((r.0, r.1 - off, r.2, r.3), Hit::HeadAct(i as u8)));
             }
         }
+        self.art_scroll.pane(cv, b);
         if !cv.visible(b.0, b.1, b.2, b.3) {
             return;
         }

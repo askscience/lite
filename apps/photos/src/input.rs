@@ -178,10 +178,10 @@ impl Photos {
                         let next = self.level.step(if dy < 0.0 { 1 } else { -1 });
                         self.set_level(cx, next);
                     } else if self.scroll.by(dy) {
-                        self.mark_page(cx);
+                        self.mark_scrolled(cx);
                     }
                 } else if self.side.wheel(x, y, dy) {
-                    cx.mark_area(self.id, self.side.area());
+                    self.side.mark(cx, self.id);
                 }
             }
             _ => {}
@@ -663,7 +663,7 @@ impl Photos {
             (code::PAGE_DOWN, _) | (code::PAGE_UP, _) => {
                 let dy = self.lay.body.3 * 0.9 * if k.code == code::PAGE_DOWN { 1.0 } else { -1.0 };
                 if self.scroll.by(dy) {
-                    self.mark_page(cx);
+                    self.mark_scrolled(cx);
                 }
             }
             (code::HOME, _) => {
@@ -704,7 +704,7 @@ impl Photos {
             "scroll" => {
                 let dy: f32 = arg.parse().unwrap_or(400.0);
                 if self.scroll.by(dy) {
-                    self.mark_page(cx);
+                    self.mark_scrolled(cx);
                 }
             }
             "jump" => {

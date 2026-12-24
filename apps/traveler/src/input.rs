@@ -612,8 +612,11 @@ impl Traveler {
                     }
                 } else if self.shows(Pane::Panel) && inside(self.panel_r, x, y) {
                     if self.col.scroll.by(dy) {
-                        self.ac.close();
-                        self.mark(cx, self.panel_r);
+                        if self.ac.is_open() {
+                            self.ac.close();
+                            self.mark(cx, self.panel_r);
+                        }
+                        self.mark_panel(cx);
                     }
                 } else if inside(self.map_r, x, y) {
                     let on = self.nav.as_ref().is_some_and(|n| n.follow);

@@ -621,6 +621,7 @@ fn paint_body(p: &mut Photos, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>, want: &
     }
     p.tags.view = if barred(p) { (body.0, body.1 + top::H, body.2, (body.3 - top::H).max(0.0)) } else { body };
     p.tags.shift_to(p.lay.tags_y + dy);
+    p.scroll.pane(cv, body);
     clipped(cv, body, |cv| {
         if p.view.is_grid() {
             paint_head(p, cv);
@@ -715,6 +716,14 @@ fn paint_grid(p: &mut Photos, cv: &mut Canvas, want: &mut Vec<(i64, u32)>) {
     let (top, bottom) = (clip.1.max(body.1) - y0, (clip.1 + clip.3).min(body.1 + body.3) - y0);
     let cell = p.grid.cell;
     let cs = cell.round() as u32;
+    // What is missing in all of the view: the list replaces the last one, and a step of the
+    // scroll paints a strip only.
+    if let Some(th) = p.thumbs.as_mut() {
+        let from = model::first_row_at(&p.grid.rows, body.1 - y0);
+        for row in p.grid.rows[from..].iter().take_while(|r| r.top < body.1 + body.3 - y0).filter(|r| !r.header) {
+            want.extend(p.rows[row.start..row.end].iter().filter(|r| !th.failed(r.id) && th.get(r.id, cs).is_none()).map(|r| (r.id, cs)));
+        }
+    }
     let gap = p.grid.gap;
     let round = Shape::Square.radius(cell);
     let white = rgba(255, 255, 255, 1.0);
@@ -753,8 +762,6 @@ fn paint_grid(p: &mut Photos, cv: &mut Canvas, want: &mut Vec<(i64, u32)>) {
                     fill_rrect(cv, x, yy, cell, cell, round, cell_bg);
                     if p.thumbs.as_ref().is_some_and(|t| t.failed(r.id)) {
                         icon::draw(cv, if r.video { "ui/video" } else { "ui/image" }, x + cell / 2.0, yy + cell / 2.0, 22.0, muted);
-                    } else {
-                        want.push((r.id, cs));
                     }
                 }
             }
@@ -793,11 +800,12 @@ fn paint_cards(p: &mut Photos, cv: &mut Canvas, want: &mut Vec<(i64, u32)>) {
     if is_empty(p) {
         return paint_empty(p, cv);
     }
-    let dy = p.lay.body.1 - p.scroll.offset();
+    let body = p.lay.body;
+    let dy = body.1 - p.scroll.offset();
     for i in 0..p.lay.cards.len() {
         let c = p.lay.cards[i];
         let r = (c.0, c.1 + dy, c.2, c.3);
-        if !cv.visible(r.0 - 4.0, r.1 - 4.0, r.2 + 8.0, r.3 + 8.0) {
+        if r.1 >= body.1 + body.3 || r.1 + r.3 <= body.1 {
             continue;
         }
         let (cover, name, n, h, fallback) = if p.view.kind == Kind::Albums {
@@ -813,6 +821,9 @@ fn paint_cards(p: &mut Photos, cv: &mut Canvas, want: &mut Vec<(i64, u32)>) {
             if !p.thumbs.as_ref().is_some_and(|t| t.failed(id)) {
                 want.push((id, side));
             }
+        }
+        if !cv.visible(r.0 - 4.0, r.1 - 4.0, r.2 + 8.0, r.3 + 8.0) {
+            continue;
         }
         let sub = items(n.max(0) as usize);
         media::Card { art: art.as_deref(), icon: fallback, title: name, sub: &sub, shape: Shape::Square, current: false, progress: 0.0, play: None, lifts: true, long: false, hover: p.fx.get(h) }.paint(cv, &mut p.text, r);

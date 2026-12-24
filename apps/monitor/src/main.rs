@@ -661,6 +661,15 @@ impl Monitor {
         cx.mark_area(self.id, self.body());
     }
 
+    /// The page scrolled, or is on its way: its pixels move.
+    fn mark_scrolled(&mut self, cx: &mut Cx<Self>) {
+        if self.bar() == self.barred {
+            cx.mark_scroll(self.id, self.body(), &self.ov_scroll);
+        } else {
+            self.mark_page(cx);
+        }
+    }
+
     fn set_spot(&mut self, cx: &mut Cx<Self>, s: Option<Spot>) {
         if self.spot == s {
             return;
@@ -833,6 +842,7 @@ impl Monitor {
         }
         let fx = &self.fx;
         let hover = Hover { tile: |n| fx.get(Hit::Tile(n)), open: |n| fx.get(Hit::Open(n)), proc: |n, k| fx.get(Hit::Line(n, k)) };
+        self.ov_scroll.pane(cv, self.body());
         overview::paint(cv, &mut self.text, &self.page, -off, &self.series, &hover, self.spot, self.loc);
         let y = if self.barred { top::H } else { 0.0 };
         self.ov_scroll.paint_bar(cv, (0.0, y, self.w, self.h - y));
@@ -844,8 +854,8 @@ impl Monitor {
         for h in running {
             self.mark_hit(cx, h);
         }
-        if self.ov_scroll.running() && self.view == View::Overview {
-            self.mark_page(cx);
+        if self.view == View::Overview {
+            self.mark_scrolled(cx);
         }
         if self.view == View::Processes {
             self.tick_list(cx);
@@ -885,7 +895,7 @@ impl Monitor {
             }
             "scroll" => {
                 if self.ov_scroll.by(arg.parse().unwrap_or(400.0)) {
-                    self.mark_page(cx);
+                    self.mark_scrolled(cx);
                 }
             }
             "click" | "rclick" | "move" => {
@@ -1026,8 +1036,8 @@ impl App for Monitor {
                 match self.view {
                     View::Overview => {
                         if self.ov_scroll.by(dy) {
-                            self.spot = None;
-                            self.mark_page(cx);
+                            self.set_spot(cx, None);
+                            self.mark_scrolled(cx);
                         }
                     }
                     View::Processes => self.scroll_list(cx, x, y, dy),
