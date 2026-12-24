@@ -567,28 +567,34 @@ from the request to the first frame, median of eight openings after the first.
 
 | | 0.1.9 | Tone | Greys |
 |---|---|---|---|
-| launcher opens (first time) | 65 (130) ms | 67 (104) ms | 67 (110) ms |
-| a letter typed in it | 43.5 ms, 5 frames | 39.7 ms, 1 frame | 38.9 ms, 1 frame |
-| an arrow in it | 7.9 ms | 8.9 ms | 8.8 ms |
-| sound menu | 94 ms | 99 ms | 96 ms |
-| calendar menu | 36 ms | 41.5 ms | 37.5 ms |
-| network menu | 48 ms | 55 ms | 49 ms |
-| weather menu | 43 ms | 52 ms | 46 ms |
-| launcher, resident (its own) | 13.0 (3.4) MB | 13.9 (3.3) MB | 13.9 (3.3) MB |
-| lite-quick, resident (its own) | 14.0 (3.1) MB | 15.6 (4.1) MB | 15.3 (3.8) MB |
+| launcher opens | 65 ms | 43 ms | 40 ms |
+| launcher, first time after login | 137 ms | 128 ms | 125 ms |
+| a letter typed in it | 43 ms, 5 frames | 19 ms, 1 frame | 18 ms, 1 frame |
+| an arrow in it | 8.0 ms | 7.8 ms | 7.5 ms |
+| sound menu | 95 ms | 79 ms | 71 ms |
+| calendar menu | 34 ms | 20 ms | 18 ms |
+| network menu | 48 ms | 28 ms | 22 ms |
+| weather menu | 44 ms | 26 ms | 19 ms |
+| launcher, resident (its own) | 12.9 (3.4) MB | 13.3 (3.2) MB | 13.2 (3.2) MB |
+| lite-quick, resident (its own) | 13.7 (3.1) MB | 15.2 (4.0) MB | 14.8 (3.7) MB |
 
 - **A panel opens in one frame, and nothing is drawn at rest**: no frame and no
   clock tick in 6 s, open or closed. Only the calendar draws while open: its
   figure, once a second, about 4 ms.
-- **The wide shadow of a menu** reaches 68 px and cost more than the menu itself
-  (sound 126 ms, calendar 66, network 82, weather 80 in the first build).
+- **Half of every opening went into nothing**: `panel.menu_backdrop` is a clear
+  color, and it was blended over the whole screen. A clear color now returns at
+  once, and the loop for translucent ones is counted loops over arrays, which the
+  compiler turns into SSE2 lanes (before, half of it went byte by byte). It is in
+  `blend_px`, so every program has it.
+- **The wide shadow of a menu** reaches 68 px and cost more than the menu itself.
   `widgets::popup_shadow` computes it once around a small body, then copies the
   corners and repeats a row and a column. At a fractional scale it is still
   computed whole.
 - **The tone is not waited for.** The menu opens in the tone that window had the
   last time, or in none, and takes the answer in the fade.
-- **About half of the sound menu's time** passes before it draws: with a sound
-  server it asks `pactl` four times, as in 0.1.9 (here a stand-in script).
+- **Most of the sound menu's time** passes before it draws: with a sound server
+  it asks `pactl` four times, as in 0.1.9 (here a stand-in script). Its drawing
+  takes 29 ms of the 79.
 
 ## Top bar and status menus (lite-bar, lite-quick)
 

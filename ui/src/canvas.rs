@@ -434,16 +434,16 @@ fn blend_px(cv: &mut Canvas, x: i32, y: i32, w: i32, h: i32, c: Color) {
         }
         let (chunks, rest) = line.as_chunks_mut::<16>();
         for c in chunks {
-            let mut t = [0u16; 16];
-            for (t, b) in t.iter_mut().zip(c.iter()) {
-                *t = *b as u16 * inv + 128;
+            // Counted loops over arrays: what an iterator does here stays a call.
+            let (under, mut t) = (*c, [0u16; 16]);
+            for j in 0..16 {
+                t[j] = under[j] as u16 * inv + 128;
             }
             for t in &mut t {
                 *t = (*t + (*t >> 8)) >> 8;
             }
-            // No `array::map` here: it stays a call.
-            for ((b, t), s) in c.iter_mut().zip(t.iter()).zip(src16.iter()) {
-                *b = (*t as u8).wrapping_add(*s);
+            for j in 0..16 {
+                c[j] = (t[j] as u8).wrapping_add(src16[j]);
             }
         }
         for (j, b) in rest.iter_mut().enumerate() {
