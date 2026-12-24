@@ -10,6 +10,8 @@
 //! layout's text, except those marked `behind`, which sit between the slide
 //! background and the layout text (a full-bleed picture under a title).
 
+use std::sync::Arc;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -17,6 +19,8 @@ use lite_compat::errors::AppError;
 use lite_compat::odp;
 use lite_compat::odp_spec::{self as spec, Palette};
 use lite_compat::odp::Slide;
+
+use crate::foreign::{self, More, SlideMore};
 
 pub const MAX_SLIDES: usize = 200;
 pub const MAX_TEXT_LEN: usize = 10_000;
@@ -46,6 +50,9 @@ pub struct DeckSlide {
     pub image_side: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub elements: Vec<Element>,
+    /// A slide of another program's deck: what it stands on (see [`crate::foreign`]).
+    #[serde(skip)]
+    pub more: Option<Arc<SlideMore>>,
 }
 
 fn default_side() -> String {
@@ -141,6 +148,9 @@ pub struct Element {
     /// The first row is a header row (theme accent). Default true.
     #[serde(default = "yes", skip_serializing_if = "is_true")]
     pub header: bool,
+    /// What an object of another program has beyond these fields.
+    #[serde(skip)]
+    pub more: Option<Arc<More>>,
 }
 
 impl Default for Element {
@@ -169,13 +179,14 @@ impl Default for Element {
             stroke_width: 0.0,
             rows: Vec::new(),
             header: true,
+            more: None,
         }
     }
 }
 
 impl DeckSlide {
     pub fn from_base(base: Slide) -> Self {
-        DeckSlide { base, image_side: default_side(), elements: Vec::new() }
+        DeckSlide { base, image_side: default_side(), elements: Vec::new(), more: None }
     }
 
     /// A blank slide of the default layout (what `{}` deserialises to).
@@ -247,6 +258,11 @@ pub fn new_element_id() -> String {
 
 /// An element as stored, or `None` for an unknown kind.
 pub fn canonical_element(e: Element) -> Option<Element> {
+    if e.more.is_some() {
+        let mut e = e;
+        foreign::settle(&mut e);
+        return Some(e);
+    }
     let kind = e.kind.trim().to_ascii_lowercase();
     if !KINDS.contains(&kind.as_str()) {
         return None;
@@ -349,10 +365,11 @@ pub fn canonical_slide(s: DeckSlide) -> DeckSlide {
         ..b
     };
     let mut seen = std::collections::HashSet::new();
+    let most = if s.more.is_some() { usize::MAX } else { MAX_ELEMENTS };
     let elements = s
         .elements
         .into_iter()
-        .take(MAX_ELEMENTS)
+        .take(most)
         .filter_map(canonical_element)
         .map(|mut e| {
             if !seen.insert(e.id.clone()) {
@@ -362,7 +379,7 @@ pub fn canonical_slide(s: DeckSlide) -> DeckSlide {
             e
         })
         .collect();
-    DeckSlide { base, image_side: clean_choice(&s.image_side, SIDES, "none"), elements }
+    DeckSlide { base, image_side: clean_choice(&s.image_side, SIDES, "none"), elements, more: s.more }
 }
 
 /// Stored slides JSON → canonical slides (a damaged value reads as empty).
@@ -390,7 +407,7 @@ pub fn validate_slides(slides: &[DeckSlide]) -> Result<(), AppError> {
         {
             return Err(AppError::BadRequest(format!("Slide text is too long (max {MAX_TEXT_LEN} chars)")));
         }
-        if s.elements.len() > MAX_ELEMENTS {
+        if s.more.is_none() && s.elements.len() > MAX_ELEMENTS {
             return Err(AppError::BadRequest(format!("Too many objects on one slide (max {MAX_ELEMENTS})")));
         }
     }

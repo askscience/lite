@@ -1,8 +1,8 @@
 //! `lite-impress --mcp`: Impress's tools for AI clients, over MCP on stdin and stdout
 //! (docs/mcp.md). Ported from LiteAura's Impress agent tools: the same names, aliases,
 //! parameters and results, on the user's files instead of a table. `deck_id` is a
-//! file's path (or its title). A deck another program made loses its design when it
-//! is written: refused unless told `allow_loss`.
+//! file's path (or its title). A deck another program made keeps its design: its text
+//! and objects are changed in its own file.
 
 use std::path::{Path, PathBuf};
 
@@ -15,6 +15,7 @@ use lite_ui::text::Text;
 use serde_json::{json, Value};
 
 use crate::doc::{self, Doc, Format, Pictures, State};
+use crate::foreign::edit;
 use crate::{stage, APP, STORE};
 
 const INSTRUCTIONS: &str = include_str!("../mcp/instructions.md");
@@ -79,7 +80,7 @@ fn one_slide(v: &Value) -> DeckSlide {
         fit: 1.0,
     };
     let elements = v.get("elements").and_then(Value::as_array).map(|a| a.iter().map(one_element).collect()).unwrap_or_default();
-    model::canonical_slide(DeckSlide { base, image_side: word("image_side", "none"), elements })
+    model::canonical_slide(DeckSlide { base, image_side: word("image_side", "none"), elements, more: None })
 }
 
 /// A slide written over `old` keeps its objects and picture side unless it names them:
@@ -119,6 +120,8 @@ fn index_of(a: &Value) -> Option<usize> {
 struct Work {
     path: PathBuf,
     d: Doc,
+    /// The slides as they were read.
+    was: Vec<DeckSlide>,
 }
 
 impl Work {
@@ -128,8 +131,12 @@ impl Work {
 
     fn read(path: PathBuf) -> Result<Work, ToolError> {
         let l = doc::load(std::fs::read(&path)?).map_err(err)?;
+        if l.damaged {
+            return Err(err("the file is damaged: Impress can open what is left of it and save that as a new file"));
+        }
         let title = files::title_of(&path);
-        Ok(Work { d: Doc::opened(l, Some(path.clone()), &title), path })
+        let d = Doc::opened(l, Some(path.clone()), &title);
+        Ok(Work { was: if d.st.design.is_some() { d.st.slides.clone() } else { Vec::new() }, d, path })
     }
 
     fn reply(&self) -> Value {
@@ -140,14 +147,26 @@ impl Work {
         let st = &mut self.d.st;
         model::validate_slides(&st.slides).map_err(|e| err(e.to_string()))?;
         st.slides.iter_mut().for_each(|s| *s = model::canonical_slide(s.clone()));
-        let lost = self.d.losses();
-        if !lost.is_empty() && a.param_bool("allow_loss") != Some(true) {
-            let what: Vec<String> = lost.iter().map(|l| format!("{l:?}").to_lowercase()).collect();
+        let text = Text::new();
+        match self.d.st.design.clone() {
+            Some(d) => {
+                for s in &mut self.d.st.slides {
+                    // Boxes and text follow each other, as when typing in the window.
+                    let old = s.more.as_ref().and_then(|m| self.was.iter().find(|w| w.more.as_ref().is_some_and(|w| w.src == m.src)));
+                    if let Some(old) = old {
+                        edit::refit_all(&old.elements, &mut s.elements, d.unit, &text);
+                    }
+                }
+            }
+            None => self.d.st.slides.iter_mut().for_each(|s| s.base.fit = stage::fit(s, &text)),
+        }
+        let snap = self.d.snap();
+        let w = snap.written(self.d.format).map_err(err)?;
+        if !w.lost.is_empty() && a.param_bool("allow_loss") != Some(true) {
+            let what: Vec<String> = w.lost.iter().map(|l| format!("{l:?}").to_lowercase()).collect();
             return Err(err(format!("Saving \"{}\" would remove content ({}). Ask the user, then call again with allow_loss: true, or work on a copy from slide_export", self.d.title, what.join(", "))));
         }
-        let text = Text::new();
-        self.d.st.slides.iter_mut().for_each(|s| s.base.fit = stage::fit(s, &text));
-        let bytes = self.d.snap().encode(self.d.format).map_err(err)?;
+        let bytes = snap.sealed(w.bytes, self.d.format, false).map_err(err)?;
         STORE.write(&self.path, &bytes)?;
         changed(&self.path);
         Ok(())
@@ -167,14 +186,16 @@ impl Work {
                 let layout = if s.base.title.trim().is_empty() { "blank" } else { "content" };
                 s.base.layout = a.param_str("layout").unwrap_or_else(|| layout.into());
                 s.base.transition = "fade".into();
-                l.push(model::canonical_slide(s));
-                Ok(l.len() - 1)
+                let s = edit::from_plain(&self.d.st, model::canonical_slide(s), None, false);
+                self.d.st.slides.push(s);
+                Ok(self.d.st.slides.len() - 1)
             }
         }
     }
 
     /// Adds `e`, or with `element_id` changes the object that is there, and saves.
     fn place(mut self, i: usize, e: Element, fields: &Value, a: &Value) -> Result<Value, ToolError> {
+        let design = self.d.st.design.clone();
         let l = &mut self.d.st.slides[i].elements;
         let unknown = || err("unknown object kind");
         let want = element_id(a);
@@ -185,6 +206,9 @@ impl Work {
                 let kind = cur.kind.clone();
                 model::patch_element(&mut cur, fields);
                 cur.kind = kind;
+                if let Some(d) = &design {
+                    edit::named(&mut cur, d);
+                }
                 if !e.src.is_empty() {
                     cur.src = e.src;
                 }
@@ -194,7 +218,17 @@ impl Work {
             None if l.len() >= model::MAX_ELEMENTS => return Err(err(format!("Too many objects on one slide (max {})", model::MAX_ELEMENTS))),
             None => {
                 let e = model::canonical_element(e).ok_or_else(unknown)?;
-                l.push(e);
+                l.push(match &design {
+                    Some(d) => {
+                        let covers = e.kind == "image" && e.fit == "cover";
+                        let mut e = lite_impress_core::foreign::adopt(e, d);
+                        if let Some(p) = self.d.pictures.get(e.src.trim_start_matches("media:")).filter(|_| covers) {
+                            edit::cover(&mut e, (p.width, p.height));
+                        }
+                        e
+                    }
+                    None => e,
+                });
                 (l[l.len() - 1].id.clone(), false)
             }
         };
@@ -243,8 +277,8 @@ fn create(a: &Value) -> Result<Value, ToolError> {
         slides.push(model::canonical_slide(s));
     }
     let path = files::free_path(&files::documents(), &files::file_name(&title, "odp"));
-    let d = Doc::of(State { theme, slides }, Pictures::new(), &files::title_of(&path));
-    let mut w = Work { path, d };
+    let d = Doc::of(State { theme, slides, design: None }, Pictures::new(), &files::title_of(&path));
+    let mut w = Work { path, d, was: Vec::new() };
     w.save(a)?;
     let mut v = w.reply();
     v["theme"] = json!(w.d.st.theme);
@@ -258,14 +292,18 @@ fn write(a: &Value) -> Result<Value, ToolError> {
     }
     let mut w = Work::open(a)?;
     let old = std::mem::take(&mut w.d.st.slides);
-    w.d.st.slides = new
+    let slides = new
         .into_iter()
         .enumerate()
         .map(|(i, (mut s, raw))| {
+            if w.d.st.design.is_some() {
+                return edit::from_plain(&w.d.st, s, old.get(i), raw.get("elements").is_some());
+            }
             keep_objects(&mut s, &raw, old.get(i));
             s
         })
         .collect();
+    w.d.st.slides = slides;
     if let Some(t) = a.param_str("theme").filter(|t| !t.trim().is_empty()) {
         w.d.st.theme = normalize_theme(&t);
     }
@@ -277,10 +315,17 @@ fn edit(a: &Value) -> Result<Value, ToolError> {
     let raw = a.get("slide").filter(|s| s.is_object()).ok_or_else(|| err("slide required: the slide object"))?;
     let mut s = one_slide(raw);
     let mut w = Work::open(a)?;
+    let index = a.param_u32("index").map(|i| i as usize);
+    if w.d.st.design.is_some() {
+        let old = index.and_then(|i| w.d.st.slides.get(i));
+        s = edit::from_plain(&w.d.st, s, old, raw.get("elements").is_some());
+    }
     let l = &mut w.d.st.slides;
     let at = match a.param_u32("index").map(|i| i as usize) {
         Some(i) if i < l.len() => {
-            keep_objects(&mut s, raw, l.get(i));
+            if s.more.is_none() {
+                keep_objects(&mut s, raw, l.get(i));
+            }
             l[i] = s;
             i
         }
@@ -301,8 +346,9 @@ fn read(a: &Value) -> Result<Value, ToolError> {
     let mut v = w.reply();
     v["theme"] = json!(w.d.st.theme);
     v["slides"] = json!(w.d.st.slides);
-    if !w.d.lost.is_empty() {
-        v["note"] = json!("Another program made this deck: writing it needs allow_loss and drops its design.");
+    if let Some(d) = &w.d.st.design {
+        v["note"] = json!("Another program made this deck, with a design of its own: its text is in the elements. Change that with slide_element; slide_edit without an index adds a slide from title, bullets, columns or body on the deck's own layouts. The theme does not apply.");
+        v["page"] = json!({ "w": model::PAGE_W, "h": d.height.round() });
     }
     v["hint"] = json!("Change or add one slide with slide_edit, an object (elements, by id) with slide_element; slide_write only for a complete rewrite.");
     Ok(v)
@@ -367,6 +413,8 @@ fn image(a: &Value) -> Result<Value, ToolError> {
     let mut e = Element { kind: "image".into(), alt, ..Default::default() };
     let mut fields = a.clone();
     if let Some((x, y, pw, ph, behind, fit, side)) = preset {
+        let (tall, rich) = w.d.st.design.as_ref().map_or((1.0, false), |d| (d.height / model::PAGE_H, true));
+        let (y, ph, side) = (y * tall, ph * tall, if rich { "none" } else { side });
         (e.x, e.y, e.w, e.h, e.behind, e.fit) = (x, y, pw, ph, behind, fit.into());
         let size = if size.0 > 0 { size } else { w.d.st.slides[i].elements.iter().find(|x| Some(&x.id) == changing.as_ref()).and_then(|x| w.d.pictures.get(x.src.trim_start_matches("media:"))).map_or((0, 0), |p| (p.width, p.height)) };
         if fit == "contain" && size.0 > 0 && size.1 > 0 {
@@ -405,7 +453,8 @@ fn table(a: &Value) -> Result<Value, ToolError> {
     let mut w = Work::open(a)?;
     let i = w.slide(a)?;
     let b = &w.d.st.slides[i].base;
-    let top = if !b.title.trim().is_empty() || matches!(b.layout.as_str(), "content" | "two-column") { 120.0 } else { 40.0 };
+    let titled = w.d.st.slides[i].elements.iter().any(|e| !e.text.is_empty() && e.y < 80.0);
+    let top = if titled || !b.title.trim().is_empty() || matches!(b.layout.as_str(), "content" | "two-column") { 120.0 } else { 40.0 };
     let h = (rows.len().max(1) as f64 * 30.0).min(330.0 - top).max(40.0);
     let mut e = Element { x: 52.0, y: top, w: 536.0, h, header: true, ..Default::default() };
     let mut fields = a.clone();
@@ -442,6 +491,7 @@ fn element(a: &Value) -> Result<Value, ToolError> {
     let id = element_id(a).ok_or_else(|| err("element_id required"))?;
     let action = a.param_str("action").unwrap_or_else(|| "update".into()).to_ascii_lowercase();
     let mut w = Work::open(a)?;
+    let design = w.d.st.design.clone();
     let l = &mut w.d.st.slides;
     let i = index_of(a).filter(|i| *i < l.len()).or_else(|| l.iter().position(|s| s.elements.iter().any(|e| e.id == id))).ok_or_else(|| err("index required: the 0-based slide"))?;
     let s = &mut l[i];
@@ -454,6 +504,18 @@ fn element(a: &Value) -> Result<Value, ToolError> {
                 s.image_side = "none".into();
             }
         }
+        "front" | "to_front" | "bring_to_front" | "back" | "to_back" | "send_to_back" | "forward" | "bring_forward" | "backward" | "send_backward" if design.is_some() => {
+            // With the group it is in.
+            let up = action.contains("front") || action.contains("forward");
+            let mut k = k;
+            loop {
+                let to = lite_impress_core::foreign::order(&mut s.elements, k, up);
+                if to == k || action.contains("ward") {
+                    break;
+                }
+                k = to;
+            }
+        }
         "front" | "to_front" | "bring_to_front" => s.elements[k..].rotate_left(1),
         "back" | "to_back" | "send_to_back" => s.elements[..=k].rotate_right(1),
         "forward" | "bring_forward" => s.elements.swap(k, (k + 1).min(last)),
@@ -461,6 +523,10 @@ fn element(a: &Value) -> Result<Value, ToolError> {
         "update" | "edit" | "move" | "resize" => {
             let mut e = s.elements[k].clone();
             model::patch_element(&mut e, a);
+            if let Some(d) = &design {
+                e.kind = s.elements[k].kind.clone();
+                edit::named(&mut e, d);
+            }
             e.id = id.clone();
             s.elements[k] = model::canonical_element(e).ok_or_else(|| err("unknown object kind"))?;
         }

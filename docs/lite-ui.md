@@ -12,7 +12,7 @@ a new program can use it without lite-core.
 | `text` | `Text`: fonts, glyph cache, measuring, ellipsis, drawing; `draw_fit`, `draw_right`, `draw_center`, `cut`; `wrap` (word wrap into reusable ranges); the `Metrics` trait |
 | `icon` | icons by name from the icon library (LiteAura's catalog and sets): `draw`, `pixmap`, `exists`, `preview`, `generation`; set, theme override and base resolution, accent tint, memory and disk caches ([icons.md](icons.md)) |
 | `icons` | `IconFn`, the shape every icon-taking control accepts, and the catalog names controls use most as `IconFn`s (`icons::trash` draws `ui/trash`); `logout` and `detach`, still drawn with paths |
-| `image` | SVG and PNG icon files (other programs' icons) at a given size; `cover_file`, a picture file cut to a size (on a thread); `halved`, a large picture made small with every pixel counted; `blend_scaled`, a small one that grows or moves between the pixels |
+| `image` | SVG and PNG icon files (other programs' icons) at a given size; `cover_file`, a picture file cut to a size (on a thread); `svg` and `svg_size` for a picture of a document; `halved`, a large picture made small with every pixel counted; `blend_scaled`, a small one that grows or moves between the pixels |
 | `widgets` | card, `card_shell` (shadow and edge only), `card_shadow` (the shadow alone), `card_edge_inside` (the edge inside a card whose shadow the compositor draws), `compositor_shadow` (the card's shadow as SwayFX parameters), `window` (a whole surface drawn as a rounded card), highlight, switch, slider, separator, icon tile, `segmented`, `swatch`, `checkerboard`; re-exports `button`, `icon_button`, `Button`, `ButtonKind` |
 | `button` | `Button` (label, icon, four kinds, text size, disabled), `button`; `IconButton`, every button that is only an icon (size, shape, color, face, active, selected, disabled), with `tool_button` and `round_button` as short forms; `icon_button` (the hover alone, for an icon the app draws) |
 | `field` | form controls: `label` (the caption over a control), `frame` (the box of a field), `TextField` (one line, `secret` for passwords; `paint_labelled` with its caption), `checkbox`, `round_check`, `text_box`, `Spin` and `spin` (a number spinner), `search_bar` (a search pill with a clear button), `ToggleRow` (a switch with its label and hint), `hint` and `hint_height` (the wrapped help or error line under a control, `field({ hint })`) |
@@ -57,13 +57,15 @@ a new program can use it without lite-core.
 | `swatches` | `Swatches`: the color palette popup of a formatting row, with an automatic or empty choice and a custom color; `dot`: one round color of a row in the page, placed with `data::flow` |
 | `emoji` | `pieces`, `next`, `prev`: a text split into what the eye takes for one character; the colour pictures of the system's emoji font |
 | `glyphs` | `GlyphCache`: glyphs of a document's own fonts, their coverage kept at quarter-pixel places (3 MB, LRU by generation) |
-| `grid` | `Grid`: a virtualized cell grid (Calc): sizes by `Axis`, headers, frozen panes, zoom, selection, edges to drag; the app paints the cells that show |
-| `plot` | charts of a table's numbers (Calc): columns, bars, lines, areas, pie, with a tidy axis and a legend |
-| `boxtext` | styled text in a box (Impress): `layout` at any zoom with the same line breaks, bullets, shrinking to the box; `Editor`, the text being typed in it |
-| `objects` | objects on a canvas (Impress): `handles`, moving and resizing with snapping, the frame and its guides |
+| `grid` | `Grid`: a virtualized cell grid (Calc): sizes by `Axis`, headers, frozen panes, zoom, selection, edges to drag, `leftward` (columns from right to left), `plain` (no grid lines); the app paints the cells that show |
+| `plot` | charts of a table's numbers (Calc): columns, bars, lines, areas, pie, ring, scatter, radar, mixed kinds, two axes, with a tidy axis and a legend |
+| `boxtext` | styled text in a box (Impress): `layout` at any zoom with the same line breaks, bullets, shrinking to the box, letters set apart; `Editor`, the text being typed in it |
+| `richbox` | text of many looks in a box (decks of other programs): paragraphs with spans of their own size, weight and color, bullets, indents, spacing, columns, tabs; `layout`, `paint`, `shrink`, `Laid` for the `boxtext` editor |
+| `objects` | objects on a canvas (Impress): `handles`, moving and resizing with snapping, the frame and its guides; `turned` and `paint_turned` for an object at an angle |
 | `mapview` | `MapView`: the viewport of a map in Web Mercator (centre, zoom, bearing, drag, zoom about a point, fit a box, glide) over one `Picture` a little larger than the view: moving it copies pixels, `wants` says when to draw the next (on a worker) and for which `Camera`; `to_screen`, `to_geo` |
 | `column` | `Column`: a scrolling column of controls described top to bottom (a side panel, a settings page): `heading`, `para`, `row`, `buttons`, `segment`, `toggle`, `slider` (with `slider_at`), `select`, `card`, `stats`, `empty`, `progress`, `spinner`, `field` (the app paints it), with `hit`, `rect_of`, `reveal` from the same rectangles |
 | `imageview` | `ImageView`: a picture fitted to its view, zoomed about a point (wheel, keys, double click toggles fit and actual size), panned, never past its edges; `paint_scaled` samples only the damaged part (nearest while moving, bilinear at rest) |
+| `tip` | `Tip`: a small card with a title and a text beside what it is about (a note on a cell, what a field takes): placed right, left, under or over it with room, wider for a long text, ends in dots when there is none |
 | `dial` | `Dial`: a rotary number control (drag, wheel, Shift for fine steps, double click resets); `paint` draws knob, arc, value and label |
 | `timeline`, `stepgrid`, `pianoroll` | music editing: `Scale`, ruler, lane grid and playhead, and the same in seconds with clips for video; rows of steps; notes on rows of any tuning |
 | `fader` | a vertical fader in dB, and `Meter`: a level bar with peak hold and a clip light that says when it moved |
@@ -1166,6 +1168,10 @@ g.at(x, y);                                  // a cell, a header, an edge to dra
 g.reveal(r, c); g.scroll_by(dx, dy); g.shown(block);    // the part of a block on screen: what to repaint
 ```
 
+`leftward` puts the first column on the right, `plain` leaves out the lines, `bare` the
+headers; `heads()` is the room the headers take. Letters in a document's own color go
+through `color::readable(c, ground)`, which lightens dark ones on a dark theme.
+
 ### boxtext and objects
 
 The canvas of a slide. A `boxtext::Layout` is worked out in the page's units, so
@@ -1186,6 +1192,19 @@ objects::paint(cv, on_screen(r), is_line); objects::paint_guides(cv, page, zoom,
 `plot::paint(cv, &mut text, rect, &Plot { .. }, ground, ink, scale, &number, empty)` draws a
 chart of `Series`; `number` writes the axis values in the user's language and
 `empty` is the text shown without data. For live histories see `chart`.
+
+What a `Plot` can say beyond `kind`, `categories` and `series` (all have a plain default):
+
+| Field | |
+|---|---|
+| `stacked` | the numbers of a category on top of each other |
+| `kinds` | what each series is, where a chart mixes columns, lines and areas |
+| `up`, `second` | the axis of the numbers and the one at the other side (`Axis`: title, ends), and the series that go by the second |
+| `across`, `along` | the title of the axis of the categories; the ends of a scatter chart's horizontal one |
+| `says`, `mute` | values or percentages by the parts, and the series without them; labels that would overlap are left out |
+| `xs`, `joined` | a scatter chart's horizontal numbers, and the series with a line through their points |
+| `flip` | the categories run from the far end |
+| `colors`, `legend` | own colors of the series, a pie's slices; whether the names show |
 
 ### glyphs
 
@@ -1670,7 +1689,7 @@ added to the matching module when an app needs them, never drawn inside one app.
 | plugin `photos/web` viewer stage (no shared component) | `imageview`: `ImageView` |
 | plugin `word/web`, `calc/web` format rows and swatches (no shared component) | `formatbar`: `FormatBar`; `swatches`: `Swatches` |
 | plugin `calc/web` grid and `chart.js` (no shared component) | `grid`: `Grid`; `plot` |
-| plugin `impress/web` stage text and `elements.js` (no shared component) | `boxtext`: `layout`, `Editor`; `objects` |
+| plugin `impress/web` stage text and `elements.js` (no shared component) | `boxtext`: `layout`, `Editor`; `objects`; `richbox` for other programs' decks |
 | `resize.js` | not yet |
 | `tabs.js` | `tabs` (tabStrip; tab: `Strip`) |
 | `timeline.js`, `timeScale.js` | `timeline`: `Scale` (beats), `Seconds` (seconds and timecodes), the rulers, grids, clips and playhead |

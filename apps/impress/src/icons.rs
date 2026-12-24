@@ -32,6 +32,10 @@ catalog! {
     reveal => "ui/list",
     bold => "ui/bold",
     italic => "ui/italic",
+    underline => "ui/underline",
+    numbers => "ui/list-ordered",
+    indent => "ui/indent",
+    outdent => "ui/outdent",
     left => "ui/align-left",
     center => "ui/align-center",
     right => "ui/align-right",
@@ -48,4 +52,5 @@ catalog! {
     row_add => "ui/plus",
     row_del => "ui/minus",
     all => "ui/check",
+    hidden => "ui/close",
 }

@@ -3643,6 +3643,7 @@ dependencies = [
  "lite-calc-core",
  "lite-compat",
  "lite-core",
+ "lite-impress",
  "lite-mcp",
  "lite-office",
  "lite-ui",

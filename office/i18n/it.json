@@ -58,5 +58,19 @@
   "lite.office.unlock": "Apri",
   "lite.office.wrongPassword": "Password errata.",
   "lite.office.weekdays": "lunedì,martedì,mercoledì,giovedì,venerdì,sabato,domenica",
-  "lite.office.months": "gennaio,febbraio,marzo,aprile,maggio,giugno,luglio,agosto,settembre,ottobre,novembre,dicembre"
+  "lite.office.months": "gennaio,febbraio,marzo,aprile,maggio,giugno,luglio,agosto,settembre,ottobre,novembre,dicembre",
+  "lite.office.monthsShort": "gen,feb,mar,apr,mag,giu,lug,ago,set,ott,nov,dic",
+  "lite.office.weekdaysShort": "lun,mar,mer,gio,ven,sab,dom",
+  "lite.office.titleOnly": "Solo titolo",
+  "lite.office.centeredText": "Testo centrato",
+  "lite.office.hideSlide": "Nascondi diapositiva",
+  "lite.office.hideRows": "Nascondi righe",
+  "lite.office.showRows": "Mostra righe",
+  "lite.office.hideColumns": "Nascondi colonne",
+  "lite.office.showColumns": "Mostra colonne",
+  "lite.office.openLink": "Apri collegamento",
+  "lite.office.linkFailed": "Impossibile aprire questo collegamento",
+  "lite.office.notAllowed": "Questa cella non accetta quel valore",
+  "lite.office.chart.radar": "Radar",
+  "lite.office.chart.scatter": "Dispersione"
 }
