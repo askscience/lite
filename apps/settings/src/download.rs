@@ -87,6 +87,7 @@ fn line(j: &Job) -> (String, bool) {
         (State::Done, _) => (size(j.total()), false),
         (_, Phase::Check) => (i18n::tf("settings.assistant.local.phaseChecking", &[("file", &j.file)]), false),
         (_, Phase::Unpack) => (i18n::t("lite.settings.ai.unpacking").to_string(), false),
+        (_, Phase::Convert) => (i18n::tf("settings.assistant.local.phaseConvert", &[("step", &j.file)]), false),
         _ => {
             let mut s = amount;
             if j.speed > 0 {

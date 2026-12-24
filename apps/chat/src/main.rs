@@ -226,7 +226,7 @@ struct Chat {
     form: Option<Form>,
     menu: Option<Menu>,
     menu_wanted: bool,
-    models: Vec<String>,
+    models: Vec<net::Pick>,
     models_note: Option<String>,
     models_cancel: Option<Cancel>,
     chats: Chats,
@@ -715,6 +715,7 @@ impl Chat {
             return;
         }
         self.conv.rows.push(Row::new(Kind::User, text.clone()));
+        self.conv.choice = self.conf.choice.clone();
         self.conv.save();
         self.remember_current();
         self.start_turn(text);
@@ -1089,6 +1090,10 @@ impl Chat {
         }
         let Some(c) = store::load(id) else { return };
         self.used = context::estimate_messages(&c.log);
+        if !c.choice.0.is_empty() {
+            self.conf.choice = c.choice.clone();
+            self.conf.apply(&lite_ai::Config::load());
+        }
         self.conv = c;
         self.peek = None;
         self.forget_pictures();
@@ -1149,8 +1154,8 @@ impl Chat {
             return;
         }
         let cancel = Cancel::new();
-        let (ep, out, c2) = (self.conf.endpoint(), self.outbox(), cancel.clone());
-        std::thread::spawn(move || out.send(Ev::Models(net::models(&ep, &c2))));
+        let (out, c2) = (self.outbox(), cancel.clone());
+        std::thread::spawn(move || out.send(Ev::Models(net::picks(&lite_ai::Config::load(), &c2))));
         self.models_cancel = Some(cancel);
         self.models_note = Some(t("lite.chat.loading").to_string());
     }
@@ -1170,8 +1175,17 @@ impl Chat {
         }
         // "Loading…" is over.
         self.toast.hide();
-        let cur = self.models.iter().position(|m| m == self.conf.model.trim());
-        let m = Menu::open(&self.text, &self.models, cur, self.model_rect(), (self.w, self.h));
+        let base = self.conf.endpoint().base;
+        let chosen = &self.conf.choice;
+        let cur = self
+            .models
+            .iter()
+            .position(|p| (&p.profile, &p.model) == (&chosen.0, &chosen.1))
+            .or_else(|| self.models.iter().position(|p| chosen.0.is_empty() && p.model == self.conf.model.trim() && !base.is_empty()));
+        // The setup's name too, when there is more than one to tell apart.
+        let many = self.models.windows(2).any(|w| w[0].profile != w[1].profile);
+        let labels: Vec<String> = self.models.iter().map(|p| if many && !p.name.is_empty() { format!("{} · {}", p.name, p.model) } else { p.model.clone() }).collect();
+        let m = Menu::open(&self.text, &labels, cur, self.model_rect(), (self.w, self.h));
         self.menu = Some(m);
         self.fx.reset();
         self.damage_all(cx);
@@ -1644,8 +1658,10 @@ impl Chat {
                 self.damage_all(cx);
             }
             Hit::MenuRow(i) => {
-                if let Some(m) = self.models.get(i as usize).cloned() {
-                    self.conf.set_model(&m);
+                if let Some(p) = self.models.get(i as usize).cloned() {
+                    self.conf.choose(&p.profile, &p.model);
+                    self.conv.choice = self.conf.choice.clone();
+                    self.conv.save();
                     self.update_link();
                 }
                 self.menu = None;
@@ -1721,9 +1737,10 @@ impl Chat {
                 // Settings › Assistant saved: the service, model, name or thinking,
                 // or which servers are on: one turned off stops now.
                 self.reap();
+                // The model menu asks the services again when it opens: a
+                // setup may have been saved or deleted.
+                self.models.clear();
                 if self.conf.reload() {
-                    // The model menu asks the service again when it opens.
-                    self.models.clear();
                     self.update_link();
                     self.damage_all(cx);
                 }

@@ -167,7 +167,7 @@ polls. The catalog (summaries, tool names) comes from the cache in
 | Path | What |
 |---|---|
 | `~/.config/lite/ai.json` (0600) | the service, key, model, name, thinking level, saved setups: shared with Settings › Assistant ([ai.md](ai.md)) |
-| `~/.config/lite/chat.conf` (0600) | `detached`, `current` (the open chat). An older chat.conf with `base_url`, `api_key`, `model`, `name`, `think` is imported once into `ai.json` |
+| `~/.config/lite/chat.conf` (0600) | `detached`, `current` (the open chat), `ai_profile` and `ai_model` (the setup and model picked in the chat's menu). An older chat.conf with `base_url`, `api_key`, `model`, `name`, `think` is imported once into `ai.json` |
 | `~/.local/share/lite/chat/chats.json` | the history list: id, title, last message, time |
 | `~/.local/share/lite/chat/<id>.json` (0600) | one chat: what the screen shows (rows), what the model reads (log), loaded apps, summary, Allow for this chat |
 

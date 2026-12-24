@@ -150,7 +150,7 @@ pub enum Ev {
     Title(String, String),
     /// A summary of conversation `.0`: the notes and how many log messages it folds.
     Summary(String, String, usize),
-    Models(Result<Vec<String>, String>),
+    Models(Result<Vec<net::Pick>, String>),
     /// When the next idle MCP server is due to be stopped.
     Reap(Option<Instant>),
 }

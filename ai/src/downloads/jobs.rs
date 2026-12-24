@@ -54,6 +54,9 @@ pub enum After {
     Unpack(Program),
     /// YuE2's decoder: smaller tiles, or 8 GB Radeons hang.
     VaeTile,
+    /// Strata's model: the file is converted with the engine's tools
+    /// ([`crate::strata_setup::convert`]) and deleted.
+    Strata { engine: PathBuf, python: PathBuf },
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -86,6 +89,8 @@ pub enum Phase {
     Download,
     Check,
     Unpack,
+    /// `file` names the step.
+    Convert,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -386,6 +391,18 @@ mod work {
                 match &item.after {
                     After::Keep => {}
                     After::VaeTile => small_tiles(&item.want.to).map_err(|e| (Failure::Engine, e))?,
+                    After::Strata { engine, python } => {
+                        let step = |name: &str| {
+                            self.change(&job.id, |j| {
+                                j.phase = Phase::Convert;
+                                j.file = name.to_string();
+                                j.speed = 0;
+                            })
+                        };
+                        crate::strata_setup::convert(&item.want.to, engine, python, &step, &stop).map_err(|e| (if stop() { Failure::Stopped } else { Failure::Engine }, e))?;
+                        // LiteAura's last step: the assistant answers through it.
+                        let _ = crate::strata_setup::use_it();
+                    }
                     After::Unpack(p) => {
                         self.change(&job.id, |j| j.phase = Phase::Unpack);
                         install(&item.want.to, p, &stop)?;
@@ -437,6 +454,14 @@ mod work {
     fn forget(j: &Job, others: &[Job]) {
         for i in j.items.iter().filter(|i| !others.iter().any(|o| o.items.iter().any(|x| x.want.to == i.want.to))) {
             let _ = fs::remove_file(fetch::part_of(&i.want.to));
+            if let After::Strata { .. } = i.after {
+                // The whole first file may wait for a conversion given up.
+                let _ = fs::remove_file(&i.want.to);
+                if let Some(d) = i.want.to.parent() {
+                    let _ = fs::remove_dir_all(d);
+                }
+                continue;
+            }
             if i.ready {
                 let _ = match &i.after {
                     After::Unpack(p) => fs::remove_dir_all(&p.to),

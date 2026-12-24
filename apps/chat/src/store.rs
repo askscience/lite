@@ -119,6 +119,8 @@ pub struct Conversation {
     pub apps: Vec<String>,
     /// "Allow for this chat": destructive tools run without asking.
     pub allow_all: bool,
+    /// The setup and model this chat answered with when picked in it.
+    pub choice: (String, String),
 }
 
 /// One chat in the history list.
@@ -225,6 +227,8 @@ impl Conversation {
             "summary": self.summary,
             "apps": self.apps,
             "allow_all": self.allow_all,
+            "ai_profile": self.choice.0,
+            "ai_model": self.choice.1,
             "rows": self.rows.iter().map(Row::to_json).collect::<Vec<_>>(),
             "log": self.log,
         })
@@ -239,6 +243,7 @@ impl Conversation {
             summary: v.get("summary").and_then(Value::as_str).unwrap_or("").to_string(),
             apps: v.get("apps").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default(),
             allow_all: v.get("allow_all").and_then(Value::as_bool).unwrap_or(false),
+            choice: (v.get("ai_profile").and_then(Value::as_str).unwrap_or("").to_string(), v.get("ai_model").and_then(Value::as_str).unwrap_or("").to_string()),
             rows: v.get("rows").and_then(Value::as_array).map(|a| a.iter().filter_map(Row::from_json).collect()).unwrap_or_default(),
             log: v.get("log").and_then(Value::as_array).cloned().unwrap_or_default(),
         })

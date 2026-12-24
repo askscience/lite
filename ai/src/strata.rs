@@ -3,8 +3,8 @@
 //! every distro).
 //!
 //! LiteAura installs the engine as a Debian package and runs it as a systemd
-//! user service; neither exists everywhere, and a portable engine is not
-//! built yet. So Lite:
+//! user service. Lite installs the same package where it can (a portable
+//! engine for other distributions is not built yet), and needs no service:
 //!
 //! - probes the hardware exactly as LiteAura does ([`hardware`]: the RDNA1
 //!   cards in the KFD topology, their VRAM, the RAM, the free disk), and the
@@ -17,8 +17,9 @@
 //! - offers every quantization of the model that is there ([`Ctx::variants`]:
 //!   Q4, Q3, Q2 side by side in one folder), one server that is started again
 //!   with the one a request asks for;
-//! - otherwise says that the portable engine is not available yet. It never
-//!   downloads or converts the model, and never builds Strata.
+//! - installs what is missing on Debian as LiteAura does ([`crate::strata_setup`]):
+//!   the engine's package, then the model, downloaded and converted. It never
+//!   builds Strata.
 //!
 //! The server listens on `127.0.0.1:8092` (LiteAura's port), starts unloaded
 //! (`--lazy`): the model loads with the first request and unloads after the
@@ -48,12 +49,12 @@ pub struct Variant {
     pub profile: PathBuf,
 }
 
-const SHARD2: &str = "Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf";
-const SHARD2_SIZE: u64 = 11_520_258_240;
-const TRUNK: &str = "qwen4-35b-a3b-trunk40.gguf";
-const TRUNK_SIZE: u64 = 23_070_448_768;
-const PACK: &str = "pack-trunk40";
-const PROFILE: &str = "expert-profile.bin";
+pub(crate) const SHARD2: &str = "Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf";
+pub(crate) const SHARD2_SIZE: u64 = 11_520_258_240;
+pub(crate) const TRUNK: &str = "qwen4-35b-a3b-trunk40.gguf";
+pub(crate) const TRUNK_SIZE: u64 = 23_070_448_768;
+pub(crate) const PACK: &str = "pack-trunk40";
+pub(crate) const PROFILE: &str = "expert-profile.bin";
 const CONFIG: &str = "strata-qwen4.json";
 const FINAL_BYTES: u64 = 35_500_000_000;
 const MIN_VRAM: u64 = 7_500_000_000;
@@ -69,6 +70,8 @@ pub struct Ctx {
     pub data: PathBuf,
     /// Folders a converted model may be in.
     pub models: Vec<PathBuf>,
+    /// Folders searched for files the user already has (LiteAura's).
+    pub imports: Vec<PathBuf>,
     pub sys_root: PathBuf,
     /// Shard sizes the model check expects (tests use tiny ones).
     pub shard2_size: u64,
@@ -92,12 +95,16 @@ impl Ctx {
         let mut beside: Vec<PathBuf> = std::fs::read_dir(own.join("models")).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
         beside.sort();
         models.extend(beside);
+        let home = crate::paths::home();
+        let mut imports: Vec<PathBuf> = env("LITE_STRATA_IMPORT").map(|v| v.split(':').map(PathBuf::from).collect()).unwrap_or_default();
+        imports.extend([own.join("models/qwen4"), home.join("bitty-engine/models/qwen4"), home.join("Downloads"), home.join("models")]);
         let python = env("LITE_STRATA_PYTHON").map(PathBuf::from).or_else(|| crate::ollama::which("python3")).unwrap_or_else(|| PathBuf::from("/usr/bin/python3"));
         Ctx {
             engines,
             python,
             data,
             models,
+            imports,
             sys_root: env("LITE_SYS_ROOT").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/")),
             shard2_size: SHARD2_SIZE,
             trunk_size: TRUNK_SIZE,
@@ -125,7 +132,9 @@ impl Ctx {
             if out.iter().any(|v| v.quant == quant) {
                 continue;
             }
-            let Some(shard2) = shared(dir, SHARD2, &|p| file_len(p) == Some(self.shard2_size)) else { continue };
+            // The second file is used as it is: wherever the user keeps it.
+            let whole = |p: &Path| file_len(p) == Some(self.shard2_size);
+            let Some(shard2) = shared(dir, SHARD2, &whole).or_else(|| self.imports.iter().map(|d| d.join(SHARD2)).find(|p| whole(p))) else { continue };
             let Some(profile) = shared(dir, PROFILE, &|p| p.is_file()) else { continue };
             let name = if bits == 4 { MODEL_NAME.to_string() } else { format!("{MODEL_NAME}-q{bits}") };
             out.push(Variant { name, quant, dir: dir.clone(), shard2, profile });
@@ -146,6 +155,16 @@ impl Ctx {
 
     fn config(&self) -> PathBuf {
         self.data.join(CONFIG)
+    }
+
+    /// The Python for `engine`: a build of the user's own has its packages beside it.
+    pub fn python_for(&self, engine: &Path) -> PathBuf {
+        Some(engine.join(".venv-tools/bin/python")).filter(|p| p.is_file()).unwrap_or_else(|| self.python.clone())
+    }
+
+    /// Where the engine's routing is learned ([`crate::strata_learn`]).
+    pub fn learn_dir(&self) -> PathBuf {
+        self.data.join("learn")
     }
 
     fn pid_file(&self) -> PathBuf {
@@ -293,16 +312,19 @@ pub fn ram_keep_gib(ram: u64) -> u64 {
     ((ram as f64 / (1u64 << 30) as f64) * 0.32).round().clamp(6.0, 16.0) as u64
 }
 
-/// The engine config that runs well on an 8 GB RDNA1 card (LiteAura's,
-/// without the expert learning). `--prefill 512` is on purpose: auto picks
+/// The engine config that runs well on an 8 GB RDNA1 card (LiteAura's).
+/// `--prefill 512` is on purpose: auto picks
 /// 1536, 2.4x slower there, and **768 faults the GPU** until a reboot.
-pub fn engine_config(engine: &Path, model: &Variant, data: &Path, gpu: &Gpu, ram: u64, idle_minutes: u32) -> serde_json::Value {
+/// With `learn` (that folder) the engine reads the profile learned from this
+/// user's chats and writes its routing for the next one.
+pub fn engine_config(engine: &Path, model: &Variant, data: &Path, gpu: &Gpu, ram: u64, idle_minutes: u32, learn: Option<&Path>) -> serde_json::Value {
     let s = |p: PathBuf| p.to_string_lossy().to_string();
     let mut env = serde_json::json!({ "ROCR_VISIBLE_DEVICES": gpu.index.to_string(), "STRATA_NO_ARENA_THP": "1" });
     if let Some(o) = &gpu.hsa_override {
         env["HSA_OVERRIDE_GFX_VERSION"] = o.clone().into();
     }
-    serde_json::json!({
+    let profile = learn.map_or_else(|| model.profile.clone(), crate::strata_learn::profile_path);
+    let mut cfg = serde_json::json!({
         "exe": s(program(engine).unwrap_or_else(|| engine.join("bin/strata"))),
         "model_name": model.name,
         "args": [
@@ -310,7 +332,7 @@ pub fn engine_config(engine: &Path, model: &Variant, data: &Path, gpu: &Gpu, ram
             "--native", s(model.dir.join(TRUNK)),
             "--native-dense-gguf", s(model.dir.join(TRUNK)),
             "--ple-gguf", s(model.shard2.clone()),
-            "--expert-profile", s(model.profile.clone()),
+            "--expert-profile", s(profile),
             "--expert-cache", "auto",
             "--prefill", "512",
             "--max-context", "32768",
@@ -325,7 +347,13 @@ pub fn engine_config(engine: &Path, model: &Variant, data: &Path, gpu: &Gpu, ram
         "env": env,
         "idle_unload_s": idle_minutes as u64 * 60,
         "log": s(data.join("engine.log")),
-    })
+    });
+    if let Some(dir) = learn {
+        let args = cfg["args"].as_array_mut().expect("args");
+        args.push("--dump-routing".into());
+        args.push(s(crate::strata_learn::trace_path(dir)).into());
+    }
+    cfg
 }
 
 /* ── the server ───────────────────────────────────────────────── */
@@ -381,12 +409,15 @@ pub fn start(ctx: &Ctx, idle_minutes: u32, name: &str) -> Result<(), String> {
     let hw = hardware(ctx);
     let gpu = hw.gpu.clone().ok_or("no AMD RDNA1 graphics card found")?;
     std::fs::create_dir_all(&ctx.data).map_err(|e| e.to_string())?;
-    let cfg = engine_config(&engine, &model, &ctx.data, &gpu, hw.ram, idle_minutes);
+    let learn = ctx.learn_dir();
+    // What the last run wrote is counted before the engine starts the file again.
+    let _ = crate::strata_learn::harvest(&learn);
+    let learning = crate::strata_learn::prepare(&learn, &model.profile).is_ok();
+    let cfg = engine_config(&engine, &model, &ctx.data, &gpu, hw.ram, idle_minutes, learning.then_some(learn.as_path()));
     crate::paths::write_private(&ctx.config(), cfg.to_string().as_bytes()).map_err(|e| e.to_string())?;
     let log = std::fs::OpenOptions::new().create(true).append(true).open(ctx.data.join("server.log")).map_err(|e| e.to_string())?;
     let log2 = log.try_clone().map_err(|e| e.to_string())?;
-    // A build of the user's own has its Python packages beside it.
-    let python = Some(engine.join(".venv-tools/bin/python")).filter(|p| p.is_file()).unwrap_or_else(|| ctx.python.clone());
+    let python = ctx.python_for(&engine);
     let mut cmd = Command::new(python);
     cmd.current_dir(engine.join("terminal"))
         .env("PYTHONDONTWRITEBYTECODE", "1")
@@ -441,6 +472,7 @@ pub fn stop(ctx: &Ctx) {
         }
     }
     let _ = std::fs::remove_file(ctx.pid_file());
+    let _ = crate::strata_learn::harvest(&ctx.learn_dir());
 }
 
 /* ── status ───────────────────────────────────────────────────── */
@@ -461,8 +493,10 @@ pub struct Status {
     pub ours: bool,
     pub base_url: String,
     pub model: &'static str,
-    /// Lite can download and convert the model itself (not yet).
-    pub portable: bool,
+    /// The engine's package can be installed on this system.
+    pub installable: bool,
+    /// Bytes of a model Lite downloaded itself (0: none to delete).
+    pub own_bytes: u64,
 }
 
 impl Status {
@@ -495,7 +529,8 @@ pub fn status(ctx: &Ctx) -> Status {
         server,
         base_url: base_url(),
         model: MODEL_NAME,
-        portable: false,
+        installable: crate::strata_setup::installable(),
+        own_bytes: crate::downloads::jobs::used(&ctx.data.join("qwen4")),
     }
 }
 
@@ -535,6 +570,7 @@ mod tests {
             python: "/bin/false".into(),
             data: dir.join("data"),
             models: vec![dir.join("data/qwen4"), dir.join("liteaura/qwen4")],
+            imports: vec![dir.join("mine")],
             sys_root: dir.join("root"),
             shard2_size: 4,
             trunk_size: 3,
@@ -585,11 +621,11 @@ mod tests {
         w(m.join(PROFILE), "x");
         w(m.join(SHARD2), "abcd");
         let st = status(&c);
-        assert!(st.relevant() && st.ready() && !st.portable);
+        assert!(st.relevant() && st.ready());
         assert_eq!(st.model_dir, Some(m.clone()));
         let v = c.variants();
         assert_eq!((v.len(), v[0].name.as_str(), v[0].shard2.clone()), (1, MODEL_NAME, m.join(SHARD2)));
-        let cfg = engine_config(&st.engine_dir.unwrap(), &v[0], &c.data, st.hardware.gpu.as_ref().unwrap(), 32 << 30, 10);
+        let cfg = engine_config(&st.engine_dir.unwrap(), &v[0], &c.data, st.hardware.gpu.as_ref().unwrap(), 32 << 30, 10, None);
         let args: Vec<&str> = cfg["args"].as_array().unwrap().iter().map(|a| a.as_str().unwrap()).collect();
         assert!(args.windows(2).any(|w| w == ["--prefill", "512"]));
         assert!(args.windows(2).any(|w| w == ["--ram-keep-gib", "10"]));
@@ -625,7 +661,7 @@ mod tests {
         assert_eq!(c.names(), ["qwen4-35b-a3b", "qwen4-35b-a3b-q3", "qwen4-35b-a3b-q2"]);
         assert_eq!((c.engine(), c.model()), (Some(d.join("engine")), Some(d.join("q4"))));
         let gpu = Gpu { name: String::new(), gfx: "gfx1012".into(), vram: 8 << 30, index: 0, hsa_override: None };
-        let cfg = engine_config(&d.join("engine"), &v[2], &c.data, &gpu, 32 << 30, 0);
+        let cfg = engine_config(&d.join("engine"), &v[2], &c.data, &gpu, 32 << 30, 0, None);
         assert_eq!((cfg["model_name"].as_str(), cfg["exe"].as_str()), (Some("qwen4-35b-a3b-q2"), d.join("engine/build-hip/strata").to_str()));
         let args = cfg["args"].to_string();
         assert!(args.contains("q3/Qwen4") && args.contains("q4/expert-profile.bin") && args.contains("q2/pack-trunk40"));

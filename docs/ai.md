@@ -233,12 +233,23 @@ Radeon cards (gfx1010/1011/1012). Lite shows the card only where it can
 matter (such a card, or an engine or model already on the machine) and with
 LiteAura's hardware reasons when it cannot run (VRAM, RAM, disk).
 
-- **Adopted, not installed.** An engine and model LiteAura installed
+- **Adopted first.** An engine and model LiteAura installed
   (`/usr/lib/liteaura-strata`, `~/.local/share/liteaura/strata/qwen4`), a
   build of the user's own in `~/strata` (`build-hip/strata`, its models in
   `~/strata/models/*`), or `LITE_STRATA_DIR` and `LITE_STRATA_MODEL` are used:
   Use it saves and applies the setup `Qwen4 · local (Strata)`, Start and Stop
   drive the server on port 8092 (`--prefill 512`), and the idle time stops it.
+  The second GGUF file may stay wherever the user keeps model files
+  (`~/bitty-engine/models/qwen4`, `~/Downloads`, `~/models`, `LITE_STRATA_IMPORT`).
+- **Installed as LiteAura installs it**, on Debian x86-64. Install asks the
+  administrator (`pkexec lite-strata-engine`) for the `liteaura-strata-rdna1`
+  package; where APT does not know it, LiteAura's repository is added with its
+  key and pinned to that one package. Then the downloads process fetches
+  Unsloth's UD-Q4_K_M (pinned revision, SHA-256, resumable, files already there
+  linked), converts it with Strata's tools and puts the setup in use. Delete
+  the model removes what Lite downloaded.
+- **It learns which experts the chats use** (LiteAura's expert learning,
+  `ai/src/strata_learn.rs`): only expert numbers, never text.
 - **One server, the quantizations that are there.** With more than one
   converted model in those folders (Q4, Q3, Q2; the parts they share may be in
   any of them) the card has a Quality select. In use, another one is the
@@ -246,16 +257,17 @@ LiteAura's hardware reasons when it cannot run (VRAM, RAM, disk).
   before that, "Use it" and "Start now" take the one picked. The chat's model
   picker has them too. A saved setup whose start command names its models
   (`{model:a,b,c}`) offers those there.
-- **Not yet portable.** LiteAura installs the engine as a Debian package; Lite
-  has no portable engine, so where none is found the card says so instead of
-  offering a download, and points to what does run here: Ollama (a Use Ollama
-  button when Ollama is offered) or a local server preset (LM Studio,
-  llama.cpp, vLLM). A portable one would take: a build against an old glibc
-  with the HIP runtime, HSA and the compiler library shipped beside it (ROCm's
-  packages do not support RDNA1, so its code objects are built in), the small
-  API server without Python or with a private one, the converter with room for
-  both the source and the result, and access to `/dev/kfd`. It could not run on
-  musl. Lite never builds Strata.
+- **Other distributions.** There is no portable engine yet: where the package
+  cannot be installed and no engine is found, the card says so and points to
+  what does run here (Ollama, or a local server preset). A portable one would
+  take a build against an old glibc with the HIP runtime, HSA and the compiler
+  library shipped beside it, and access to `/dev/kfd`. Lite never builds Strata.
+
+## The chat's model menu
+
+It lists every saved setup with the models its server offers (LiteAura's chat
+selector), and the service in use when it is not saved. A pick answers that
+chat and the ones after it without changing Settings; each chat keeps its own.
 
 ## Voice
 

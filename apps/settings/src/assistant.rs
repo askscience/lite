@@ -34,7 +34,7 @@ use lite_ai::models::{Choice, ModelList};
 use lite_ai::ollama::install::{Failure, Installer, Job, Phase, Source};
 use lite_ai::ollama::{self, NoDownload};
 use lite_ai::profiles::{self, ProfileSummary};
-use lite_ai::{context, strata};
+use lite_ai::{context, strata, strata_setup};
 use lite_ai::music::yue2;
 use lite_core::theme::{accent, c, dim, fg};
 
@@ -134,6 +134,9 @@ pub enum AiHit {
     Song(Ctl),
     /// A row of the open menu.
     Item(usize),
+    StrataInstall,
+    StrataJob(download::Ctl),
+    StrataRemove,
 }
 
 enum Action {
@@ -160,6 +163,9 @@ enum Action {
     StrataUse(String),
     StrataStart(String),
     StrataStop,
+    /// The engine where it is missing, then the model (LiteAura's Install).
+    StrataInstall,
+    StrataRemove,
     Music(music::Change),
     SongGet(String),
     SongDelete(String),
@@ -383,11 +389,29 @@ fn act(a: Action, installer: &Installer) -> (bool, Option<(String, bool)>) {
         Action::SongDelete(m) => (false, music::delete(&m)),
         Action::Download(a) => (false, download::ask(&a).err().map(|e| (e, true))),
         Action::Music(ch) => (false, save(|c| ch.apply(&mut c.music))),
+        Action::StrataInstall => (true, install_strata().err().map(|e| (e, true))),
+        Action::StrataRemove => (true, strata_setup::remove(&strata::Ctx::from_env()).err().map(|e| (e, true))),
         Action::StrataStop => {
             strata::stop(&strata::Ctx::from_env());
             (false, None)
         }
     }
+}
+
+/// What is missing: the engine's package (polkit asks the password), then the
+/// model, which the download process fetches and converts.
+fn install_strata() -> Result<(), String> {
+    let ctx = strata::Ctx::from_env();
+    if ctx.engine().is_none() && !strata_setup::install_engine()? {
+        return Ok(());
+    }
+    if ctx.engine().is_none() {
+        return Err(i18n::t("common.downloadFailed").to_string());
+    }
+    if ctx.model().is_some() {
+        return strata_setup::use_it();
+    }
+    download::ask(&jobs::Ask::Add(Box::new(strata_setup::job(&ctx)?)))
 }
 
 /// A dialog over the panel.
@@ -398,6 +422,7 @@ pub enum Dialog {
     MusicName(Prompt),
     MusicDelete(Confirm, String),
     SongDelete(Confirm, String),
+    StrataRemove(Confirm),
 }
 
 /// How often the local state is asked while the page shows.
@@ -540,7 +565,7 @@ impl Page {
     }
 
     fn job_running(&self) -> bool {
-        self.snap.as_ref().is_some_and(|s| s.job.running() || jobs::of(&s.jobs, yue2::FAMILY).is_some_and(|j| j.active()))
+        self.snap.as_ref().is_some_and(|s| s.job.running() || [yue2::FAMILY, strata_setup::FAMILY].iter().any(|f| jobs::of(&s.jobs, f).is_some_and(|j| j.active())))
     }
 
     pub fn deadline(&self) -> Option<Instant> {
@@ -829,6 +854,17 @@ impl Page {
                 self.act(if hit == AiHit::StrataUse { Action::StrataUse(model) } else { Action::StrataStart(model) });
             }
             AiHit::StrataStop => self.act(Action::StrataStop),
+            AiHit::StrataInstall => self.act(Action::StrataInstall),
+            AiHit::StrataJob(ctl) => {
+                if let Some(j) = jobs::of(&s.jobs, strata_setup::FAMILY) {
+                    self.act(Action::Download(ctl.ask(j)));
+                }
+            }
+            AiHit::StrataRemove => {
+                let mut c = Confirm::new(i18n::t("settings.assistant.local.removeAsk").to_string(), i18n::t("settings.assistant.local.remove"), i18n::t("common.cancel"), true);
+                c.layout(text, win.0, win.1);
+                self.dialog = Some(Dialog::StrataRemove(c));
+            }
             AiHit::UseOllama => self.act(Action::Provider("ollama")),
             AiHit::MusicSave | AiHit::MusicDelete | AiHit::MusicTest | AiHit::MusicLink(_) | AiHit::SongGet | AiHit::SongDelete | AiHit::Song(_) => self.click_music(hit, &s, text, win),
             AiHit::Field(_) | AiHit::Item(_) => {}
@@ -1033,8 +1069,8 @@ impl Page {
     pub fn dialog_press(&mut self, text: &Text, x: f32, y: f32) {
         let ev = match &mut self.dialog {
             Some(Dialog::SaveName(p) | Dialog::MusicName(p)) => p.press(text, x, y),
-            Some(Dialog::DeleteSetup(c, _) | Dialog::DeleteModel(c, _) | Dialog::MusicDelete(c, _) | Dialog::SongDelete(c, _)) if inside(c.ok_r, x, y) => DialogEvent::Submit,
-            Some(Dialog::DeleteSetup(c, _) | Dialog::DeleteModel(c, _) | Dialog::MusicDelete(c, _) | Dialog::SongDelete(c, _)) if inside(c.cancel_r, x, y) || !inside(c.card, x, y) => DialogEvent::Cancel,
+            Some(Dialog::DeleteSetup(c, _) | Dialog::DeleteModel(c, _) | Dialog::MusicDelete(c, _) | Dialog::SongDelete(c, _) | Dialog::StrataRemove(c)) if inside(c.ok_r, x, y) => DialogEvent::Submit,
+            Some(Dialog::DeleteSetup(c, _) | Dialog::DeleteModel(c, _) | Dialog::MusicDelete(c, _) | Dialog::SongDelete(c, _) | Dialog::StrataRemove(c)) if inside(c.cancel_r, x, y) || !inside(c.card, x, y) => DialogEvent::Cancel,
             _ => DialogEvent::None,
         };
         self.dialog_event(ev);
@@ -1049,6 +1085,7 @@ impl Page {
                 Some(Dialog::DeleteModel(_, m)) => self.act(Action::DeleteModel(m)),
                 Some(Dialog::MusicName(p)) => self.act(Action::Music(music::Change::SaveAs(p.value().to_string()))),
                 Some(Dialog::SongDelete(_, m)) => self.act(Action::SongDelete(m)),
+                Some(Dialog::StrataRemove(_)) => self.act(Action::StrataRemove),
                 Some(Dialog::MusicDelete(_, id)) => self.act(Action::Music(music::Change::Delete(id))),
                 None => {}
             },
@@ -1059,7 +1096,7 @@ impl Page {
     pub fn paint_dialog(&self, cv: &mut Canvas, text: &mut Text, w: f32, h: f32, hover: [f32; 2]) {
         match &self.dialog {
             Some(Dialog::SaveName(p) | Dialog::MusicName(p)) => p.paint(cv, text, (0.0, 0.0, w, h), hover),
-            Some(Dialog::DeleteSetup(c, _) | Dialog::DeleteModel(c, _) | Dialog::MusicDelete(c, _) | Dialog::SongDelete(c, _)) => c.paint(cv, text, (0.0, 0.0, w, h), hover),
+            Some(Dialog::DeleteSetup(c, _) | Dialog::DeleteModel(c, _) | Dialog::MusicDelete(c, _) | Dialog::SongDelete(c, _) | Dialog::StrataRemove(c)) => c.paint(cv, text, (0.0, 0.0, w, h), hover),
             None => {}
         }
     }
@@ -1067,7 +1104,7 @@ impl Page {
     pub fn dialog_buttons(&self) -> Option<[R; 2]> {
         match &self.dialog {
             Some(Dialog::SaveName(p) | Dialog::MusicName(p)) => Some([p.cancel_r, p.ok_r]),
-            Some(Dialog::DeleteSetup(c, _) | Dialog::DeleteModel(c, _) | Dialog::MusicDelete(c, _) | Dialog::SongDelete(c, _)) => Some([c.cancel_r, c.ok_r]),
+            Some(Dialog::DeleteSetup(c, _) | Dialog::DeleteModel(c, _) | Dialog::MusicDelete(c, _) | Dialog::SongDelete(c, _) | Dialog::StrataRemove(c)) => Some([c.cancel_r, c.ok_r]),
             None => None,
         }
     }
@@ -1201,7 +1238,7 @@ impl Page {
         // Local engines only where the hardware class offers them.
         if let Some(st) = s.strata.as_ref().filter(|st| st.relevant() && self.tier == Tier::Gpu) {
             marks.push(("settings.assistant.local.title", y, 60.0));
-            y = self.strata_card(cv, text, ox, ow, y, cfg, st, hover, hits) + GROUP_GAP;
+            y = self.strata_card(cv, text, ox, ow, y, cfg, st, jobs::of(&s.jobs, strata_setup::FAMILY), hover, hits) + GROUP_GAP;
         }
         marks.push(("lite.settings.music.title", y, 110.0));
         y = self.tiles.open(cv, text, ox, y, ow, i18n::t("lite.settings.music.title"));
@@ -1379,13 +1416,22 @@ impl Page {
 
     /// The local model's card (LiteAura's `localModel.js`).
     #[allow(clippy::too_many_arguments)]
-    fn strata_card(&mut self, cv: &mut Canvas, text: &mut Text, x: f32, w: f32, y: f32, cfg: &Config, st: &strata::Status, hover: &dyn Fn(AiHit) -> f32, hits: &mut Vec<(R, AiHit)>) -> f32 {
+    fn strata_card(&mut self, cv: &mut Canvas, text: &mut Text, x: f32, w: f32, y: f32, cfg: &Config, st: &strata::Status, job: Option<&jobs::Job>, hover: &dyn Fn(AiHit) -> f32, hits: &mut Vec<(R, AiHit)>) -> f32 {
         let l = |k: &str| i18n::tn("settings.assistant.local", k);
         let mut lines: Vec<(String, bool)> = vec![(strata::head_line(&st.hardware), false)];
         let mut buttons: Vec<(AiHit, &'static str, IconFn, ButtonKind)> = Vec::new();
         let ready = st.ready();
         if !ready {
-            if st.hardware.problems.is_empty() {
+            if job.is_some() {
+                // Its row, under the card, says where it is.
+            } else if st.hardware.problems.is_empty() && (st.package || st.installable) {
+                lines.extend(st.hardware.warnings.iter().map(|w| (w.clone(), false)));
+                lines.push((i18n::tf("settings.assistant.local.about", &[("gb", "35")]), false));
+                if !st.package {
+                    lines.push((l("passwordNote").into(), false));
+                }
+                buttons.push((AiHit::StrataInstall, l("install"), icons::download, ButtonKind::Secondary));
+            } else if st.hardware.problems.is_empty() {
                 lines.extend(st.hardware.warnings.iter().map(|w| (w.clone(), false)));
                 lines.push((i18n::t("lite.settings.ai.strataPortable").into(), false));
                 // What runs on this computer today: Ollama.
@@ -1411,6 +1457,9 @@ impl Page {
                 buttons.push((AiHit::StrataStop, l("stop"), icons::stop, ButtonKind::Ghost));
             }
         }
+        if st.own_bytes > 0 && job.is_none() {
+            buttons.push((AiHit::StrataRemove, l("remove"), icons::trash, ButtonKind::Ghost));
+        }
         // Under the card's text: the quantization when there are several, and
         // the idle time (one for every local model).
         let mut rows = Vec::new();
@@ -1424,6 +1473,9 @@ impl Page {
         let step = CONTROL_H + 8.0;
         let extra = if ready { rows.len() as f32 * step + PAD - 4.0 } else { 0.0 };
         let mut y = self.card(cv, text, (x, y, w), "ui/brain", ready && st.server != "stopped", l("title"), &lines, None, &buttons, Some(extra), hover, hits);
+        if let Some(j) = job {
+            y = download::row(cv, text, x, y + 8.0, w, j, AiHit::StrataJob, hover, hits);
+        }
         if !ready {
             return y;
         }
@@ -1612,7 +1664,7 @@ mod tests {
     #[test]
     fn stratas_quantizations_are_a_choice() {
         let v = |q: &str, n: &str| strata::Variant { name: n.into(), quant: q.into(), dir: "/m".into(), shard2: "/m".into(), profile: "/m".into() };
-        let none = strata::Ctx { engines: Vec::new(), python: "/none".into(), data: "/none".into(), models: Vec::new(), sys_root: "/none".into(), shard2_size: 0, trunk_size: 0 };
+        let none = strata::Ctx { engines: Vec::new(), python: "/none".into(), data: "/none".into(), models: Vec::new(), imports: Vec::new(), sys_root: "/none".into(), shard2_size: 0, trunk_size: 0 };
         let st = strata::Status { variants: vec![v("Q4", strata::MODEL_NAME), v("Q3", "q3"), v("Q2", "q2")], ..strata::status(&none) };
         let mut p = Page { snap: Some(Snap { strata: Some(st), ..Snap::default() }), ..Page::default() };
         assert_eq!(p.options(Sel::StrataModel).1, ["Q4", "Q3", "Q2"]);

@@ -32,6 +32,9 @@ pub struct Conf {
     pub detached: bool,
     /// The chat that is open (its id in the history).
     pub current: String,
+    /// The saved setup and model picked in the chat (LiteAura's chat model
+    /// selector); empty: the setup chosen in Settings.
+    pub choice: (String, String),
 }
 
 fn home() -> PathBuf {
@@ -65,13 +68,23 @@ impl Conf {
             match k.trim() {
                 "detached" => self.detached = v == "1",
                 "current" => self.current = v,
+                "ai_profile" => self.choice.0 = v,
+                "ai_model" => self.choice.1 = v,
                 _ => {}
             }
         }
     }
 
     /// Takes the assistant's settings.
-    fn apply(&mut self, ai: &lite_ai::Config) {
+    pub fn apply(&mut self, ai: &lite_ai::Config) {
+        // The chat's own pick, over the setup of Settings (while it exists).
+        let mut chosen = ai.clone();
+        if !self.choice.0.is_empty() && lite_ai::profiles::apply(&mut chosen, &self.choice.0).is_ok() {
+            chosen.set_model(&self.choice.1);
+        } else {
+            chosen = ai.clone();
+        }
+        let ai = &chosen;
         let ep = ai.endpoint();
         self.fixed_context = lite_ai::profiles::fixed_context(ai, &ep.base, &ep.model);
         self.base_url = ep.base;
@@ -104,6 +117,9 @@ impl Conf {
         let b = |v: bool| if v { 1 } else { 0 };
         let one = |s: &str| s.trim().replace(['\n', '\r'], " ");
         let mut s = format!("detached={}\ncurrent={}\n", b(self.detached), one(&self.current));
+        if !self.choice.0.is_empty() {
+            s.push_str(&format!("ai_profile={}\nai_model={}\n", one(&self.choice.0), one(&self.choice.1)));
+        }
         if legacy {
             s.push_str(&format!(
                 "base_url={}\napi_key={}\nmodel={}\nname={}\nthink={}\n",
@@ -127,6 +143,19 @@ impl Conf {
 
     pub fn set_model(&mut self, model: &str) {
         self.update(|c| c.set_model(model));
+    }
+
+    /// Takes the chat's pick: a saved setup's model, or (no setup) a model of
+    /// the service Settings chose, which changes it there.
+    pub fn choose(&mut self, profile: &str, model: &str) {
+        if profile.is_empty() {
+            self.choice = Default::default();
+            self.set_model(model);
+        } else {
+            self.choice = (profile.into(), model.into());
+            self.apply(&lite_ai::Config::load());
+        }
+        self.save();
     }
 
     pub fn set_thinking(&mut self, on: bool) {

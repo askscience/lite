@@ -1,0 +1,44 @@
+#!/bin/sh
+# Installs the Strata engine for RDNA1 Radeons (LiteAura's Debian package).
+# Settings runs it through pkexec; it takes no argument.
+#
+# Where the system does not know the package yet, LiteAura's APT repository is
+# added, signed with its key, and pinned so that nothing else comes from it.
+set -eu
+export LC_ALL=C DEBIAN_FRONTEND=noninteractive
+pkg=liteaura-strata-rdna1
+key=/usr/share/keyrings/liteaura-archive.gpg
+list=/etc/apt/sources.list.d/liteaura-strata.list
+pin=/etc/apt/preferences.d/liteaura-strata
+
+apt-get update -qq
+if ! apt-cache policy "$pkg" | grep -q 'Candidate: [0-9]'; then
+    base64 -d > "$key" <<'KEY'
+mQINBGrcLkcBEAC+3vQGuGvU6oHzhf582ibUwBYbp5fgrCXqd72xY0YlQUsSyx49EhSgqT2gIQeI
+UWflWEgRGFHoSODxvM/a9Htq/kt3Dqt812NbJuCpKwFmQQdtHVCMP0DQsapJ/1JLMQVgbfRsDu6w
+KHHvfL06BwhRdWXbivENSfKT+9AUpkxhkCYMDNn+KAJY7sOGohVyfU2Aq98OKchmfgmHPesUDNqe
+z+H2b9HK6otVm9ejCX8glI/gnG1htH6Jqhg8dNyCJiRKPF8O8b+Dp1k53OSKtY+SPymVd+FLaiaN
+5Rgbnwbckmo5auqLu0PvCO1CqkqGCdaFOV0UzqXyIAKjOgLtdOQB7nniDzLxpbVgzuPIOg06WKP8
+GXnLDrAFlzRE/WMxM4fLRlHMNfGGXKQN8bWj1oDse8jvVu//dMDs2h1dqA4/38+edPE8ll7qNj4y
+olY0DX5lWu/4tcfvP7dlxmMVKi9QdzdNCUITAi45kKlQuyiZMqE2EwouMJqXdUYkmdQNOl+AVvl6
+IX3KL84hg/MgK9GkmouzsYK8hpeQBjwIs3Cu+DMjGQhlx3Jnslbay72kM1rtkPCUyakuZnDPMrIu
+swXt2U+iccH+Y9DPpNHhJYWqU8/Jk1ctcslis00QLslqcWe7x98JyHDl86b7iHICmgJNezYrT5LX
+TYt+YsRv9ZJs7QARAQABtDFQRUFLJ0QhIEFyY2hpdmUgKGxvY2FsIE1WUCkgPGFyY2hpdmVAcGVh
+a2QubG9jYWw+iQJUBBMBCgA+FiEEBkxhgP7nsQGEPvDBLJsNbL4klg8FAmrcLkcCGwMFCQPCZwAF
+CwkIBwIGFQoJCAsCBBYCAwECHgECF4AACgkQLJsNbL4klg/AEg/9HCjt9NUpJO1CYvXfX7gbF8kQ
+AZRcJnL0p32DgsjBkMfq1IMNcKlArHiykq9YpaKLF66fkDklSmnHBRt/tpqWc3O6C50bozaJKGUl
+BCY6HLqWdrM64ppoFNxt2sT4dRAgO08cI+h76gACjwATcFE3HvJJS6UC7KsC5w+EKZO/0G+j93bn
+TbDGKB9VQMg8zj08LK7KganX0brE1yuG8d0atATkdCbSGqa8WzRCliRoxBS27tExmTLCsB6WHhYu
+zJUpgRmsaakSnF4KYnh/fZNSKWQgLhosvsrGY+uu2CSLdJiD64QDrMajUvoNx3O4kGq5r9V1umDP
+eN8jVVbCa7MwfF80dst3wCmFAgCJFD+kjOjo5uAIRA/gIiXuk1zCdOh0i4f/mnsQ7gqKvYITH2LK
+obGJ8AWyMctk/DVzNw5LFCJRCyAXVNxNNVF6z8mSavoBvIJlcBLqL0CIiv8jAxsIkxAgNFleEBXt
+gT7iNfWD66GCzV7z0uRrJ9zWjZwWFpFhIbCIrgq7q3qZy9Ekw1efgic5DO43cJUyU3tO4E3OS9ih
+qtMUUhky7Asl316gqYNN2SPOpkrJbbJ+9B4ovcKbfhw4Epu02ZPYRrmepz3aKboBQOUwM5zM/IGL
+BRcajWy1GhoqpCDeSI6oZU82+vkudEHZ6digEnng5utKgtj3LkU=
+KEY
+    chmod 644 "$key"
+    printf 'deb [signed-by=%s] https://askscience.github.io/liteaura/apt/ liteaura main\n' "$key" > "$list"
+    printf 'Package: *\nPin: release o=LiteAura\nPin-Priority: -1\n\nPackage: %s\nPin: release o=LiteAura\nPin-Priority: 500\n' "$pkg" > "$pin"
+    apt-get update -qq
+fi
+apt-get install -y --no-install-recommends "$pkg"

@@ -54,6 +54,8 @@ pub mod presets;
 pub mod profiles;
 pub mod qwen_tts;
 pub mod strata;
+pub mod strata_learn;
+pub mod strata_setup;
 pub mod url;
 
 #[cfg(test)]

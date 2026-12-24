@@ -240,9 +240,82 @@ pub fn models(ep: &Endpoint, cancel: &Cancel) -> Result<Vec<String>, String> {
     Ok(ids)
 }
 
+/// One row of the model menu.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pick {
+    /// The saved setup (empty: the service chosen in Settings, not saved).
+    pub profile: String,
+    /// The setup's name.
+    pub name: String,
+    pub model: String,
+}
+
+/// Every saved setup with the models its server offers (LiteAura's
+/// `/api/ai/choices`), asked in parallel. A local server that is stopped is
+/// not started for this: it lists the model it was saved with and those its
+/// start command names. A service in use that is not saved is listed first.
+pub fn picks(ai: &lite_ai::Config, cancel: &Cancel) -> Result<Vec<Pick>, String> {
+    let (saved, _) = lite_ai::profiles::list(ai);
+    let mut setups: Vec<(String, String, String, lite_ai::Config)> = Vec::new();
+    if !saved.iter().any(|p| p.active) {
+        setups.push((String::new(), String::new(), String::new(), ai.clone()));
+    }
+    for p in saved {
+        let mut own = ai.clone();
+        if lite_ai::profiles::apply(&mut own, &p.id).is_ok() {
+            setups.push((p.id, p.name, p.model, own));
+        }
+    }
+    let lists: Vec<(Vec<Pick>, Option<String>)> = std::thread::scope(|s| {
+        let asked: Vec<_> = setups
+            .iter()
+            .map(|(id, name, saved, own)| {
+                s.spawn(move || {
+                    let mut conf = crate::conf::Conf::default();
+                    conf.apply(own);
+                    let ep = conf.endpoint();
+                    let named = lite_ai::launch::models(own, &ep.base);
+                    let stopped = lite_ai::launch::way(own, &ep.base).is_some() && !lite_ai::launch::answers(&ep.base);
+                    let (mut list, error) = match if stopped { Ok(Vec::new()) } else { models(&ep, cancel) } {
+                        Ok(l) => (l, None),
+                        Err(e) => (Vec::new(), Some(e)),
+                    };
+                    for m in named.into_iter().chain(Some(saved.clone())) {
+                        if !m.is_empty() && !list.contains(&m) {
+                            list.push(m);
+                        }
+                    }
+                    (list.into_iter().map(|model| Pick { profile: id.clone(), name: name.clone(), model }).collect(), error)
+                })
+            })
+            .collect();
+        asked.into_iter().filter_map(|h| h.join().ok()).collect()
+    });
+    let error = lists.iter().find_map(|l| l.1.clone());
+    let all: Vec<Pick> = lists.into_iter().flat_map(|l| l.0).collect();
+    match error {
+        Some(e) if all.is_empty() => Err(e),
+        _ => Ok(all),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_menu_lists_every_saved_setup() {
+        let mut ai = lite_ai::Config::default();
+        lite_ai::profiles::save_endpoint_and_apply(&mut ai, "One", "http://127.0.0.1:9/v1", "alpha");
+        lite_ai::profiles::save_endpoint_and_apply(&mut ai, "Two", "http://127.0.0.1:10/v1", "beta");
+        let got = picks(&ai, &Cancel::new()).unwrap();
+        let rows: Vec<(&str, &str)> = got.iter().map(|p| (p.name.as_str(), p.model.as_str())).collect();
+        assert_eq!(rows, [("One", "alpha"), ("Two", "beta")]);
+        // A pick in the chat answers with that setup, whichever Settings chose.
+        let mut conf = crate::conf::Conf { choice: (got[0].profile.clone(), "alpha".into()), ..Default::default() };
+        conf.apply(&ai);
+        assert_eq!((conf.base_url.as_str(), conf.model.as_str()), ("http://127.0.0.1:9/v1", "alpha"));
+    }
 
     #[test]
     fn errors_read_the_message() {
