@@ -51,6 +51,10 @@ impl Row {
         }
     }
 
+    pub fn is_setting(&self) -> bool {
+        matches!(self.act, Act::Setting(..))
+    }
+
     pub fn open(&self) {
         let quiet = |mut c: Command| c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success());
         // The shell puts the program in the background and ends: nothing to wait for.

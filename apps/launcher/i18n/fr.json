@@ -1,4 +1,9 @@
 {
   "lite.launcher.search": "Rechercher des applications, des réglages et des fichiers",
-  "lite.launcher.nothing": "Aucun résultat"
+  "lite.launcher.nothing": "Aucun résultat",
+  "lite.launcher.open": "Ouvertes",
+  "launcher.search": "Rechercher",
+  "hud.settings": "Paramètres",
+  "chat.toolCard.family.files": "Fichiers",
+  "plugins.categoryAll": "Toutes"
 }
