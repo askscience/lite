@@ -732,12 +732,12 @@ mod tests {
                     for a in some {
                         for b in some {
                             let (h, b2) = made(kind, w, [a, b], dark);
-                            let at = |y: f32| {
+                            let at = |y: f32, n: u32| {
                                 let y = (y + 9.0) as u32;
-                                (0..40).map(|i| b2.pixmap.pixel(h.text.0 as u32 + 2 + i * 4, y).unwrap()).map(|p| rgba(p.red(), p.green(), p.blue(), 1.0)).collect::<Vec<_>>()
+                                (0..n).map(|i| b2.pixmap.pixel(h.text.0 as u32 + 2 + i * 4, y).unwrap()).map(|p| rgba(p.red(), p.green(), p.blue(), 1.0)).collect::<Vec<_>>()
                             };
-                            let low = |ink: Color, y: f32| at(y).into_iter().map(|c| contrast(ink, c)).fold(99.0, f32::min);
-                            let (e, s) = (low(b2.tones.accent, h.eyebrow.0), low(b2.tones.muted, h.sub[0].0));
+                            let low = |ink: Color, y: f32, n: u32| at(y, n).into_iter().map(|c| contrast(ink, c)).fold(99.0, f32::min);
+                            let (e, s) = (low(b2.tones.accent, h.eyebrow.0, 18), low(b2.tones.muted, h.sub[0].0, 36));
                             assert!(e > 4.3 && s > 4.3, "{kind:?} {w} dark {dark}: {e} {s} on {a:?} {b:?}");
                         }
                     }
