@@ -1286,7 +1286,7 @@ mod tests {
         test_set(r##"{"style": {"radius": 9}}"##);
         let plain = current();
         let g = generation();
-        let warm = Tint::new(25.0, 0.075);
+        let warm = Tint::new(25.0, 0.05);
         {
             let _w = wear(Some(warm));
             let t = current();

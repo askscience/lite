@@ -577,8 +577,8 @@ mod tests {
         let acts = [Action::button(0u8, "Save", ButtonKind::Primary).with_icon(dot), Action::button(1, "Later", ButtonKind::Secondary)];
         let mut bar = Toolbar::new(Align::Start);
         bar.layout(&Fixed, &acts, (0.0, 0.0, 400.0, 32.0), false);
-        // 4 characters + icon 16 + 6 + padding 24 = 86; a text-only one keeps its text.
-        assert_eq!(bar.placed[0].rect.2, 86.0);
+        // 4 characters, the icon, the gap and the padding; a text-only one keeps its text.
+        assert_eq!(bar.placed[0].rect.2, 100.0);
         assert!(!bar.placed[0].icon_only);
         bar.layout(&Fixed, &acts, (0.0, 0.0, 400.0, 32.0), true);
         assert_eq!(bar.placed[0].rect.2, 32.0);

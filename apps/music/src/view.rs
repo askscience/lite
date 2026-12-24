@@ -29,7 +29,7 @@ use crate::model::{self, Block, CardKind};
 use crate::{bar, t, Act, DHit, Dialog, Hit, Music, Section, Settings, LIB_VIEWS, SECTIONS};
 
 /// The app's own tint, where the page shows no picture.
-const OWN: Tint = Tint::new(285.0, 0.075);
+const OWN: Tint = Tint::new(285.0, 0.05);
 const FOLDER_H: f32 = 46.0;
 const VIEW_H: f32 = 38.3;
 const GAP: f32 = media::GAP;

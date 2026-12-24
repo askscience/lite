@@ -292,7 +292,7 @@ impl Card<'_> {
             let c = (p.0 + p.2 / 2.0, p.1 + p.3 / 2.0);
             // It comes with the pointer: a disc of its own, always white on a picture.
             fill_circle(cv, c.0, c.1, p.2 / 2.0 * (1.0 + 0.05 * h), faded(white, hover));
-            icon::draw(cv, "ui/play", c.0, c.1, 16.0, faded(Color::from_rgba8(0x16, 0x18, 0x1f, 255), hover));
+            crate::button::play_solid(cv, c.0, c.1, 16.0, faded(Color::from_rgba8(0x16, 0x18, 0x1f, 255), hover));
         }
     }
 

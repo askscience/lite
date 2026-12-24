@@ -403,11 +403,27 @@ impl<'a> IconButton<'a> {
         press_layer(cv, area, radius, down);
         let ink = self.ink(&th);
         match self.glyph {
+            // On a key button play is solid.
+            Glyph::Name("ui/play") if matches!(self.face, Face::Key) => play_solid(cv, cx, cy, px, ink),
             Glyph::Name(name) => {
                 icon::draw(cv, name, cx, cy, px, ink);
             }
             Glyph::Draw(draw) => draw(cv, cx, cy, px, ink),
         }
+    }
+}
+
+/// The play icon filled, as it is on a key button and on the picture cards.
+pub fn play_solid(cv: &mut Canvas, cx: f32, cy: f32, px: f32, color: Color) {
+    icon::draw(cv, "ui/play", cx, cy, px, color);
+    let k = px / 24.0;
+    let mut p = resvg::tiny_skia::PathBuilder::new();
+    p.move_to(cx - 6.0 * k, cy - 8.0 * k);
+    p.line_to(cx + 8.0 * k, cy);
+    p.line_to(cx - 6.0 * k, cy + 8.0 * k);
+    p.close();
+    if let Some(p) = p.finish() {
+        cv.fill_path(&p, &crate::canvas::paint(color), resvg::tiny_skia::FillRule::Winding, resvg::tiny_skia::Transform::identity(), None);
     }
 }
 
