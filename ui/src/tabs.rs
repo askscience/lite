@@ -364,7 +364,9 @@ impl OpenPages {
             let x = if named && c.2 >= 2.0 * self.pad + ICON { c.0 + self.pad } else { c.0 + (c.2 - ICON) / 2.0 };
             let cy = c.1 + c.3 / 2.0;
             match mark(i) {
-                Mark::Icon(icon) => crate::icon::draw(cv, icon, x + ICON / 2.0, cy, ICON, ink),
+                Mark::Icon(icon) => {
+                    crate::icon::draw(cv, icon, x + ICON / 2.0, cy, ICON, ink);
+                }
                 Mark::Picture(pm) => {
                     let d = (x, cy - ICON / 2.0, ICON, ICON);
                     crate::imageview::paint_scaled(cv, pm.as_ref(), d, d, crate::imageview::Quality::Best);
