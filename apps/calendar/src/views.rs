@@ -379,6 +379,11 @@ fn paint_list(c: &mut Cal, cv: &mut Canvas, which: List, area: R, top: f32) {
         let hv = c.fx.get(Hit::Row(n)).max(over);
         // The button shows with the pointer on the event.
         parts::event(cv, &mut c.text, r, it.color, &it.title, &row.small, hv);
+        // One that repeats says so where that button comes.
+        if it.recurring {
+            let away = if row.tools { 1.0 - hv } else { 1.0 };
+            icons::repeat(cv, del.0 + del.2 / 2.0, del.1 + del.3 / 2.0, 14.0, fade(muted, away));
+        }
         if row.tools && hv > 0.0 {
             let ink = fade(mix(muted, danger, over), hv);
             access::add(cv, del, || Info::button(i18n::t("plugin.calendar.detail.delete")));

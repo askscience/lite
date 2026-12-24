@@ -39,7 +39,7 @@ use lite_ui::backdrop::{Backdrops, Spec};
 use lite_ui::anim::{self, Anim, Ease, Fades};
 use lite_ui::app::{self, Anchor, App, Cx, Id, KeyboardInteractivity, Layer, LayerSpec, Pointer, WindowSpec, BTN_LEFT, BTN_RIGHT};
 use lite_ui::button::{Button, ButtonKind, IconButton, KEY_SMALL, PILL_H};
-use lite_ui::canvas::{clipped, fill_rect};
+use lite_ui::canvas::fill_rect;
 use lite_ui::chart::Tone;
 use lite_ui::clipboard::Clipboard;
 use lite_ui::compact::Action;

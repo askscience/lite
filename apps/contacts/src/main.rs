@@ -62,7 +62,7 @@ use lite_ui::scroll::Scroll;
 use lite_ui::tint::Tint;
 use lite_ui::top::{self, Fill, Mini, Top};
 use lite_ui::parts;
-use lite_ui::{chrome, i18n, inside, theme, Canvas, Key, Text, Weight, R};
+use lite_ui::{chrome, i18n, inside, theme, Canvas, Key, Text, R};
 use serde_json::{json, Value};
 
 use model::{Filter, Row};

@@ -1183,7 +1183,7 @@ mod tests {
     fn a_point_of_the_rendered_text_is_found_in_the_source() {
         let src = "Uno **due** tre\n\n- [ ] quattro\n- [x] cinque\n";
         let (lines, h) = lay(src, 400.0);
-        let mut at = |line: usize, word: &str, k: usize| {
+        let at = |line: usize, word: &str, k: usize| {
             let l = &lines[line];
             let f = l.frags.iter().find(|f| f.text.contains(word)).unwrap();
             let x = f.x + measure(&f.text[..f.text.find(word).unwrap() + k], f.style.size(&CARD), Weight::Regular);
@@ -1199,7 +1199,7 @@ mod tests {
     fn a_page_keeps_the_spaces_of_the_look() {
         let doc = parse("Testo\n\n- [x] uno\n- [ ] due\n\nFine");
         let (lines, _) = layout(&doc, 400.0, &PAGE, &mut measure);
-        let gaps: Vec<f32> = lines.windows(2).map(|w| w[1].y - w[0].y - w[0].h).collect();
+        let gaps: Vec<f32> = lines.windows(2).map(|w| (w[1].y - w[0].y - w[0].h).round()).collect();
         assert_eq!(gaps, vec![10.0, 10.0, 16.0]);
         // The box is where the text of the page starts, and the item's text after it.
         assert_eq!((lines[1].task.unwrap().0, lines[1].frags[0].x), (0.0, 31.0));

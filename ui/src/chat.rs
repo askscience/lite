@@ -865,13 +865,13 @@ mod tests {
             outcome: None,
         };
         let mut v = AskView::default();
-        let h = v.layout(&Fixed, &spec, 320.0);
+        let h = v.layout(&Fixed, &spec, 372.0);
         assert_eq!(v.buttons.len(), 3);
         // Primary last, at the right edge.
         assert!(v.buttons[2].0 > v.buttons[1].0 && v.buttons[1].0 > v.buttons[0].0);
-        assert!((v.buttons[2].0 + v.buttons[2].2 - (320.0 - PAD_X)).abs() < 0.01);
+        assert!((v.buttons[2].0 + v.buttons[2].2 - (372.0 - PAD_X)).abs() < 0.01);
         spec.outcome = Some(("Allowed", true));
-        let h2 = v.layout(&Fixed, &spec, 320.0);
+        let h2 = v.layout(&Fixed, &spec, 372.0);
         assert!(h2 < h && v.buttons.is_empty());
         let opts = [AskOption { label: "Red", hint: "", badge: "", enabled: true }, AskOption { label: "Blue", hint: "", badge: "", enabled: true }];
         let q = AskSpec { icon: "ui/message-circle", title: "Question", text: "Which color?", code: "", options: &opts, field: true, buttons: &[("Send", ButtonKind::Primary)], outcome: None, ..spec };

@@ -3,7 +3,6 @@
 //! While it is edited, the form is in its place ([`crate::editor`]).
 
 use chrono::{Duration, Local};
-use lite_compat::Db;
 use lite_contacts_core::birthdays;
 use lite_contacts_core::model::{Contact, Labeled};
 use lite_contacts_core::store;
