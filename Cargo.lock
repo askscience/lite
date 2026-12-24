@@ -3987,6 +3987,7 @@ name = "lite-impress"
 version = "0.1.9"
 dependencies = [
  "image 0.25.10",
+ "jpeg-decoder",
  "lite-compat",
  "lite-core",
  "lite-impress-core",

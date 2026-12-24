@@ -22,3 +22,5 @@ lite-compat = { path = "../../compat", version = "0.1.0", features = ["office"] 
 lite-mcp = { path = "../../mcp", version = "0.1.0" }
 serde_json = "1"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp"] }
+# Reads a photo at a fraction of its size.
+jpeg-decoder = { version = "0.3", default-features = false }

@@ -164,14 +164,37 @@ pub struct Stage {
     pub point: f32,
 }
 
+/// A JPEG read at the smallest of its fractions (an eighth to the whole) that is not smaller
+/// than `w` by `h`: a photo on a thumbnail takes a tenth of the time and of the memory.
+fn photo(bytes: &[u8], w: u32, h: u32) -> Option<image::DynamicImage> {
+    if !bytes.starts_with(&[0xff, 0xd8]) {
+        return None;
+    }
+    let mut d = jpeg_decoder::Decoder::new(bytes);
+    d.scale(w.min(65_535) as u16, h.min(65_535) as u16).ok()?;
+    let dots = d.decode().ok()?;
+    let i = d.info()?;
+    let (w, h) = (u32::from(i.width), u32::from(i.height));
+    match i.pixel_format {
+        jpeg_decoder::PixelFormat::RGB24 => image::RgbImage::from_raw(w, h, dots).map(Into::into),
+        jpeg_decoder::PixelFormat::L8 => image::GrayImage::from_raw(w, h, dots).map(Into::into),
+        // Those of a printer: the other reader knows their colors.
+        _ => None,
+    }
+}
+
 /// What is inside `crop` of a picture, `w` by `h` dots.
 fn made(pic: &Picture, w: u32, h: u32, crop: [f32; 4]) -> Option<Pixmap> {
+    // As large as all of it is now.
+    let whole = |n: u32, a: f32, z: f32| (n as f32 / (1.0 - a.max(0.0) - z.max(0.0)).max(0.01)).clamp(1.0, 4096.0) as u32;
+    let all = (whole(w, crop[0], crop[2]), whole(h, crop[1], crop[3]));
     let img = if pic.is_drawing() {
-        // Drawn as large as all of it is now.
-        let whole = |n: u32, a: f32, z: f32| (n as f32 / (1.0 - a.max(0.0) - z.max(0.0)).max(0.01)).clamp(1.0, 4096.0) as u32;
-        foreign::drawn(pic, whole(w, crop[0], crop[2]), whole(h, crop[1], crop[3]))?
+        foreign::drawn(pic, all.0, all.1)?
     } else {
-        image::load_from_memory(&pic.bytes).ok()?
+        match photo(&pic.bytes, all.0, all.1) {
+            Some(p) => p,
+            None => image::load_from_memory(&pic.bytes).ok()?,
+        }
     };
     let [l, t, r, b] = crop.map(|v| f64::from(v.clamp(0.0, 0.999)));
     let (iw, ih) = (f64::from(img.width()), f64::from(img.height()));
@@ -341,7 +364,9 @@ impl Stage {
                 self.point *= w as f32 / 640.0;
                 self.pour(&mut c, &p, fill, Shade::Normal, pictures, (w as f32, h as f32), Transform::identity());
                 self.point = point;
-                if std::mem::replace(&mut self.missed, missed || self.missed) {
+                let not_yet = std::mem::replace(&mut self.missed, missed);
+                self.missed |= not_yet;
+                if not_yet {
                     // Not yet as it will be.
                     return pages::blit_scaled(cv, pm.as_ref(), r, r);
                 }
@@ -640,6 +665,18 @@ mod tests {
         let small = deck(20, 10);
         assert!(s.cut("a", &small["a"], 20, 10, [0.0; 4]).is_some());
         assert!(Stage::default().cut("a", &pics["a"], 50, 25, [0.0; 4]).is_some());
+    }
+
+    #[test]
+    fn a_photo_is_read_at_a_fraction() {
+        let mut b = std::io::Cursor::new(Vec::new());
+        image::RgbImage::from_fn(640, 400, |x, _| image::Rgb(if x < 320 { [250, 0, 0] } else { [0, 0, 250] })).write_to(&mut b, image::ImageFormat::Jpeg).unwrap();
+        let bytes = b.into_inner();
+        let i = photo(&bytes, 70, 40).unwrap().to_rgb8();
+        assert_eq!(i.dimensions(), (80, 50));
+        assert!(i.get_pixel(5, 5)[0] > 200 && i.get_pixel(75, 45)[2] > 200);
+        assert_eq!(photo(&bytes, 640, 400).unwrap().width(), 640);
+        assert!(photo(b"\x89PNG", 1, 1).is_none());
     }
 
     #[test]
