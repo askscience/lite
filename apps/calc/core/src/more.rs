@@ -1111,6 +1111,9 @@ pub(crate) fn call<'s>(ev: &Eval<'s>, name: &str, raw: &[Expr]) -> Out<Option<Ar
         }
         "AREAS" => {
             has(1, 1)?;
+            if let Expr::Areas(v) = &raw[0] {
+                return number(v.len() as f64);
+            }
             ev.place(&raw[0]).ok_or(VALUE)?;
             number(1.0)
         }

@@ -333,7 +333,7 @@ pub(crate) fn takes_list(name: &str, i: usize, ods: bool) -> bool {
 
 /// Whether it stands for several cells, or for as many as those in it.
 pub(crate) fn several(e: &Expr) -> bool {
-    let Expr::Call(name, args) = e else { return matches!(e, Expr::Range(..) | Expr::Span(..)) };
+    let Expr::Call(name, args) = e else { return matches!(e, Expr::Range(..) | Expr::Span(..) | Expr::Shared(..)) };
     let small = |e: &Expr| matches!(e, Expr::Num(1.0) | Expr::Missing);
     match name.as_str() {
         "ANCHORARRAY" => true,
@@ -377,7 +377,7 @@ fn spread_over(name: &str, i: usize) -> bool {
 fn listed(e: &Expr) -> bool {
     match e {
         Expr::Range(a, b) => a != b,
-        Expr::Span(..) => true,
+        Expr::Span(..) | Expr::Shared(..) => true,
         Expr::List(rows, cols, _) => rows * cols > 1,
         Expr::Neg(x) | Expr::Percent(x) => listed(x),
         Expr::Bin(_, a, b) => listed(a) || listed(b),

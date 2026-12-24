@@ -819,7 +819,12 @@ fn join_condition(op: &str, val: &str) -> String {
 /// Whether a formula is one the file itself brought, moved or not: the program that wrote
 /// it can read it, whatever it looks like here.
 fn told(sheet: &Sheet, raw: &str) -> bool {
-    let bones = |s: &str| s.chars().filter(|c| !c.is_ascii_alphanumeric() && *c != '$').collect::<String>();
+    // The same but for which cells it is about.
+    let bones = |s: &str| {
+        let mut p = engine::formula_pieces(s);
+        p.iter_mut().for_each(|p| if let engine::Piece::Ref { word, .. } = p { word.clear() });
+        engine::join_pieces(&p)
+    };
     // One that comes to an error may be as broken there (an .ods keeps those).
     let fine = |k: &crate::eval::Kept| !matches!(k.value, Value::Error(_));
     sheet.kept.0.values().filter(|k| fine(k)).any(|k| k.raw == raw || bones(&k.raw) == bones(raw))
