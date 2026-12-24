@@ -257,7 +257,7 @@ jobs:
         run: |
           set -eu
           sudo apt-get install -y -qq --no-install-recommends qemu-user >/dev/null
-          python3 scripts/release/cpu-test.py dist "${CPU:-x86-64}"
+          python3 scripts/release/cpu-test.py dist "${CPU:-x86-64}" --one
 
       - uses: actions/upload-artifact@v4
         with:
