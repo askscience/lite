@@ -124,6 +124,8 @@ pub struct Head {
     title_size: f32,
     figure: Option<(f32, f32, String, String)>,
     sub: Vec<(f32, String)>,
+    /// How wide the eyebrow and the widest line under the title are.
+    small: (f32, f32),
 }
 
 /// The size of a head's figure, wide and narrow, and its unit's share of it.
@@ -196,6 +198,9 @@ impl Head {
         self.title = title.into_iter().enumerate().map(|(i, l)| (y + i as f32 * line, l)).collect();
         y += title_h + if sub.is_empty() { 0.0 } else { 7.0 };
         let n = sub.len() as f32;
+        // In steps, so that most texts of a page share one picture.
+        let step = |w: f32| ((w / 80.0).ceil() * 80.0).min(tw);
+        self.small = (step(m.width(&self.eyebrow.1, EYEBROW, Weight::Bold)), step(sub.iter().map(|l| m.width(l, SUB, Weight::Regular)).fold(0.0, f32::max)));
         self.sub = sub.into_iter().enumerate().map(|(i, l)| (y + i as f32 * theme::line(SUB_H), l)).collect();
         y += n * theme::line(SUB_H);
         self.extra = (x, y, tw, c.extra);
@@ -218,13 +223,13 @@ impl Head {
             (Some(a), Some(b)) => (x, a.0, tw, b.0 + h - a.0),
             _ => R::default(),
         };
-        // As wide as the text may get: another title of the same size uses the same one.
-        spots[0] = Spot { r: if self.eyebrow.1.is_empty() { R::default() } else { (x, self.eyebrow.0, tw.min(300.0), theme::line(EYEBROW_H)) }, ink: Ink::Accent, least: 4.8 };
+        spots[0] = Spot { r: if self.eyebrow.1.is_empty() { R::default() } else { (x, self.eyebrow.0, self.small.0, theme::line(EYEBROW_H)) }, ink: Ink::Accent, least: 4.8 };
         spots[1] = Spot { r: lines(&self.title, theme::line(self.title_size * TITLE_LINE)), ink: Ink::Text, least: 3.0 };
         if let Some((y, size, s, _)) = &self.figure {
             spots[1].r = (x, *y, tw.min(s.chars().count() as f32 * size * 0.55), *size);
         }
-        spots[2] = Spot { r: lines(&self.sub, theme::line(SUB_H)), ink: Ink::Muted, least: 4.8 };
+        let under = lines(&self.sub, theme::line(SUB_H));
+        spots[2] = Spot { r: (under.0, under.1, under.2.min(self.small.1), under.3), ink: Ink::Muted, least: 4.8 };
         Spec { w: self.w, h: self.h, scale, radius: 0.0, fade: Fade::Head(HeadFade { kind: self.kind, look: HeadLook::current(), spots }), look: Look { dark: false, veil: 1.0, grey: None } }
     }
 
