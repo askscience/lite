@@ -185,7 +185,6 @@ impl Studio {
             new: Some((Hit::New, "ui/plus", t("plugin.studio.project.new"))),
             ..Fill::default()
         }
-        v
     }
 
     pub fn menu_list(&self) -> Vec<(Hit, MenuEntry)> {
