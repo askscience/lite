@@ -113,8 +113,6 @@
   "plugin.videos.meta.category": "Médiá",
   "plugin.videos.meta.description": "Videá: vaše vlastné videá a bezplatné legálne streamovanie v jednom prehrávači",
   "plugin.videos.meta.episode": "Diel {n}",
-  "plugin.videos.meta.episodes.few": "{n} epizódy",
-  "plugin.videos.meta.episodes.many": "{n} epizódy",
   "plugin.videos.meta.episodes.one": "{n} epizóda",
   "plugin.videos.meta.episodes.other": "{n} epizód",
   "plugin.videos.meta.season": "Séria {n}",
@@ -122,8 +120,6 @@
   "plugin.videos.meta.specials": "Bonusy",
   "plugin.videos.meta.summary": "Videá: miestna knižnica videí a bezplatné legálne streamovanie",
   "plugin.videos.meta.upNext": "Ďalej",
-  "plugin.videos.meta.videos.few": "{n} videá",
-  "plugin.videos.meta.videos.many": "{n} videa",
   "plugin.videos.meta.videos.one": "{n} video",
   "plugin.videos.meta.videos.other": "{n} videí",
   "plugin.videos.meta.watched": "Pozreté",
@@ -194,5 +190,13 @@
   "plugin.videos.youtube.ready": "Prehrávanie z YouTube je pripravené",
   "plugin.videos.youtube.toolFailed": "Nástroj pre YouTube sa nepodarilo získať",
   "plugin.videos.youtube.toolVersion": "yt-dlp {v}",
-  "plugin.videos.youtube.working": "Sťahuje sa yt-dlp…"
+  "plugin.videos.youtube.working": "Sťahuje sa yt-dlp…",
+  "lite.videos.left": "Zostáva {n} min",
+  "lite.videos.added": "Nedávno pridané",
+  "lite.videos.resume": "Pokračovať",
+  "plugin.videos.meta.episodes.few": "{n} epizódy",
+  "plugin.videos.meta.episodes.many": "{n} epizódy",
+  "plugin.videos.meta.videos.few": "{n} videá",
+  "plugin.videos.meta.videos.many": "{n} videa",
+  "lite.videos.topics": "Témy"
 }

@@ -24,7 +24,7 @@ use lite_ui::pinned::{Tag, TagEvent, Took};
 use crate::model::{self, Block, ChipAct, Payload};
 use crate::net::{Job, Then};
 use crate::player::PHit;
-use crate::{t, view, Act, ConfirmFor, DHit, Detail, Dialog, FolderRow, Hit, MenuFor, PromptFor, Section, Settings, ToolState, Videos, ACTS, BAR, LIB_VIEWS, SEARCH_DELAY, SECTIONS, USER};
+use crate::{t, view, Act, ConfirmFor, DHit, Detail, Dialog, FolderRow, Hit, MenuFor, PromptFor, Section, Settings, ToolState, Videos, ACTS, LIB_VIEWS, SEARCH_DELAY, SECTIONS, USER};
 
 fn act_of(id: u32) -> Option<Act> {
     ACTS.get(id as usize).copied()
@@ -43,6 +43,8 @@ fn item(a: Act) -> Entry {
 /// Menu ids of the lists in "Add to list" (the first is "New list").
 const LIST_ID: u32 = 1000;
 const SOURCE_ID: u32 = 3000;
+/// The library's views among the lines of chips.
+const VIEWS: u16 = u16::MAX;
 
 /// What yt-dlp the settings show.
 pub fn tool_state() -> ToolState {
@@ -194,7 +196,7 @@ impl Videos {
                 }
             }
         }
-        let free = self.menu.is_none() && self.dialog.is_none() && !self.top_bar.menu_open();
+        let free = self.menu.is_none() && self.dialog.is_none() && !self.top.bar.menu_open();
         if self.tags.is_open() || free && !self.playing_page() {
             let took = self.tags.pointer(&self.text, ev, Some(self.pointer), (self.w, self.h));
             if self.tags_did(cx, took) {
@@ -202,8 +204,8 @@ impl Videos {
             }
         }
         if let (Pointer::Motion { x, .. }, Some((b, _))) = (ev, self.strip_press) {
-            if self.strips.get_mut(b as usize).is_some_and(|s| s.drag(x)) {
-                cx.mark_area(self.id, view::strip_view(self, b as usize));
+            if self.strip(b).is_some_and(|s| s.drag(x)) {
+                cx.mark_area(self.id, self.strip_area(b));
             }
         }
         match ev {
@@ -215,8 +217,12 @@ impl Videos {
             }
             Pointer::Release { button: BTN_LEFT, x, y } => {
                 if let Some((b, chip)) = self.strip_press.take() {
-                    let dragged = self.strips.get_mut(b as usize).is_some_and(|s| s.release());
-                    if let (false, Some(i)) = (dragged, chip) {
+                    let dragged = self.strip(b).is_some_and(|s| s.release());
+                    if let (false, Some(i), VIEWS) = (dragged, chip, b) {
+                        if let Some((v, ..)) = LIB_VIEWS.get(i as usize) {
+                            self.set_lib_view(cx, *v);
+                        }
+                    } else if let (false, Some(i)) = (dragged, chip) {
                         self.chip(cx, b as usize, i as usize, x, y);
                     }
                 }
@@ -229,14 +235,15 @@ impl Videos {
                 }
             }
             Pointer::Press { button: button @ (BTN_LEFT | BTN_RIGHT), x, y } => {
-                if self.top_bar.menu_open() {
-                    let acts = view::top_actions(self);
-                    let chosen = self.top_bar.menu_rows().find(|(r, _)| inside(*r, x, y)).and_then(|(_, i)| self.top_bar.menu_action(&acts, i));
-                    if let Some(r) = self.top_bar.close_menu() {
+                if self.top.bar.menu_open() {
+                    let pages = view::pages(self);
+                    let fill = view::fill(self, &pages);
+                    let chosen = self.top.bar.menu_rows().find(|(r, _)| inside(*r, x, y)).and_then(|(_, i)| self.top.menu_action(&fill, i));
+                    if let Some(r) = self.top.bar.close_menu() {
                         cx.mark_area(self.id, inflate(r, 16.0));
                     }
-                    if let Some(a) = chosen {
-                        self.act(cx, a);
+                    if let Some(h) = chosen {
+                        self.press(cx, h, x, y, BTN_LEFT);
                     }
                     return;
                 }
@@ -274,7 +281,7 @@ impl Videos {
                         return;
                     }
                 }
-                let top = if self.playing_page() { crate::player::HEADER } else { BAR };
+                let top = if self.playing_page() { crate::player::HEADER } else { lite_ui::top::H };
                 match self.hit_at(x, y) {
                     Some(h) => self.press(cx, h, x, y, button),
                     None if y < top && self.dialog.is_none() && !cx.is_fullscreen(self.id) => {
@@ -306,8 +313,10 @@ impl Videos {
                     cx.mark_area(self.id, view::strip_view(self, b));
                 } else if self.lay.rail.2 > 0.0 && self.side.wheel(x, y, dy) {
                     cx.mark_area(self.id, self.lay.rail);
+                } else if view::views_line(self) && inside(view::views_view(self), x, y) && self.views.wheel(dy) {
+                    cx.mark_area(self.id, view::views_view(self));
                 } else if inside(self.lay.body, x, y) && self.scroll.by(dy) {
-                    cx.mark_area(self.id, self.lay.body);
+                    self.mark_page(cx);
                 }
             }
             _ => {}
@@ -397,7 +406,7 @@ impl Videos {
             self.blur_search(cx);
         }
         if button == BTN_RIGHT {
-            if let Hit::Card(b, i) = h {
+            if let Hit::Card(b, i) | Hit::CardPlay(b, i) = h {
                 self.card_menu(cx, b, i, (x, y, 1.0, 1.0));
             }
             return;
@@ -407,6 +416,14 @@ impl Videos {
                 if let Some((s, _, _)) = SECTIONS.get(i as usize) {
                     self.set_section(cx, *s);
                 }
+            }
+            Hit::LibView(i) if view::views_line(self) => {
+                self.views.press(x);
+                self.strip_press = Some((VIEWS, Some(i as u16)));
+            }
+            Hit::ViewStrip => {
+                self.views.press(x);
+                self.strip_press = Some((VIEWS, None));
             }
             Hit::LibView(i) => {
                 if let Some((v, _, _)) = LIB_VIEWS.get(i as usize) {
@@ -430,8 +447,9 @@ impl Videos {
             }
             Hit::Act(a) => self.act(cx, a),
             Hit::More => {
-                let acts = view::top_actions(self);
-                if let Some(r) = self.top_bar.toggle_menu(&self.text, &acts, (self.w, self.h)) {
+                let pages = view::pages(self);
+                let fill = view::fill(self, &pages);
+                if let Some(r) = self.top.toggle_menu(&self.text, &fill, (self.w, self.h)) {
                     cx.mark_area(self.id, inflate(r, 16.0));
                 }
             }
@@ -448,8 +466,9 @@ impl Videos {
                 }
             }
             Hit::Card(b, i) => self.card(cx, b as usize, i as usize),
+            Hit::CardPlay(b, i) => self.play_cards(cx, b as usize, i as usize),
             Hit::ShelfPrev(b) | Hit::ShelfNext(b) => {
-                let cols = self.lay.shelf_cols;
+                let cols = view::cols(self, self.blocks.get(b as usize).map_or(lite_ui::media::Shape::Wide, Block::shape)).0;
                 if let Some(Block::Shelf { first, cards, .. }) = self.blocks.get_mut(b as usize) {
                     *first = if matches!(h, Hit::ShelfPrev(_)) { first.saturating_sub(cols) } else { (*first + cols).min(cards.len().saturating_sub(1)) };
                     cx.mark_area(self.id, view::block_rect(self, b as usize));
@@ -460,12 +479,13 @@ impl Videos {
                 if i == 0 {
                     self.play_cards(cx, b as usize, start);
                 } else if let Some(c) = model::block_cards(self, b as usize).and_then(|c| c.get(start)).cloned() {
-                    self.later_card(&c);
+                    if i == 1 { self.later_card(&c) } else { self.about(cx, &c) }
                 }
             }
             Hit::HeroDot(b, i) => {
                 self.hero = i as usize;
-                cx.mark_area(self.id, view::block_rect(self, b as usize));
+                let _ = b;
+                self.relayout(cx);
             }
             Hit::Folder(b, i) => {
                 if let Some(Block::Folders(f)) = self.blocks.get(b as usize) {
@@ -571,7 +591,8 @@ impl Videos {
             Some(TagEvent::Open) => {
                 self.blur_search(cx);
                 let groups = model::tag_groups(&self.yt_chips);
-                self.tags.open(&self.text, (self.w, self.h), None, groups, &self.query);
+                let at = self.top.rect_of(Hit::Act(Act::Tags)).or_else(|| self.top.bar.hits().find(|(_, k)| k.is_none()).map(|(r, _)| r)).unwrap_or((self.w - 60.0, 10.0, 34.0, 34.0));
+                self.tags.open(&self.text, (self.w, self.h), Some(at), groups, &self.query);
                 cx.mark(self.id);
             }
             Some(TagEvent::Apply(t)) => self.apply_tag(cx, &t),
@@ -655,6 +676,28 @@ impl Videos {
             Payload::NewList => self.prompt_new_list(cx, Vec::new()),
             _ => self.play_cards(cx, b, i),
         }
+    }
+
+    /// Opens what there is to know of a card's video: its show, else its own page.
+    fn about(&mut self, cx: &mut Cx<Self>, c: &model::Card) {
+        match (c.item(), self.card_ids(c)) {
+            (Some(it), _) if !it.show.is_empty() => self.open_detail(cx, Detail::Show(it.show.clone())),
+            (_, Some(ids)) if !ids.is_empty() => self.open_detail(cx, Detail::Video(ids[0].clone())),
+            _ => {
+                if let Payload::Disc(d) = &c.data {
+                    crate::open_link(&d.page_url);
+                }
+            }
+        }
+    }
+
+    /// The line of chips `b`: a block's, or the library's views.
+    fn strip(&mut self, b: u16) -> Option<&mut lite_ui::chipstrip::ChipStrip> {
+        if b == VIEWS { Some(&mut self.views) } else { self.strips.get_mut(b as usize) }
+    }
+
+    fn strip_area(&self, b: u16) -> R {
+        if b == VIEWS { view::views_view(self) } else { view::strip_view(self, b as usize) }
     }
 
     /// The ids of a card's videos as rows (YouTube and Discover hits are
@@ -872,12 +915,43 @@ impl Videos {
                     let eps = library::list(&self.db, USER, &library::Filter { show: Some(name), limit: Some(5000), ..Default::default() }).unwrap_or_default();
                     let at = library::next_episode(&eps).and_then(|n| eps.iter().position(|e| e.id == n.id)).unwrap_or(0);
                     self.play_items(cx, eps, at, None);
+                } else {
+                    self.video_act(cx, a);
                 }
             }
             Act::NewList => self.prompt_new_list(cx, Vec::new()),
+            Act::Tags => {
+                self.tags_did(cx, Took { used: true, event: Some(TagEvent::Open), mark: None });
+            }
+            Act::Later | Act::Favorite | Act::Unfavorite | Act::Watched | Act::Unwatched | Act::PlayFromStart | Act::SourcePage => self.video_act(cx, a),
             Act::RenameList | Act::DeleteList => {
                 if let Some(Detail::List { id, name }) = self.trail.last().cloned() {
                     self.list_act(cx, a, id, name);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// An action of a video's own page.
+    fn video_act(&mut self, cx: &mut Cx<Self>, a: Act) {
+        let Some(Detail::Video(id)) = self.trail.last().cloned() else { return };
+        let Ok(Some(it)) = library::item(&self.db, USER, &id) else { return };
+        let ids = [id];
+        match a {
+            Act::Play => self.play_items(cx, vec![it], 0, None),
+            Act::PlayFromStart => self.play_items(cx, vec![it], 0, Some(0.0)),
+            Act::Later => add_to_later(self, &ids),
+            Act::SourcePage => crate::open_link(&it.page_url),
+            Act::Favorite | Act::Unfavorite => {
+                if library::set_favorite(&self.db, USER, &ids, a == Act::Favorite).is_ok() {
+                    self.reload(cx);
+                }
+            }
+            Act::Watched | Act::Unwatched => {
+                if library::set_watched(&self.db, USER, &ids, a == Act::Watched).is_ok() {
+                    crate::notify_widgets();
+                    self.reload(cx);
                 }
             }
             _ => {}
@@ -996,7 +1070,7 @@ impl Videos {
                         let _ = store::add(&self.db, USER, &id, &ids);
                         self.toast(i18n::tf("plugin.videos.toast.addedTo", &[("name", &name)]), false);
                     }
-                    if self.saved.section == Section::Lists {
+                    if self.saved.section == Section::Library {
                         self.reload(cx);
                     }
                 }
@@ -1137,13 +1211,13 @@ impl Videos {
             code::PAGE_DOWN | code::DOWN => {
                 let d = if k.code == code::DOWN { 60.0 } else { self.lay.body.3 * 0.9 };
                 if self.scroll.by(d) {
-                    cx.mark_area(self.id, self.lay.body);
+                    self.mark_page(cx);
                 }
             }
             code::PAGE_UP | code::UP => {
                 let d = if k.code == code::UP { 60.0 } else { self.lay.body.3 * 0.9 };
                 if self.scroll.by(-d) {
-                    cx.mark_area(self.id, self.lay.body);
+                    self.mark_page(cx);
                 }
             }
             _ => {
@@ -1223,7 +1297,9 @@ impl Videos {
                 }
             }
             "section" => {
-                if let Some((s, _, _)) = SECTIONS.iter().find(|s| s.2.ends_with(arg)) {
+                if arg == "lists" {
+                    self.set_lib_view(cx, crate::LibView::Lists);
+                } else if let Some((s, _, _)) = SECTIONS.iter().find(|s| s.2.ends_with(arg)) {
                     self.set_section(cx, *s);
                 }
             }
@@ -1256,12 +1332,12 @@ impl Videos {
             }
             "scroll" => {
                 if self.scroll.by(arg.parse().unwrap_or(400.0)) {
-                    cx.mark_area(self.id, self.lay.body);
+                    self.mark_page(cx);
                 }
             }
             "hero" => {
                 self.hero = arg.parse().unwrap_or(0);
-                cx.mark(self.id);
+                self.relayout(cx);
             }
             "key" => {
                 let (code, ch) = match arg {

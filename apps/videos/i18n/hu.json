@@ -190,5 +190,9 @@
   "plugin.videos.youtube.ready": "A YouTube-lejátszás kész",
   "plugin.videos.youtube.toolFailed": "Nem sikerült letölteni a YouTube-eszközt",
   "plugin.videos.youtube.toolVersion": "yt-dlp {v}",
-  "plugin.videos.youtube.working": "yt-dlp letöltése…"
+  "plugin.videos.youtube.working": "yt-dlp letöltése…",
+  "lite.videos.left": "Még {n} perc",
+  "lite.videos.added": "Nemrég hozzáadott",
+  "lite.videos.resume": "Folytatás",
+  "lite.videos.topics": "Témák"
 }

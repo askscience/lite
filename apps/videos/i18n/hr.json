@@ -113,7 +113,6 @@
   "plugin.videos.meta.category": "Mediji",
   "plugin.videos.meta.description": "Videi: tvoji vlastiti videi i besplatno, legalno strujanje u jednom reproduktoru",
   "plugin.videos.meta.episode": "Epizoda {n}",
-  "plugin.videos.meta.episodes.few": "{n} epizode",
   "plugin.videos.meta.episodes.one": "{n} epizoda",
   "plugin.videos.meta.episodes.other": "{n} epizoda",
   "plugin.videos.meta.season": "{n}. sezona",
@@ -121,7 +120,6 @@
   "plugin.videos.meta.specials": "Dodaci",
   "plugin.videos.meta.summary": "Videi: lokalna videozbirka i besplatno legalno strujanje",
   "plugin.videos.meta.upNext": "Sljedeće",
-  "plugin.videos.meta.videos.few": "{n} videa",
   "plugin.videos.meta.videos.one": "{n} video",
   "plugin.videos.meta.videos.other": "{n} videa",
   "plugin.videos.meta.watched": "Gledano",
@@ -192,5 +190,11 @@
   "plugin.videos.youtube.ready": "Reprodukcija s YouTubea je spremna",
   "plugin.videos.youtube.toolFailed": "Alat za YouTube nije moguće preuzeti",
   "plugin.videos.youtube.toolVersion": "yt-dlp {v}",
-  "plugin.videos.youtube.working": "Preuzimanje yt-dlp…"
+  "plugin.videos.youtube.working": "Preuzimanje yt-dlp…",
+  "lite.videos.left": "Još {n} min",
+  "lite.videos.added": "Nedavno dodano",
+  "lite.videos.resume": "Nastavi",
+  "plugin.videos.meta.episodes.few": "{n} epizode",
+  "plugin.videos.meta.videos.few": "{n} videa",
+  "lite.videos.topics": "Teme"
 }

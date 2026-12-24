@@ -923,12 +923,13 @@ PeerTube, Wikimedia Commons, NASA, TED and video podcasts, the SQLite
 store) and translations. Playback is Lite's own: ffmpeg decodes, the frames
 go to a subsurface, the sound to lite-audio ([video.md](video.md)).
 
-- Home (hero, shelves: Continue watching, YouTube topics, your shows,
-  classic films, podcasts, space, TED), Library (overview, continue,
-  shows, films, folders, recent, favourites), Discover (seven sources and
-  their views), Lists, search over YouTube and the library; show, folder,
-  list and topic pages; card menus (Watch later, add to a list,
-  favourite, open the show).
+- Three pages: Home (the video to go on with in the head, then Resume,
+  Recently added and the shelves of the online source and your shows),
+  Library (a column with overview, continue, shows, films, folders, recent,
+  favourites and Lists) and the online source, called by its name (YouTube
+  and six others, with their views and topics); search over the page shown;
+  show, folder, list, topic and video pages with their picture in the head;
+  card menus (Watch later, add to a list, favourite, open the show).
 - The player: header with the title, picture, progress, back and forward
   10 s, previous and next, volume, subtitles (beside the file, inside it,
   YouTube and Discover captions), speed, full screen (the bar and the
@@ -937,8 +938,8 @@ go to a subsurface, the sound to lite-audio ([video.md](video.md)).
   Down, F, M, C, Shift+N and Shift+P, Escape.
 - Resume where you stopped, watched marks, counted plays; the Continue
   watching widget.
-- Compact (700 px and under): the side rail folds to icons, the toolbar
-  drops its labels.
+- Narrow (640 px and under): the library's column is a line of chips, the
+  pages in the top keep the name of the open one.
 
 ```sh
 lite-videos [FILE...]     # the window (plays the files given)
