@@ -46,7 +46,8 @@ sleeps in `poll`.
 
 ## The window
 
-- **Home**: a hero of what to play now (the last played, else Audius' trending), and
+- **Home**: a hero of the track that is playing, which gives the window its picture
+  (else Audius' trending, else the last played; a large picture is asked of the service), and
   shelves: recently played albums, recently added, stations of the user's
   country, Discover. Shelves page with their arrows; nothing rotates by
   itself.
