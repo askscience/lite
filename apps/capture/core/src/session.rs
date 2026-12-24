@@ -822,7 +822,7 @@ fn run(plan: &Plan, sh: &Shared, on_picture: &dyn Fn()) -> Result<Option<PathBuf
         "events": events,
     });
     std::fs::write(crate::library::sidecar(&out), serde_json::to_vec_pretty(&meta)?)?;
-    if let Some(j) = crate::jpeg::Preview::new(320).jpeg(&frame, 75) {
+    if let Some(j) = crate::jpeg::Preview::new(640).jpeg(&frame, 75) {
         let _ = std::fs::write(crate::library::thumb(&out), j);
     }
     Ok(Some(out))

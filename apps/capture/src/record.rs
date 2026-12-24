@@ -7,13 +7,15 @@ use lite_capture_core::session::{SourceKind, State};
 use lite_capture_core::{camera, devices, jpeg, nv12::Nv12, picture};
 use lite_ui::app::{Cx, Pointer, BTN_LEFT};
 use lite_ui::button::IconButton;
-use lite_ui::canvas::{fill_circle, fill_rect, fill_rrect, round_corners};
+use lite_ui::button::{KEY, ROUND};
+use lite_ui::canvas::{fill_circle, fill_rrect, round_corners};
 use lite_ui::color::fade;
 use lite_ui::column::Ink;
 use lite_ui::imageview::{self, Quality};
+use lite_ui::parts;
 use lite_ui::menu::{ContextMenu, Entry, Item};
 use lite_ui::tiny_skia::{Color, IntSize, Pixmap};
-use lite_ui::{fader, i18n, icon, inside, theme, video, Canvas, Weight, R};
+use lite_ui::{fader, i18n, icon, inside, theme, top, video, Canvas, Weight, R};
 
 use crate::bubble::Bubble;
 use crate::look::Look;
@@ -23,9 +25,9 @@ use crate::{clock, live, frame_path, icons, meters, screen_scale, sway_windows, 
 /// From this width on the choices stand beside the picture, else under it.
 const WIDE: f32 = 700.0;
 const SIDE_W: f32 = 300.0;
-const PAD: f32 = 14.0;
-const STATS_H: f32 = 28.0;
-const CORNER: f32 = 10.0;
+/// The row under the picture: the buttons, and what is recorded beside them.
+const ROW_H: f32 = 86.0;
+const CORNER: f32 = 15.0;
 /// A window whose last picture was not shown for this long is hidden.
 const HIDDEN: Duration = Duration::from_secs(2);
 /// How often the meters move, and how often a silent one makes sure the window
@@ -38,19 +40,41 @@ const WIDGET_W: usize = 320;
 impl Capturer {
     // ---------- layout ----------
 
-    pub(crate) fn lay_out_record(&mut self, body: R) {
+    pub(crate) fn lay_out_record(&mut self) {
+        self.keys.clear();
         if self.view != View::Record {
             return;
         }
-        let (x, top, w, h) = body;
-        let (stage, side) = if w >= WIDE {
-            ((x, top, w - SIDE_W, h), (x + w - SIDE_W, top, SIDE_W, h))
+        let (w, h) = (self.w, self.h);
+        let wide = w >= WIDE;
+        let pad = if wide { 24.0 } else { parts::page_pad(w) };
+        let page = if wide { w - SIDE_W } else { w };
+        let mut y = top::H + 2.0;
+        if let Some(n) = self.note() {
+            self.text.wrap(&n, 12.5, Weight::Regular, page - 2.0 * pad - 48.0, &mut self.note);
+            let nh = self.note.len() as f32 * theme::line(17.0) + 14.0;
+            self.note_r = (pad, y, page - 2.0 * pad, nh);
+            y += nh + 12.0;
+        }
+        let foot = if wide { h - ROW_H } else { y + ((h - y) * 0.36).clamp(100.0, 280.0).min((h - y - ROW_H).max(0.0)).round() };
+        self.stage = (pad, y, page - 2.0 * pad, (foot - y).max(0.0));
+        let side = if wide { (w - SIDE_W, top::H, SIDE_W, h - top::H) } else { (0.0, foot + ROW_H, w, (h - foot - ROW_H).max(0.0)) };
+        // The buttons: recording, or what rules the one that runs.
+        let cy = foot + ROW_H / 2.0;
+        let mut x = pad;
+        let on = self.session.is_some();
+        let mut v = vec![if on { Hit::Stop } else { Hit::Record }];
+        if on {
+            v.extend(self.running().into_iter().map(|a| a.id));
         } else {
-            let sh = (h * 0.38).clamp(110.0, 280.0).min(h).round();
-            ((x, top, w, sh), (x, top + sh, w, h - sh))
-        };
-        self.stage = (stage.0 + PAD, stage.1 + PAD, (stage.2 - 2.0 * PAD).max(0.0), (stage.3 - PAD - STATS_H).max(0.0));
-        self.stats_r = (self.stage.0, self.stage.1 + self.stage.3, self.stage.2, STATS_H);
+            v.extend([Hit::GoLive, Hit::Folder]);
+        }
+        for (i, k) in v.into_iter().enumerate() {
+            let s = if i == 0 { KEY } else { ROUND };
+            self.keys.push(((x, cy - s / 2.0, s, s), k));
+            x += s + 8.0;
+        }
+        self.stats_r = (x + 8.0, cy - 24.0, (page - pad - x - 8.0).max(0.0), 48.0);
         self.lay_out_side(side);
     }
 
@@ -491,19 +515,22 @@ impl Capturer {
         }
     }
 
-    /// The line under the picture: what will be recorded, or how it goes.
-    fn stats(&self) -> String {
+    /// The two lines under the picture: what will be recorded and how, or how it goes.
+    fn stats(&self) -> (String, String) {
         if self.session.is_none() {
-            return self.describe();
+            let quality = QUALITIES.iter().find(|(n, _)| *n == self.prefs.quality).map_or("", |(n, _)| i18n::tn("plugin.capture.quality", n));
+            return (self.describe(), format!("{} fps \u{00b7} {quality}", self.fps()));
         }
         let st = &self.status;
+        let time = clock(st.elapsed_us as f64 / 1e6);
+        let title = if self.on_air() { format!("{} {time}", i18n::t("plugin.capture.hud.live")) } else { time };
         let mut v = vec![format!("{}\u{00d7}{}", st.width, st.height), format!("{} fps", st.fps), st.encoder.clone()];
         v.push(i18n::tf("plugin.capture.stats.cpu", &[("n", &((st.cpu + st.encoder_cpu).round() as u32).to_string())]));
         if st.health.dropped > 0 {
             v.push(i18n::tf("plugin.capture.stats.dropped", &[("n", &st.health.dropped.to_string())]));
         }
         v.retain(|s| !s.is_empty());
-        v.join(" \u{00b7} ")
+        (title, v.join(" \u{00b7} "))
     }
 
     pub(crate) fn paint_time(&mut self, cv: &mut Canvas) {
@@ -518,7 +545,9 @@ impl Capturer {
         let th = theme::current();
         let s = self.stage;
         if cv.visible(s.0, s.1, s.2, s.3) {
-            fill_rrect(cv, s.0, s.1, s.2, s.3, CORNER, th.color("control.button_secondary"));
+            if self.pic.is_none() {
+                parts::tile(cv, s);
+            }
             match &self.pic {
                 Some(p) => {
                     let r = video::fit(s, p.width(), p.height());
@@ -534,14 +563,36 @@ impl Capturer {
                 }
             }
         }
+        self.paint_note(cv);
+        let running = self.session.is_some();
+        let off = !running && (!self.can_record() || self.busy());
+        for (r, k) in self.keys.clone() {
+            let hover = self.fx.get(k);
+            let b = match k {
+                Hit::Record => IconButton::new("ui/record").key().disabled(off),
+                Hit::Stop => IconButton::new("ui/stop").fill(th.color("palette.danger")).color(th.color("palette.on_accent")),
+                Hit::GoLive => IconButton::new("ui/broadcast").soft().disabled(off),
+                Hit::Folder => IconButton::new("ui/folder-open").soft(),
+                Hit::Marker => IconButton::new("ui/pin").soft(),
+                _ => IconButton::new(if self.status.state == State::Paused { "ui/play" } else { "ui/pause" }).soft(),
+            };
+            b.paint(cv, r, hover);
+        }
         let l = self.stats_r;
-        let stats = self.stats();
-        self.text.draw_fit(cv, &stats, l.0 + 2.0, l.1 + 18.0, 12.0, Weight::Regular, th.color("palette.muted"), l.2 - 4.0);
+        if cv.visible(l.0, l.1, l.2, l.3) {
+            let (title, small) = self.stats();
+            let mut x = l.0;
+            if running {
+                let c = th.color(if self.status.state == State::Paused { "palette.muted" } else { "palette.danger" });
+                fill_circle(cv, x + 5.0, l.1 + 14.0, 5.0, c);
+                x += 18.0;
+            }
+            self.text.draw_fit(cv, &title, x, l.1 + 20.0, 17.0, Weight::Bold, th.color("palette.text"), l.2 - (x - l.0));
+            self.text.draw_fit(cv, &small, l.0, l.1 + 41.0, parts::SMALL, Weight::Regular, th.color("palette.muted"), l.2);
+        }
         let v = self.side.view();
         if v.0 > 0.0 {
-            fill_rect(cv, v.0, v.1, 1.0, v.3, th.color("control.separator"));
-        } else {
-            fill_rect(cv, v.0, v.1, v.2, 1.0, th.color("control.separator"));
+            parts::side_ground(cv, (v.0, 0.0, v.2, self.h));
         }
         let (fx, levels) = (&self.fx, &self.meters.levels);
         self.side.paint(

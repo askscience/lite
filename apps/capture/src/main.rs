@@ -50,6 +50,7 @@ mod widget;
 use std::collections::HashMap;
 use std::os::fd::BorrowedFd;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
@@ -62,21 +63,23 @@ use lite_capture_core::rtmp::Address;
 use lite_capture_core::{devices, Rect};
 use lite_ui::anim::Fades;
 use lite_ui::app::{self, Anchor, App, Cx, Id, KeyboardInteractivity, Layer, LayerSpec, Pointer, WindowSpec, BTN_LEFT, BTN_RIGHT};
-use lite_ui::canvas::{fill_rect, fill_rrect};
-use lite_ui::button::ButtonKind;
+use lite_ui::backdrop::{self, Backdrops};
+use lite_ui::canvas::{fill_rrect, round_corners};
 use lite_ui::chrome::{self, MenuEntry, Spot, Title};
 use lite_ui::color::fade;
 use lite_ui::column::Column;
-use lite_ui::compact::{self, Action, Align, Toolbar};
+use lite_ui::compact::Action;
 use lite_ui::dialog::{Confirm, Form, FormPart};
 use lite_ui::dnd::Dropped;
 use lite_ui::feedback::{Empty, Toast};
 use lite_ui::keys::{code, Key};
 use lite_ui::filechooser::FileChooser;
+use lite_ui::head::Head;
 use lite_ui::menu::{Click, ContextMenu, Nav};
 use lite_ui::scroll::Scroll;
-use lite_ui::tabs::{self, Tab};
+use lite_ui::tint::Tint;
 use lite_ui::tiny_skia::Pixmap;
+use lite_ui::top::{self, Fill, Mini, Top};
 use lite_ui::{i18n, icon, inside, theme, Canvas, Text, Weight, R};
 use serde_json::json;
 
@@ -89,9 +92,8 @@ use prefs::{Prefs, QUALITIES, SHAPES};
 use wake::Wake;
 
 pub const APP: &str = "lite-capture";
-const BAR: f32 = 52.0;
-/// The three views with their names.
-const TABS_W: f32 = 306.0;
+/// The app's own tint; the library takes that of its newest recording.
+const OWN: Tint = Tint::new(345.0, 0.05);
 const VIEWS: [Hit; 3] = [Hit::ViewRecord, Hit::ViewLibrary, Hit::ViewEdit];
 /// Time for the compositor to take our window off the screen.
 const SETTLE: Duration = Duration::from_millis(250);
@@ -181,6 +183,8 @@ pub enum Hit {
     Row(u16),
     /// A video project of the library.
     Film(u16),
+    /// The buttons on the library's head: play, edit, delete the newest recording.
+    Head(u8),
     NewProject,
     ViewEdit,
     Ed(Ed),
@@ -197,6 +201,16 @@ enum View {
     Record,
     Library,
     Edit,
+}
+
+impl View {
+    fn hit(self) -> Hit {
+        match self {
+            View::Record => Hit::ViewRecord,
+            View::Library => Hit::ViewLibrary,
+            View::Edit => Hit::ViewEdit,
+        }
+    }
 }
 
 /// The window or the region chosen to record.
@@ -420,26 +434,29 @@ struct Capturer {
     recs: Vec<Recording>,
     films: Vec<shelf::Film>,
     /// The library's rows and where they begin.
-    rows: Vec<(f32, shelf::Row)>,
+    rows: Vec<(R, shelf::Row)>,
+    /// The newest recording, over the library.
+    head: Head,
+    backs: Option<Backdrops>,
     editor: Option<Editor>,
     title_r: R,
     chooser: Option<(FileChooser, EdChoose)>,
     /// Where the pointer was last.
     at: (f32, f32),
-    thumbs: HashMap<String, (u64, Option<Pixmap>)>,
-    tabs_r: R,
-    tab_labels: bool,
-    bar: Toolbar<Hit>,
-    /// Where the time of a recording is written on the bar.
+    /// The pictures of the recordings, as wide as they are shown.
+    thumbs: HashMap<String, (u64, u32, Option<Rc<Pixmap>>)>,
+    top: Top<Hit>,
+    /// Where the time of a recording is written.
     time_r: R,
     list: R,
     note: Vec<(usize, usize)>,
     note_r: R,
     scroll: Scroll,
     side: Column<Hit>,
-    /// The picture of the source and the line under it.
+    /// The picture of the source; under it the buttons, and the texts beside them.
     stage: R,
     stats_r: R,
+    keys: Vec<(R, Hit)>,
     look: Option<Look>,
     /// The screen cannot be read: no use asking again.
     blind: bool,
@@ -526,36 +543,22 @@ mod icons {
         volume = "ui/volume",
         cursor = "ui/cursor",
         webcam = "ui/webcam",
-        folder = "ui/folder-open",
-        pin = "ui/pin",
-        pause = "ui/pause",
-        play = "ui/play",
-        stop = "ui/stop",
         crop = "ui/crop",
         plus = "ui/plus",
-        broadcast = "ui/broadcast",
-        undo = "ui/undo",
         text = "ui/type",
-        pointer = "ui/cursor",
         scissors = "ui/scissors",
-        ripple = "ui/ripple",
-        roll = "ui/roll",
-        slip = "ui/slip",
-        slide = "ui/slide",
-        magnet = "ui/magnet",
         wand = "ui/magic-wand",
         close = "ui/close",
-        download = "ui/download",
         properties = "ui/properties",
         pencil = "ui/pencil",
     );
 }
 
-impl Capturer {
-    fn compact(&self) -> bool {
-        compact::is_compact(self.w)
-    }
+fn folder() -> Action<'static, Hit> {
+    Action::named(Hit::Folder, "ui/folder-open", i18n::t("plugin.capture.library.recordings"))
+}
 
+impl Capturer {
     fn busy(&self) -> bool {
         self.session.is_some() || self.pending.is_some() || self.pick.is_some()
     }
@@ -581,14 +584,18 @@ impl Capturer {
         self.films = shelf::films();
     }
 
-    fn thumb(&mut self, i: usize) -> Option<&Pixmap> {
+    /// The picture of recording `i` for a card, `w` by `h` device pixels.
+    fn thumb(&mut self, i: usize, w: u32, h: u32, round: f32) -> Option<Rc<Pixmap>> {
         let r = self.recs.get(i)?;
-        let fresh = self.thumbs.get(&r.id).is_some_and(|(m, _)| *m == r.modified);
-        if !fresh {
-            let pm = load_thumb(&r.path);
-            self.thumbs.insert(r.id.clone(), (r.modified, pm));
+        if let Some((_, _, p)) = self.thumbs.get(&r.id).filter(|(m, k, _)| (*m, *k) == (r.modified, w)) {
+            return p.clone();
         }
-        self.thumbs.get(&self.recs[i].id).and_then(|(_, p)| p.as_ref())
+        let made = load_thumb(&r.path).and_then(|p| backdrop::cover(&p, w, h)).map(|mut p| {
+            round_corners(&mut p, round);
+            Rc::new(p)
+        });
+        self.thumbs.insert(r.id.clone(), (r.modified, w, made.clone()));
+        made
     }
 
     // ---------- window ----------
@@ -599,43 +606,86 @@ impl Capturer {
         }
         let (w, h) = if self.w > 0.0 { (self.w as u32, self.h as u32) } else { (920, 600) };
         let id = cx.open_window(WindowSpec { app_id: APP, title: i18n::t("plugin.capture.title").to_string(), size: (w, h), min_size: (320, 360) });
-        cx.set_window_controls(id, Some(BAR / 2.0));
+        cx.set_window_controls(id, Some(top::CY));
+        cx.set_tint(id, Some(self.tint()));
         self.win = Some(id);
         (self.reopen, self.unseen) = (false, None);
         self.show_bubble(cx);
         self.read_inputs();
     }
 
-    /// The bar's buttons: what starts a recording, or what rules the one that runs.
+    /// What the window can do now: what starts a recording, or what rules the one that
+    /// runs, and what the open view has.
     fn actions(&self) -> Vec<Action<'static, Hit>> {
-        if self.session.is_some() {
-            let paused = self.status.state == State::Paused;
-            let (icon, name): (lite_ui::icons::IconFn, _) = if paused { (icons::play, "plugin.capture.action.resume") } else { (icons::pause, "plugin.capture.action.pause") };
-            let marker = Action::icon(Hit::Marker, icons::pin, i18n::t("plugin.capture.action.marker")).keep();
-            let pause = Action::icon(Hit::Pause, icon, i18n::t(name)).keep();
-            // A stream has no pause.
-            let first = if self.on_air() { vec![marker] } else { vec![marker, pause] };
-            return [
-                first,
-                vec![Action::button(Hit::Stop, i18n::t("plugin.capture.action.stop"), ButtonKind::Danger).with_icon(icons::stop).keep()],
-            ]
-            .concat();
-        }
-        if let Some(v) = self.editor_actions() {
-            return v;
-        }
-        if self.view == View::Library {
-            return vec![
-                Action::icon(Hit::Folder, icons::folder, i18n::t("plugin.capture.library.recordings")).keep(),
-                Action::button(Hit::NewProject, i18n::t("plugin.capture.library.newProject"), ButtonKind::Primary).with_icon(icons::plus).keep(),
-            ];
-        }
         let off = !self.can_record() || self.busy();
-        vec![
-            Action::icon(Hit::Folder, icons::folder, i18n::t("plugin.capture.library.recordings")),
-            Action::icon(Hit::GoLive, icons::broadcast, i18n::t("plugin.capture.action.live")).keep().disabled(off),
-            Action::button(Hit::Record, i18n::t("plugin.capture.action.record"), ButtonKind::Primary).with_icon(icons::record).keep().disabled(off),
+        let mut v = Vec::new();
+        if self.session.is_some() {
+            v.extend(self.running());
+            v.push(Action::named(Hit::Stop, "ui/stop", i18n::t("plugin.capture.action.stop")));
+        } else if self.view == View::Record {
+            v.push(Action::named(Hit::Record, "ui/record", i18n::t("plugin.capture.action.record")).disabled(off));
+            v.push(Action::named(Hit::GoLive, "ui/broadcast", i18n::t("plugin.capture.action.live")).disabled(off));
+        }
+        match self.view {
+            View::Edit => v.extend(self.editor_actions(true).into_iter().flatten()),
+            View::Library => {
+                v.push(Action::named(Hit::NewProject, "ui/plus", i18n::t("plugin.capture.library.newProject")));
+                v.push(folder());
+            }
+            View::Record => v.push(folder()),
+        }
+        v
+    }
+
+    /// Marker and pause, while a recording runs. A stream has no pause.
+    fn running(&self) -> Vec<Action<'static, Hit>> {
+        let (icon, name) = if self.status.state == State::Paused { ("ui/play", "plugin.capture.action.resume") } else { ("ui/pause", "plugin.capture.action.pause") };
+        let mut v = vec![Action::named(Hit::Marker, "ui/pin", i18n::t("plugin.capture.action.marker"))];
+        if !self.on_air() {
+            v.push(Action::named(Hit::Pause, icon, i18n::t(name)));
+        }
+        v
+    }
+
+    fn pages(&self) -> [(Hit, &'static str, &'static str); 3] {
+        let t = i18n::t;
+        [
+            (Hit::ViewRecord, t("plugin.capture.view.record"), "ui/record"),
+            (Hit::ViewLibrary, t("plugin.capture.view.library"), "ui/video"),
+            (Hit::ViewEdit, t("plugin.capture.library.edit"), "ui/scissors"),
         ]
+    }
+
+    /// What the top has. The Record page has its buttons under the picture; on the other
+    /// pages a recording that runs is ruled from the top.
+    fn fill<'a>(&self, pages: &'a [(Hit, &'a str, &'a str)]) -> Fill<'a, Hit> {
+        let t = i18n::t;
+        let page = VIEWS.iter().position(|h| *h == self.view.hit()).unwrap_or(0);
+        let mut fill = Fill { pages, page, ..Fill::default() };
+        match self.view {
+            View::Record => return fill,
+            View::Library => {
+                fill.actions.push(folder());
+                fill.new = Some((Hit::NewProject, "ui/plus", t("plugin.capture.library.newProject")));
+            }
+            View::Edit => {
+                fill.actions.extend(self.editor_actions(false).into_iter().flatten());
+                fill.new = self.editor.as_ref().and_then(Editor::export_key).map(|(icon, name)| (Hit::Ed(Ed::Export), icon, name));
+            }
+        }
+        if self.session.is_some() {
+            fill.actions.splice(0..0, self.running());
+            fill.new = Some((Hit::Stop, "ui/stop", t("plugin.capture.action.stop")));
+        }
+        fill
+    }
+
+    /// The tint of what the window shows.
+    fn tint(&self) -> Tint {
+        if self.view != View::Library || self.recs.is_empty() {
+            return OWN;
+        }
+        self.backs.as_ref().and_then(|b| b.tint(0)).unwrap_or(OWN)
     }
 
     /// A live stream runs.
@@ -666,7 +716,7 @@ impl Capturer {
         v
     }
 
-    /// The line under the bar: why recording cannot work, or that it is heavy here.
+    /// The line on the Record page: why recording cannot work, or that it is heavy here.
     fn note(&self) -> Option<String> {
         if !self.can_screen {
             Some(i18n::t("plugin.capture.warn.noScreen").to_string())
@@ -683,37 +733,36 @@ impl Capturer {
         if self.w <= 0.0 {
             return;
         }
-        let compact = self.compact();
-        (self.bar.gap, self.bar.icon_w, self.bar.icon_size) = (2.0, 34.0, 18.0);
-        let by = ((BAR - 32.0) / 2.0).round();
-        let views = self.views();
-        self.tab_labels = tabs::labels_shown(&self.text, (0.0, 0.0, TABS_W, 32.0), &views, self.w < 860.0);
-        self.tabs_r = (chrome::INSET, by, if self.tab_labels { TABS_W } else { 126.0 }, 32.0);
-        let x = self.tabs_r.0 + self.tabs_r.2 + 12.0;
-        self.time_r = if self.session.is_some() { (x, by, 92.0, 32.0) } else { (x, by, 0.0, 0.0) };
-        let acts = self.actions();
-        self.title_r = match self.editor.as_ref().filter(|_| self.view == View::Edit && self.session.is_none() && self.w >= 980.0) {
-            Some(e) => (x, by, (self.text.width(&e.title(), 14.0, Weight::Medium) + 18.0).min(180.0), 32.0),
-            None => (0.0, 0.0, 0.0, 0.0),
-        };
-        let bx = x + self.time_r.2 + self.title_r.2;
-        self.bar.layout(&self.text, &acts, (bx, by, (self.w - 12.0 - bx).max(0.0), 32.0), compact);
-        let mut top = BAR;
-        self.note.clear();
-        self.note_r = (0.0, 0.0, 0.0, 0.0);
-        if let Some(n) = self.note() {
-            let w = self.w - 24.0 - 44.0;
-            self.text.wrap(&n, 12.5, Weight::Regular, w, &mut self.note);
-            let h = self.note.len() as f32 * lite_ui::theme::line(17.0) + 14.0;
-            self.note_r = (12.0, BAR + 10.0, self.w - 24.0, h);
-            top = BAR + h + 14.0;
+        let pages = self.pages();
+        let fill = self.fill(&pages);
+        self.top.layout(&self.text, self.w, &fill);
+        // The free part of the top: the time of a recording, or the project's title.
+        let (mut from, mut to) = (0.0f32, self.w - 14.0);
+        for (r, k) in self.top.hits() {
+            if k.is_some_and(|k| VIEWS.contains(&k)) {
+                from = from.max(r.0 + r.2 + 14.0);
+            } else {
+                to = to.min(r.0 - 8.0);
+            }
         }
-        let body = (0.0, top, self.w, (self.h - top).max(0.0));
+        let by = top::CY - 16.0;
+        let free = to - from;
+        self.time_r = R::default();
+        if self.session.is_some() && self.view != View::Record && free >= 92.0 {
+            self.time_r = (from, by, 92.0, 32.0);
+        }
+        self.title_r = match self.editor.as_ref().filter(|_| self.view == View::Edit && self.session.is_none() && free >= 80.0) {
+            Some(e) => (from, by, (self.text.width(&e.title(), 14.0, Weight::Bold) + 18.0).min(free), 32.0),
+            None => R::default(),
+        };
+        self.note.clear();
+        self.note_r = R::default();
+        let body = (0.0, 0.0, self.w, self.h);
         self.list = body;
         self.lay_out_shelf();
-        self.lay_out_record(body);
+        self.lay_out_record();
         if let (View::Edit, Some(e)) = (self.view, &mut self.editor) {
-            e.layout(&self.text, (0.0, BAR, self.w, (self.h - BAR).max(0.0)));
+            e.layout(&self.text, (0.0, top::H, self.w, (self.h - top::H).max(0.0)));
         }
         if let Some((fc, _)) = &mut self.chooser {
             fc.layout(&self.text, self.w, self.h);
@@ -724,11 +773,6 @@ impl Capturer {
         if let Some((f, _)) = &mut self.form {
             f.layout(&self.text, self.w, self.h);
         }
-    }
-
-    fn views(&self) -> [Tab<'static>; 3] {
-        let edit = Tab { label: i18n::t("plugin.capture.library.edit"), icon: icons::scissors };
-        [Tab { label: i18n::t("plugin.capture.view.record"), icon: icons::record }, Tab { label: i18n::t("plugin.capture.view.library"), icon: icons::library }, edit]
     }
 
     fn hit_at(&self, x: f32, y: f32) -> Option<Hit> {
@@ -744,18 +788,13 @@ impl Capturer {
         if self.form.is_some() {
             return self.form_hit(x, y).map(Hit::Form);
         }
-        for (r, k) in self.bar.hits() {
+        for (r, k) in self.top.hits() {
             if inside(r, x, y) {
                 return Some(k.unwrap_or(Hit::More));
             }
         }
-        for (i, h) in VIEWS.into_iter().enumerate() {
-            if inside(tabs::rect(self.tabs_r, VIEWS.len(), i), x, y) {
-                return Some(h);
-            }
-        }
         match (self.view, &self.editor) {
-            (View::Record, _) => self.side.hit(x, y),
+            (View::Record, _) => self.keys.iter().find(|(r, _)| inside(*r, x, y)).map(|(_, k)| *k).filter(|k| !matches!(k, Hit::Record | Hit::GoLive) || (self.can_record() && !self.busy())).or_else(|| self.side.hit(x, y)),
             (View::Library, _) => self.shelf_at(x, y),
             (View::Edit, Some(_)) if inside(self.title_r, x, y) => Some(Hit::Ed(Ed::Title)),
             (View::Edit, Some(e)) => e.hit(x, y).map(Hit::Ed),
@@ -765,16 +804,15 @@ impl Capturer {
 
     fn rect_of(&self, h: Hit) -> Option<R> {
         match h {
-            Hit::Row(_) | Hit::Film(_) => self.shelf_rect_of(h),
+            Hit::Row(_) | Hit::Film(_) | Hit::Head(_) => self.shelf_rect_of(h),
             Hit::Ed(Ed::Title) => Some(self.title_r),
-            Hit::Ed(k) => self.bar.rect_of(h).or_else(|| self.editor.as_ref().filter(|_| self.view == View::Edit)?.rect_of(k)),
+            Hit::Ed(k) => self.top.rect_of(h).or_else(|| self.editor.as_ref().filter(|_| self.view == View::Edit)?.rect_of(k)),
             Hit::DlgOk => self.dialog.as_ref().map(|d| d.0.ok_r),
             Hit::DlgCancel => self.dialog.as_ref().map(|d| d.0.cancel_r),
             Hit::Form(p) => self.form.as_ref().and_then(|(f, _)| f.parts().into_iter().find(|(_, q)| *q == p)).map(|(r, _)| r),
-            Hit::More => self.bar.area(),
-            Hit::MoreRow(i) => self.bar.menu_rows().find(|(_, j)| *j == i as usize).map(|(r, _)| r),
-            Hit::ViewRecord | Hit::ViewLibrary | Hit::ViewEdit => VIEWS.iter().position(|v| *v == h).map(|i| tabs::rect(self.tabs_r, VIEWS.len(), i)),
-            k => self.bar.rect_of(k).or_else(|| self.side.rect_of(k)),
+            Hit::More => self.top.bar.area(),
+            Hit::MoreRow(i) => self.top.bar.menu_rows().find(|(_, j)| *j == i as usize).map(|(r, _)| r),
+            k => self.keys.iter().find(|(_, h)| *h == k).map(|(r, _)| *r).or_else(|| self.top.rect_of(k)).or_else(|| self.side.rect_of(k)),
         }
     }
 
@@ -793,8 +831,14 @@ impl Capturer {
     fn relayout(&mut self, cx: &mut Cx<Self>) {
         self.layout();
         if let Some(id) = self.win {
+            cx.set_tint(id, Some(self.tint()));
             cx.mark(id);
         }
+    }
+
+    /// The library is scrolled under the top.
+    fn is_barred(&self) -> bool {
+        self.view == View::Library && top::scrolled(self.scroll.offset())
     }
 
     fn toast(&mut self, cx: &mut Cx<Self>, msg: String, error: bool) {
@@ -1303,11 +1347,13 @@ impl Capturer {
                 open_path(&d);
             }
             Hit::More => {
-                let acts = self.actions();
-                self.bar.toggle_menu(&self.text, &acts, (self.w, self.h));
+                let pages = self.pages();
+                let fill = self.fill(&pages);
+                self.top.toggle_menu(&self.text, &fill, (self.w, self.h));
                 self.relayout(cx);
             }
             Hit::Row(i) => self.play(i as usize),
+            Hit::Head(i) => self.menu_click(cx, [MENU_PLAY, MENU_EDIT, MENU_DELETE][(i as usize).min(2)], MenuFor::Row(0)),
             Hit::DlgOk => self.dialog_ok(cx),
             Hit::DlgCancel => {
                 self.dialog = None;
@@ -1492,42 +1538,50 @@ impl Capturer {
 
     // ---------- painting ----------
 
+    /// Why recording cannot work, or that it is heavy here, over the picture.
+    fn paint_note(&mut self, cv: &mut Canvas) {
+        let n = self.note_r;
+        if n.2 <= 0.0 || !cv.visible(n.0, n.1, n.2, n.3) {
+            return;
+        }
+        let th = theme::current();
+        let warn = th.color("palette.warning");
+        fill_rrect(cv, n.0, n.1, n.2, n.3, 12.0, fade(warn, 0.14));
+        icon::draw(cv, "ui/warning", n.0 + 18.0, n.1 + 15.0, 16.0, warn);
+        let Some(msg) = self.note() else { return };
+        for (k, (a, b)) in self.note.iter().enumerate() {
+            self.text.draw(cv, &msg[*a..*b], n.0 + 36.0, n.1 + 20.0 + k as f32 * lite_ui::theme::line(17.0), 12.5, Weight::Regular, th.color("palette.text"));
+        }
+    }
+
     fn paint_window(&mut self, cv: &mut Canvas) {
         let th = theme::current();
         lite_ui::glass::fill_window(cv, th.color("palette.panel"));
-        let acts = self.actions();
-        let views = self.views();
-        let fx = &self.fx;
-        let at = match self.view {
-            View::Record => 0,
-            View::Library => 1,
-            View::Edit => 2,
-        };
-        tabs::paint(cv, &mut self.text, self.tabs_r, &views, at, self.tab_labels, |i| fx.get(VIEWS[i]));
-        self.bar.paint(cv, &mut self.text, &acts, |k| fx.get(k), fx.get(Hit::More));
-        fill_rect(cv, 0.0, BAR - 1.0, self.w, 1.0, th.color("control.separator"));
-        let n = self.note_r;
-        if n.2 > 0.0 && cv.visible(n.0, n.1, n.2, n.3) {
-            let warn = th.color("palette.warning");
-            fill_rrect(cv, n.0, n.1, n.2, n.3, 10.0, fade(warn, 0.14));
-            icon::draw(cv, "ui/warning", n.0 + 18.0, n.1 + 15.0, 16.0, warn);
-            if let Some(msg) = self.note() {
-                for (k, (a, b)) in self.note.iter().enumerate() {
-                    self.text.draw(cv, &msg[*a..*b], n.0 + 36.0, n.1 + 20.0 + k as f32 * lite_ui::theme::line(17.0), 12.5, Weight::Regular, th.color("palette.text"));
-                }
-            }
-        }
-        if self.session.is_some() {
-            self.paint_time(cv);
-        }
         match self.view {
             View::Record => self.paint_record(cv),
             View::Library => self.paint_shelf(cv),
             View::Edit => self.paint_editor(cv),
         }
-        if self.bar.menu_open() {
+        let pages = self.pages();
+        let fill = self.fill(&pages);
+        let barred = self.is_barred();
+        let fx = &self.fx;
+        // While a recording runs its time stands where the small title would.
+        let mini = self.recs.first().filter(|_| barred && self.session.is_none()).map(title_of);
+        self.top.paint(cv, &mut self.text, &fill, mini.as_deref().map(|title| Mini { picture: None, title }), barred, |k| fx.get(k), fx.get(Hit::More));
+        if self.time_r.2 > 0.0 {
+            self.paint_time(cv);
+        }
+        let r = self.title_r;
+        if r.2 > 0.0 && cv.visible(r.0, r.1, r.2, r.3) {
+            if let Some(e) = &self.editor {
+                lite_ui::widgets::highlight(cv, r, 10.0, 0.08, self.fx.get(Hit::Ed(Ed::Title)));
+                self.text.draw_fit(cv, &e.title(), r.0 + 8.0, r.1 + 21.0, 14.0, Weight::Bold, th.color("palette.text"), r.2 - 14.0);
+            }
+        }
+        if self.top.bar.menu_open() {
             let fx = &self.fx;
-            self.bar.paint_menu(cv, &mut self.text, &acts, |i| fx.get(Hit::MoreRow(i as u8)));
+            self.top.paint_menu(cv, &mut self.text, &fill, |i| fx.get(Hit::MoreRow(i as u8)));
         }
         if let Some((m, _)) = &self.menu {
             m.paint(cv, &mut self.text);
@@ -1675,7 +1729,7 @@ impl App for Capturer {
                         cx.mark(id);
                     }
                 }
-                let h = if self.bar.menu_open() { self.bar.menu_rows().find(|(r, _)| inside(*r, x, y)).map(|(_, i)| Hit::MoreRow(i as u8)) } else { self.hit_at(x, y) };
+                let h = if self.top.bar.menu_open() { self.top.bar.menu_rows().find(|(r, _)| inside(*r, x, y)).map(|(_, i)| Hit::MoreRow(i as u8)) } else { self.hit_at(x, y) };
                 for k in self.fx.hover(h) {
                     if let Some(r) = self.rect_of(k) {
                         self.mark(cx, r);
@@ -1733,10 +1787,11 @@ impl App for Capturer {
                     app::trace_input(format_args!("acted {e:?}"));
                     return self.form_event(cx, e);
                 }
-                if self.bar.menu_open() {
-                    let acts = self.actions();
-                    let pick = self.bar.menu_rows().find(|(r, _)| inside(*r, x, y)).and_then(|(_, i)| self.bar.menu_action(&acts, i));
-                    self.bar.close_menu();
+                if self.top.bar.menu_open() {
+                    let pages = self.pages();
+                    let fill = self.fill(&pages);
+                    let pick = self.top.bar.menu_rows().find(|(r, _)| inside(*r, x, y)).and_then(|(_, i)| self.top.menu_action(&fill, i));
+                    self.top.bar.close_menu();
                     self.relayout(cx);
                     if let Some(k) = pick {
                         self.press(cx, k, x, y);
@@ -1745,7 +1800,7 @@ impl App for Capturer {
                 }
                 match self.hit_at(x, y) {
                     Some(h) => self.press(cx, h, x, y),
-                    None if y < BAR && self.dialog.is_none() => cx.begin_move(id),
+                    None if y < top::H && self.dialog.is_none() => cx.begin_move(id),
                     None => {}
                 }
             }
@@ -1800,7 +1855,7 @@ impl App for Capturer {
             }
             return;
         }
-        if self.dialog.is_none() && !self.bar.menu_open() {
+        if self.dialog.is_none() && !self.top.bar.menu_open() {
             if let Some(e) = self.editor.as_mut().filter(|_| self.view == View::Edit) {
                 if e.key(key, &self.text) {
                     return self.edited(cx);
@@ -1808,7 +1863,7 @@ impl App for Capturer {
             }
         }
         if key.code == code::ESC {
-            if self.dialog.take().is_some() || self.bar.close_menu().is_some() {
+            if self.dialog.take().is_some() || self.top.bar.close_menu().is_some() {
                 self.relayout(cx);
             }
         } else if key.code == code::ENTER && self.dialog.is_some() {
@@ -1876,11 +1931,21 @@ impl App for Capturer {
 
     fn fds(&self) -> Vec<BorrowedFd<'_>> {
         let mut v = vec![self.wake.fd()];
+        v.extend(self.backs.as_ref().map(Backdrops::fd));
         v.extend(self.editor.as_ref().and_then(|e| e.paste_fd()));
         v
     }
 
     fn fd_ready(&mut self, cx: &mut Cx<Self>, index: usize) {
+        if index == 1 && self.backs.is_some() {
+            if self.backs.as_mut().is_some_and(Backdrops::take) {
+                if let Some(id) = self.win {
+                    cx.set_tint(id, Some(self.tint()));
+                    self.mark(cx, self.list);
+                }
+            }
+            return;
+        }
         if index > 0 {
             if let Some(e) = &mut self.editor {
                 e.paste(&self.text);
@@ -2014,9 +2079,10 @@ fn main() {
             chooser: None,
             at: (0.0, 0.0),
             thumbs: HashMap::new(),
-            tabs_r: (0.0, 0.0, 0.0, 0.0),
-            tab_labels: true,
-            bar: Toolbar::new(Align::End),
+            top: Top::default(),
+            head: Head::default(),
+            backs: Backdrops::new().ok(),
+            keys: Vec::new(),
             time_r: (0.0, 0.0, 0.0, 0.0),
             list: (0.0, 0.0, 0.0, 0.0),
             note: Vec::new(),

@@ -87,22 +87,25 @@ most frames far smaller.
 
 ## The window
 
-Three views, chosen in the top bar, with their actions at its right.
+Three views, chosen in the top, with their actions at its right; while a recording runs the
+top of the other two has its time, marker, pause and stop.
 
-**Record** shows a live picture of the source and, beside it (under it in a
-window narrower than 700 px), the choices: the source (screen, window, region;
+**Record** shows a live picture of the source, under it the round buttons (record, go
+live, the folder; stop, marker and pause while recording), and beside it (under it in a
+window narrower than 700 px) the choices: the source (screen, window, region;
 a window or a region is asked at once, *Choose again* asks anew) and the
 pointer; the webcam; microphone and desktop sound, each with its device and a
 level meter; frames a second, quality (High, Balanced, Small files: x264 CRF
-or VA-API QP 18, 22, 27) and the encoder found. The line under the picture says
-what will be recorded, and while recording its size, rate, encoder, CPU and
+or VA-API QP 18, 22, 27) and the encoder found. Beside the buttons stands
+what will be recorded, and while recording the time, the size, rate, encoder, CPU and
 dropped frames. The choices are kept in
 `~/.local/share/lite/capture/settings.json`.
 
 **Editor**: see below.
 
-**Library**: the video projects, then the recordings, newest first: thumbnail, name,
-length, size, window, date; a click plays a recording in the default app or opens a
+**Library**: the newest recording as the head, with play, edit and delete; then the video
+projects and the recordings, newest first, as pictures with name, length, size and date; a
+click plays a recording in the default app or opens a
 project, a right click offers the rest (edit, the folder, delete).
 
 ### The preview, the meters and what they cost
@@ -186,6 +189,9 @@ kept, for undo. `core/src/editor` is LiteAura's (`project`, `edit`, `compose`,
   caption tracks with thumbnails and waveforms; move, trim, razor, ripple, roll, slip and
   slide with snapping, linked picture and sound, transitions, in and out points,
   insert and overwrite, files dropped from Files.
+- **Tools** (select, razor, ripple, roll, slip, slide, snap) stand beside the transport,
+  under More in a narrow window; undo, import, caption and the assistant in the top, the
+  export on its key button.
 - **Panels**: Media; the inspector of what is selected (speed, volume, fades,
   placement, colour, LUT, blur, green screen, crop, rotation, stabilization, noise,
   keyframes); Text, where cutting words cuts the video; AI, with proposals, the
