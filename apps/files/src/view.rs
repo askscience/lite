@@ -198,7 +198,8 @@ pub fn layout(f: &mut Files) {
     // over any but the home while they are out of sight.
     let is_place = f.places.iter().any(|p| p.kind != PlaceKind::Sep && p.path == f.cwd);
     if !f.searching && if stacked { !f.cwd.is_empty() } else { !is_place } {
-        layout_crumbs(f, &mut l, m.0 + l.pad - 8.0, m.0 + m.2 - l.pad, y + 5.0);
+        let (from, to) = (m.0 + l.pad - 8.0, m.0 + m.2 - l.pad);
+        layout_crumbs(f, &mut l, from, to, y + 5.0);
         y += CRUMBS;
     }
     if f.view == ViewMode::List {

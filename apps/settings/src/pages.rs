@@ -269,7 +269,7 @@ impl View {
             if !cv.visible(tile.0 - 3.0, tile.1 - 3.0, tile.2 + 6.0, tile.3 + 28.0) {
                 continue;
             }
-            fill_rrect(cv, tile.0, tile.1, tile.2, tile.3, th.round(THUMB_R), c("panel.tile"));
+            fill_rrect(cv, tile.0, tile.1, tile.2, tile.3, theme::current().round(THUMB_R), c("panel.tile"));
             let n = PREVIEW.len() as f32;
             let step = (PREVIEW_PX as f32 + 8.0).min((tw - 16.0) / n);
             let gx = tile.0 + (tw - step * n) / 2.0 + (step - PREVIEW_PX as f32) / 2.0;
