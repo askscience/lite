@@ -129,6 +129,21 @@ pub fn popup(cv: &mut Canvas, r: R, body: Color) {
     ground(cv, r, th.round(RADIUS), th.color("palette.tone"), body);
 }
 
+/// A small card over the desktop (a notification, the widget editor's bar): the ground of
+/// a popup with the near shadow of a card.
+pub fn card(cv: &mut Canvas, r: R, body: Color) {
+    let th = theme::current();
+    let radius = th.round(18.0);
+    if !widgets::card_shell(cv, r, radius) {
+        return;
+    }
+    access::card(cv, r);
+    if crate::glass::menus() {
+        return crate::glass::fill(cv, crate::glass::Kind::Menu, r, radius, th.color("palette.tone"));
+    }
+    tone_body(cv, r, radius, TONE, th.color("palette.tone"), body);
+}
+
 // ---------- single pieces ----------
 
 /// A small heading over a list, [`LABEL_H`] high, with an optional count after it.

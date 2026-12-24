@@ -29,7 +29,6 @@ use lite_keyboard_core::typist::{Edit, Field, Typist};
 use lite_keyboard_core::languages;
 use lite_ui::anim::{self, Anim, Ease, Fades};
 use lite_ui::app::{self, Anchor, App, Cx, Id, KeyboardInteractivity, Layer, LayerSpec, Pointer, BTN_LEFT};
-use lite_ui::canvas::fill_ring;
 use lite_ui::keypad::{self, Cap, Look, Slot, Variants};
 use lite_ui::typing::Typer;
 use lite_ui::{glass, i18n, theme, Canvas, Text, R};
@@ -669,13 +668,12 @@ impl Keyboard {
     fn paint_bar(&mut self, cv: &mut Canvas) {
         let th = theme::current();
         let (w, h) = (cv.width() as f32, cv.height() as f32);
-        let radius = if self.sizes.full { 0.0 } else { th.num("style.radius").round() };
+        let radius = if self.sizes.full { 0.0 } else { th.round(22.0) };
         // The bottom corners are below the edge: the body goes on under it.
         let body: R = (0.0, 0.0, w, h + radius);
         glass::set_origin(Some((((self.screen.0 as f32 - w) / 2.0).round(), self.screen.1 as f32 - h)));
-        glass::fill(cv, glass::Kind::Panel, body, radius, th.color("palette.panel"));
+        glass::fill(cv, glass::Kind::Panel, body, radius, th.color("control.menu"));
         glass::set_origin(None);
-        fill_ring(cv, (0.0, 0.0, w, h + radius + 2.0, radius), (1.0, 1.0, w - 2.0, h + radius, (radius - 1.0).max(0.0)), th.color("style.edge"));
 
         let (slots, fix) = self.typist.strip();
         let words = slots.iter().any(|w| !w.is_empty());

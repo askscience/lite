@@ -12,14 +12,17 @@ use lite_ui::button::tool_button;
 use lite_ui::canvas::clipped;
 use lite_ui::i18n::{t, tf};
 use lite_ui::layout::{self, Placed, Pos, Row};
+use lite_ui::parts::{self, PageTitle};
 use lite_ui::scroll::Scroll;
+use lite_ui::top;
 use lite_ui::widgets::{switch, SWITCH_H, SWITCH_W};
-use lite_ui::{chrome, icons, inside, theme, Canvas, Text, Weight, R};
+use lite_ui::{icons, inside, theme, Canvas, Text, Weight, R};
 
 use crate::Keyboard;
 
-const HEADER: f32 = 46.0;
-const PAD: f32 = 16.0;
+const HEADER: f32 = top::H;
+/// As the title of a page of Settings.
+const TITLE: f32 = 30.0;
 const BUTTON: f32 = 30.0;
 
 /// What a row's control does.
@@ -50,6 +53,7 @@ struct Item {
 pub struct Panel {
     pub id: Id,
     size: (f32, f32),
+    title: PageTitle,
     items: Vec<Item>,
     /// Headings and their place, in content coordinates.
     heads: Vec<(f32, &'static str)>,
@@ -90,13 +94,14 @@ impl Panel {
         let id = cx.open_window(WindowSpec {
             app_id: "lite-keyboard",
             title: t("settings.section.keyboard").to_string(),
-            size: (460, 520),
+            size: (520, 640),
             min_size: (300, 260),
         });
-        cx.set_window_controls(id, Some(HEADER / 2.0));
+        cx.set_window_controls(id, Some(top::CY));
         Panel {
             id,
-            size: (460.0, 520.0),
+            size: (520.0, 640.0),
+            title: PageTitle::default(),
             items: Vec::new(),
             heads: Vec::new(),
             credits: Vec::new(),
@@ -114,16 +119,18 @@ impl Panel {
 
     /// Lays the rows out from the settings and the dictionaries as they are.
     pub fn layout(&mut self, text: &Text, prefs: &Prefs, locale: &str) {
-        let w = self.size.0 - 2.0 * PAD;
+        let pad = parts::page_pad(self.size.0);
+        let w = self.size.0 - 2.0 * pad;
         self.items.clear();
         self.heads.clear();
-        let mut y = 4.0;
+        self.title.layout(text, (pad, 8.0, w), TITLE, t("settings.section.keyboard"), "", 0);
+        let mut y = (8.0 + self.title.h + 17.6).round();
         self.heads.push((y, "settings.keyboard.virtual"));
         y += layout::HEADING_H;
         let mut add = |y: &mut f32, title: String, desc: String, pos: Pos, toggle: Hit, on: bool, dim: bool, dictionary: Option<Hit>| {
             let mut lines = Vec::new();
             let control = (SWITCH_W + if dictionary.is_some() { BUTTON + 10.0 } else { 0.0 }, BUTTON);
-            let placed = layout::place(text, PAD, *y, w, &Row { title: &title, desc: &desc, control }, pos, &mut lines);
+            let placed = layout::place(text, pad, *y, w, &Row { title: &title, desc: &desc, control }, pos, &mut lines);
             *y += placed.r.3;
             self.items.push(Item { title, desc, lines, placed, toggle, on, dim, dictionary });
         };
@@ -145,7 +152,7 @@ impl Panel {
         y += 10.0;
         self.credits_y = y;
         text.wrap(t("settings.keyboard.credits"), 12.0, Weight::Regular, w - 8.0, &mut self.credits);
-        y += self.credits.len() as f32 * lite_ui::theme::line(16.0) + PAD;
+        y += self.credits.len() as f32 * lite_ui::theme::line(16.0) + 30.0;
         self.scroll.layout(y, self.size.1 - HEADER);
     }
 
@@ -180,13 +187,13 @@ impl Panel {
     pub fn paint(&self, cv: &mut Canvas, text: &mut Text) {
         let th = theme::current();
         lite_ui::glass::fill_window(cv, th.color("palette.panel"));
-        let (w, _) = self.size;
-        text.draw_fit(cv, t("settings.section.keyboard"), chrome::INSET, HEADER / 2.0 + 5.5, 15.0, Weight::Medium, th.color("palette.text"), w - chrome::INSET - PAD);
+        let (w, pad) = (self.size.0, parts::page_pad(self.size.0));
         let view = self.view();
         let off = self.scroll.offset();
         clipped(cv, view, |cv| {
+            self.title.paint(cv, text, HEADER - off);
             for &(y, key) in &self.heads {
-                layout::heading(cv, text, PAD, y + HEADER - off, w - 2.0 * PAD, t(key));
+                layout::heading(cv, text, pad, y + HEADER - off, w - 2.0 * pad, t(key));
             }
             for it in &self.items {
                 let mut p = it.placed;
@@ -208,7 +215,7 @@ impl Panel {
             }
             let mut y = self.credits_y + HEADER - off + 12.0;
             for &(a, b) in &self.credits {
-                text.draw(cv, &t("settings.keyboard.credits")[a..b], PAD + 4.0, y.round(), 12.0, Weight::Regular, th.color("palette.muted"));
+                text.draw(cv, &t("settings.keyboard.credits")[a..b], pad + 4.0, y.round(), 12.0, Weight::Regular, th.color("palette.muted"));
                 y += lite_ui::theme::line(16.0);
             }
         });

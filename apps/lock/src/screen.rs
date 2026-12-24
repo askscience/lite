@@ -24,7 +24,8 @@ use lite_ui::canvas::{fill_rect, fill_rrect};
 use lite_ui::field::{FieldEvent, TextField};
 use lite_ui::i18n::{self, t};
 use lite_ui::lock::LockEvent;
-use lite_ui::theme::line;
+use lite_ui::text::{Metrics, Spaced, FIGURE_SPACING};
+use lite_ui::theme::{self, line};
 use lite_ui::{data, feedback, glass, icon, inside, keys, widgets, Canvas, Key, Text, Weight, R};
 
 use crate::auth::{self, Secret, User, Verdict};
@@ -72,8 +73,8 @@ pub struct Places {
 /// the avatar makes room.
 pub fn places(w: f32, h: f32) -> Places {
     let cx = (w / 2.0).round();
-    let clock_size = (h * 0.15).clamp(44.0, 112.0).round();
-    let clock_y = (h * 0.13 + clock_size * 0.8).round();
+    let clock_size = (h * 0.17).clamp(44.0, 132.0).round();
+    let clock_y = (h * 0.11 + clock_size * 0.8).round();
     let date_y = clock_y + (clock_size * 0.28).round() + line(14.0);
     let foot = (0.0, h - 48.0, w, 48.0);
     // The form sits between the date and the music.
@@ -268,8 +269,8 @@ impl Screen {
             let letters = data::initials(&self.user.display);
             data::avatar(cv, &mut self.text, cx, p.avatar.1, p.avatar.0, &self.user.name, &letters, None);
         }
-        let name = self.text.fit(&self.user.display, 17.0, Weight::Medium, w - 48.0);
-        self.text.draw_center(cv, &name, cx, p.name_y, 17.0, Weight::Medium, ink);
+        let name = self.text.fit(&self.user.display, 19.0, Weight::Bold, w - 48.0);
+        self.text.draw_center(cv, &name, cx, p.name_y, 19.0, Weight::Bold, ink);
         // Wrong: the field shakes its head.
         let k = self.shake.value();
         let dx = ((k * std::f32::consts::TAU * 3.0).sin() * 9.0 * k).round();
@@ -282,7 +283,7 @@ impl Screen {
         if self.checking.is_some() {
             feedback::spinner(cv, go.0 + go.2 / 2.0, go.1 + go.3 / 2.0, 18.0, feedback::spinner_angle(self.started.elapsed()), c("palette.accent"));
         } else {
-            IconButton::new("ui/chevron-right").accent().disabled(self.wait.is_some()).paint(cv, go, self.fx.get(Hit::Go));
+            IconButton::new("ui/chevron-right").key().disabled(self.wait.is_some()).paint(cv, go, self.fx.get(Hit::Go));
         }
         self.hits.push((text, Hit::Field));
         self.hits.push((go, Hit::Go));
@@ -324,7 +325,7 @@ impl Screen {
     }
 
     fn paint_music(&mut self, cv: &mut Canvas, r: R, tr: &Track) {
-        fill_rrect(cv, r.0, r.1, r.2, r.3, 16.0, c("lock.card"));
+        fill_rrect(cv, r.0, r.1, r.2, r.3, theme::current().round(18.0), c("lock.card"));
         let (ink, dim) = (c("lock.text"), c("lock.dim"));
         let b = 36.0;
         let tw = r.2 - 3.0 * b - 40.0;
@@ -377,7 +378,9 @@ impl App for Screen {
         fill_rect(cv, 0.0, 0.0, w, h, c("lock.shade"));
         let p = places(w, h);
         let clock = format!("{:02}:{:02}", self.now.hour(), self.now.minute());
-        self.text.draw_center(cv, &clock, w / 2.0, p.clock_y, p.clock_size, Weight::Medium, c("lock.text"));
+        // Large and light, as the figures of the bar's menus.
+        let cw = Spaced(&self.text, FIGURE_SPACING).width(&clock, p.clock_size, Weight::Light);
+        self.text.draw_spaced(cv, &clock, ((w - cw) / 2.0).round(), p.clock_y, p.clock_size, Weight::Light, FIGURE_SPACING, c("lock.text"));
         let date = self.date();
         self.text.draw_center(cv, &date, w / 2.0, p.date_y, 19.0, Weight::Regular, c("lock.dim"));
         if self.active != Some(id) {
