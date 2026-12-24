@@ -1,8 +1,9 @@
-# One app on its own: its tag (lite-studio-v0.2.6) builds that app alone, puts it
+# One package on its own: its tag (lite-studio-v0.2.6) builds that one alone, puts it
 # into the published repositories in place of the one there, installs from them and
-# publishes. Every other package stays byte for byte, lite-desktop's version too.
+# publishes. Every other package stays byte for byte; only a package never published
+# before also renews lite-desktop, which then asks for it.
 # A branch rehearse/<tag> does the same without publishing. See docs/packaging.md.
-name: publish one app
+name: publish one package
 
 on:
   push:
@@ -31,6 +32,7 @@ jobs:
     outputs:
       app: ${{ steps.meta.outputs.app }}
       version: ${{ steps.meta.outputs.version }}
+      kind: ${{ steps.meta.outputs.kind }}
     steps:
       - uses: actions/checkout@v4
 
@@ -38,8 +40,167 @@ jobs:
         id: meta
         run: python3 scripts/release/one-app.py "${GITHUB_REF_NAME#rehearse/}" | tee -a "$GITHUB_OUTPUT"
 
+  browser:
+    needs: plan
+    if: needs.plan.outputs.kind == 'browser'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      # One distribution failing must not hide how the others went.
+      fail-fast: false
+      matrix:
+        include:
+          - format: deb
+            image: debian:13
+          - format: rpm
+            image: fedora:43
+          - format: apk
+            image: alpine:3.24
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Distribution release
+        id: os
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          set -eu
+          docker pull -q "$IMAGE" >/dev/null
+          v=$(docker run --rm "$IMAGE" sh -c '. /etc/os-release; echo "$ID-$VERSION_ID"')
+          echo "release=$v" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: browser-out
+          key: browser-${{ matrix.format }}-${{ steps.os.outputs.release }}-${{ hashFiles('packaging/browser/build.sh', 'scripts/package.sh', 'Cargo.lock', 'apps/browser/**', 'ui/**', 'core/**', 'hw/**', 'mcp/**', 'compat/**', 'crates/**', 'icons/**') }}
+
+      - name: Build lite-browser in ${{ matrix.image }}
+        if: steps.cache.outputs.cache-hit != 'true'
+        env:
+          IMAGE: ${{ matrix.image }}
+          FORMAT: ${{ matrix.format }}
+        run: |
+          set -eu
+          docker run --rm -v "$PWD:$PWD" -w "$PWD" -e HOST_UID="$(id -u)" \
+            "$IMAGE" sh "$PWD/packaging/browser/build.sh" "$FORMAT" "$PWD/browser-out"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: browser-${{ matrix.format }}
+          path: browser-out/lite-browser-*
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  games:
+    needs: plan
+    if: needs.plan.outputs.kind == 'games'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Distribution release
+        id: os
+        run: |
+          set -eu
+          docker pull -q debian:13 >/dev/null
+          v=$(docker run --rm debian:13 sh -c '. /etc/os-release; echo "$ID-$VERSION_ID"')
+          echo "release=$v" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: games-out
+          key: games-glibc-${{ steps.os.outputs.release }}-${{ hashFiles('packaging/games/**', 'scripts/package.sh', 'scripts/release/crate-licenses.py', 'scripts/release/appstream.py', 'packaging/packages.toml', 'Cargo.lock', 'apps/happywalk/**', 'apps/oorbit/**', 'crates/oorbit-sim/**', 'ui/**', 'core/**', 'ai/**', 'audio/**', 'voice/src/**', 'compat/**', 'hw/**', 'games/**') }}
+
+      - name: Build the games in debian:13
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          set -eu
+          docker run --rm -v "$PWD:$PWD" -w "$PWD" -e HOST_UID="$(id -u)" \
+            debian:13 sh "$PWD/packaging/games/build.sh" glibc "$PWD/games-out"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: games-deb
+          path: games-out/lite-*-deb.*
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: games-rpm
+          path: games-out/lite-*-rpm.*
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: games-data
+          path: games-out/oorbit.pck*
+          if-no-files-found: error
+          retention-days: 1
+
+  games-musl:
+    needs: [plan, games]
+    if: needs.plan.outputs.kind == 'games'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Distribution release
+        id: os
+        run: |
+          set -eu
+          docker pull -q alpine:3.24 >/dev/null
+          v=$(docker run --rm alpine:3.24 sh -c '. /etc/os-release; echo "$ID-$VERSION_ID"')
+          echo "release=$v" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: games-data
+          path: games-data
+
+      # Godot's template for musl, built once by packaging/games/godot-musl.sh and
+      # kept as a release asset; build.sh pins its SHA-256.
+      - name: Download the musl engine
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          v=$(sed -n 's/^GODOT_VERSION=//p' packaging/games/godot-musl.sh)-$(sed -n 's/^GODOT_REV=//p' packaging/games/godot-musl.sh)
+          gh release download "godot-musl-$v" -p "godot-$v-x86_64-musl.tar.gz" -O games-data/godot-musl.tar.gz
+
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: games-out
+          key: games-musl-${{ steps.os.outputs.release }}-${{ hashFiles('packaging/games/**', 'scripts/package.sh', 'scripts/release/crate-licenses.py', 'scripts/release/appstream.py', 'packaging/packages.toml', 'Cargo.lock', 'apps/happywalk/**', 'apps/oorbit/**', 'crates/oorbit-sim/**', 'ui/**', 'core/**', 'ai/**', 'audio/**', 'voice/src/**', 'compat/**', 'hw/**', 'games/**') }}
+
+      - name: Build the games in alpine:3.24
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          set -eu
+          docker run --rm -v "$PWD:$PWD" -w "$PWD" -e HOST_UID="$(id -u)" \
+            -e LITE_GODOT_MUSL="$PWD/games-data/godot-musl.tar.gz" -e LITE_OORBIT_PCK="$PWD/games-data/oorbit.pck" \
+            alpine:3.24 sh "$PWD/packaging/games/build.sh" musl "$PWD/games-out"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: games-apk
+          path: games-out/lite-*-apk.*
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
   build:
     needs: plan
+    if: needs.plan.outputs.kind == 'static' || needs.plan.outputs.kind == 'voice'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
@@ -67,6 +228,21 @@ jobs:
           shared-key: lite-release-v2${{ matrix.cpu }}
           save-if: false
 
+      # lite-voice links Vosk and eSpeak NG, built once by a whole release.
+      - name: Voice engines
+        if: needs.plan.outputs.kind == 'voice'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          v=$(sed -n 's/^NATIVE_VERSION=//p' voice/native/build.sh)
+          d="$RUNNER_TEMP/voice-native"
+          mkdir -p "$d/root"
+          gh release download "voice-native-$v" -p "lite-voice-native-$v-x86_64-musl.tar.zst*" -D "$d"
+          (cd "$d" && sha256sum -c ./*.sha256)
+          tar --zstd -xf "$d"/lite-voice-native-*.tar.zst -C "$d/root"
+          echo "LITE_VOICE_NATIVE=$d/root" >> "$GITHUB_ENV"
+
       - name: Build the archive
         env:
           CC_x86_64_unknown_linux_musl: musl-gcc
@@ -92,7 +268,9 @@ jobs:
           compression-level: 0
 
   repo:
-    needs: [plan, build]
+    needs: [plan, build, browser, games, games-musl]
+    # Only one of the ways to build runs; the others are skipped.
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:
@@ -115,8 +293,16 @@ jobs:
       - uses: actions/checkout@v4
 
       - uses: actions/download-artifact@v4
+        if: needs.plan.outputs.kind == 'static' || needs.plan.outputs.kind == 'voice'
         with:
           name: one-archives${{ matrix.suffix }}
+          path: dist
+
+      # browser-deb, games-apk and so on: the package built for this distribution.
+      - uses: actions/download-artifact@v4
+        if: needs.plan.outputs.kind == 'browser' || needs.plan.outputs.kind == 'games'
+        with:
+          name: ${{ needs.plan.outputs.kind }}-${{ matrix.format }}
           path: dist
 
       - name: The site as published
@@ -135,10 +321,21 @@ jobs:
           mkdir -p work/bin
           tar -xzf "$RUNNER_TEMP/nfpm.tar.gz" -C work/bin nfpm
 
-      - name: Write the nfpm config
+      - name: Write the nfpm configs
         env:
-          APP: ${{ needs.plan.outputs.app }}
-        run: python3 scripts/release/nfpm-configs.py --dist dist --out "$PWD/work/nfpm" --only "$APP" ${{ matrix.cpu && format('--cpu {0}', matrix.cpu) || '' }}
+          TAG: ${{ needs.plan.outputs.app }}-v${{ needs.plan.outputs.version }}
+          KIND: ${{ needs.plan.outputs.kind }}
+          FORMAT: ${{ matrix.format }}
+        run: |
+          set -eu
+          python3 scripts/release/one-app.py "$TAG" --published work/base | tee work/plan.env
+          only=$(sed -n 's/^only=//p' work/plan.env)
+          release=$(sed -n 's/^release=//p' work/plan.env)
+          per_distro=
+          case $KIND in browser|games) per_distro="--format $FORMAT" ;; esac
+          # shellcheck disable=SC2086
+          python3 scripts/release/nfpm-configs.py --dist dist --out "$PWD/work/nfpm" --only $only $per_distro \
+            ${release:+--release "$release"} ${{ matrix.cpu && format('--cpu {0}', matrix.cpu) || '' }}
 
       # Only the key this format needs, in a folder deleted right after use.
       - name: Signing key
@@ -215,7 +412,7 @@ jobs:
 
   publish:
     needs: [plan, repo]
-    if: github.ref_type == 'tag'
+    if: ${{ !cancelled() && needs.repo.result == 'success' && github.ref_type == 'tag' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

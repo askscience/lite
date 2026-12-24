@@ -293,22 +293,24 @@ release binaries costs most of a release, and pushes are many a day; run the
 workflow by hand instead (publish off). Artifacts are kept one day, the signed
 repositories (`site-*`) five.
 
-## One app on its own
+## One package on its own
 
-[`publish-one.yml`](../.github/workflows/publish-one.yml) publishes a single app without releasing all of Lite:
+[`publish-one.yml`](../.github/workflows/publish-one.yml) publishes a single package without releasing all of Lite:
 
 ```sh
-# The app's version raised in apps/<app>/Cargo.toml and committed to master.
+# The package's version raised (apps/<app>/Cargo.toml) and committed to master.
 git push origin HEAD:rehearse/lite-studio-v0.2.6   # optional: the same, publishing nothing
 git tag lite-studio-v0.2.6 && git push origin lite-studio-v0.2.6
 ```
 
-It builds that app (and its Atom build), takes the published site, replaces the app's package in the deb, rpm,
+It builds that package (with its Atom build), takes the published site, replaces the package in the deb, rpm,
 apk and Atom repositories, signs their indexes again, installs Lite from them on the distributions of a whole
-release and publishes. The other packages stay as they are, and so does `lite-desktop`'s version.
+release and publishes. The other packages stay as they are.
 
-It is for the apps `scripts/package.sh` builds. lite-browser, the games, lite-voice, lite-session and lite-icons
-go with a whole release, and so does a change in a shared library (`ui/`, `core/`) that several apps must get.
+Any package can go this way: every app under `apps/` without being listed anywhere, lite-browser, the games,
+lite-voice, lite-session and lite-icons. A package never published before also gets a new revision of
+`lite-desktop` (same version), so installed systems receive it. A change in a shared library (`ui/`, `core/`)
+reaches only the packages that are built again: publish each, or release all of Lite.
 
 ## SwayFX
 
