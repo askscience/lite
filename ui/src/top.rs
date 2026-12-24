@@ -273,7 +273,7 @@ impl<K: Copy + PartialEq> Top<K> {
         if foot > H {
             crate::slide::fixed(cv, (0.0, H, self.w, foot - H), false);
         }
-        if !cv.visible(0.0, 0.0, self.w, H) {
+        if !cv.visible(0.0, 0.0, self.w, H.max(foot)) {
             return;
         }
         if bar {
