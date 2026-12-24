@@ -8,7 +8,7 @@ use std::rc::Rc;
 use lite_studio_core::edit::{self, Sketch};
 use lite_studio_core::engine::rhythm_hits;
 use lite_studio_core::grid;
-use lite_ui::button::{Button, IconButton};
+use lite_ui::button::{Button, IconButton, KEY_REACH};
 use lite_ui::menu::Select;
 use lite_ui::canvas::{self, fill_circle, fill_rect, fill_rrect, Canvas};
 use lite_ui::color::{fade, mix, rgba};
@@ -85,7 +85,13 @@ impl Studio {
     fn paint_bar(&self, cv: &mut Canvas) {
         let mut text = self.text.borrow_mut();
         for i in &self.bar_items {
-            if cv.visible(i.r.0 - 4.0, i.r.1 - 4.0, i.r.2 + 8.0, i.r.3 + 8.0) {
+            let reach = if matches!(i.kind, Kind::Play) { KEY_REACH } else { 4.0 };
+            if reach == KEY_REACH {
+                // The shadow of the key button falls on what scrolls above the footer.
+                let y = i.r.1 - reach;
+                lite_ui::slide::fixed(cv, (0.0, y, self.w, (self.h - FOOTER - y).max(0.0)), false);
+            }
+            if cv.visible(i.r.0 - reach, i.r.1 - reach, i.r.2 + 2.0 * reach, i.r.3 + 2.0 * reach) {
                 match &i.kind {
                     Kind::Text { weight: Weight::Mono, .. } => self.paint_time(cv, &mut text, i.r),
                     Kind::LoadBar => self.paint_load(cv, &mut text, i.r),
