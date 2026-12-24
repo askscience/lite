@@ -92,8 +92,10 @@ pub const FAREWELL: Duration = Duration::from_secs(4);
 impl Gate {
     pub fn set(&self, store: &Store) {
         let r = store.group().roster();
-        // Who is out and has not heard may come in, for that word alone ([`part`]).
-        let come_in = r.members.into_keys().chain(store.untold()).collect();
+        // Who is out and has not heard may come in, for that word alone ([`part`]). The
+        // servers are let through because this gate also sees the calls that go out; one
+        // that calls by itself is turned away by the service.
+        let come_in = r.members.into_keys().chain(r.servers).chain(store.untold()).collect();
         self.set_to(come_in, r.removed);
     }
 

@@ -628,8 +628,11 @@ mod tests {
         let list = s.d.list(&a.s.id(), None, &About::default());
         let (_, blobs) = a.s.shelf_put(&s.d.id(), &list, &a.on);
         assert_eq!(s.d.take_blob(&b.s.id(), &blobs[0].bytes, NOW), Err(Refused::Stranger));
+        let mut other = shop(1 << 20, 30);
+        hire(&mut x, &mut other);
         x.put("dock=1\n", NOW);
-        let (_, theirs) = x.s.shelf_put(&s.d.id(), &list, &x.on);
+        let empty = other.d.list(&x.s.id(), None, &About::default());
+        let (_, theirs) = x.s.shelf_put(&other.d.id(), &empty, &x.on);
         assert!(s.d.take_blob(&x.s.id(), &theirs[0].bytes, NOW).is_err());
         assert_eq!(s.d.take_blob(&a.s.id(), &theirs[0].bytes, NOW), Err(Refused::Group));
         assert!(s.d.take_blob(&a.s.id(), &[7; 300], NOW).is_err() && s.d.take_blob(&a.s.id(), &vec![0; SEALED_MAX + 1], NOW).is_err());
