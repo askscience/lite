@@ -187,10 +187,12 @@ fn layout_head(p: &mut Music, x: f32, w: f32) -> Option<Vec<R>> {
     h.x = x;
     let mut parts = None;
     match p.blocks.first() {
-        Some(Block::Hero { items, .. }) if !items.is_empty() => {
-            let (art, item) = &items[p.hero.min(items.len() - 1)];
+        Some(Block::Hero { items, songs }) if !items.is_empty() => {
+            let shown = p.hero.min(items.len() - 1);
+            let (art, item) = &items[shown];
+            let fav = songs.get(shown).is_some_and(|s| s.fav);
             let kind = if art.is_empty() { Kind::Plain } else { Kind::Full };
-            let actions = vec![HeadAction::Key("ui/play", t("plugin.music.action.listen").into()), HeadAction::Round("ui/shuffle", t("plugin.music.home.mix").into(), false)];
+            let actions = vec![HeadAction::Key("ui/play", t("plugin.music.action.listen").into()), HeadAction::Round("ui/shuffle", t("plugin.music.home.mix").into(), false), HeadAction::Round("ui/heart", if fav { Act::Unfavorite } else { Act::Favorite }.label().into(), fav), HeadAction::Round("ui/more", Act::PageMore.label().into(), false)];
             h.layout(&p.text, w, &Content { kind, eyebrow: &item.kicker, title: &item.title, sub: &item.meta, actions, ..Content::default() });
             let mut v = h.actions.clone();
             // One dot for each item, at the right end of the actions.
@@ -307,7 +309,7 @@ fn layout_blocks(p: &mut Music, tags: bool, views: bool) {
         first = 1;
         p.lay.blocks.push((0.0, y));
         p.lay.parts.push(parts);
-        y += FIRST;
+        y += if p.w <= lite_ui::chrome::NARROW { 4.0 } else { FIRST };
     }
     p.lay.views_y = y;
     if views {
