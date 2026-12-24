@@ -15,7 +15,8 @@ use lite_ui::{keys::code, Key, R};
 use lite_photos_core::library;
 
 use crate::model::Level;
-use crate::{indexer, t, view, Act, BarId, ConfirmFor, DHit, Dialog, Hit, Kind, MenuFor, Photos, PlaceInfo, Press, PromptFor, View, SEARCH_DELAY, SECTIONS, USER};
+use lite_ui::pinned::{TagEvent, Took};
+use crate::{indexer, t, view, Act, ConfirmFor, DHit, Dialog, Hit, Kind, MenuFor, Photos, PlaceInfo, Press, PromptFor, View, SEARCH_DELAY, SECTIONS, USER};
 
 /// Every action, by its menu id (`act as u32`).
 const ALL: [Act; 40] = [
@@ -95,11 +96,16 @@ impl Photos {
                 return;
             }
         }
-        let free = self.menu.is_none() && self.dialog.is_none() && self.editor.is_none() && self.viewer.is_none() && matches!(self.press, Press::None) && !self.top_bar.menu_open();
+        let free = self.menu.is_none() && self.dialog.is_none() && self.editor.is_none() && self.viewer.is_none() && matches!(self.press, Press::None) && !self.top.bar.menu_open();
         if self.tags.is_open() || free {
             let took = self.tags.pointer(&self.text, ev, Some(self.pointer), (self.w, self.h));
             if self.tags_did(cx, took) {
                 return;
+            }
+        }
+        if let (Pointer::Motion { x, .. }, Some(_)) = (ev, self.chip_press) {
+            if self.chips.drag(x) {
+                cx.mark_area(self.id, view::chips_view(self));
             }
         }
         match ev {
@@ -111,6 +117,18 @@ impl Photos {
             }
             Pointer::Release { button, .. } => self.release(cx, button),
             Pointer::Press { button: button @ (BTN_LEFT | BTN_RIGHT), x, y } => {
+                if self.top.bar.menu_open() {
+                    let pages = view::pages();
+                    let fill = view::fill(self, &pages);
+                    let chosen = self.top.bar.menu_rows().find(|(r, _)| inside(*r, x, y)).and_then(|(_, i)| self.top.menu_action(&fill, i));
+                    if let Some(r) = self.top.bar.close_menu() {
+                        cx.mark_area(self.id, inflate(r, 16.0));
+                    }
+                    if let Some(h) = chosen {
+                        self.press(cx, h, x, y, BTN_LEFT);
+                    }
+                    return;
+                }
                 if let Some((m, _)) = &mut self.menu {
                     match m.click(&self.text, x, y) {
                         Click::Item(item) => {
@@ -140,7 +158,7 @@ impl Photos {
                 }
                 match self.hit_at(x, y) {
                     Some(h) => self.press(cx, h, x, y, button),
-                    None if y < crate::BAR && self.dialog.is_none() && self.viewer.is_none() && self.editor.is_none() => {
+                    None if y < lite_ui::top::H && self.dialog.is_none() && self.viewer.is_none() && self.editor.is_none() => {
                         self.blur_search(cx);
                         cx.begin_move(id);
                     }
@@ -152,13 +170,15 @@ impl Photos {
                 if self.menu.is_some() || self.dialog.is_some() || self.viewer.is_some() || self.editor.is_some() {
                     return;
                 }
-                if inside(self.lay.body, x, y) {
+                if view::chips_line(self) && inside(view::chips_view(self), x, y) && self.chips.wheel(dy) {
+                    cx.mark_area(self.id, view::chips_view(self));
+                } else if inside(self.lay.body, x, y) {
                     if cx.modifiers().0 && self.view.is_grid() && self.view_level().is_some() {
                         // Ctrl + wheel: years, months, days.
                         let next = self.level.step(if dy < 0.0 { 1 } else { -1 });
                         self.set_level(cx, next);
                     } else if self.scroll.by(dy) {
-                        cx.mark_area(self.id, self.lay.body);
+                        self.mark_page(cx);
                     }
                 } else if self.side.wheel(x, y, dy) {
                     cx.mark_area(self.id, self.side.area());
@@ -182,7 +202,7 @@ impl Photos {
             }
         }
         // Cells and the stage take no hover (no repaint per pointer move).
-        let h = self.hit_at(x, y).filter(|h| !matches!(h, Hit::Cell(_) | Hit::Modal | Hit::VStage | Hit::ECanvas | Hit::EHandle(_)));
+        let h = self.hit_at(x, y).filter(|h| !matches!(h, Hit::Cell(_) | Hit::ChipStrip | Hit::Modal | Hit::VStage | Hit::ECanvas | Hit::EHandle(_)));
         let h = if self.dialog.is_some() { h.filter(|h| matches!(h, Hit::Dlg(_))) } else { h };
         for c in self.fx.hover(h) {
             self.mark_hit(cx, c);
@@ -191,6 +211,12 @@ impl Photos {
 
     fn release(&mut self, cx: &mut Cx<Self>, button: u32) {
         if button != BTN_LEFT {
+            return;
+        }
+        if let Some(chip) = self.chip_press.take() {
+            if let (false, Some(i)) = (self.chips.release(), chip) {
+                self.set_view(cx, View::section(SECTIONS[i as usize].0), false);
+            }
             return;
         }
         if let Press::Cell { idx, long, .. } = std::mem::replace(&mut self.press, Press::None) {
@@ -212,7 +238,7 @@ impl Photos {
     fn blur_search(&mut self, cx: &mut Cx<Self>) {
         if self.search.focused {
             self.search.focused = false;
-            cx.mark_area(self.id, self.lay.search);
+            self.relayout(cx);
         }
     }
 
@@ -237,7 +263,10 @@ impl Photos {
         }
         match h {
             Hit::Search => {
-                self.search.focused = true;
+                if !self.search.focused {
+                    self.search.focused = true;
+                    self.relayout(cx);
+                }
                 let parts = lite_ui::field::search_parts(self.lay.search, !self.search.is_empty());
                 self.search.click(&self.text, parts.field, x, 13.5);
                 cx.mark_area(self.id, self.lay.search);
@@ -246,15 +275,33 @@ impl Photos {
                 self.search.set("");
                 self.search_due = None;
                 self.run_search(cx);
-                cx.mark_area(self.id, self.lay.search);
+                self.relayout(cx);
+            }
+            Hit::Page(i) => self.set_view(cx, View::section(view::PAGES[i as usize]), false),
+            Hit::ChipStrip => {
+                self.chips.press(x);
+                self.chip_press = Some(None);
+            }
+            Hit::Section(i) if view::chips_line(self) => {
+                self.chips.press(x);
+                self.chip_press = Some(Some(i));
             }
             Hit::Section(i) => {
                 let kind = SECTIONS[i as usize].0;
                 self.set_view(cx, View::section(kind), false);
             }
             Hit::Back => self.go_back(cx),
-            Hit::Act(_, a) => self.act(cx, a, x, y),
-            Hit::More(bar) => self.folded_menu(cx, bar),
+            Hit::Act(a) | Hit::HeadAct(a) => self.act(cx, a, x, y),
+            Hit::Tags => {
+                self.tags_did(cx, Took { used: true, mark: None, event: Some(TagEvent::Open) });
+            }
+            Hit::More => {
+                let pages = view::pages();
+                let fill = view::fill(self, &pages);
+                if let Some(r) = self.top.toggle_menu(&self.text, &fill, (self.w, self.h)) {
+                    cx.mark_area(self.id, inflate(r, 16.0));
+                }
+            }
             Hit::Group(g) => {
                 let Some(g) = self.groups.get(g as usize).copied() else { return };
                 let ids: Vec<i64> = self.rows[g.start..g.end].iter().map(|r| r.id).collect();
@@ -278,7 +325,6 @@ impl Photos {
                     self.set_view(cx, next, true);
                 }
             }
-            Hit::NewAlbumCard => self.ask_prompt(cx, PromptFor::NewAlbum(Vec::new())),
             Hit::Place(i) => {
                 if let Some(PlaceInfo { name, keys, .. }) = self.places.get(i as usize).cloned() {
                     let f = lite_photos_core::store::Filter { place_key: Some(keys), ..Default::default() };
@@ -286,6 +332,7 @@ impl Photos {
                     self.set_view(cx, View { kind: Kind::Results, title, filter: f, prev: None }, true);
                 }
             }
+            Hit::EmptyAction if self.view.kind == Kind::Albums => self.act(cx, Act::NewAlbum, x, y),
             Hit::EmptyAction => self.ask_add_folder(cx),
             _ => {}
         }
@@ -311,6 +358,10 @@ impl Photos {
             Act::Import => self.ask_import(cx),
             Act::Settings => self.open_settings(cx),
             Act::Slideshow => self.open_viewer(cx, 0, true),
+            Act::Open => {
+                let at = self.rows.iter().position(|r| Some(r.id) == self.head_id).unwrap_or(0);
+                self.open_viewer(cx, at, false);
+            }
             Act::RenameAlbum => {
                 if let Kind::Album(id) = self.view.kind {
                     self.ask_prompt(cx, PromptFor::RenameAlbum(id));
@@ -331,7 +382,7 @@ impl Photos {
             Act::AddToAlbum => self.open_pick(cx, sel),
             Act::RemoveFromAlbum => self.remove_from_album(cx, sel),
             Act::Export => {
-                let anchor = self.sel_bar.rect_of(Act::Export).unwrap_or((x, y, 1.0, 1.0));
+                let anchor = self.top.rect_of(Hit::Act(Act::Export)).unwrap_or((x, y, 1.0, 1.0));
                 let entries = vec![item(Act::Download), item(Act::CopyTo)];
                 let m = ContextMenu::open(&self.text, entries, anchor, (self.w, self.h));
                 self.menu = Some((m, MenuFor::Export(sel)));
@@ -343,32 +394,6 @@ impl Photos {
             Act::Done => self.set_selecting(cx, false),
             _ => {}
         }
-    }
-
-    fn folded_menu(&mut self, cx: &mut Cx<Self>, bar: BarId) {
-        if bar == BarId::Viewer || bar == BarId::Editor {
-            let (x, y) = self.pointer;
-            return if bar == BarId::Viewer { self.viewer_hit(cx, Hit::More(bar), x, y) } else { self.editor_hit(cx, Hit::More(bar), x, y) };
-        }
-        let (tb, acts) = match bar {
-            BarId::Top => (&self.top_bar, view::top_actions(self)),
-            BarId::Head => (&self.head_bar, view::head_actions(self)),
-            _ => (&self.sel_bar, view::sel_actions(self)),
-        };
-        let Some(anchor) = tb.more else { return };
-        let entries = tb
-            .folded
-            .iter()
-            .filter_map(|id| acts.iter().find(|a| a.id == *id))
-            .map(|a| {
-                let mut it = Item::new(a.id as u32, a.label, a.id.icon()).disabled(a.disabled).checked(a.active);
-                it.danger = a.id.danger();
-                Entry::Item(it)
-            })
-            .collect();
-        let m = ContextMenu::open(&self.text, entries, anchor, (self.w, self.h));
-        self.menu = Some((m, MenuFor::Folded(bar)));
-        cx.mark(self.id);
     }
 
     /// The photo menu (LiteAura's `cellMenu`) for cell `idx`, or the
@@ -592,7 +617,7 @@ impl Photos {
                         self.search.set("");
                         self.run_search(cx);
                     }
-                    cx.mark_area(self.id, self.lay.search);
+                    self.relayout(cx);
                 }
                 _ => match self.search.key(k) {
                     FieldEvent::Changed => {
@@ -613,7 +638,7 @@ impl Photos {
         match (k.code, letter) {
             (_, Some('f')) if k.ctrl => {
                 self.search.focused = true;
-                cx.mark_area(self.id, self.lay.search);
+                self.relayout(cx);
             }
             (_, Some('a')) if k.ctrl && self.view.is_grid() => {
                 self.selecting = true;
@@ -638,16 +663,16 @@ impl Photos {
             (code::PAGE_DOWN, _) | (code::PAGE_UP, _) => {
                 let dy = self.lay.body.3 * 0.9 * if k.code == code::PAGE_DOWN { 1.0 } else { -1.0 };
                 if self.scroll.by(dy) {
-                    cx.mark_area(self.id, self.lay.body);
+                    self.mark_page(cx);
                 }
             }
             (code::HOME, _) => {
                 self.scroll.jump(0.0);
-                cx.mark_area(self.id, self.lay.body);
+                self.mark_page(cx);
             }
             (code::END, _) => {
                 self.scroll.jump(f32::MAX);
-                cx.mark_area(self.id, self.lay.body);
+                self.mark_page(cx);
             }
             (_, Some('+')) | (_, Some('=')) => self.set_level(cx, self.level.step(1)),
             (_, Some('-')) => self.set_level(cx, self.level.step(-1)),
@@ -679,7 +704,7 @@ impl Photos {
             "scroll" => {
                 let dy: f32 = arg.parse().unwrap_or(400.0);
                 if self.scroll.by(dy) {
-                    cx.mark_area(self.id, self.lay.body);
+                    self.mark_page(cx);
                 }
             }
             "jump" => {

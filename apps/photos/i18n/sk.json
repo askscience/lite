@@ -267,5 +267,6 @@
   "plugin.photos.widget.yearsAgo.one": "Vlani",
   "plugin.photos.widget.yearsAgo.other": "Pred {n} rokmi",
   "lite.background.set": "Nastaviť ako pozadie",
-  "settings.appearance.background.updated": "Obrázok pozadia bol aktualizovaný"
+  "settings.appearance.background.updated": "Obrázok pozadia bol aktualizovaný",
+  "lite.photos.filters": "Filtre"
 }

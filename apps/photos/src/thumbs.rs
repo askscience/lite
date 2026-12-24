@@ -378,7 +378,11 @@ fn worker(shared: Arc<(Mutex<Queue>, Condvar)>, tx: Sender<Done>, mut wake: Unix
             Job::Thumb(r) => {
                 let b = core_thumbs::bucket(r.cell, r.cell);
                 let made = core_thumbs::load(&dir, &r.src, b);
-                let pm = made.as_ref().and_then(|(img, _)| cover(img, r.cell, r.cell));
+                let mut pm = made.as_ref().and_then(|(img, _)| cover(img, r.cell, r.cell));
+                if let Some(pm) = &mut pm {
+                    // The corners are cut here, once, not by each paint.
+                    lite_ui::canvas::round_corners(pm, lite_ui::media::Shape::Square.radius(r.cell as f32));
+                }
                 let made_new = made.as_ref().is_some_and(|(_, m)| *m);
                 let t = ms();
                 add(if made_new { |s: &mut Stats| &mut s.thumbs_made } else { |s: &mut Stats| &mut s.thumbs_cached }, t);
@@ -425,6 +429,12 @@ fn worker(shared: Arc<(Mutex<Queue>, Condvar)>, tx: Sender<Done>, mut wake: Unix
 }
 
 /// `img` no bigger than the box (decodes come at a DCT scale at or above it).
+/// The photo for the head of a page, from the disk cache. Runs on the heads' own worker.
+pub fn whole(src: &Source) -> Option<Pixmap> {
+    let (img, _) = core_thumbs::load(&core_thumbs::cache_dir(), src, 1024)?;
+    to_pixmap(img.to_rgba8())
+}
+
 pub fn fit_within(img: DynamicImage, w: u32, h: u32) -> DynamicImage {
     let (iw, ih) = img.dimensions();
     if iw <= w.max(1) && ih <= h.max(1) {

@@ -2,18 +2,19 @@
 //!
 //! Ported from LiteAura's Photos plugin: the same core (lite-photos-core:
 //! the index in SQLite, EXIF, places, albums, the app's own trash), the same
-//! translations (`i18n/`, read with `lite_ui::i18n`) and the same window: a
-//! bar with the search and the tools (fewer or more details, select, look
-//! for new photos, import, settings), the sections on the left (Library,
-//! Favourites, Videos, Recently added, Places, Albums, Trash), and a virtual
-//! grid of square cells grouped by year, month or day with their headers.
+//! translations (`i18n/`, read with `lite_ui::i18n`) in Lite's look: the top
+//! with its pages (Library, Places, Albums), the search and the tools (select,
+//! fewer or more details, tags, look for new photos, import, settings), the
+//! library's sections on the left (All, Favourites, Videos, Recently added,
+//! Trash), the newest photo as the page's head, and a virtual grid of square
+//! cells grouped by year, month or day with their headers.
 //! A photo opens in the viewer (zoom and pan, previous and next, the info
 //! panel with the EXIF data, a slideshow, rotate, favourite, trash); the
 //! editor adjusts it with eight dials, crops, turns and flips it, keeps
 //! the recipe per photo (the file is never changed) and saves an edited copy.
 //!
-//! Under 700 px the sections become an icon rail and the bars fold their
-//! tools into a More menu.
+//! In a narrow window the sections become a line of chips and the bars fold
+//! their tools into a More menu.
 //!
 //! Everything slow runs off the UI thread: the indexer (`indexer`, nice 19,
 //! paced, inotify on the library's folders, nothing while idle) and the
@@ -44,17 +45,21 @@ use lite_photos_core::thumbs::Source;
 use lite_photos_core::{ops, paths, MIGRATIONS};
 use lite_ui::anim::Fades;
 use lite_ui::app::{self, App, Cx, Id, Pointer, WindowSpec};
-use lite_ui::compact::Toolbar;
+use lite_ui::backdrop::Backdrops;
+use lite_ui::chipstrip::ChipStrip;
 use lite_ui::dialog::{Confirm, Prompt};
 use lite_ui::feedback::{Empty, Toast};
 use lite_ui::field::{TextField, ToggleRow};
 use lite_ui::filechooser::{Event as ChooserEvent, FileChooser, Filter as FileFilter, Options};
 use lite_ui::geom::inflate;
+use lite_ui::head::Head;
 use lite_ui::menu::ContextMenu;
 use lite_ui::overlay::Modal;
+use lite_ui::parts::PageTitle;
 use lite_ui::pinned::{TagGroup, Pinned, Tag, TagEvent, Took};
 use lite_ui::scroll::Scroll;
 use lite_ui::sidecolumn::SideColumn;
+use lite_ui::top::{self, Top};
 use lite_ui::{i18n, Canvas, Key, Text, R};
 use serde_json::{json, Value};
 
@@ -64,11 +69,6 @@ use model::{Grid, Group, Level};
 pub const USER: &str = "local";
 pub const APP: &str = "lite-photos";
 
-pub const BAR: f32 = 50.0;
-pub const HEAD: f32 = 48.0;
-pub const RAIL_OPEN: f32 = 200.0;
-pub const RAIL_ICONS: f32 = 56.0;
-pub const PAD: f32 = 8.0;
 pub const DOUBLE_CLICK: Duration = Duration::from_millis(420);
 pub const SEARCH_DELAY: Duration = Duration::from_millis(300);
 const LONG_PRESS: Duration = Duration::from_millis(520);
@@ -298,20 +298,28 @@ impl Act {
     }
 }
 
-/// The bars whose tools fold into a More menu.
+/// The bars over an open photo, whose tools fold into a More menu.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum BarId {
-    Top,
-    Head,
-    Sel,
     Viewer,
     Editor,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Hit {
-    Act(BarId, Act),
-    More(BarId),
+    /// A tool of the top, or its More.
+    Act(Act),
+    More,
+    /// The pinned tags' menu.
+    Tags,
+    /// A page of the strip.
+    Page(u8),
+    /// An action of the page's head.
+    HeadAct(Act),
+    /// The sections of a narrow window, beside the chips.
+    ChipStrip,
+    Bar(BarId, Act),
+    BarMore(BarId),
     Search,
     SearchClear,
     Section(u8),
@@ -320,7 +328,6 @@ pub enum Hit {
     Group(u32),
     Cell(u32),
     Album(u32),
-    NewAlbumCard,
     Place(u32),
     EmptyAction,
     VPrev,
@@ -443,18 +450,20 @@ pub struct PlaceInfo {
 #[derive(Default, Debug)]
 pub struct Lay {
     pub compact: bool,
-    pub bar: R,
+    pub search: R,
+    /// The side column with the sections: no width when they are chips or not there.
     pub rail: R,
     pub sections: Vec<R>,
+    /// The scan's progress: on screen in the column, on the page under the chips.
     pub status: R,
-    pub search: R,
-    pub main: R,
-    pub head: R,
-    pub back: R,
+    /// The page, which scrolls from the top of the window.
     pub body: R,
-    /// Album or place cards, in content coordinates.
+    /// Where the chips, the tags and the photos begin, from the page's top.
+    pub chips_y: f32,
+    pub tags_y: f32,
+    pub grid_y: f32,
+    /// Album or place cards, from the page's top.
     pub cards: Vec<R>,
-    pub content_h: f32,
 }
 
 /// The held button in the grid.
@@ -500,9 +509,20 @@ pub struct Photos {
     pub scroll: Scroll,
     /// The rail's sections.
     pub side: SideColumn,
-    pub top_bar: Toolbar<Act>,
-    pub head_bar: Toolbar<Act>,
-    pub sel_bar: Toolbar<Act>,
+    pub top: Top<Hit>,
+    /// Whether the top is a bar now.
+    pub barred: bool,
+    pub head: Head,
+    /// The title of a page with no head.
+    pub page_title: PageTitle,
+    /// The photo in the head, and where it was taken.
+    pub head_id: Option<i64>,
+    pub head_place: Option<(i64, String)>,
+    pub backs: Option<Backdrops>,
+    /// The sections of a narrow window, and the one under the pointer's press.
+    pub chips: ChipStrip,
+    pub chip_press: Option<Option<u8>>,
+    pub empty_h: f32,
     pub thumbs: Option<thumbs::Thumbs>,
     pub wanted: u64,
     pub indexer: Option<indexer::Indexer>,
@@ -591,12 +611,6 @@ impl Photos {
             .and_then(|s| serde_json::from_str::<Value>(&s).ok())
             .and_then(|v| v["level"].as_str().and_then(Level::parse))
             .unwrap_or(Level::Day);
-        let bar = || {
-            let mut b = Toolbar::new(lite_ui::compact::Align::End);
-            b.icon_w = 36.0;
-            b.icon_size = 19.0;
-            b
-        };
         Photos {
             id,
             w: 0.0,
@@ -629,9 +643,16 @@ impl Photos {
             lay: Lay::default(),
             scroll: Scroll::default(),
             side: SideColumn::default(),
-            top_bar: bar(),
-            head_bar: bar(),
-            sel_bar: bar(),
+            top: Top::default(),
+            barred: false,
+            head: Head::default(),
+            page_title: PageTitle::default(),
+            head_id: None,
+            head_place: None,
+            backs: Backdrops::new().ok(),
+            chips: ChipStrip::default(),
+            chip_press: None,
+            empty_h: 0.0,
             thumbs: None,
             wanted: 0,
             indexer: None,
@@ -758,37 +779,66 @@ impl Photos {
         self.places = places_of(&self.db);
     }
 
-    /// Lays the grid out again for the body's width when the listing or the width changed.
+    /// Lays the grid out again for the page's width when the listing or the width changed.
     pub fn layout_grid(&mut self) {
-        let body = self.lay.body;
-        let key = (self.gen, body.2 as u32);
+        let width = view::column(self).1;
+        let key = (self.gen, width as u32);
         if key != self.grid_key {
             self.grid_key = key;
-            let width = (body.2 - 2.0 * PAD).max(1.0);
             let lvl = self.view_level();
             let phone = self.lay.compact;
-            let cols = model::columns_for(width, lvl.unwrap_or(Level::Day).target(phone), if phone { 3 } else { 2 });
-            let gap = if lvl == Some(Level::Year) { 2.0 } else { 3.0 };
+            let gap = if lvl == Some(Level::Year) { 4.0 } else { 8.0 };
+            let cols = model::columns_for(width + gap, lvl.unwrap_or(Level::Day).target(phone) + gap, if phone { 3 } else { 2 });
             self.grid = model::layout_rows(&self.groups, width, cols, gap);
         }
-        let content = match self.view.kind {
-            Kind::Albums | Kind::Places => self.lay.content_h,
-            _ => self.grid.height + 2.0 * PAD,
-        };
-        self.scroll.layout(content, body.3);
+        self.scroll.layout(view::content_h(self), self.lay.body.3);
     }
 
-    /// Repaints the scan's progress; the whole rail when that takes or gives back room.
+    /// Repaints the scan's progress; the whole window when that takes or gives back room.
     pub fn mark_scan(&mut self, cx: &mut Cx<Self>) {
-        let was = self.side.area();
-        view::layout_rail(self);
-        cx.mark_area(self.id, if self.side.area() == was { self.lay.status } else { self.lay.rail });
+        let was = (self.lay.status, self.side.area());
+        view::layout(self);
+        self.layout_grid();
+        if (self.lay.status, self.side.area()) == was {
+            cx.mark_area(self.id, view::status_area(self));
+        } else {
+            cx.mark(self.id);
+        }
     }
 
     pub fn relayout(&mut self, cx: &mut Cx<Self>) {
+        self.head_place();
         view::layout(self);
         self.layout_grid();
+        self.barred = view::barred(self);
+        cx.set_tint(self.id, view::tint(self));
         cx.mark(self.id);
+    }
+
+    /// Reads where the photo of the head was taken, when it is another one.
+    fn head_place(&mut self) {
+        let id = view::head_photo(self);
+        if id != self.head_id {
+            // Another page: its picture, not the last one while that is on its way.
+            if let Some(b) = &mut self.backs {
+                b.forget(0);
+            }
+        }
+        let known = self.head_place.as_ref().map(|p| p.0);
+        if id.is_some() && id != known {
+            let place = id.and_then(|id| store::item(&self.db, USER, id).ok().flatten()).map(|i| i.place_label()).unwrap_or_default();
+            self.head_place = id.map(|id| (id, place));
+        }
+    }
+
+    /// Repaints the page after a scroll; all of the window when its head became a bar.
+    pub fn mark_page(&mut self, cx: &mut Cx<Self>) {
+        let bar = view::barred(self);
+        if std::mem::replace(&mut self.barred, bar) == bar {
+            cx.mark_area(self.id, self.lay.body);
+        } else {
+            cx.mark(self.id);
+        }
     }
 
     /// Source of the pictures of `ids`, read from the store in one query for
@@ -834,14 +884,16 @@ impl Photos {
         }
         // Keep the first visible item at the top.
         let off = self.scroll.offset();
-        let first = self.grid.rows.get(model::first_row_at(&self.grid.rows, off)).map(|r| r.start);
+        let under = self.lay.grid_y - top::H;
+        let first = self.grid.rows.get(model::first_row_at(&self.grid.rows, off - under)).map(|r| r.start);
         self.level = next;
         self.save_settings();
         self.groups = model::group(&self.rows, self.view_level());
         self.grid_key = (u64::MAX, 0);
         self.relayout(cx);
-        if off <= 0.5 {
-            self.scroll.jump(0.0);
+        if off <= under {
+            // The head still shows: the page stays where it is.
+            self.scroll.jump(off);
         } else if let Some(r) = first.and_then(|i| model::row_of_item(&self.grid.rows, i)) {
             // The group's date stays in view when the item opens its group.
             let k = model::first_row_at(&self.grid.rows, r.top);
@@ -849,8 +901,9 @@ impl Photos {
                 Some(h) if h.header && r.start == self.groups.get(r.group).map_or(usize::MAX, |g| g.start) => h.top,
                 _ => r.top,
             };
-            self.scroll.jump(top);
+            self.scroll.jump(top + under);
         }
+        self.mark_page(cx);
         cx.mark(self.id);
     }
 
@@ -877,7 +930,8 @@ impl Photos {
                 self.load_albums();
                 self.load_places();
                 let groups = tag_groups(&self.albums, &self.places);
-                self.tags.open(&self.text, (self.w, self.h), None, groups, self.search.text());
+                let at = self.top.rect_of(Hit::Tags).or_else(|| self.top.bar.hits().find(|(_, k)| k.is_none()).map(|(r, _)| r)).unwrap_or((self.w - 60.0, 10.0, 34.0, 34.0));
+                self.tags.open(&self.text, (self.w, self.h), Some(at), groups, self.search.text());
                 cx.mark(self.id);
             }
             Some(TagEvent::Apply(t)) => self.use_tag(cx, &t),
@@ -1520,7 +1574,7 @@ impl Photos {
         if whole || (grid && (self.viewer.is_some() || self.editor.is_some())) {
             cx.mark(self.id);
         } else if grid {
-            cx.mark_area(self.id, self.lay.main);
+            cx.mark(self.id);
         }
     }
 
@@ -1635,7 +1689,8 @@ fn main() {
     let home = home_dir();
     app::run(APP, |cx: &mut Cx<Photos>| {
         let id = cx.open_window(WindowSpec { app_id: APP, title: t("plugin.photos.title").to_string(), size: (980, 620), min_size: (320, 360) });
-        cx.set_window_controls(id, Some(BAR / 2.0));
+        cx.set_window_controls(id, Some(top::CY));
+        cx.set_tint(id, Some(view::OWN));
         let mut me = Photos::new(id, home.clone(), db, db_path());
         me.thumbs = thumbs::Thumbs::start();
         me.indexer = indexer::Indexer::start(me.db_path.clone(), home.clone());
@@ -1679,6 +1734,10 @@ impl Photos {
             if self.selecting {
                 a.extend(view::sel_actions(self));
             }
+            if self.view.kind == Kind::Albums {
+                a.push(lite_ui::compact::Action::named(Act::NewAlbum, Act::NewAlbum.icon(), Act::NewAlbum.label()));
+            }
+            a.push(lite_ui::compact::Action::named(Act::Settings, Act::Settings.icon(), Act::Settings.label()));
             a
         };
         let mut v: Vec<(MenuKey, MenuEntry)> = Vec::new();
@@ -1723,7 +1782,7 @@ impl App for Photos {
         match lite_ui::chrome::pick(self.menu_list(), action) {
             Some(MenuKey::Section(k)) => self.set_view(cx, View::section(k), false),
             // Popups an action opens sit under the top bar's middle.
-            Some(MenuKey::Act(a)) => self.act(cx, a, self.w / 2.0, BAR),
+            Some(MenuKey::Act(a)) => self.act(cx, a, self.w / 2.0, top::H),
             None => return,
         }
         cx.mark(self.id);
@@ -1854,7 +1913,10 @@ impl App for Photos {
             cx.mark_area(self.id, self.side.area());
         }
         if self.scroll.running() {
-            cx.mark_area(self.id, self.lay.body);
+            self.mark_page(cx);
+        }
+        if self.chips.running() {
+            cx.mark_area(self.id, view::chips_view(self));
         }
         self.viewer_tick(cx, now);
         self.editor_tick(cx);
@@ -1869,6 +1931,7 @@ impl App for Photos {
             || self.tags.animating()
             || self.scroll.running()
             || self.side.running()
+            || self.chips.running()
             || matches!(self.press, Press::Cell { long: false, .. })
             || self.viewer.as_ref().is_some_and(|v| v.animating())
             || self.editor.as_ref().is_some_and(|e| e.saving.is_some())
@@ -1889,6 +1952,9 @@ impl App for Photos {
         if let Some(i) = &self.indexer {
             v.push(i.fd());
         }
+        if let Some(b) = &self.backs {
+            v.push(b.fd());
+        }
         v
     }
 
@@ -1900,8 +1966,16 @@ impl App for Photos {
             }
             i -= 1;
         }
-        if self.indexer.is_some() && i == 0 {
-            self.indexer_ready(cx);
+        if self.indexer.is_some() {
+            if i == 0 {
+                return self.indexer_ready(cx);
+            }
+            i -= 1;
+        }
+        // The picture of the head is there: the window takes its tint.
+        if i == 0 && self.backs.as_mut().is_some_and(Backdrops::take) {
+            cx.set_tint(self.id, view::tint(self));
+            cx.mark(self.id);
         }
     }
 

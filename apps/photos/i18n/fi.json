@@ -267,5 +267,6 @@
   "plugin.photos.widget.yearsAgo.one": "Viime vuonna",
   "plugin.photos.widget.yearsAgo.other": "{n} vuotta sitten",
   "lite.background.set": "Aseta taustakuvaksi",
-  "settings.appearance.background.updated": "Taustakuva päivitetty"
+  "settings.appearance.background.updated": "Taustakuva päivitetty",
+  "lite.photos.filters": "Suodattimet"
 }

@@ -267,5 +267,6 @@
   "plugin.photos.widget.yearsAgo.one": "Миналата година",
   "plugin.photos.widget.yearsAgo.other": "Преди {n} години",
   "lite.background.set": "Задаване като фон",
-  "settings.appearance.background.updated": "Фоновото изображение е обновено"
+  "settings.appearance.background.updated": "Фоновото изображение е обновено",
+  "lite.photos.filters": "Филтри"
 }

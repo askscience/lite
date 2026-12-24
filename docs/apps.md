@@ -862,8 +862,10 @@ editor's dials `dial`.
 - Timeline by day, month or year, Recent, Favourites, Videos, Albums, Places
   and Trash; search over names, folders, cameras, places, albums and dates;
   selection with favourite, album, rotate, copy, trash; import with the file
-  chooser. Albums, places and saved searches also sit behind the tags button;
-  the ones the user pins stay in a line.
+  chooser. Albums, places and saved searches also sit behind the filters button;
+  the ones the user pins stay in a line. The newest photo, or an album's cover,
+  is the head of the page and gives the window its tint; Places and Albums are
+  pages of cards; while photos are chosen the top is their bar.
 - An indexer thread at idle priority (nice 19, idle I/O), incremental, paced,
   following the folders with inotify; nothing runs while the library is still.
 - Viewer with zoom and pan, next and previous, the info panel, slideshow;
@@ -871,8 +873,8 @@ editor's dials `dial`.
   photo, Save a copy renders a new file.
 - Thumbnails from the cache Files keeps (`~/.cache/lite/thumbnails`), JPEGs
   decoded at a DCT scale, only what is on screen; bounded LRU memory.
-- At 700 px and under the rail shows icons, the tools fold into More, the info
-  panel is a bottom sheet.
+- In a narrow window the sections are a line of chips, the tools fold into More,
+  the info panel is a bottom sheet.
 
 ```sh
 lite-photos               # the window
