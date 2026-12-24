@@ -1,18 +1,17 @@
 {
-  "notif.title": "Értesítések",
   "notif.dnd": "Ne zavarjanak",
   "notif.dndOn": "A Ne zavarjanak be van kapcsolva",
   "notif.clear": "Összes értesítés törlése",
-  "notif.remove": "Eltávolítás",
   "notif.empty": "Nincs értesítés",
   "notif.emptyBody": "Amit az alkalmazások jeleznek, ide kerül, hogy később visszatérhess hozzá.",
   "notif.today": "Ma",
   "notif.earlier": "Korábban",
   "notif.count.one": "{count} értesítés",
   "notif.count.other": "{count} értesítés",
-  "ui.dismissNotification": "Értesítés elvetése",
   "lite.notifications.yesterday": "Tegnap",
   "lite.notifications.months": "jan,febr,márc,ápr,máj,jún,júl,aug,szept,okt,nov,dec",
   "lite.notifications.date": "{month} {day}., {weekday}",
-  "lite.notifications.weekdays": "h,k,sze,cs,p,szo,v"
+  "lite.notifications.weekdays": "h,k,sze,cs,p,szo,v",
+  "lite.notifications.new.one": "{count} új értesítés",
+  "lite.notifications.new.other": "{count} új értesítés"
 }

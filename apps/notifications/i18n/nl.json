@@ -1,18 +1,17 @@
 {
-  "notif.title": "Meldingen",
   "notif.dnd": "Niet storen",
   "notif.dndOn": "Niet storen staat aan",
   "notif.clear": "Alle meldingen wissen",
-  "notif.remove": "Verwijderen",
   "notif.empty": "Geen meldingen",
   "notif.emptyBody": "Wat apps je vertellen komt hier terecht, zodat je erop terug kunt komen.",
   "notif.today": "Vandaag",
   "notif.earlier": "Eerder",
   "notif.count.one": "{count} melding",
   "notif.count.other": "{count} meldingen",
-  "ui.dismissNotification": "Melding sluiten",
   "lite.notifications.yesterday": "Gisteren",
   "lite.notifications.months": "jan,feb,mrt,apr,mei,jun,jul,aug,sep,okt,nov,dec",
   "lite.notifications.date": "{weekday} {day} {month}",
-  "lite.notifications.weekdays": "ma,di,wo,do,vr,za,zo"
+  "lite.notifications.weekdays": "ma,di,wo,do,vr,za,zo",
+  "lite.notifications.new.one": "{count} nieuwe melding",
+  "lite.notifications.new.other": "{count} nieuwe meldingen"
 }

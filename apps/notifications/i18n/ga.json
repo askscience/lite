@@ -1,18 +1,17 @@
 {
-  "notif.title": "Fógraí",
   "notif.dnd": "Ná cuir isteach orm",
   "notif.dndOn": "Tá Ná cuir isteach orm ar siúl",
   "notif.clear": "Glan na fógraí go léir",
-  "notif.remove": "Bain",
   "notif.empty": "Níl aon fhógraí",
   "notif.emptyBody": "An méid a insíonn na haipeanna duit, tagann sé anseo, ionas gur féidir leat filleadh air.",
   "notif.today": "Inniu",
   "notif.earlier": "Níos luaithe",
   "notif.count.one": "{count} fhógra",
   "notif.count.other": "{count} fógra",
-  "ui.dismissNotification": "Díchuir an fógra",
   "lite.notifications.yesterday": "Inné",
   "lite.notifications.months": "Ean,Feabh,Márta,Aib,Beal,Meith,Iúil,Lún,MFómh,DFómh,Samh,Noll",
   "lite.notifications.date": "{weekday} {day} {month}",
-  "lite.notifications.weekdays": "Luan,Máirt,Céad,Déar,Aoine,Sath,Domh"
+  "lite.notifications.weekdays": "Luan,Máirt,Céad,Déar,Aoine,Sath,Domh",
+  "lite.notifications.new.one": "{count} fhógra nua",
+  "lite.notifications.new.other": "{count} fógra nua"
 }

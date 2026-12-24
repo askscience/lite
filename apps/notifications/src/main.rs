@@ -5,8 +5,9 @@
 //!   app's icon and name, the title, the body, its action buttons and a close
 //!   button. It goes after 4 s (low), 7 s (normal) or stays (critical); the
 //!   pointer over the stack holds them. At most three show, the rest wait.
-//! - **The center**: the bell in the bar opens the history under it
-//!   (LiteAura's `notificationCenter.js`): today and earlier, a click opens
+//! - **The center**: the bell in the bar opens the history under it, in the look of the
+//!   bar's other menus and in the tone of the window in use (lite-ui's `hudmenu`;
+//!   LiteAura's `notificationCenter.js`): today and earlier, a click opens
 //!   what a notification is about, Do not disturb (banners stop, critical
 //!   ones still show, everything is still recorded) and Clear all.
 //! - **Two ways in**: Lite's apps send `notify <json>` on this app's socket
@@ -41,11 +42,10 @@ use lite_core::bus;
 use lite_core::overlay::Overlay;
 use lite_ui::anim::Fades;
 use lite_ui::app::{self, Anchor, App, Cx, Id, KeyboardInteractivity, Layer, LayerSpec, Pointer, BTN_LEFT};
-use lite_ui::button::IconButton;
-use lite_ui::feedback::Empty;
+use lite_ui::hudmenu::{self, Figure, Fresh, Part, Round, Sheet};
 use lite_ui::notification::{self as note, Banner, Hover, Layout, Row, RowLayout};
-use lite_ui::tiny_skia::Pixmap;
-use lite_ui::{i18n, icons, inside, keys, widgets, Canvas, Key, Text, Weight, R};
+use lite_ui::tiny_skia::{Color, Pixmap};
+use lite_ui::{i18n, icons, inside, keys, theme, widgets, Canvas, Key, Text, R};
 
 use model::{Entry, History, Source, Urgency};
 use server::{Closed, Incoming, Server};
@@ -58,9 +58,8 @@ const SH: f32 = 14.0;
 const MAX_SHOWN: usize = 3;
 /// After the pointer leaves the banners, each stays at least this long.
 const LINGER: Duration = Duration::from_secs(2);
-const PANEL_W: f32 = 380.0;
-const MARGIN: f32 = 6.0;
-const HEAD: f32 = 56.0;
+/// The gap between the bar and the center.
+const TOP: f32 = 6.0;
 
 fn t(key: &'static str) -> &'static str {
     i18n::t(key)
@@ -83,12 +82,23 @@ enum BHit {
     Action(u32, usize),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-enum CHit {
-    Dnd,
-    Clear,
-    Row(u32),
-    Remove(u32),
+/// What can be pressed in the center: its two buttons, then two ids for every row, the row
+/// and the button that removes it.
+const DND: u32 = 1;
+const CLEAR: u32 = 2;
+const ROWS: u32 = 10;
+
+/// The row an id belongs to, and whether it is the one that removes it.
+fn row_of(id: u32) -> Option<(usize, bool)> {
+    let n = id.checked_sub(ROWS)?;
+    Some((n as usize / 2, n % 2 == 1))
+}
+
+/// A row of the center: which notification, and how it is laid out.
+struct Line {
+    id: u32,
+    when: String,
+    layout: RowLayout,
 }
 
 /// Icons of desktop apps and of files named by bus clients, found once each.
@@ -107,16 +117,15 @@ impl Icons {
         self.apps.get(id).and_then(Option::as_ref)
     }
 
-    /// Draws `e`'s icon in `r`: its library glyph, its app's icon, a file a
-    /// bus client named, or the bell.
-    fn draw(&mut self, cv: &mut Canvas, text: &mut Text, r: R, e: &Entry, glyph: f32) {
+    /// Draws `e`'s icon in the middle of `r`: its library glyph (`glyph` large, in `ink`),
+    /// its app's icon or a file a bus client named (`s` large), or the bell.
+    #[allow(clippy::too_many_arguments)]
+    fn draw(&mut self, cv: &mut Canvas, text: &mut Text, r: R, e: &Entry, glyph: f32, s: f32, ink: Color) {
         let (cx, cy) = (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0);
-        let accent = lite_ui::theme::current().color("palette.accent");
         if !e.icon.is_empty() && !e.icon.starts_with('/') && lite_ui::icon::exists(&e.icon) {
-            lite_ui::icon::draw(cv, &e.icon, cx, cy, glyph, accent);
+            lite_ui::icon::draw(cv, &e.icon, cx, cy, glyph, ink);
             return;
         }
-        let s = (r.2 * 0.7).round();
         if let Some(a) = self.app(&e.app_id) {
             lite_core::theme::app_icon(cv, text, Some(a), &a.name.clone(), cx - s / 2.0, cy - s / 2.0, s);
             return;
@@ -129,7 +138,7 @@ impl Icons {
                 return;
             }
         }
-        icons::bell(cv, cx, cy, glyph, accent);
+        icons::bell(cv, cx, cy, glyph, ink);
     }
 }
 
@@ -151,23 +160,38 @@ struct Notifications {
     // The center.
     ov: Overlay,
     anchor: Option<(f32, f32)>,
-    panel: Option<R>,
-    rows: Vec<(u32, RowLayout)>,
-    rows_for: (f32, usize, u64),
-    first_row: usize,
-    hits: Vec<(R, CHit)>,
-    cfx: Fades<CHit>,
-    hover_row: Option<u32>,
+    sheet: Sheet,
+    /// The size of its surface, once it is known.
+    win: (f32, f32),
+    lines: Vec<Line>,
+    /// What the lines were laid out for: the history, the day, the text size.
+    lines_for: Option<(u64, i64)>,
+    cfx: Fades<u32>,
+    scrolling: bool,
     /// Unread when the center opened (their dot shows until it closes).
     fresh: HashSet<u32>,
-    empty: Empty,
     fx_running: bool,
     /// What the bar was told: unread, Do not disturb.
     bar_sent: Option<(usize, bool)>,
     /// The process that records the screen now ([`Center::held`]).
     hold: Option<u32>,
-    /// Bumped on every change of the history (the rows' cache key).
+    /// Bumped on every change of the history (the lines are made again).
     generation: u64,
+}
+
+/// The center's panel, on a layer of its own beside the banners'.
+fn center() -> Overlay {
+    Overlay::new(APP, "panel.menu_backdrop").on("lite-notifications-center")
+}
+
+/// The row of `e` in the center.
+fn row<'a>(e: &'a Entry, when: &'a str, unread: bool) -> Row<'a> {
+    Row { app: &e.app, when, title: &e.title, body: &e.body, unread, critical: e.urgency == Urgency::Critical }
+}
+
+/// The words of a count without its number, which stands above them.
+fn counted(key: &str, n: usize) -> String {
+    i18n::tp(key, n as i64, &[]).replacen(&n.to_string(), "", 1).trim().to_string()
 }
 
 fn now_secs() -> i64 {
@@ -249,9 +273,7 @@ impl Notifications {
             }
         }
         self.relayout(cx);
-        if self.ov.is_open() {
-            self.repaint_center(cx);
-        }
+        self.update_center(cx);
     }
 
     fn shown_of(&self, e: Entry) -> Shown {
@@ -401,20 +423,109 @@ impl Notifications {
         if self.ov.is_open() {
             return;
         }
-        self.first_row = 0;
         self.cfx.reset();
+        self.scrolling = false;
         self.fresh = self.hist.entries.iter().filter(|e| !e.read).map(|e| e.id).collect();
         self.ov.open(cx);
+        self.ov.take_tone(cx);
         if self.hist.mark_all_read() {
             self.save();
         }
-        self.repaint_center(cx);
-    }
-
-    fn repaint_center(&mut self, cx: &mut Cx<Self>) {
-        if let Some(id) = self.ov.id.filter(|_| self.ov.is_open()) {
+        self.sheet.reset();
+        self.lines_for = None;
+        self.lay_out();
+        if let Some(id) = self.ov.id {
             cx.mark(id);
         }
+    }
+
+    /// Lays out what the center shows now.
+    fn lay_out(&mut self) -> Fresh {
+        let (w, h) = self.win;
+        if w <= 0.0 {
+            return Fresh::Same;
+        }
+        let width = hudmenu::WIDTH.min(w - 2.0 * hudmenu::EDGE);
+        let parts = self.parts(width);
+        let fresh = self.sheet.show(&self.text, parts, width, h - TOP - hudmenu::EDGE);
+        if fresh == Fresh::All {
+            let size = self.sheet.size();
+            let anchor = self.anchor.unwrap_or((w - hudmenu::EDGE - size.0, size.0));
+            self.sheet.place(&self.text, hudmenu::place(anchor, size, w, TOP, false, hudmenu::EDGE));
+        }
+        fresh
+    }
+
+    /// The history changed: paints what did in the open center.
+    fn update_center(&mut self, cx: &mut Cx<Self>) {
+        let Some(id) = self.ov.id.filter(|_| self.ov.is_open()) else { return };
+        let before = self.sheet.rect();
+        match self.lay_out() {
+            Fresh::Same => {}
+            Fresh::Areas(list) => list.into_iter().for_each(|r| cx.mark_area(id, r)),
+            Fresh::All => {
+                for r in [before, self.sheet.rect()] {
+                    cx.mark_area(id, hudmenu::covers(r));
+                }
+            }
+        }
+    }
+
+    /// The count of what is new, or of all there is.
+    fn figure(&self) -> Figure {
+        let (all, new) = (self.hist.entries.len(), self.hist.entries.iter().filter(|e| self.fresh.contains(&e.id)).count());
+        let mut sub = match (all, new) {
+            (0, _) => t("notif.empty").to_string(),
+            (n, 0) => counted("notif.count", n),
+            (_, n) => counted("lite.notifications.new", n),
+        };
+        if self.hist.dnd {
+            sub = format!("{sub} · {}", t("notif.dndOn"));
+        }
+        let button = |id, icon, name, on, disabled| Round { id, icon, name: t(name).into(), on, disabled };
+        Figure {
+            value: if new > 0 { new } else { all }.to_string(),
+            off: all == 0,
+            sub,
+            buttons: vec![button(DND, "ui/moon", "notif.dnd", self.hist.dnd, false), button(CLEAR, "ui/trash", "notif.clear", false, all == 0)],
+            ..Figure::default()
+        }
+    }
+
+    fn parts(&mut self, width: f32) -> Vec<Part> {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let now = chrono::Local::now();
+        let today = {
+            use chrono::TimeZone;
+            now.date_naive().and_hms_opt(0, 0, 0).and_then(|t| chrono::Local.from_local_datetime(&t).earliest()).map_or(0, |t| t.timestamp())
+        };
+        let w = width - 2.0 * hudmenu::PAD;
+        // The lines, laid out again only when the history or the day changed.
+        if self.lines_for != Some((self.generation, today)) {
+            self.lines.clear();
+            for e in &self.hist.entries {
+                let when = when(e.at, now);
+                let layout = row(e, &when, false).layout(&self.text, w);
+                self.lines.push(Line { id: e.id, when, layout });
+            }
+            self.lines_for = Some((self.generation, today));
+        }
+        let split = self.hist.split_today(today);
+        let mut v = vec![Part::Figure(self.figure())];
+        if self.lines.is_empty() {
+            v.push(Part::Note(t("notif.emptyBody").into()));
+        }
+        for (i, (l, e)) in self.lines.iter().zip(&self.hist.entries).enumerate() {
+            if i == 0 || i == split {
+                v.push(Part::Heading(t(if i < split { "notif.today" } else { "notif.earlier" }).into(), Vec::new()));
+            }
+            let mut state = DefaultHasher::new();
+            (e.id, &e.title, &e.body, &l.when, self.fresh.contains(&e.id)).hash(&mut state);
+            let r = (-hudmenu::INSET, 0.0, w, l.layout.h);
+            let id = ROWS + 2 * i as u32;
+            v.push(Part::Own { id, h: l.layout.h, state: state.finish(), zones: vec![(r, id), (note::row_remove(r), id + 1)] });
+        }
+        v
     }
 
     /// A screen recording runs: what comes waits in the center. Only as long as
@@ -433,137 +544,60 @@ impl Notifications {
             // What is up stays; what waits is only recorded.
             self.queue.retain(|e| e.urgency == Urgency::Critical);
         }
-        self.repaint_center(cx);
+        self.update_center(cx);
     }
 
     fn clear(&mut self, cx: &mut Cx<Self>) {
         self.hist.entries.clear();
         self.fresh.clear();
         self.save();
-        self.repaint_center(cx);
+        self.update_center(cx);
     }
 
     fn paint_center(&mut self, cv: &mut Canvas) {
-        let (w, h) = (cv.width() as f32, cv.height() as f32);
-        self.hits.clear();
-        let th = lite_ui::theme::current();
-        let (fg, muted) = (th.color("palette.text"), th.color("palette.muted"));
-        let pw = PANEL_W.min(w - 2.0 * MARGIN);
-        // Rows, laid out again only when the history or the width changed.
-        let key = (pw, self.hist.entries.len(), self.generation);
-        if self.rows_for != key {
-            let mut out = Vec::with_capacity(self.hist.entries.len());
-            let now = chrono::Local::now();
-            for e in &self.hist.entries {
-                let label = when(e.at, now);
-                let r = Row { app: &e.app, when: &label, title: &e.title, body: &e.body, unread: false, critical: e.urgency == Urgency::Critical };
-                out.push((e.id, r.layout(&self.text, 0.0, 0.0, pw - 16.0)));
-            }
-            self.rows = out;
-            self.rows_for = key;
+        let win = (cv.width() as f32, cv.height() as f32);
+        if self.win != win {
+            self.win = win;
+            self.sheet.reset();
+            self.lines_for = None;
+            self.lay_out();
         }
-        let max_h = h - 2.0 * MARGIN;
-        let today_start = {
-            use chrono::TimeZone;
-            let d = chrono::Local::now().date_naive();
-            d.and_hms_opt(0, 0, 0).and_then(|t| chrono::Local.from_local_datetime(&t).earliest()).map(|t| t.timestamp()).unwrap_or(0)
-        };
-        let split = self.hist.split_today(today_start);
-        // The rows that fit from `first_row`, with their group headings.
-        let group_h = 26.0;
-        let mut body_h = 0.0;
-        let mut fit = 0;
-        let start = self.first_row.min(self.rows.len().saturating_sub(1));
-        for (i, (_, l)) in self.rows.iter().enumerate().skip(start) {
-            let head = if i == start || i == split { group_h } else { 0.0 };
-            if HEAD + body_h + head + l.rect.3 + 10.0 > max_h {
-                break;
-            }
-            body_h += head + l.rect.3;
-            fit += 1;
-        }
-        let empty_h = if self.rows.is_empty() { self.empty.layout(&self.text, t("notif.emptyBody"), pw) + 40.0 } else { 0.0 };
-        let ph = (HEAD + body_h.max(empty_h) + 10.0).min(max_h);
-        let anchor = self.anchor.unwrap_or((w - MARGIN - pw, pw));
-        let r = lite_ui::hudmenu::place(anchor, (pw, ph), w, MARGIN, true, MARGIN);
-        self.panel = Some(r);
-        lite_core::theme::card(cv, r);
-        // The head: the bell, the title and the hint; Do not disturb and Clear.
-        icons::bell(cv, r.0 + 24.0, r.1 + 22.0, 16.0, fg);
-        self.text.draw(cv, t("notif.title"), r.0 + 40.0, r.1 + 27.0, 15.0, Weight::Medium, fg);
-        let n = self.hist.entries.len() as i64;
-        let hint = if self.hist.dnd { t("notif.dndOn").to_string() } else if n > 0 { i18n::tp("notif.count", n, &[]) } else { String::new() };
-        self.text.draw_fit(cv, &hint, r.0 + 40.0, r.1 + 45.0, 12.0, Weight::Regular, muted, pw - 130.0);
-        let clear = (r.0 + pw - 44.0, r.1 + 10.0, 32.0, 32.0);
-        let dnd = (clear.0 - 36.0, clear.1, 32.0, 32.0);
-        IconButton::new("ui/bell-off").size(18.0).color(muted).selected(self.hist.dnd).paint(cv, dnd, self.cfx.get(CHit::Dnd));
-        self.hits.push((dnd, CHit::Dnd));
-        IconButton::new("ui/trash").color(muted).disabled(self.rows.is_empty()).paint(cv, clear, self.cfx.get(CHit::Clear));
-        if !self.rows.is_empty() {
-            self.hits.push((clear, CHit::Clear));
-        }
-        if self.rows.is_empty() {
-            let er = (r.0, r.1 + HEAD + 20.0, pw, r.3 - HEAD - 20.0);
-            self.empty.paint(cv, &mut self.text, er, icons::bell, t("notif.empty"), t("notif.emptyBody"));
-            return;
-        }
-        let mut y = r.1 + HEAD;
-        let x = r.0 + 8.0;
-        let icons = &self.icons;
-        for (i, (id, l)) in self.rows.iter().enumerate().skip(start).take(fit) {
-            if i == start || i == split {
-                let label = if i < split { t("notif.today") } else { t("notif.earlier") };
-                self.text.draw(cv, &label.to_uppercase(), x + 10.0, y + 18.0, 10.5, Weight::Medium, muted);
-                y += group_h;
-            }
-            let Some(e) = self.hist.get(*id) else { continue };
-            let mut l = l.clone();
-            let dy = y - l.rect.1;
-            let shift = |r: &mut R| {
-                r.0 += x;
-                r.1 += dy;
-            };
-            shift(&mut l.rect);
-            shift(&mut l.icon);
-            shift(&mut l.remove);
-            let label = when(e.at, chrono::Local::now());
-            let row = Row { app: &e.app, when: &label, title: &e.title, body: &e.body, unread: self.fresh.contains(id), critical: e.urgency == Urgency::Critical };
-            let openable = e.openable();
-            let hv = if openable { self.cfx.get(CHit::Row(*id)) } else { 0.0 };
-            let remove = (self.hover_row == Some(*id)).then(|| self.cfx.get(CHit::Remove(*id)));
-            let itext = &mut self.itext;
-            row.paint(cv, &mut self.text, &l, hv, remove, |cv, ir| icons.borrow_mut().draw(cv, itext, ir, e, 16.0));
-            self.hits.push((l.remove, CHit::Remove(*id)));
-            self.hits.push((l.rect, CHit::Row(*id)));
-            y += l.rect.3;
-        }
-    }
-
-    fn center_hit(&self, x: f32, y: f32) -> Option<CHit> {
-        self.hits.iter().find(|(r, _)| inside(*r, x, y)).map(|(_, h)| *h)
+        let ink = theme::current().color("palette.text");
+        let fx = &self.cfx;
+        let hover = |id: u32| fx.get(id);
+        let (lines, hist, fresh, icons, itext) = (&self.lines, &self.hist, &self.fresh, &self.icons, &mut self.itext);
+        self.sheet.paint(cv, &mut self.text, &hover, 0.0, |cv, text, id, r| {
+            let Some(l) = row_of(id).and_then(|(i, _)| lines.get(i)) else { return };
+            let Some(e) = hist.get(l.id) else { return };
+            let r = (r.0 - hudmenu::INSET, r.1, r.2 + 2.0 * hudmenu::INSET, r.3);
+            // On its button the pointer is on the row too.
+            let over = hover(id).max(hover(id + 1));
+            let lit = if e.openable() { over } else { 0.0 };
+            row(e, &l.when, fresh.contains(&l.id)).paint(cv, text, r, &l.layout, lit, (over, hover(id + 1)), |cv, ir| {
+                icons.borrow_mut().draw(cv, itext, ir, e, 20.0, 24.0, ink);
+            });
+        });
     }
 
     fn center_press(&mut self, cx: &mut Cx<Self>, x: f32, y: f32) {
-        if !self.panel.is_some_and(|r| inside(r, x, y)) {
-            self.ov.close(cx);
-            return;
+        if !inside(self.sheet.rect(), x, y) {
+            return self.ov.close(cx);
         }
-        match self.center_hit(x, y) {
-            Some(CHit::Dnd) => self.set_dnd(cx, !self.hist.dnd),
-            Some(CHit::Clear) => self.clear(cx),
-            Some(CHit::Remove(id)) if self.hover_row == Some(id) => {
-                self.hist.remove(id);
-                self.save();
-                self.repaint_center(cx);
-            }
-            Some(CHit::Row(id)) | Some(CHit::Remove(id)) => {
-                let Some(e) = self.hist.get(id).cloned() else { return };
-                if e.openable() {
-                    self.activate(&e, None);
-                    self.ov.close(cx);
-                }
-            }
-            None => {}
+        let Some(hit) = self.sheet.hit(x, y) else { return };
+        let Some((i, remove)) = row_of(hit) else {
+            return if hit == DND { self.set_dnd(cx, !self.hist.dnd) } else { self.clear(cx) };
+        };
+        let Some(id) = self.lines.get(i).map(|l| l.id) else { return };
+        if remove {
+            self.hist.remove(id);
+            self.save();
+            // The row after it is under the pointer now, at once lit.
+            return self.update_center(cx);
+        }
+        let Some(e) = self.hist.get(id).cloned() else { return };
+        if e.openable() {
+            self.activate(&e, None);
+            self.ov.close(cx);
         }
     }
 
@@ -585,7 +619,7 @@ impl Notifications {
                     self.unshow(cx, id, None);
                 }
                 self.save();
-                self.repaint_center(cx);
+                self.update_center(cx);
             }
             "open" | "toggle" | "close" => {
                 let anchor = parse_anchor(rest);
@@ -646,15 +680,9 @@ fn parse_anchor(s: &str) -> Option<(f32, f32)> {
 }
 
 impl App for Notifications {
-    fn targets(&self, id: Id, out: &mut lite_ui::nav::Targets) {
-        if self.ov.id == Some(id) {
-            out.hits(&self.hits);
-        }
-    }
-
     fn paint(&mut self, id: Id, cv: &mut Canvas) {
         if self.ov.id == Some(id) {
-            let mut ov = std::mem::replace(&mut self.ov, Overlay::new(APP, "panel.menu_backdrop"));
+            let mut ov = std::mem::replace(&mut self.ov, center());
             ov.paint(cv, |cv| self.paint_center(cv));
             self.ov = ov;
             return;
@@ -664,6 +692,7 @@ impl App for Notifications {
         }
         lite_ui::glass::set_origin(None);
         let icons = &self.icons;
+        let accent = theme::current().color("palette.accent");
         for s in &self.shown {
             let labels: Vec<&str> = s.buttons.iter().map(String::as_str).collect();
             let b = Banner { app: &s.e.app, title: &s.e.title, body: &s.e.body, actions: &labels, critical: s.e.urgency == Urgency::Critical };
@@ -676,7 +705,7 @@ impl App for Notifications {
             };
             let itext = &mut self.itext;
             let e = &s.e;
-            b.paint(cv, &mut self.text, &s.layout, hover, |cv, r| icons.borrow_mut().draw(cv, itext, r, e, 18.0));
+            b.paint(cv, &mut self.text, &s.layout, hover, |cv, r| icons.borrow_mut().draw(cv, itext, r, e, 18.0, (r.2 * 0.7).round(), accent));
         }
     }
 
@@ -712,34 +741,16 @@ impl App for Notifications {
         }
         match ev {
             Pointer::Enter { x, y } | Pointer::Motion { x, y } => {
-                let h = self.center_hit(x, y);
-                let row = match h {
-                    Some(CHit::Row(r) | CHit::Remove(r)) => Some(r),
-                    _ => None,
-                };
-                if self.cfx.current() != h || self.hover_row != row {
-                    self.hover_row = row;
+                let h = self.sheet.hit(x, y);
+                if self.cfx.current() != h {
                     self.cfx.hover(h);
-                    self.repaint_center(cx);
                 }
             }
             Pointer::Leave => {
-                self.hover_row = None;
                 self.cfx.hover(None);
-                self.repaint_center(cx);
             }
             Pointer::Press { button: BTN_LEFT, x, y } => self.center_press(cx, x, y),
-            Pointer::Scroll { dy } => {
-                let before = self.first_row;
-                if dy > 0.0 {
-                    self.first_row = (self.first_row + 1).min(self.rows.len().saturating_sub(1));
-                } else if dy < 0.0 {
-                    self.first_row = self.first_row.saturating_sub(1);
-                }
-                if before != self.first_row {
-                    self.repaint_center(cx);
-                }
-            }
+            Pointer::Scroll { dy } => self.scrolling |= self.sheet.scroll(dy),
             _ => {}
         }
     }
@@ -751,7 +762,9 @@ impl App for Notifications {
     }
 
     fn message(&mut self, cx: &mut Cx<Self>, msg: &str) {
-        self.command(cx, msg);
+        if !self.ov.message(cx, msg) {
+            self.command(cx, msg);
+        }
     }
 
     fn tick(&mut self, cx: &mut Cx<Self>) {
@@ -773,13 +786,22 @@ impl App for Notifications {
                 cx.mark(id);
             }
         }
-        if !c.is_empty() {
-            self.repaint_center(cx);
+        let Some(id) = self.ov.id.filter(|_| self.ov.is_open() && !self.ov.cpu_fade()) else { return };
+        for hit in c {
+            // The light of a row is all of it, also from its button.
+            let whole = row_of(hit).map_or(hit, |(i, _)| ROWS + 2 * i as u32);
+            if let Some(r) = self.sheet.zone(whole) {
+                cx.mark_area(id, r);
+            }
+        }
+        if self.scrolling {
+            self.scrolling = self.sheet.moving();
+            cx.mark_area(id, self.sheet.moved(&self.text));
         }
     }
 
     fn animating(&self, id: Id) -> bool {
-        (self.ov.is(id) && self.ov.animating()) || self.fx_running
+        (self.ov.is(id) && (self.ov.animating() || self.scrolling)) || self.fx_running
     }
 
     fn wake_in(&self) -> Option<Duration> {
@@ -810,7 +832,9 @@ impl App for Notifications {
     }
 
     fn theme_changed(&mut self, cx: &mut Cx<Self>) {
-        self.rows_for = (0.0, 0, 0);
+        self.lines_for = None;
+        self.sheet.reset();
+        self.lay_out();
         self.relayout(cx);
         cx.mark_all();
     }
@@ -847,17 +871,15 @@ fn main() {
             over_banners: false,
             bfx: Fades::default(),
             icons: RefCell::default(),
-            ov: Overlay::new(APP, "panel.menu_backdrop"),
+            ov: center(),
             anchor: None,
-            panel: None,
-            rows: Vec::new(),
-            rows_for: (0.0, 0, 0),
-            first_row: 0,
-            hits: Vec::new(),
+            sheet: Sheet::default(),
+            win: (0.0, 0.0),
+            lines: Vec::new(),
+            lines_for: None,
             cfx: Fades::default(),
-            hover_row: None,
+            scrolling: false,
             fresh: HashSet::new(),
-            empty: Empty::default(),
             fx_running: false,
             bar_sent: None,
             hold: None,
@@ -884,5 +906,18 @@ mod tests {
         let today = when(now.timestamp() - 60, now);
         assert!(today.contains(':') || today == t("lite.notifications.yesterday"));
         assert!(!when(now.timestamp() - 10 * 86400, now).is_empty());
+    }
+
+    #[test]
+    fn a_count_stands_over_its_words() {
+        lite_ui::i18n::load_str(include_str!("../i18n/en.json"), None);
+        assert_eq!((counted("notif.count", 1), counted("notif.count", 12)), ("notification".to_string(), "notifications".to_string()));
+        assert_eq!(counted("lite.notifications.new", 3), "new notifications");
+    }
+
+    #[test]
+    fn ids_tell_the_row_and_its_button() {
+        assert_eq!((row_of(DND), row_of(CLEAR)), (None, None));
+        assert_eq!((row_of(ROWS), row_of(ROWS + 1), row_of(ROWS + 6)), (Some((0, false)), Some((0, true)), Some((3, false))));
     }
 }
