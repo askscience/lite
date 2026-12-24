@@ -441,6 +441,9 @@ impl Assistant {
         // The narrower field has all its columns, closer to each other.
         let narrow = if self.plain { PLAIN / FIELD.0 } else { 1.0 };
         let shape = Shape { r, k, radius, narrow, melts: !self.plain };
+        if !cv.visible(r.0, r.1, (self.reach() * k).min(r.2), r.3) {
+            return;
+        }
         for x in 0..COLS {
             let cx = (6.0 + x as f32 * 6.9) * k * narrow;
             // Past the end of the fade, or of the place.
@@ -488,6 +491,18 @@ fn dot(cv: &mut Canvas, shape: &Shape, at: (f32, f32), size: f32, c: Color) {
     let (y0, y1) = (((cy - rad - 1.0).floor() as i32).max(top.round() as i32).max(0), ((cy + rad + 1.0).ceil() as i32).min((top + high).round() as i32).min(h));
     let (cr, cg, cb, ca) = (c.red() * 255.0, c.green() * 255.0, c.blue() * 255.0, c.alpha());
     let data = cv.data_mut();
+    // What is the same down a column of pixels is worked out once.
+    let mut columns = [(0.0f32, 0.0f32, 0.0f32); 32];
+    let first = x0;
+    for (x, col) in (x0..x1).zip(&mut columns) {
+        let fx = x as f32 + 0.5;
+        let dx = (fx - cx) / narrow;
+        let u = fx - left;
+        let fade = if melts { ((FADE.1 - u / wide) / (FADE.1 - FADE.0)).clamp(0.0, 1.0) } else { 1.0 };
+        *col = (dx * dx, fade * ca, corner - u);
+    }
+    // Inside of the first the disc is whole, outside of the second there is nothing.
+    let (whole, none) = ((rad - 0.5).max(0.0).powi(2), (rad + 0.5).powi(2));
     for y in y0..y1 {
         let fy = y as f32 + 0.5;
         let dy = (fy - cy) * (fy - cy);
@@ -495,19 +510,13 @@ fn dot(cv: &mut Canvas, shape: &Shape, at: (f32, f32), size: f32, c: Color) {
         let v = fy - top;
         let v = corner - v.min(high - v);
         for x in x0..x1 {
-            let fx = x as f32 + 0.5;
-            let dx = (fx - cx) / narrow;
-            let d = (dx * dx + dy).sqrt();
-            let mut a = (rad + 0.5 - d).clamp(0.0, 1.0);
-            if a <= 0.0 {
+            // Wide enough for a dot at four times the usual pixels.
+            let Some(&(dx, fade, u)) = columns.get((x - first) as usize) else { break };
+            let d = dx + dy;
+            if d >= none {
                 continue;
             }
-            let u = fx - left;
-            a *= ca;
-            if melts {
-                a *= ((FADE.1 - u / wide) / (FADE.1 - FADE.0)).clamp(0.0, 1.0);
-            }
-            let u = corner - u;
+            let mut a = if d <= whole { fade } else { (rad + 0.5 - d.sqrt()).min(1.0) * fade };
             if u > 0.0 && v > 0.0 {
                 a *= (corner + 0.5 - (u * u + v * v).sqrt()).clamp(0.0, 1.0);
             }
