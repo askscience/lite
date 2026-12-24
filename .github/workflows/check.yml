@@ -135,9 +135,9 @@ jobs:
           mkdir -p test-bin/examples
           cargo build --release -p lite-lock --features lite-lock/test-password
           cp "target/$TARGET/release/lite-lock" test-bin/
-          cargo build --release -p lite-ui --example typebot --example clickbot --example controls
+          CARGO_PROFILE_RELEASE_STRIP=none cargo build --release -p lite-ui --example typebot --example clickbot --example controls
           cp "target/$TARGET"/release/examples/typebot "target/$TARGET"/release/examples/clickbot "target/$TARGET"/release/examples/controls test-bin/examples/
-          strip test-bin/lite-lock test-bin/examples/*
+          strip test-bin/lite-lock test-bin/examples/*bot
 
       - uses: actions/upload-artifact@v4
         if: contains(env.BUILD, 'lite-lock')
