@@ -912,7 +912,16 @@ impl Parser<'_> {
 
     /// An operand, or the cells filled from it: `B2#`.
     fn filled(&mut self) -> Result<Expr, ErrorKind> {
-        let e = self.primary()?;
+        let mut e = self.primary()?;
+        // From one to the other: `A1:B2:C3`.
+        while self.peek_op(":") && refers(&e) {
+            self.bump();
+            let b = self.primary()?;
+            if !refers(&b) {
+                return Err(ErrorKind::Parse);
+            }
+            e = Expr::Span(Box::new(e), Box::new(b));
+        }
         if !self.peek_op("#") {
             return Ok(e);
         }
@@ -2092,7 +2101,7 @@ mod tests {
             cells.push(("E9", f));
             sheet(&cells)["E9"].clone()
         };
-        for (f, want) in [("=SUM(A1:B2 B1:C3)", 7.0), ("=A1:C1 B1:B3", 2.0), ("=B:B 3:3", 8.0), ("=3:3 $B:$B", 8.0), ("=SUM((A1:A3,C1))", 15.0), ("=SUM((A1,B2) , 1)", 7.0), ("=SUM(A1:C2 (A1,C2:C3))", 7.0), ("=SUM(A1:C3 INDEX(A1:C3,2,0))", 15.0), ("=AREAS((A1,B1:B2,C3))", 3.0), ("=LOG10 (100)", 2.0), ("=SUM (A1:B1) + 1", 4.0), ("= A1 + B1 ", 3.0), ("=SUBTOTAL(9,(A1,B1))", 3.0), ("=IF ( A1 = 1 , (B1) , 2 )", 2.0)] {
+        for (f, want) in [("=SUM(A1:B2 B1:C3)", 7.0), ("=A1:C1 B1:B3", 2.0), ("=B:B 3:3", 8.0), ("=3:3 $B:$B", 8.0), ("=SUM((A1:A3,C1))", 15.0), ("=SUM((A1,B2) , 1)", 7.0), ("=SUM(A1:C2 (A1,C2:C3))", 7.0), ("=SUM(A1:C3 INDEX(A1:C3,2,0))", 15.0), ("=SUM(A1:B2:C3)", 45.0), ("=SUM((A1:A2):B1)", 12.0), ("=AREAS((A1,B1:B2,C3))", 3.0), ("=LOG10 (100)", 2.0), ("=SUM (A1:B1) + 1", 4.0), ("= A1 + B1 ", 3.0), ("=SUBTOTAL(9,(A1,B1))", 3.0), ("=IF ( A1 = 1 , (B1) , 2 )", 2.0)] {
             assert_eq!(v(f), Value::Number(want), "{f}");
         }
         assert_eq!(v("=A1:A2 C1:C2"), Value::Error(ErrorKind::Null));

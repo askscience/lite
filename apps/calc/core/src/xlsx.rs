@@ -828,8 +828,14 @@ fn told(sheet: &Sheet, raw: &str) -> bool {
     !sheet.kept.1 && sheet.kept.0.values().any(|k| k.raw == raw || bones(&k.raw) == bones(raw))
 }
 
+/// Whether formulas of an .ods file are not formulas in an .xlsx ([`written`]).
+pub fn leaves_formulas(wb: &Workbook) -> bool {
+    let forms = engine::Forms::new(wb, false);
+    wb.sheets.iter().enumerate().filter(|s| s.1.kept.1).any(|(i, s)| s.kept.0.iter().any(|(key, k)| s.cells.get(key) == Some(&k.raw) && parse_ref(key).is_some_and(|p| forms.refused(&k.raw, i, p))))
+}
+
 /// A cell's text as files have it: a formula that would leave an `.xlsx` damaged for other
-/// programs is text there. And the rows and columns it fills when it is an array
+/// programs is text there, and what it comes to when it is one of an .ods. And the rows and columns it fills when it is an array
 /// formula; one of the cells such a formula fills holds its value.
 #[allow(clippy::too_many_arguments)]
 pub fn written<'r>(sheet: &Sheet, forms: &engine::Forms, at: usize, key: &str, raw: &'r str, values: &BTreeMap<String, Value>, filled: &HashMap<&str, (Pos, usize, usize)>) -> (std::borrow::Cow<'r, str>, Option<(u32, u32)>) {
@@ -840,7 +846,8 @@ pub fn written<'r>(sheet: &Sheet, forms: &engine::Forms, at: usize, key: &str, r
         return (raw.into(), None);
     }
     if parse_ref(key).is_some_and(|p| !forms.ods() && forms.refused(raw, at, p)) && !told(sheet, raw) {
-        return (format!("'{raw}").into(), None);
+        let known = sheet.kept.0.get(key).filter(|k| sheet.kept.1 && k.raw == raw && !matches!(k.value, Value::Error(_)));
+        return (known.map_or_else(|| format!("'{raw}"), |k| value_text(&k.value)).into(), None);
     }
     let (f, list) = parse_ref(key).map_or((raw.to_string(), false), |p| forms.write(raw, at, p));
     // Without the cells that are their own by now.
@@ -1926,8 +1933,9 @@ mod tests {
         // Also by way of the other format, which holds all of them.
         let by = import(&export(&crate::ods_io::import(&crate::ods_io::export(&wb).unwrap()).unwrap()).unwrap()).unwrap();
         for (i, f) in bad.iter().enumerate() {
-            assert!(by.sheets[0].cells[&format!("C{}", good.len() + i + 1)].starts_with('\''), "{f}");
+            assert!(!by.sheets[0].cells[&format!("C{}", good.len() + i + 1)].starts_with('='), "{f}");
         }
+        assert!(leaves_formulas(&crate::ods_io::import(&crate::ods_io::export(&wb).unwrap()).unwrap()) && !leaves_formulas(&wb));
         // The other format takes them as they are.
         let ods = crate::ods_io::import(&crate::ods_io::export(&wb).unwrap()).unwrap();
         assert!(ods.sheets[0].cells[&format!("C{}", good.len() + 1)].starts_with('='));

@@ -72,7 +72,7 @@ pub fn to_openformula(raw: &str) -> String {
                 }
                 out.push_str(&format!("[{}.{}]", sheet_part(sheet), word));
             }
-            engine::Piece::Name { sheet, word } => out.push_str(&format!("{}!{word}", quote_sheet(sheet))),
+            engine::Piece::Name { sheet, word } => out.push_str(&format!("'{}'.{word}", sheet.replace('\'', "''"))),
             engine::Piece::Text(t) => {
                 // A space between two ranges is what they share.
                 let (mut t, mut end) = (t.as_str(), "");
@@ -249,6 +249,33 @@ pub fn from_openformula(src: &str) -> String {
                 }
                 i += 1;
             }
+            continue;
+        }
+        if c == '\'' {
+            // What a sheet calls so (`'Q1'.$$Total`, `'Q1'.Total`); a function's name in quotes.
+            let mut j = i + 1;
+            while j < chars.len() && (chars[j] != '\'' || chars.get(j + 1) == Some(&'\'')) {
+                j += if chars[j] == '\'' { 2 } else { 1 };
+            }
+            let name: String = chars[i + 1..j.min(chars.len())].iter().collect();
+            let rest = &chars[(j + 1).min(chars.len())..];
+            let word = |c: Option<&char>| c.is_some_and(|c| c.is_alphabetic() || *c == '_');
+            if rest.first() == Some(&'(') && !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_')) {
+                out.push_str(&name);
+                i = j + 1;
+            } else if rest.first() == Some(&'.') && (word(rest.get(1)) || rest.get(1..3).is_some_and(|s| s == ['$', '$'])) {
+                out.push_str(&quote_sheet(&name.replace("''", "'")));
+                out.push('!');
+                i = j + if rest[1] == '$' { 4 } else { 2 };
+            } else {
+                out.extend(&chars[i..(j + 1).min(chars.len())]);
+                i = j + 1;
+            }
+            continue;
+        }
+        if c == '$' && chars.get(i + 1) == Some(&'$') && !out.ends_with('#') {
+            // A name, said to be one.
+            i += 2;
             continue;
         }
         if c == '[' {
@@ -2401,6 +2428,10 @@ mod tests {
         assert_eq!(from_openformula("of:=SUM([.A1:.A3];2)+[.B1]"), "=SUM(A1:A3,2)+B1");
         assert_eq!(from_openformula("of:=[$Data.A1]+[$'My sheet'.B2:.C3]"), "=Data!A1+'My sheet'!B2:C3");
         assert_eq!(from_openformula("of:=[$'It''s'.$A$1]"), "='It''s'!$A$1");
+        // Names, also those of one sheet.
+        assert_eq!(from_openformula("of:=SUM('It''s'.$$Sales)+'Q'.Rate+$$Rate+'WEEKS'([.A1];2)"), "=SUM('It''s'!Sales)+Q!Rate+Rate+WEEKS(A1,2)");
+        assert_eq!(to_openformula("=SUM('It''s'!Sales)+Q!Rate"), "of:=SUM('It''s'.Sales)+'Q'.Rate");
+        assert_eq!(from_openformula("of:='file:///x/a.ods'#$$Rate"), "='file:///x/a.ods'#$$Rate");
         // Rows of a list, what ranges share, and several as one.
         for (odf, here) in [("of:=SUM({1;2|3;4};[.A1])", "=SUM({1,2;3,4},A1)"), ("of:=SUM([.A1:.B2]![.B1:.C3])", "=SUM(A1:B2 B1:C3)"), ("of:=SUM(([.A1:.B2]~[.B1:.C3])!([.A1]~[.B2]);1)", "=SUM((A1:B2,B1:C3) (A1,B2),1)"), ("of:=SUM([.A1]!([.B1]~[.C1])![.D1])", "=SUM(A1 (B1,C1) D1)")] {
             assert_eq!(from_openformula(odf), here);

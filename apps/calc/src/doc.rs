@@ -593,6 +593,7 @@ impl Doc {
                 v.push(Lost::Rules);
             }
             v.extend(self.floats.as_deref().and_then(|a| floats::write(&self.wb, a, format).ok()).into_iter().flat_map(|w| w.1));
+            v.extend((format == Format::Xlsx && lite_calc_core::xlsx::leaves_formulas(&self.wb)).then_some(Lost::Formulas));
             v.sort();
             v.dedup();
             return v;
