@@ -165,9 +165,14 @@ pub fn nearest(r: R, slots: usize, len: usize, x: f32) -> Option<usize> {
 pub fn sparkline(cv: &mut Canvas, r: R, s: &Series, max: f32, slots: usize, cross: Option<usize>) {
     area(cv, r, s, max, slots, None);
     if let Some(i) = cross.filter(|i| *i < s.len()) {
-        let x = point_x(r, slots, s.len(), i).round() - 0.5;
-        fill_rect(cv, x.max(r.0), r.1, 1.0, r.3, fade(theme::current().color("palette.muted"), 0.6));
+        self::cross(cv, r, s, slots, i);
     }
+}
+
+/// The hairline that marks sample `i` of `s` in a graph `r`.
+pub fn cross(cv: &mut Canvas, r: R, s: &Series, slots: usize, i: usize) {
+    let x = point_x(r, slots, s.len(), i).round() - 0.5;
+    fill_rect(cv, x.max(r.0), r.1, 1.0, r.3, fade(theme::current().color("palette.muted"), 0.6));
 }
 
 /// The line of `s` and the area under it. With `from`, two places across `r` (0 to 1),
@@ -296,6 +301,45 @@ pub fn meter(cv: &mut Canvas, r: R, frac: f32, t: Tone) {
     }
 }
 
+/// Width of one of the [`cores`] and the space between two.
+const CORE_W: f32 = 9.0;
+const CORE_GAP: f32 = 5.0;
+/// Their height in a head.
+pub const CORES_H: f32 = 34.0;
+
+/// Standing meters, one for each value (0 to 1): a processor's cores. From the left of
+/// `r`, thinner when they do not all fit.
+pub fn cores(cv: &mut Canvas, r: R, values: impl ExactSizeIterator<Item = f32>) {
+    let n = values.len();
+    if n == 0 || !cv.visible(r.0, r.1, r.2, r.3) {
+        return;
+    }
+    let k = (r.2 / (n as f32 * (CORE_W + CORE_GAP) - CORE_GAP)).min(1.0);
+    let (w, step) = (CORE_W * k, (CORE_W + CORE_GAP) * k);
+    let radius = 4.0_f32.min(w / 2.0);
+    let th = theme::current();
+    let (track, fill) = (th.color("palette.soft2"), th.color("palette.accent"));
+    for (i, v) in values.enumerate() {
+        let x = r.0 + i as f32 * step;
+        // At least as much as its round foot needs to be seen.
+        let h = (r.3 * v.clamp(0.09, 1.0)).round();
+        fill_rrect(cv, x, r.1, w, r.3, radius, track);
+        // Straight at the top, round at the foot.
+        let (y0, y1, c) = (r.1 + r.3 - h, r.1 + r.3, radius.min(h));
+        let mut b = PathBuilder::new();
+        b.move_to(x, y0);
+        b.line_to(x + w, y0);
+        b.line_to(x + w, y1 - c);
+        b.quad_to(x + w, y1, x + w - c, y1);
+        b.line_to(x + c, y1);
+        b.quad_to(x, y1, x, y1 - c);
+        b.close();
+        if let Some(path) = b.finish() {
+            cv.fill_path(&path, &paint(fill), FillRule::Winding, Transform::identity(), None);
+        }
+    }
+}
+
 /// The rectangle of bar `i` of `n` in `r`, `gap` apart.
 pub fn bar_rect(r: R, n: usize, gap: f32, i: usize) -> R {
     let n = n.max(1);
@@ -334,6 +378,18 @@ pub fn bars(cv: &mut Canvas, r: R, values: impl ExactSizeIterator<Item = Option<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cores_stand_side_by_side_and_shrink_to_fit() {
+        let mut pm = resvg::tiny_skia::Pixmap::new(120, 40).unwrap();
+        cores(&mut Canvas::new(pm.as_mut(), 0, 0, 120, 40), (0.0, 0.0, 100.0, CORES_H), [1.0, 0.0].into_iter());
+        let a = |x: u32, y: u32| pm.pixel(x, y).unwrap().alpha();
+        assert!(a(4, 5) > 240 && a(18, 32) > 240, "the first is full, the second has a foot");
+        assert!(a(18, 5) < 120 && a(11, 20) == 0, "a track, and nothing between two");
+        let mut pm = resvg::tiny_skia::Pixmap::new(120, 40).unwrap();
+        cores(&mut Canvas::new(pm.as_mut(), 0, 0, 120, 40), (0.0, 0.0, 100.0, CORES_H), vec![1.0; 64].into_iter());
+        assert_eq!(pm.pixel(102, 20).unwrap().alpha(), 0, "never past its room");
+    }
 
     #[test]
     fn series_is_a_ring() {

@@ -194,6 +194,12 @@ const RING_W: f32 = 10.0;
 
 /// A ring filled to `frac` from the top, with a figure and a small line inside.
 pub fn ring(cv: &mut Canvas, text: &mut Text, r: R, frac: f32, figure: &str, small: &str) {
+    ring_toned(cv, text, r, frac, chart::Tone::Normal, figure, small);
+}
+
+/// A [`ring`] in the color of `tone`: something nearly full.
+#[allow(clippy::too_many_arguments)]
+pub fn ring_toned(cv: &mut Canvas, text: &mut Text, r: R, frac: f32, tone: chart::Tone, figure: &str, small: &str) {
     if !cv.visible(r.0, r.1, r.2, r.3) {
         return;
     }
@@ -204,7 +210,7 @@ pub fn ring(cv: &mut Canvas, text: &mut Text, r: R, frac: f32, figure: &str, sma
     let turn = std::f32::consts::TAU;
     crate::dial::stroke_ring(cv, cx, cy, mid, top, top + turn, RING_W, th.color("palette.soft2"));
     let frac = if frac.is_finite() { frac.clamp(0.0, 1.0) } else { 0.0 };
-    crate::dial::stroke_ring(cv, cx, cy, mid, top, top + turn * frac, RING_W, th.color("palette.accent"));
+    crate::dial::stroke_ring(cv, cx, cy, mid, top, top + turn * frac, RING_W, chart::tone_color(tone, th.color("palette.accent")));
     let k = d / RING;
     let (big, low) = ((20.0 * k).round(), (11.7 * k).max(10.0));
     let (bh, sh) = (big * 1.2, if small.is_empty() { 0.0 } else { low * 1.2 });
@@ -245,6 +251,28 @@ pub fn pairs(cv: &mut Canvas, text: &mut Text, x: f32, y: f32, w: f32, row: f32,
         text.draw_fit(cv, v, x + names + 14.0, at, TITLE, Weight::Medium, th.color("palette.text"), (w - names - 14.0).max(10.0));
     }
     list.len() as f32 * row
+}
+
+/// Height of a [`pairs_line`].
+pub const PAIRS_LINE: f32 = LINE;
+
+/// Names and their values side by side on one line of a tile, sharing `w` out.
+pub fn pairs_line(cv: &mut Canvas, text: &mut Text, x: f32, y: f32, w: f32, list: &[(&str, &str)]) {
+    const GAP: f32 = 14.0;
+    if list.is_empty() {
+        return;
+    }
+    let th = theme::current();
+    let n = list.len() as f32;
+    let names: f32 = list.iter().map(|(k, _)| text.width(k, TITLE, Weight::Regular)).sum();
+    let room = ((w - names - (2.0 * n - 1.0) * GAP) / n).max(20.0);
+    let at = baseline(y, theme::line(LINE), TITLE);
+    let mut x = x;
+    for (k, v) in list {
+        x = text.draw(cv, k, x, at, TITLE, Weight::Regular, th.color("palette.muted")) + GAP;
+        text.draw_fit(cv, v, x, at, TITLE, Weight::Medium, th.color("palette.text"), room);
+        x += room + GAP;
+    }
 }
 
 #[cfg(test)]
