@@ -11,6 +11,10 @@
 //! app's menu, with a picture of its window ([`shot`]), whose window rows go through
 //! sway.
 //!
+//! In plain greys (`style.content_color` grey, [`tint::grey`]) the same strip leaves out
+//! what costs: the ground is one opaque color with a small shadow, the cover a small
+//! square, and the dots rest until something happens.
+//!
 //! With intellihide the dock slides away while a window covers it and comes back when
 //! the pointer touches the bottom edge. It slides by its layer margin, so the
 //! compositor moves the picture and nothing is repainted. Hidden, it is a transparent
@@ -48,7 +52,7 @@ use lite_ui::image::blend_scaled;
 use lite_ui::menu::{Click, ContextMenu, Entry, Item as MenuItem, Picture};
 use lite_ui::text::baseline;
 use lite_ui::tiny_skia::{Color, Pixmap, PixmapPaint};
-use lite_ui::{geom, icon, inside, keys, overlaps, theme, tone, widgets, Canvas, Key, Text, Tint, Weight, R};
+use lite_ui::{geom, icon, inside, keys, overlaps, theme, tint, tone, widgets, Canvas, Key, Text, Tint, Weight, R};
 
 use strip::{Content, Places, Strip};
 
@@ -57,6 +61,7 @@ const HEAD: f32 = 40.0;
 const SIDE: f32 = 36.0;
 /// The strip's shadow: how far it reaches, how far down it falls, how dark it is.
 const SHADOW: (f32, f32, f32) = (36.0, 14.0, 0.2);
+const PLAIN_SHADOW: (f32, f32, f32) = (10.0, 2.0, 0.35);
 /// How far from the strip a window still covers it, and stays off it.
 const CLEAR: f32 = 8.0;
 /// Movements: an app's name, an icon under the pointer and what appears there, the
@@ -123,7 +128,9 @@ impl Skin {
         let _worn = theme::wear(tint);
         let t = theme::current();
         let c = |k: &str| t.color(k);
-        Skin { ground: c("dock.background"), label: c("palette.tone"), edge: c("dock.edge"), text: c("palette.text"), muted: c("palette.muted"), accent: t.accent_ink(), dot: c("dock.dot") }
+        // Without blur a ground that lets something through only looks dirty.
+        let plain = tint::grey() && !theme::base().sets("dock.background");
+        Skin { ground: c(if plain { "palette.tone" } else { "dock.background" }), label: c("palette.tone"), edge: c("dock.edge"), text: c("palette.text"), muted: c("palette.muted"), accent: t.accent_ink(), dot: c("dock.dot") }
     }
 
     /// On the way from `a` to `b`, `t` of [`TONE_TIME`] gone: the text is there first.
@@ -403,7 +410,7 @@ impl Dock {
             title: self.text.width(&t.title, TITLE, Weight::Bold).max(self.text.width(&t.artist, ARTIST, Weight::Regular)).ceil(),
             cover: self.now.has_cover(),
         });
-        Content { assistant: self.ai.is_some(), apps: self.items.len(), name, music }
+        Content { assistant: self.ai.is_some(), apps: self.items.len(), name, music, plain: tint::grey() }
     }
 
     /// What each app's name adds to the strip, as open as `open` says.
@@ -536,7 +543,11 @@ impl Dock {
         if self.strip.cover {
             let s = cx.win(id).map_or(1.0, |d| d.ui.scale());
             let dev = |v: f32| (v * k * s).round().max(1.0) as u32;
-            self.now.want((dev(strip::COVER), dev(strip::HEIGHT)), dev(theme::current().num("dock.radius")));
+            if content.plain {
+                self.now.want((dev(strip::PLAIN_COVER), dev(strip::PLAIN_COVER)), dev(strip::PLAIN_COVER_RADIUS), false);
+            } else {
+                self.now.want((dev(strip::COVER), dev(strip::HEIGHT)), dev(theme::current().num("dock.radius")), true);
+            }
         }
     }
 
@@ -699,7 +710,8 @@ impl Dock {
 
     /// Where the dots are.
     fn field_rect(&self, body: R) -> R {
-        (body.0, body.1, self.strip.assistant.min(assistant::REACH * self.strip.k), body.3)
+        let reach = self.ai.as_ref().map_or(assistant::REACH, |a| a.face.reach());
+        (body.0, body.1, self.strip.assistant.min(reach * self.strip.k), body.3)
     }
 
     fn shown(&self) -> bool {
@@ -914,8 +926,9 @@ impl Dock {
         let radius = t.num("dock.radius") * self.strip.k;
         let (x, y, w, h) = body;
         if t.flag("style.shadows") {
-            let dark = (SHADOW.2 * t.num("style.shadow_strength")).min(1.0);
-            soft_shadow(cv, (x, y, w, h, radius), SHADOW.0, SHADOW.1, lite_ui::rgba(0, 0, 0, dark));
+            let (far, down, dark) = if tint::grey() { PLAIN_SHADOW } else { SHADOW };
+            let dark = (dark * t.num("style.shadow_strength")).min(1.0);
+            soft_shadow(cv, (x, y, w, h, radius), far, down, lite_ui::rgba(0, 0, 0, dark));
         }
         if skin.edge.alpha() > 0.0 {
             // A ring, not a filled shape under the strip: glass shows what is under it.
@@ -1014,7 +1027,9 @@ impl Dock {
         let Some(t) = self.now.track() else { return };
         let k = self.strip.k;
         if let Some(pm) = self.now.cover().filter(|_| self.strip.cover) {
-            cv.draw_device_pixmap(body.0 + body.2 - pm.width() as f32 / cv.scale(), body.1, pm.as_ref(), &PixmapPaint::default());
+            let (right, top) = if tint::grey() { strip::PLAIN_COVER_AT } else { (0.0, 0.0) };
+            let x = body.0 + body.2 - right * k - pm.width() as f32 / cv.scale();
+            cv.draw_device_pixmap(x, body.1 + top * k, pm.as_ref(), &PixmapPaint::default());
         }
         let b = p.button;
         icon::draw(cv, if t.playing { "ui/pause" } else { "ui/play" }, body.0 + b.0 + b.2 / 2.0, body.1 + b.1 + b.3 / 2.0, 16.0 * k, skin.text);

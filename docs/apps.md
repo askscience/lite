@@ -192,7 +192,8 @@ What it shows, from lite-chat's `ai ...` messages:
 | error | the danger color for two seconds, then idle |
 
 The wave stands still while the dock is hidden, the screen is off, a window is full
-screen or motion is reduced. Listening and speaking are lite-chat's, through the voice
+screen or motion is reduced. In plain greys (`style.content_color` `grey`) it stands still
+at rest too, and moves under the pointer and while the assistant is busy. Listening and speaking are lite-chat's, through the voice
 daemon ([lite-voice](#lite-voice)); without it a listen request opens the chat, says
 voice is unavailable, and the dots turn red for two seconds.
 
@@ -207,8 +208,11 @@ covers from files only; of a cover from the network it shows the copy Lite Music
 
 The strip is as wide as what is on it. On a screen up to 1240 px, and while the chat is
 open, the music has no title; up to 1100 px the icons are closer; when it still does not
-fit, the dots' end gets shorter, then the whole strip smaller. The three sizes in Settings are the same strip smaller
-and larger.
+fit, the dots' end gets shorter, then the whole strip smaller. The three sizes in
+Settings are the same strip smaller and larger.
+
+In plain greys the strip is one opaque grey with a small shadow, the dots' end is a little
+shorter and does not fade out, and the cover is a small square instead of melting in.
 
 With intellihide on, the dock slides away 0.7 s after a window starts to cover it,
 and comes back when the pointer touches the bottom edge. It slides by its layer

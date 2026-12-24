@@ -1,6 +1,6 @@
 //! What plays, at the right end of the strip: Lite Music's player through its messages,
 //! else a player on the session bus ([`lite_sys::media`]); its cover melting into the
-//! strip, made on a thread when the track changes.
+//! strip (in plain greys a small square), made on a thread when the track changes.
 
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -15,12 +15,14 @@ const CUT: f32 = 0.62;
 /// From its right edge, the part of the cover that is whole; the rest fades out.
 const WHOLE: f32 = 0.38;
 
-/// A cover at a size in device pixels, with the corners of its right end.
+/// A cover at a size in device pixels, with its corners: those of its right end, or all
+/// of them for one that does not melt.
 #[derive(Clone, Debug, PartialEq)]
 struct Key {
     source: String,
     size: (u32, u32),
     radius: u32,
+    melts: bool,
 }
 
 type Made = (Key, Option<Pixmap>);
@@ -99,13 +101,14 @@ impl Now {
     }
 
     /// Has the cover made for a place of `size` device pixels with corners of `radius`,
-    /// if it is not already. `cover` comes back as a message.
-    pub fn want(&mut self, size: (u32, u32), radius: u32) {
+    /// if it is not already; `melts`: into the strip, towards its left. `cover` comes back
+    /// as a message.
+    pub fn want(&mut self, size: (u32, u32), radius: u32, melts: bool) {
         let Some(source) = self.shown.as_ref().map(|t| t.cover.clone()).filter(|c| !c.is_empty()) else {
             (self.cover, self.wanted) = (None, None);
             return;
         };
-        let key = Key { source, size, radius };
+        let key = Key { source, size, radius, melts };
         if self.wanted.as_ref() == Some(&key) {
             return;
         }
@@ -113,7 +116,11 @@ impl Now {
         let out = self.made.clone();
         std::thread::spawn(move || {
             let pm = file_of(&key.source).and_then(|f| lite_ui::image::cover_file(&f, key.size.0, key.size.1, CUT)).map(|mut pm| {
-                melt(&mut pm, key.radius as f32);
+                if key.melts {
+                    melt(&mut pm, key.radius as f32);
+                } else {
+                    lite_ui::canvas::round_corners(&mut pm, key.radius as f32);
+                }
                 pm
             });
             if let Ok(mut o) = out.lock() {
@@ -195,7 +202,7 @@ mod tests {
         assert_eq!(n.track().unwrap().title, "Song");
         assert!(n.has_cover() && n.cover().is_none(), "on its way");
         // One that cannot be read leaves no hole in the strip.
-        let key = Key { source: "/none.jpg".into(), size: (1, 1), radius: 0 };
+        let key = Key { source: "/none.jpg".into(), size: (1, 1), radius: 0, melts: true };
         n.wanted = Some(key.clone());
         *n.made.lock().unwrap() = Some((key, None));
         assert!(n.take() && !n.has_cover());

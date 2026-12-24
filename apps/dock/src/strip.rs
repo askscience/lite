@@ -30,7 +30,14 @@ pub const TITLE_MAX: f32 = 190.0;
 pub const COVER: f32 = 124.0;
 const COVER_ROOM: f32 = 120.0;
 /// The same without a cover.
-const PLAIN_ROOM: f32 = 18.0;
+const BARE_ROOM: f32 = 18.0;
+/// In plain greys: the assistant's end, the cover (a small square), what is over, under
+/// and to the right of it, and the end it needs.
+const PLAIN_ASSISTANT: f32 = 150.0;
+pub const PLAIN_COVER: f32 = 46.0;
+pub const PLAIN_COVER_AT: (f32, f32) = (9.0, 8.0);
+pub const PLAIN_COVER_RADIUS: f32 = 12.0;
+const PLAIN_COVER_ROOM: f32 = 66.0;
 /// The space left free at each side of the screen.
 const EDGE: f32 = 10.0;
 /// Screens as narrow as these lose the title, and have the icons closer.
@@ -45,6 +52,8 @@ pub struct Content {
     /// The widest name an app may show, before the cut at [`NAME_MAX`].
     pub name: f32,
     pub music: Option<Music>,
+    /// Plain greys: a cover that does not melt, a shorter field.
+    pub plain: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -97,7 +106,12 @@ impl Strip {
             None => 0.0,
             Some(_) => {
                 let text = if title > 0.0 { NOW_GAP * k + title } else { 0.0 };
-                text + (NOW_LEAD + BUTTON + if cover { COVER_ROOM } else { PLAIN_ROOM }) * k
+                let end = match (cover, c.plain) {
+                    (false, _) => BARE_ROOM,
+                    (true, true) => PLAIN_COVER_ROOM,
+                    (true, false) => COVER_ROOM,
+                };
+                text + (NOW_LEAD + BUTTON + end) * k
             }
         };
         Strip {
@@ -105,6 +119,7 @@ impl Strip {
             assistant: match c.assistant {
                 false => 0.0,
                 true if short => ASSISTANT_NARROW * k,
+                true if c.plain => PLAIN_ASSISTANT * k,
                 true => ASSISTANT * k,
             },
             pad: if near { PAD_NARROW } else { PAD } * k,
@@ -190,7 +205,7 @@ pub fn reorder(pins: &mut Vec<String>, id: &str, other: &str) {
 mod tests {
     use super::*;
 
-    const MANY: Content = Content { assistant: true, apps: 13, name: 48.0, music: Some(Music { title: 79.0, cover: true }) };
+    const MANY: Content = Content { assistant: true, apps: 13, name: 48.0, music: Some(Music { title: 79.0, cover: true }), plain: false };
 
     #[test]
     fn the_mockup_at_its_sizes() {
@@ -210,6 +225,15 @@ mod tests {
         assert!(more(20).k < 1.0);
         // With the chat open there is no title either.
         assert_eq!(Strip::fit(&MANY, 1.0, 1536.0, false).title, 0.0);
+    }
+
+    #[test]
+    fn plain_greys_are_shorter() {
+        let c = Content { plain: true, ..MANY };
+        let s = Strip::fit(&c, 1.0, 1536.0, true);
+        assert_eq!((s.assistant, s.music), (150.0, 12.0 + 34.0 + 8.0 + 79.0 + 66.0));
+        let bare = Content { music: Some(Music { title: 79.0, cover: false }), ..c };
+        assert_eq!(Strip::fit(&bare, 1.0, 1536.0, true).music, 12.0 + 34.0 + 8.0 + 79.0 + 18.0);
     }
 
     #[test]

@@ -14,7 +14,9 @@
 //! ([`REST_MS`]); the mockup's 25 only while it is under the pointer, works or goes
 //! from one to the other. [`Assistant::tick`] says when to repaint and
 //! [`Assistant::deadline`] when to come back; an app that does not show the field
-//! asks neither. With reduced motion it is one still picture.
+//! asks neither. With reduced motion it is one still picture. In plain greys
+//! ([`crate::tint::grey`]) it is still at rest and moves only when there is a reason to;
+//! it is narrower then and does not melt away, which costs a little less too.
 //!
 //! [`Gestures`] turns presses into a tap (fired 500 ms after the release when no
 //! second tap came), a double tap (three ways to see one, the late one included), a
@@ -235,6 +237,8 @@ impl Gestures {
 pub const FIELD: (f32, f32) = (180.0, 62.0);
 /// Where the last dots are gone: nothing is drawn to the right of it.
 pub const REACH: f32 = FIELD.0 * FADE.1;
+/// The field's width in plain greys, where it ends without fading.
+const PLAIN: f32 = 150.0;
 /// From where to where the dots fade out, as parts of the width.
 const FADE: (f32, f32) = (0.42, 0.74);
 const COLS: usize = 27;
@@ -277,6 +281,8 @@ pub struct Assistant {
     asks: bool,
     hover: bool,
     still: bool,
+    /// Plain greys: still at rest, no fade.
+    plain: bool,
     rest: f64,
     lv: f32,
     /// The phases of the two swells. They are added up step by step: the wave speeds
@@ -297,14 +303,15 @@ impl Default for Assistant {
 impl Assistant {
     pub fn new() -> Assistant {
         let rest = if crate::machine::is_slow() { REST_SLOW_MS } else { REST_MS };
-        let mut s = Assistant { gestures: Gestures::default(), state: Voice::Idle, error_until: None, asks: false, hover: false, still: false, rest, lv: REST, a: 0.0, b: 0.0, at: None, changed: true };
+        let mut s = Assistant { gestures: Gestures::default(), state: Voice::Idle, error_until: None, asks: false, hover: false, still: false, plain: false, rest, lv: REST, a: 0.0, b: 0.0, at: None, changed: true };
         s.sync_theme();
         s
     }
 
-    /// Reads whether motion is reduced again (call it from `theme_changed`).
+    /// Reads whether motion is reduced and the colors are plain greys again (call it from `theme_changed`).
     pub fn sync_theme(&mut self) {
         self.still = reduced_motion(&theme::current());
+        self.plain = crate::tint::grey();
         self.changed = true;
     }
 
@@ -348,7 +355,8 @@ impl Assistant {
 
     /// Whether the wave moves at all.
     fn moves(&self) -> bool {
-        !self.still && !self.state.muted()
+        let rests = self.plain && self.level() == REST && self.lv == REST;
+        !self.still && !self.state.muted() && !rests
     }
 
     /// Milliseconds to the next step.
@@ -420,15 +428,23 @@ impl Assistant {
         fade(c, if self.state.muted() { MUTED } else { 1.0 })
     }
 
+    /// How far to the right the field goes at its size ([`FIELD`]).
+    pub fn reach(&self) -> f32 {
+        if self.plain { PLAIN } else { REACH }
+    }
+
     /// Draws the field in `ink` ([`Assistant::ink`]) at the left of `r`, as high as
     /// `r`; what would be right of `r` is left out, and so is what the rounded corners
     /// (`radius`) of its left end cut away. Lay the ground first.
     pub fn paint(&self, cv: &mut Canvas, r: R, radius: f32, ink: Color) {
         let k = r.3 / FIELD.1;
+        // The narrower field has all its columns, closer to each other.
+        let narrow = if self.plain { PLAIN / FIELD.0 } else { 1.0 };
+        let shape = Shape { r, k, radius, narrow, melts: !self.plain };
         for x in 0..COLS {
-            let cx = (6.0 + x as f32 * 6.9) * k;
+            let cx = (6.0 + x as f32 * 6.9) * k * narrow;
             // Past the end of the fade, or of the place.
-            if cx - 2.4 * k > (REACH * k).min(r.2) {
+            if cx - 2.4 * k > (self.reach() * k).min(r.2) {
                 break;
             }
             let near = (1.0 - x as f32 / 26.0) * 1.5;
@@ -436,15 +452,26 @@ impl Assistant {
                 let on = lit(x, y, self.lv, self.a, self.b);
                 let alpha = (0.13 + on * 0.87) * near.min(1.0);
                 let cy = (4.0 + y as f32 * 6.8) * k;
-                dot(cv, r, k, radius, (r.0 + cx, r.1 + cy), (0.85 + on * 1.55) * k, fade(ink, alpha));
+                dot(cv, &shape, (r.0 + cx, r.1 + cy), (0.85 + on * 1.55) * k, fade(ink, alpha));
             }
         }
     }
 }
 
-/// One dot of the field `r`: an anti-aliased disc written straight into the pixels,
+/// What cuts the dots: the place, its scale and corners, how narrow the field is made and
+/// whether it fades out to the right.
+struct Shape {
+    r: R,
+    k: f32,
+    radius: f32,
+    narrow: f32,
+    melts: bool,
+}
+
+/// One dot of the field: an anti-aliased disc written straight into the pixels,
 /// under the fade and the round corners.
-fn dot(cv: &mut Canvas, r: R, k: f32, radius: f32, at: (f32, f32), size: f32, c: Color) {
+fn dot(cv: &mut Canvas, shape: &Shape, at: (f32, f32), size: f32, c: Color) {
+    let Shape { r, k, radius, narrow, melts } = *shape;
     if !cv.visible(at.0 - size - 1.0, at.1 - size - 1.0, 2.0 * size + 2.0, 2.0 * size + 2.0) {
         return;
     }
@@ -469,13 +496,17 @@ fn dot(cv: &mut Canvas, r: R, k: f32, radius: f32, at: (f32, f32), size: f32, c:
         let v = corner - v.min(high - v);
         for x in x0..x1 {
             let fx = x as f32 + 0.5;
-            let d = ((fx - cx) * (fx - cx) + dy).sqrt();
+            let dx = (fx - cx) / narrow;
+            let d = (dx * dx + dy).sqrt();
             let mut a = (rad + 0.5 - d).clamp(0.0, 1.0);
             if a <= 0.0 {
                 continue;
             }
             let u = fx - left;
-            a *= ((FADE.1 - u / wide) / (FADE.1 - FADE.0)).clamp(0.0, 1.0) * ca;
+            a *= ca;
+            if melts {
+                a *= ((FADE.1 - u / wide) / (FADE.1 - FADE.0)).clamp(0.0, 1.0);
+            }
             let u = corner - u;
             if u > 0.0 && v > 0.0 {
                 a *= (corner + 0.5 - (u * u + v * v).sqrt()).clamp(0.0, 1.0);
@@ -630,6 +661,38 @@ mod tests {
         a.set_state(Voice::Disabled, 0.0);
         assert!(a.tick(0.0) && !a.tick(1000.0));
         assert_eq!(a.deadline(), None);
+    }
+
+    /// Plain greys: at rest nothing moves, a reason to move does and then it rests again.
+    #[test]
+    fn in_plain_greys_it_rests() {
+        let mut a = ready();
+        a.plain = true;
+        assert!(a.tick(0.0) && !a.tick(1000.0));
+        assert_eq!(a.deadline(), None);
+        a.set_hover(true);
+        assert!(a.tick(2000.0));
+        assert_eq!(a.deadline(), Some(2000.0 + LIVELY_MS));
+        assert!(a.tick(2040.0) && a.lv > REST);
+        a.set_hover(false);
+        let mut t = 2040.0;
+        while let Some(next) = a.deadline() {
+            t = next;
+            assert!(a.tick(t) && t < 8000.0);
+        }
+        assert_eq!(a.lv, REST);
+        assert!(!a.tick(t + 1000.0));
+        for busy in [Voice::Listening, Voice::Processing, Voice::Speaking] {
+            a.set_state(busy, 9000.0);
+            assert!(a.deadline().is_some());
+        }
+        // Narrower, with dots to its end.
+        a.set_state(Voice::Idle, 9000.0);
+        a.lv = REST;
+        let mut pm = Pixmap::new(200, 62).unwrap();
+        a.paint(&mut Canvas::new(pm.as_mut(), 0, 0, 200, 62), (0.0, 0.0, 150.0, 62.0), 22.0, Color::WHITE);
+        let lit = |x0: usize, x1: usize| (0..62).any(|y| (x0..x1).any(|x| pm.data()[(y * 200 + x) * 4 + 3] > 8));
+        assert!(lit(134, 148) && !lit(150, 200));
     }
 
     #[test]
