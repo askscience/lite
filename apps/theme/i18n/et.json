@@ -184,5 +184,7 @@
   "lite.theme.key.control.accent_soft": "Pehme rõhuvärvi täide",
   "lite.theme.key.control.round_hover": "Ümar nupp hiire all",
   "lite.theme.key.control.key_shadow": "Põhinupu vari",
-  "lite.theme.key.control.menu": "Menüüd"
+  "lite.theme.key.control.menu": "Menüüd",
+  "lite.theme.reset_all": "Võta kõik muudatused tagasi",
+  "common.back": "Tagasi"
 }

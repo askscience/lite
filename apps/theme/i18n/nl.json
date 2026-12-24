@@ -184,5 +184,7 @@
   "lite.theme.key.control.accent_soft": "Zachte accentvulling",
   "lite.theme.key.control.round_hover": "Ronde knop onder de muis",
   "lite.theme.key.control.key_shadow": "Schaduw van de hoofdknop",
-  "lite.theme.key.control.menu": "Menu's"
+  "lite.theme.key.control.menu": "Menu's",
+  "lite.theme.reset_all": "Alle wijzigingen ongedaan maken",
+  "common.back": "Terug"
 }

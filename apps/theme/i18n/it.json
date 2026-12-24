@@ -184,5 +184,7 @@
   "lite.theme.key.control.accent_soft": "Riempimento leggero del colore principale",
   "lite.theme.key.control.round_hover": "Pulsante tondo sotto il mouse",
   "lite.theme.key.control.key_shadow": "Ombra del pulsante principale",
-  "lite.theme.key.control.menu": "Menu"
+  "lite.theme.key.control.menu": "Menu",
+  "lite.theme.reset_all": "Annulla tutte le modifiche",
+  "common.back": "Indietro"
 }

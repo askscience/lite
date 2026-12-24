@@ -184,5 +184,7 @@
   "lite.theme.key.control.accent_soft": "Łagodne wypełnienie akcentem",
   "lite.theme.key.control.round_hover": "Okrągły przycisk pod myszą",
   "lite.theme.key.control.key_shadow": "Cień przycisku głównego",
-  "lite.theme.key.control.menu": "Menu"
+  "lite.theme.key.control.menu": "Menu",
+  "lite.theme.reset_all": "Cofnij wszystkie zmiany",
+  "common.back": "Wstecz"
 }

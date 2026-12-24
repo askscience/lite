@@ -184,5 +184,7 @@
   "lite.theme.key.control.accent_soft": "Blaga ispuna isticanja",
   "lite.theme.key.control.round_hover": "Okrugli gumb pod mišem",
   "lite.theme.key.control.key_shadow": "Sjena glavnog gumba",
-  "lite.theme.key.control.menu": "Izbornici"
+  "lite.theme.key.control.menu": "Izbornici",
+  "lite.theme.reset_all": "Poništi sve promjene",
+  "common.back": "Natrag"
 }
