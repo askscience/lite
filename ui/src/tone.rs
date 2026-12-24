@@ -140,6 +140,14 @@ impl Follower {
         self.tint.take().is_some()
     }
 
+    /// Asks the focused window's app again: from the first `App::tick`, for a program that
+    /// looked at the focus before it could be answered (its socket is there only then).
+    pub fn again(&self) {
+        if let Some(app) = &self.app {
+            send(app, &format!("{WORD}watch {}", self.me));
+        }
+    }
+
     /// Reads an answer. True when the tint changed.
     pub fn message(&mut self, msg: &str) -> bool {
         match parse(msg) {
