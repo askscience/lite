@@ -211,6 +211,17 @@ struct Dock {
     /// is much cheaper than the shadow and the strip on every one. Under the field alone,
     /// or while the pointer is on the dock all of it.
     under: Backdrop,
+    /// The names over the strip that show now, painted once: they come and go as pictures.
+    labels: Vec<Label>,
+}
+
+/// The name of an app over the strip, whole.
+struct Label {
+    name: String,
+    skin: Skin,
+    theme: u64,
+    scale: f32,
+    picture: Pixmap,
 }
 
 /// The painted ground of an area, valid for one strip, colors, theme and surface.
@@ -1052,8 +1063,29 @@ impl Dock {
     fn paint_label(&mut self, cv: &mut Canvas, name: &str, r: R, skin: &Skin, t: f32) {
         let b = self.label_rect(name, r, cv.width() as f32);
         let y = b.1 + 4.0 * (1.0 - t);
-        fill_rrect(cv, b.0, y, b.2, b.3, b.3 / 2.0, fade(skin.label, t));
-        self.text.draw(cv, name, b.0 + 13.0, baseline(y, b.3, LABEL), LABEL, Weight::Regular, fade(skin.text, t));
+        if !cv.visible(b.0, y, b.2, b.3) {
+            return;
+        }
+        let (s, theme) = (cv.scale(), theme::generation());
+        let of = |l: &Label| l.name == name && l.skin == *skin && l.theme == theme && l.scale == s;
+        let i = match self.labels.iter().position(of) {
+            Some(i) => i,
+            None => {
+                let Some(mut picture) = Pixmap::new((b.2 * s).ceil() as u32, (b.3 * s).ceil() as u32) else { return };
+                let mut own = Canvas::scaled(picture.as_mut(), 0, 0, b.2 as u32, b.3 as u32, s);
+                fill_rrect(&mut own, 0.0, 0.0, b.2, b.3, b.3 / 2.0, skin.label);
+                self.text.draw(&mut own, name, 13.0, baseline(0.0, b.3, LABEL), LABEL, Weight::Regular, skin.text);
+                self.labels.push(Label { name: name.to_string(), skin: *skin, theme, scale: s, picture });
+                self.labels.len() - 1
+            }
+        };
+        let pm = &self.labels[i].picture;
+        if t > 0.996 {
+            cv.draw_device_pixmap(b.0, b.1, pm.as_ref(), &PixmapPaint::default());
+        } else {
+            let size = (pm.width() as f32 / s, pm.height() as f32 / s);
+            blend_scaled(cv, pm.as_ref(), (b.0, y, size.0, size.1), t);
+        }
     }
 
     fn label_rect(&self, name: &str, r: R, wide: f32) -> R {
@@ -1062,8 +1094,23 @@ impl Dock {
         (x.round(), r.1 - 6.0 - 28.0, w, 28.0)
     }
 
+    /// Where the icon of the app in `cell` is, at any size, and the dot under it: what
+    /// changes when the pointer comes or goes.
+    fn icon_rect(&self, cell: R) -> R {
+        let k = self.strip.k;
+        let (s, lift) = (strip::ICON * k, n("dock.lift") * k);
+        let big = (s * GROWN).round();
+        let (cx, cy) = (cell.0 + self.strip.pad + s / 2.0, cell.1 + cell.3 / 2.0);
+        let top = cy - big / 2.0 - lift.max(0.0);
+        let end = cell.1 + cell.3 - 9.0 * k;
+        geom::inflate((cx - big / 2.0, top, big, end - top), 1.5)
+    }
+
     /// What plays: the cover melting in from the right, the button, the title.
     fn paint_now(&mut self, cv: &mut Canvas, body: R, p: &Places, skin: &Skin) {
+        if !cv.visible(body.0 + p.now.0, body.1, p.now.2, body.3) {
+            return;
+        }
         let Some(t) = self.now.track() else { return };
         let k = self.strip.k;
         if let Some(pm) = self.now.cover().filter(|_| self.strip.cover) {
@@ -1166,6 +1213,7 @@ impl App for Dock {
                 self.pointer = None;
                 self.drag = None;
                 self.under = Backdrop::default(); // the whole ground is only for the pointer
+                self.labels.clear();
                 self.hover(None);
                 self.hide_at = Some(Instant::now() + Duration::from_secs_f32(n("dock.hide_delay")));
             }
@@ -1312,6 +1360,9 @@ impl App for Dock {
         }
         let running = self.fx.running();
         self.fx_running = !running.is_empty();
+        if !self.fx_running && self.labels.len() > 1 {
+            self.labels.clear();
+        }
         let moves = self.turn.running() || self.names.iter().any(|n| n.open.running());
         if let Some(id) = self.id.filter(|_| self.shown()) {
             if moves || self.moving {
@@ -1323,7 +1374,7 @@ impl App for Dock {
                     let Hit::App(i) = h else { continue };
                     let (Some(r), Some(item)) = (p.apps.get(i), self.items.get(i)) else { continue };
                     let cell = (b.0 + r.0, b.1, r.2, b.3);
-                    cx.mark_area(id, geom::inflate(cell, 2.0));
+                    cx.mark_area(id, self.icon_rect(cell));
                     if !item.focused {
                         let l = self.label_rect(&self.name_of(item), cell, wide);
                         cx.mark_area(id, (l.0 - 1.0, l.1 - 1.0, l.2 + 2.0, l.3 + 6.0));
@@ -1421,6 +1472,7 @@ fn main() {
                 synced: false,
                 field_waits: false,
                 under: Backdrop::default(),
+                labels: Vec::new(),
             };
             (dock.fx.fade_in, dock.fx.fade_out) = (HOVER_TIME, HOVER_TIME);
             dock.refresh_windows(cx);

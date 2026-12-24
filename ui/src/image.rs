@@ -109,34 +109,58 @@ pub fn blend_scaled(cv: &mut Canvas, pm: PixmapRef, r: R, opacity: f32) {
     let (y0, y1) = ((top.floor() as i32).max(0), ((top + h).ceil() as i32).min(cv.raw_height() as i32));
     // The pixel before a place, and the weight of the one after it (0 to 256).
     let at = |v: f32| {
-        let v = (v + 0.5).max(0.0);
-        (v as i32 - 1, (v.fract() * 256.0) as u32)
+        let v = v + 0.5;
+        if v <= 0.0 { (-1, 0) } else { (v as i32 - 1, ((v - v as i32 as f32) * 256.0) as u32) }
     };
     let stride = cv.raw_width() as usize * 4;
     let src = pm.data();
-    // Nothing is around the picture: its edges stay smooth.
-    let texel = |x: i32, y: i32, c: usize| if x < 0 || y < 0 || x >= pw || y >= ph { 0 } else { src[((y * pw + x) * 4) as usize + c] as u32 };
     let data = cv.data_mut();
+    // Nothing is around the picture: its edges stay smooth.
+    let row = |j: i32| if j < 0 || j >= ph { &[][..] } else { &src[(j * pw * 4) as usize..][..pw as usize * 4] };
+    let texel = |row: &[u8], i: i32| {
+        let p = usize::try_from(i).ok().and_then(|i| row.get(i * 4..)?.first_chunk::<4>());
+        p.map_or(0, |p| u32::from_le_bytes(*p))
+    };
     for y in y0..y1 {
         let (j, wy) = at((y as f32 + 0.5 - top) * fy);
-        for x in x0..x1 {
-            let (i, wx) = at((x as f32 + 0.5 - left) * fx);
-            let mix = |c: usize| {
-                let a = texel(i, j, c) * (256 - wx) + texel(i + 1, j, c) * wx;
-                let b = texel(i, j + 1, c) * (256 - wx) + texel(i + 1, j + 1, c) * wx;
-                (((a * (256 - wy) + b * wy) >> 16) * k) >> 8
-            };
-            let a = mix(3);
-            if a == 0 {
+        let (up, down) = (row(j), row(j + 1));
+        let line = &mut data[y as usize * stride + x0 as usize * 4..][..(x1 - x0).max(0) as usize * 4];
+        let mut u = (x0 as f32 + 0.5 - left) * fx;
+        for d in line.chunks_exact_mut(4) {
+            let (i, wx) = at(u);
+            u += fx;
+            let four = [texel(up, i), texel(up, i + 1), texel(down, i), texel(down, i + 1)];
+            if four == [0; 4] {
                 continue;
             }
-            let d = &mut data[y as usize * stride + x as usize * 4..][..4];
-            for (c, d) in d.iter_mut().enumerate() {
-                let v = if c == 3 { a } else { mix(c) };
-                *d = (v + (*d as u32 * (255 - a) + 127) / 255).min(255) as u8;
+            let [a, b, c, e] = four.map(pairs);
+            let mut v = [0, 1].map(|n| mix_pair(mix_pair(a[n], b[n], wx), mix_pair(c[n], e[n], wx), wy));
+            if k < 256 {
+                v = v.map(|v| ((v * k) >> 8) & PAIR);
             }
+            // 256 for a clear pixel, 0 for a whole one: a whole ground stays whole.
+            let keep = 256 - (v[1] >> 16) - (v[1] >> 23);
+            let under = pairs(u32::from_le_bytes([d[0], d[1], d[2], d[3]]));
+            let out = [0, 1].map(|n| v[n] + (((under[n] * keep + 0x0080_0080) >> 8) & PAIR));
+            d.copy_from_slice(&(out[0] | (out[1] << 8)).to_le_bytes());
         }
     }
+}
+
+/// Two bytes of a pixel in one word, with room for a product beside each.
+const PAIR: u32 = 0x00ff_00ff;
+
+/// Red with blue, and green with alpha.
+#[inline(always)]
+fn pairs(p: u32) -> [u32; 2] {
+    [p & PAIR, (p >> 8) & PAIR]
+}
+
+/// From `a` to `b` by `w` of 256, both bytes of the pair with one product: what the words
+/// lose on the way they have again in the sum.
+#[inline(always)]
+fn mix_pair(a: u32, b: u32, w: u32) -> u32 {
+    ((a << 8).wrapping_add(b.wrapping_sub(a).wrapping_mul(w)) >> 8) & PAIR
 }
 
 #[cfg(test)]
@@ -175,6 +199,15 @@ mod tests {
         let pm = lay((5.0, 5.0, 12.0, 12.0), 0.5, 2.0);
         assert_eq!((a(&pm, 9, 20), a(&pm, 34, 20)), (0, 0));
         assert!((125..130).contains(&a(&pm, 20, 20)), "{}", a(&pm, 20, 20));
+        // On a whole ground every pixel stays whole, whatever the picture lets through.
+        let mut pm = Pixmap::new(40, 40).unwrap();
+        pm.data_mut().fill(255);
+        let mut soft = Pixmap::new(16, 16).unwrap();
+        for (i, p) in soft.data_mut().chunks_exact_mut(4).enumerate() {
+            p.copy_from_slice(&[i as u8 / 2, 0, i as u8, i as u8]);
+        }
+        blend_scaled(&mut Canvas::new(pm.as_mut(), 0, 0, 40, 40), soft.as_ref(), (3.3, 4.6, 17.0, 17.0), 0.78);
+        assert!(pm.data().chunks_exact(4).all(|p| p[3] == 255 && p[2] == 255));
         // Partly outside is no error.
         lay((-5.0, 35.0, 12.0, 12.0), 1.0, 1.0);
     }
