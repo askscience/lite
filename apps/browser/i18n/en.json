@@ -177,10 +177,11 @@
   "lite.browser.name": "Browser",
   "lite.browser.crashed": "This page stopped working. Reload to try again.",
   "lite.browser.lowMemory": "This computer has little memory: keep few tabs open.",
-  "lite.browser.weekdays": "Mon,Tue,Wed,Thu,Fri,Sat,Sun",
-  "lite.browser.months": "Jan,Feb,Mar,Apr,May,Jun,Jul,Aug,Sep,Oct,Nov,Dec",
-  "lite.browser.date": "{weekday} {month} {day}",
+  "lite.browser.weekdays": "Monday,Tuesday,Wednesday,Thursday,Friday,Saturday,Sunday",
+  "lite.browser.months": "January,February,March,April,May,June,July,August,September,October,November,December",
+  "lite.browser.date": "{weekday}, {month} {day}",
   "lite.browser.openLinkTab": "Open link in new tab",
   "lite.browser.downloadLink": "Download link",
-  "lite.browser.recentSites": "Recent sites"
+  "lite.browser.recentSites": "Recent sites",
+  "lite.browser.startPage": "Start page"
 }

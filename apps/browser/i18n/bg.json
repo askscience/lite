@@ -175,12 +175,13 @@
   "plugin.browser.status.openHere": "Отваряне на страницата",
   "plugin.browser.print.preparing": "Подготовка за печат…",
   "lite.browser.name": "Браузър",
-  "lite.browser.weekdays": "пн,вт,ср,чт,пт,сб,нд",
-  "lite.browser.months": "яну,фев,мар,апр,май,юни,юли,авг,сеп,окт,ное,дек",
-  "lite.browser.date": "{weekday} {day} {month}",
+  "lite.browser.weekdays": "понеделник,вторник,сряда,четвъртък,петък,събота,неделя",
+  "lite.browser.months": "януари,февруари,март,април,май,юни,юли,август,септември,октомври,ноември,декември",
+  "lite.browser.date": "{weekday}, {day} {month}",
   "lite.browser.crashed": "Тази страница спря да работи. Презаредете, за да опитате отново.",
   "lite.browser.lowMemory": "Този компютър има малко памет: дръжте малко отворени раздели.",
   "lite.browser.openLinkTab": "Отваряне на връзката в нов раздел",
   "lite.browser.downloadLink": "Изтегляне на връзката",
-  "lite.browser.recentSites": "Скорошни сайтове"
+  "lite.browser.recentSites": "Скорошни сайтове",
+  "lite.browser.startPage": "Начална страница"
 }

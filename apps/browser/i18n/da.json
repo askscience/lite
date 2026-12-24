@@ -175,12 +175,13 @@
   "plugin.browser.status.openHere": "Åbn siden",
   "plugin.browser.print.preparing": "Forbereder udskrivning…",
   "lite.browser.name": "Browser",
-  "lite.browser.weekdays": "man,tir,ons,tor,fre,lør,søn",
-  "lite.browser.months": "jan,feb,mar,apr,maj,jun,jul,aug,sep,okt,nov,dec",
-  "lite.browser.date": "{weekday} {day} {month}",
+  "lite.browser.weekdays": "mandag,tirsdag,onsdag,torsdag,fredag,lørdag,søndag",
+  "lite.browser.months": "januar,februar,marts,april,maj,juni,juli,august,september,oktober,november,december",
+  "lite.browser.date": "{weekday} {day}. {month}",
   "lite.browser.crashed": "Denne side holdt op med at virke. Genindlæs for at prøve igen.",
   "lite.browser.lowMemory": "Denne computer har lidt hukommelse: hold få faner åbne.",
   "lite.browser.openLinkTab": "Åbn link i ny fane",
   "lite.browser.downloadLink": "Download link",
-  "lite.browser.recentSites": "Seneste websteder"
+  "lite.browser.recentSites": "Seneste websteder",
+  "lite.browser.startPage": "Startside"
 }

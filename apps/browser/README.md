@@ -5,12 +5,19 @@ window whose tabs, address bar, menus, panels and start page are drawn by
 lite-ui in the Lite theme. Ported from LiteAura's `browser` plugin (see
 PORTING.md for the module by module account).
 
-- Tabs (a strip, or a tab count and a Tabs panel in compact mode under
-  700 px), window controls on the left, the address bar with suggestions from
-  history, bookmarks and the search engine (`suggest`), inline completion.
-- The start page: the date, the bookmark grid, one row of recent sites (the
-  latest visits, one per site; nothing suggested) and the related news (`news`:
-  Brave Search news for the topics the user searches, and the sites' feeds).
+- Two rows: the window controls and the open pages; back, forward, reload, the address
+  field (suggestions from history, bookmarks and the search engine (`suggest`), inline
+  completion), ad blocking, downloads, More (what is done with pages) and the gear (the
+  browser's choices). At 640 px and under only the chosen page has its name, and
+  downloads, the list of pages and More are in the gear's menu.
+- The window wears the tone of the tab shown: the start page's picture, a site's
+  `theme-color`, else its icon's color; neutral in private tabs and in plain greys. It
+  answers `tone ask|watch|unwatch` (`src/tone.rs`) as lite-ui's own windows do.
+- The start page: the time and the date over the desktop's picture, a search field (it
+  goes to the address bar), the bookmarks with a cell that adds one, the related news
+  with their pictures (`news`: Brave Search news for the topics the user searches, and
+  the sites' feeds; the pictures from public addresses only, kept in memory) and one row
+  of recent sites (the latest visits, one per site; nothing suggested).
 - History, bookmarks (star in the address bar), downloads (pause, resume,
   cancel, open), the password vault (locked by the login password), import
   from Firefox, LibreWolf, Chrome, Chromium, Brave, Edge, Vivaldi and Opera.
@@ -51,7 +58,8 @@ apps/browser/
           LiteAura's plugin context)
   qt/     shell.h, shell.cpp: the Qt part
   src/    the app: ffi.rs (the C ABI both ways), state.rs (tabs, events,
-          session), bar.rs (the chrome), home.rs (start page), popups.rs (menus,
+          session), bar.rs (the chrome), home.rs (start page), pictures.rs (its
+          pictures), tone.rs, popups.rs (menus,
           panels, suggestions, link preview), page.rs (scripts run in pages),
           worker.rs (tokio jobs), mcp.rs
 ```

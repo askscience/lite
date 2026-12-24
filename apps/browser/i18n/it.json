@@ -175,8 +175,8 @@
   "plugin.browser.status.openHere": "Apri la pagina",
   "plugin.browser.print.preparing": "Preparazione della stampa…",
   "lite.browser.name": "Browser",
-  "lite.browser.weekdays": "lun,mar,mer,gio,ven,sab,dom",
-  "lite.browser.months": "gen,feb,mar,apr,mag,giu,lug,ago,set,ott,nov,dic",
+  "lite.browser.weekdays": "lunedì,martedì,mercoledì,giovedì,venerdì,sabato,domenica",
+  "lite.browser.months": "gennaio,febbraio,marzo,aprile,maggio,giugno,luglio,agosto,settembre,ottobre,novembre,dicembre",
   "lite.browser.date": "{weekday} {day} {month}",
   "plugin.browser.shield.onBlocked.many": "Blocco degli annunci: attivo, {count} bloccati",
   "plugin.browser.tabs.count.many": "{count} schede aperte",
@@ -184,5 +184,6 @@
   "lite.browser.lowMemory": "Questo computer ha poca memoria: tieni aperte poche schede.",
   "lite.browser.openLinkTab": "Apri link in una nuova scheda",
   "lite.browser.downloadLink": "Scarica link",
-  "lite.browser.recentSites": "Siti recenti"
+  "lite.browser.recentSites": "Siti recenti",
+  "lite.browser.startPage": "Pagina iniziale"
 }

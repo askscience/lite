@@ -175,12 +175,13 @@
   "plugin.browser.status.openHere": "Öppna sidan",
   "plugin.browser.print.preparing": "Förbereder utskrift…",
   "lite.browser.name": "Webbläsare",
-  "lite.browser.weekdays": "mån,tis,ons,tor,fre,lör,sön",
-  "lite.browser.months": "jan,feb,mar,apr,maj,jun,jul,aug,sep,okt,nov,dec",
+  "lite.browser.weekdays": "måndag,tisdag,onsdag,torsdag,fredag,lördag,söndag",
+  "lite.browser.months": "januari,februari,mars,april,maj,juni,juli,augusti,september,oktober,november,december",
   "lite.browser.date": "{weekday} {day} {month}",
   "lite.browser.crashed": "Den här sidan slutade fungera. Läs in igen för att försöka på nytt.",
   "lite.browser.lowMemory": "Den här datorn har lite minne: håll få flikar öppna.",
   "lite.browser.openLinkTab": "Öppna länk i ny flik",
   "lite.browser.downloadLink": "Ladda ned länk",
-  "lite.browser.recentSites": "Senaste webbplatser"
+  "lite.browser.recentSites": "Senaste webbplatser",
+  "lite.browser.startPage": "Startsida"
 }

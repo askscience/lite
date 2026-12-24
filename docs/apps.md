@@ -1102,9 +1102,11 @@ no picture of the page is ever made ([apps/browser/README.md](../apps/browser/RE
 
 - Tabs, incognito tabs, the address bar with suggestions and inline
   completion, back, forward, reload, the ad blocking shield with its count,
-  the bookmark star, downloads and the menu. Under 700 px one row: back, the
-  address, the tab count (a Tabs panel) and the menu.
-- The start page: date, bookmark grid, news related to the user's searches.
+  the bookmark star, downloads, More and the gear. At 640 px and under downloads,
+  the list of pages and More are in the gear's menu. The window wears the color of the
+  site shown, or of the start page's picture; private tabs are neutral.
+- The start page: the time over the desktop's picture, a search field, the bookmarks
+  and a cell that adds one, news related to the user's searches with their pictures.
 - Panels: History, Bookmarks, Downloads, Passwords (locked by the login
   password), Tabs, Import (Firefox, Chrome, Chromium, Brave, Edge, Vivaldi,
   Opera, LibreWolf).

@@ -175,14 +175,15 @@
   "plugin.browser.status.openHere": "Atvērt lapu",
   "plugin.browser.print.preparing": "Gatavo drukāšanu…",
   "lite.browser.name": "Pārlūks",
-  "lite.browser.weekdays": "P ,O ,T ,C ,Pk,S ,Sv",
-  "lite.browser.months": "jan,feb,mar,apr,mai,jūn,jūl,aug,sep,okt,nov,dec",
-  "lite.browser.date": "{weekday} {day} {month}",
+  "lite.browser.weekdays": "pirmdiena,otrdiena,trešdiena,ceturtdiena,piektdiena,sestdiena,svētdiena",
+  "lite.browser.months": "janvāris,februāris,marts,aprīlis,maijs,jūnijs,jūlijs,augusts,septembris,oktobris,novembris,decembris",
+  "lite.browser.date": "{weekday}, {day}. {month}",
   "plugin.browser.shield.onBlocked.zero": "Reklāmu bloķēšana: ieslēgta, bloķēti {count}",
   "plugin.browser.tabs.count.zero": "{count} atvērtu cilņu",
   "lite.browser.crashed": "Šī lapa pārstāja darboties. Pārlādējiet, lai mēģinātu vēlreiz.",
   "lite.browser.lowMemory": "Šim datoram ir maz atmiņas: turiet atvērtas tikai dažas cilnes.",
   "lite.browser.openLinkTab": "Atvērt saiti jaunā cilnē",
   "lite.browser.downloadLink": "Lejupielādēt saiti",
-  "lite.browser.recentSites": "Nesenās vietnes"
+  "lite.browser.recentSites": "Nesenās vietnes",
+  "lite.browser.startPage": "Sākumlapa"
 }

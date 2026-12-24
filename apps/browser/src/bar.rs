@@ -1,28 +1,36 @@
-//! The chrome: the tab strip with the window controls at its left, the
-//! toolbar (back, forward, reload, the address bar with the shield and the
-//! star, downloads, the menu), the find bar and the load progress line.
+//! The chrome, two rows on the page's tone: the window controls and the open pages; back,
+//! forward, reload, the address field and the browser's buttons (ad blocking, downloads,
+//! More, settings). Under them the find bar while it is open, and the load progress line.
 //!
-//! Narrow windows (lite-ui's compact rule, 700 px) put everything on one row:
-//! the controls, back, the address bar, a tab count that opens the tab list,
-//! and the menu, which then also holds forward, reload, downloads and the star.
+//! In a narrow window ([`chrome::NARROW`]) only the chosen page is named, and downloads,
+//! the star's twin, the list of pages and everything of More are in the menu of the gear.
 
+use lite_ui::access::{self, Info, Role};
 use lite_ui::button::IconButton;
 use lite_ui::canvas::{fill_rect, fill_rrect};
 use lite_ui::chrome::{self, Control};
-use lite_ui::color::fade;
 use lite_ui::geom::inside;
-use lite_ui::tabs::StripHit;
-use lite_ui::{feedback, field, i18n, theme, widgets, Canvas, Key, Weight, R};
+use lite_ui::tabs::{Mark, StripHit};
+use lite_ui::text::baseline;
+use lite_ui::{feedback, field, i18n, icon, theme, Canvas, Key, Weight, R};
 
 use crate::ffi::{self, a};
 use crate::popups::{self, PanelKind, Popup};
-use crate::state::Browser;
+use crate::state::{Browser, ADDRESS_SIZE};
 
-pub const STRIP_H: f32 = 38.0;
-pub const BAR_H: f32 = 44.0;
-pub const FIND_H: f32 = 40.0;
-const BTN: f32 = 32.0;
-const FIELD_H: f32 = 32.0;
+/// The two rows.
+pub const CHROME_H: f32 = 100.0;
+pub const FIND_H: f32 = 45.0;
+/// Where the rows' buttons are centered.
+const ROW1: f32 = lite_ui::top::CY;
+const ROW2: f32 = 72.0;
+const BTN: f32 = 34.0;
+const STEP: f32 = BTN + 4.0;
+/// The first button's center from the side.
+const SIDE: f32 = 31.0;
+const FIELD_H: f32 = 36.0;
+/// From the field's end to the text, past its icon.
+const FIELD_TEXT: f32 = 40.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Hit {
@@ -37,8 +45,10 @@ pub enum Hit {
     Shield,
     Star,
     Downloads,
+    /// More: what is done with pages.
     Menu,
-    TabCount,
+    /// The browser's choices.
+    Settings,
     FindField,
     FindPrev,
     FindNext,
@@ -46,7 +56,9 @@ pub enum Hit {
     /// An empty part of the chrome: drags the window.
     Drag,
     // The start page.
+    Ask,
     Bookmark(usize),
+    AddBookmark,
     Recent(usize),
     News(usize),
     NewsRefresh,
@@ -54,225 +66,225 @@ pub enum Hit {
     Row(usize),
     RowButton(usize, u8),
     HeadButton,
-    VaultField,
-    VaultSubmit,
+    /// The field of a panel that asks for something, and its button.
+    PanelField,
+    PanelSubmit,
 }
 
-/// The height of the tab strip and toolbar (without the find bar).
-pub fn chrome_height(b: &Browser) -> f32 {
-    if b.compact() {
-        BAR_H
-    } else {
-        STRIP_H + BAR_H
-    }
-}
-
-fn bar_y(b: &Browser) -> f32 {
-    if b.compact() {
-        0.0
-    } else {
-        STRIP_H
-    }
-}
-
-/// The y of the window controls' row.
 /// Whether (`x`, `y`) is on a window control.
 pub fn on_controls(b: &Browser, x: f32, y: f32) -> bool {
-    chrome::hit(b.w, controls_cy(b), x, y).is_some()
+    chrome::hit(b.w, ROW1, x, y).is_some()
 }
 
-fn controls_cy(b: &Browser) -> f32 {
+fn square(cx: f32, cy: f32) -> R {
+    (cx - BTN / 2.0, cy - BTN / 2.0, BTN, BTN)
+}
+
+/// The buttons after the address field, from the left.
+fn after(b: &Browser) -> &'static [Hit] {
     if b.compact() {
-        BAR_H / 2.0
+        &[Hit::Shield, Hit::Settings]
     } else {
-        STRIP_H / 2.0
+        &[Hit::Shield, Hit::Downloads, Hit::Menu, Hit::Settings]
     }
 }
 
-/// The address bar's rectangle (window coordinates).
+/// The address field (window coordinates).
 pub fn address_rect(b: &Browser) -> R {
-    let y = bar_y(b) + (BAR_H - FIELD_H) / 2.0;
-    let (x0, x1) = if b.compact() {
-        (chrome::INSET + BTN + 4.0, b.w - 8.0 - 2.0 * (BTN + 4.0))
-    } else {
-        (8.0 + 3.0 * (BTN + 4.0) + 4.0, b.w - 8.0 - 2.0 * (BTN + 4.0))
-    };
-    (x0, y, (x1 - x0).max(80.0), FIELD_H)
+    let x = SIDE + 2.0 * STEP + BTN / 2.0 + 12.0;
+    let end = b.w - SIDE - (after(b).len() - 1) as f32 * STEP - BTN / 2.0 - 12.0;
+    (x, ROW2 - FIELD_H / 2.0, (end - x).max(60.0), FIELD_H)
 }
 
-/// The address bar's text area: the field less the shield and the star.
-fn address_text_rect(b: &Browser) -> R {
-    let r = address_rect(b);
-    let icons = if b.compact() { 1.0 } else { 2.0 };
-    (r.0, r.1, r.2 - icons * 28.0, r.3)
+/// The names of the open pages.
+fn names(b: &Browser) -> Vec<String> {
+    b.tabs.iter().map(|t| t.label()).collect()
 }
 
 /// Lays the chrome out; returns its height.
 pub fn layout(b: &mut Browser) -> f32 {
     b.hits.clear();
-    let compact = b.compact();
-    let y = bar_y(b);
-    let cy = y + BAR_H / 2.0;
-    let mut push = |r: R, h: Hit| b.hits.push((r, h));
-    if !compact {
-        let labels: Vec<(String, bool)> = b.tabs.iter().map(|t| (t.label(), t.incognito)).collect();
-        let r = (chrome::INSET, 2.0, b.w - chrome::INSET - 8.0, STRIP_H - 4.0);
-        b.strip.layout(&b.text, r, labels.iter().map(|(l, d)| (l.as_str(), *d)), b.active, true);
-        for (r, h) in b.strip.parts() {
-            b.hits.push((
-                r,
-                match h {
-                    StripHit::Tab(i) => Hit::Tab(i),
-                    StripHit::Close(i) => Hit::TabClose(i),
-                    StripHit::Add => Hit::TabAdd,
-                },
-            ));
-        }
-        let mut push = |r: R, h: Hit| b.hits.push((r, h));
-        let mut x = 8.0;
-        for h in [Hit::Back, Hit::Forward, Hit::Reload] {
-            push((x, cy - BTN / 2.0, BTN, BTN), h);
-            x += BTN + 4.0;
-        }
-    } else {
-        push((chrome::INSET, cy - BTN / 2.0, BTN, BTN), Hit::Back);
+    let narrow = b.compact();
+    let names = names(b);
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    // 8 px after the controls, 2 in a narrow window.
+    let x = SIDE + STEP + BTN / 2.0 + if narrow { 6.0 } else { 12.0 };
+    b.strip.layout(&b.text, x, b.w - 14.0, ROW1, &names, b.active, narrow);
+    for (r, h) in b.strip.parts() {
+        b.hits.push((
+            r,
+            match h {
+                StripHit::Tab(i) => Hit::Tab(i),
+                StripHit::Close(i) => Hit::TabClose(i),
+                StripHit::Add => Hit::TabAdd,
+            },
+        ));
     }
     let ar = address_rect(b);
-    let text_r = address_text_rect(b);
+    let end = after(b);
+    let first = b.w - SIDE - (end.len() - 1) as f32 * STEP;
     let mut push = |r: R, h: Hit| b.hits.push((r, h));
-    let mut ix = ar.0 + ar.2 - 28.0;
-    if !compact {
-        push((ix, ar.1 + 2.0, 26.0, ar.3 - 4.0), Hit::Star);
-        ix -= 28.0;
+    for (i, h) in [Hit::Back, Hit::Forward, Hit::Reload].into_iter().enumerate() {
+        push(square(SIDE + i as f32 * STEP, ROW2), h);
     }
-    push((ix, ar.1 + 2.0, 26.0, ar.3 - 4.0), Hit::Shield);
-    push(text_r, Hit::Address);
-    let right = b.w - 8.0;
-    let second = if compact { Hit::TabCount } else { Hit::Downloads };
-    push((right - 2.0 * BTN - 4.0, cy - BTN / 2.0, BTN, BTN), second);
-    push((right - BTN, cy - BTN / 2.0, BTN, BTN), Hit::Menu);
-    let ccy = controls_cy(b);
-    let mut push = |r: R, h: Hit| b.hits.push((r, h));
+    for (i, h) in end.iter().enumerate() {
+        push(square(first + i as f32 * STEP, ROW2), *h);
+    }
+    push(ar, Hit::Address);
+    let star = b.tab().is_some_and(|t| !t.is_home());
+    if star {
+        b.hits.push(((ar.0 + ar.2 - 23.0 - 14.0, ar.1 + 4.0, 28.0, ar.3 - 8.0), Hit::Star));
+    }
     for c in Control::ALL {
-        push(chrome::rect(c, b.w, ccy), Hit::Ctl(c));
+        b.hits.push((chrome::rect(c, b.w, ROW1), Hit::Ctl(c)));
     }
-    let tr = address_text_rect(b);
-    b.address.set_rect(tr, &b.text);
-    let h = chrome_height(b);
+    let tail = if star { 40.0 } else { 16.0 };
+    b.address.set_rect((ar.0 + FIELD_TEXT, ar.1, (ar.2 - FIELD_TEXT - tail).max(20.0), ar.3), &b.text);
     if let Some(f) = b.find.as_mut() {
-        let fy = h;
-        let fr = (8.0, fy + 4.0, (b.w * 0.4).clamp(160.0, 360.0), FIELD_H);
-        f.field.set_rect(fr, &b.text);
+        let cy = CHROME_H + FIELD_H / 2.0;
+        // The field, then its count and the arrows; the cross under the gear.
+        let fr = (14.0, CHROME_H, (b.w - 28.0 - 3.0 * STEP - 96.0).clamp(120.0, 420.0), FIELD_H);
+        f.field.set_rect((fr.0 + FIELD_TEXT, fr.1, fr.2 - FIELD_TEXT - 16.0, fr.3), &b.text);
         b.hits.push((fr, Hit::FindField));
-        let mut x = fr.0 + fr.2 + 8.0 + 90.0;
-        for hh in [Hit::FindPrev, Hit::FindNext] {
-            b.hits.push(((x, fy + (FIND_H - BTN) / 2.0, BTN, BTN), hh));
-            x += BTN + 4.0;
+        let mut x = fr.0 + fr.2 + 96.0 + BTN / 2.0;
+        for h in [Hit::FindPrev, Hit::FindNext] {
+            b.hits.push((square(x, cy), h));
+            x += STEP;
         }
-        b.hits.push(((b.w - 8.0 - BTN, fy + (FIND_H - BTN) / 2.0, BTN, BTN), Hit::FindClose));
+        b.hits.push((square(b.w - SIDE, cy), Hit::FindClose));
     }
     if b.page_fullscreen {
         return 0.0;
     }
-    h
+    CHROME_H
 }
 
 fn col(k: &str) -> lite_ui::tiny_skia::Color {
     theme::current().color(k)
 }
 
-/// A toolbar button.
-fn tool(name: &str) -> IconButton<'_> {
-    IconButton::new(name).corner(10.0).size(18.0)
+/// An address as it is read: the site, then the rest of it.
+fn address_parts(url: &str) -> (String, String) {
+    match url::Url::parse(url) {
+        Ok(u) if matches!(u.scheme(), "http" | "https") => {
+            let host = u.host_str().unwrap_or("");
+            let host = host.strip_prefix("www.").unwrap_or(host);
+            let port = u.port().map(|p| format!(":{p}")).unwrap_or_default();
+            let mut rest = u.path().trim_end_matches('/').to_string();
+            if let Some(q) = u.query() {
+                rest.push('?');
+                rest.push_str(q);
+            }
+            (format!("{host}{port}"), rest)
+        }
+        _ => (String::new(), url.to_string()),
+    }
+}
+
+/// The ground of a field, and the ring of the one with the keyboard.
+fn field_ground(cv: &mut Canvas, r: R, focused: bool) {
+    let radius = theme::current().pill(r.3);
+    if focused {
+        field::frame(cv, r, radius, true);
+    } else {
+        fill_rrect(cv, r.0, r.1, r.2, r.3, radius, col("palette.soft"));
+    }
+}
+
+fn paint_address(b: &mut Browser, cv: &mut Canvas) {
+    let ar = address_rect(b);
+    let focused = b.address.focused;
+    let placeholder = i18n::t("plugin.browser.toolbar.address");
+    field_ground(cv, ar, focused);
+    let (fg, muted) = (col("palette.text"), col("palette.muted"));
+    let url = b.tab().filter(|t| !t.is_home()).map(|t| t.url.clone()).unwrap_or_default();
+    let mark = if focused || url.is_empty() {
+        "ui/search"
+    } else if url.starts_with("https:") {
+        "ui/lock"
+    } else {
+        "ui/globe"
+    };
+    icon::draw(cv, mark, ar.0 + 23.5, ar.1 + ar.3 / 2.0, 16.0, if focused { fg } else { muted });
+    if focused {
+        b.address.paint(cv, &mut b.text, placeholder);
+        return;
+    }
+    access::add(cv, ar, || Info::new(Role::Field, placeholder));
+    let tr = b.address.rect();
+    let y = baseline(ar.1, ar.3, ADDRESS_SIZE);
+    if url.is_empty() {
+        b.text.draw_fit(cv, placeholder, tr.0, y, ADDRESS_SIZE, Weight::Regular, muted, tr.2);
+        return;
+    }
+    let (host, rest) = address_parts(&url);
+    let end = b.text.draw_fit(cv, &host, tr.0, y, ADDRESS_SIZE, Weight::Medium, fg, tr.2);
+    let room = tr.0 + tr.2 - end;
+    if room > 12.0 && !rest.is_empty() {
+        b.text.draw_fit(cv, &rest, end, y, ADDRESS_SIZE, Weight::Regular, muted, room);
+    }
 }
 
 pub fn paint(b: &mut Browser, cv: &mut Canvas) {
     let w = b.w;
-    let th = theme::current();
-    let total = chrome_height(b) + if b.find.is_some() { FIND_H } else { 0.0 };
-    lite_ui::hosted::fill_body(cv, th.color("palette.panel"));
-    let incognito = b.tab().is_some_and(|t| t.incognito);
-    if incognito {
-        // A private tab tints the toolbar, as LiteAura's does.
-        fill_rect(cv, 0.0, bar_y(b), w, BAR_H, fade(col("palette.accent"), 0.10));
-    }
-    let hit_r = |h: Hit| b.hits.iter().find(|(_, x)| *x == h).map(|(r, _)| *r);
-    let fx = |h: Hit| b.fx.get(h);
-    // Window controls.
+    let total = CHROME_H + if b.find.is_some() { FIND_H } else { 0.0 };
+    lite_ui::hosted::fill_body(cv, col("palette.tone"));
     let hover_ctl = match b.fx.current() {
         Some(Hit::Ctl(c)) => Some(c),
         _ => None,
     };
-    chrome::paint(cv, b.w, controls_cy(b), ffi::is_fullscreen(), hover_ctl);
-    let tab = b.tab();
-    let (back, fwd, loading, progress) = tab.map(|t| (t.back, t.forward, t.loading, t.progress)).unwrap_or_default();
-    if !b.compact() {
-        let fxs = &b.fx;
-        b.strip.paint(cv, &mut b.text, b.active, |h| match h {
+    chrome::paint(cv, b.w, ROW1, ffi::is_fullscreen(), hover_ctl);
+    {
+        let names = names(b);
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let (tabs, fxs) = (&b.tabs, &b.fx);
+        let mark = |i: usize| match &tabs[i] {
+            t if t.incognito => Mark::Icon("ui/incognito"),
+            t if t.is_home() => Mark::Icon("ui/home"),
+            t => t.icon.as_ref().map_or(Mark::Letter, Mark::Picture),
+        };
+        b.strip.paint(cv, &mut b.text, &names, mark, |h| match h {
             StripHit::Tab(i) => fxs.get(Hit::Tab(i)),
             StripHit::Close(i) => fxs.get(Hit::TabClose(i)),
             StripHit::Add => fxs.get(Hit::TabAdd),
         });
-        if let Some(r) = hit_r(Hit::Back) {
-            tool("ui/arrow-left").disabled(!back).paint(cv, r, fx(Hit::Back));
-        }
-        if let Some(r) = hit_r(Hit::Forward) {
-            tool("ui/forward").disabled(!fwd).paint(cv, r, fx(Hit::Forward));
-        }
-        if let Some(r) = hit_r(Hit::Reload) {
-            tool(if loading { "ui/close" } else { "ui/refresh" }).paint(cv, r, fx(Hit::Reload));
-        }
-        if let Some(r) = hit_r(Hit::Downloads) {
-            let running: Vec<_> = b.downloads.iter().filter(|d| d.active()).collect();
-            tool("ui/download").active(!running.is_empty()).paint(cv, r, fx(Hit::Downloads));
-            if !running.is_empty() {
-                let (got, all): (f64, f64) = running.iter().fold((0.0, 0.0), |(g, t), d| (g + d.received(), t + d.total()));
-                let frac = if all > 0.0 { (got / all) as f32 } else { 0.0 };
-                feedback::progress(cv, (r.0 + 6.0, r.1 + r.3 - 4.0, r.2 - 12.0, 2.0), frac, false);
-            }
-        }
-    } else {
-        if let Some(r) = hit_r(Hit::Back) {
-            tool("ui/arrow-left").disabled(!back).paint(cv, r, fx(Hit::Back));
-        }
-        if let Some(r) = hit_r(Hit::TabCount) {
-            widgets::highlight(cv, r, 10.0, 0.10, fx(Hit::TabCount));
-            let n = b.tabs.len().to_string();
-            let inner = (r.0 + 7.0, r.1 + 7.0, r.2 - 14.0, r.3 - 14.0);
-            fill_rrect(cv, inner.0, inner.1, inner.2, inner.3, 4.0, col("style.edge"));
-            fill_rrect(cv, inner.0 + 1.5, inner.1 + 1.5, inner.2 - 3.0, inner.3 - 3.0, 3.0, col("palette.panel"));
-            b.text.draw_center(cv, &n, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0 + 4.0, 11.0, Weight::Medium, col("palette.text"));
+    }
+    let (back, fwd, loading, progress) = b.tab().map(|t| (t.back, t.forward, t.loading, t.progress)).unwrap_or_default();
+    let running: Vec<_> = b.downloads.iter().filter(|d| d.active()).collect();
+    for (r, h) in &b.hits {
+        let button = match h {
+            Hit::Back => IconButton::new("ui/arrow-left").disabled(!back),
+            Hit::Forward => IconButton::new("ui/forward").disabled(!fwd),
+            Hit::Reload => IconButton::new(if loading { "ui/close" } else { "ui/refresh" }),
+            // Faint while nothing is blocked.
+            Hit::Shield if b.settings.adblock => IconButton::new("ui/shield"),
+            Hit::Shield => IconButton::new("ui/shield").color(col("palette.faint")),
+            Hit::Downloads => IconButton::new("ui/download").active(!running.is_empty()),
+            Hit::Menu => IconButton::new("ui/more"),
+            Hit::Settings => IconButton::new("ui/settings").active(b.compact() && !running.is_empty()),
+            Hit::FindPrev => IconButton::new("ui/chevron-up"),
+            Hit::FindNext => IconButton::new("ui/chevron-down"),
+            Hit::FindClose => IconButton::new("ui/close"),
+            _ => continue,
+        };
+        button.paint(cv, *r, b.fx.get(*h));
+        if *h == Hit::Downloads && !running.is_empty() {
+            let (got, all): (f64, f64) = running.iter().fold((0.0, 0.0), |(g, t), d| (g + d.received(), t + d.total()));
+            let frac = if all > 0.0 { (got / all) as f32 } else { 0.0 };
+            feedback::progress(cv, (r.0 + 7.0, r.1 + r.3 - 3.0, r.2 - 14.0, 2.0), frac, false);
         }
     }
-    if let Some(r) = hit_r(Hit::Menu) {
-        tool("ui/more").active(matches!(b.popup, Some(Popup::Menu { .. }))).paint(cv, r, fx(Hit::Menu));
+    paint_address(b, cv);
+    if let Some((r, _)) = b.hits.iter().find(|(_, h)| *h == Hit::Star) {
+        let star = IconButton::new("ui/star").size(16.0).active(b.is_bookmarked());
+        let star = if b.is_bookmarked() { star } else { star.color(col("palette.muted")) };
+        star.paint(cv, *r, b.fx.get(Hit::Star));
     }
-    // The address bar.
-    let ar = address_rect(b);
-    let placeholder = i18n::t("plugin.browser.toolbar.address");
-    {
-        // The frame covers the whole field; the text area stops before the icons.
-        let radius = th.num("style.control_radius").min(ar.3 / 2.0);
-        let focused = b.address.focused;
-        field::frame(cv, ar, radius, focused);
-        b.address.style.framed = false;
-        b.address.paint(cv, &mut b.text, placeholder);
-    }
-    if let Some(r) = hit_r(Hit::Shield) {
-        let on = b.settings.adblock;
-        tool("ui/shield").active(on).paint(cv, r, fx(Hit::Shield));
-    }
-    if let Some(r) = hit_r(Hit::Star) {
-        let marked = b.is_bookmarked();
-        let home = b.tab().is_none_or(|t| t.is_home());
-        tool("ui/star").active(marked).disabled(home).paint(cv, r, fx(Hit::Star));
-    }
-    // The find bar.
-    let base = chrome_height(b);
     if let Some(f) = b.find.as_ref() {
-        fill_rect(cv, 0.0, base, w, 1.0, col("style.edge"));
+        let fr = b.hits.iter().find(|(_, h)| *h == Hit::FindField).map(|(r, _)| *r).unwrap_or_default();
+        field_ground(cv, fr, f.field.focused);
+        icon::draw(cv, "ui/search", fr.0 + 23.5, fr.1 + fr.3 / 2.0, 16.0, col(if f.field.focused { "palette.text" } else { "palette.muted" }));
         f.field.paint(cv, &mut b.text, i18n::t("plugin.browser.find.placeholder"));
-        let fr = f.field.rect();
         let label = if f.field.is_empty() {
             String::new()
         } else if f.count == 0 {
@@ -280,24 +292,16 @@ pub fn paint(b: &mut Browser, cv: &mut Canvas) {
         } else {
             i18n::tf("plugin.browser.find.count", &[("index", &f.index.max(1).to_string()), ("count", &f.count.to_string())])
         };
-        b.text.draw_fit(cv, &label, fr.0 + fr.2 + 10.0, base + FIND_H / 2.0 + 4.5, 12.0, Weight::Mono, col("palette.muted"), 84.0);
-        for (h, name) in [(Hit::FindPrev, "ui/chevron-up"), (Hit::FindNext, "ui/chevron-down"), (Hit::FindClose, "ui/close")] {
-            if let Some(r) = hit_r(h) {
-                tool(name).paint(cv, r, fx(h));
-            }
-        }
+        b.text.draw_fit(cv, &label, fr.0 + fr.2 + 12.0, baseline(fr.1, fr.3, 12.5), 12.5, Weight::Regular, col("palette.muted"), 80.0);
     }
-    // The hairline under the chrome and the load progress over it.
-    fill_rect(cv, 0.0, total - 1.0, w, 1.0, col("style.edge"));
+    // The load progress, along the lower edge.
     if loading {
-        let p = progress.max(0.05);
-        fill_rect(cv, 0.0, total - 3.0, (w * p).round(), 2.0, col("palette.accent"));
+        fill_rect(cv, 0.0, total - 2.0, (w * progress.max(0.05)).round(), 2.0, col("palette.accent"));
     }
-    // A toast over the chrome when the page is a web page (the start page shows its own).
+    // A toast over the chrome when a site is shown (the start page shows its own).
     if b.tab().is_some_and(|t| !t.is_home()) && b.toast.shown() {
         let r = b.toast.place(&b.text, w, total + 40.0);
-        let r = (r.0, bar_y(b) + (BAR_H - 34.0) / 2.0, r.2, 34.0);
-        b.toast.rect = Some(r);
+        b.toast.rect = Some((r.0, ROW2 - r.3 / 2.0, r.2, r.3));
         b.toast.paint(cv, &mut b.text);
     }
 }
@@ -407,13 +411,12 @@ pub fn press(b: &mut Browser, h: Hit) {
         }
         Hit::Star => b.toggle_bookmark(),
         Hit::Downloads => toggle_panel(b, PanelKind::Downloads),
-        Hit::TabCount => toggle_panel(b, PanelKind::Tabs),
-        Hit::Menu => {
+        Hit::Menu | Hit::Settings => {
             if matches!(b.popup, Some(Popup::Menu { .. })) {
                 b.close_popup();
             } else {
-                let anchor = b.hits.iter().find(|(_, x)| *x == Hit::Menu).map(|(r, _)| *r).unwrap_or_default();
-                popups::open_main_menu(b, anchor);
+                let anchor = b.hits.iter().find(|(_, x)| *x == h).map(|(r, _)| *r).unwrap_or_default();
+                popups::open_menu(b, h, anchor);
             }
         }
         Hit::FindPrev => b.find_step(true),
@@ -457,5 +460,18 @@ impl Browser {
         if let Some(f) = self.find.as_mut() {
             f.field.focused = false;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_address_shows_its_site_first() {
+        let parts = |u| address_parts(u);
+        assert_eq!(parts("https://www.example.org/a/b?q=1"), ("example.org".into(), "/a/b?q=1".into()));
+        assert_eq!(parts("http://localhost:8080/"), ("localhost:8080".into(), String::new()));
+        assert_eq!(parts("file:///tmp/x.html"), (String::new(), "file:///tmp/x.html".into()));
     }
 }

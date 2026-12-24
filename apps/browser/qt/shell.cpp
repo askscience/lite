@@ -931,7 +931,7 @@ int lbh_run(int argc, char **argv, const lb_config *cfg) {
     box->setContentsMargins(0, 0, 0, 0);
     box->setSpacing(0);
     g->chrome = new LiteSurface(LB_CHROME, win);
-    g->chrome->setFixedHeight(84);
+    g->chrome->setFixedHeight(100);
     g->stack = new QStackedWidget(win);
     // Its pages cover it: the window's frame is not repainted under them.
     g->stack->setAttribute(Qt::WA_OpaquePaintEvent);

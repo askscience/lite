@@ -3597,6 +3597,7 @@ version = "0.5.0"
 dependencies = [
  "cc",
  "chrono",
+ "image 0.24.9",
  "lite-browser-core",
  "lite-compat",
  "lite-core",

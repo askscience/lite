@@ -175,9 +175,9 @@
   "plugin.browser.status.openHere": "Открыть страницу",
   "plugin.browser.print.preparing": "Подготовка к печати…",
   "lite.browser.name": "Браузер",
-  "lite.browser.weekdays": "Пн,Вт,Ср,Чт,Пт,Сб,Вс",
-  "lite.browser.months": "янв,фев,мар,апр,мая,июн,июл,авг,сен,окт,ноя,дек",
-  "lite.browser.date": "{weekday} {day} {month}",
+  "lite.browser.weekdays": "понедельник,вторник,среда,четверг,пятница,суббота,воскресенье",
+  "lite.browser.months": "января,февраля,марта,апреля,мая,июня,июля,августа,сентября,октября,ноября,декабря",
+  "lite.browser.date": "{weekday}, {day} {month}",
   "plugin.browser.shield.onBlocked.few": "Блокировка рекламы: вкл., заблокировано {count} элемента",
   "plugin.browser.shield.onBlocked.many": "Блокировка рекламы: вкл., заблокировано {count} элементов",
   "plugin.browser.tabs.count.few": "{count} открытые вкладки",
@@ -186,5 +186,6 @@
   "lite.browser.lowMemory": "У этого компьютера мало памяти: держите открытыми немного вкладок.",
   "lite.browser.openLinkTab": "Открыть ссылку в новой вкладке",
   "lite.browser.downloadLink": "Скачать по ссылке",
-  "lite.browser.recentSites": "Недавние сайты"
+  "lite.browser.recentSites": "Недавние сайты",
+  "lite.browser.startPage": "Начальная страница"
 }
