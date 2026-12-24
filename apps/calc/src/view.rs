@@ -105,6 +105,7 @@ pub fn status(me: &Calc) -> (String, String) {
     let (r, c) = me.active;
     let left = if b.is_cell() {
         match me.d.value(r, c) {
+            Some(Value::Error(e @ lite_calc_core::engine::ErrorKind::Spill)) => e.code().to_string(),
             Some(Value::Error(e)) => {
                 let k = match e.code() {
                     "#DIV/0!" => "div0",

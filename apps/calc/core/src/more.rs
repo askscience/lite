@@ -61,7 +61,7 @@ pub fn takes_list(name: &str) -> bool {
 pub fn answers_list(name: &str) -> bool {
     matches!(
         name,
-        "TRANSPOSE" | "MMULT" | "MINVERSE" | "MUNIT" | "FREQUENCY" | "MODE.MULT" | "SORT" | "SORTBY" | "UNIQUE" | "FILTER" | "SEQUENCE" | "RANDARRAY" | "LINEST" | "LOGEST" | "TREND" | "GROWTH" | "VSTACK" | "HSTACK" | "TAKE" | "DROP"
+        "ANCHORARRAY" | "TRANSPOSE" | "MMULT" | "MINVERSE" | "MUNIT" | "FREQUENCY" | "MODE.MULT" | "SORT" | "SORTBY" | "UNIQUE" | "FILTER" | "SEQUENCE" | "RANDARRAY" | "LINEST" | "LOGEST" | "TREND" | "GROWTH" | "VSTACK" | "HSTACK" | "TAKE" | "DROP"
             | "CHOOSECOLS" | "CHOOSEROWS" | "TOCOL" | "TOROW" | "WRAPROWS" | "WRAPCOLS" | "TEXTSPLIT"
     )
 }
@@ -75,7 +75,7 @@ pub(crate) fn answers(name: &str, args: &[Expr]) -> bool {
 /// the values.
 pub fn spread(wb: &crate::workbook::Workbook, values: &[std::collections::BTreeMap<String, Value>], sheet: usize, at: crate::engine::Pos, raw: &str) -> Option<(u32, u32, Vec<Value>)> {
     let body = raw.trim_start().strip_prefix('=')?;
-    if !answers_list(body.split('(').next()?.trim().to_uppercase().as_str()) {
+    if !answers_list(body.split('(').next()?.trim().to_uppercase().as_str()) && !matches!(&crate::engine::formula_pieces(body.trim())[..], [crate::engine::Piece::Ref { .. }, crate::engine::Piece::Text(t)] if t == "#") {
         return None;
     }
     let (rows, cols, v) = crate::eval::with_values(wb, values, None, |ev| ev.work_out_list(body, crate::engine::Key::at(sheet as u16, at)))?;
@@ -334,6 +334,7 @@ pub fn of_one(name: &str, v: &[&Value]) -> Out<Value> {
             ErrorKind::NA => (7.0, 32767.0),
             ErrorKind::Circ => (8.0, 522.0),
             ErrorKind::Parse => (3.0, 501.0),
+            ErrorKind::Spill => (9.0, 32767.0),
         };
         return Ok(Value::Number(if name == "ERRORTYPE" { office } else { excel }));
     }

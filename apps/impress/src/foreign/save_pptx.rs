@@ -13,7 +13,7 @@ use lite_office::xml::{attrs, escape, escape_attr, set_attr, unescape, Edits, Xm
 
 use super::bit::Bit;
 use super::pptx::{self, down, num, PT};
-use super::{linked, rels, rels_path, shape_id, Affine, Parts, Rel};
+use super::{change, linked, rels, rels_path, shape_id, timing, Affine, Parts, Rel};
 use crate::deck::{Pictures, State};
 
 const REL_EXT: &str = "http://schemas.openxmlformats.org/officeDocument/2006/extended-properties";
@@ -887,7 +887,8 @@ impl<'a> Save<'a> {
                 let s = self.xfrm("a:xfrm", q, &group);
                 b.set(&["a:xfrm"], &[&GEO[..], &FILLS, &["a:ln"], &EFFECTS].concat(), &s);
             }
-            if was.geo != m.geo {
+            // On another layout it no longer has the form of the place it filled.
+            if was.geo != m.geo || (o.full && !DeckSlide::is_line(q) && !GEO.iter().any(|g| b.child(&[g]).is_some())) {
                 let s = self.geometry(&m, q.w.abs(), q.h.abs());
                 b.set(&GEO, &[&FILLS[..], &["a:ln"], &EFFECTS].concat(), &s);
             }
@@ -988,6 +989,23 @@ impl<'a> Save<'a> {
         let link = rels.to(tag.1, &part, false);
         let own = rels.of_kind("http://schemas.microsoft.com/office/2007/relationships", "media", &part);
         Some(format!("<{} r:link=\"{link}\"/><p:extLst><p:ext uri=\"{{DAA4B4D4-6D71-4841-9C94-3DE7FCFB9230}}\"><p14:media xmlns:p14=\"http://schemas.microsoft.com/office/powerpoint/2010/main\" r:embed=\"{own}\"/></p:ext></p:extLst>", tag.0))
+    }
+
+    /// The sound of an effect: the id that leads to it, and its name.
+    fn sound(&mut self, from: &str, rels: &mut Rels) -> Option<(String, String)> {
+        let name = from.rsplit(['/', '\\']).next()?.to_string();
+        let Some(data) = self.films.and_then(|p| p.get(from)).cloned() else {
+            return super::beyond(from).then(|| (rels.to("audio", from.strip_prefix("../").unwrap_or(from), true), name));
+        };
+        let known = self.parts.iter().find(|(n, d)| n.starts_with("ppt/media/") && **d == data).map(|p| p.0.clone());
+        let part = known.unwrap_or_else(|| {
+            let ext = name.rsplit_once('.').map_or("wav", |p| p.1).to_ascii_lowercase();
+            let part = self.free("ppt/media/media", &ext);
+            self.parts.insert(part.clone(), data);
+            self.of_type(&part, film_type(&ext).0, Some(&ext));
+            part
+        });
+        Some((rels.to("audio", &part, false), name))
     }
 
     /// What an object of another program holds, as a part of this file: the element that
@@ -1149,6 +1167,7 @@ impl<'a> Save<'a> {
         let tree = down(&x, 0, &["p:cSld", "p:spTree"])?;
         let by: HashMap<usize, &Element> = was.elements.iter().filter_map(|e| Some((e.more.as_ref()?.src, e))).collect();
         let mut next = x.els.iter().enumerate().filter(|(e, _)| x.local(*e) == "cNvPr").filter_map(|(e, _)| x.attr(e, "id")?.parse::<u32>().ok()).max().unwrap_or(1);
+        let known = next;
         let holders: &[Element] = base.design.as_ref().and_then(|d| d.looks.get(more.look)).map_or(&[], |l| &l.holders);
         let mut ed = Edits::default();
         let mut used: HashSet<usize> = HashSet::new();
@@ -1192,7 +1211,7 @@ impl<'a> Save<'a> {
         }
         timing(&x, was, s, &gone, &mut ed);
         if was.base.transition != s.base.transition {
-            transition(&x, &s.base.transition, &mut ed);
+            transition(&x, s, &mut ed);
         }
         let hidden = was.more.as_ref().is_some_and(|m| m.hidden);
         if hidden != more.hidden {
@@ -1205,7 +1224,7 @@ impl<'a> Save<'a> {
             for (u, t) in &added {
                 put(&mut ed, *u, t);
             }
-            return ed.outermost().apply(src);
+            return ed.outermost().apply(src).map(|t| players(t, known));
         }
         // Another order: each place takes the object that is now there.
         let ed = ed.outermost();
@@ -1222,7 +1241,7 @@ impl<'a> Save<'a> {
         // The edits elsewhere: objects taken off, steps, the transition.
         let mut all = ed;
         all.append(moved);
-        all.outermost().apply(src)
+        all.outermost().apply(src).map(|t| players(t, known))
     }
 
     /// A slide that is not in the file.
@@ -1235,16 +1254,19 @@ impl<'a> Save<'a> {
         let mut shapes = String::new();
         // The ids the objects get, for the steps that bring them in.
         let mut ids: Vec<Option<(u32, bool)>> = Vec::new();
+        let mut groups: HashMap<usize, u32> = HashMap::new();
         let mut group = NEW;
         for (k, e) in s.elements.iter().enumerate() {
             let new = e.more.as_ref().is_none_or(|m| m.src == NEW);
-            let unit = e.more.as_ref().filter(|_| new).map_or(NEW, |m| m.unit);
+            // A place of the layout stands by itself.
+            let unit = e.more.as_ref().filter(|m| new && m.holder.is_none()).map_or(NEW, |m| m.unit);
             if unit != group {
                 if group != NEW {
                     shapes.push_str("</p:grpSp>");
                 }
                 if unit != NEW {
                     next += 1;
+                    groups.insert(unit, next);
                     shapes.push_str(&self.grouped(next, s.elements[k..].iter().take_while(|e| e.more.as_ref().is_some_and(|m| m.unit == unit))));
                 }
                 group = unit;
@@ -1266,9 +1288,22 @@ impl<'a> Save<'a> {
             shapes.push_str(&self.made(e, next, &[], rels).replacen("<p:cNvPr ", "<p:cNvPr hidden=\"1\" ", 1));
         }
         self.remarks(&more.comments, rels);
-        let steps = steps(&more.builds, &ids);
+        let steps = match &more.timing {
+            Some(t) => {
+                let id = |a: &Aim| if a.group { groups.get(&a.what).map(|g| (*g, false)) } else { ids.get(a.what).copied().flatten() };
+                let mut sound = |from: &str| self.sound(from, rels);
+                timing::ToPptx::new(&id, &mut sound).whole(&t.root)
+            }
+            None => steps(&more.builds, &ids),
+        };
+        let change = change::wanted(more.change.as_deref(), &s.base.transition);
+        let sound = match change.sound.as_deref().and_then(|from| self.sound(from, rels)) {
+            Some((id, name)) => format!("<p:sndAc><p:stSnd{}><p:snd r:embed=\"{id}\" name=\"{}\"/></p:stSnd></p:sndAc>", if change.looped { " loop=\"1\"" } else { "" }, escape_attr(&name)),
+            None if change.quiet => "<p:sndAc><p:endSnd/></p:sndAc>".into(),
+            None => String::new(),
+        };
         let ground = more.ground.as_ref().map(|g| format!("<p:bg><p:bgPr>{}<a:effectLst/></p:bgPr></p:bg>", self.fill(g, rels))).unwrap_or_default();
-        Some(format!("{DECL}<p:sld {NS}{}><p:cSld>{ground}<p:spTree>{GROUP}{shapes}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>{}{steps}</p:sld>", format!("{}{}", if more.shapes { "" } else { " showMasterSp=\"0\"" }, if more.hidden { " show=\"0\"" } else { "" }), transition_xml(&s.base.transition)))
+        Some(players(format!("{DECL}<p:sld {NS}{}><p:cSld>{ground}<p:spTree>{GROUP}{shapes}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>{}{steps}</p:sld>", format!("{}{}", if more.shapes { "" } else { " showMasterSp=\"0\"" }, if more.hidden { " show=\"0\"" } else { "" }), change::pptx(&change, &sound)), 0))
     }
 
     /// The head of a group around `all`, in the page's own coordinates.
@@ -1834,24 +1869,63 @@ fn steps(builds: &[Vec<(usize, Option<usize>)>], ids: &[Option<(u32, bool)>]) ->
     format!("<p:timing><p:tnLst><p:par><p:cTn id=\"1\" dur=\"indefinite\" restart=\"never\" nodeType=\"tmRoot\"><p:childTnLst><p:seq concurrent=\"1\" nextAc=\"seek\"><p:cTn id=\"2\" dur=\"indefinite\" nodeType=\"mainSeq\"><p:childTnLst>{clicks}</p:childTnLst></p:cTn>{}{}</p:seq></p:childTnLst></p:cTn></p:par></p:tnLst>{list}</p:timing>", cond("prevCondLst", "onPrev"), cond("nextCondLst", "onNext"))
 }
 
-fn transition_xml(name: &str) -> &'static str {
-    match name {
-        "fade" => "<p:transition spd=\"med\"><p:fade/></p:transition>",
-        "slide" => "<p:transition spd=\"med\"><p:cover dir=\"l\"/></p:transition>",
-        "push" => "<p:transition spd=\"med\"><p:push dir=\"l\"/></p:transition>",
-        "zoom" => "<p:transition spd=\"med\"><p:zoom/></p:transition>",
-        _ => "",
+/// PowerPoint plays a film or a sound of a slide only when the slide's times have a player
+/// for it: those with a number above `known` that have none get one.
+fn players(slide: String, known: u32) -> String {
+    if !["<a:videoFile", "<a:audioFile"].iter().any(|t| slide.contains(t)) {
+        return slide;
     }
+    add_players(&slide, known).unwrap_or(slide)
 }
 
-fn transition(x: &Xml, to: &str, ed: &mut Edits) {
+fn add_players(slide: &str, known: u32) -> Option<String> {
+    let x = Xml::parse(slide)?;
+    let mut next = x.named("p:cTn").filter_map(|c| x.attr(c, "id")?.parse::<u32>().ok()).max().unwrap_or(0);
+    let list = x.named("p:timing").find_map(|t| {
+        let par = x.child(x.child(t, "p:tnLst")?, "p:par")?;
+        x.child(x.child(par, "p:cTn")?, "p:childTnLst")
+    });
+    if list.is_none() {
+        if x.named("p:timing").next().is_some() {
+            return None;
+        }
+        next = next.max(1);
+    }
+    let has: HashSet<String> = x.named("p:cMediaNode").flat_map(|m| x.inside(m).filter(|t| x.name(*t) == "p:spTgt")).filter_map(|t| x.attr(t, "spid").map(|v| v.into_owned())).collect();
+    let mut out = String::new();
+    for p in x.named("p:pic") {
+        let Some(kind) = x.inside(p).find_map(|c| match x.name(c) { "a:videoFile" => Some("video"), "a:audioFile" => Some("audio"), _ => None }) else { continue };
+        let Some(id) = shape_id(&x, p).filter(|i| !has.contains(i) && i.parse::<u32>().is_ok_and(|i| i > known)) else { continue };
+        next += 1;
+        out.push_str(&format!("<p:{kind}><p:cMediaNode vol=\"80000\"><p:cTn id=\"{next}\" fill=\"hold\" display=\"0\"><p:stCondLst><p:cond delay=\"indefinite\"/></p:stCondLst></p:cTn><p:tgtEl><p:spTgt spid=\"{id}\"/></p:tgtEl></p:cMediaNode></p:{kind}>"));
+    }
+    if out.is_empty() {
+        return None;
+    }
+    let mut ed = Edits::default();
+    match list {
+        Some(l) if !x.is_empty(l) => ed.insert(x.inner(l).1, out),
+        Some(l) => ed.put(x.range(l).0, x.range(l).1, format!("<p:childTnLst>{out}</p:childTnLst>")),
+        None => {
+            let after = x.children(0).filter(|c| matches!(x.name(*c), "p:cSld" | "p:clrMapOvr" | "p:transition") || x.name(*c) == "mc:AlternateContent" && x.inside(*c).any(|e| x.name(e) == "p:transition")).last()?;
+            ed.insert(x.range(after).1, format!("<p:timing><p:tnLst><p:par><p:cTn id=\"1\" dur=\"indefinite\" restart=\"never\" nodeType=\"tmRoot\"><p:childTnLst>{out}</p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>"));
+        }
+    }
+    ed.apply(slide)
+}
+
+/// Another way for a slide to come in: when it goes on, and its sound, stay.
+fn transition(x: &Xml, now: &DeckSlide, ed: &mut Edits) {
     let old = x.children(0).find(|c| x.name(*c) == "p:transition" || (x.name(*c) == "mc:AlternateContent" && x.inside(*c).any(|e| x.name(e) == "p:transition")));
+    let was = change::read_pptx(x, &|_| None);
+    let sound = old.and_then(|o| x.inside(o).find(|e| x.name(*e) == "p:sndAc")).map_or("", |e| x.whole(e));
+    let new = change::pptx(&change::wanted(was.as_ref(), &now.base.transition), sound);
     match old {
-        Some(e) => ed.put(x.range(e).0, x.range(e).1, transition_xml(to)),
+        Some(e) => ed.put(x.range(e).0, x.range(e).1, new),
         None => {
             let after = x.children(0).filter(|c| matches!(x.name(*c), "p:cSld" | "p:clrMapOvr")).last();
             if let Some(e) = after {
-                ed.insert(x.range(e).1, transition_xml(to));
+                ed.insert(x.range(e).1, new);
             }
         }
     }
@@ -2292,4 +2366,23 @@ pub fn save_with(file: &[u8], old: &Parts, base: &State, now: &State, pics: &Pic
     }
     let (parts, left) = last.ok_or_else(fail)?;
     Ok((keep::rewrite(file, &parts).ok_or_else(fail)?, left))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn films_get_their_player_once() {
+        let pic = |id: u32, kind: &str| format!("<p:pic><p:nvPicPr><p:cNvPr id=\"{id}\" name=\"a\"/><p:nvPr><a:{kind}File r:link=\"r1\"/></p:nvPr></p:nvPicPr></p:pic>");
+        let slide = |rest: &str| format!("<p:sld xmlns:p=\"p\" xmlns:a=\"a\" xmlns:r=\"r\"><p:cSld><p:spTree>{}{}</p:spTree></p:cSld><p:clrMapOvr/><p:transition/>{rest}<p:extLst/></p:sld>", pic(4, "video"), pic(5, "audio"));
+        let one = players(slide(""), 0);
+        assert!(one.contains("<p:transition/><p:timing>") && one.contains("<p:video><p:cMediaNode vol=\"80000\"><p:cTn id=\"2\"") && one.contains("spid=\"4\"") && one.contains("<p:audio>") && one.contains("spid=\"5\""), "{one}");
+        assert_eq!(players(one.clone(), 0), one);
+        // Beside what moves already, and only for what is new.
+        let times = "<p:timing><p:tnLst><p:par><p:cTn id=\"1\"><p:childTnLst><p:seq><p:cTn id=\"7\"/></p:seq></p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>";
+        let two = players(slide(times), 4);
+        assert!(two.contains("</p:seq><p:audio>") && two.contains("id=\"8\"") && !two.contains("<p:video>"), "{two}");
+        assert_eq!(players(slide(""), 5), slide(""));
+    }
 }

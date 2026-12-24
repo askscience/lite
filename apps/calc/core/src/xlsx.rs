@@ -6,7 +6,7 @@
 //! `roxmltree`; no office suite is involved. Strings are written inline
 //! (`inlineStr`), which Excel, LibreOffice and Numbers all read.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::{Cursor, Write};
 
 use roxmltree::{Document, Node};
@@ -57,7 +57,7 @@ pub fn implied_format(raw: &str) -> Option<NumFormat> {
 
 /// Functions newer Excel versions want written with their `_xlfn.` prefix.
 const XLFN: &[&str] = &[
-    "ACOT", "ACOTH", "AGGREGATE", "ARABIC", "ARRAYTOTEXT", "BASE", "BETA.DIST", "BETA.INV", "BINOM.DIST", "BINOM.DIST.RANGE", "BINOM.INV", "BITAND", "BITLSHIFT", "BITOR", "BITRSHIFT", "BITXOR", "BYCOL", "BYROW",
+    "ACOT", "ACOTH", "AGGREGATE", "ANCHORARRAY", "ARABIC", "ARRAYTOTEXT", "BASE", "BETA.DIST", "BETA.INV", "BINOM.DIST", "BINOM.DIST.RANGE", "BINOM.INV", "BITAND", "BITLSHIFT", "BITOR", "BITRSHIFT", "BITXOR", "BYCOL", "BYROW",
     "CEILING.MATH", "CEILING.PRECISE", "CHISQ.DIST", "CHISQ.DIST.RT", "CHISQ.INV", "CHISQ.INV.RT", "CHISQ.TEST", "CHOOSECOLS", "CHOOSEROWS", "COMBINA", "CONCAT", "CONFIDENCE.NORM", "CONFIDENCE.T", "COT", "COTH",
     "COVARIANCE.P", "COVARIANCE.S", "CSC", "CSCH", "DAYS", "DECIMAL", "DROP", "ENCODEURL", "ERF.PRECISE", "ERFC.PRECISE", "EXPAND", "EXPON.DIST", "F.DIST", "F.DIST.RT", "F.INV", "F.INV.RT", "F.TEST", "FIELDVALUE", "FILTERXML",
     "FLOOR.MATH", "FLOOR.PRECISE", "FORECAST.ETS", "FORECAST.ETS.CONFINT", "FORECAST.ETS.SEASONALITY", "FORECAST.ETS.STAT", "FORECAST.LINEAR", "FORMULATEXT", "GAMMA", "GAMMA.DIST", "GAMMA.INV", "GAMMALN.PRECISE",
@@ -844,7 +844,7 @@ fn cell_xml(key: &str, raw: &str, value: Option<&Value>, sattr: &str, array: Opt
         return match value {
             Some(Value::Number(n)) => format!("<c r=\"{key}\"{sattr}>{f}<v>{}</v></c>", engine::format_number(*n)),
             Some(Value::Bool(b)) => format!("<c r=\"{key}\"{sattr} t=\"b\">{f}<v>{}</v></c>", u8::from(*b)),
-            Some(Value::Error(e)) => format!("<c r=\"{key}\"{sattr} t=\"e\">{f}<v>{}</v></c>", xml_escape(e.code())),
+            Some(Value::Error(e)) => format!("<c r=\"{key}\"{sattr} t=\"e\">{f}<v>{}</v></c>", e.file_code()),
             Some(Value::Text(s)) => format!("<c r=\"{key}\"{sattr} t=\"str\">{f}<v>{}</v></c>", xml_escape(s)),
             _ => format!("<c r=\"{key}\"{sattr}>{f}</c>"),
         };
@@ -852,7 +852,7 @@ fn cell_xml(key: &str, raw: &str, value: Option<&Value>, sattr: &str, array: Opt
     match engine::parse_value(raw) {
         Value::Number(n) => format!("<c r=\"{key}\"{sattr}><v>{}</v></c>", engine::format_number(n)),
         Value::Bool(b) => format!("<c r=\"{key}\"{sattr} t=\"b\"><v>{}</v></c>", u8::from(b)),
-        Value::Error(e) => format!("<c r=\"{key}\"{sattr} t=\"e\"><v>{}</v></c>", e.code()),
+        Value::Error(e) => format!("<c r=\"{key}\"{sattr} t=\"e\"><v>{}</v></c>", e.file_code()),
         Value::Text(s) => format!("<c r=\"{key}\"{sattr} t=\"inlineStr\"><is><t xml:space=\"preserve\">{}</t></is></c>", xml_escape(&s)),
         _ => format!("<c r=\"{key}\"{sattr}/>"),
     }
@@ -1284,6 +1284,11 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
     crate::numfmt::since_1904(date1904);
     let mut out = Workbook { sheets: Vec::new(), active, date1904, font, plain: styles.first().filter(|f| !f.is_empty()).cloned(), guard: setup::xlsx::read_book(&root), ..Default::default() };
     let mut room = Room::default();
+    let mut part = |name: &str| zip_text(&mut archive, name).and_then(Result::ok);
+    let spills = match (part("xl/metadata.xml"), part("xl/richData/rdrichvalue.xml"), part("xl/richData/rdrichvaluestructure.xml")) {
+        (Some(m), Some(v), Some(s)) => spilled(&m, &v, &s).unwrap_or_default(),
+        _ => HashSet::new(),
+    };
     let people: BTreeMap<String, String> = wb_rels
         .values()
         .find(|t| t.contains("persons/"))
@@ -1317,7 +1322,7 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
         let doc = Document::parse(&text).map_err(|e| format!("bad {path}: {e}"))?;
         let mut sheet = Sheet::named(&crate::workbook::clean_sheet_name(&unescaped(&name)).unwrap_or(name));
         sheet.hidden = hidden;
-        read_sheet(&doc, &shared, (&runs, &letters), &styles, &mut sheet, &mut room);
+        read_sheet(&doc, &shared, (&runs, &letters), &styles, &spills, &mut sheet, &mut room);
         sheet.rules = rules::xlsx::read(&doc.root_element(), &dresses);
         sheet.setup = setup::xlsx::read(&doc.root_element(), &theme);
         let own = rels_part(&path);
@@ -1424,9 +1429,27 @@ fn cached(t: &str, v: Option<&str>, shared: &[String]) -> Option<Value> {
     })
 }
 
+/// What cells have as `vm` when their formula found no room for its values: cells say
+/// `#VALUE!`, and which error it is stands in the data of rich values.
+fn spilled(metadata: &str, values: &str, structures: &str) -> Option<HashSet<usize>> {
+    let (m, v, s) = (Document::parse(metadata).ok()?, Document::parse(values).ok()?, Document::parse(structures).ok()?);
+    fn kids<'a, 'i>(n: Node<'a, 'i>, name: &'static str) -> impl Iterator<Item = Node<'a, 'i>> {
+        n.children().filter(move |c| c.tag_name().name() == name)
+    }
+    let number = |n: &Node, name: &str| attr(n, name)?.parse::<usize>().ok();
+    // Of each structure of an error, the place of its kind.
+    let kinds: Vec<Option<usize>> = kids(s.root_element(), "s").map(|s| kids(s, "k").position(|k| attr(&k, "n") == Some("errorType")).filter(|_| attr(&s, "t") == Some("_error"))).collect();
+    let spills: Vec<bool> = kids(v.root_element(), "rv").map(|r| number(&r, "s").and_then(|s| *kinds.get(s)?).and_then(|k| kids(r, "v").nth(k)?.text()) == Some("8")).collect();
+    let root = m.root_element();
+    let kind = kids(kids(root, "metadataTypes").next()?, "metadataType").position(|t| attr(&t, "name") == Some("XLRICHVALUE"))? + 1;
+    let future: Vec<bool> = kids(root, "futureMetadata").find(|f| attr(f, "name") == Some("XLRICHVALUE")).map(|f| kids(f, "bk").map(|b| b.descendants().find(|n| n.tag_name().name() == "rvb").and_then(|n| spills.get(number(&n, "i")?).copied()).unwrap_or(false)).collect())?;
+    let all = kids(root, "valueMetadata").flat_map(|v| kids(v, "bk")).enumerate();
+    Some(all.filter(|(_, b)| kids(*b, "rc").any(|r| number(&r, "t") == Some(kind) && number(&r, "v").and_then(|v| future.get(v).copied()).unwrap_or(false))).map(|(i, _)| i + 1).collect())
+}
+
 type RichTexts = HashMap<usize, Vec<(String, Option<setup::Letters>)>>;
 
-fn read_sheet(doc: &Document, shared: &[String], (rich, letters): (&RichTexts, &dyn Fn(&Node) -> CellFormat), styles: &[CellFormat], sheet: &mut Sheet, room: &mut Room) {
+fn read_sheet(doc: &Document, shared: &[String], (rich, letters): (&RichTexts, &dyn Fn(&Node) -> CellFormat), styles: &[CellFormat], spills: &HashSet<usize>, sheet: &mut Sheet, room: &mut Room) {
     let root = doc.root_element();
     let looks: Vec<Shared<CellFormat>> = styles.iter().cloned().map(Shared::from).collect();
     // Shared formulas: si → (master position, master formula).
@@ -1540,6 +1563,9 @@ fn read_sheet(doc: &Document, shared: &[String], (rich, letters): (&RichTexts, &
                 let mut kept = None;
                 let value = if let Some(f) = formula {
                     kept = cached(t, child(&c, NS_MAIN, "v").map(|n| n.text().unwrap_or("")), shared);
+                    if t == "e" && !spills.is_empty() && attr(&c, "vm").and_then(|v| v.parse().ok()).is_some_and(|v| spills.contains(&v)) {
+                        kept = Some(Value::Error(engine::ErrorKind::Spill));
+                    }
                     formula_in(&f)
                 } else {
                     match t {
@@ -1854,7 +1880,7 @@ mod tests {
         );
         let doc = Document::parse(&xml).unwrap();
         let mut s = Sheet::named("S");
-        read_sheet(&doc, &[], (&RichTexts::default(), &|_| CellFormat::default()), &[], &mut s, &mut Room::default());
+        read_sheet(&doc, &[], (&RichTexts::default(), &|_| CellFormat::default()), &[], &HashSet::new(), &mut s, &mut Room::default());
         assert_eq!(s.cells["B2"], "=A2*2");
         assert_eq!(s.cells["B3"], "=A3*2");
     }

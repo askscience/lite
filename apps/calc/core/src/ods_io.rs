@@ -81,7 +81,7 @@ pub fn to_openformula(raw: &str) -> String {
 
 /// Functions OpenFormula names after who made them.
 const COM: &[&str] = &[
-    "AGGREGATE", "BETA.DIST", "BETA.INV", "BINOM.DIST", "BINOM.INV", "CEILING", "CEILING.MATH", "CEILING.PRECISE", "CHISQ.DIST", "CHISQ.DIST.RT", "CHISQ.INV", "CHISQ.INV.RT", "CHISQ.TEST",
+    "AGGREGATE", "ANCHORARRAY", "BETA.DIST", "BETA.INV", "BINOM.DIST", "BINOM.INV", "CEILING", "CEILING.MATH", "CEILING.PRECISE", "CHISQ.DIST", "CHISQ.DIST.RT", "CHISQ.INV", "CHISQ.INV.RT", "CHISQ.TEST",
     "CHOOSECOLS", "CHOOSEROWS", "CONCAT", "CONFIDENCE.NORM", "CONFIDENCE.T", "COVARIANCE.P", "COVARIANCE.S", "DROP", "ENCODEURL", "ERF.PRECISE", "ERFC.PRECISE", "EXPAND", "EXPON.DIST", "F.DIST",
     "F.DIST.RT", "F.INV", "F.INV.RT", "F.TEST", "FILTER", "FLOOR", "FLOOR.MATH", "FLOOR.PRECISE", "FORECAST.LINEAR", "GAMMA.DIST", "GAMMA.INV", "GAMMALN.PRECISE", "HSTACK", "HYPGEOM.DIST", "IFS",
     "ISO.CEILING", "LET", "LOGNORM.DIST", "LOGNORM.INV", "MAXIFS", "MINIFS", "MODE.MULT", "MODE.SNGL", "NEGBINOM.DIST", "NETWORKDAYS.INTL", "NORM.DIST", "NORM.INV", "NORM.S.DIST", "NORM.S.INV",
@@ -2220,7 +2220,16 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
         let Some(addr) = dr.attribute((NS_TABLE, "target-range-address")) else { continue };
         // One with a name is known by it in formulas.
         if let Some(name) = dr.attribute((NS_TABLE, "name")).filter(|n| !n.starts_with("__") && !wb.names.iter().any(|w| w.name.eq_ignore_ascii_case(n))) {
-            wb.names.push(Name::new(name, None, from_openformula(&format!("[{addr}]"))[1..].to_string()));
+            // Always these cells, also where it is written without `$`.
+            let body = from_openformula(&format!("[{addr}]"));
+            let fixed: Vec<engine::Piece> = engine::formula_pieces(&body[1..])
+                .into_iter()
+                .map(|p| match p {
+                    engine::Piece::Ref { sheet, word } => engine::Piece::Ref { sheet, word: engine::fixed(&word) },
+                    p => p,
+                })
+                .collect();
+            wb.names.push(Name::new(name, None, engine::join_pieces(&fixed)));
         }
         if dr.attribute((NS_TABLE, "display-filter-buttons")) != Some("true") {
             continue;
@@ -2335,7 +2344,7 @@ mod tests {
         let values = wb.evaluate();
         assert_eq!(values[0]["B3"], Value::Number(7.0));
         let back = import(&export(&wb).unwrap()).unwrap();
-        assert_eq!((back.names.len(), back.names.last().map(|n| (n.name.as_str(), n.body.as_str()))), (4, Some(("Sales", "'It''s'!A1:A3"))));
+        assert_eq!((back.names.len(), back.names.last().map(|n| (n.name.as_str(), n.body.as_str()))), (4, Some(("Sales", "'It''s'!$A$1:$A$3"))));
         assert_eq!(back.sheets[0].cells["B2"], "=SUM($A$2:$A$3)");
         assert_eq!(back.evaluate(), values);
         let xlsx = crate::xlsx::import(&crate::xlsx::export(&back).unwrap()).unwrap();
