@@ -139,13 +139,14 @@ impl Menu for NetworkMenu {
         let busy = self.sh.any_busy();
         let mut v = vec![Part::Figure(Self::figure(&s, busy))];
         if s.available {
-            let mut buttons = vec![Small { id: SCAN, icon: "ui/refresh", busy: self.sh.is_busy("scan"), disabled: !s.present || !s.enabled }];
+            // Switched off, or without an adapter, there is nothing to look for.
             if s.present && s.enabled {
-                buttons.push(Small { id: HIDDEN, icon: "ui/plus", busy: false, disabled: busy });
-            }
-            v.push(Part::Heading(i18n::t("net.available").into(), buttons));
-            if s.networks.is_empty() {
-                v.push(Part::Note(i18n::t("net.noneFound").into()));
+                let scan = Small { id: SCAN, icon: "ui/refresh", busy: self.sh.is_busy("scan"), disabled: false };
+                let hidden = Small { id: HIDDEN, icon: "ui/plus", busy: false, disabled: busy };
+                v.push(Part::Heading(i18n::t("net.available").into(), vec![scan, hidden]));
+                if s.networks.is_empty() {
+                    v.push(Part::Note(i18n::t("net.noneFound").into()));
+                }
             }
             for (i, n) in s.networks.iter().enumerate() {
                 let connecting = self.sh.is_busy(&format!("connect:{}", n.ssid));
@@ -464,6 +465,9 @@ mod tests {
         let mut m = NetworkMenu::new();
         assert!(matches!(&m.parts()[..], [Part::Figure(_)]));
         *m.sh.snap.lock().unwrap() = Some(Status::default());
+        assert!(matches!(&m.parts()[..], [Part::Figure(_), Part::Link(SETTINGS, _)]));
+        // Switched off: no list, and no advice to look again.
+        *m.sh.snap.lock().unwrap() = Some(Status { available: true, present: true, ..Status::default() });
         assert!(matches!(&m.parts()[..], [Part::Figure(_), Part::Link(SETTINGS, _)]));
     }
 }
