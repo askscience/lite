@@ -1,4 +1,4 @@
-//! The color of the window in use, for what lies beside it (the dock, the top bar).
+//! The color of the window in use, for what lies beside it (the dock, the launcher, the menus of the bar).
 //!
 //! A Lite window wears the hue of what it shows ([`crate::tint`]). Another program of
 //! the shell that wants to stand in the same tone asks the app of the focused window,
@@ -9,8 +9,8 @@
 //!
 //! ```text
 //! lite-dock  ── tone watch lite-dock ──► lite-music     (its window takes the focus)
-//! lite-music ── tone is lite-music 25 0.075 ──► lite-dock
-//! lite-music ── tone is lite-music 160 0.06 ──► lite-dock   (another cover)
+//! lite-music ── tone is lite-music 25 0.05 ──► lite-dock
+//! lite-music ── tone is lite-music 160 0.04 ──► lite-dock   (another cover)
 //! lite-dock  ── tone unwatch lite-dock ──► lite-music   (another window has the focus)
 //! ```
 //!
@@ -163,8 +163,8 @@ mod tests {
 
     #[test]
     fn answers_are_read_as_they_are_written() {
-        let t = Some(Tint::new(25.0, 0.075));
-        assert_eq!(answer("lite-music", t), "tone is lite-music 25 0.075");
+        let t = Some(Tint::new(25.0, 0.05));
+        assert_eq!(answer("lite-music", t), "tone is lite-music 25 0.05");
         assert_eq!(parse(&answer("lite-music", t)), Some(("lite-music", t)));
         assert_eq!(parse(&answer("lite-music", None)), Some(("lite-music", None)));
         // Nonsense is no answer, and no color is stronger than a page takes.
@@ -178,9 +178,9 @@ mod tests {
     fn follows_only_the_window_in_use() {
         let mut f = Follower::new("lite-test-follower");
         assert!(!f.focus(Some("lite-none-such")));
-        assert!(f.message("tone is lite-none-such 160 0.06"));
-        assert!(!f.message("tone is lite-none-such 160 0.06"));
-        assert_eq!(f.tint(), Some(Tint::new(160.0, 0.06)));
+        assert!(f.message("tone is lite-none-such 160 0.04"));
+        assert!(!f.message("tone is lite-none-such 160 0.04"));
+        assert_eq!(f.tint(), Some(Tint::new(160.0, 0.04)));
         // The same window again changes nothing; a late answer of another one neither.
         assert!(!f.focus(Some("lite-none-such")));
         assert!(!f.message("tone is lite-other 20 0.05"));
@@ -188,7 +188,7 @@ mod tests {
         assert!(f.focus(Some("org.mozilla.firefox")));
         assert_eq!(f.tint(), None);
         assert!(!f.focus(None));
-        assert!(!f.message("tone is lite-none-such 160 0.06"));
+        assert!(!f.message("tone is lite-none-such 160 0.04"));
     }
 
     #[test]

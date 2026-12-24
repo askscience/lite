@@ -3,8 +3,11 @@
 
 use std::path::Path;
 
-use resvg::tiny_skia::{FilterQuality, Pixmap, PixmapPaint, Transform};
+use resvg::tiny_skia::{FilterQuality, Pixmap, PixmapPaint, PixmapRef, Transform};
 use resvg::usvg;
+
+use crate::canvas::Canvas;
+use crate::geom::R;
 
 /// Loads an icon at `size`×`size` pixels, centered; None when it shows nothing.
 pub fn load_icon(path: &Path, size: u32) -> Option<Pixmap> {
@@ -89,6 +92,53 @@ pub fn halved(mut pm: Pixmap, to: (f32, f32)) -> Pixmap {
     pm
 }
 
+/// Lays `pm` stretched over `r` (logical px, anywhere between two pixels) at an opacity:
+/// for a small picture that grows or moves smoothly, an icon under the pointer. About ten
+/// times faster than a transformed `draw_pixmap`. It mixes four pixels, so give it a
+/// picture that is not much larger than `r`.
+pub fn blend_scaled(cv: &mut Canvas, pm: PixmapRef, r: R, opacity: f32) {
+    let (s, (ox, oy)) = (cv.scale(), cv.origin());
+    let (left, top, w, h) = (r.0 * s - ox as f32, r.1 * s - oy as f32, r.2 * s, r.3 * s);
+    let k = (opacity.clamp(0.0, 1.0) * 256.0) as u32;
+    if w <= 0.0 || h <= 0.0 || k == 0 {
+        return;
+    }
+    let (pw, ph) = (pm.width() as i32, pm.height() as i32);
+    let (fx, fy) = (pw as f32 / w, ph as f32 / h);
+    let (x0, x1) = ((left.floor() as i32).max(0), ((left + w).ceil() as i32).min(cv.raw_width() as i32));
+    let (y0, y1) = ((top.floor() as i32).max(0), ((top + h).ceil() as i32).min(cv.raw_height() as i32));
+    // The pixel before a place, and the weight of the one after it (0 to 256).
+    let at = |v: f32| {
+        let v = (v + 0.5).max(0.0);
+        (v as i32 - 1, (v.fract() * 256.0) as u32)
+    };
+    let stride = cv.raw_width() as usize * 4;
+    let src = pm.data();
+    // Nothing is around the picture: its edges stay smooth.
+    let texel = |x: i32, y: i32, c: usize| if x < 0 || y < 0 || x >= pw || y >= ph { 0 } else { src[((y * pw + x) * 4) as usize + c] as u32 };
+    let data = cv.data_mut();
+    for y in y0..y1 {
+        let (j, wy) = at((y as f32 + 0.5 - top) * fy);
+        for x in x0..x1 {
+            let (i, wx) = at((x as f32 + 0.5 - left) * fx);
+            let mix = |c: usize| {
+                let a = texel(i, j, c) * (256 - wx) + texel(i + 1, j, c) * wx;
+                let b = texel(i, j + 1, c) * (256 - wx) + texel(i + 1, j + 1, c) * wx;
+                (((a * (256 - wy) + b * wy) >> 16) * k) >> 8
+            };
+            let a = mix(3);
+            if a == 0 {
+                continue;
+            }
+            let d = &mut data[y as usize * stride + x as usize * 4..][..4];
+            for (c, d) in d.iter_mut().enumerate() {
+                let v = if c == 3 { a } else { mix(c) };
+                *d = (v + (*d as u32 * (255 - a) + 127) / 255).min(255) as u8;
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -103,6 +153,30 @@ mod tests {
         assert_eq!((half.width(), half.height()), (2, 2));
         assert!(half.data().iter().all(|v| *v == 150));
         assert_eq!(halved(pm, (5.0, 5.0)).width(), 9);
+    }
+
+    #[test]
+    fn a_small_picture_grows_between_the_pixels() {
+        let mut icon = Pixmap::new(10, 10).unwrap();
+        icon.data_mut().fill(255);
+        let lay = |r: R, k: f32, scale: f32| {
+            let mut pm = Pixmap::new(40, 40).unwrap();
+            blend_scaled(&mut Canvas::scaled(pm.as_mut(), 0, 0, 40, 40, scale), icon.as_ref(), r, k);
+            pm
+        };
+        let a = |pm: &Pixmap, x: usize, y: usize| pm.data()[(y * 40 + x) * 4 + 3];
+        // At its size on whole pixels it is copied.
+        let pm = lay((5.0, 5.0, 10.0, 10.0), 1.0, 1.0);
+        assert_eq!((a(&pm, 4, 8), a(&pm, 5, 5), a(&pm, 14, 14), a(&pm, 15, 8)), (0, 255, 255, 0));
+        // Half a pixel further its edges are half there.
+        let pm = lay((5.5, 5.0, 10.0, 10.0), 1.0, 1.0);
+        assert!((120..136).contains(&a(&pm, 5, 8)) && (120..136).contains(&a(&pm, 15, 8)), "{}", a(&pm, 5, 8));
+        // Larger, half clear, on a screen of twice the pixels.
+        let pm = lay((5.0, 5.0, 12.0, 12.0), 0.5, 2.0);
+        assert_eq!((a(&pm, 9, 20), a(&pm, 34, 20)), (0, 0));
+        assert!((125..130).contains(&a(&pm, 20, 20)), "{}", a(&pm, 20, 20));
+        // Partly outside is no error.
+        lay((-5.0, 35.0, 12.0, 12.0), 1.0, 1.0);
     }
 
     #[test]

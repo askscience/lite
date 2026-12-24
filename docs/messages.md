@@ -232,8 +232,8 @@ the runtime of lite-ui, only to who asked:
 
 ```
 lite-dock ──tone watch lite-dock──► lite-music           (its window takes the focus)
-lite-music ──tone is lite-music 25 0.075──► lite-dock    (a hue in degrees and a chroma, OKLCH)
-lite-music ──tone is lite-music 160 0.06──► lite-dock    (another cover: another tone)
+lite-music ──tone is lite-music 25 0.05──► lite-dock    (a hue in degrees and a chroma, OKLCH)
+lite-music ──tone is lite-music 160 0.04──► lite-dock    (another cover: another tone)
 lite-dock ──tone unwatch lite-dock──► lite-music         (another app has the focus)
 ```
 

@@ -181,7 +181,7 @@ Italian.
 | `style.blur_passes` | number 1 to 6, step 1 | `2` | Blur passes (SwayFX's `blur_passes`) |
 | `glass.tint` | color | `@shade/0%` | Glass tint: laid over the blur, under the body |
 | `glass.bar` | number 0.2 to 1.0, step 0.05 | `0.6` | Bar opacity over the blur |
-| `glass.dock` | number 0.2 to 1.0, step 0.05 | `0.6` | Dock opacity over the blur |
+| `glass.dock` | number 0.2 to 1.0, step 0.05 | `0.9` | Dock opacity over the blur |
 | `glass.panel` | number 0.2 to 1.0, step 0.05 | `0.75` | Panel opacity over the blur (quick panel, power menu, settings, theme editor cards) |
 | `glass.menu` | number 0.2 to 1.0, step 0.05 | `0.8` | Menu opacity over the blur (the bar's and the dock's menus, the quick panel's popups) |
 
