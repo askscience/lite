@@ -176,5 +176,6 @@
   "print.notify.offline": "Το {printer} είναι εκτός σύνδεσης",
   "common.cancel": "Άκυρο",
   "lite.scanprint.confirmScan": "Ο βοηθός θέλει να σαρώσει με {scanner}. Να συνεχίσει;",
-  "lite.scanprint.cannotPrint": "Εδώ εκτυπώνονται μόνο αρχεία PDF, εικόνες και κείμενο."
+  "lite.scanprint.cannotPrint": "Εδώ εκτυπώνονται μόνο αρχεία PDF, εικόνες και κείμενο.",
+  "common.back": "Πίσω"
 }

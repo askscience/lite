@@ -176,5 +176,6 @@
   "print.notify.offline": "{printer} ei ole yhteydessä",
   "common.cancel": "Peruuta",
   "lite.scanprint.confirmScan": "Avustaja haluaa skannata laitteella {scanner}. Jatketaanko?",
-  "lite.scanprint.cannotPrint": "Täällä voi tulostaa vain PDF-tiedostoja, kuvia ja tekstiä."
+  "lite.scanprint.cannotPrint": "Täällä voi tulostaa vain PDF-tiedostoja, kuvia ja tekstiä.",
+  "common.back": "Takaisin"
 }

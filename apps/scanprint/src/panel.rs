@@ -6,10 +6,14 @@ use lite_scanprint_core::sane::SourceKind;
 use lite_scanprint_core::{media_label, Job, JobState, PrinterState};
 use lite_ui::button::{Button, ButtonKind};
 use lite_ui::column::{Column, Ink, FIELD_H};
-use lite_ui::i18n;
+use lite_ui::chart;
+use lite_ui::{i18n, parts, Weight};
 
 use crate::scanner::{error_text, FORMATS, MODES, SOURCES};
 use crate::{icons, status, t, Hit, ScanPrint};
+
+/// The widest the rows of a page grow, as in Settings.
+const COLUMN: f32 = 572.0;
 
 fn join(parts: &[&str]) -> String {
     parts.iter().filter(|p| !p.is_empty()).copied().collect::<Vec<_>>().join(" \u{b7} ")
@@ -36,8 +40,13 @@ impl ScanPrint {
     pub fn build(&mut self) {
         let mut l = std::mem::take(&mut self.list);
         let mut d = std::mem::take(&mut self.detail);
-        l.begin(self.list_r);
-        d.begin(self.detail_body());
+        let pad = parts::page_pad(self.w);
+        if self.section == 1 {
+            l.begin_page(self.list_r, pad, COLUMN);
+        } else {
+            l.begin(self.list_r);
+        }
+        d.begin_page(self.detail_r, pad, COLUMN);
         match self.section {
             0 => {
                 self.device_list(&mut l);
@@ -93,9 +102,7 @@ impl ScanPrint {
             return;
         };
         let (p, tx) = (&d.printer, &self.text);
-        if !self.panes.is_stacked() {
-            c.para(tx, d.label(), Ink::Title);
-        }
+        c.title(tx, d.label(), "", parts::title_size(self.w));
         let (state, bad) = status(p);
         c.para(tx, state, if bad { Ink::Danger } else { Ink::Muted });
         c.gap(4.0);
@@ -109,20 +116,24 @@ impl ScanPrint {
         }
         c.buttons(tx, &b, &[]);
         if !p.markers.is_empty() {
-            c.heading(t("devices.supplies"));
+            c.group(t("devices.supplies"));
             for m in &p.markers {
                 let level = m.level.map_or(t("devices.levelUnknown").to_string(), |l| format!("{l}%"));
-                c.para(tx, &format!("{}: {level}", m.name), Ink::Text);
-                if let Some(l) = m.level {
-                    c.progress(l as f32 / 100.0);
-                }
+                let tone = if m.level.is_some_and(|l| l <= 10) { chart::Tone::Hot } else { chart::Tone::Normal };
+                c.meter(&m.name, m.level.unwrap_or(0) as f32 / 100.0, tone, &level);
             }
         }
         let paper = p.media_default.as_deref().map(media_label).unwrap_or_default();
         let uri = p.device_uri.clone().unwrap_or_default();
-        for (key, v) in [("devices.model", &p.make_model), ("devices.location", &p.location), ("devices.paper", &paper), ("devices.address", &uri)] {
-            if !v.is_empty() {
-                c.heading(t(key));
+        c.gap(16.0);
+        let list: Vec<(&str, &str)> = [("devices.model", &p.make_model), ("devices.location", &p.location), ("devices.paper", &paper), ("devices.address", &uri)].iter().filter(|(_, v)| !v.is_empty()).map(|(k, v)| (t(k), v.as_str())).collect();
+        // Side by side, or one under the other where a value would be cut.
+        let widest = |w: Weight, f: fn(&(&str, &str)) -> usize| list.iter().map(|p| tx.width(if f(p) == 0 { p.0 } else { p.1 }, 14.0, w)).fold(0.0, f32::max);
+        if widest(Weight::Regular, |_| 0) + 14.0 + widest(Weight::Medium, |_| 1) <= c.width() {
+            c.pairs(&list);
+        } else {
+            for (k, v) in &list {
+                c.heading(k);
                 c.para(tx, v, Ink::Text);
             }
         }
@@ -143,6 +154,7 @@ impl ScanPrint {
     }
 
     fn queue(&self, c: &mut Column<Hit>) {
+        c.title(&self.text, t("section.queue"), "", parts::title_size(self.w));
         if !self.queue_known {
             return c.spinner();
         }
@@ -153,7 +165,7 @@ impl ScanPrint {
             if list.is_empty() {
                 continue;
             }
-            c.heading(t(head));
+            c.group(t(head));
             for (k, j) in list.iter().enumerate() {
                 let i = (from + k) as u16;
                 let title = if j.title.trim().is_empty() { t("job.untitled") } else { &j.title };

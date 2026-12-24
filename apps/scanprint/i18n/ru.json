@@ -176,5 +176,6 @@
   "print.notify.offline": "{printer} не в сети",
   "common.cancel": "Отмена",
   "lite.scanprint.confirmScan": "Ассистент хочет сканировать на {scanner}. Продолжить?",
-  "lite.scanprint.cannotPrint": "Здесь можно печатать только файлы PDF, изображения и текст."
+  "lite.scanprint.cannotPrint": "Здесь можно печатать только файлы PDF, изображения и текст.",
+  "common.back": "Назад"
 }

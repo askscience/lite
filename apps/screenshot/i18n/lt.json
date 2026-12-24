@@ -85,5 +85,6 @@
   "plugin.screenshot.widget.shot.name": "Ekrano kopija",
   "plugin.screenshot.widget.shot.description": "Užfiksuokite visą ekraną, sritį ar langą ir atidarykite paskutinę kopiją",
   "plugin.screenshot.widget.open": "Atidaryti programoje Ekrano kopija",
-  "plugin.screenshot.widget.smallButton": "Mygtukas mažiausiame dydyje"
+  "plugin.screenshot.widget.smallButton": "Mygtukas mažiausiame dydyje",
+  "common.back": "Atgal"
 }

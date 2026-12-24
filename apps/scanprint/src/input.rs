@@ -8,7 +8,6 @@ use lite_ui::menu::Menu;
 use lite_ui::{i18n, inside};
 
 use crate::scanner::{Hold, FORMATS, MODES, SOURCES};
-use crate::view::BAR;
 use crate::{dialog, t, Choose, Hit, Pane, ScanPrint, Typed, Yes};
 
 impl ScanPrint {
@@ -91,8 +90,9 @@ impl ScanPrint {
                 self.relayout(cx);
             }
             Hit::More => {
-                let acts = self.actions();
-                self.bar.toggle_menu(&self.text, &acts, (self.w, self.h));
+                let pages = self.pages();
+                let fill = self.fill(&pages);
+                self.top.toggle_menu(&self.text, &fill, (self.w, self.h));
                 cx.mark(self.win);
             }
             Hit::MoreRow(_) | Hit::MenuRow(_) | Hit::Glass => {}
@@ -277,8 +277,8 @@ impl ScanPrint {
                 }
                 let h = if let Some((m, _)) = &self.menu {
                     (0..64).find(|&i| m.row_rect(i).is_some_and(|r| inside(r, x, y))).map(|i| Hit::MenuRow(i as u16))
-                } else if self.bar.menu_open() {
-                    self.bar.menu_rows().find(|(r, _)| inside(*r, x, y)).map(|(_, i)| Hit::MoreRow(i as u8))
+                } else if self.top.bar.menu_open() {
+                    self.top.bar.menu_rows().find(|(r, _)| inside(*r, x, y)).map(|(_, i)| Hit::MoreRow(i as u8))
                 } else {
                     self.hit_at(x, y)
                 };
@@ -344,10 +344,11 @@ impl ScanPrint {
             }
             return cx.mark(self.win);
         }
-        if self.bar.menu_open() {
-            let acts = self.actions();
-            let pick = self.bar.menu_rows().find(|(r, _)| inside(*r, x, y)).and_then(|(_, i)| self.bar.menu_action(&acts, i));
-            self.bar.close_menu();
+        if self.top.bar.menu_open() {
+            let pages = self.pages();
+            let fill = self.fill(&pages);
+            let pick = self.top.bar.menu_rows().find(|(r, _)| inside(*r, x, y)).and_then(|(_, i)| self.top.menu_action(&fill, i));
+            self.top.bar.close_menu();
             cx.mark(self.win);
             if let Some(k) = pick {
                 self.press(cx, k, x, y);
@@ -371,7 +372,7 @@ impl ScanPrint {
                 self.scan.grab(((x - g.0) / g.2).clamp(0.0, 1.0), ((y - g.1) / g.3).clamp(0.0, 1.0));
             }
             Some(h) => self.press(cx, h, x, y),
-            None if y < BAR && self.confirm.is_none() => cx.begin_move(self.win),
+            None if y < lite_ui::top::H && self.confirm.is_none() => cx.begin_move(self.win),
             None => cx.mark(self.win),
         }
     }
@@ -394,7 +395,7 @@ impl ScanPrint {
             return;
         }
         if key.code == code::ESC {
-            if self.menu.take().is_some() || self.bar.close_menu().is_some() {
+            if self.menu.take().is_some() || self.top.bar.close_menu().is_some() {
                 return cx.mark(self.win);
             }
             if self.print.is_some() {

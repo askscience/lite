@@ -35,17 +35,19 @@ use lite_screenshot_core::store::{self, Shot};
 use lite_screenshot_core::{clipboard, Rect, MIGRATIONS};
 use lite_ui::anim::Fades;
 use lite_ui::app::{self, App, Cx, Id, LayerSpec, Pointer, WindowSpec, BTN_LEFT, BTN_RIGHT};
-use lite_ui::canvas::{clipped, fill_rect, fill_rrect};
+use lite_ui::canvas::{clipped, fill_rrect};
 use lite_ui::chrome::{self, MenuEntry, Spot, Title};
 use lite_ui::color::fade;
-use lite_ui::compact::{self, Action, Align, Toolbar};
+use lite_ui::compact::Action;
 use lite_ui::dialog::Confirm;
 use lite_ui::feedback::{Empty, Toast};
 use lite_ui::keys::{code, Key};
 use lite_ui::menu::{Click, ContextMenu, Entry, Item};
 use lite_ui::panes::{self, Frame as PaneFrame, PaneStack};
+use lite_ui::parts;
 use lite_ui::scroll::Scroll;
 use lite_ui::tiny_skia::Pixmap;
+use lite_ui::top::{self, Fill, Top};
 use lite_ui::{i18n, icon, inside, theme, Canvas, Text, Weight, R};
 
 use editor::{Done, Editor, Part};
@@ -54,10 +56,8 @@ use pick::{Pick, PickEvent, PickMode};
 pub const APP: &str = "lite-screenshot";
 /// The one user of a Lite desktop, where LiteAura's code takes a user id.
 pub const USER: &str = "local";
-const BAR: f32 = 52.0;
-const LIST_W: f32 = 300.0;
 const ROW_H: f32 = 72.0;
-const THUMB_W: f32 = 92.0;
+const THUMB_W: f32 = 80.0;
 /// An edit is written this long after the last change.
 const SAVE_AFTER: Duration = Duration::from_millis(500);
 /// Time for the compositor to take our window off the screen before a grab.
@@ -74,8 +74,6 @@ pub enum Hit {
     Delete,
     More,
     MoreRow(u8),
-    EdMore,
-    EdMoreRow(u8),
     Row(u16),
     Ed(Part),
     DlgOk,
@@ -156,8 +154,7 @@ struct Shooter {
     thumbs: HashMap<String, (String, Option<Pixmap>)>,
     ed: Editor,
     panes: PaneStack<Pane>,
-    cap_bar: Toolbar<Hit>,
-    ed_bar: Toolbar<Hit>,
+    top: Top<Hit>,
     list: R,
     list_scroll: Scroll,
     fx: Fades<Hit>,
@@ -271,10 +268,6 @@ impl Shooter {
         self.db.as_ref()
     }
 
-    fn compact(&self) -> bool {
-        compact::is_compact(self.w)
-    }
-
     fn load(&mut self) {
         let shots = self.db().and_then(|db| store::list(db, USER, store::HISTORY_CAP).ok()).unwrap_or_default();
         self.thumbs.retain(|id, _| shots.iter().any(|s| &s.id == id));
@@ -312,9 +305,9 @@ impl Shooter {
         if self.win.is_some_and(|id| cx.exists(id)) {
             return;
         }
-        let (w, h) = if self.w > 0.0 { (self.w as u32, self.h as u32) } else { (860, 560) };
+        let (w, h) = if self.w > 0.0 { (self.w as u32, self.h as u32) } else { (1000, 640) };
         let id = cx.open_window(WindowSpec { app_id: APP, title: i18n::t("plugin.screenshot.meta.name").to_string(), size: (w, h), min_size: (340, 360) });
-        cx.set_window_controls(id, Some(BAR / 2.0));
+        cx.set_window_controls(id, Some(top::CY));
         self.win = Some(id);
         self.oneshot = false;
     }
@@ -322,11 +315,19 @@ impl Shooter {
     fn cap_actions(&self) -> Vec<Action<'static, Hit>> {
         let off = !self.can_grab;
         vec![
-            Action::icon(Hit::Full, icons::monitor, i18n::t("plugin.screenshot.capture.full")).keep().disabled(off),
-            Action::icon(Hit::Region, icons::marquee, i18n::t("plugin.screenshot.capture.region")).keep().disabled(off),
-            Action::icon(Hit::Window, icons::window, i18n::t("plugin.screenshot.capture.window")).keep().disabled(off),
-            Action::icon(Hit::Delay, icons::history, i18n::t("plugin.screenshot.delay.label")).active(self.delay > 0).keep(),
+            Action::named(Hit::Full, "ui/monitor", i18n::t("plugin.screenshot.capture.full")).keep().disabled(off),
+            Action::named(Hit::Region, "ui/marquee-rect", i18n::t("plugin.screenshot.capture.region")).keep().disabled(off),
+            Action::named(Hit::Window, "ui/window", i18n::t("plugin.screenshot.capture.window")).keep().disabled(off),
+            Action::named(Hit::Delay, "ui/history", i18n::t("plugin.screenshot.delay.label")).active(self.delay > 0).keep(),
         ]
+    }
+
+    /// The top: what takes a picture, then what the open one can do.
+    fn fill(&self) -> Fill<'static, Hit> {
+        let mut actions = self.cap_actions();
+        actions.extend(self.ed_actions());
+        let back = self.panes.is_stacked() && self.ed.is_open() && self.panes.top() == Pane::Editor;
+        Fill { back: back.then(|| (Hit::Ed(Part::Back), i18n::t("common.back"))), actions, ..Fill::default() }
     }
 
     fn ed_actions(&self) -> Vec<Action<'static, Hit>> {
@@ -334,9 +335,9 @@ impl Shooter {
             return Vec::new();
         }
         vec![
-            Action::icon(Hit::Copy, icons::copy, i18n::t("plugin.screenshot.action.copy")),
-            Action::icon(Hit::Save, icons::save, i18n::t("plugin.screenshot.action.save")),
-            Action::icon(Hit::Delete, icons::trash, i18n::t("plugin.screenshot.action.delete")),
+            Action::named(Hit::Copy, "ui/copy", i18n::t("plugin.screenshot.action.copy")),
+            Action::named(Hit::Save, "ui/save", i18n::t("plugin.screenshot.action.save")),
+            Action::named(Hit::Delete, "ui/trash", i18n::t("plugin.screenshot.action.delete")),
         ]
     }
 
@@ -344,24 +345,17 @@ impl Shooter {
         if self.w <= 0.0 {
             return;
         }
-        let compact = self.compact();
-        let by = ((BAR - 32.0) / 2.0).round();
-        (self.cap_bar.gap, self.cap_bar.icon_w, self.cap_bar.icon_size) = (2.0, 34.0, 18.0);
-        (self.ed_bar.gap, self.ed_bar.icon_w, self.ed_bar.icon_size) = (2.0, 34.0, 18.0);
         self.panes.resize(self.w);
-        let caps = self.cap_actions();
-        let cap_w = caps.len() as f32 * 36.0;
-        self.cap_bar.layout(&self.text, &caps, (chrome::INSET, by, cap_w, 32.0), compact);
-        let left = chrome::INSET + cap_w + 12.0;
-        let eds = self.ed_actions();
-        self.ed_bar.layout(&self.text, &eds, (left, by, (self.w - 12.0 - left).max(0.0), 32.0), compact);
-        let body = (0.0, BAR, self.w, (self.h - BAR).max(0.0));
+        let fill = self.fill();
+        self.top.layout(&self.text, self.w, &fill);
+        let body = (0.0, top::H, self.w, (self.h - top::H).max(0.0));
         let stacked = self.panes.is_stacked();
-        let lw = LIST_W.min(self.w * 0.45).round();
-        let (list, ed) = if stacked { (body, body) } else { ((0.0, BAR, lw, body.3), (lw + 1.0, BAR, self.w - lw - 1.0, body.3)) };
+        let side = parts::SIDE_W;
+        let under = parts::SIDE_TOP - 4.0;
+        let (list, ed) = if stacked { (body, body) } else { ((0.0, under, side, (self.h - under).max(0.0)), (side, body.1, self.w - side, body.3)) };
         self.list = list;
         self.list_scroll.layout(self.shots.len() as f32 * ROW_H + 8.0, list.3);
-        self.ed.layout(&self.text, ed, stacked);
+        self.ed.layout(ed);
         if let Some((d, _)) = &mut self.dialog {
             d.layout(&self.text, self.w, self.h);
         }
@@ -369,7 +363,7 @@ impl Shooter {
 
     fn row_rect(&self, i: usize) -> R {
         let l = self.list;
-        (l.0 + 8.0, l.1 + 4.0 + i as f32 * ROW_H - self.list_scroll.offset(), l.2 - 16.0, ROW_H - 4.0)
+        (l.0 + parts::SIDE_PAD, l.1 + 4.0 + i as f32 * ROW_H - self.list_scroll.offset(), l.2 - 2.0 * parts::SIDE_PAD, ROW_H - 4.0)
     }
 
     fn row_at(&self, x: f32, y: f32) -> Option<usize> {
@@ -394,15 +388,13 @@ impl Shooter {
             }
             return None;
         }
-        for (r, k) in self.cap_bar.hits() {
+        for (r, k) in self.top.hits() {
             if inside(r, x, y) {
                 return Some(k.unwrap_or(Hit::More));
             }
         }
-        for (r, k) in self.ed_bar.hits() {
-            if inside(r, x, y) {
-                return Some(k.unwrap_or(Hit::EdMore));
-            }
+        if y < top::H {
+            return None;
         }
         if self.shows(Pane::List) {
             if let Some(i) = self.row_at(x, y) {
@@ -419,14 +411,13 @@ impl Shooter {
         match h {
             Hit::Row(i) => Some(self.row_rect(i as usize)),
             Hit::Ed(Part::Canvas) => None,
+            Hit::Ed(Part::Back) => self.top.rect_of(h),
             Hit::Ed(p) => self.ed.rect_of(p),
             Hit::DlgOk => self.dialog.as_ref().map(|d| d.0.ok_r),
             Hit::DlgCancel => self.dialog.as_ref().map(|d| d.0.cancel_r),
-            Hit::More => self.cap_bar.area(),
-            Hit::EdMore => self.ed_bar.area(),
-            Hit::MoreRow(i) => self.cap_bar.menu_rows().find(|(_, j)| *j == i as usize).map(|(r, _)| r),
-            Hit::EdMoreRow(i) => self.ed_bar.menu_rows().find(|(_, j)| *j == i as usize).map(|(r, _)| r),
-            k => self.cap_bar.rect_of(k).or_else(|| self.ed_bar.rect_of(k)),
+            Hit::More => self.top.bar.area(),
+            Hit::MoreRow(i) => self.top.bar.menu_rows().find(|(_, j)| *j == i as usize).map(|(r, _)| r),
+            k => self.top.rect_of(k),
         }
     }
 
@@ -796,13 +787,8 @@ impl Shooter {
                 }
             }
             Hit::More => {
-                let acts = self.cap_actions();
-                self.cap_bar.toggle_menu(&self.text, &acts, (self.w, self.h));
-                self.mark_all(cx);
-            }
-            Hit::EdMore => {
-                let acts = self.ed_actions();
-                self.ed_bar.toggle_menu(&self.text, &acts, (self.w, self.h));
+                let fill = self.fill();
+                self.top.toggle_menu(&self.text, &fill, (self.w, self.h));
                 self.mark_all(cx);
             }
             Hit::Row(i) => {
@@ -824,7 +810,7 @@ impl Shooter {
                 self.dialog = None;
                 self.mark_all(cx);
             }
-            Hit::MoreRow(_) | Hit::EdMoreRow(_) => {}
+            Hit::MoreRow(_) => {}
         }
     }
 
@@ -914,14 +900,8 @@ impl Shooter {
     fn paint_window(&mut self, cv: &mut Canvas) {
         let th = theme::current();
         lite_ui::glass::fill_window(cv, th.color("palette.panel"));
-        let caps = self.cap_actions();
-        let fx = &self.fx;
-        self.cap_bar.paint(cv, &mut self.text, &caps, |k| fx.get(k), fx.get(Hit::More));
-        let eds = self.ed_actions();
-        self.ed_bar.paint(cv, &mut self.text, &eds, |k| fx.get(k), fx.get(Hit::EdMore));
-        fill_rect(cv, 0.0, BAR - 1.0, self.w, 1.0, th.color("control.separator"));
         let stacked = self.panes.is_stacked();
-        let body = (0.0, BAR, self.w, (self.h - BAR).max(0.0));
+        let body = (0.0, top::H, self.w, (self.h - top::H).max(0.0));
         if stacked {
             match self.panes.frame(self.w) {
                 PaneFrame::Slide { under, over, dx } => {
@@ -932,17 +912,15 @@ impl Shooter {
                 PaneFrame::Still(p) => self.paint_pane(cv, p),
             }
         } else {
+            parts::side_ground(cv, (0.0, 0.0, self.list.2, self.h));
             self.paint_pane(cv, Pane::List);
-            fill_rect(cv, self.list.0 + self.list.2, BAR, 1.0, body.3, th.color("control.separator"));
             self.paint_pane(cv, Pane::Editor);
         }
-        if self.cap_bar.menu_open() {
-            let fx = &self.fx;
-            self.cap_bar.paint_menu(cv, &mut self.text, &caps, |i| fx.get(Hit::MoreRow(i as u8)));
-        }
-        if self.ed_bar.menu_open() {
-            let fx = &self.fx;
-            self.ed_bar.paint_menu(cv, &mut self.text, &eds, |i| fx.get(Hit::EdMoreRow(i as u8)));
+        let fill = self.fill();
+        let fx = &self.fx;
+        self.top.paint(cv, &mut self.text, &fill, None, false, |k| fx.get(k), fx.get(Hit::More));
+        if self.top.bar.menu_open() {
+            self.top.paint_menu(cv, &mut self.text, &fill, |i| fx.get(Hit::MoreRow(i as u8)));
         }
         if let Some((m, _)) = &self.menu {
             m.paint(cv, &mut self.text);
@@ -989,8 +967,8 @@ impl Shooter {
                 }
                 let s = &shots[i];
                 lite_ui::data::row_ground(cv, r, sel.as_deref() == Some(s.id.as_str()), fx.get(Hit::Row(i as u16)));
-                let tr = (r.0 + 6.0, r.1 + 6.0, THUMB_W, r.3 - 12.0);
-                fill_rrect(cv, tr.0, tr.1, tr.2, tr.3, 6.0, th.color("control.button_secondary"));
+                let tr = (r.0 + 8.0, r.1 + 8.0, THUMB_W, r.3 - 16.0);
+                fill_rrect(cv, tr.0, tr.1, tr.2, tr.3, 8.0, th.color("palette.soft"));
                 if let Some(pm) = pm {
                     let k = (tr.2 / pm.width() as f32).min(tr.3 / pm.height() as f32);
                     let (dw, dh) = ((pm.width() as f32 * k).round(), (pm.height() as f32 * k).round());
@@ -999,16 +977,17 @@ impl Shooter {
                 }
                 let tx = tr.0 + tr.2 + 12.0;
                 let tw = r.0 + r.2 - tx - 8.0;
-                text.draw_fit(cv, &describe(s), tx, r.1 + 24.0, 13.5, Weight::Medium, fg, tw);
-                text.draw_fit(cv, &when(&s.created_at), tx, r.1 + 42.0, 11.5, Weight::Regular, muted, tw);
+                let on = sel.as_deref() == Some(s.id.as_str());
+                text.draw_fit(cv, &describe(s), tx, r.1 + 23.0, 14.0, Weight::Medium, if on { th.accent_ink() } else { fg }, tw);
+                text.draw_fit(cv, &when(&s.created_at), tx, r.1 + 41.0, parts::SMALL, Weight::Regular, muted, tw);
                 let (ow, oh) = s.output_size();
                 let size = format!("{ow} \u{00d7} {oh}");
                 if s.saved_path.is_empty() {
-                    text.draw_fit(cv, &size, tx, r.1 + 59.0, 11.5, Weight::Regular, muted, tw);
+                    text.draw_fit(cv, &size, tx, r.1 + 58.0, parts::SMALL, Weight::Regular, muted, tw);
                 } else {
-                    icon::draw(cv, "ui/check", tx + 6.0, r.1 + 55.0, 12.0, accent);
+                    icon::draw(cv, "ui/check", tx + 6.0, r.1 + 54.0, 12.0, accent);
                     let label = format!("{} \u{00b7} {size}", i18n::t("plugin.screenshot.list.saved"));
-                    text.draw_fit(cv, &label, tx + 16.0, r.1 + 59.0, 11.5, Weight::Regular, muted, tw - 16.0);
+                    text.draw_fit(cv, &label, tx + 16.0, r.1 + 58.0, parts::SMALL, Weight::Regular, muted, tw - 16.0);
                 }
             }
         });
@@ -1035,20 +1014,6 @@ impl Shooter {
         let hint = i18n::t("plugin.screenshot.delay.cancel");
         self.text.draw_fit(cv, hint, 60.0 - (self.text.width(hint, 9.5, Weight::Regular).min(86.0)) / 2.0, 96.0, 9.5, Weight::Regular, th.color("palette.muted"), 86.0);
     }
-}
-
-/// The icons the window's bar uses, from the catalog.
-mod icons {
-    use lite_ui::icon;
-    use lite_ui::tiny_skia::Color;
-    use lite_ui::Canvas;
-
-    macro_rules! named {
-        ($($f:ident = $n:literal),* $(,)?) => {
-            $(pub fn $f(cv: &mut Canvas, x: f32, y: f32, s: f32, c: Color) { icon::draw(cv, $n, x, y, s, c); })*
-        };
-    }
-    named!(monitor = "ui/monitor", marquee = "ui/marquee-rect", window = "ui/window", history = "ui/history", copy = "ui/copy", save = "ui/save", trash = "ui/trash");
 }
 
 impl App for Shooter {
@@ -1134,10 +1099,8 @@ impl App for Shooter {
                     }
                     return;
                 }
-                let h = if self.cap_bar.menu_open() {
-                    self.cap_bar.menu_rows().find(|(r, _)| inside(*r, x, y)).map(|(_, i)| Hit::MoreRow(i as u8))
-                } else if self.ed_bar.menu_open() {
-                    self.ed_bar.menu_rows().find(|(r, _)| inside(*r, x, y)).map(|(_, i)| Hit::EdMoreRow(i as u8))
+                let h = if self.top.bar.menu_open() {
+                    self.top.bar.menu_rows().find(|(r, _)| inside(*r, x, y)).map(|(_, i)| Hit::MoreRow(i as u8))
                 } else {
                     self.hit_at(x, y)
                 };
@@ -1179,15 +1142,10 @@ impl App for Shooter {
                     }
                     return;
                 }
-                for bar in 0..2 {
-                    let open = if bar == 0 { self.cap_bar.menu_open() } else { self.ed_bar.menu_open() };
-                    if !open {
-                        continue;
-                    }
-                    let acts = if bar == 0 { self.cap_actions() } else { self.ed_actions() };
-                    let tb = if bar == 0 { &mut self.cap_bar } else { &mut self.ed_bar };
-                    let pick = tb.menu_rows().find(|(r, _)| inside(*r, x, y)).and_then(|(_, i)| tb.menu_action(&acts, i));
-                    tb.close_menu();
+                if self.top.bar.menu_open() {
+                    let fill = self.fill();
+                    let pick = self.top.bar.menu_rows().find(|(r, _)| inside(*r, x, y)).and_then(|(_, i)| self.top.menu_action(&fill, i));
+                    self.top.bar.close_menu();
                     self.mark_all(cx);
                     if let Some(k) = pick {
                         self.press(cx, k, x, y);
@@ -1196,7 +1154,7 @@ impl App for Shooter {
                 }
                 match self.hit_at(x, y) {
                     Some(h) => self.press(cx, h, x, y),
-                    None if y < BAR && self.dialog.is_none() => cx.begin_move(id),
+                    None if y < top::H && self.dialog.is_none() => cx.begin_move(id),
                     None => {}
                 }
             }
@@ -1271,7 +1229,7 @@ impl App for Shooter {
             return;
         }
         if key.code == code::ESC {
-            if self.menu.take().is_some() || self.cap_bar.close_menu().is_some() || self.ed_bar.close_menu().is_some() {
+            if self.menu.take().is_some() || self.top.bar.close_menu().is_some() {
                 self.mark_all(cx);
             } else if self.panes.is_stacked() && self.panes.top() == Pane::Editor {
                 self.editor_press(cx, Part::Back, 0.0, 0.0);
@@ -1429,8 +1387,7 @@ fn main() {
             thumbs: HashMap::new(),
             ed: Editor::default(),
             panes: PaneStack::new(&[Pane::List, Pane::Editor]),
-            cap_bar: Toolbar::new(Align::Start),
-            ed_bar: Toolbar::new(Align::End),
+            top: Top::default(),
             list: (0.0, 0.0, 0.0, 0.0),
             list_scroll: Scroll::default(),
             fx: Fades::default(),
