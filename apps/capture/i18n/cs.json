@@ -188,6 +188,8 @@
   "plugin.capture.tool.slide": "Slide (U): posune klip mezi sousedy",
   "plugin.capture.editor.range": "Začátek – Konec",
   "plugin.capture.track.rename": "Dvojklikem přejmenujete",
+  "lite.capture.track.graphics": "Grafika",
+  "lite.capture.track.captions": "Titulky",
   "plugin.capture.track.name": "Název stopy",
   "plugin.capture.track.solo": "Sólo",
   "plugin.capture.track.lock": "Zamknout",

@@ -188,6 +188,8 @@
   "plugin.capture.tool.slide": "Slide (U): bog gearrthóg idir a comharsana",
   "plugin.capture.editor.range": "Tús – Deireadh",
   "plugin.capture.track.rename": "Déchliceáil chun athainmniú",
+  "lite.capture.track.graphics": "Grafaic",
+  "lite.capture.track.captions": "Fotheidil",
   "plugin.capture.track.name": "Ainm an riain",
   "plugin.capture.track.solo": "Aonair",
   "plugin.capture.track.lock": "Glasáil",

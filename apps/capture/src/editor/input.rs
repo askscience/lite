@@ -443,7 +443,7 @@ impl Editor {
         let (save, cancel) = (t("plugin.capture.save"), t("plugin.capture.cancel"));
         match of {
             EdForm::Title => Form::new(t("plugin.capture.editor.title"), save, cancel).text(t("plugin.capture.editor.name"), &self.p.title, ""),
-            EdForm::Track(id) => Form::new(t("plugin.capture.track.name"), save, cancel).text(t("plugin.capture.editor.name"), self.p.track(id).map_or("", |t| t.name.as_str()), ""),
+            EdForm::Track(id) => Form::new(t("plugin.capture.track.name"), save, cancel).text(t("plugin.capture.editor.name"), self.p.track(id).map_or("", super::track::track_name), ""),
             EdForm::Service(listen) => {
                 let s = if *listen { &self.services.transcribe } else { &self.services.speak };
                 let list = services(*listen);

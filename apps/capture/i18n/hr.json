@@ -188,6 +188,8 @@
   "plugin.capture.tool.slide": "Slide (U): pomiče isječak između susjeda",
   "plugin.capture.editor.range": "Početak – Kraj",
   "plugin.capture.track.rename": "Dvaput kliknite za preimenovanje",
+  "lite.capture.track.graphics": "Grafika",
+  "lite.capture.track.captions": "Titlovi",
   "plugin.capture.track.name": "Naziv trake",
   "plugin.capture.track.solo": "Solo",
   "plugin.capture.track.lock": "Zaključaj",

@@ -482,9 +482,10 @@ impl Surface {
         let t0 = trace().then(std::time::Instant::now);
         let moved = if self.slides.is_empty() { Vec::new() } else { self.slide() };
         let mut areas = std::mem::take(&mut self.damage);
-        // A wide area costs less painted as full rows: no scratch copy.
+        // A wide area costs less painted as full rows: no scratch copy. Not beside a side
+        // column: what is in it (a list, a halo) costs more than the copy.
         for d in &mut areas {
-            if d.w * 10 >= w * 6 {
+            if d.w * 10 >= w * 9 {
                 *d = IRect { x: 0, w, ..*d };
             }
         }

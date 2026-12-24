@@ -188,6 +188,8 @@
   "plugin.capture.tool.slide": "Slide (U): klipet mozgat a szomszédai között",
   "plugin.capture.editor.range": "Kezdőpont – Végpont",
   "plugin.capture.track.rename": "Átnevezés dupla kattintással",
+  "lite.capture.track.graphics": "Grafika",
+  "lite.capture.track.captions": "Feliratok",
   "plugin.capture.track.name": "Sáv neve",
   "plugin.capture.track.solo": "Szóló",
   "plugin.capture.track.lock": "Zárolás",
