@@ -697,6 +697,15 @@ impl Music {
         }
     }
 
+    /// The page scrolled, or is on its way.
+    pub fn mark_scrolled(&mut self, cx: &mut Cx<Self>) {
+        if view::barred(self) == self.barred {
+            cx.mark_scroll(self.id, self.lay.body, &self.scroll);
+        } else {
+            self.mark_page(cx);
+        }
+    }
+
     /// Reads the content of the page shown again, keeping the scroll.
     pub fn reload(&mut self, cx: &mut Cx<Self>) {
         model::load(self);
@@ -1241,7 +1250,7 @@ impl App for Music {
             cx.mark_area(self.id, self.side.area());
         }
         if self.scroll.running() {
-            self.mark_page(cx);
+            self.mark_scrolled(cx);
         }
         if self.views.running() {
             cx.mark_area(self.id, view::views_view(self));

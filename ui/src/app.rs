@@ -710,6 +710,21 @@ impl<A: App> Cx<A> {
         }
     }
 
+    /// The part `view` of surface `id` scrolled, or is on its way: repaints it on the next
+    /// frame, moving the pixels that are there already where it can ([`crate::slide`]).
+    /// The page calls [`crate::scroll::Scroll::pane`] with the same `view` while it is
+    /// painted. A change of what the page shows is still [`Cx::mark_area`].
+    pub fn mark_scroll(&mut self, id: Id, view: R, scroll: &crate::scroll::Scroll) {
+        // The wallpaper under a window stays, the ring of the keyboard has its own place.
+        let moves = !self.nav.active() && crate::glass::mode() != crate::glass::Mode::Wallpaper;
+        let Some(w) = self.win(id) else { return };
+        let Some(role) = w.window.as_ref().filter(|_| moves) else { return self.mark_area(id, view) };
+        let m = role.margin() as f32;
+        let round = if role.fullscreen { 0.0 } else { crate::theme::current().num("style.radius").round() + 1.0 };
+        let rows = (m + round, m + role.size.1 as f32 - round);
+        w.ui.scroll((view.0 + m, view.1 + m, view.2, view.3), scroll.offset(), rows);
+    }
+
     /// The size of surface `id` as the app sees it (a window's card).
     pub fn size(&self, id: Id) -> Option<(u32, u32)> {
         self.wins.get(id).and_then(Option::as_ref).map(Win::size)
@@ -1290,7 +1305,11 @@ fn paint_card(cv: &mut Canvas, size: (u32, u32), buf: &mut Vec<u8>, look: Window
     // the card instead ([`crate::glass::window_base`]).
     let off = ((x0 - cx0) as u32, (y0 - cy0) as u32);
     if !crate::glass::window_base(area, lw, lh, off, s, look.at, m, t.color("palette.panel")) {
-        fill_base(area, t.color("palette.panel"), t.window_opacity());
+        let (page, a) = (t.color("palette.panel"), t.window_opacity());
+        fill_base(area, page, a);
+        if a >= 1.0 && page.alpha() >= 1.0 {
+            crate::glass::window_filled(page, lw, lh);
+        }
     }
     if let Some(pm) = resvg::tiny_skia::PixmapMut::from_bytes(area, lw, lh) {
         // The card is off the surface's corner: its controls say where they are.

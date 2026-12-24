@@ -36,6 +36,7 @@ use std::time::{Duration, Instant};
 use crate::anim::{self, Anim, Ease};
 use crate::canvas::Canvas;
 use crate::geom::{inflate, inside, IRect, R};
+use crate::slide::{Fixed, Pane};
 use crate::theme;
 
 /// How long after a press or a key what changes is taken for its doing.
@@ -140,6 +141,9 @@ pub(crate) struct Stage {
     /// Something else moves the page already.
     busy: bool,
     theme: bool,
+    /// What scrolls, and what lies still over it ([`crate::slide`]).
+    panes: Vec<Pane>,
+    fixed: Vec<Fixed>,
 }
 
 thread_local! {
@@ -165,6 +169,31 @@ pub(crate) fn leave(stage: &mut Stage) {
 
 // ---------- what controls say ----------
 
+/// `view` shows its content `offset` scrolled.
+pub(crate) fn pane(cv: &Canvas, view: R, offset: f32) {
+    if live() {
+        let view = cv.on_surface(view).0;
+        STAGE.with(|s| {
+            let s = &mut *s.borrow_mut();
+            if !s.panes.iter().any(|p| near(p.view, view)) {
+                s.panes.push(Pane { view, offset });
+            }
+        });
+    }
+}
+
+/// Something that lies still over what scrolls.
+pub(crate) fn fixed(f: Fixed) {
+    if live() {
+        STAGE.with(|s| {
+            let s = &mut *s.borrow_mut();
+            if s.fixed.len() < 64 && !s.fixed.iter().any(|o| near(o.r, f.r)) {
+                s.fixed.push(f);
+            }
+        });
+    }
+}
+
 /// The next card painted is a `kind`.
 #[inline]
 pub(crate) fn next(kind: Kind) {
@@ -187,6 +216,11 @@ pub(crate) fn layer(cv: &Canvas, r: R, radius: f32) {
             }
         });
     }
+}
+
+/// Whether the page painted now shows `view` as far as `offset`.
+pub(crate) fn shows(view: R, offset: f32) -> bool {
+    STAGE.with(|s| s.borrow().pane(view).is_some_and(|p| p.offset == offset))
 }
 
 /// The entry of a navigation list that is chosen: another one means another page.
@@ -432,6 +466,8 @@ impl Stage {
         self.now.clear();
         self.chosen.clear();
         self.rows.clear();
+        self.panes.clear();
+        self.fixed.clear();
         for p in &mut self.parts {
             p.seen = false;
         }
@@ -540,6 +576,32 @@ impl Stage {
             return Some(p);
         }
         None
+    }
+
+    /// The pane of `view` as it was painted last.
+    pub(crate) fn pane(&self, view: R) -> Option<Pane> {
+        self.panes.iter().find(|p| near(p.view, view)).copied()
+    }
+
+    /// What lies still over `view`; `None` when a menu or a dialog is there, or another
+    /// pane that scrolls by itself.
+    pub(crate) fn fixed_over(&self, view: R) -> Option<Vec<Fixed>> {
+        let meets = |r: R| crate::geom::overlaps(inflate(r, 16.0), view);
+        let over = self.before.iter().chain(&self.now).any(|l| matches!(l.kind, Kind::Dialog | Kind::Sheet) || meets(l.r));
+        let other = self.panes.iter().any(|p| !near(p.view, view) && crate::geom::overlaps(p.view, view));
+        (!over && !other && self.fixed.len() < 64).then(|| self.fixed.clone())
+    }
+
+    /// What was in `view` went up by `up`: the parts of its controls with it.
+    pub(crate) fn slide(&mut self, view: R, up: f32) {
+        let within = |r: &R| inside(view, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0) && !self.fixed.iter().any(|f| inside(f.r, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0));
+        for p in self.parts.iter_mut().filter(|p| within(&p.r)) {
+            p.r.1 -= up;
+            p.key.1 = p.r.1.round() as i32;
+        }
+        for r in self.spots.iter_mut().chain(self.press.as_mut().map(|p| &mut p.0)).filter(|r| within(r)) {
+            r.1 -= up;
+        }
     }
 
     /// How long until the loading blocks take their next step.
