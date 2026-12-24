@@ -1283,7 +1283,7 @@ commit, read from the protocol log, which costs some of the time itself.
 2026-12-24, netbook, 1024x600 in a private headless sway, release build of
 51527767911 against 0.1.9. Twenty turns of the wheel down and up over the page; the
 median of a painted frame, the frames shown and the CPU of the whole scroll. Two runs
-each, invented data. At rest every one of them uses no CPU.
+each, invented data. At rest none of them uses CPU (Files 0.8 ms a second in one run of six).
 
 | | 0.1.9 | Full colour | Grey |
 |---|---|---|---|
@@ -1297,5 +1297,5 @@ each, invented data. At rest every one of them uses no CPU.
 Notes is not the same picture: 0.1.9 opens a note as its source in a narrower pane, now
 it opens as a page to read, over the full width. The chat keeps its tone and the box one
 writes in while the talk goes under them, so both are painted again with each step; grey
-has no tone. Memory (PSS) stays within 1.5 MB of 0.1.9 in each, 3 MB in Files by the
+has no tone. Memory (PSS) stays within 2 MB of 0.1.9 in each, 3 MB in Files by the
 thumbnails it holds.
