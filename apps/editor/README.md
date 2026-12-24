@@ -67,7 +67,9 @@ for text, source, config and markup types) open files here.
 
 ## Narrow windows
 
-The window opens at 900 x 620 px and can be made as small as 320 x 360 px. At
+The window opens at 900 x 620 px and can be made as small as 320 x 360 px. The
+files and the toolbar share the top of the window: what does not fit beside the
+files goes under More, in a narrow window all but one or two buttons. At
 700 px and under the toolbar keeps Open, Save, Find, Go to line, Wrap and the
 preview; Save as, Recent, text size, New, Save all, Replace and Show in Files
 go into More. The preview covers the text, and the find bar puts its chips and

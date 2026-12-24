@@ -18,7 +18,7 @@ a new program can use it without lite-core.
 | `field` | form controls: `label` (the caption over a control), `frame` (the box of a field), `TextField` (one line, `secret` for passwords; `paint_labelled` with its caption), `checkbox`, `round_check`, `text_box`, `Spin` and `spin` (a number spinner), `search_bar` (a search pill with a clear button; `search_ground` paints the pill alone, for a `TextArea` inside), `ToggleRow` (a switch with its label and hint), `hint` and `hint_height` (the wrapped help or error line under a control, `field({ hint })`) |
 | `textarea` | `TextArea`: a multi-line editor (wrapping, selection, undo, clipboard events), bare or framed like a field |
 | `code` | `CodeView`: a code editor (line numbers, syntax spans and marks from the app's `Decor`, selection, smart indent, comment, bracket match, undo, wrap) built for 5 MB texts on the netbook; `viewer` for text only shown (no cursor line); `Buffer`, text kept in chunks of lines |
-| `tabs` | the strip of an app's pages: `tabs::paint` (equal cells in a given rectangle); [`top`](#the-top) places the one of a window; `OpenPages`, the same strip for the pages a person opened (a mark, a name, a cross, a + after them; a browser); `Strip`, a document tab strip (capitals, unsaved dot, close button, +; tabs shrink and scroll to the active one) |
+| `tabs` | the strip of an app's pages: `tabs::paint` (equal cells in a given rectangle); [`top`](#the-top) places the one of a window; `OpenPages`, the same strip for the pages a person opened (a mark, a name, a cross, a + after them: a browser, an editor, a terminal) |
 | `chrome` | a window's controls (LiteAura's `.tile-header-controls`): Close and Full screen at the left of the header, `INSET` (where the app's own header starts), `rect`, `hit`, `paint`; the window menu the top bar shows (`MenuEntry`, `from_actions`, `from_tabs`, `from_menu`, `numbered`, `pick`, the `app-menu` messages) and its strings in 26 languages ([Window controls](#window-controls)) |
 | `menu` | `Select` (the closed control, `lead` room for an icon: its label cut before the chevron, open, hovered, disabled, small) and `Menu`, its drop-down list with the check on the chosen item (also an action menu with icons); `ContextMenu`, a right-click menu with a heading, separators, check marks, disabled rows and submenus; `Menu::open_choices` and `paint_choices` give every item an icon |
 | `assistant` | `Assistant`, the assistant's look everywhere: a field of dots with a wave through it, calm at rest and full at work, its states (`Voice`) and its `Gestures` (tap, double tap, long press with LiteAura's timings) ([assistant](#assistant)) |
@@ -860,14 +860,16 @@ tabs::paint(cv, &mut text, r, &tabs, selected, labels, |i| fx.get(i));
 let hit = tabs::rect(r, tabs.len(), i);
 ```
 
-`Strip` is the strip of an editor's open documents (LiteAura's `tabStrip` with
-`tab` items): mono capitals, a dot for unsaved changes, the close button on the
-active and the hovered tab, a + after the last.
+`OpenPages` is the same strip for what a person opened (the pages of a browser, the
+files of an editor, the shells of a terminal): a mark before each name (an icon, a
+picture, a letter, or `Mark::Unsaved`, the dot of a file with changes), a cross on the
+chosen one and on the one under the pointer, a + after the last. The names shrink to
+fit; in a narrow window only the chosen one has its name.
 
 ```rust
-strip.layout(&text, r, tabs.iter().map(|t| (t.title(), t.dirty())), active, true);
+strip.layout(&text, chrome::inset(w), end, top::CY, &names, active, w <= chrome::NARROW);
 match strip.hit(x, y) { Some(StripHit::Tab(i)) => activate(i), Some(StripHit::Close(i)) => close(i), Some(StripHit::Add) => new_tab(), None => {} }
-strip.paint(cv, &mut text, active, |h| fx.get(h));
+strip.paint(cv, &mut text, &names, |i| if dirty(i) { Mark::Unsaved } else { Mark::Icon("ui/doc") }, |h| fx.get(h));
 ```
 
 ### menu
@@ -1692,7 +1694,7 @@ added to the matching module when an app needs them, never drawn inside one app.
 | plugin `calc/web` grid and `chart.js` (no shared component) | `grid`: `Grid`; `plot` |
 | plugin `impress/web` stage text and `elements.js` (no shared component) | `boxtext`: `layout`, `Editor`; `objects`; `richbox` for other programs' decks |
 | `resize.js` | not yet |
-| `tabs.js` | `tabs` (tabStrip; tab: `Strip`) |
+| `tabs.js` | `tabs` (tabStrip; tab: `OpenPages`) |
 | `timeline.js`, `timeScale.js` | `timeline`: `Scale` (beats), `Seconds` (seconds and timecodes), the rulers, grids, clips and playhead |
 | `waveform.js` | `waveform`; `timeline::sound` inside a clip |
 | `levelMeter.js` | `fader::Meter` on a strip; `waveform::meter` in a side column |

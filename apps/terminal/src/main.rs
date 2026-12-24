@@ -40,7 +40,7 @@ use lite_ui::feedback::Toast;
 use lite_ui::field::TextField;
 use lite_ui::geom::inflate;
 use lite_ui::menu::ContextMenu;
-use lite_ui::tabs::Strip;
+use lite_ui::tabs::OpenPages;
 use lite_ui::{i18n, theme, Canvas, Key, Text, R};
 use serde_json::{json, Value};
 
@@ -182,7 +182,7 @@ pub struct Win {
     pub h: f32,
     pub tabs: Vec<Tab>,
     pub active: usize,
-    pub strip: Strip,
+    pub strip: OpenPages,
     pub lay: Lay,
     /// An open menu and the link it was opened on.
     pub menu: Option<(ContextMenu, Option<String>)>,
@@ -212,7 +212,7 @@ impl Win {
             h: 0.0,
             tabs: Vec::new(),
             active: 0,
-            strip: Strip::default(),
+            strip: OpenPages::default(),
             lay: Lay::default(),
             menu: None,
             find: Find::default(),
@@ -348,7 +348,7 @@ impl Main {
             }
         }
         let id = cx.open_window(WindowSpec { app_id: APP, title: t("plugin.terminal.tab.label").replace("{n}", "").trim().to_string(), size: (760, 480), min_size: (320, 220) });
-        cx.set_window_controls(id, Some(view::HEADER / 2.0));
+        cx.set_window_controls(id, Some(lite_ui::top::CY));
         self.wins.push(Win::new(id));
         let wi = self.wins.len() - 1;
         self.new_tab(cx, wi, start);
