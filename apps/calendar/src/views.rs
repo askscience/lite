@@ -204,7 +204,11 @@ fn layout_list(l: &mut ListLay, text: &Text, items: &[Item], cals: &[store::Cale
 }
 
 fn row_for(it: &Item, i: usize, day: NaiveDate, y: f32, cals: &[store::Calendar]) -> Row {
+    // Only when it starts: the event says the rest.
     let mut small = model::fmt_time(it, day);
+    if let Some(i) = small.find('–') {
+        small.truncate(i);
+    }
     let about = it.description.lines().next().unwrap_or("").trim();
     let rule = if it.recurring { model::recurrence_text(&it.rrule) } else { String::new() };
     for part in [it.location.trim(), about, rule.as_str()] {
@@ -279,8 +283,9 @@ pub fn paint_month(c: &mut Cal, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
         let dim = if cell.other { 0.35 } else { 1.0 };
         let (col, weight) = if today { (on_key, Weight::Bold) } else { (fade(ink, dim), Weight::Regular) };
         c.text.draw_center(cv, &cell.num, r.0 + r.2 / 2.0, baseline(r.1, r.3, 14.0), 14.0, weight, col);
-        if cell.busy {
-            fill_circle(cv, r.0 + r.2 / 2.0, r.1 + r.3 - 9.5, 2.5, if today { on_key } else { fade(accent, dim) });
+        // Today is filled, and what it has stands first in the column beside.
+        if cell.busy && !today {
+            fill_circle(cv, r.0 + r.2 / 2.0, r.1 + r.3 - 9.5, 2.5, fade(accent, dim));
         }
     }
 }
