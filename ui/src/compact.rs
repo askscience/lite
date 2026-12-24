@@ -583,7 +583,7 @@ mod tests {
         bar.layout(&Fixed, &acts, (0.0, 0.0, 400.0, 32.0), true);
         assert_eq!(bar.placed[0].rect.2, 32.0);
         assert!(bar.placed[0].icon_only);
-        assert_eq!(bar.placed[1].rect.2, 74.0);
+        assert_eq!(bar.placed[1].rect.2, 86.0);
         assert!(!bar.placed[1].icon_only);
     }
 

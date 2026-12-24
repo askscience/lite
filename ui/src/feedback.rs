@@ -334,7 +334,9 @@ impl Empty {
         }
         let th = theme::current();
         let cx = r.0 + r.2 / 2.0;
-        halo(cv, r, th.color("palette.tone"), th.round(18.0));
+        if th.content_color() > 0.0 {
+            halo(cv, r, th.color("palette.tone"), th.round(18.0));
+        }
         fill_rrect(cv, cx - DISC / 2.0, r.1, DISC, DISC, th.round(24.0), th.color("palette.soft2"));
         icon(cv, cx, r.1 + DISC / 2.0, th.accent_ink());
         let mut y = r.1 + DISC + DISC_GAP;

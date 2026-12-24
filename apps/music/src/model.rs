@@ -144,7 +144,7 @@ pub enum Block {
     Chips(Vec<Chip>),
     /// The home's head, one of its items at a time, each with its picture; `play` the discover ids
     /// (or library ids when `local`) its Listen buttons play.
-    Hero { items: Vec<(String, HeroItem)>, play: Vec<String>, local: bool },
+    Hero { items: Vec<(String, HeroItem)>, songs: Vec<Song> },
     Shelf { title: String, cards: Vec<Card>, first: usize, shape: Shape },
     Title(String),
     /// The head of a page: a small line, a title, a line under it, its picture if it has
@@ -443,11 +443,16 @@ fn build_home(m: &mut Music) {
                 (d.artwork.clone(), HeroItem { kicker: i18n::tf("plugin.music.home.trendingNo", &[("n", &(i + 1).to_string()), ("source", src)]), kicker_icon: "ui/music", title: d.title.clone(), meta })
             })
             .collect();
-        blocks.push(Block::Hero { items, play: m.dtracks.iter().map(|d| d.id.clone()).collect(), local: false });
+        blocks.push(Block::Hero { items, songs: m.dtracks.iter().map(Song::of_discover).collect() });
     } else if let Some(tr) = recent.first() {
         let s = Song::of(tr);
-        let item = HeroItem { kicker: t("plugin.music.home.lastPlayed").into(), kicker_icon: "ui/history", title: s.title.clone(), meta: s.artist.clone() };
-        blocks.push(Block::Hero { items: vec![(library::cover_url(&tr.cover).unwrap_or_default(), item)], play: recent.iter().map(|t| t.id.clone()).collect(), local: true });
+        let item = HeroItem { kicker: t("plugin.music.home.lastPlayed").into(), kicker_icon: "ui/history", title: s.title.clone(), meta: if tr.genre.is_empty() { s.artist.clone() } else { format!("{} · {}", s.artist, tr.genre) } };
+        blocks.push(Block::Hero { items: vec![(library::cover_url(&tr.cover).unwrap_or_default(), item)], songs: recent.iter().map(Song::of).collect() });
+    } else if let Some(c) = added.first() {
+        // Nothing played yet: the album that came last.
+        let songs = library::album_tracks(&m.db, USER, &c.key, Some(c.key2.as_str()).filter(|a| !a.is_empty())).unwrap_or_default();
+        let item = HeroItem { kicker: t("plugin.music.home.added").into(), kicker_icon: "ui/history", title: c.title.clone(), meta: c.sub.clone() };
+        blocks.push(Block::Hero { items: vec![(c.art.clone(), item)], songs: songs.iter().map(Song::of).collect() });
     }
     m.hero = m.hero.min(5);
     // Albums played lately, one card each.
@@ -1045,7 +1050,7 @@ fn similar(db: &lite_compat::Db, name: &str, artist: &str, genre: &str) -> Vec<C
 /// The favourite flag of songs shown, after a change.
 pub fn set_fav(m: &mut Music, ids: &[String], on: bool) {
     for b in &mut m.blocks {
-        if let Block::Songs { list, .. } = b {
+        if let Block::Songs { list, .. } | Block::Hero { songs: list, .. } = b {
             for s in list.iter_mut().filter(|s| ids.contains(&s.id)) {
                 s.fav = on;
             }
@@ -1056,7 +1061,7 @@ pub fn set_fav(m: &mut Music, ids: &[String], on: bool) {
 /// Every song id of a songs block (for Play all).
 pub fn block_songs(m: &Music, block: usize) -> Option<(&[Song], bool)> {
     match m.blocks.get(block) {
-        Some(Block::Songs { list, .. }) => Some((list, list.first().is_some_and(|s| s.discover))),
+        Some(Block::Songs { list, .. } | Block::Hero { songs: list, .. }) => Some((list, list.first().is_some_and(|s| s.discover))),
         _ => None,
     }
 }

@@ -19,7 +19,7 @@
     "key": "#1c2833",
     "on_key": "#ffffff"
   },
-  "style": { "edge": "@veil/12%", "shadow_strength": 0.75 },
+  "style": { "edge": "@veil/12%", "shadow_strength": 0.5 },
   "control": { "scrollbar": "@veil/24%" },
   "bar": { "background": "#f3f4f7/90%" },
   "launcher": { "backdrop": "#f3f4f7/88%", "search_icon": "@muted" },

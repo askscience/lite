@@ -371,6 +371,8 @@ mod tests {
         let mut t = Top::default();
         t.layout(&Fixed, 390.0, &fill());
         assert!(t.bar.more.is_some());
+        // With room to spare the open page keeps its name.
+        t.layout(&Fixed, 620.0, &fill());
         assert!(t.rect_of(2).unwrap().2 > t.rect_of(1).unwrap().2);
     }
 

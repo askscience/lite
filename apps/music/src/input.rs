@@ -364,15 +364,25 @@ impl Music {
                 }
             }
             Hit::HeroAct(b, i) => {
-                if let Some(Block::Hero { play, local, .. }) = self.blocks.get(b as usize) {
-                    let (ids, local) = (play.clone(), *local);
-                    let start = self.hero.min(ids.len().saturating_sub(1));
-                    let shuffle = i == 1;
-                    if local {
-                        self.play_ids(&ids, start, shuffle);
-                    } else {
-                        self.resolve(ids, Then::Load { start, shuffle });
+                let Some((songs, disc)) = model::block_songs(self, b as usize) else { return };
+                let ids: Vec<String> = songs.iter().map(|s| s.id.clone()).collect();
+                let start = self.hero.min(ids.len().saturating_sub(1));
+                let shuffle = i == 1;
+                match i {
+                    2 => {
+                        self.press(cx, Hit::RowFav(b, start as u32), x, y, button);
+                        return self.relayout(cx);
                     }
+                    3 => {
+                        let r = self.hits.iter().find(|(_, k)| *k == h).map_or((x, y, 1.0, 1.0), |(r, _)| *r);
+                        return self.song_menu(cx, b, start as u32, r);
+                    }
+                    _ => {}
+                }
+                if disc {
+                    self.resolve(ids, Then::Load { start, shuffle });
+                } else {
+                    self.play_ids(&ids, start, shuffle);
                 }
             }
             Hit::HeroDot(b, i) => {

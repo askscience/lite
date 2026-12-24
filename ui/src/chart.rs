@@ -179,6 +179,9 @@ pub fn area(cv: &mut Canvas, r: R, s: &Series, max: f32, slots: usize, from: Opt
         return;
     }
     let th = theme::current();
+    // In plain greys: the line alone, beside the texts instead of coming out from under them.
+    let grey = th.content_color() <= 0.0;
+    let (r, from) = if grey && from.is_some() { ((r.0 + r.2 * 0.36, r.1, r.2 * 0.64, r.3), None) } else { (r, from) };
     let mut line = PathBuilder::new();
     let mut last = (0.0, 0.0);
     for (i, v) in s.iter().enumerate() {
@@ -210,7 +213,7 @@ pub fn area(cv: &mut Canvas, r: R, s: &Series, max: f32, slots: usize, from: Opt
         }
         p
     };
-    if let Some(area) = line.finish() {
+    if let Some(area) = line.finish().filter(|_| !grey) {
         cv.fill_path(&area, &fill(th.color("control.chart_area")), FillRule::Winding, Transform::identity(), None);
     }
     let st = Stroke { width: 2.0, line_cap: LineCap::Round, line_join: LineJoin::Round, ..Stroke::default() };

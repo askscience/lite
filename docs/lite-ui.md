@@ -560,8 +560,8 @@ it where the picture is decoded, or take `Backdrops::tint`), `Tint::of_color`.
 | `palette.key`, `palette.on_key` | the key button and the main pill: white in the dark, a deep shade in the light |
 | `palette.soft`, `palette.soft2` | fills of what can be pressed: at rest, and chosen or stronger. Not made from the hue: a veil over whatever is under them |
 
-- The user decides how much of it shows (`style.content_color`: `full`, `soft`, `off`; Settings
-  > Appearance > Color from the content). `off` is the theme's own page and accent.
+- The user decides how much of it shows (`style.content_color`: `full`, `soft`, `grey`; Settings
+  > Appearance > Color from the content). `grey` is not a third tint, see [Plain greys](#plain-greys).
 - What a theme or the user sets (an accent, a page color) stays theirs in every page.
 - Text in the accent on a row or a tile: `Theme::accent_ink()`, the accent made as strong as
   it needs to be read there. On a fill of your own: `color::readable(ink, ground, 4.5)`.
@@ -593,6 +593,18 @@ There is one message when the focus changes, one answer, and another one only wh
 changes; at rest there is none. `tone::ask(app, me)` asks once, for a window without the
 focus. A sober app, one that does not answer and every other program give `None`, the theme's
 own tone.
+
+### Plain greys
+
+`style.content_color` `grey` is the light choice, for a slow machine and for who wants no
+colors: page #1e1e1e and tone #2a2a2a, or #f2f2f2 and #e4e4e4 in a light theme, with the accent
+of the theme. An app does nothing for it. The parts leave out what costs instead of drawing it
+in grey: `set_tint` is ignored, no color is taken from a picture, the head shows its picture as
+a rounded square of 200 px (150, over the texts, in a narrow window), the page's top and the
+empty page have no gradient, a graph is a line without its area, `Backdrops` cuts the picture
+of a card instead of fading it, the compositor blurs nothing (`style.blur` is ignored), the key
+button's shadow is small. A part of an app that draws a gradient, a glow or a blur of its own
+asks `tint::grey()` and fills the area with one color.
 
 ### The top
 
@@ -923,11 +935,13 @@ face.paint(cv, r, radius, face.ink(accent));   // at the left of r, as high as r
 - At rest it takes 10 steps a second, 6 on a machine with two cores or fewer; 25 while
   livelier. With reduced motion `tick` is true only when the state changes. Off or warming
   up it is faint and still.
-- It is `REACH` wide for a height of 62 px, and scales with the height. Mark that part only,
+- In plain greys (`tint::grey()`) it is one still picture at rest and moves only when
+  `level()` is higher; it is 150 px wide and ends there without fading.
+- It is `reach()` wide for a height of 62 px, and scales with the height. Mark that part only,
   and keep a copy of the ground under it if the ground costs something (lite-dock does).
 - After each step call `ui.pace(true)` and take no other while `ui.frame_pending()`: on a
   screen that is off no frame is ever shown, so nothing runs.
-- `sync_theme()` reads reduced motion again (call it from `theme_changed`).
+- `sync_theme()` reads reduced motion and the grey choice again (call it from `theme_changed`).
 
 `Gestures` is LiteAura's sphere input: `press(now)` on the primary button,
 `release(now)` and `poll(now)` give a `Gesture` (`Tap` 500 ms after a release

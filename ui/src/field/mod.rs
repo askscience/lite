@@ -61,7 +61,7 @@ pub fn label(cv: &mut Canvas, text: &mut Text, x: f32, y: f32, w: f32, label: &s
 /// How far the text of a field starts from its left edge.
 pub const INSET: f32 = 14.0;
 /// The line around a focused field.
-const RING: f32 = 1.5;
+const RING: f32 = 1.0;
 
 /// The corners of a field `h` tall.
 pub fn radius(h: f32) -> f32 {
