@@ -125,11 +125,6 @@ impl Banner<'_> {
         }
     }
 
-    /// The shadow of a banner laid out as `l`: those of all the banners go under the first.
-    pub fn shadow(cv: &mut Canvas, l: &Layout) {
-        crate::hudmenu::shadow(cv, l.card, crate::hudmenu::card_radius());
-    }
-
     /// Paints the banner laid out as `l`; `icon` draws the app's icon in its rectangle.
     pub fn paint(&self, cv: &mut Canvas, text: &mut Text, l: &Layout, hover: Hover, icon: impl FnOnce(&mut Canvas, R)) {
         let c = l.card;
