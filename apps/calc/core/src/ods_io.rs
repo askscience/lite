@@ -2124,9 +2124,9 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
                     sheet.setup.row_breaks.extend((row - 1).max(1)..(row - 1).saturating_add(reps.min(MAX_RUN)).min(MAX_ROWS));
                 }
             }
-            let row_default = r.attribute((NS_TABLE, "default-cell-style-name")).map(str::to_string);
+            let row_default = r.attribute((NS_TABLE, "default-cell-style-name"));
             // The row's cells once: (col, value, style).
-            let mut cells: Vec<(u32, (Option<String>, Option<Value>), Option<String>)> = Vec::new();
+            let mut cells: Vec<(u32, (Option<String>, Option<Value>), Option<&str>)> = Vec::new();
             // The cells with letters of their own.
             let mut lettered: Vec<(std::ops::Range<u32>, Node)> = Vec::new();
             let mut c = 0u32;
@@ -2153,15 +2153,15 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
                 if (across > 1 || down > 1) && c < MAX_COLS && row <= MAX_ROWS {
                     sheet.merge(Pos { row, col: c }, Pos { row: row.saturating_add(down - 1), col: c.saturating_add(across - 1) });
                 }
-                let own = cell.attribute((NS_TABLE, "style-name")).map(str::to_string).or_else(|| row_default.clone());
-                let given = |c: u32| own.clone().or_else(|| col_defaults.get(c as usize).cloned().flatten());
+                let own = cell.attribute((NS_TABLE, "style-name")).or(row_default);
+                let given = |c: u32| own.or_else(|| col_defaults.get(c as usize)?.as_deref());
                 let style = given(c);
-                if let Some((name, _)) = style.as_deref().filter(|_| !maps.is_empty() && sheet.rules.is_empty() && row <= MAX_ROWS && c < MAX_COLS).and_then(|s| maps.get_key_value(s)) {
+                if let Some((name, _)) = style.filter(|_| !maps.is_empty() && sheet.rules.is_empty() && row <= MAX_ROWS && c < MAX_COLS).and_then(|s| maps.get_key_value(s)) {
                     mapped.add(*name, Pos { row, col: c }, Pos { row: (row - 1).saturating_add(reps).min(MAX_ROWS), col: (c + rep - 1).min(MAX_COLS - 1) });
                 }
                 for i in c..c.saturating_add(rep).min(MAX_COLS) {
                     // Cells that only stand for several have each its column's.
-                    let style = if i == c { style.clone() } else { given(i) };
+                    let style = if i == c { style } else { given(i) };
                     if value.0.is_some() || style.is_some() {
                         cells.push((i, value.clone(), style));
                     } else if own.is_none() && i as usize >= col_defaults.len() {
@@ -2174,15 +2174,16 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
                 }
             }
             // A long run of empty rows is not listed by its cells.
-            let bare = |cells: &[(u32, (Option<String>, Option<Value>), Option<String>)]| Under::spans(cells.iter().filter(|x| x.1 .0.is_none()).filter_map(|(c, _, s)| Some((*c, cell_styles.get(s.as_deref()?)?))));
+            let bare = || Under::spans(cells.iter().filter(|x| x.1 .0.is_none()).filter_map(|(c, _, s)| Some((*c, cell_styles.get((*s)?)?))));
             let long = reps > 64 && cells.iter().all(|x| x.1 .0.is_none());
             if long && row <= MAX_ROWS {
-                let l = bare(&cells);
+                let l = bare();
                 if !l.is_empty() {
                     sheet.under.rows.insert(row, (row.saturating_add(reps - 1).min(MAX_ROWS), l));
                 }
             }
             let stamp = if long { 0 } else { reps };
+            let mut spans = None;
             for i in 0..stamp {
                 let this = row + i;
                 if this > MAX_ROWS || room.is_full() && empty_formats >= MAX_EMPTY_FORMATS {
@@ -2190,9 +2191,9 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
                 }
                 let full = empty_formats >= MAX_EMPTY_FORMATS;
                 if full {
-                    let l = bare(&cells);
+                    let l = spans.get_or_insert_with(bare);
                     if !l.is_empty() {
-                        sheet.under.rows.insert(this, (this, l));
+                        sheet.under.rows.insert(this, (this, l.clone()));
                     }
                 }
                 match height {
@@ -2200,9 +2201,9 @@ pub fn import(bytes: &[u8]) -> Result<Workbook, String> {
                     Some((h, true)) if reps <= 64 => drop(sheet.own_heights.insert(this, h)),
                     _ => {}
                 }
-                for (cc, (value, known), style) in &cells {
+                for (cc, (value, known), style) in cells.iter().filter(|x| !full || x.1 .0.is_some()) {
                     let key = ref_name(Pos { row: this, col: *cc });
-                    if let Some(f) = style.as_ref().and_then(|s| looks.get(s.as_str())) {
+                    if let Some(f) = style.and_then(|s| looks.get(s)) {
                         if !f.is_empty() && (value.is_some() || !full) {
                             if value.is_none() {
                                 empty_formats += 1;

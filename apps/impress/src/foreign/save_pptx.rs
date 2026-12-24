@@ -191,7 +191,9 @@ impl<'a> Save<'a> {
     }
 
     fn free(&self, stem: &str, ext: &str) -> String {
-        let n = (1..).find(|n| !self.parts.keys().any(|k| k.strip_prefix(stem).is_some_and(|r| r.split('.').next() == Some(&n.to_string())))).unwrap_or(1);
+        let own = self.parts.range::<str, _>((std::ops::Bound::Included(stem), std::ops::Bound::Unbounded)).map_while(|(k, _)| k.strip_prefix(stem));
+        let taken: HashSet<u32> = own.filter_map(|r| r.split('.').next()?.parse().ok()).collect();
+        let n = (1..).find(|n| !taken.contains(n)).unwrap_or(1);
         format!("{stem}{n}.{ext}")
     }
 
@@ -215,6 +217,16 @@ impl<'a> Save<'a> {
 
     /// Says what a new part is in the list of types.
     fn of_type(&mut self, part: &str, kind: &str, ext: Option<&str>) {
+        if ext.is_none() {
+            // Hundreds of slides may come one after the other: it goes last, unread.
+            let last = |s: &str| s.rfind("</").filter(|at| s[*at..].trim_end().ends_with("Types>")).map(|at| (at, s[at + 2..].split("Types").next().unwrap_or_default().to_string()));
+            let Some(d) = self.parts.get_mut("[Content_Types].xml") else { return };
+            if let Some((at, pre)) = std::str::from_utf8(d).ok().and_then(last) {
+                let new = format!("<{pre}Override PartName=\"/{}\" ContentType=\"{kind}\"/>", escape_attr(part));
+                drop(d.splice(at..at, new.into_bytes()));
+                return;
+            }
+        }
         let Some(s) = self.parts.get("[Content_Types].xml").and_then(|d| String::from_utf8(d.clone()).ok()) else { return };
         let new = {
             let Some(x) = Xml::parse(&s).filter(|x| !x.els.is_empty()) else { return };
