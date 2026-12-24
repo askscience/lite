@@ -1386,8 +1386,6 @@ impl Browser {
                 self.mark_chrome();
                 ffi::update_all(ffi::HOME);
             }
-            // lite-sync hands sign-ins over, and the person here chose to.
-            "cookies" => ffi::cookies(),
             // The bar says when sway tiles the window: Qt does not tell.
             "tiled" => ffi::window(if arg == "on" { ffi::W_TILED } else { ffi::W_FLOATS }),
             "raise" | "" => ffi::window(ffi::W_RAISE),

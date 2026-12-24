@@ -277,11 +277,13 @@ than none. So the rows go from file to file, column by column, in one transactio
 SameSite, HttpOnly, Secure, scheme, port and end stay as they were. What the receiving
 browser had of the same sites is replaced. The sending browser may run.
 
-Cookies that last until the browser is closed are in no file. A running sending browser is
-asked for them. They pass through a file for this user only in `$XDG_RUNTIME_DIR` (memory,
-not the disk), deleted as soon as it was read. On the other side the browser takes them at
-its next start; what it has not taken after ten minutes is deleted. Of these, the ones that
-may belong to a partition are left out, since Qt does not say which.
+Cookies that last until the browser is closed are in that file too, but a browser drops
+them when it starts. They are sent when the sending browser runs and made them since it
+started. On the other side they wait in a file for this user only in `$XDG_RUNTIME_DIR`
+(memory, not the disk); the browser takes them at its next start and deletes the file, or
+lite-sync does after ten minutes. Of these, the ones of a partition are left out, since Qt's
+interface cannot say which. Chromium writes its file within half a minute, so a sign-in of
+the last seconds may not be there yet.
 
 Expired cookies are not sent. They go only over a direct connection between the two: with
 nothing but a relay between them they are refused, although the relay could not read them.
@@ -363,7 +365,7 @@ See [performance.md](performance.md#sync-lite-sync).
 | `~/.local/share/lite/sync/state` (0600) | the group, its keys, the documents, the replaced values |
 | `~/.local/share/lite/sync/port` | the UDP port |
 | `~/.local/share/lite/browser/browser.db`, table `browser_sync` | the sealed logins, the vaults' public keys, whether logins are shared |
-| `$XDG_RUNTIME_DIR/lite/browser-cookies-*.json` (0600) | cookies on their way between the browser and lite-sync, for moments |
+| `$XDG_RUNTIME_DIR/lite/browser-cookies-in.json` (0600) | cookies of the other computer's session, until the browser starts, ten minutes at most |
 | `~/.local/share/lite/sync/deleted-themes/` | themes deleted from another computer |
 | `$XDG_RUNTIME_DIR/lite/sync.json` (0600) | how things are, for Settings; gone when the service ends |
 

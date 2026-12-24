@@ -29,8 +29,6 @@ pub struct Pc {
     /// The browser runs, and what it was told.
     pub browser: Rc<Cell<bool>>,
     pub said: Rc<RefCell<Vec<String>>>,
-    /// The cookies the running browser has in no file (JSON).
-    pub passing: Rc<RefCell<String>>,
 }
 
 impl Pc {
@@ -43,7 +41,7 @@ impl Pc {
         std::fs::create_dir_all(dir.path().join("lite/themes")).unwrap();
         let cfg = Config { on: true, name: name.into(), net: if relay.is_some() { Net::Own } else { Net::Local }, relay: relay.unwrap_or_default().into(), ..Config::default() };
         std::fs::write(dir.path().join("lite/sync.json"), cfg.text()).unwrap();
-        let mut p = Pc { dir, name, relay: relay.map(Into::into), quiet, tx: None, run: None, told: Rc::default(), browser: Rc::default(), said: Rc::default(), passing: Rc::new(RefCell::new("[]".into())) };
+        let mut p = Pc { dir, name, relay: relay.map(Into::into), quiet, tx: None, run: None, told: Rc::default(), browser: Rc::default(), said: Rc::default() };
         p.start();
         p
     }
@@ -51,7 +49,7 @@ impl Pc {
     pub fn start(&mut self) {
         let at = self.dir.path();
         let told = self.told.clone();
-        let (runs, said, passing, run) = (self.browser.clone(), self.said.clone(), self.passing.clone(), at.join("run"));
+        let (runs, said) = (self.browser.clone(), self.said.clone());
         let o = Options {
             config: at.join("lite"),
             data: at.join("data"),
@@ -71,9 +69,6 @@ impl Pc {
             ask_browser: Rc::new(move |m| {
                 if runs.get() {
                     said.borrow_mut().push(m.into());
-                    if m == "cookies" {
-                        std::fs::write(run.join(lite_sync_core::jar::OUT), passing.borrow().as_bytes()).unwrap();
-                    }
                 }
                 runs.get()
             }),

@@ -481,9 +481,9 @@ void set_page_fullscreen(bool on) {
 }
 
 // Sign-ins handed from one computer to another (docs/sync.md). Cookies that last until the
-// browser is closed are in no file: lite-sync asks for them, and gives the ones of the
-// other computer to the browser that starts next. Both files are in the memory of
-// $XDG_RUNTIME_DIR, for this user only, and live a moment.
+// browser is closed are dropped from Chromium's file at its start: lite-sync gives them to
+// the browser that starts next through a file in the memory of $XDG_RUNTIME_DIR, for this
+// user only, deleted here at once.
 QString passing_file(const char *name) {
     return QString::fromLocal8Bit(qgetenv("XDG_RUNTIME_DIR")) + QStringLiteral("/lite/") + QLatin1String(name);
 }
@@ -518,16 +518,6 @@ void take_cookies(QWebEngineProfile *p) {
         from.setPath(path);
         p->cookieStore()->setCookie(c, from);
     }
-}
-
-void write_cookies(const QJsonArray &all) {
-    const QString path = passing_file("browser-cookies-out.json"), tmp = path + QStringLiteral(".tmp");
-    QFile::remove(tmp);
-    QFile f(tmp);
-    if (!f.open(QIODevice::WriteOnly | QIODevice::NewOnly, QFile::ReadOwner | QFile::WriteOwner)) return;
-    f.write(QJsonDocument(all).toJson(QJsonDocument::Compact));
-    f.close();
-    QFile::rename(tmp, path);
 }
 
 // The profiles are made with the first page that needs one: Chromium (its
@@ -906,40 +896,6 @@ void lbh_timer(int ms) {
 void lbh_set_title(const char *title) { g->window->setWindowTitle(QString::fromUtf8(title)); }
 
 void lbh_quit(void) { QCoreApplication::quit(); }
-
-void lbh_cookies(void) {
-    // Without a page there was no session yet, and no cookies of one.
-    if (!g || !g->profile) return write_cookies(QJsonArray());
-    auto *all = new QMap<QByteArray, QJsonObject>;
-    QWebEngineCookieStore *store = g->profile->cookieStore();
-    const auto heard = QObject::connect(store, &QWebEngineCookieStore::cookieAdded, store, [all](const QNetworkCookie &c) {
-        if (!c.isSessionCookie()) return;
-        QString same;
-        switch (c.sameSitePolicy()) {
-        case QNetworkCookie::SameSite::Lax: same = QStringLiteral("lax"); break;
-        case QNetworkCookie::SameSite::Strict: same = QStringLiteral("strict"); break;
-        case QNetworkCookie::SameSite::None: same = QStringLiteral("none"); break;
-        default: break;
-        }
-        all->insert(c.domain().toUtf8() + '\n' + c.path().toUtf8() + '\n' + c.name(),
-                    QJsonObject{{QStringLiteral("name"), QString::fromUtf8(c.name())},
-                                {QStringLiteral("value"), QString::fromUtf8(c.value())},
-                                {QStringLiteral("domain"), c.domain()},
-                                {QStringLiteral("path"), c.path()},
-                                {QStringLiteral("secure"), c.isSecure()},
-                                {QStringLiteral("http_only"), c.isHttpOnly()},
-                                {QStringLiteral("same_site"), same}});
-    });
-    store->loadAllCookies();
-    // Qt does not say which one was the last.
-    QTimer::singleShot(600, store, [all, heard]() {
-        QObject::disconnect(heard);
-        QJsonArray out;
-        for (const QJsonObject &o : std::as_const(*all)) out.append(o);
-        delete all;
-        write_cookies(out);
-    });
-}
 
 int lbh_run(int argc, char **argv, const lb_config *cfg) {
     static Shell shell;

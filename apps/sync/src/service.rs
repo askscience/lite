@@ -23,7 +23,7 @@ use lite_sync_core::browser;
 use lite_sync_core::crypto::random;
 use lite_sync_core::id::Id;
 use lite_sync_core::items::{self, Touched, ITEMS};
-use lite_sync_core::jar::{self, Jar, Passing};
+use lite_sync_core::jar::{self, Jar};
 use lite_sync_core::pair::{Code, Link, CODE_LIVES};
 use lite_sync_core::paper::Paper;
 use lite_sync_core::shelf::call_secret;
@@ -946,8 +946,7 @@ impl Service {
                 self.stop_hand();
                 let (tx, door, cookies, run) = (self.tx.clone(), self.o.ask_browser.clone(), self.cookies(), self.run_dir());
                 spawn_local(async move {
-                    let passing = passing(&*door, &run).await;
-                    let _ = tx.send(Ev::Sites(jar::sites(&cookies, &passing, now())));
+                    let _ = tx.send(Ev::Sites(jar::sites(&cookies, now(), runs_since(&*door, &run))));
                 });
             }
             "hand" => self.hand_over(rest),
@@ -1130,7 +1129,7 @@ impl Service {
         let t = spawn_local(async move {
             let done = async {
                 let to = to.ok_or(HandTrouble::Away)?;
-                let fill = async || Jar::fill(&cookies, passing(&*door, &run).await, &sites, now());
+                let fill = async || Jar::fill(&cookies, &sites, now(), runs_since(&*door, &run));
                 let count = fill().await.filter(|j| !j.is_empty()).ok_or(HandTrouble::Empty)?.len() as u32;
                 let offer = Offer { sites: sites.iter().cloned().collect(), count };
                 hand::give(&ep, to, offer, fill).await.map_err(|n| match n {
@@ -1267,22 +1266,13 @@ fn end_of_day(d: &str) -> Option<u64> {
     u64::try_from(at).ok().map(|s| s * 1000 + 999)
 }
 
-/// The cookies the running browser has in no file: it lays them down, they are read and
-/// deleted. None when it does not run, or takes too long.
-async fn passing(door: &dyn Fn(&str) -> bool, run: &std::path::Path) -> Vec<Passing> {
-    let at = run.join(jar::OUT);
-    let _ = std::fs::remove_file(&at);
-    if !door("cookies") {
-        return Vec::new();
+/// When the running browser started, by its socket in `run`; None when it is closed.
+fn runs_since(door: &dyn Fn(&str) -> bool, run: &std::path::Path) -> Option<u64> {
+    if !door("ping") {
+        return None;
     }
-    for _ in 0..60 {
-        if let Ok(b) = std::fs::read(&at) {
-            let _ = std::fs::remove_file(&at);
-            return serde_json::from_slice(&b).unwrap_or_default();
-        }
-        sleep(Duration::from_millis(50)).await;
-    }
-    Vec::new()
+    let made = std::fs::symlink_metadata(run.join("lite-browser.sock")).ok()?.modified().ok()?;
+    made.duration_since(std::time::UNIX_EPOCH).ok().map(|d| d.as_millis() as u64)
 }
 
 /// The new computer calls the server as the recovery code: at the addresses of `line`

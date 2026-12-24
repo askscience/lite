@@ -8,8 +8,9 @@
 //! all of that. The file is written only while the browser is closed: a running one has
 //! read it already, would not see the new rows, and writes its own over them.
 //!
-//! Cookies that last until the browser is closed are in no file. A running browser is
-//! asked for them ([`Passing`]) and the other one is given them when it starts.
+//! Cookies that last until the browser is closed are in the file too, but a browser that
+//! starts drops them. So they go to the other one beside the file ([`Passing`]), and it
+//! takes them when it starts. (Qt's own list of cookies does not tell of them.)
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -34,8 +35,8 @@ pub enum Cell {
 /// A cookie as Chromium's table has it.
 pub type Row = BTreeMap<String, Cell>;
 
-/// One that ends with the session, as Qt knows it. Qt does not say for which partition
-/// such a cookie is, so what may be of one is left out ([`Jar::passing`]).
+/// One that ends with the session, as Qt can take it. Qt cannot be told a partition, so
+/// what is of one is left out.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Passing {
@@ -75,10 +76,9 @@ fn chromium(now: u64) -> i64 {
     (now as i64 + 11_644_473_600_000) * 1000
 }
 
-/// How the browser and lite-sync give each other the cookies that are in no file: written
-/// here (0600, in memory, `$XDG_RUNTIME_DIR/lite`), read and deleted at once.
-pub const OUT: &str = "browser-cookies-out.json";
-/// The same for a browser that starts next; lite-sync deletes it after ten minutes.
+/// How a browser that starts next is given those of the session: written here (0600, in
+/// memory, `$XDG_RUNTIME_DIR/lite`), read and deleted by it, or by lite-sync after ten
+/// minutes.
 pub const IN: &str = "browser-cookies-in.json";
 
 /// Whether the browser has a place for cookies yet: it makes it when it first runs.
@@ -123,15 +123,17 @@ fn open(path: &Path) -> Option<(Db, Vec<String>)> {
         _ => None,
     }).collect();
     // Another program's table, or one of a Chromium that keeps them otherwise.
-    ["host_key", "name", "value", "path", "expires_utc", "is_persistent"].iter().all(|c| columns.iter().any(|h| h == c)).then_some((db, columns))
+    ["host_key", "top_frame_site_key", "name", "value", "path", "creation_utc", "expires_utc", "is_persistent"].iter().all(|c| columns.iter().any(|h| h == c)).then_some((db, columns))
 }
 
-/// The rows of the browser's file that are good now, of `sites` or of all.
-fn rows(path: &Path, sites: Option<&BTreeSet<String>>, now: u64) -> Option<Vec<Row>> {
+/// The rows of the browser's file that are good now, of `sites` or of all. `since` is when
+/// the running browser started: a session's cookies from before are over, and all are when
+/// it is closed.
+fn rows(path: &Path, sites: Option<&BTreeSet<String>>, now: u64, since: Option<u64>) -> Option<Vec<Row>> {
     let (db, have) = open(path)?;
     let cols: Vec<&str> = TEXTS.iter().chain(&INTS).copied().filter(|c| have.iter().any(|h| h == c)).collect();
-    let sql = format!("SELECT {} FROM cookies WHERE is_persistent = 1 AND expires_utc > ?1", cols.join(", "));
-    let all = db.query(&sql, &[Value::Int(chromium(now))]).ok()?;
+    let sql = format!("SELECT {} FROM cookies WHERE (is_persistent = 1 AND expires_utc > ?1) OR (is_persistent = 0 AND top_frame_site_key = '' AND creation_utc >= ?2)", cols.join(", "));
+    let all = db.query(&sql, &[Value::Int(chromium(now)), Value::Int(since.map_or(i64::MAX, chromium))]).ok()?;
     let row = |r: Vec<Value>| -> Row {
         cols.iter().zip(r).filter_map(|(c, v)| match v {
             Value::Int(n) => Some((c.to_string(), Cell::Int(n))),
@@ -145,18 +147,16 @@ fn rows(path: &Path, sites: Option<&BTreeSet<String>>, now: u64) -> Option<Vec<R
 }
 
 /// The sites that have something to hand over.
-pub fn sites(path: &Path, passing: &[Passing], now: u64) -> Option<Vec<String>> {
-    let mut out: BTreeSet<String> = rows(path, None, now)?.iter().filter_map(|r| site_of(text(r, "host_key"))).collect();
-    out.extend(passing.iter().filter_map(|p| site_of(&p.domain)));
+pub fn sites(path: &Path, now: u64, since: Option<u64>) -> Option<Vec<String>> {
+    let out: BTreeSet<String> = rows(path, None, now, since)?.iter().filter_map(|r| site_of(text(r, "host_key"))).collect();
     Some(out.into_iter().take(SITES_MAX).collect())
 }
 
 impl Jar {
-    /// The cookies of `sites`: from the browser's file, and what the running browser told.
-    pub fn fill(path: &Path, passing: Vec<Passing>, sites: &BTreeSet<String>, now: u64) -> Option<Jar> {
-        let rows = rows(path, Some(sites), now)?;
-        let split: BTreeSet<String> = rows.iter().filter(|r| !text(r, "top_frame_site_key").is_empty()).map(|r| text(r, "host_key").to_string()).collect();
-        let passing = passing.into_iter().filter(|p| p.is_sound(sites) && !(p.same_site == "none" && split.contains(&p.domain))).collect();
+    /// The cookies of `sites` in the browser's file.
+    pub fn fill(path: &Path, sites: &BTreeSet<String>, now: u64, since: Option<u64>) -> Option<Jar> {
+        let (rows, passing): (Vec<Row>, Vec<Row>) = rows(path, Some(sites), now, since)?.into_iter().partition(|r| int(r, "is_persistent") == 1);
+        let passing = passing.iter().map(Passing::of).filter(|p| p.is_sound(sites)).collect();
         Some(Jar { rows, passing })
     }
 
@@ -228,6 +228,17 @@ fn is_across(r: &Row) -> bool {
 }
 
 impl Passing {
+    fn of(r: &Row) -> Passing {
+        let same_site = match int(r, "samesite") {
+            0 => "none",
+            1 => "lax",
+            2 => "strict",
+            _ => "",
+        };
+        let t = |k| text(r, k).to_string();
+        Passing { name: t("name"), value: t("value"), domain: t("host_key"), path: t("path"), secure: int(r, "is_secure") != 0, http_only: int(r, "is_httponly") != 0, same_site: same_site.into() }
+    }
+
     fn is_sound(&self, sites: &BTreeSet<String>) -> bool {
         let clean = |s: &str| s.len() <= 8192 && !s.contains(|c: char| c.is_control() || c == ';');
         !self.name.contains('=') && [&self.name, &self.value, &self.path].iter().all(|s| clean(s)) && self.path.starts_with('/') && ["", "lax", "strict", "none"].contains(&self.same_site.as_str()) && site_of(&self.domain).is_some_and(|s| sites.contains(&s))
@@ -279,13 +290,21 @@ mod tests {
         bake(&a, "embed.example.com", "https://page.example.org", "part", "TWO", NOW + 1000);
         bake(&a, ".example.com", "", "old", "ENDED", NOW - 1000);
         bake(&a, ".other.example.net", "", "sid", "OTHER", NOW + 1000);
+        // Of this session, of the one before, and one of a partition.
+        for (host, part, value, made) in [("login.example.com", "", "PASSING", NOW - 10), ("login.example.com", "", "OVER", NOW - 100), ("login.example.edu", "", "PASSING", NOW - 10), ("login.example.com", "https://page.example.org", "SPLIT", NOW - 10)] {
+            bake(&a, host, part, value, value, 0);
+            a.execute("UPDATE cookies SET is_persistent = 0, has_expires = 0, expires_utc = 0, creation_utc = ?1 WHERE host_key = ?2 AND name = ?3", &[Value::Int(chromium(made)), Value::text(host), Value::text(value)]).unwrap();
+        }
+        let since = Some(NOW - 50);
         bake(&b, ".example.com", "", "sid", "STALE", NOW + 1000);
         bake(&b, "www.example.com", "", "left", "STALE", NOW + 1000);
         bake(&b, ".mine.example.org", "", "sid", "MINE", NOW + 1000);
-        assert_eq!(sites(&pa, &[passing("login.example.edu", "lax")], NOW).unwrap(), ["example.com", "example.edu", "example.net"]);
+        assert_eq!(sites(&pa, NOW, since).unwrap(), ["example.com", "example.edu", "example.net"]);
+        assert_eq!(sites(&pa, NOW, None).unwrap(), ["example.com", "example.net"], "a closed browser has no session");
         let chosen = set(&["example.com"]);
-        let jar = Jar::fill(&pa, vec![passing(".example.com", "lax"), passing("embed.example.com", "none"), passing("example.net", "lax")], &chosen, NOW).unwrap();
-        assert_eq!((jar.rows.len(), jar.passing.len()), (2, 1), "nothing ended, nothing of another site, nothing that may be of a partition");
+        let jar = Jar::fill(&pa, &chosen, NOW, since).unwrap();
+        assert_eq!(jar.rows.len(), 2, "nothing ended, nothing of another site");
+        assert_eq!(jar.passing, [Passing { name: "PASSING".into(), ..passing("login.example.com", "strict") }], "not of the session before, not of a partition");
         assert!(jar.check(&chosen, NOW));
         assert_eq!(jar.pour(&pb, &chosen), Ok(2));
         let got = b.query("SELECT name, value, host_key, top_frame_site_key, is_httponly, is_secure, samesite, expires_utc, source_port, has_cross_site_ancestor FROM cookies ORDER BY value", &[]).unwrap();
@@ -296,7 +315,7 @@ mod tests {
         assert_eq!(got[2], [t("part"), t("TWO"), t("embed.example.com"), t("https://page.example.org"), i(1), i(1), i(2), i(ends), i(443), i(1)]);
         assert_eq!((got.len(), &got[0][1]), (3, &t("MINE")), "the other sites stay, the stale ones went");
         // The sender's own stay.
-        assert_eq!(a.query("SELECT 1 FROM cookies", &[]).unwrap().len(), 4);
+        assert_eq!(a.query("SELECT 1 FROM cookies", &[]).unwrap().len(), 8);
     }
 
     #[test]
@@ -319,7 +338,7 @@ mod tests {
     #[test]
     fn no_file_no_harm_and_nothing_is_shown() {
         let dir = tempfile::tempdir().unwrap();
-        assert!(sites(&dir.path().join("none"), &[], NOW).is_none());
+        assert!(sites(&dir.path().join("none"), NOW, None).is_none());
         std::fs::write(dir.path().join("odd"), "not a database").unwrap();
         assert!(Jar::default().pour(&dir.path().join("odd"), &set(&["example.com"])).is_err());
         let jar = Jar { rows: vec![], passing: vec![passing("example.com", "")] };

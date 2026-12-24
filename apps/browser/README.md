@@ -143,8 +143,7 @@ The measured sizes and memory are in PORTING.md.
 `lite-browser [URL]`, `lite-browser open URL`, `lite-browser search WORDS`. A
 second start hands its request to the running window over the app socket
 (`open URL`, `search WORDS`, `find TEXT`, `find-back TEXT`,
-`zoom in|out|reset|PERCENT`, `zoom-refresh`, `print`, `refresh`, `raise`, and `cookies`
-from lite-sync: lay down the cookies that are in no file, to hand them over).
+`zoom in|out|reset|PERCENT`, `zoom-refresh`, `print`, `refresh`, `raise`).
 Switches that start with `--` go to Chromium (after Qt's `--webEngineArgs`,
 with the browser's own switches), for example `--proxy-server=...`. Qt ignores
 them all while `QTWEBENGINE_CHROMIUM_FLAGS` is set; then the browser adds its

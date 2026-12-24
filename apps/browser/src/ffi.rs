@@ -129,7 +129,6 @@ mod sys {
         pub fn lbh_set_title(title: *const c_char);
         pub fn lbh_page_script(name: *const c_char, source: *const c_char);
         pub fn lbh_quit();
-        pub fn lbh_cookies();
     }
 }
 
@@ -178,7 +177,6 @@ mod sys {
     #[allow(dead_code)]
     pub unsafe fn lbh_page_script(_: *const c_char, _: *const c_char) {}
     pub unsafe fn lbh_quit() {}
-    pub unsafe fn lbh_cookies() {}
 }
 
 fn cs(s: &str) -> CString {
@@ -325,10 +323,6 @@ pub fn timer(ms: i32) {
 pub fn set_title(title: &str) {
     let t = cs(title);
     unsafe { sys::lbh_set_title(t.as_ptr()) }
-}
-/// Lays down this session's cookies for lite-sync.
-pub fn cookies() {
-    unsafe { sys::lbh_cookies() }
 }
 #[allow(dead_code)]
 pub fn quit() {

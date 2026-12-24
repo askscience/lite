@@ -109,6 +109,17 @@ impl Attic {
         std::net::UdpSocket::bind(("0.0.0.0", self.port)).is_err()
     }
 
+    /// It says goodbye first.
+    async fn leaves_the_network(&self) {
+        for _ in 0..100 {
+            if !self.on_the_network() {
+                return;
+            }
+            sleep(Duration::from_millis(100)).await;
+        }
+        panic!("still on the network");
+    }
+
     /// Paired with `p`, both looking at the number.
     async fn hire(&self, p: &Pc) {
         let mut line = self.ask("pair").await;
@@ -290,7 +301,7 @@ fn a_no_at_either_side_pairs_nobody() {
             a.say("pair-stop");
         }
         a.until("off the network", |a| !a.on_the_network()).await;
-        assert!(!s.on_the_network());
+        s.leaves_the_network().await;
     });
 }
 
@@ -308,7 +319,7 @@ fn a_removed_server_forgets_everything() {
         s.works_for(0).await;
         let st = s.status().await;
         assert_eq!((st.documents, st.copies, st.used), (0, 0, 0));
-        assert!(!s.on_the_network());
+        s.leaves_the_network().await;
         // The two go on as before, and the server can be taken on again.
         assert!(a.status().computers.len() == 1 && b.status().computers.len() == 1);
         s.hire(&b).await;

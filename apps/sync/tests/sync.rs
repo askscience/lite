@@ -411,10 +411,12 @@ fn everything_beside_the_browser(p: &Pc) -> String {
 fn sign_ins_are_handed_over_once_when_both_said_yes() {
     test(async {
         let (a, b) = (Pc::new("A", None), Pc::new("B", None));
-        let _da = cookies(&a, &[(".one.example", "sid", "SECRET-1", 30), (".one.example", "old", "SECRET-0", -1), ("www.two.example", "sid", "SECRET-2", 30)]);
+        let da = cookies(&a, &[(".one.example", "sid", "SECRET-1", 30), (".one.example", "now", "SECRET-3", 0), (".one.example", "old", "SECRET-0", -1), ("www.two.example", "sid", "SECRET-2", 30)]);
         let db = cookies(&b, &[(".one.example", "sid", "mine", 30), (".three.example", "sid", "stays", 30)]);
         a.browser.set(true);
-        *a.passing.borrow_mut() = r#"[{"name":"now","value":"SECRET-3","domain":".one.example","path":"/","secure":true,"http_only":true,"same_site":"lax"}]"#.into();
+        std::fs::write(a.dir.path().join("run/lite-browser.sock"), "").unwrap();
+        // One that lasts until the browser is closed.
+        da.execute("UPDATE cookies SET is_persistent = 0, has_expires = 0, creation_utc = expires_utc + 60000000, expires_utc = 0 WHERE name = 'now'", &[]).unwrap();
         pair(&a, &b).await;
         // Nothing is chosen at first, and nobody asked for anything.
         a.say("hand-sites");
