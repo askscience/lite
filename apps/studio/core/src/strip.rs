@@ -201,6 +201,8 @@ pub struct Fader {
     level: f64,
     pan: f64,
     pub sends: TrackSends,
+    /// Added to the sends by the launcher's live knobs.
+    pub boost: TrackSends,
     level_sm: Smoother,
     pan_sm: Smoother,
     open: bool,
@@ -223,6 +225,7 @@ impl Fader {
             level,
             pan,
             sends,
+            boost: TrackSends::default(),
             level_sm: Smoother::with_sr(l0, 0.005, sr),
             pan_sm: Smoother::with_sr(p0, 0.005, sr),
             open,
@@ -284,12 +287,12 @@ impl Fader {
             peak = peak.max(x.abs()).max(y.abs());
             out.sum[0][i] += x;
             out.sum[1][i] += y;
-            let sv = self.lanes.reverb.at(beat, self.sends.reverb) as f32;
+            let sv = (self.lanes.reverb.at(beat, self.sends.reverb) + self.boost.reverb) as f32;
             if sv > 0.0 {
                 out.reverb[0][i] += x * sv;
                 out.reverb[1][i] += y * sv;
             }
-            let dv = self.lanes.delay.at(beat, self.sends.delay) as f32;
+            let dv = (self.lanes.delay.at(beat, self.sends.delay) + self.boost.delay) as f32;
             if dv > 0.0 {
                 out.delay[0][i] += x * dv;
                 out.delay[1][i] += y * dv;
@@ -314,7 +317,7 @@ impl Fader {
         }
         add(&mut out.sum[0], l, 1.0);
         add(&mut out.sum[1], r, 1.0);
-        for (bus, send) in [(&mut out.reverb, self.sends.reverb as f32), (&mut out.delay, self.sends.delay as f32)] {
+        for (bus, send) in [(&mut out.reverb, (self.sends.reverb + self.boost.reverb) as f32), (&mut out.delay, (self.sends.delay + self.boost.delay) as f32)] {
             if send > 0.0 {
                 add(&mut bus[0], l, send);
                 add(&mut bus[1], r, send);

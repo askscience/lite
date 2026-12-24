@@ -23,23 +23,35 @@ foot: play, loop, metronome, time, tempo, the audio load, and what is under the 
 Narrow, the body, the detail panel (its button is in the player) and the browser are one
 pane stack.
 
-- **Arranger**: tracks with mute, solo, meter and automation lanes. Clips move
-  (Ctrl copies), stretch from both ends, split (Alt+click, menu, Ctrl+E), duplicate
-  (Ctrl+D). Audio clips have gain, offset and fades.
-- **Launcher**: a grid of loops that start and stop on the bar, whole scenes at
+- **Arranger**: tracks with mute, solo, meter and lines. A track's "+" opens
+  its devices with the knobs that can take a line lit: the one clicked gets it
+  (Esc leaves). The eye shows or hides a track's lines. A double click on empty
+  space adds a clip with the track's instrument, on the bar. Clips move (Ctrl
+  copies), stretch from both ends, split (the scissors or C, Alt+click, menu,
+  Ctrl+E; a thin line shows where, Shift leaves the grid), duplicate (Ctrl+D).
+  Audio clips have gain, offset and fades, and their track's effects and sends
+  are under Devices.
+- **Launcher**: a grid of loops that start and stop together, whole scenes at
   once. Its state is `launcher.json`. A split view shows both.
+- **DJ** (while the launcher is shown): per track a filter, echo, reverb, gate,
+  low cut and crossfader side, and pads held for beat repeat, reverse and
+  freeze; on the master a filter, tape stop, riser and crossfader; two effects
+  on one XY pad; Drop brings everything back on the next bar. What launches
+  wait for is chosen here. These are played, not saved in the project.
 - **Editor**: a step grid for drums (drag paints), a piano roll for the rest,
   in seven tunings; Euclidean fills, swing, 16 pads for a drum kit.
 - **Devices**: every parameter of the voice, its effects, the pattern bus and
   macros. Knobs turn by dragging, Shift for fine, double click to reset,
-  Ctrl+wheel; a small mark opens the parameter's automation lane.
+  Ctrl+wheel. A knob with a line is tinted in its track's colour.
 - **Mixer**: inserts, sends, faders in dB, reverb and delay returns, the
   master with its loudness target.
 - **SynthMe** builds an instrument, **WaveMe** a patch of modules and cables.
 - **Browser**: projects, WAV files under `~/Music`, patterns, instruments,
   effects, presets. Export writes to `~/Music/Studio`.
 
-A project with a name saves itself 3 seconds after the last edit.
+A project with a name saves itself 3 seconds after the last edit. Undo
+(Ctrl+Z) and redo (Ctrl+Shift+Z) keep 100 steps, the assistant's changes among
+them.
 
 ## The engine
 
@@ -54,6 +66,7 @@ LiteAura renders on its server and the browser mixes the finished stems. Here
 | `live` | the same parts driven by commands: play, seek, loop, swap a clip, turn a knob |
 | `stem` | clips and tracks rendered ahead, their files, the threads that render them |
 | `ahead` | how much is rendered ahead, from what playback costs |
+| `dj` | the live effects of the launcher and its master |
 | `rt::Player` | the threads around `live` and what the window sees |
 
 `tests/live.rs` compares the two: same project, same samples, difference 0.
@@ -110,6 +123,9 @@ in the middle, and compares with the export: difference 0. It also slows the
 engine down on purpose, at the start and while it plays.
 
 ### Speed
+
+The DJ effects for 16 tracks take 0.1% of a core at rest and 7.8% with all of
+them on (i3-4130; not measured on the netbook).
 
 The instruments and effects work in blocks, four samples at a time (`dsp::simd`,
 SSE2, which every x86-64 processor has), with their own sine, exponential and

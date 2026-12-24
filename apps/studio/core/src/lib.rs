@@ -6,6 +6,7 @@ pub mod ahead;
 pub mod audio;
 pub mod catalog;
 pub mod clip;
+pub mod dj;
 pub mod dsp;
 pub mod edit;
 pub mod engine;

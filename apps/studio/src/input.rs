@@ -26,6 +26,7 @@ const DOUBLE: Duration = Duration::from_millis(400);
 const SLOP: f32 = 4.0;
 
 const PLAY: u32 = 1;
+const ADD_CLIP: u32 = 90;
 const SPLIT_HERE: u32 = 2;
 const DUPLICATE: u32 = 3;
 const DELETE_CLIP: u32 = 4;
@@ -190,6 +191,7 @@ impl Studio {
                 self.fresh();
                 let h = self.hit_at(x, y);
                 self.hover(cx, h);
+                self.aim_cut(cx, h, x, y);
                 let c = if self.select.is_none() && self.ask.is_none() && self.prompt.is_none() { self.hover_cell(x, y) } else { None };
                 if c != self.hover_cell {
                     for c in [self.hover_cell, c].into_iter().flatten() {
@@ -369,7 +371,23 @@ impl Studio {
     /// A press on `h`: a drag begins, or it acts.
     fn grab(&mut self, cx: &mut Cx<Self>, h: Hit, x: f32, y: f32, double: bool) {
         let (ctrl, shift) = cx.modifiers();
+        // A line is waiting: the knob pressed gets it, and does not turn.
+        if let Hit::Knob(p) | Hit::Fader(p) = h {
+            if self.connect.is_some() && Studio::is_project(p) {
+                return self.connect_knob(cx, p);
+            }
+        }
         match h {
+            Hit::DjHold(track, key, v) => {
+                self.set_dj(track, key, v as f32 / 1000.0);
+                self.drag = Some(Drag::Hold { track, key });
+                self.relayout(cx);
+            }
+            Hit::DjXy => {
+                let Some(at) = VIEWS.iter().find_map(|v| self.view(*v).find(h).map(|i| self.view(*v).placed(i))) else { return };
+                self.drag = Some(Drag::Xy { at });
+                self.xy(cx, at, x, y);
+            }
             Hit::Knob(p) => {
                 let spec = self.spec(p);
                 if double {
@@ -448,9 +466,10 @@ impl Studio {
             Hit::Clip(i) => {
                 let i = i as usize;
                 self.select_clip(cx, Sel::Arr(i));
-                if cx.alt() {
-                    // LiteAura's Alt+click: cut the clip where the pointer is.
-                    let beat = self.arranger_at(x, y).0;
+                // The scissors, or Alt: cut where the line shows.
+                if self.cutting || cx.alt() {
+                    let beat = self.cut_beat(x, y, shift);
+                    self.set_cut(cx, None);
                     return self.split_at(cx, i, beat);
                 }
                 if double {
@@ -481,7 +500,11 @@ impl Studio {
                 self.mark_area_text(cx, a);
             }
             Hit::EndGrip => self.drag = Some(Drag::End { x, length: self.arr.length_beats }),
-            Hit::Lane(_) => {
+            Hit::Lane(t) => {
+                if double {
+                    let beat = self.arranger_at(x, y).0;
+                    return self.add_clip_at(cx, t as usize, beat);
+                }
                 self.press(cx, h, x, y);
                 self.drag = Some(Drag::Pan { v: V::Arr, at: (x, y) });
             }
@@ -558,6 +581,9 @@ impl Studio {
 
     /// The knob was let go.
     fn settled(&mut self, cx: &mut Cx<Self>, p: P) {
+        if matches!(p, P::Dj(..)) {
+            return;
+        }
         if !Studio::is_project(p) {
             return self.builder_changed(cx);
         }
@@ -689,6 +715,53 @@ impl Studio {
         self.changed(cx);
     }
 
+    /* ── the cut ── */
+
+    /// The beat a cut at the pointer takes: on the grid unless Shift.
+    fn cut_beat(&self, x: f32, y: f32, free: bool) -> f64 {
+        let beat = self.arranger_at(x, y).0;
+        let grid = self.scale.snap();
+        if free {
+            beat
+        } else {
+            (beat / grid).round() * grid
+        }
+    }
+
+    /// The line that shows where a cut would fall follows the pointer.
+    fn aim_cut(&mut self, cx: &mut Cx<Self>, h: Option<Hit>, x: f32, y: f32) {
+        let (_, shift) = cx.modifiers();
+        let at = match h {
+            Some(Hit::Clip(i) | Hit::ClipStart(i) | Hit::ClipEnd(i)) if self.cutting || cx.alt() => Some((i as usize, self.cut_beat(x, y, shift))),
+            _ => None,
+        };
+        self.set_cut(cx, at);
+    }
+
+    /// Moves the line: only the strips it leaves and takes are painted.
+    pub fn set_cut(&mut self, cx: &mut Cx<Self>, at: Option<(usize, f64)>) {
+        if at == self.cut_at {
+            return;
+        }
+        for (i, beat) in [self.cut_at, at].into_iter().flatten() {
+            let v = self.view(V::Arr);
+            let Some(c) = v.find(Hit::Clip(i as u16)).and_then(|item| v.on_screen(item)) else { continue };
+            let x = v.origin(Zone::Main).0 + self.scale.x(beat);
+            self.mark(cx, (x - 4.0, c.1, 64.0, c.3));
+        }
+        self.cut_at = at;
+    }
+
+    /// The two-way pad: across is the filter, up is the echo.
+    fn xy(&mut self, cx: &mut Cx<Self>, at: lite_ui::R, x: f32, y: f32) {
+        let t = self.dj_track;
+        let across = ((x - at.0) / at.2.max(1.0) * 2.0 - 1.0).clamp(-1.0, 1.0);
+        let up = (1.0 - (y - at.1) / at.3.max(1.0)).clamp(0.0, 1.0);
+        self.set_dj(t, lite_studio_core::dj::Key::Filter, if across.abs() < 0.06 { 0.0 } else { across });
+        self.set_dj(t, lite_studio_core::dj::Key::Echo, if up < 0.06 { 0.0 } else { up });
+        self.mark(cx, self.view(V::Detail).area);
+    }
+
     /* ── drag ── */
 
     fn dragged(&mut self, cx: &mut Cx<Self>, x: f32, y: f32) {
@@ -697,6 +770,8 @@ impl Studio {
         let quarter = |v: f64| (v * 4.0).round() / 4.0;
         let snap = |v: f64| if shift { quarter(v) } else { v.round() };
         match &mut d {
+            Drag::Hold { .. } => {}
+            Drag::Xy { at } => self.xy(cx, *at, x, y),
             Drag::Knob { hit, dial, log } => {
                 if let Hit::Knob(p) = *hit {
                     if dial.drag(y, shift) {
@@ -869,7 +944,11 @@ impl Studio {
                 self.settled(cx, p);
                 self.mark_hit(cx, Hit::Knob(p));
             }
-            Drag::Knob { .. } | Drag::Pan { .. } => {}
+            Drag::Knob { .. } | Drag::Pan { .. } | Drag::Xy { .. } => {}
+            Drag::Hold { track, key } => {
+                self.set_dj(track, key, 0.0);
+                self.relayout(cx);
+            }
             Drag::Write(a) => self.songs.area(a).release(),
             Drag::Fader { p, .. } => self.settled(cx, p),
             Drag::Clip { moved, .. } => {
@@ -909,6 +988,8 @@ impl Studio {
                 self.builder_changed(cx);
             }
         }
+        // Whatever the drag did is one step to take back.
+        self.remember();
     }
 
     fn port_name(&self, module: usize, port: usize, input: bool) -> Option<(String, String)> {
@@ -951,7 +1032,10 @@ impl Studio {
         match self.hit_at(x, y) {
             Some(Hit::Clip(i) | Hit::ClipStart(i) | Hit::ClipEnd(i)) => {
                 self.select_clip(cx, Sel::Arr(i as usize));
-                self.menu_at = (self.arranger_at(x, y).0, i as usize);
+                let beat = (self.arranger_at(x, y).0 * 4.0).round() / 4.0;
+                self.menu_at = (beat, i as usize);
+                // Where "Split here" would cut.
+                self.set_cut(cx, Some((i as usize, beat)));
                 e.push(it(SPLIT_HERE, "plugin.studio.ctx.splitHere", "ui/scissors"));
                 e.push(it(DUPLICATE, "plugin.studio.ctx.duplicateClip", "ui/copy"));
                 if self.arr.clips[i as usize].audio.is_none() {
@@ -985,6 +1069,11 @@ impl Studio {
                     e.push(Entry::Separator);
                 }
             }
+            Some(Hit::Lane(tr)) if self.arr.tracks.get(tr as usize).is_some_and(|t| t.kind != "audio") => {
+                self.menu_at = (self.arranger_at(x, y).0, tr as usize);
+                e.push(it(ADD_CLIP, "plugin.studio.track.addClip", "ui/plus"));
+                e.push(Entry::Separator);
+            }
             _ => {}
         }
         e.push(it(SAVE, "plugin.studio.ctx.saveProject", "ui/save"));
@@ -995,7 +1084,9 @@ impl Studio {
 
     fn menu_item(&mut self, cx: &mut Cx<Self>, id: u32) {
         let (beat, i) = self.menu_at;
+        self.set_cut(cx, None);
         match id {
+            ADD_CLIP => self.add_clip_at(cx, i, beat),
             PLAY => self.toggle_play(cx),
             SPLIT_HERE => self.split_at(cx, i, beat),
             DUPLICATE => self.duplicate(cx),
@@ -1116,10 +1207,12 @@ impl Studio {
         if k.ctrl {
             match k.letter {
                 Some('s') => self.press(cx, Hit::Save, 0.0, 0.0),
+                Some('z') => self.undo(cx, !k.shift),
+                Some('y') => self.undo(cx, false),
                 Some('e') if k.shift => self.export(cx),
                 Some('e') => {
                     if let Sel::Arr(i) = self.sel {
-                        let b = self.playhead_beat();
+                        let b = (self.playhead_beat() * 4.0).round() / 4.0;
                         self.split_at(cx, i, b);
                     }
                 }
@@ -1138,6 +1231,11 @@ impl Studio {
         match k.code {
             code::ESC => {
                 if self.close_popups(cx) {
+                    self.set_cut(cx, None);
+                } else if self.connect.is_some() || self.cutting {
+                    self.set_cut(cx, None);
+                    (self.connect, self.cutting) = (None, false);
+                    self.relayout(cx);
                 } else if self.insert.is_some() && self.page == Page::Mixer {
                     self.press(cx, Hit::InsertClose, 0.0, 0.0);
                 } else if self.browser_open && !self.panes.is_stacked() {
@@ -1160,6 +1258,7 @@ impl Studio {
             _ if k.ch == Some(' ') => self.toggle_play(cx),
             _ => match k.letter {
                 Some('l') => self.press(cx, Hit::Loop, 0.0, 0.0),
+                Some('c') => self.press(cx, Hit::Cut, 0.0, 0.0),
                 Some('z') => self.press(cx, Hit::ZoomFit, 0.0, 0.0),
                 Some(c @ ('m' | 's')) if self.body != Body::Launcher => {
                     if let Some(t) = self.arr_clip().and_then(|c| edit::track_of(&self.arr, c)) {

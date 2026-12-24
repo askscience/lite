@@ -50,12 +50,41 @@ impl Studio {
     /// The project changed: playback follows, the save is on its way.
     pub fn edited(&mut self) {
         edit::name_clips(&mut self.arr, &mut self.next_uid);
+        // A drag is one step: it is taken when it is let go.
+        if self.drag.is_none() {
+            self.remember();
+        }
         self.version += 1;
         self.dirty = true;
         if self.arr_id.is_some() {
             self.save_at = Some(Instant::now() + AUTOSAVE);
         }
         self.follow_edit();
+    }
+
+    pub fn remember(&mut self) {
+        self.history.commit(&self.arr, &self.lch);
+    }
+
+    /// One step back, or forth.
+    pub fn undo(&mut self, cx: &mut Cx<Self>, back: bool) {
+        let Some((arr, lch)) = self.history.step(back) else { return };
+        // Loops that are gone stop.
+        for t in lch.tracks.len()..self.lch.tracks.len() {
+            self.stop_track(t, true);
+        }
+        (self.arr, self.lch) = (arr, lch);
+        (self.insert, self.connect, self.cut_at) = (None, None, None);
+        self.sketches.borrow_mut().clear();
+        self.scenes.resize(self.lch.tracks.len(), None);
+        self.check_selection();
+        self.version += 1;
+        self.dirty = true;
+        if self.arr_id.is_some() {
+            self.save_at = Some(Instant::now() + AUTOSAVE);
+        }
+        self.follow_edit();
+        self.relayout(cx);
     }
 
     /// Playback after an edit, whatever was edited.
@@ -127,6 +156,10 @@ impl Studio {
             self.sel = sel;
             self.voice = 0;
             self.check_selection();
+            // Another track's knobs cannot take this line.
+            if self.connect.is_some() && self.arr_clip().and_then(|c| edit::track_of(&self.arr, c)) != self.connect {
+                self.connect = None;
+            }
         }
         if self.is_roll() {
             self.show_notes();
@@ -253,6 +286,15 @@ impl Studio {
         self.load(cx, id);
     }
 
+    /// Read the open project again after someone else changed it, so their
+    /// change can be undone like one's own.
+    fn reload(&mut self, cx: &mut Cx<Self>, id: &str) {
+        let history = std::mem::take(&mut self.history);
+        self.load(cx, id);
+        self.history = history;
+        self.remember();
+    }
+
     fn load(&mut self, cx: &mut Cx<Self>, id: &str) {
         let row = store::get_arrangement(&self.db, USER, id).ok().flatten();
         let arr = row.as_ref().map(store::arr_full_json).ok_or_else(|| "arrangement not found".to_string()).and_then(|v| engine::parse_arrangement(&v));
@@ -284,6 +326,8 @@ impl Studio {
         self.auto_open = self.arr.tracks.iter().filter(|t| t.automation.lanes.iter().any(|l| !l.points.is_empty())).map(|t| t.id.clone()).collect();
         self.check_selection();
         self.edited();
+        self.history.reset(&self.arr, &self.lch);
+        (self.connect, self.cut_at) = (None, None);
         (self.dirty, self.save_at) = (false, None);
         self.layout();
         self.fit();
@@ -331,7 +375,7 @@ impl Studio {
             Ask::NewProject => self.new_project(cx, true),
             Ask::Reload(id) => {
                 self.dirty = false;
-                self.load(cx, &id);
+                self.reload(cx, &id);
             }
             Ask::DeleteProject(id) => {
                 let _ = store::delete_arrangement(&self.db, &id, USER);
@@ -413,7 +457,11 @@ impl Studio {
                     self.save_at = None;
                     return self.ask(cx, msg, t("plugin.studio.project.openLabel"), false, Ask::Reload(rest.into()));
                 }
-                self.load(cx, rest);
+                if open {
+                    self.reload(cx, rest);
+                } else {
+                    self.load(cx, rest);
+                }
             }
             "song" => self.song_moved(cx, rest),
             "provider" => {
@@ -777,22 +825,28 @@ impl Studio {
 
     /* ── automation seen from a knob ── */
 
-    /// The lane path of a voice's knob.
-    fn lane_path(&self, p: P) -> Option<String> {
+    /// The track and the line a knob would move.
+    pub fn lane_path(&self, p: P) -> Option<(usize, String)> {
         let v = self.voice;
-        Some(match p {
-            P::Synth(k) => format!("voice.{v}.{k}"),
-            P::VLevel => format!("voice.{v}.level"),
-            P::VPan => format!("voice.{v}.pan"),
-            P::VFx(i, k) => format!("voice.{v}.fx.{i}.{k}"),
-            _ => return None,
-        })
+        let voice = |path: String| Some((edit::track_of(&self.arr, self.arr_clip()?)?, path));
+        match p {
+            P::Synth(k) => voice(format!("voice.{v}.{k}")),
+            P::VLevel => voice(format!("voice.{v}.level")),
+            P::VPan => voice(format!("voice.{v}.pan")),
+            P::VFx(i, k) => voice(format!("voice.{v}.fx.{i}.{k}")),
+            P::Level(t) => Some((t as usize, "track.level".into())),
+            P::Pan(t) => Some((t as usize, "track.pan".into())),
+            P::SendReverb(t) => Some((t as usize, "send.reverb".into())),
+            P::SendDelay(t) => Some((t as usize, "send.delay".into())),
+            P::TrackFx(t, i, k) => Some((t as usize, format!("fx.{i}.{k}"))),
+            P::Bus(k @ ("master_gain" | "master_width")) => voice(format!("master.{k}")),
+            _ => None,
+        }
     }
 
     fn lane_of(&self, p: P) -> Option<&engine::AutomationLane> {
-        let t = edit::track_of(&self.arr, self.arr_clip()?)?;
-        let path = self.lane_path(p)?;
-        self.arr.tracks[t].automation.lanes.iter().find(|l| l.param == path)
+        let (t, path) = self.lane_path(p)?;
+        self.arr.tracks.get(t)?.automation.lanes.iter().find(|l| l.param == path)
     }
 
     pub fn is_automated(&self, p: P) -> bool {
@@ -823,15 +877,36 @@ impl Studio {
         edit::automatable(&self.arr, track).iter().find(|a| a.path == path).map_or((0.0, 1.0), |a| (a.min, a.max))
     }
 
-    fn automate(&mut self, cx: &mut Cx<Self>, p: P) {
-        let Some(t) = self.arr_clip().and_then(|c| edit::track_of(&self.arr, c)) else {
-            return self.say(cx, t("plugin.studio.toast.noTrackToAutomate"), true);
+    /// The track "+": its next line waits for a knob.
+    pub fn start_connect(&mut self, cx: &mut Cx<Self>, t: usize) {
+        let Some(tr) = self.arr.tracks.get(t) else { return };
+        let id = tr.id.clone();
+        self.connect = Some(t);
+        // Its knobs on show: those of the selected clip, or of its first.
+        if self.arr_clip().is_none_or(|c| c.track != id) {
+            let first = self.arr.clips.iter().position(|c| c.track == id);
+            self.select_clip(cx, first.map_or(Sel::None, Sel::Arr));
+            self.connect = Some(t);
+        }
+        self.show_page(cx, Page::Devices);
+    }
+
+    /// Gives `path` a line on track `t` and shows it.
+    pub fn connect_to(&mut self, t: usize, path: &str) {
+        let Some(tr) = self.arr.tracks.get_mut(t) else { return };
+        edit::lane_for(tr, path);
+        self.auto_open.insert(tr.id.clone());
+        self.connect = None;
+    }
+
+    /// A knob pressed while a line waits for one.
+    pub fn connect_knob(&mut self, cx: &mut Cx<Self>, p: P) {
+        let Some(t) = self.connect else { return };
+        let Some((_, path)) = self.lane_path(p).filter(|(on, path)| *on == t && edit::automatable(&self.arr, t).iter().any(|a| a.path == *path)) else {
+            return self.say(cx, crate::views::t("lite.studio.noLine"), true);
         };
-        let Some(path) = self.lane_path(p) else { return };
-        edit::lane_for(&mut self.arr.tracks[t], &path);
-        self.auto_open.insert(self.arr.tracks[t].id.clone());
-        let label = self.spec(p).label;
-        let msg = i18n::tf("plugin.studio.toast.automating", &[("label", &label), ("track", &self.arr.tracks[t].name)]);
+        self.connect_to(t, &path);
+        let msg = i18n::tf("plugin.studio.toast.automating", &[("label", &self.spec(p).label), ("track", &self.arr.tracks[t].name)]);
         self.changed(cx);
         let y = self.lane_y(t);
         self.views[V::Arr as usize].sy.reveal(y, y + 120.0);
@@ -1268,6 +1343,7 @@ impl Studio {
 
     fn launcher_changed(&mut self, cx: &mut Cx<Self>) {
         self.check_selection();
+        self.remember();
         self.player.sync_launcher(&self.lch.set_for(&self.scenes));
         self.relayout(cx);
     }
@@ -1278,6 +1354,18 @@ impl Studio {
             self.changed(cx);
         } else {
             self.say(cx, t("plugin.studio.toast.splitOutside"), true);
+        }
+    }
+
+    /// A clip with the track's own instrument where the double click was.
+    pub fn add_clip_at(&mut self, cx: &mut Cx<Self>, t: usize, beat: f64) {
+        if let Some(i) = edit::add_clip_at(&mut self.arr, t, beat, &self.lens) {
+            self.sel = Sel::Arr(i);
+            self.voice = 0;
+            self.changed(cx);
+            if self.is_roll() {
+                self.show_notes();
+            }
         }
     }
 
@@ -1370,6 +1458,15 @@ impl Studio {
                     self.stop_preview();
                 }
                 self.body = b;
+                // Lines belong to the arranger's tracks, the live effects to
+                // the launcher.
+                if !self.shows_arranger() {
+                    self.connect = None;
+                }
+                // The live effects go with the launcher.
+                if self.page == Page::Dj && !self.shows_launcher() {
+                    self.page = Page::Editor;
+                }
                 self.panes.reset();
                 self.relayout(cx);
             }
@@ -1445,10 +1542,31 @@ impl Studio {
                 }
                 self.relayout(cx);
             }
-            Hit::AddClip(t) => {
-                let i = edit::add_clip(&mut self.arr, t as usize, edit::default_pattern(t as usize, false), &self.lens);
-                self.sel = i.map_or(Sel::None, Sel::Arr);
-                self.changed(cx);
+            Hit::Connect(t) => self.start_connect(cx, t as usize),
+            Hit::ConnectStop => {
+                self.connect = None;
+                self.relayout(cx);
+            }
+            Hit::Cut => {
+                self.cutting = !self.cutting;
+                self.cut_at = None;
+                self.relayout(cx);
+            }
+            Hit::Undo => self.undo(cx, true),
+            Hit::Redo => self.undo(cx, false),
+            Hit::DjSwitch(t, k, v) => {
+                let v = v as f32 / 1000.0;
+                self.set_dj(t, k, v);
+                self.relayout(cx);
+            }
+            Hit::DjTarget(t) => {
+                self.dj_track = t;
+                self.relayout(cx);
+            }
+            Hit::DjDrop => {
+                self.dj.rest();
+                self.player.dj_drop();
+                self.relayout(cx);
             }
             Hit::RemoveTrack(t) => {
                 edit::remove_track(&mut self.arr, t as usize);
@@ -1457,14 +1575,7 @@ impl Studio {
                 self.changed(cx);
             }
             Hit::AddTrack => self.open_browser(cx, Tab::Instruments, Browse::AddTrack),
-            Hit::AutoAdd(t) => {
-                // A lane for the next thing not on one yet.
-                let taken: Vec<String> = self.arr.tracks[t as usize].automation.lanes.iter().map(|l| l.param.clone()).collect();
-                if let Some(a) = edit::automatable(&self.arr, t as usize).into_iter().find(|a| !taken.contains(&a.path)) {
-                    edit::lane_for(&mut self.arr.tracks[t as usize], &a.path);
-                    self.changed(cx);
-                }
-            }
+            Hit::AutoAdd(t) => self.start_connect(cx, t as usize),
             Hit::AutoClear(t, l) => {
                 if let Some(l) = self.arr.tracks[t as usize].automation.lanes.get_mut(l as usize) {
                     l.points.clear();
@@ -1505,6 +1616,9 @@ impl Studio {
                     self.scenes.remove(t as usize);
                 }
                 self.lch.remove_track(t as usize);
+                // The tracks move up: the live effects start over.
+                self.dj.rest();
+                self.player.dj_drop();
                 self.sel = Sel::None;
                 self.launcher_changed(cx);
             }
@@ -1643,7 +1757,6 @@ impl Studio {
                 });
                 self.changed(cx);
             }
-            Hit::Automate(p) => self.automate(cx, p),
             Hit::MacroAdd(m) => {
                 self.with_voice(|v| {
                     while v.macros.len() <= m as usize {

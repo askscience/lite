@@ -92,6 +92,12 @@ pub enum Cmd {
     Preview { which: u8, preview: Box<Preview>, at: Option<u64> },
     PreviewStop { which: u8 },
     Metronome(bool),
+    /// A live knob or pad of the launcher.
+    Dj { track: u8, key: crate::dj::Key, v: f32 },
+    /// Every live effect back to rest on the next bar.
+    DjDrop,
+    /// What a launched loop waits for, in beats.
+    Quant(f32),
     /// Loudness trim into the limiter, dB.
     Trim(f64),
     Param(Deck, Param),
@@ -191,6 +197,11 @@ pub struct Mixer {
     /// Frames of recordings wanted before they were rendered.
     missed: u64,
     quiet: u32,
+    /// The launcher's live effects, and where their knobs stand.
+    dj: Option<Box<crate::dj::Dj>>,
+    dj_vals: crate::dj::Vals,
+    /// Frames a launched loop waits for: a bar unless chosen.
+    quant: u64,
 }
 
 /// How a mixer is built.
@@ -262,6 +273,9 @@ impl Mixer {
             scratch: [[0.0; BLOCK]; 4],
             missed: 0,
             quiet: 0,
+            dj: None,
+            dj_vals: crate::dj::Vals::default(),
+            quant: (spb * 4.0).round().max(1.0) as u64,
         };
         m.slots.resize_with(MAX_CLIPS, Slot::default);
         for t in &a.tracks {
@@ -376,9 +390,14 @@ impl Mixer {
         }
         self.missed += self.slots.iter_mut().filter_map(|s| s.cur.as_mut()).map(|p| p.take_missed() as u64).sum::<u64>();
         self.buses.clear(n);
-        for s in &mut self.strips {
+        for (at, s) in self.strips.iter_mut().enumerate() {
             let live = s.is_live();
             let (sl, sr) = (&mut s.l[..n], &mut s.r[..n]);
+            if let Some(dj) = &mut self.dj {
+                if let Some(t) = dj.tracks.get_mut(at) {
+                    t.process(&self.dj_vals.tracks[at], self.dj_vals.master.cross, self.clock, self.spb, self.sr as f32, sl, sr);
+                }
+            }
             if s.fader.is_shut() {
                 for p in [s.rec.as_mut(), s.rec_next.as_mut().filter(|_| s.rec_fading).and_then(|p| p.as_mut())].into_iter().flatten() {
                     p.park(n);
@@ -446,6 +465,9 @@ impl Mixer {
         self.ret_peak = (self.ret_peak.0.max(p.0), self.ret_peak.1.max(p.1));
         l[..n].copy_from_slice(&self.buses.sum[0][..n]);
         r[..n].copy_from_slice(&self.buses.sum[1][..n]);
+        if let Some(dj) = &mut self.dj {
+            dj.master.process(&self.dj_vals.master, self.spb, self.sr as f32, &mut l[..n], &mut r[..n]);
+        }
         self.pos += n as u64;
         self.clock += n as u64;
     }
@@ -687,8 +709,29 @@ impl Mixer {
         self.clock.div_ceil(self.bar) * self.bar
     }
 
+    /// Where the next launched loop starts.
+    fn next_launch(&self) -> u64 {
+        self.clock.div_ceil(self.quant) * self.quant
+    }
+
+    /// Gives a launcher's mixer its live effects.
+    pub fn enable_dj(&mut self) {
+        self.dj = Some(Box::new(crate::dj::Dj::new(self.strips.len(), self.spb, self.sr)));
+    }
+
+    /// The live knobs moved: echo and reverb are the sends, turned up.
+    fn set_dj(&mut self, vals: &crate::dj::Vals) {
+        self.dj_vals = *vals;
+        for (s, v) in self.strips.iter_mut().zip(&vals.tracks) {
+            s.fader.boost.reverb = v.reverb as f64;
+            s.fader.boost.delay = v.echo as f64;
+            self.returns.reverb_on |= v.reverb > 0.0;
+            self.returns.delay_on |= v.echo > 0.0;
+        }
+    }
+
     fn launch(&mut self, track: u8, scene: u16, player: Option<Box<ClipPlayer>>, now: bool, trash: &mut Producer<Trash>) {
-        let at = if now { self.clock } else { self.next_bar() };
+        let at = if now { self.clock } else { self.next_launch() };
         let (pos, clock) = (self.pos, self.clock);
         let Some(s) = self.slots.get_mut(track as usize) else {
             throw(trash, player.map(Trash::Clip));
@@ -794,6 +837,11 @@ pub struct LiveEngine {
     launcher: Option<Box<Mixer>>,
     launcher_old: Option<(Box<Mixer>, u32)>,
     launching: bool,
+    /// Where the launcher's live knobs stand: they outlast its mixers.
+    dj: crate::dj::Vals,
+    /// The launcher's clock at which they all go back to rest.
+    drop_at: Option<u64>,
+    quant: f32,
     previews: [Deckful; 2],
     master: Box<Master>,
     master_old: Option<(Box<Master>, u32)>,
@@ -865,6 +913,9 @@ impl LiveEngine {
             launcher: None,
             launcher_old: None,
             launching: false,
+            dj: crate::dj::Vals::default(),
+            drop_at: None,
+            quant: 4.0,
             previews: [0, 1].map(|_| Deckful { cur: None, next: None, old: None, fade: 0 }),
             master: Box::new(Master::new(&a, sr).expect("the plain master has no effects")),
             master_old: None,
@@ -993,8 +1044,11 @@ impl LiveEngine {
                     throw(&mut self.trash, Some(Trash::Chain(n)));
                 }
             }
-            Cmd::Launcher(m) => {
+            Cmd::Launcher(mut m) => {
                 self.launching = false;
+                self.drop_at = None;
+                m.set_dj(&self.dj);
+                m.quant = (self.quant as f64 * m.spb).round().max(1.0) as u64;
                 if let Some(old) = self.launcher.replace(m) {
                     if let Some((o, _)) = self.launcher_old.replace((old, 0)) {
                         throw(&mut self.trash, Some(Trash::Mixer(o)));
@@ -1043,6 +1097,22 @@ impl LiveEngine {
                 d.replace(None, &mut self.trash);
             }
             Cmd::Metronome(on) => self.metronome = on,
+            Cmd::Dj { track, key, v } => {
+                self.dj.set(track, key, v);
+                if let Some(m) = &mut self.launcher {
+                    m.set_dj(&self.dj);
+                }
+            }
+            Cmd::DjDrop => match self.launcher.as_ref().filter(|_| self.launching) {
+                Some(m) => self.drop_at = Some(m.next_bar()),
+                None => self.dj.rest(),
+            },
+            Cmd::Quant(beats) => {
+                self.quant = beats.clamp(0.25, 16.0);
+                if let Some(m) = &mut self.launcher {
+                    m.quant = (self.quant as f64 * m.spb).round().max(1.0) as u64;
+                }
+            }
             Cmd::Trim(db) => {
                 let at_once = self.is_idle();
                 self.master.set_trim(db_to_gain(db) as f64, at_once);
@@ -1136,6 +1206,11 @@ impl LiveEngine {
         // The launcher.
         if self.launching {
             if let Some(m) = &mut self.launcher {
+                if self.drop_at.is_some_and(|at| m.clock >= at) {
+                    self.drop_at = None;
+                    self.dj.rest();
+                    m.set_dj(&self.dj);
+                }
                 if self.metronome && beat.is_none() && self.arr.is_none() {
                     beat = Self::beat_in(m.pos, n, m.spb);
                 }
