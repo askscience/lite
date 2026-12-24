@@ -314,11 +314,16 @@ def one(exe, app, f, out, secs, mem):
                 if n.exists():
                     now = census(parts(n))
                     e["gone"] = {k: v - now.get(k, 0) for k, v in was.items() if now.get(k, 0) < v}
+                    if not e["gone"]:
+                        n.unlink()  # a corpus has thousands of these copies
         except Exception as x:
             r["check"] = f"{type(x).__name__}: {x}"
         return r
     try:
-        kind = next(x for x in d.glob("same.*")).suffix
+        copy = next(d.glob("same.*"), None)
+        if copy is None:
+            return r  # only converted
+        kind = copy.suffix
         read = READERS[kind]
         old = read(parts(f))
         for how in ("same", "edit"):
@@ -420,8 +425,8 @@ def main():
     for r in rs:
         if "crash" in r:
             print("  CRASH", r["file"], r["crash"][:200])
-    print(f"{sum(not r['same'] or not r['edit'] for r in ok)} read back with other text")
-    warned = [r for r in ok if r["lost"]]
+    print(f"{sum(not r.get('same', True) or not r.get('edit', True) for r in ok)} read back with other text")
+    warned = [r for r in ok if r.get("lost")]
     print(f"{len(warned)} warned before saving, {sum(bool(r.get('same missing')) for r in ok)} lose something, {sum(bool(r.get('same silent') or r.get('edit silent')) for r in ok)} silently")
     tally = collections.Counter(k for r in ok for k in set(r.get("same silent", {})) | set(r.get("edit silent", {})))
     for k, n in tally.most_common():

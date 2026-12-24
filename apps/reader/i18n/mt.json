@@ -296,5 +296,19 @@
   "plugin.reader.widget.continue": "Kompli aqra",
   "plugin.reader.widget.empty": "L-ebda ktieb għaddej",
   "plugin.reader.widget.openLibrary": "Iftaħ il-librerija",
-  "plugin.reader.widget.unavailable": "Il-Qarrej mhux disponibbli"
+  "plugin.reader.widget.unavailable": "Il-Qarrej mhux disponibbli",
+  "lite.reader.library": "Librerija",
+  "lite.reader.store": "Ħanut",
+  "lite.reader.now": "Qed taqra",
+  "lite.reader.yours": "Il-librerija tiegħek",
+  "lite.reader.continue": "Kompli",
+  "lite.reader.new": "Ġdid",
+  "lite.reader.chapterOf": "kapitlu {n} minn {total}",
+  "lite.reader.minutes": "madwar {count} minuti",
+  "lite.reader.hours.one": "madwar siegħa",
+  "lite.reader.hours.two": "madwar {count} sigħat",
+  "lite.reader.hours.few": "madwar {count} sigħat",
+  "lite.reader.hours.many": "madwar {count}-il siegħa",
+  "lite.reader.hours.other": "madwar {count} siegħa",
+  "lite.reader.back": "Lura"
 }

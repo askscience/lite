@@ -1,4 +1,9 @@
 {
   "lite.launcher.search": "Iskanje aplikacij, nastavitev in datotek",
-  "lite.launcher.nothing": "Ni rezultatov"
+  "lite.launcher.nothing": "Ni rezultatov",
+  "lite.launcher.open": "Odprte",
+  "launcher.search": "Iskanje",
+  "hud.settings": "Nastavitve",
+  "chat.toolCard.family.files": "Datoteke",
+  "plugins.categoryAll": "Vse"
 }

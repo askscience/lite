@@ -151,21 +151,28 @@ keys of `session/sway-config` run these ([session.md](session.md#gestures)).
 
 ## lite-dock
 
-The AI button first (when lite-chat is installed), then the pinned apps in the
-user's order, then running apps that are not pinned. Under a running app, one dot
-per window (up to three), blue when it has the focus.
+One strip in the tone of the window in use, with bare icons. From the left: the
+assistant's dots melting into the strip (when lite-chat is installed), the pinned
+apps in the user's order, the running apps that are not pinned, and what plays. The
+app in use shows its name in the accent, the other open ones have a dot; under the
+pointer an icon grows and its name shows over the strip.
+
+The tone is the one the window in use wears, asked from its app
+([lite-ui.md](lite-ui.md#tone)); with a sober app, another program's window or no
+window it is the theme's own.
 
 | Input | Action |
 |---|---|
 | left click | open the app; if it runs, focus it; if focused, go to its next window |
 | middle click | open a new window of the app |
-| right click | the app's menu (LiteAura's tray menu): its name, Open (New window when it runs), Keep in the dock (checked when pinned), then Full screen (Exit full screen) and Close window for its focused window, Close all windows when it has several |
+| drag a pinned app | give it another place in the row (kept at the release) |
+| right click | the app's menu (LiteAura's tray menu): a picture of its window with a close button (only its name when it is not open), Open (New window when it runs), Keep in the dock (checked when pinned), then Full screen (Exit full screen) and Close window for its focused window, Close all windows when it has several |
 
-### The AI button
+### The assistant's dots
 
-LiteAura's sphere, icon-sized and round (lite-ui `orb`, [lite-ui.md](lite-ui.md#orb-and-dots)):
-a plate in the `orb.style` of the theme with the dots of LiteAura's voice bar on
-it. The gestures follow LiteAura (primary button only):
+A field of dots with a wave through it (lite-ui `assistant`,
+[lite-ui.md](lite-ui.md#assistant)), without a text or a button. The gestures follow
+LiteAura (primary button only):
 
 | Input | Action |
 |---|---|
@@ -178,18 +185,34 @@ What it shows, from lite-chat's `ai ...` messages:
 
 | State | Look |
 |---|---|
-| disabled, warming | muted dots at 45% |
-| idle | one still frame of faint dots, then no frames at all |
-| listening, conversation, speaking | the audio look: the dots follow `ai level` |
-| processing | three hopping dots, or the glyph of the running tool (`ai step`) |
-| error | the error color for two seconds, then idle |
-| the assistant asks (`ai asks 1`) | an accent ring that breathes (still under reduced motion) |
+| idle | a calm wave, 10 steps a second (6 on a machine with two cores or fewer) |
+| under the pointer, or the assistant waits for an answer (`ai asks 1`) | a livelier wave |
+| listening, conversation, processing, speaking | the full wave |
+| disabled, warming | faint dots that do not move |
+| error | the danger color for two seconds, then idle |
 
-Pressed, it shrinks a little and sinks one pixel. Listening and speaking are
-lite-chat's, through the voice daemon ([lite-voice](#lite-voice)); without it a
-listen request opens the chat, says voice is unavailable, and turns the button
-red for two seconds. lite-settings sets the plate, effect, what the dots react to and the
-roundness under Appearance, Assistant, with a live preview.
+The wave stands still while the dock is hidden, the screen is off, a window is full
+screen or motion is reduced. In plain greys (`style.content_color` `grey`) it stands still
+at rest too, and moves under the pointer and while the assistant is busy. Listening and speaking are lite-chat's, through the voice
+daemon ([lite-voice](#lite-voice)); without it a listen request opens the chat, says
+voice is unavailable, and the dots turn red for two seconds.
+
+### What plays
+
+Lite Music, or another player on the session bus (MPRIS): the pause button, the title and
+the artist, and the cover melting into the strip. A click beside the button opens Lite
+Music when it is the one that plays. Nothing plays: nothing is there. The dock reads
+covers from files only; of a cover from the network it shows the copy Lite Music keeps.
+
+### Room
+
+The strip is as wide as what is on it. On a screen up to 1240 px, and while the chat is
+open, the music has no title; up to 1100 px the icons are closer; when it still does not
+fit, the dots' end gets shorter, then the whole strip smaller. The three sizes in
+Settings are the same strip smaller and larger.
+
+In plain greys the strip is one opaque grey with a small shadow, the dots' end is a little
+shorter and does not fade out, and the cover is a small square instead of melting in.
 
 With intellihide on, the dock slides away 0.7 s after a window starts to cover it,
 and comes back when the pointer touches the bottom edge. It slides by its layer
@@ -197,24 +220,28 @@ margin, so sway moves the picture and nothing is repainted. Hidden, it is a
 transparent strip along the bottom edge that catches the pointer.
 
 - Messages: `reload` (settings or installed apps changed); `ai ...` from
-  lite-chat ([messages.md](messages.md)). Sends `ai sync` to lite-chat at start and
-  the button's commands (`show`, `new`, `listen single`, ...).
+  lite-chat, `player ...` from Music's player, `tone is ...` from the window in use
+  ([messages.md](messages.md)). Sends `ai sync` to lite-chat at start and
+  the gestures' commands (`show`, `new`, `listen single`, ...).
 - Reads: `settings.conf` (`dock`, `intellihide`, `dock_size`, `pinned`), desktop
   entries, sway's window list and events.
 - Writes: `settings.conf` (pins), then sends `reload` to the others.
 
 ## lite-launcher
 
-A full-screen panel: a search field and the grid of installed apps (from desktop
-entries, Flatpak exports included). A dot marks the ones that are running.
+The whole screen under the bar, in the tone of the window in use going over to the
+page: the search in large words, the running apps, then all the others (from desktop
+entries, Flatpak exports included) with their icons in the person's icon set. A dot marks
+the ones that are running. Eight apps a line, smaller on a low screen (1024x600 shows
+them all), four on a narrow one.
 
 | Input | Action |
 |---|---|
-| typing | filters by name; under the apps, the settings and the files and folders of the home whose name matches |
-| arrows | move the selection |
-| Enter, click | opens the selected app, or goes to its window when it is running |
+| typing | filters by name and chooses the first; under the apps, the settings and the files and folders of the home whose name matches, in two columns |
+| arrows | move the choice, from the apps to what is under them too |
+| Enter, click, the round button | opens what is chosen, or goes to its window when it is running |
 | Shift+Enter, middle click | opens another copy |
-| wheel | more rows, when they do not all fit |
+| wheel | scrolls, when not all of it fits |
 | Esc, click outside | closes |
 | right click on an app | pin to the dock or unpin |
 
@@ -300,29 +327,32 @@ lite-clipboard [open|close|toggle|clear]
 The top bar's menus, as LiteAura's (`clockMenu.js`, `weatherMenu.js`,
 `networkMenu.js`, `bluetoothMenu.js`, `audioMenu.js`, `batteryMenu.js`). One
 process hosts them and shows one at a time, under the bar button that asked; a
-click outside or Esc closes it. Each is drawn from lite-ui's `hudmenu` parts
-(the hero with its big value, mono section labels, 40 px rows, slider rows), so
-they look alike.
+click outside or Esc closes it. Each is a list of lite-ui's `hudmenu` parts (a large
+figure with a line under it and a switch or round buttons beside it, small headings,
+sliders, rows, the chosen one filled), so they look alike, and only the parts that
+changed are painted again. They stand in the tone of the window in use, opaque; with
+the glass turned on (`style.blur`) what is behind them shows through.
 
-- **calendar**: the month grid with today in the accent and a dot on days with
-  events, the time now (seconds, and the zone), the chosen day's events and Open
-  Calendar. Events come from lite-calendar's own store through `lite-calendar
+- **calendar**: the time now with its seconds, the day and the zone, the month with today
+  filled and a dot on days with events, the chosen day's events in their calendars'
+  colors and Open Calendar. Events come from lite-calendar's own store through `lite-calendar
   --mcp` (`calendar_list` for the month), asked on a thread when the menu opens
   or the month changes. Page Up and Page Down change the month. Without
   lite-calendar the menu says so. The next alarm stands under the time: lite-clock
   leaves it in `~/.local/share/lite/clock/next-alarm`.
-- **weather**: the conditions now and five days, from the cache the bar writes.
-  Opened with an old reading, it asks the bar for a new one.
-- **network**: the Wi-Fi switch, the connection (signal, security, band,
-  address), the networks around with a password dialog for a secured one,
+- **weather**: the temperature, the conditions and what it feels like, the next six
+  hours and four days, from the cache the bar writes. Opened with an old reading, or by
+  its round button, it asks the bar for a new one.
+- **network**: the network in use and its signal with the Wi-Fi switch, the networks
+  around (the one in use with its security, band and address) with a password dialog for a secured one,
   the saved networks with Forget, and a wired line. The plus joins a network that
   hides its name. Works with NetworkManager,
   iwd or wpa_supplicant, found at run time.
-- **bluetooth**: the switch, connected, paired and nearby devices (a scan of
-  12 s), connect, disconnect, forget with a confirmation. A device being paired may
+- **bluetooth**: the device in use and its battery with the switch, the devices the
+  machine knows and the nearby ones (a scan of 12 s), connect, disconnect, forget with a confirmation. A device being paired may
   ask to compare a number, to type one on it, or for its PIN. BlueZ over D-Bus.
-- **sound**: the output volume as a big percentage, the output and input
-  sliders with their mute buttons and devices. A sound server through `pactl`
+- **sound**: the output volume as a big percentage, the output, input and apps'
+  sliders with their mute buttons, and the devices. A sound server through `pactl`
   when one runs, else ALSA's mixer through the kernel's control device; with
   ALSA, choosing a device writes `~/.config/lite/audio.conf`, which lite-audio
   reads.
@@ -360,7 +390,8 @@ wake the host with `refresh <menu>`. Radios are switched through
 
 ## lite-power
 
-The power menu under the power button: Lock, Suspend, Log out, Restart, Shut down.
+The power menu under the power button, in the look of the app menus of the bar: Lock,
+Suspend, Log out, Restart, Shut down.
 
 - Restart and Shut down ask first. What the machine cannot do (sleep in a virtual
   machine) is not listed: the kernel's `/sys/power/state` and logind tell.
@@ -377,34 +408,37 @@ lite-power [open|close|toggle]
 
 ## lite-settings
 
-Settings is an ordinary window (`app_id` `lite-settings`, close and maximize
-buttons, the window menu) with a sidebar of categories and a search field.
+Settings is an ordinary window (`app_id` `lite-settings`, the window menu) with the
+categories at the side, the page of the chosen one beside them and the search in the
+window's top. It is sober: no colour from the content.
 Closing the window keeps the process, so the next open is instant; the session
 starts it with no window.
 
 | Category | What it holds |
 |---|---|
-| Appearance | Theme & colours (theme, theme editor, icon set, accent-tinted icons), Window surface (glass blur Automatic/On/Off, window opacity), Background (Add photo, the picture kept from before, Night, Dawn, Forest; Animated for one that moves), the assistant button (plate, effect, what the dots react to, roundness) |
+| Appearance | Color from the content (grey, soft, full), animations, blur (where the graphics card does it, or off; always on is in the theme editor); Text size (80% to 160%, every app at once); Theme & colours (theme, theme editor, icon set, accent-tinted icons); window opacity; Background (Add photo, the picture kept from before, Night, Dawn, Forest; Animated for one that moves) |
 | Desktop | Layout (windows or tiling), Gap, Window menu (menu bar, one item, off), Dock (show it, intellihide, icon size), Apps in the dock (click to pin or unpin), Widgets (arrange, add: they open lite-widgets) |
-| Mouse, touchpad, keyboard | Of the devices there are: the touchpad's and the mouse's speed, scroll direction, tapping, typing guard, left hand; the physical keyboard's layout, a second one, repeat delay and rate |
-| Display | Screen brightness (the backlight); Text size (80% to 160%, every app at once); for each screen its scale with the room it leaves, resolution, refresh rate, on or off, and a map to drag them into place when there are several ([session.md](session.md#screens)) |
+| Mouse & touchpad | Of the devices there are: the touchpad's and the mouse's speed, scroll direction, tapping, typing guard, left hand |
+| Keyboard | The physical keyboard's layout, a second one, repeat delay and rate |
+| Display | Screen brightness (the backlight); for each screen its scale with the room it leaves, resolution, refresh rate, on or off, and a map to drag them into place when there are several ([session.md](session.md#screens)) |
 | Sound | Volume and mute (lite-sys mixer); Sound devices opens the quick menu's sound page |
 | Network | Wi-Fi and Bluetooth (links to the quick menu's pages), Remote: Tailscale and its public URL (below) |
-| Sync | Settings and themes the same on one's computers ([sync.md](sync.md)): the switch, this computer's name, the computers and adding one, what to sync, how they find each other, what other computers replaced |
+| Sync | Settings, themes, AI services and the browser the same on one's computers ([sync.md](sync.md)): the switch, this computer's name, the computers, the servers and adding one, the recovery code, what to sync, handing over sign-ins, how they find each other, what other computers replaced |
 | Assistant | AI providers and models ([ai.md](ai.md)), and a row to Voice |
 | Voice | Lite's speech engines ([voice.md](voice.md#settings)) |
-| Language and region | The interface language: Automatic (the system's) or one of the 26 |
+| Language | The interface language: Automatic (the system's) or one of the 26; the place of the weather |
 | Updates | Check for updates, open the Store (lite-store) |
 | About | Hardware class (lite-hw tier), processor, memory, graphics; system, kernel, compositor, version |
 
-- **Rows.** Every setting is a row of a grouped card: title, an optional
-  description under it, the control on the right (under the text when the
-  column is narrow). The rows are `lite_ui::layout`.
-- **Search.** The field above the categories (Ctrl+F, or just type) matches
+- **Rows.** Every setting is a row of a card: title, an optional description under it,
+  the control on the right (under the text when there is no room for it). A slider lies
+  under its name, as wide as the card. The rows and cards are `lite_ui::layout`.
+- **Search.** The field in the top (Ctrl+F, or just type) shows its results in the
+  place of the page; it matches
   every word of the query against category names and every setting's title,
   accents and case folded. A result opens its category, scrolls the setting
   into view and highlights it for a moment.
-- **Compact.** Under 700 px the window is a pane stack: the category list
+- **Compact.** Up to 640 px the window is a pane stack: the category list
   (with each category's description or current value), then the page with a
   back button (Esc goes back).
 - **Quick menu duplicates.** Wi-Fi, Bluetooth and sound devices are links to
@@ -418,7 +452,8 @@ settings itself.
 
 ```sh
 lite-settings [open|close|toggle] [CATEGORY]          # appearance, desktop, display, sound, network,
-                                                     # sync, assistant, voice, language, updates, about
+                                                     # sync, assistant, voice, input, keyboard,
+                                                     # language, apps, updates, about
 lite-settings tailscale [PORT[:HTTPS_PORT][/PATH]]   # the Tailscale page
 lite-settings --tailscale-daemon                     # the private Tailscale's supervisor
 lite-settings assistant                              # the Assistant page
@@ -487,7 +522,7 @@ lite-theme [open|close|toggle]
 The AI assistant: a chat with any OpenAI-compatible service that acts through
 every Lite app's MCP tools. It is a rounded card like the panels, docked on the
 left edge (a layer surface that keeps its width free of windows) or detached as
-a floating window; dragging its header moves the window. How a turn works
+a window with the list of chats beside the open one; dragging its top moves it. How a turn works
 (tools, approvals, thinking, the context window) is in [chat.md](chat.md).
 
 - Answers stream in and show as Markdown (pulldown-cmark): headings, bold, italic,
@@ -507,21 +542,25 @@ a floating window; dragging its header moves the window. How a turn works
   focused through sway).
 - While it works, a spinner and a status line say what it does (Thinking,
   Writing with the size so far, the app it uses); the model's reasoning goes into
-  a Thinking fold; each tool call shows as a card (app, what it did, the main
-  fields of the result, a button that opens the app). Identical calls in a row
-  fold into one card with ×N.
+  a Thinking fold; what the apps do is one slim line that opens to the steps, and
+  what was made or changed a row that opens its app ([chat.md](chat.md)).
 - Approval, question, plan and choice cards wait for an answer; typing while it
   works steers the next step. Stop (the Send button turns into it, or Escape)
   keeps what was written, marked Stopped.
-- Header: settings, new chat, thinking on or off, history, detach or dock,
-  and close when docked; the detached window has lite-ui's Close and Full
-  screen at the left instead ([lite-ui.md](lite-ui.md#window-controls)) and
-  gives the top bar's menu New chat, History, Thinking and Service. History lists the chats (title, last message, time); a click shows one,
-  Continue opens it, the bin deletes it after a confirmation.
-- Composer: grows to six lines; Enter sends, Shift+Enter starts a new line,
-  Ctrl+V pastes, Ctrl+N starts a new chat, Page Up and Down scroll. Under it the
-  model name opens the service's model list, and a gauge shows how full the
-  model's context window is.
+- The top is the one of every app ([lite-ui.md](lite-ui.md#the-look-of-an-app)):
+  thinking on or off, More (keep at the side, delete), settings and New chat; at
+  the side Close and the button that takes it out into a window stand at its left,
+  history beside the rest. The top bar's menu has New chat, History, Thinking and
+  Settings.
+- The chats, by day, with a search over their titles, last words and apps: beside
+  the open chat in a window, over it at the side and in narrow windows. A click
+  opens one; while the assistant works, the other one is only read, and Continue
+  goes on with it. The bin on a row deletes it after a confirmation.
+- The box one writes in grows to six lines; Enter sends, Shift+Enter starts a new
+  line, Ctrl+V pastes, Ctrl+N starts a new chat, Ctrl+F searches the chats, Page
+  Up and Down scroll. The plus attaches files: their paths go into the message,
+  for the apps' tools to read. The model's name opens the service's model list,
+  and a gauge comes up when the model's context window fills.
 - A right click copies a message; the copy button copies an answer.
 - The settings button opens Settings › Assistant, where the service, model,
   name and thinking level are chosen for the chat and the rest of Lite
@@ -535,11 +574,9 @@ lite-chat ask <text>             # open the panel and send <text>
 lite-chat new                    # also: history, stop, think on|off, listen single, ...
 ```
 
-It keeps lite-dock's AI button up to date: panel open or not, working, the tool
-it runs, a card waiting while closed, thinking on, off or unsupported, the
+It keeps the assistant's dots in lite-dock up to date: panel open or not, working, a card waiting while closed, thinking on, off or unsupported, the
 assistant's name ([messages.md](messages.md)). Voice goes through lite-voice:
-`listen` asks the daemon to listen once (the dots follow its levels, relayed as
-`ai level`), the words heard are the question, and the answer is read aloud
+`listen` asks the daemon to listen once (the dots show the full wave), the words heard are the question, and the answer is read aloud
 after a spoken question (or always, or never: Settings › Voice). Without
 lite-voice installed `listen` says voice is unavailable; `wake-word` is
 ignored for now ([voice.md](voice.md#the-chat-and-the-dock)).
@@ -580,18 +617,18 @@ The file browser, ported from LiteAura's Files plugin
 (`lite-files-core`: listing, search, Recent, Trash, archives, drives,
 bookmarks), gallery and translations.
 
-- Places sidebar (a rail until opened), crumbs, list and gallery views, type
-  filter, search, sorting; selection by click, Ctrl, Shift and rubber band;
+- Places sidebar with the disk's free space (or a rail of icons), crumbs, grid and
+  list, type filter, search, sorting; selection by click, Ctrl, Shift and rubber band;
   context menu; copy, cut and paste, rename, new folder, Trash, compress and
   extract, properties, quick look; drag onto a folder or a place to move.
 - Files open in the app their type belongs to ([default-apps.md](default-apps.md)),
   else in the preview. "Always open with" in the context menu chooses it.
-- The preview (Space over the window, or at the side with the eye button) plays
+- The preview (Space over the window, or at the side from the More menu) plays
   videos and sounds and shows pictures, PDF pages, text and code, Markdown,
   DOCX and ODT, archives, folders and fonts.
 - Thumbnails are made in a worker thread for the items on screen only and kept
   in `~/.cache/lite/thumbnails`.
-- At 700 px and under the places and the folder are a pane stack.
+- At 640 px and under the places and the folder are a pane stack.
 - Share links (context menu, Share link…; More, Shared links; More, File
   sharing) served by a Gokapi server Lite downloads, checks and runs as a
   separate program, made public through Tailscale Funnel or the user's own
@@ -618,9 +655,12 @@ The news and podcast reader, ported from LiteAura's Feeds plugin
 (`lite-feeds-core`: RSS, Atom and JSON parsing, feed discovery, conditional
 fetches, full-text extraction, OPML, the SQLite store) and translations.
 
-- Side (views, folders, feeds with unread counts), article list, reader; at
-  700 px and under the three are a pane stack.
-- The reader draws the article with `lite_ui::richtext`: headings, lists,
+- Three pages: For you (what is not read, or the newest when all is), Sources
+  (a column with views, folders and feeds and their unread counts, and the
+  articles of the chosen one; at 640 px and under the column is a page before
+  them) and Saved. The first article stands in the head with its picture, the
+  others are rows; an article opens as a page of its own.
+- The article is drawn with `lite_ui::richtext`: headings, lists,
   quotes, code, links, pictures decoded in a worker and cached on disk.
 - Add a feed by address or site, feed settings, folders, mark read and starred,
   search, OPML import and export with the file chooser. Folders, feeds and saved
@@ -777,10 +817,13 @@ the other two have the same folder under `calc/` and `impress/`.
 Spreadsheets, ported from LiteAura's Calc plugin
 ([apps/calc/README.md](../apps/calc/README.md)).
 
-- `.xlsx`, `.ods` and CSV; formulas, number formats in the user's language,
-  borders and colors, sort, filter, frozen panes, charts, several sheets.
-- When only cells changed, the original file keeps every other byte; otherwise
-  it asks before dropping what it does not know.
+- `.xlsx`, `.ods` and CSV; formulas with 437 functions, number formats in the user's
+  language, borders and colors, sort, filter, frozen panes, charts, several sheets.
+- Shows what files carry: notes, links, lists of allowed values, conditional formats,
+  sparklines, table looks, pictures, shapes, tab colors, sheets from right to left; prints with their page setup.
+- A save changes only what was edited inside the original file; saving in the other
+  format names what that one cannot hold before writing.
+- Workbooks with a password open after asking for it and are saved with it.
 - Only the cells on screen are laid out and painted.
 
 ```sh
@@ -797,7 +840,9 @@ Presentations, ported from LiteAura's Impress plugin
 - `.odp` and `.pptx`; six layouts, five themes, pictures, tables, text boxes and
   shapes with handles and guides, notes, transitions, lists point by point.
 - Full screen with F5; PDF export, a page a slide.
-- A deck of another program loses its design when written: it asks first.
+- A deck of another program keeps its design: it is edited in its own file, or
+  written with its masters, layouts and effects in the other format.
+- Decks with a password open after asking for it and are saved with it.
 
 ```sh
 lite-impress [FILE]       # the window
@@ -850,14 +895,22 @@ reflow through PdfCraft, the library scan, search, the SQLite store, free
 book discovery) and translations. Chapters become `lite_ui::richtext`
 documents with the book's styles.
 
-- Library with covers (decoded in a worker, cached on disk), filters, search,
-  sort, import with the file chooser, card menu.
+- Library: the book being read in the head (its cover, chapter, what is left to
+  read; Continue, Contents, Read aloud) and the others as cards with their covers
+  (decoded in a worker, cached on disk). Filters, order and the rescan are behind
+  the button beside the title; search, import with the file chooser, card menu.
+- Store: free books from Project Gutenberg, Standard Ebooks, arXiv and the OPDS
+  catalogues the user adds. It opens on the sources, none chosen: nothing goes to
+  the network before one is. A press on a book downloads it into `~/Books` and
+  opens it.
 - Paginated (one or two columns) or scrolling reading; themes (auto, light,
   sepia, dark), font, size, line spacing, margins, justified text, publisher
   styles; contents, bookmarks, highlights with notes and export, search in
   the book, footnotes in a card, links, pictures.
 - Only the current chapter and its neighbours are laid out, on a worker
   thread; a page turn paints in about 2 ms on the laptop.
+- Reading aloud from the page shown, through [lite-voice](#lite-voice), a passage
+  at a time; the pages turn with it, and turning one by hand ends it.
 - At 700 px and under the panel covers the book (pane stack).
 
 ```sh
@@ -866,8 +919,8 @@ lite-reader --widgets     # the Reading widget
 lite-reader --mcp         # the MCP server: reader_library, reader_open, reader_read, ...
 ```
 
-- Messages: `show`, `open <id> [chapter:offset]`, `open <path>`,
-  `path <file>`, `refresh`, `debug …` (tests).
+- Messages: `show`, `library`, `store`, `open <id> [chapter:offset]`, `open <path>`,
+  `path <file>`, `refresh`, `voice …` (from lite-voice), `debug …` (tests).
 
 Files: `~/.local/share/lite/reader/reader.db` (books, places, bookmarks,
 highlights, settings), `~/.cache/lite/reader` (covers, chapter lengths,
@@ -923,12 +976,13 @@ PeerTube, Wikimedia Commons, NASA, TED and video podcasts, the SQLite
 store) and translations. Playback is Lite's own: ffmpeg decodes, the frames
 go to a subsurface, the sound to lite-audio ([video.md](video.md)).
 
-- Home (hero, shelves: Continue watching, YouTube topics, your shows,
-  classic films, podcasts, space, TED), Library (overview, continue,
-  shows, films, folders, recent, favourites), Discover (seven sources and
-  their views), Lists, search over YouTube and the library; show, folder,
-  list and topic pages; card menus (Watch later, add to a list,
-  favourite, open the show).
+- Three pages: Home (the video to go on with in the head, then Resume,
+  Recently added and the shelves of the online source and your shows),
+  Library (a column with overview, continue, shows, films, folders, recent,
+  favourites and Lists) and the online source, called by its name (YouTube
+  and six others, with their views and topics); search over the page shown;
+  show, folder, list, topic and video pages with their picture in the head;
+  card menus (Watch later, add to a list, favourite, open the show).
 - The player: header with the title, picture, progress, back and forward
   10 s, previous and next, volume, subtitles (beside the file, inside it,
   YouTube and Discover captions), speed, full screen (the bar and the
@@ -937,8 +991,8 @@ go to a subsurface, the sound to lite-audio ([video.md](video.md)).
   Down, F, M, C, Shift+N and Shift+P, Escape.
 - Resume where you stopped, watched marks, counted plays; the Continue
   watching widget.
-- Compact (700 px and under): the side rail folds to icons, the toolbar
-  drops its labels.
+- Narrow (640 px and under): the library's column is a line of chips, the
+  pages in the top keep the name of the open one.
 
 ```sh
 lite-videos [FILE...]     # the window (plays the files given)
@@ -1094,9 +1148,11 @@ no picture of the page is ever made ([apps/browser/README.md](../apps/browser/RE
 
 - Tabs, incognito tabs, the address bar with suggestions and inline
   completion, back, forward, reload, the ad blocking shield with its count,
-  the bookmark star, downloads and the menu. Under 700 px one row: back, the
-  address, the tab count (a Tabs panel) and the menu.
-- The start page: date, bookmark grid, news related to the user's searches.
+  the bookmark star, downloads, More and the gear. At 640 px and under downloads,
+  the list of pages and More are in the gear's menu. The window wears the color of the
+  site shown, or of the start page's picture; private tabs are neutral.
+- The start page: the time over the desktop's picture, a search field, the bookmarks
+  and a cell that adds one, news related to the user's searches with their pictures.
 - Panels: History, Bookmarks, Downloads, Passwords (locked by the login
   password), Tabs, Import (Firefox, Chrome, Chromium, Brave, Edge, Vivaldi,
   Opera, LibreWolf).

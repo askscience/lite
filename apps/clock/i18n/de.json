@@ -119,5 +119,11 @@
   "plugin.clock.widget.paused": "Pausiert",
   "plugin.clock.widget.empty": "Keine Wecker oder Timer",
   "plugin.clock.widget.unavailable": "Uhr nicht verfügbar",
-  "plugin.clock.editor.weekdays": "Mo,Di,Mi,Do,Fr,Sa,So"
+  "plugin.clock.editor.weekdays": "Mo,Di,Mi,Do,Fr,Sa,So",
+  "lite.clock.date": "{weekday}, {day}. {month}",
+  "lite.clock.weekdays": "Montag,Dienstag,Mittwoch,Donnerstag,Freitag,Samstag,Sonntag",
+  "lite.clock.months": "Januar,Februar,März,April,Mai,Juni,Juli,August,September,Oktober,November,Dezember",
+  "lite.clock.sunrise": "Sonnenaufgang um {time}",
+  "lite.clock.sunset": "Sonnenuntergang um {time}",
+  "lite.clock.next": "nächster Wecker {when}"
 }

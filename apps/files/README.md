@@ -14,24 +14,33 @@ lite-files --share-daemon   # keeps share links reachable (the session starts it
 
 ## The window
 
-- **Places**: Home, Recent and Trash, the classic folders, folders pinned to
+The window is one of the sober ones: neutral greys and the accent, no colour taken
+from what it shows (docs/lite-ui.md, "The look of an app").
+
+- **Places**, at the side: Home, Recent, the classic folders (the desktop, the public
+  folder and the templates once something is in them) and the Trash, folders pinned to
   the sidebar (rename, remove; a missing one is greyed) and the drives
-  (USB sticks, disks) with Open and Eject. The sidebar is a rail of icons
-  until opened with the arrow at its foot; the choice is kept. Drives come and
+  (USB sticks, disks) with Open and Eject. Under them how much is free on the disk of
+  the folder on screen. "Show place names" under More folds them into a rail of icons;
+  the choice is kept. Drives come and
   go as they are plugged (inotify on `/dev` and the media folders); opening an
   unmounted drive mounts it through udisks2, and "Open drives automatically"
   is in the More menu.
-- **Header**: back and forward, the path as crumbs (the parents that do not fit
-  fold into "…", the last one opens the folder menu: parents, new folder, copy
-  path, pin, hidden files, properties), the type filter (all, photos, videos,
-  documents), search, the grid or list switch with its view menu, More.
+- **Top**: Back while there is somewhere to go back to, search, the grid or list
+  switch, and More: forward, new folder, paste, select, view, sort by, the type filter
+  (all, photos, videos, documents), hidden files, the names of the places, the preview
+  at the side, what the folder itself has (copy path, pin, properties), drives,
+  sharing, empty the Trash. A scrolled folder is named there.
+- **Path**: in a folder that is none of the places its path stands over it; each crumb
+  opens its folder (the parents that do not fit fold into "…"), the last one the folder
+  menu: parents, new folder, copy path, pin, hidden files, properties.
 - **List**: name, size (items for a folder) and modified columns, sorted by any
   of them (a click on the heading, or Sort by), folders first, natural order.
-- **Grid** (LiteAura's gallery): subfolders as a strip of big folders, then the
-  files grouped by the day (or the month) they changed. A group of mostly
-  pictures is a justified gallery where every picture keeps its shape; a group
-  of mostly documents shows each one under its page (PDF first pages) or glyph.
-- **Selection**: click, Ctrl+click, Shift+click, a rubber band from empty
+- **Grid**: cells of one size, as many in a row as fit, with the picture, a video's
+  frame, a PDF's first page or a glyph over the name (two lines at the most). In the
+  same order as the list; in the order of the last change, and in Recent, the files
+  stand under the day (or the month) they changed.
+- **Selection** (how many and how big shows at the foot once there are two): click, Ctrl+click, Shift+click, a rubber band from empty
   space (Ctrl adds to the selection), Select mode for touch, Ctrl+A.
 - **Commands** (context menu, keyboard, menus): open, open with and always
   open with (the apps for the file's type, [default apps](../../docs/default-apps.md)), preview,
@@ -46,7 +55,7 @@ lite-files --share-daemon   # keeps share links reachable (the session starts it
   to copy, drop on the Trash to delete.
 - **Preview**, one card in two places: over the window (Space, Preview: the
   quick look; the arrows step through the folder) and in a column at the side
-  (the eye button, from 760 px), following the selection. The head has the icon,
+  (Preview under More, from 760 px), following the selection. The head has the icon,
   the name, a line of facts and buttons; what the file is decides the rest:
   - *video*: plays by itself, without sound until the sound button is pressed;
     play, seek bar, volume (P and M). Without ffmpeg it says so and offers Open.
@@ -115,12 +124,10 @@ Gokapi refuses uploads when the disk holding its data is short of space
 
 ## Narrow windows
 
-The window opens at 980 x 600 px and can be made as small as 320 x 360 px. At
-700 px and under the panes are a stack: the folder is on top, its Back button
-(or Escape) slides it off to show the places; the header shows the folder's
-name (a tap opens the folder menu with the parents), search folds into an
-icon, and the filter and the view switch move into the More menu. The list
-drops its Modified column, the gallery uses smaller boxes. The share dialogs fill
+The window opens at 1000 x 660 px and can be made as small as 320 x 360 px. At
+640 px and under the panes are a stack: the folder is on top, its Back button
+(or Escape) slides it off to show the places; everywhere but in the home its path
+stands over it. The list drops its Modified column. The share dialogs fill
 the width, put their paired fields one under the other when narrow, and scroll
 when the window is short.
 
@@ -132,8 +139,7 @@ orientation, pictures over 50 megapixels are skipped, video frames come from
 ffmpeg and PDF pages from `pdftoppm` when installed. Each is stored once at
 256, 384 or 1024 px in `~/.cache/lite/thumbnails` (JPEG, PNG when
 transparent), named after the file's path, size and time, so a changed file
-gets a new one; the window keeps 10 MB of them in memory. Picture sizes for
-the gallery are read from the file headers in the same worker, 200 at a time.
+gets a new one; the window keeps 10 MB of them in memory.
 
 ## Widgets
 
@@ -166,7 +172,7 @@ destructive. After a change the window and the widgets get `refresh`.
 
 ## Files
 
-- `~/.local/share/lite/files/settings.json`: view, hidden files, sort, places rail.
+- `~/.local/share/lite/files/settings.json`: view, hidden files, sort, names of the places.
 - `~/.local/share/lite/files/files.db`: the folders pinned to the sidebar and
   the share links made (`file_shares`).
 - `~/.local/share/lite/gokapi/` (`LITE_GOKAPI_DIR`): the Gokapi binaries

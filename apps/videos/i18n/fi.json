@@ -190,5 +190,9 @@
   "plugin.videos.youtube.ready": "YouTube-toisto on valmis",
   "plugin.videos.youtube.toolFailed": "YouTube-työkalua ei saatu ladattua",
   "plugin.videos.youtube.toolVersion": "yt-dlp {v}",
-  "plugin.videos.youtube.working": "Ladataan yt-dlp…"
+  "plugin.videos.youtube.working": "Ladataan yt-dlp…",
+  "lite.videos.left": "{n} min jäljellä",
+  "lite.videos.added": "Viimeksi lisätyt",
+  "lite.videos.resume": "Jatka",
+  "lite.videos.topics": "Aiheet"
 }

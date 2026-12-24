@@ -127,5 +127,7 @@
   "plugin.notes.date.months": "jan,febr,márc,ápr,máj,jún,júl,aug,szept,okt,nov,dec",
   "plugin.notes.toast.exported": "Elmentve ide: {path}",
   "plugin.notes.confirm.cancel": "Mégse",
-  "plugin.notes.view.pinned": "Kitűzve"
+  "plugin.notes.view.pinned": "Kitűzve",
+  "lite.notes.back": "Vissza",
+  "lite.notes.edited.today": "Szerkesztve: ma, {time}"
 }

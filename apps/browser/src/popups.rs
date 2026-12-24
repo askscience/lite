@@ -7,13 +7,16 @@
 //! is painted in window coordinates, shifted to its own place; its pointer
 //! events come back in window coordinates too.
 
+use lite_browser_core::target::{normalize_input, Target};
 use lite_browser_core::{bookmarks, downloads, history, import, settings, suggest, vault, USER};
 use lite_ui::chrome::{MenuEntry, Spot, Title};
 use lite_ui::geom::{inflate, inside};
-use lite_ui::hudmenu::{self, Row};
+use lite_ui::button::{Button, ButtonKind, IconButton};
+use lite_ui::color::fade;
 use lite_ui::keys::code;
 use lite_ui::menu::{Click, ContextMenu, Entry, Item};
-use lite_ui::{button, i18n, theme, Canvas, Key, Weight, R};
+use lite_ui::text::baseline;
+use lite_ui::{data, glass, i18n, icon, parts, theme, Canvas, Key, Weight, R};
 use serde_json::Value as Json;
 
 use crate::bar::{self, Hit};
@@ -26,7 +29,18 @@ const TAB: u32 = 1 << 16;
 
 /// Room around a popup's card for its shadow.
 const MARGIN: f32 = 14.0;
-const PANEL_W: f32 = 340.0;
+const PANEL_W: f32 = 360.0;
+/// A panel: its padding, its corners, the line of its title, a row of one line and of two.
+const PAD: f32 = 10.0;
+const RADIUS: f32 = 18.0;
+const TITLE_H: f32 = 40.0;
+const ROW_ONE: f32 = 42.0;
+const ROW_TWO: f32 = 54.0;
+const NOTE_LINE: f32 = 18.0;
+const ROW_ICON: f32 = 17.0;
+const ROW_BUTTON: f32 = 28.0;
+/// The field and the button of a panel that asks for something.
+const ASK_H: f32 = 94.0;
 
 pub enum Popup {
     Suggest,
@@ -48,6 +62,8 @@ pub enum PanelKind {
     Passwords,
     Tabs,
     Import,
+    /// Asks for the address of a new bookmark.
+    AddBookmark,
 }
 
 pub enum RowAct {
@@ -75,6 +91,7 @@ pub struct Panel {
     pub rows: Vec<PanelRow>,
     pub scroll: lite_ui::scroll::Scroll,
     pub note: Option<String>,
+    note_lines: Vec<(usize, usize)>,
     pub head_button: Option<&'static str>,
     /// The vault is locked: the panel asks for the password.
     pub locked: bool,
@@ -102,6 +119,7 @@ const FORWARD: u32 = 18;
 const RELOAD: u32 = 19;
 const BOOKMARK: u32 = 20;
 const HOME: u32 = 21;
+const TABS: u32 = 22;
 const ENGINE: u32 = 100;
 // The page menu.
 const P_BACK: u32 = 200;
@@ -144,30 +162,41 @@ fn menu_area(m: &ContextMenu) -> R {
 
 // ---------------------------------------------------------------- menus
 
-pub fn open_main_menu(b: &mut Browser, anchor: R) {
+/// Opens the menu of `button`: More has what is done with pages, the gear the browser's
+/// choices. A narrow window has only the gear, with both.
+pub fn open_menu(b: &mut Browser, button: Hit, anchor: R) {
     let compact = b.compact();
+    let mut e = Vec::new();
+    if compact || button == Hit::Menu {
+        page_entries(b, compact, &mut e);
+    }
+    if compact {
+        e.push(Entry::Separator);
+    }
+    if compact || button == Hit::Settings {
+        choice_entries(b, &mut e);
+    }
+    let menu = ContextMenu::open(&b.text, e, anchor, (b.w, b.h));
+    b.close_popup();
+    b.open_popup(Popup::Menu { menu, page: None });
+}
+
+fn page_entries(b: &Browser, compact: bool, e: &mut Vec<Entry>) {
     let home = b.tab().is_none_or(|t| t.is_home());
     let zoom = b.tab().map(|t| t.zoom).unwrap_or(100);
-    let mut e = vec![
-        Entry::Item(Item::new(NEW_TAB, t("plugin.browser.tabs.newTab"), "ui/plus")),
-        Entry::Item(Item::new(NEW_INCOGNITO, t("plugin.browser.tabs.newIncognito"), "ui/incognito")),
-        Entry::Separator,
-    ];
+    e.push(Entry::Item(Item::new(NEW_TAB, t("plugin.browser.tabs.newTab"), "ui/plus")));
+    e.push(Entry::Item(Item::new(NEW_INCOGNITO, t("plugin.browser.tabs.newIncognito"), "ui/incognito")));
     if compact {
-        let fwd = b.tab().is_some_and(|t| t.forward);
-        e.push(Entry::Item(Item::new(FORWARD, t("plugin.browser.toolbar.forward"), "ui/forward").disabled(!fwd)));
-        e.push(Entry::Item(Item::new(RELOAD, t("plugin.browser.toolbar.reload"), "ui/refresh")));
-        let label = if b.is_bookmarked() { t("plugin.browser.bookmarks.remove") } else { t("plugin.browser.bookmarks.add") };
-        e.push(Entry::Item(Item::new(BOOKMARK, label, "ui/star").checked(b.is_bookmarked()).disabled(home)));
-        e.push(Entry::Item(Item::new(DOWNLOADS, t("plugin.browser.downloads.title"), "ui/download")));
+        e.push(Entry::Item(Item::new(TABS, t("plugin.browser.tabs.label"), "ui/layers")));
     }
-    e.push(Entry::Item(Item::new(HOME, t("plugin.browser.toolbar.home"), "ui/launcher").disabled(home)));
+    e.push(Entry::Separator);
+    e.push(Entry::Item(Item::new(HOME, t("lite.browser.startPage"), "ui/home").disabled(home)));
     e.push(Entry::Item(Item::new(HISTORY, t("plugin.browser.history.title"), "ui/history")));
     e.push(Entry::Item(Item::new(BOOKMARKS, t("plugin.browser.bookmarks.title"), "ui/star")));
-    if !compact {
+    e.push(Entry::Item(Item::new(PASSWORDS, t("plugin.browser.passwords.title"), "ui/lock")));
+    if compact {
         e.push(Entry::Item(Item::new(DOWNLOADS, t("plugin.browser.downloads.title"), "ui/download")));
     }
-    e.push(Entry::Item(Item::new(PASSWORDS, t("plugin.browser.passwords.title"), "ui/lock")));
     e.push(Entry::Separator);
     e.push(Entry::Item(Item::new(FIND, t("plugin.browser.find.title"), "ui/search").disabled(home)));
     e.push(Entry::Submenu(
@@ -181,7 +210,9 @@ pub fn open_main_menu(b: &mut Browser, anchor: R) {
     e.push(Entry::Item(Item::new(PRINT, t("plugin.browser.print.menu"), "ui/printer").disabled(home)));
     e.push(Entry::Item(Item::new(COPY_ADDRESS, t("plugin.browser.ctx.copyAddress"), "ui/copy").disabled(home)));
     e.push(Entry::Item(Item::new(PASTE_GO, t("plugin.browser.ctx.pasteAndGo"), "ui/clipboard")));
-    e.push(Entry::Separator);
+}
+
+fn choice_entries(b: &Browser, e: &mut Vec<Entry>) {
     let engines: Vec<Entry> = settings::SEARCH_ENGINES
         .iter()
         .enumerate()
@@ -192,9 +223,6 @@ pub fn open_main_menu(b: &mut Browser, anchor: R) {
     e.push(Entry::Item(Item::new(NEWS, t("plugin.browser.menu.news"), "ui/globe").checked(b.settings.news)));
     e.push(Entry::Item(Item::new(DRM, t("plugin.browser.menu.drm"), "ui/play").checked(crate::drm_enabled())));
     e.push(Entry::Item(Item::new(IMPORT, t("plugin.browser.import.menu"), "ui/folder-open")));
-    let menu = ContextMenu::open(&b.text, e, anchor, (b.w, b.h));
-    b.close_popup();
-    b.open_popup(Popup::Menu { menu, page: None });
 }
 
 /// The menus in the top bar: what the browser menu and the shortcuts do, and the
@@ -223,9 +251,9 @@ pub fn bar_menu(b: &Browser) -> Vec<MenuEntry> {
         row(ZOOM_IN, "plugin.browser.zoom.in", "ui/plus").disabled(home).at(zoomed().keys("Ctrl++")),
         row(ZOOM_OUT, "plugin.browser.zoom.out", "ui/minus").disabled(home).at(zoomed().keys("Ctrl+-")),
         row(ZOOM_RESET, "plugin.browser.zoom.reset", "ui/refresh").disabled(home).at(zoomed().keys("Ctrl+0")),
-        row(P_BACK, "plugin.browser.toolbar.back", "ui/arrow-left").disabled(!back).at(at(Go).keys("Alt+←")),
-        row(FORWARD, "plugin.browser.toolbar.forward", "ui/forward").disabled(!fwd).at(at(Go).keys("Alt+→")),
-        row(HOME, "plugin.browser.toolbar.home", "ui/launcher").disabled(home).at(at(Go)),
+        row(P_BACK, "plugin.browser.toolbar.back", "ui/chevron-left").disabled(!back).at(at(Go).keys("Alt+←")),
+        row(FORWARD, "plugin.browser.toolbar.forward", "ui/chevron-right").disabled(!fwd).at(at(Go).keys("Alt+→")),
+        row(HOME, "lite.browser.startPage", "ui/home").disabled(home).at(at(Go)),
         row(HISTORY, "plugin.browser.history.title", "ui/history").at(at(Go).keys("Ctrl+H").line()),
         row(BOOKMARKS, "plugin.browser.bookmarks.title", "ui/star").at(at(Go)),
         row(BOOKMARK, mark, "ui/star").on(b.is_bookmarked()).disabled(home).at(at(Go).keys("Ctrl+D")),
@@ -295,8 +323,8 @@ pub fn open_page_menu(b: &mut Browser, _id: u32, json: &str) {
     if !e.is_empty() && !matches!(e.last(), Some(Entry::Separator)) {
         e.push(Entry::Separator);
     }
-    e.push(Entry::Item(Item::new(P_BACK, t("plugin.browser.toolbar.back"), "ui/arrow-left").disabled(!back)));
-    e.push(Entry::Item(Item::new(P_FORWARD, t("plugin.browser.toolbar.forward"), "ui/forward").disabled(!fwd)));
+    e.push(Entry::Item(Item::new(P_BACK, t("plugin.browser.toolbar.back"), "ui/chevron-left").disabled(!back)));
+    e.push(Entry::Item(Item::new(P_FORWARD, t("plugin.browser.toolbar.forward"), "ui/chevron-right").disabled(!fwd)));
     e.push(Entry::Item(Item::new(P_RELOAD, t("plugin.browser.toolbar.reload"), "ui/refresh")));
     let menu = ContextMenu::at(&b.text, e, x, y, (b.w, b.h));
     b.close_popup();
@@ -313,6 +341,7 @@ fn run_menu(b: &mut Browser, id: u32, page: Option<PageMenu>) {
         DOWNLOADS => b.open_panel(PanelKind::Downloads),
         PASSWORDS => b.open_panel(PanelKind::Passwords),
         IMPORT => b.open_panel(PanelKind::Import),
+        TABS => b.open_panel(PanelKind::Tabs),
         FIND => b.open_find(),
         ZOOM_IN => b.zoom(1),
         ZOOM_OUT => b.zoom(-1),
@@ -400,7 +429,7 @@ fn fmt_size(bytes: f64) -> String {
 
 impl Panel {
     pub fn new(b: &mut Browser, kind: PanelKind) -> Panel {
-        let mut p = Panel { kind, rect: (0.0, 0.0, 0.0, 0.0), rows: Vec::new(), scroll: Default::default(), note: None, head_button: None, locked: false };
+        let mut p = Panel { kind, rect: (0.0, 0.0, 0.0, 0.0), rows: Vec::new(), scroll: Default::default(), note: None, note_lines: Vec::new(), head_button: None, locked: false };
         p.fill(b);
         p.place(b);
         p
@@ -414,7 +443,13 @@ impl Panel {
             PanelKind::Passwords => "plugin.browser.passwords.title",
             PanelKind::Tabs => "plugin.browser.tabs.label",
             PanelKind::Import => "plugin.browser.import.title",
+            PanelKind::AddBookmark => "plugin.browser.bookmarks.title",
         })
+    }
+
+    /// It has a field to fill and a button.
+    fn asks(&self) -> bool {
+        self.locked || self.kind == PanelKind::AddBookmark
     }
 
     pub fn fill(&mut self, b: &mut Browser) {
@@ -423,6 +458,7 @@ impl Panel {
         self.head_button = None;
         self.locked = false;
         match self.kind {
+            PanelKind::AddBookmark => b.mark_field.focused = true,
             PanelKind::History => {
                 let rows = history::recent_rows(&b.ctx, USER, 200).unwrap_or_default();
                 let mut seen = std::collections::HashSet::new();
@@ -548,29 +584,39 @@ impl Panel {
     }
 
     fn content_height(&self) -> f32 {
-        let mut h = hudmenu::PAD * 2.0 + hudmenu::LABEL_H;
-        if self.note.is_some() {
-            h += hudmenu::NOTE_H + if self.locked { 24.0 } else { 0.0 };
-        }
-        if self.locked {
-            h += 44.0 + 44.0;
-        }
-        h + self.rows.iter().map(|r| hudmenu::row_height(r.sub.is_some())).sum::<f32>()
+        2.0 * PAD + TITLE_H + self.note_lines.len() as f32 * NOTE_LINE + if self.note.is_some() { 10.0 } else { 0.0 } + if self.asks() { ASK_H } else { 0.0 } + self.rows.iter().map(row_height).sum::<f32>()
     }
 
     pub fn place(&mut self, b: &Browser) {
-        let top = bar::chrome_height(b) + 4.0;
         let w = PANEL_W.min(b.w - 16.0);
+        self.note_lines.clear();
+        if let Some(n) = &self.note {
+            b.text.wrap(n, parts::SMALL, Weight::Regular, w - 2.0 * PAD - 2.0 * parts::ROW_PAD, &mut self.note_lines);
+        }
+        // Under the button it comes from, or under the cell that adds a bookmark.
+        let from = if self.kind == PanelKind::Downloads && !b.compact() { Hit::Downloads } else if b.compact() { Hit::Settings } else { Hit::Menu };
+        let below = bar::CHROME_H + 4.0;
+        let (ax, aw, top) = if self.kind == PanelKind::AddBookmark {
+            let top = b.add_at.1 + b.add_at.3 + 6.0;
+            let h = self.content_height();
+            // Over it where there is no room under it.
+            (b.add_at.0 + (b.add_at.2 - w) / 2.0, w, if top + h > b.h - 12.0 { (b.add_at.1 - h - 6.0).max(below) } else { top })
+        } else {
+            let r = b.hits.iter().find(|(_, x)| *x == from).map(|(r, _)| *r).unwrap_or((b.w - 40.0, 0.0, 32.0, 0.0));
+            (r.0, r.2, below)
+        };
         let h = self.content_height().min(b.h - top - 12.0).max(80.0);
-        let anchor = b
-            .hits
-            .iter()
-            .find(|(_, x)| *x == if self.kind == PanelKind::Downloads && !b.compact() { Hit::Downloads } else if self.kind == PanelKind::Tabs { Hit::TabCount } else { Hit::Menu })
-            .map(|(r, _)| (r.0, r.2))
-            .unwrap_or((b.w - 40.0, 32.0));
-        self.rect = hudmenu::place(anchor, (w, h), b.w, top, true, 8.0);
-        let view = h - hudmenu::PAD * 2.0 - hudmenu::LABEL_H;
-        self.scroll.layout(self.content_height() - hudmenu::PAD * 2.0 - hudmenu::LABEL_H, view);
+        self.rect = ((ax + aw - w).min(b.w - 8.0 - w).max(8.0).round(), top.round(), w, h.round());
+        let over = 2.0 * PAD + TITLE_H;
+        self.scroll.layout(self.content_height() - over, h - over);
+    }
+}
+
+fn row_height(row: &PanelRow) -> f32 {
+    if row.sub.is_some() {
+        ROW_TWO
+    } else {
+        ROW_ONE
     }
 }
 
@@ -594,87 +640,98 @@ pub fn refresh_panel(b: &mut Browser) {
 fn paint_panel(b: &mut Browser, cv: &mut Canvas) {
     let Some(Popup::Panel(p)) = b.popup.as_ref() else { return };
     let r = p.rect;
-    hudmenu::popup(cv, r, col("palette.panel"));
-    let x = r.0 + hudmenu::PAD;
-    let w = r.2 - 2.0 * hudmenu::PAD;
-    let mut y = r.1 + hudmenu::PAD;
-    let title = p.title();
-    let end = hudmenu::label(cv, &mut b.text, x, y, w, &title, None);
+    let radius = theme::current().round(RADIUS);
+    let (fg, muted) = (col("palette.text"), col("palette.muted"));
+    glass::card(cv, glass::Kind::Menu, r, radius, col("control.menu"));
+    let (x, w) = (r.0 + PAD, r.2 - 2.0 * PAD);
+    let mut y = r.1 + PAD;
     let mut hits: Vec<(R, Hit)> = Vec::new();
+    let end = x + w - parts::ROW_PAD;
+    b.text.draw_fit(cv, &p.title(), x + parts::ROW_PAD, baseline(y, TITLE_H, 16.0), 16.0, Weight::Bold, fg, w - 2.0 * parts::ROW_PAD - 34.0);
     if let Some(icon) = p.head_button {
-        let br = hudmenu::label_button(end, y);
-        hudmenu::icon_button(cv, br, icon, b.fx.get(Hit::HeadButton), false);
+        let br = (end - 26.0, y + 4.0, 32.0, 32.0);
+        IconButton::new(icon).size(17.0).paint(cv, br, b.fx.get(Hit::HeadButton));
         hits.push((br, Hit::HeadButton));
     }
-    y += hudmenu::LABEL_H;
-    if let Some(n) = &p.note {
-        let mut lines = Vec::new();
-        b.text.wrap(n, 12.0, Weight::Regular, w - 20.0, &mut lines);
-        for (k, (s, e)) in lines.iter().take(3).enumerate() {
-            b.text.draw(cv, &n[*s..*e], x + 10.0, y + 18.0 + k as f32 * 16.0, 12.0, Weight::Regular, col("palette.muted"));
-        }
-        y += hudmenu::NOTE_H + if p.locked { 24.0 } else { 0.0 };
-    }
-    if p.locked {
-        let fr = (x + 6.0, y + 4.0, w - 12.0, 34.0);
-        b.vault_field.paint(cv, &mut b.text, fr, 13.0, i18n::t("plugin.browser.passwords.loginPassword"));
-        hits.push((fr, Hit::VaultField));
-        y += 44.0;
-        let exists = vault::exists(&b.ctx, USER).unwrap_or(false);
-        let label = if b.vault_busy { t("plugin.browser.passwords.unlocking") } else { t(if exists { "plugin.browser.passwords.unlock" } else { "plugin.browser.passwords.create" }) };
-        let bw = (b.text.width(&label, 13.0, Weight::Medium) + 32.0).max(96.0);
-        let br = (x + w - bw - 6.0, y + 4.0, bw, 34.0);
-        button::button(cv, &mut b.text, br, &label, button::ButtonKind::Primary, b.fx.get(Hit::VaultSubmit));
-        hits.push((br, Hit::VaultSubmit));
-        if let Some(err) = &b.vault_error {
-            b.text.draw_fit(cv, err, x + 10.0, y + 26.0, 12.0, Weight::Regular, col("palette.danger"), w - bw - 24.0);
-        }
-        b.popup_hits = hits;
-        return;
-    }
-    let body = (r.0, y, r.2, r.1 + r.3 - hudmenu::PAD - y);
+    y += TITLE_H;
+    let body = (r.0, y, r.2, r.1 + r.3 - PAD - y);
     let off = p.scroll.offset();
+    y -= off;
+    let note_y = y;
+    if p.note.is_some() {
+        y += p.note_lines.len() as f32 * NOTE_LINE + 10.0;
+    }
+    if p.asks() {
+        let fr = (x + parts::ROW_PAD, y + 2.0, w - 2.0 * parts::ROW_PAD, 38.0);
+        let (busy, error) = if p.locked { (b.vault_busy, &b.vault_error) } else { (false, &b.mark_error) };
+        let label = if !p.locked {
+            t("plugin.browser.passwords.add")
+        } else if busy {
+            t("plugin.browser.passwords.unlocking")
+        } else {
+            t(if vault::exists(&b.ctx, USER).unwrap_or(false) { "plugin.browser.passwords.unlock" } else { "plugin.browser.passwords.create" })
+        };
+        if p.locked {
+            b.vault_field.paint(cv, &mut b.text, fr, 14.0, i18n::t("plugin.browser.passwords.loginPassword"));
+        } else {
+            b.mark_field.paint(cv, &mut b.text, fr, 14.0, i18n::t("plugin.browser.passwords.site"));
+        }
+        hits.push((fr, Hit::PanelField));
+        let button = Button::new(&label, ButtonKind::Primary).disabled(busy);
+        let bw = button.width(&b.text);
+        let br = (fr.0 + fr.2 - bw, fr.1 + fr.3 + 10.0, bw, 36.0);
+        button.paint(cv, &mut b.text, br, b.fx.get(Hit::PanelSubmit));
+        hits.push((br, Hit::PanelSubmit));
+        if let Some(e) = error {
+            b.text.draw_fit(cv, e, fr.0, baseline(br.1, br.3, parts::SMALL), parts::SMALL, Weight::Regular, col("palette.danger"), fr.2 - bw - 12.0);
+        }
+        y += ASK_H;
+    }
     // The rows' hit areas come from the layout, before the clipped paint (which
     // skips its closure when the damage misses the list).
-    let mut ry = y - off;
+    let rows_y = y;
+    let buttons = |rr: R, n: usize| (0..n).map(move |k| (rr.0 + rr.2 - 6.0 - (k + 1) as f32 * (ROW_BUTTON + 2.0), rr.1 + (rr.3 - ROW_BUTTON) / 2.0, ROW_BUTTON, ROW_BUTTON));
     for (i, row) in p.rows.iter().enumerate() {
-        let rh = hudmenu::row_height(row.sub.is_some());
-        if ry + rh >= body.1 && ry <= body.1 + body.3 {
-            let rr = (x, ry, w, rh);
+        let rr = (x, y, w, row_height(row));
+        if rr.1 + rr.3 >= body.1 && rr.1 <= body.1 + body.3 {
             hits.push((rr, Hit::Row(i)));
-            // hudmenu::row's trailing buttons, right to left.
-            let mut end = rr.0 + rr.2 - 10.0;
-            for k in 0..row.buttons.len() {
-                let br = (end - hudmenu::BUTTON + 6.0, ry + rh / 2.0 - hudmenu::BUTTON / 2.0, hudmenu::BUTTON, hudmenu::BUTTON);
-                hits.push((br, Hit::RowButton(i, k as u8)));
-                end = br.0 - 4.0;
+            hits.extend(buttons(rr, row.buttons.len()).enumerate().map(|(k, r)| (r, Hit::RowButton(i, k as u8))));
+        }
+        y += rr.3;
+    }
+    let (fx, text) = (&b.fx, &mut b.text);
+    lite_ui::canvas::clipped(cv, body, |cv| {
+        if let Some(n) = &p.note {
+            for (k, (s, e)) in p.note_lines.iter().enumerate() {
+                text.draw(cv, &n[*s..*e], x + parts::ROW_PAD, baseline(note_y + k as f32 * NOTE_LINE, NOTE_LINE, parts::SMALL), parts::SMALL, Weight::Regular, muted);
             }
         }
-        ry += rh;
-    }
-    let fx = &b.fx;
-    let text = &mut b.text;
-    lite_ui::canvas::clipped(cv, body, |cv| {
-        let mut ry = y - off;
+        let mut y = rows_y;
         for (i, row) in p.rows.iter().enumerate() {
-            let rh = hudmenu::row_height(row.sub.is_some());
-            if ry + rh >= body.1 && ry <= body.1 + body.3 {
-                let bh: Vec<f32> = (0..row.buttons.len()).map(|k| fx.get(Hit::RowButton(i, k as u8))).collect();
-                hudmenu::row(
-                    cv,
-                    text,
-                    (x, ry, w, rh),
-                    &Row { icon: row.icon, title: &row.title, sub: row.sub.as_deref(), value: row.value.as_deref(), selected: row.selected, action: true, hover: fx.get(Hit::Row(i)), buttons: &row.buttons, button_hover: &bh, ..Row::default() },
-                );
+            let rr = (x, y, w, row_height(row));
+            y += rr.3;
+            if rr.1 + rr.3 < body.1 || rr.1 > body.1 + body.3 {
+                continue;
             }
-            ry += rh;
+            data::row_ground(cv, rr, row.selected, fx.get(Hit::Row(i)));
+            icon::draw(cv, row.icon, rr.0 + parts::ROW_PAD + ROW_ICON / 2.0, rr.1 + rr.3 / 2.0, ROW_ICON, if row.selected { theme::current().accent_ink() } else { fade(fg, 0.8) });
+            let mut end = rr.0 + rr.2 - parts::ROW_PAD;
+            for (k, br) in buttons(rr, row.buttons.len()).enumerate() {
+                IconButton::new(row.buttons[k]).size(16.0).color(muted).paint(cv, br, fx.get(Hit::RowButton(i, k as u8)));
+                end = br.0 - 4.0;
+            }
+            if let Some(v) = &row.value {
+                end = parts::row_note(cv, text, rr, end, v) - 8.0;
+            }
+            let tx = rr.0 + parts::ROW_PAD + ROW_ICON + 13.0;
+            parts::row_text(cv, text, rr, tx, (end - tx).max(10.0), &row.title, row.sub.as_deref().unwrap_or(""), row.selected);
         }
     });
     if p.scroll.scrolls() {
         p.scroll.paint_bar(cv, (r.0 + r.2 - 6.0, body.1, 3.0, body.3));
     }
     // Buttons first: they sit on their row.
-    hits.sort_by_key(|(_, h)| !matches!(h, Hit::RowButton(..) | Hit::HeadButton));
+    hits.sort_by_key(|(_, h)| matches!(h, Hit::Row(_)));
     b.popup_hits = hits;
 }
 
@@ -686,6 +743,7 @@ fn panel_click(b: &mut Browser, h: Hit) {
             PanelKind::History => {
                 let ctx = b.ctx.clone();
                 let _ = b.worker.rt.block_on(history::clear(&ctx, USER));
+                crate::bus_changed("history");
                 refresh_panel(b);
                 b.news = None;
             }
@@ -700,11 +758,7 @@ fn panel_click(b: &mut Browser, h: Hit) {
             }
             _ => {}
         },
-        Hit::VaultSubmit => submit_vault(b),
-        Hit::VaultField => {
-            b.vault_field.focused = true;
-            b.mark_popup();
-        }
+        Hit::PanelSubmit => submit(b),
         Hit::Row(i) => {
             let act = match &p.rows.get(i).map(|r| &r.act) {
                 Some(RowAct::Url(u)) => Some(RowAct::Url(u.clone())),
@@ -755,6 +809,7 @@ fn panel_click(b: &mut Browser, h: Hit) {
                         let id = bm.id.clone();
                         bookmarks::remove(&b.ctx, USER, &id);
                         crate::bus_refresh_widgets();
+                        crate::bus_changed("bookmarks");
                     }
                     b.reload_bookmarks();
                     refresh_panel(b);
@@ -822,6 +877,36 @@ fn fill_login(b: &mut Browser, id: &str) {
     b.close_popup();
 }
 
+/// The button of a panel that asks for something.
+fn submit(b: &mut Browser) {
+    match &b.popup {
+        Some(Popup::Panel(p)) if p.locked => submit_vault(b),
+        Some(Popup::Panel(p)) if p.kind == PanelKind::AddBookmark => add_bookmark(b),
+        _ => {}
+    }
+}
+
+fn add_bookmark(b: &mut Browser) {
+    let typed = b.mark_field.text().trim().to_string();
+    let saved = match normalize_input(&typed) {
+        Target::Url(url) => bookmarks::add(&b.ctx, USER, &url, None).is_some(),
+        _ => false,
+    };
+    if !saved {
+        b.mark_error = Some(t("plugin.browser.bookmarks.saveFailed"));
+        b.mark_popup();
+        return;
+    }
+    b.mark_error = None;
+    b.mark_field.set("");
+    b.close_popup();
+    b.reload_bookmarks();
+    crate::bus_refresh_widgets();
+    crate::bus_changed("bookmarks");
+    b.toast.show(t("plugin.browser.bookmarks.saved"), false);
+    ffi::update_all(ffi::HOME);
+}
+
 fn submit_vault(b: &mut Browser) {
     if b.vault_busy {
         return;
@@ -872,6 +957,7 @@ pub fn login_read(b: &mut Browser, text: &str) {
                 Ok(_) => t("plugin.browser.passwords.saved"),
                 Err(_) => t("plugin.browser.passwords.saveFailed"),
             };
+            b.worker.share_logins(b.ctx.clone());
             b.toast.show(msg, false);
         }
     }
@@ -983,11 +1069,13 @@ pub fn pointer(b: &mut Browser, kind: i32, x: f32, y: f32, button: u32) {
                     b.close_popup();
                     return;
                 }
+                let locked = p.locked;
                 b.press = popup_hit(b, x, y);
-                if b.press == Some(Hit::VaultField) {
-                    if let Some((r, _)) = b.popup_hits.iter().find(|(_, h)| *h == Hit::VaultField).copied() {
-                        b.vault_field.focused = true;
-                        b.vault_field.click(&b.text, r, x, 13.0);
+                if b.press == Some(Hit::PanelField) {
+                    if let Some((r, _)) = b.popup_hits.iter().find(|(_, h)| *h == Hit::PanelField).copied() {
+                        let f = if locked { &mut b.vault_field } else { &mut b.mark_field };
+                        f.focused = true;
+                        f.click(&b.text, r, x, 14.0);
                     }
                     b.mark_popup();
                 }
@@ -1018,16 +1106,17 @@ pub fn key(b: &mut Browser, key: Key) -> bool {
                 b.close_popup();
                 return true;
             }
-            if p.locked {
+            if p.asks() {
                 if key.code == code::ENTER {
-                    submit_vault(b);
+                    submit(b);
                     return true;
                 }
+                let f = if p.locked { &mut b.vault_field } else { &mut b.mark_field };
                 if key.ctrl && key.letter == Some('v') {
                     let c = ffi::clip_get();
-                    b.vault_field.insert(c.trim());
+                    f.insert(c.trim());
                 } else {
-                    b.vault_field.key(key);
+                    f.key(key);
                 }
                 b.mark_popup();
                 return true;
@@ -1064,7 +1153,7 @@ pub fn place_status(b: &mut Browser) {
         return;
     };
     let rich = p.as_ref().is_some_and(|p| p.title.is_some());
-    let h = if rich { 64.0 } else { 30.0 };
+    let h = if rich { 76.0 } else { 34.0 };
     let w = STATUS_W.min(b.w - 24.0);
     ffi::status(Some((10.0, b.h - h - 10.0 - MARGIN, w + 2.0 * MARGIN, h + 2.0 * MARGIN)));
     ffi::update_all(ffi::STATUS);
@@ -1074,21 +1163,18 @@ pub fn paint_status(b: &mut Browser, cv: &mut Canvas) {
     let Some((url, p)) = &b.preview else { return };
     let (w, h) = (cv.width() as f32, cv.height() as f32);
     let r = (MARGIN, MARGIN, w - 2.0 * MARGIN, h - 2.0 * MARGIN);
-    hudmenu::popup(cv, r, col("palette.panel"));
-    let fg = col("palette.text");
-    let muted = col("palette.muted");
-    let x = r.0 + 12.0;
-    let tw = r.2 - 24.0;
+    glass::card(cv, glass::Kind::Menu, r, theme::current().round(12.0), col("control.menu"));
+    let (fg, muted) = (col("palette.text"), col("palette.muted"));
+    let (x, tw) = (r.0 + 14.0, r.2 - 28.0);
+    let mut line = |y: f32, s: &str, size: f32, w: Weight, c| _ = b.text.draw_fit(cv, s, x, baseline(r.1 + y, 20.0, size), size, w, c, tw);
     match p.as_ref().and_then(|p| p.title.clone().map(|t| (t, p.description.clone()))) {
         Some((title, desc)) => {
-            b.text.draw_fit(cv, &title, x, r.1 + 21.0, 13.0, Weight::Medium, fg, tw);
+            line(8.0, &title, 14.0, Weight::Medium, fg);
             if let Some(d) = desc {
-                b.text.draw_fit(cv, &d, x, r.1 + 38.0, 12.0, Weight::Regular, muted, tw);
+                line(28.0, &d, parts::SMALL, Weight::Regular, muted);
             }
-            b.text.draw_fit(cv, &suggest::display(url), x, r.1 + 54.0, 10.5, Weight::Mono, muted, tw);
+            line(48.0, &suggest::display(url), parts::SMALL, Weight::Regular, muted);
         }
-        None => {
-            b.text.draw_fit(cv, &suggest::display(url), x, r.1 + 19.0, 11.0, Weight::Mono, muted, tw);
-        }
+        None => line(7.0, &suggest::display(url), parts::SMALL, Weight::Regular, muted),
     }
 }

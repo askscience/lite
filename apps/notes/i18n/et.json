@@ -127,5 +127,7 @@
   "plugin.notes.date.months": "jaan ,veebr,märts,apr  ,mai  ,juuni,juuli,aug  ,sept ,okt  ,nov  ,dets ",
   "plugin.notes.toast.exported": "Salvestatud kausta {path}",
   "plugin.notes.confirm.cancel": "Loobu",
-  "plugin.notes.view.pinned": "Kinnitatud"
+  "plugin.notes.view.pinned": "Kinnitatud",
+  "lite.notes.back": "Tagasi",
+  "lite.notes.edited.today": "Muudetud täna kell {time}"
 }

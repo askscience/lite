@@ -116,6 +116,7 @@ const ELEMENTS: &[(&str, Lost)] = &[
     ("table:database-range", Lost::Rules),
     ("table:content-validation", Lost::Rules),
     ("calcext:conditional-format", Lost::Rules),
+    ("calcext:sparkline", Lost::Charts),
     ("table:data-pilot-table", Lost::Pivots),
     ("table:scenario", Lost::Pivots),
     ("anim:par", Lost::Animations),
@@ -505,14 +506,20 @@ pub fn write_package(parts: &BTreeMap<String, Vec<u8>>) -> Option<Vec<u8>> {
     Some(zip.finish().ok()?.into_inner())
 }
 
-fn manifest_add(manifest: &[u8], entries: &[(String, String)]) -> Option<Vec<u8>> {
+/// The list of an OpenDocument package's files with more of them: name and type.
+pub fn manifest_add(manifest: &[u8], entries: &[(String, String)]) -> Option<Vec<u8>> {
     let s = std::str::from_utf8(manifest).ok()?;
-    let at = s.rfind("</manifest:manifest>")?;
+    // Some programs give the names another prefix.
+    let at = s.rfind("</")?;
+    let pre = s[at + 2..].trim_end().strip_suffix("manifest>")?;
     let mut out = s[..at].to_string();
     for (name, mime) in entries {
         let n = esc(name);
         if !s.contains(&format!("full-path=\"{n}\"")) {
-            out.push_str(&format!("<manifest:file-entry manifest:full-path=\"{n}\" manifest:media-type=\"{mime}\"/>"));
+            // Attributes need a prefix, elements may go without.
+            let of = if pre.is_empty() { "manifest:" } else { pre };
+            let new = if pre.is_empty() && !s.contains("xmlns:manifest=") { " xmlns:manifest=\"urn:oasis:names:tc:opendocument:xmlns:manifest:1.0\"" } else { "" };
+            out.push_str(&format!("<{pre}file-entry{new} {of}full-path=\"{n}\" {of}media-type=\"{mime}\"/>"));
         }
     }
     out.push_str(&s[at..]);
@@ -695,6 +702,14 @@ mod tests {
         let mut tags = Vec::new();
         walk(b"<?x?><!-- <draw:image/> --><a b='<c>'>t<![CDATA[<d/>]]><e/></a>", |t, _| tags.push(String::from_utf8_lossy(t).into_owned()), |_| {});
         assert_eq!(tags, ["a", "e"]);
+    }
+
+    #[test]
+    fn a_manifest_with_another_prefix_grows() {
+        let more = [("Pictures/a.png".to_string(), "image/png".to_string())];
+        let s = String::from_utf8(manifest_add(b"<n:manifest xmlns:n=\"m\"><n:file-entry n:full-path=\"/\"/></n:manifest>\n", &more).unwrap()).unwrap();
+        assert!(s.contains("<n:file-entry n:full-path=\"Pictures/a.png\" n:media-type=\"image/png\"/></n:manifest>"), "{s}");
+        assert_eq!(manifest_add(s.as_bytes(), &more).unwrap(), s.as_bytes());
     }
 
     #[test]

@@ -50,7 +50,7 @@ when set.
   with a kind and a default), the files, the resolving of references, and an
   inotify watch on `~/.config/lite` and `~/.config/lite/themes`.
 - lite-ui registers its own keys (`palette`, `style`, `control`); lite-core adds
-  the shell's (`bar`, `dock`, `launcher`, `panel`, `power`, `chat`) and the built-in
+  the shell's (`bar`, `dock`, `panel`, `chat`) and the built-in
   themes with `lite_core::theme::init()`, which every Lite app calls first. Another
   app adds its own keys with `lite_ui::theme::register` and they show up in
   lite-theme by themselves (named after the key).
@@ -164,7 +164,7 @@ Italian.
 | `style.motion_slow` | number 0 to 800, step 10 | `260` | Milliseconds of large moves (a panel folding) |
 | `style.motion_distance` | number 0 to 32, step 1 | `8` | How far a menu travels as it opens, in pixels |
 | `style.motion_curve` | one of `smooth`, `spring` | `smooth` | How moves arrive: gently, or a little past their place and back |
-| `style.reduced_motion` | switch | `false` | Reduced motion (Settings, Appearance): nothing moves or fades, everything is there at once, and moving decorations hold still (the AI button's dots show one still frame per state, its asks ring does not breathe); `style.animation_speed` 0 does the same |
+| `style.reduced_motion` | switch | `false` | Reduced motion (Settings, Appearance): nothing moves or fades, everything is there at once, and moving decorations hold still (the assistant's dots are one still picture per state); `style.animation_speed` 0 does the same |
 | `style.content_color` | one of `full`, `soft`, `grey` | `full` | Color from the content (Settings, Appearance): how much of the hue of what a page shows its ground and controls take ([Tones](lite-ui.md#tones)). `grey`: plain greys with this theme's accent, and no gradient, faded picture or blur anywhere: the light choice for a slow machine. A palette key set here or by the user is never replaced |
 | `style.shadows` | switch | `true` | Shadows |
 | `style.shadow_strength` | number 0.0 to 3.0, step 0.25 | `1` | Shadow strength |
@@ -181,7 +181,7 @@ Italian.
 | `style.blur_passes` | number 1 to 6, step 1 | `2` | Blur passes (SwayFX's `blur_passes`) |
 | `glass.tint` | color | `@shade/0%` | Glass tint: laid over the blur, under the body |
 | `glass.bar` | number 0.2 to 1.0, step 0.05 | `0.6` | Bar opacity over the blur |
-| `glass.dock` | number 0.2 to 1.0, step 0.05 | `0.6` | Dock opacity over the blur |
+| `glass.dock` | number 0.2 to 1.0, step 0.05 | `0.9` | Dock opacity over the blur |
 | `glass.panel` | number 0.2 to 1.0, step 0.05 | `0.75` | Panel opacity over the blur (quick panel, power menu, settings, theme editor cards) |
 | `glass.menu` | number 0.2 to 1.0, step 0.05 | `0.8` | Menu opacity over the blur (the bar's and the dock's menus, the quick panel's popups) |
 
@@ -270,54 +270,15 @@ sets, the resolution and the tint. A theme can also ship its own glyphs in
 
 | Key | Kind | Default | What it is |
 |---|---|---|---|
-| `dock.background` | color | `@background/92%` | Background |
-| `dock.edge` | color | `@veil/10%` | Edge |
-| `dock.radius` | number 0.0 to 30.0, step 1.0 | `20` | Corners |
-| `dock.separator` | color | `@veil/14%` | Separator |
-| `dock.dot` | color | `@text/70%` | Running dot |
-| `dock.dot_focused` | color | `@accent` | Focused dot |
-| `dock.hover` | number 0.0 to 0.4, step 0.02 | `0.08` | Highlight |
+| `dock.background` | color | `@tone/90%` | Background, in the tone of the window in use |
+| `dock.edge` | color | `@veil/0%` | Edge (none) |
+| `dock.radius` | number 0.0 to 31.0, step 1.0 | `22` | Corners |
+| `dock.dot` | color | `@text/80%` | Running dot |
 | `dock.lift` | number 0.0 to 10.0, step 1.0 | `3` | Icon lift |
 | `dock.hide_delay` | number 0.0 to 3.0, step 0.1 | `0.7` | Hide delay |
 
-### AI button (lite-ui `orb`)
-
-The round button at the start of lite-dock and its preview in lite-settings
-(LiteAura's sphere and voice bar: `orb_style`, `orb_color`, `orb_border`,
-`orb_radius`, `orb_effect`, `orb_react`). lite-settings sets the first ones under
-Appearance, Assistant.
-
-| Key | Kind | Default | What it is |
-|---|---|---|---|
-| `orb.style` | one of `accent`, `bar`, `dark`, `light`, `aurora` | `aurora` | Plate: the accent color, the dock's own panel color, dark glass, light glass, or dark glass with two accent glows |
-| `orb.color` | one of `accent`, `palette` | `accent` | Accent plate color: the theme accent, or all accents together (a gradient) |
-| `orb.border` | one of `none`, `hairline`, `palette` | `palette` | Border: none, a thin line, or a ring of all accents |
-| `orb.radius` | number 0 to 50, step 1 | `50` | Roundness in percent of the button's size (50 is a circle) |
-| `orb.effect` | one of `glyph`, `eq`, `ripple`, `firefly` | `glyph` | What the dots draw: a scope, thinking dots and tool glyphs; an equaliser; ripples; fireflies |
-| `orb.react` | one of `voice`, `tools`, `both` | `both` | What moves the dots: the voice only, tool steps only, or both |
-| `orb.second` | color | `#be82ff` | The second accent of the palette gradient and the aurora |
-| `orb.accent_ink`, `orb.accent_line` | color | `@on_accent`, `@on_accent/38%` | Dots and hairline on the accent plate |
-| `orb.bar_plate`, `orb.bar_line`, `orb.bar_ink` | color | `@panel`, `@veil/10%`, `@text` | The dock-colored plate |
-| `orb.dark_plate`, `orb.dark_line`, `orb.dark_ink` | color | `#101115/88%`, `#ffffff/12%`, `#f2f2f0` | The dark plate |
-| `orb.light_plate`, `orb.light_line`, `orb.light_ink` | color | `#ffffff/94%`, `#000000/10%`, `#0b0b0c` | The light plate |
-| `orb.aurora_plate`, `orb.aurora_glow`, `orb.aurora_glow2`, `orb.aurora_line`, `orb.aurora_ink` | color | `#0e0f14/90%`, `@accent/38%`, `@orb.second/34%`, `#ffffff/10%`, `@accent` | The aurora plate, its two glows, hairline and dots |
-| `orb.muted` | color | `@muted` | Dots while the assistant is off or warming up (at 45% opacity) |
-| `orb.error` | color | `@danger` | Dots after an error (two seconds) |
-| `orb.ring` | color | `@accent/70%` | The ring that breathes while the assistant waits for an answer |
-
 lite-theme lists the color keys without translated names (it shows the key in
 words).
-
-### Launcher (lite-launcher)
-
-| Key | Kind | Default | What it is |
-|---|---|---|---|
-| `launcher.backdrop` | color | `#090b11/86%` | Backdrop |
-| `launcher.search` | color | `@veil/9%` | Search field |
-| `launcher.search_icon` | color | `#c8cdd8/90%` | Search icon |
-| `launcher.placeholder` | color | `@faint` | Placeholder |
-| `launcher.label` | color | `@text` | App names |
-| `launcher.selected` | number 0.0 to 0.4, step 0.02 | `0.14` | Selected app |
 
 ### Overview (lite-overview)
 
@@ -345,7 +306,6 @@ Its text is `lock.text` and `lock.dim`: like the lock screen it is dark in every
 | Key | Kind | Default | What it is |
 |---|---|---|---|
 | `panel.card` | color | `@panel` | Panel |
-| `panel.backdrop` | color | `@shade/18%` | Backdrop |
 | `panel.settings_backdrop` | color | `@shade/35%` | Settings backdrop |
 | `panel.tile` | color | `@veil/5%` | Tiles |
 | `panel.separator` | color | `@veil/8%` | Separator |
@@ -360,12 +320,6 @@ Its text is `lock.text` and `lock.dim`: like the lock screen it is dark in every
 | `panel.pinned` | color | `@accent/22%` | Pinned app |
 | `panel.check` | color | `#ffffff` | Check mark |
 
-### Power menu (lite-power)
-
-| Key | Kind | Default | What it is |
-|---|---|---|---|
-| `power.poweroff` | color | `#ff8076` | Shut down |
-
 ### Chat (lite-chat)
 
 | Key | Kind | Default | What it is |
@@ -373,8 +327,8 @@ Its text is `lock.text` and `lock.dim`: like the lock screen it is dark in every
 | `chat.background` | color | `@background` | Background |
 | `chat.header_line` | color | `@veil/6%` | Header line |
 | `chat.text` | color | `@text` | Text |
-| `chat.user_bubble` | color | `#304e8c` | Your messages |
-| `chat.user_text` | color | `@text` | Your message text |
+| `chat.user_bubble` | color | `@accent` | Your messages |
+| `chat.user_text` | color | `@on_accent` | Your message text |
 | `chat.assistant_bubble` | color | `@veil/4.5%` | Replies |
 | `chat.error_bubble` | color | `#aa3c3c/30%` | Errors |
 | `chat.error_text` | color | `#ffc8c4` | Error text |
@@ -394,7 +348,7 @@ Its text is `lock.text` and `lock.dim`: like the lock screen it is dark in every
 | `chat.chip_hover` | color | `@veil/16%` | Model chip hover |
 | `chat.toast` | color | `#343a4a` | Notices |
 | `chat.toast_text` | color | `@text` | Notice text |
-| `chat.card` | color | `@veil/5%` | Tool and ask cards |
+| `chat.card` | color | `@soft` | Tool and ask cards |
 | `chat.card_edge` | color | `@veil/10%` | Card edges, field rules |
 | `chat.card_label` | color | `@muted` | Card labels (app, field names) |
 | `chat.code` | color | `@shade/22%` | The call shown on an approval card |

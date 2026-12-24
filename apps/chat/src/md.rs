@@ -14,8 +14,8 @@ use lite_ui::Weight;
 
 use crate::math::{self, Found, Item};
 
-pub const SIZE: f32 = 14.0;
-pub const LH: f32 = 20.0;
+pub const SIZE: f32 = lite_ui::chat::SAID;
+pub const LH: f32 = lite_ui::chat::SAID_LINE;
 /// Math text: DejaVu Sans runs wider than Roboto, so a little smaller.
 const MATH_SIZE: f32 = 13.5;
 const INDENT: f32 = 20.0;
@@ -819,7 +819,7 @@ pub fn layout(doc: &Doc, maxw: f32, m: &mut Measure) -> (Vec<Line>, f32) {
                     let first = k == 0;
                     let last = k + 1 == n;
                     let h = lite_ui::theme::line(LH) - 1.0 + if first { 6.0 } else { 0.0 } + if last { 6.0 } else { 0.0 };
-                    let base = if first { 20.0 } else { 14.0 };
+                    let base = if first { 21.0 } else { 15.0 };
                     let w = m(&r, 13.0, Weight::Mono);
                     let frags = if r.is_empty() { Vec::new() } else { vec![Frag { x: ix + 10.0, w, text: r, style: st, dy: 0.0 }] };
                     out.push(Line { y, h, base, frags, quote: *quote, deco: Deco::Code { first, last, x: ix }, marker: None });
@@ -915,7 +915,7 @@ pub fn layout(doc: &Doc, maxw: f32, m: &mut Measure) -> (Vec<Line>, f32) {
                             out.push(Line {
                                 y,
                                 h,
-                                base: 14.0 + pad_top,
+                                base: 16.0 + pad_top,
                                 frags,
                                 quote: *quote,
                                 deco: Deco::Table { top: k == 0, head: is_head, x: qx, w: tw },

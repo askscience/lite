@@ -106,6 +106,20 @@ pub struct Picture {
     pub height: u32,
 }
 
+/// The kind of a picture that is made of commands and has no dots of its own: SVG, or a
+/// WMF, EMF or SVM.
+pub const DRAWING: &str = "image/x-drawing";
+
+/// The kind of a picture that is not in the file: its bytes are the address it is at, as an
+/// Office file tells it. It is never fetched.
+pub const LINKED: &str = "text/uri-list";
+
+impl Picture {
+    pub fn is_drawing(&self) -> bool {
+        self.mime == DRAWING || self.mime == "image/svg+xml"
+    }
+}
+
 /// The picture formats a slide takes, by content (never by name).
 pub fn sniff_mime(bytes: &[u8]) -> Option<&'static str> {
     if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
@@ -130,6 +144,10 @@ pub fn ext_for_mime(mime: &str) -> &'static str {
         "image/gif" => "gif",
         "image/webp" => "webp",
         "image/bmp" => "bmp",
+        "image/svg+xml" => "svg",
+        "image/x-wmf" => "wmf",
+        "image/x-emf" => "emf",
+        "image/x-svm" => "svm",
         _ => "bin",
     }
 }

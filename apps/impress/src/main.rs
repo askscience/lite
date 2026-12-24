@@ -18,19 +18,20 @@ mod input;
 mod mcp;
 mod pdf;
 mod present;
-mod stage;
 mod view;
 mod widget;
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use lite_impress::{foreign, stage};
 use lite_office::files::{self, Recovery, Store};
 use lite_office::jobs::Jobs;
 use lite_office::keep::Lost;
 use lite_office::shell::{Ev, Shell, HEADER};
 use lite_ui::app::{self, App, Cx, Id, Pointer, WindowSpec};
 use lite_ui::boxtext::Editor;
+use lite_ui::dnd::Dropped;
 use lite_ui::filechooser::{Filter, Options};
 use lite_ui::objects::{Guide, Handle};
 use lite_ui::pagestrip::PageStrip;
@@ -42,7 +43,6 @@ use doc::{Doc, Format, Loaded};
 
 pub const APP: &str = "lite-impress";
 pub const STORE: Store = Store { app: "impress" };
-const RECOVERY_AFTER: Duration = Duration::from_secs(5);
 
 pub fn t(key: &str) -> &str {
     i18n::t(key)
@@ -73,6 +73,11 @@ pub enum Act {
     Size,
     Bold,
     Italic,
+    Underline,
+    Bullets,
+    Numbers,
+    Indent,
+    Outdent,
     Left,
     Center,
     Right,
@@ -128,6 +133,14 @@ pub mod tag {
     pub const DISK: u32 = 52;
     pub const RECOVER: u32 = 53;
     pub const DELETE: u32 = 54;
+    pub const PASSWORD: u32 = 55;
+}
+
+/// A protected file waiting for its password.
+pub struct Locked {
+    pub path: PathBuf,
+    pub bytes: Vec<u8>,
+    pub recovered: Option<Recovery>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -139,11 +152,16 @@ pub enum Next {
 
 pub enum Answer {
     Loaded { path: PathBuf, result: Result<Box<Loaded>, String>, recovered: Option<Recovery> },
+    /// The file needs a password: its bytes as they are, and whether one was tried.
+    Locked { file: Locked, wrong: bool },
     Saved { path: PathBuf, format: Format, rev: u64, result: Result<Vec<u8>, String> },
+    /// Saving would lose this: nothing was written.
+    Asks { path: PathBuf, format: Format, lost: Vec<Lost> },
     Exported { path: PathBuf, result: Result<(), String> },
-    Picture { result: Result<lite_impress_core::package::Picture, String>, name: String },
+    Picture { result: Result<lite_impress_core::package::Picture, String>, name: String, at: Option<(f32, f32)> },
     Printed(Result<(), String>),
-    Recovered,
+    /// The recovery copy is written; how long it took.
+    Recovered(Duration),
 }
 
 /// What is being typed in.
@@ -174,6 +192,18 @@ pub struct Impress {
     pub guides: Vec<Guide>,
     pub strip: PageStrip,
     pub thumbs: std::collections::HashMap<usize, (u64, Pixmap)>,
+    /// When the thumbnail of the slide being typed on follows.
+    pub thumb_due: Option<Instant>,
+    /// The slide without what is being typed.
+    pub back: Option<(u64, Pixmap)>,
+    /// Where the text being typed was painted last.
+    pub typed_in: Option<R>,
+    /// The formatting row as it was painted last.
+    pub shown: Option<view::Look>,
+    /// The looks the next letters take, chosen before they are typed.
+    pub pen: Option<lite_impress_core::foreign::Chars>,
+    /// What the last key did to the text: keys that do the same are one step.
+    pub typing: u8,
     pub notes: TextArea,
     pub notes_on: bool,
     pub notes_focus: bool,
@@ -185,10 +215,13 @@ pub struct Impress {
     pub show: Option<present::Present>,
     pub copied: Option<lite_impress_core::model::Element>,
     pub jobs: Jobs<Answer>,
+    pub locked: Option<Locked>,
     pub recover: Vec<Recovery>,
     pub next: Option<Next>,
     pub pending: Option<(PathBuf, Format)>,
     pub recover_due: Option<Instant>,
+    /// How long the last recovery copy took to write.
+    recovery_took: Duration,
     pub status: (String, String),
     pub saved_at: Option<i64>,
     pub loading: bool,
@@ -217,6 +250,12 @@ impl Impress {
             guides: Vec::new(),
             strip: PageStrip::new(112.0),
             thumbs: Default::default(),
+            thumb_due: None,
+            back: None,
+            typed_in: None,
+            shown: None,
+            pen: None,
+            typing: 0,
             notes: TextArea::new(TaStyle::field(13.0)),
             notes_on: false,
             notes_focus: false,
@@ -227,10 +266,12 @@ impl Impress {
             show: None,
             copied: None,
             jobs: Jobs::new().expect("a socket pair"),
+            locked: None,
             recover: Vec::new(),
             next: None,
             pending: None,
             recover_due: None,
+            recovery_took: Duration::ZERO,
             status: Default::default(),
             saved_at: None,
             loading: false,
@@ -258,6 +299,9 @@ impl Impress {
         self.at = 0;
         self.object = None;
         self.edit = None;
+        // Its parts are in the file that goes.
+        self.copied = None;
+        self.back = None;
         self.stage.clear();
         self.thumbs.clear();
         self.saved_at = None;
@@ -280,9 +324,30 @@ impl Impress {
     pub fn load(&mut self, cx: &mut Cx<Self>, path: PathBuf, recovered: Option<Recovery>) {
         self.loading = true;
         self.busy(cx);
+        // The same file again, written by someone else: the password is known.
+        let lock = self.d.lock.clone().filter(|_| self.d.path.as_ref() == Some(&path));
         self.jobs.spawn(move || {
-            let result = std::fs::read(&path).map_err(|e| e.to_string()).and_then(doc::load).map(Box::new);
-            Answer::Loaded { path, result, recovered }
+            let bytes = match std::fs::read(&path) {
+                Ok(b) => b,
+                Err(e) => return Answer::Loaded { path, result: Err(e.to_string()), recovered },
+            };
+            let again = lock.and_then(|l| doc::unlock_again(&bytes, &l).ok());
+            match again.map_or_else(|| doc::load(bytes.clone()), Ok) {
+                Err(e) if e == doc::LOCKED => Answer::Locked { file: Locked { path, bytes, recovered }, wrong: false },
+                r => Answer::Loaded { path, result: r.map(Box::new), recovered },
+            }
+        });
+    }
+
+    /// Tries `password` on the file that waits for one.
+    pub fn unlock(&mut self, cx: &mut Cx<Self>, password: lite_office::crypt::Secret) {
+        let Some(file) = self.locked.take() else { return };
+        self.loading = true;
+        self.busy(cx);
+        self.jobs.spawn(move || match doc::unlock(&file.bytes, &password) {
+            Ok(l) => Answer::Loaded { path: file.path, result: Ok(Box::new(l)), recovered: file.recovered },
+            Err(lite_office::crypt::Closed::Wrong) => Answer::Locked { file, wrong: true },
+            Err(e) => Answer::Loaded { path: file.path, result: Err(e.to_string()), recovered: file.recovered },
         });
     }
 
@@ -318,7 +383,7 @@ impl Impress {
             let name = self.title();
             return self.sh.ask_disk(cx, &name, tag::DISK);
         }
-        self.save_to(cx, path, self.d.format);
+        self.write(cx, path, self.d.format);
     }
 
     pub fn save_as(&mut self, cx: &mut Cx<Self>) {
@@ -332,23 +397,15 @@ impl Impress {
         Options::save(&files::file_name(&self.title(), f.ext())).start(dir)
     }
 
-    pub fn save_to(&mut self, cx: &mut Cx<Self>, path: PathBuf, format: Format) {
-        // Over the file it came from, or a copy of it in the other format.
-        let lost: Vec<Lost> = if self.d.accepted || (self.d.path.as_ref() != Some(&path) && self.d.format == format) { Vec::new() } else { self.d.losses() };
-        if !lost.is_empty() && self.d.path.as_ref() == Some(&path) {
-            let name = self.title();
-            self.sh.ask_lost(cx, &name, &lost, tag::LOST);
-            self.pending = Some((path, format));
-            return;
-        }
-        self.write(cx, path, format);
-    }
-
     pub fn write(&mut self, cx: &mut Cx<Self>, path: PathBuf, format: Format) {
-        let (snap, rev) = (self.d.snap(), self.d.rev());
+        let (snap, rev, accepted) = (self.d.snap(), self.d.rev(), self.d.accepted);
         self.busy(cx);
         self.jobs.spawn(move || {
-            let result = snap.encode(format).and_then(|b| STORE.write(&path, &b).map(|_| b).map_err(|e| e.to_string()));
+            let result = match snap.written(format) {
+                Ok(w) if !w.lost.is_empty() && !accepted => return Answer::Asks { path, format, lost: w.lost },
+                Ok(w) => snap.sealed(w.bytes.clone(), format, false).and_then(|b| STORE.write(&path, &b).map_err(|e| e.to_string())).map(|_| w.bytes),
+                Err(e) => Err(e),
+            };
             Answer::Saved { path, format, rev, result }
         });
     }
@@ -373,11 +430,27 @@ impl Impress {
                         }
                         (Ok(l), None) => {
                             let d = Doc::opened(*l, Some(path.clone()), &files::title_of(&path));
+                            if d.path.is_none() {
+                                self.show_deck(cx, d);
+                                self.sh.say(cx, t("lite.office.damaged"), true);
+                                continue;
+                            }
                             self.show_deck(cx, d);
                             STORE.touch(&path);
                             notify_widgets();
                         }
                     }
+                }
+                Answer::Locked { file, wrong } => {
+                    self.loading = false;
+                    let name = file.recovered.as_ref().map_or_else(|| files::title_of(&file.path), |r| r.title.clone());
+                    self.locked = Some(file);
+                    self.sh.ask_password(cx, &name, wrong, tag::PASSWORD);
+                }
+                Answer::Asks { path, format, lost } => {
+                    let name = self.title();
+                    self.sh.ask_lost(cx, &name, &lost, tag::LOST);
+                    self.pending = Some((path, format));
                 }
                 Answer::Saved { path, format, rev, result } => match result {
                     Ok(bytes) => {
@@ -401,13 +474,13 @@ impl Impress {
                     Ok(()) => self.sh.say(cx, format!("{}: {}", t("lite.office.saved"), path.file_name().unwrap_or_default().to_string_lossy()), false),
                     Err(e) => self.sh.say(cx, format!("{}: {e}", t("plugin.impress.toast.exportFailed")), true),
                 },
-                Answer::Picture { result, name } => match result {
-                    Ok(p) => input::add_picture(self, cx, p, &name),
+                Answer::Picture { result, name, at } => match result {
+                    Ok(p) => input::add_picture(self, cx, p, &name, at),
                     Err(e) => self.sh.say(cx, format!("{}: {e}", t("plugin.impress.toast.pictureFailed")), true),
                 },
                 Answer::Printed(Ok(())) => {}
                 Answer::Printed(Err(e)) => self.sh.say(cx, format!("{} {e}", t("lite.office.print")), true),
-                Answer::Recovered => {}
+                Answer::Recovered(took) => self.recovery_took = took,
             }
         }
     }
@@ -420,10 +493,11 @@ impl Impress {
         let (snap, slot, path, title) = (self.d.snap(), self.d.slot(), self.d.path.clone(), self.title());
         let format = if self.d.format == Format::Pptx { Format::Pptx } else { Format::Odp };
         self.jobs.spawn(move || {
-            if let Ok(b) = snap.encode(format) {
+            let start = Instant::now();
+            if let Ok(b) = snap.encode(format).and_then(|b| snap.sealed(b, format, true)) {
                 STORE.write_recovery(&slot, path.as_deref(), &title, format.ext(), &b);
             }
-            Answer::Recovered
+            Answer::Recovered(start.elapsed())
         });
     }
 
@@ -431,20 +505,48 @@ impl Impress {
 
     /// Changes the slide on the stage, as one step (see [`Doc::change`]).
     pub fn change(&mut self, cx: &mut Cx<Self>, what: Option<&str>, f: impl FnOnce(&mut lite_impress_core::model::DeckSlide)) {
+        self.quietly(what, f);
+        self.changed(cx);
+    }
+
+    /// The change alone: what shows is not touched.
+    pub fn quietly(&mut self, what: Option<&str>, f: impl FnOnce(&mut lite_impress_core::model::DeckSlide)) {
         let at = self.at;
         let text = &self.sh.text;
         self.d.change(at, what.map(|w| format!("{at}/{w}")), |st| {
+            let unit = st.design.as_ref().map(|d| d.unit);
             let s = &mut st.slides[at];
+            let was = unit.map(|_| s.elements.clone());
             f(s);
+            if let (Some(unit), Some(was)) = (unit, was) {
+                foreign::edit::refit_all(&was, &mut s.elements, unit, text);
+            }
             s.base.fit = stage::fit(s, text);
         });
-        self.changed(cx);
+    }
+
+    /// What was typed shows in its box; the rest of the stage only when it is not the
+    /// `same`, the thumbnail when the typing rests.
+    pub fn typed(&mut self, cx: &mut Cx<Self>, same: bool) {
+        if self.d.dirty() && self.recover_due.is_none() {
+            self.recover_due = Some(Instant::now() + lite_office::files::recovery_after(self.recovery_took));
+        }
+        self.thumb_due = Some(Instant::now() + Duration::from_millis(500));
+        let now = view::typed(self).map(|t| view::to_screen(self, t.area()));
+        match (self.typed_in, now) {
+            (Some(a), Some(b)) if same => {
+                let r = lite_ui::geom::union(a, b);
+                cx.mark_area(self.sh.id, (r.0 - 12.0, r.1 - 12.0, r.2 + 24.0, r.3 + 24.0));
+            }
+            _ => cx.mark_area(self.sh.id, self.lay_stage),
+        }
+        self.typed_in = now;
     }
 
     /// The deck changed: the stage, the thumbnails and the bars follow.
     pub fn changed(&mut self, cx: &mut Cx<Self>) {
         if self.d.dirty() && self.recover_due.is_none() {
-            self.recover_due = Some(Instant::now() + RECOVERY_AFTER);
+            self.recover_due = Some(Instant::now() + lite_office::files::recovery_after(self.recovery_took));
         }
         self.at = self.at.min(self.d.st.slides.len() - 1);
         if self.object.is_some_and(|i| i >= self.slide().elements.len()) {
@@ -453,6 +555,7 @@ impl Impress {
         if self.strip.len() != self.d.st.slides.len() {
             view::place(self);
         }
+        (self.thumb_due, self.typed_in) = (None, None);
         cx.mark_area(self.sh.id, self.lay_stage);
         cx.mark_area(self.sh.id, self.lay_strip);
         self.sync(cx);
@@ -490,6 +593,8 @@ impl Impress {
         let (acts, look) = (view::actions(self), view::look(self));
         let tools = view::tools(self, &look);
         self.sh.layout(&acts, &tools);
+        drop(tools);
+        self.shown = Some(look);
         cx.mark_area(self.sh.id, (0.0, 0.0, self.sh.w, HEADER + self.sh.lay.format.3));
         let st = view::status(self);
         if st != self.status {
@@ -605,6 +710,14 @@ impl App for Impress {
         }
     }
 
+    fn drag_over(&mut self, _cx: &mut Cx<Self>, _id: Id, at: Option<(f32, f32)>, _picture: bool) -> bool {
+        at.is_some() && self.sh.popup.is_none() && !self.loading && self.show.is_none()
+    }
+
+    fn dropped(&mut self, cx: &mut Cx<Self>, _id: Id, at: (f32, f32), what: Dropped) {
+        input::dropped(self, cx, at, what);
+    }
+
     fn message(&mut self, cx: &mut Cx<Self>, msg: &str) {
         self.command(cx, msg);
     }
@@ -614,6 +727,10 @@ impl App for Impress {
             input::event(self, cx, e);
         }
         if self.strip.running() {
+            cx.mark_area(self.sh.id, self.lay_strip);
+        }
+        if self.thumb_due.is_some_and(|d| Instant::now() >= d) {
+            self.thumb_due = None;
             cx.mark_area(self.sh.id, self.lay_strip);
         }
         if self.show.is_some() {
@@ -633,7 +750,8 @@ impl App for Impress {
 
     fn wake_in(&self) -> Option<Duration> {
         let due = self.recover_due.filter(|_| self.jobs.running == 0).map(|d| d.saturating_duration_since(Instant::now()));
-        due.into_iter().chain(self.sh.wake_in()).min()
+        let thumb = self.thumb_due.map(|d| d.saturating_duration_since(Instant::now()));
+        due.into_iter().chain(thumb).chain(self.sh.wake_in()).min()
     }
 
     fn fds(&self) -> Vec<std::os::fd::BorrowedFd<'_>> {

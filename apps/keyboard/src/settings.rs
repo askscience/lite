@@ -39,7 +39,6 @@ struct Item {
     desc: String,
     lines: Vec<(usize, usize)>,
     placed: Placed,
-    pos: Pos,
     /// The switch and its state; `None` on a row that waits.
     toggle: Hit,
     on: bool,
@@ -124,11 +123,11 @@ impl Panel {
         let mut add = |y: &mut f32, title: String, desc: String, pos: Pos, toggle: Hit, on: bool, dim: bool, dictionary: Option<Hit>| {
             let mut lines = Vec::new();
             let control = (SWITCH_W + if dictionary.is_some() { BUTTON + 10.0 } else { 0.0 }, BUTTON);
-            let placed = layout::place(text, PAD, *y, w, &Row { title: &title, desc: &desc, control }, &mut lines);
+            let placed = layout::place(text, PAD, *y, w, &Row { title: &title, desc: &desc, control }, pos, &mut lines);
             *y += placed.r.3;
-            self.items.push(Item { title, desc, lines, placed, pos, toggle, on, dim, dictionary });
+            self.items.push(Item { title, desc, lines, placed, toggle, on, dim, dictionary });
         };
-        add(&mut y, t("settings.keyboard.enabled").into(), String::new(), Pos::First, Hit::Enabled, prefs.is_enabled(), false, None);
+        add(&mut y, t("settings.keyboard.enabled").into(), String::new(), Pos::Middle, Hit::Enabled, prefs.is_enabled(), false, None);
         add(&mut y, t("settings.keyboard.suggestions").into(), String::new(), Pos::Middle, Hit::Suggestions, prefs.suggestions, false, None);
         add(&mut y, t("settings.keyboard.autocorrect").into(), String::new(), Pos::Last, Hit::Autocorrect, prefs.autocorrect, !prefs.suggestions, None);
 
@@ -141,7 +140,7 @@ impl Panel {
         let (first, rest): (Vec<_>, Vec<_>) = LAYOUTS.iter().partition(|l| is_used(l.code));
         for (i, l) in first.iter().chain(&rest).enumerate() {
             let (desc, button) = dictionary(l.code);
-            add(&mut y, l.name.into(), desc, Pos::of(i, LAYOUTS.len()), Hit::Layout(l.code), is_used(l.code), false, button);
+            add(&mut y, l.name.into(), desc, Pos::of(i + 1, LAYOUTS.len() + 1), Hit::Layout(l.code), is_used(l.code), false, button);
         }
         y += 10.0;
         self.credits_y = y;
@@ -192,13 +191,14 @@ impl Panel {
             for it in &self.items {
                 let mut p = it.placed;
                 p.r.1 += HEADER - off;
+                p.inner.1 += HEADER - off;
                 if !cv.visible(p.r.0, p.r.1, p.r.2, p.r.3) {
                     continue;
                 }
                 p.control.1 += HEADER - off;
                 let row = Row { title: &it.title, desc: &it.desc, control: (p.control.2, p.control.3) };
                 let hover = if it.dictionary.is_none() && !it.dim { self.fx.get(it.toggle) } else { 0.0 };
-                layout::paint_row(cv, text, &p, &row, &it.lines, it.pos, hover, 0.0);
+                layout::paint_row(cv, text, &p, &row, &it.lines, hover, 0.0);
                 let (sw, button) = self.controls(it);
                 switch(cv, sw.0, sw.1, if it.on && !it.dim { 1.0 } else { 0.0 });
                 if let (Some(b), Some(hit)) = (button, it.dictionary) {

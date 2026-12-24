@@ -10,13 +10,15 @@ use std::time::UNIX_EPOCH;
 
 use serde_json::{Map, Value};
 
+use crate::ai;
+use crate::browser;
 use crate::clock::{Clock, Stamp};
 use crate::crypto::random;
 use crate::doc::{Doc, DocId, Val};
 use crate::id::Id;
 
 /// The items a person can choose.
-pub const ITEMS: [&str; 2] = ["settings", "themes"];
+pub const ITEMS: [&str; 7] = ["settings", "themes", "ai", "ai-keys", "bookmarks", "history", "passwords"];
 /// The names and addresses of the group's computers: always shared, no item of its own.
 pub const COMPUTERS: &str = "computers";
 
@@ -173,16 +175,17 @@ pub fn wanted(id: &DocId, key: &str, val: Option<&Val>) -> bool {
                 }
         }
         (COMPUTERS, "") => key.split_once('.').is_some_and(|(id, _)| id.parse::<Id>().is_ok()),
-        _ => false,
+        (ai::AI | ai::KEYS, "") => ai::wanted(&id.item, key, val),
+        _ => browser::wanted(id, key, val),
     }
 }
 
 /// Whether a document may exist here at all.
 pub fn is_doc(id: &DocId) -> bool {
     match id.item.as_str() {
-        "settings" | COMPUTERS => id.name.is_empty(),
+        "settings" | COMPUTERS | ai::AI | ai::KEYS => id.name.is_empty(),
         "themes" => id.name.is_empty() || is_theme(&id.name),
-        _ => false,
+        _ => browser::is_doc(id),
     }
 }
 
@@ -204,6 +207,8 @@ pub struct Places {
     pub config: PathBuf,
     /// Where themes deleted from elsewhere are kept.
     pub deleted: PathBuf,
+    /// The browser's database.
+    pub browser: PathBuf,
 }
 
 /// What changed in the files, for the apps to be told.
@@ -213,6 +218,14 @@ pub struct Touched {
     pub input: bool,
     pub themes: bool,
     pub language: bool,
+    pub ai: bool,
+    pub browser: bool,
+}
+
+impl Touched {
+    pub fn and(self, o: Touched) -> Touched {
+        Touched { settings: self.settings || o.settings, input: self.input || o.input, themes: self.themes || o.themes, language: self.language || o.language, ai: self.ai || o.ai, browser: self.browser || o.browser }
+    }
 }
 
 enum File<T> {
@@ -374,8 +387,39 @@ impl Places {
         match item {
             "settings" => self.scan_settings(docs, &mut m),
             "themes" => self.scan_themes(docs, &mut m),
+            ai::AI | ai::KEYS => self.scan_ai(item, docs, &mut m),
             _ => Vec::new(),
         }
+    }
+
+    fn scan_ai(&self, item: &str, docs: &mut Docs, m: &mut Marks) -> Vec<DocId> {
+        let id = DocId::new(item, "");
+        // The key of a service that was taken away goes too, wherever it was said.
+        let gone: Vec<String> = match docs.get(&DocId::new(ai::AI, "")) {
+            Some(d) if item == ai::KEYS => d.records.iter().filter(|(_, r)| r.val.is_none()).map(|(k, _)| format!("{k}@")).collect(),
+            _ => Vec::new(),
+        };
+        let fresh = !docs.contains_key(&id);
+        let mut d = docs.get(&id).cloned().unwrap_or_default();
+        let (text, at) = match read(&self.file(ai::FILE)) {
+            File::Read(t, at) => (t, at),
+            _ => return Vec::new(),
+        };
+        let Some(mut new) = ai::changes(item, &text, &d) else { return Vec::new() };
+        for (k, r) in &d.records {
+            if r.val.is_some() && gone.iter().any(|g| k.starts_with(g)) && !new.iter().any(|(n, _)| n == k) {
+                new.push((k.clone(), None));
+            }
+        }
+        let mut changed = false;
+        for (k, v) in new {
+            changed |= note(&mut d, &k, v, fresh.then_some(at), m);
+        }
+        if changed {
+            docs.insert(id.clone(), d);
+            return vec![id];
+        }
+        Vec::new()
     }
 
     fn scan_settings(&self, docs: &mut Docs, m: &mut Marks) -> Vec<DocId> {
@@ -462,6 +506,21 @@ impl Places {
                 // Saved themes first: the one in use may be one of them.
                 for (id, d) in docs.iter().filter(|(id, _)| id.item == "themes").rev() {
                     t.themes |= self.apply_theme(&id.name, d)?;
+                }
+            }
+            ai::AI | ai::KEYS => {
+                if let Some(d) = docs.get(&DocId::new(item, "")) {
+                    let path = self.file(ai::FILE);
+                    let was = match read(&path) {
+                        File::Read(t, _) => t,
+                        File::Missing => String::new(),
+                        File::Leave => return Ok(t),
+                    };
+                    if let Some(new) = ai::applied(item, &was, d) {
+                        // It holds keys: for its owner only, from the first byte on.
+                        write(&path, new.as_bytes(), 0o600)?;
+                        t.ai = true;
+                    }
                 }
             }
             _ => {}
@@ -589,7 +648,7 @@ mod tests {
     impl Pc {
         fn new(n: u8) -> Pc {
             let dir = tempfile::tempdir().unwrap();
-            let at = Places { config: dir.path().join("config"), deleted: dir.path().join("deleted") };
+            let at = Places { config: dir.path().join("config"), deleted: dir.path().join("deleted"), browser: dir.path().join("browser.db") };
             std::fs::create_dir_all(at.config.join("themes")).unwrap();
             Pc { dir, docs: Docs::new(), clock: Clock::default(), me: Id([n; 32]), at }
         }
@@ -623,7 +682,7 @@ mod tests {
         let mut a = Pc::new(1);
         a.put("settings.conf", "dock=0\ndock_size=2\nlock_after=30\nclipboard_keep=1\nsome_token=SECRET1\nwallpaper=1700000000\npinned=lite-notes\n");
         a.put("input.conf", "tap=1\ntouchpad_speed=0.40\nlayout=it\n");
-        a.put("ai.json", r#"{"openai_api_key":"SECRET2"}"#);
+        a.put("ai.json", r#"{"openai_api_key":"SECRET2","profiles":[{"id":"x","api_key":"SECRET2","base_url":"http://127.0.0.1:1"}]}"#);
         a.put("chat.conf", "api_key=SECRET3\n");
         a.put("voice.json", r#"{"key":"SECRET4"}"#);
         a.put("cloud.env", "TOKEN=SECRET5\n");
@@ -756,7 +815,7 @@ mod tests {
         ] {
             assert!(!wanted(id, k, Some(&Val::text(v))), "{k}={v}");
         }
-        assert!(!wanted(&DocId::new("ai", ""), "key", None) && !is_doc(&DocId::new("settings", "ai.json")) && !is_doc(&DocId::new("settings", "mcp.json")));
+        assert!(!wanted(&DocId::new("ai", ""), "openai_api_key", None) && !is_doc(&DocId::new("settings", "ai.json")) && !is_doc(&DocId::new("settings", "mcp.json")));
         assert!(!wanted(&s, "dock", None) && wanted(&s, "gap", None));
     }
 
@@ -772,5 +831,24 @@ mod tests {
         b.take(&a.docs);
         assert!(std::fs::read_to_string(&out).unwrap().contains("precious"));
         assert!(std::fs::symlink_metadata(b.at.config.join("themes/x.json")).unwrap().is_symlink());
+    }
+
+    #[test]
+    fn keys_arrive_in_a_file_for_its_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let (mut a, mut b) = (Pc::new(1), Pc::new(2));
+        a.put("ai.json", r#"{"profiles":[{"id":"p","name":"P","provider":"openai","base_url":"https://api.example.com","api_key":"K1","model":"m"}]}"#);
+        a.scan(NOW);
+        b.take(&a.docs);
+        let path = b.at.config.join("ai.json");
+        assert!(b.text("ai.json").contains("K1"));
+        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(b.scan(NOW + 1), 0);
+        // Taken away on b: the service goes from a, and its key from the documents.
+        b.put("ai.json", r#"{"profiles":[]}"#);
+        b.scan(NOW + 2);
+        b.scan(NOW + 3);
+        a.take(&b.docs);
+        assert!(!a.text("ai.json").contains("K1") && !format!("{:?}", b.docs).contains("K1"));
     }
 }

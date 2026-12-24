@@ -1,6 +1,6 @@
-//! The Bluetooth menu (LiteAura's `bluetoothMenu.js`): the connected device's
-//! battery (or its name) as the hero with the power switch, then Connected,
-//! Paired and Nearby devices; a search button ends the Nearby label.
+//! The Bluetooth menu (LiteAura's `bluetoothMenu.js`): the connected device as the
+//! figure, its battery under it and the power switch beside it, then the devices the
+//! machine knows and the nearby ones; a search button ends their heading.
 //!
 //! BlueZ through lite-sys. A thread watches it while the menu is open; pairing,
 //! connecting and searching run on threads of their own (a search keeps its
@@ -11,24 +11,17 @@ use std::time::{Duration, Instant};
 
 use lite_sys::bt::{Ask, Asker, Bluez, Device, Status};
 use lite_ui::dialog::{Confirm, DialogEvent, Prompt};
-use lite_ui::hudmenu::{self, Hero, Row};
+use lite_ui::hudmenu::{Figure, Line, Part, Small, Switch};
 use lite_ui::keys::{code, Key};
-use lite_ui::{i18n, inside, Canvas, Text, R};
+use lite_ui::{i18n, inside, Canvas, Text};
 
-use crate::menu::{self, Menu, Out, Paint, Shared};
+use crate::menu::{self, figure, Menu, Out, Paint, Shared};
 
 const SWITCH: u32 = 1;
 const SCAN: u32 = 2;
 const ROW: u32 = 100;
 const DISCONNECT: u32 = 300;
 const FORGET: u32 = 500;
-
-#[derive(Clone, Copy, PartialEq)]
-enum Group {
-    Connected,
-    Paired,
-    Nearby,
-}
 
 /// How long a device waits for the user.
 const PATIENCE: Duration = Duration::from_secs(60);
@@ -80,28 +73,66 @@ pub struct BluetoothMenu {
     talk: Arc<Mutex<Talk>>,
     question: Option<Question>,
     sh: Shared<Status>,
-    zones: Vec<(R, u32)>,
-    /// The devices of the rows as painted, by row index.
+    /// The devices of the rows, by row index.
     rows: Vec<Device>,
     dialog: Option<(Confirm, Device)>,
 }
 
-fn open_bluez() -> Result<Bluez, String> {
-    Bluez::open().map_err(|s| if s.reason.is_empty() { i18n::t("bt.noHardware").to_string() } else { s.reason })
+/// Why BlueZ does not answer.
+fn unavailable(s: &Status) -> String {
+    if s.reason.is_empty() { i18n::t("bt.bluezUnavailable").to_string() } else { s.reason.clone() }
 }
 
-fn groups(s: &Status) -> [(Group, Vec<Device>); 3] {
+fn open_bluez() -> Result<Bluez, String> {
+    Bluez::open().map_err(|s| if s.available { i18n::t("bt.noHardware").to_string() } else { unavailable(&s) })
+}
+
+/// The devices the machine knows, the connected ones first, and the others nearby.
+fn groups(s: &Status) -> (Vec<Device>, Vec<Device>) {
     let d = &s.devices;
-    [
-        (Group::Connected, d.iter().filter(|x| x.connected).cloned().collect()),
-        (Group::Paired, d.iter().filter(|x| x.paired && !x.connected).cloned().collect()),
-        (Group::Nearby, d.iter().filter(|x| !x.paired && !x.connected && !x.blocked).cloned().collect()),
-    ]
+    let connected = d.iter().filter(|x| x.connected);
+    let known = connected.chain(d.iter().filter(|x| x.paired && !x.connected)).cloned().collect();
+    (known, d.iter().filter(|x| !x.paired && !x.connected && !x.blocked).cloned().collect())
+}
+
+/// The heading of the devices that are not known yet, with the search.
+fn nearby(scanning: bool) -> Part {
+    Part::Heading(i18n::t("bt.nearby").into(), vec![Small { id: SCAN, icon: "ui/refresh", busy: scanning, disabled: false }])
+}
+
+/// The figure: the device in use, and its battery.
+fn device(s: &Status, busy: bool) -> Figure {
+    let on = s.available && s.present && s.powered;
+    let linked: Vec<&Device> = s.devices.iter().filter(|d| on && d.connected).collect();
+    let battery = |d: &Device| d.battery.map(|b| i18n::tf("lite.quick.bt.battery", &[("percent", &format!("{b}%"))]));
+    let value = match linked[..] {
+        [] => i18n::t("bluetooth.label").to_string(),
+        [one] => one.name.clone(),
+        _ => i18n::tf("bt.connectedCount", &[("count", &linked.len().to_string())]),
+    };
+    let sub = if !s.available {
+        unavailable(s)
+    } else if !s.present {
+        i18n::t("bt.noHardware").to_string()
+    } else if !s.powered {
+        i18n::t("bt.turnOnBody").to_string()
+    } else if let [one] = linked[..] {
+        [Some(i18n::t("bt.connected").to_string()), battery(one)].into_iter().flatten().collect::<Vec<_>>().join(" · ")
+    } else if !linked.is_empty() {
+        linked.iter().map(|d| d.name.as_str()).collect::<Vec<_>>().join(" · ")
+    } else if s.discovering {
+        i18n::t("bt.searching").to_string()
+    } else if !s.adapter.is_empty() {
+        s.adapter.clone()
+    } else {
+        i18n::t("bt.ready").to_string()
+    };
+    Figure { value, sub, off: linked.is_empty(), switch: Some(Switch { id: SWITCH, on: s.powered, disabled: !s.available || !s.present || busy }), ..Figure::default() }
 }
 
 impl BluetoothMenu {
     pub fn new() -> BluetoothMenu {
-        BluetoothMenu { sh: Shared::default(), zones: Vec::new(), rows: Vec::new(), dialog: None, talk: Arc::default(), question: None }
+        BluetoothMenu { sh: Shared::default(), rows: Vec::new(), dialog: None, talk: Arc::default(), question: None }
     }
 
     fn run(&self, what: &'static str, d: &Device, ok: String, fail: String) {
@@ -153,175 +184,65 @@ impl BluetoothMenu {
     }
 }
 
-impl Menu for BluetoothMenu {
-    fn height(&mut self, _text: &Text, max: f32) -> f32 {
-        let mut h = hudmenu::PAD * 2.0 + hudmenu::HERO_H;
-        match self.sh.get() {
-            Some(s) if s.available && s.present && s.powered => {
-                for (_, list) in groups(&s) {
-                    h += hudmenu::GAP + hudmenu::LABEL_H + if list.is_empty() { hudmenu::NOTE_H } else { list.len() as f32 * hudmenu::ROW_SUB_H };
-                }
-            }
-            Some(s) if !s.available => h += hudmenu::NOTE_H * 2.0,
-            _ => h += hudmenu::NOTE_H,
-        }
-        h.min(max)
+/// The glyph of a device's row.
+fn icon(d: &Device) -> &'static str {
+    match d.kind.as_str() {
+        "keyboard" => "ui/keyboard",
+        "mouse" => "ui/mouse",
+        "tablet" => "ui/touchpad",
+        "printer" => "ui/printer",
+        _ => d.icon(),
     }
+}
 
-    fn paint(&mut self, cv: &mut Canvas, p: &mut Paint, r: R) {
-        self.zones.clear();
+impl Menu for BluetoothMenu {
+    fn parts(&mut self) -> Vec<Part> {
         self.rows.clear();
-        hudmenu::popup(cv, r, lite_core::theme::c("panel.card"));
-        let (x, w) = (r.0 + hudmenu::PAD, r.2 - 2.0 * hudmenu::PAD);
-        let mut y = r.1 + hudmenu::PAD;
-        let bottom = r.1 + r.3 - hudmenu::PAD;
-        let s = self.sh.get();
+        let Some(s) = self.sh.get() else {
+            return vec![figure(i18n::t("bluetooth.label"), "", i18n::t("bt.loading").into(), true)];
+        };
         let busy = self.sh.any_busy();
-        let on = s.as_ref().is_some_and(|s| s.available && s.present && s.powered);
-        let linked: Vec<Device> = if on { s.as_ref().map(|s| s.devices.iter().filter(|d| d.connected).cloned().collect()).unwrap_or_default() } else { Vec::new() };
-        let with_battery = linked.iter().find(|d| d.battery.is_some());
-        let (value, is_text) = match (with_battery, linked.len()) {
-            (Some(d), _) => (format!("{}%", d.battery.unwrap_or(0)), false),
-            (None, 1) => (linked[0].name.clone(), true),
-            (None, n) if n > 1 => (i18n::tf("bt.connectedCount", &[("count", &n.to_string())]), true),
-            _ => (i18n::t("bluetooth.label").to_string(), true),
-        };
-        let hint = match &s {
-            None => i18n::t("bt.reading").to_string(),
-            Some(s) if !s.available => if s.reason.is_empty() { i18n::t("bt.bluezUnavailable").to_string() } else { s.reason.clone() },
-            Some(s) if !s.present => i18n::t("bt.noHardware").to_string(),
-            Some(s) if !s.powered => i18n::t("bluetooth.off").to_string(),
-            Some(s) if s.discovering => i18n::t("bt.searching").to_string(),
-            Some(s) if with_battery.is_some() || linked.len() > 1 => {
-                linked.iter().map(|d| d.name.clone()).chain(std::iter::once(s.adapter.clone())).filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" · ")
-            }
-            Some(s) if !s.adapter.is_empty() => s.adapter.clone(),
-            Some(_) => i18n::t("bt.ready").to_string(),
-        };
-        let can_switch = s.as_ref().is_some_and(|s| s.available && s.present) && !busy;
-        let sw = hudmenu::hero(
-            cv,
-            p.text,
-            x,
-            y,
-            w,
-            &Hero {
-                value: &value,
-                is_text,
-                off: linked.is_empty(),
-                icon: if on { "hud/bluetooth" } else { "hud/bluetooth-off" },
-                icon_on: !linked.is_empty(),
-                warn: false,
-                hint: &hint,
-                switch: Some(if s.as_ref().is_some_and(|s| s.powered) { 1.0 } else { 0.0 }),
-                switch_disabled: !can_switch,
-            },
-        );
-        if let (Some(sw), true) = (sw, can_switch) {
-            self.zones.push((sw, SWITCH));
-        }
-        y += hudmenu::HERO_H;
-        let Some(s) = s else {
-            hudmenu::note(cv, p.text, x, y, w, i18n::t("bt.loading"));
-            return;
-        };
-        if !s.available {
-            hudmenu::note(cv, p.text, x, y, w, i18n::t("bt.unavailable"));
-            hudmenu::note(cv, p.text, x, y + hudmenu::NOTE_H, w, if s.reason.is_empty() { i18n::t("bt.bluezUnreachable") } else { &s.reason });
-            return;
-        }
-        if !s.present {
-            hudmenu::note(cv, p.text, x, y, w, i18n::t("bt.noHardware"));
-            return;
-        }
-        if !s.powered {
-            hudmenu::note(cv, p.text, x, y, w, i18n::t("bt.turnOnBody"));
-            return;
+        let mut v = vec![Part::Figure(device(&s, busy))];
+        if !s.available || !s.present || !s.powered {
+            return v;
         }
         let scanning = self.sh.is_busy("scan") || s.discovering;
-        for (group, list) in groups(&s) {
-            if y + hudmenu::GAP + hudmenu::LABEL_H > bottom {
-                break;
-            }
-            y += hudmenu::GAP;
-            let title = i18n::t(match group {
-                Group::Connected => "bt.connected",
-                Group::Paired => "bt.paired",
-                Group::Nearby => "bt.nearby",
-            });
-            let count = (!list.is_empty()).then(|| list.len().to_string());
-            let right = hudmenu::label(cv, p.text, x, y, w, title, count.as_deref());
-            if group == Group::Nearby {
-                let sb = hudmenu::label_button(right, y);
-                if scanning {
-                    lite_ui::feedback::spinner(cv, sb.0 + sb.2 / 2.0, sb.1 + sb.3 / 2.0, 14.0, p.spin, lite_core::theme::c("palette.muted"));
-                } else {
-                    hudmenu::icon_button(cv, sb, "ui/refresh", (p.hover)(SCAN), false);
-                    self.zones.push((sb, SCAN));
-                }
-            }
-            y += hudmenu::LABEL_H;
-            if list.is_empty() {
-                let note = match group {
-                    Group::Nearby if scanning => "bt.searching",
-                    Group::Connected => "bt.noneConnected",
-                    Group::Paired => "bt.nonePaired",
-                    Group::Nearby => "bt.noneFound",
-                };
-                hudmenu::note(cv, p.text, x, y, w, i18n::t(note));
-                y += hudmenu::NOTE_H;
-                continue;
-            }
-            for d in list {
-                if y + hudmenu::ROW_SUB_H > bottom {
-                    break;
-                }
-                let i = self.rows.len() as u32;
-                let rr = (x, y, w, hudmenu::ROW_SUB_H);
-                let sub = [d.connected.then(|| i18n::t("bt.connected").to_string()), Some(d.address.clone()), d.rssi.map(|v| format!("{v} dBm"))]
-                    .into_iter()
-                    .flatten()
-                    .filter(|b| !b.is_empty())
-                    .collect::<Vec<_>>()
-                    .join(" · ");
-                let battery = d.battery.map(|b| format!("{b}%"));
-                let in_flight = self.sh.is_busy(&d.id);
-                let (buttons, button_id): (&[&str], u32) = match group {
-                    _ if in_flight => (&[], 0),
-                    Group::Connected => (&["ui/close"], DISCONNECT + i),
-                    Group::Paired => (&["ui/trash"], FORGET + i),
-                    Group::Nearby => (&[], 0),
-                };
-                let hov = [(p.hover)(button_id)];
-                let clickable = !in_flight && group != Group::Connected && !busy;
-                let rects = hudmenu::row(
-                    cv,
-                    p.text,
-                    rr,
-                    &Row {
-                        icon: d.icon(),
-                        title: &d.name,
-                        sub: Some(&sub),
-                        value: battery.as_deref(),
-                        selected: group == Group::Connected,
-                        action: clickable,
-                        hover: (p.hover)(ROW + i),
-                        busy: in_flight.then_some(p.spin),
-                        buttons,
-                        button_hover: &hov,
-                        ..Default::default()
-                    },
-                );
-                if clickable {
-                    self.zones.push((rr, ROW + i));
-                }
-                if let Some(b) = rects.first() {
-                    self.zones.push((*b, button_id));
-                }
-                self.rows.push(d);
-                y += hudmenu::ROW_SUB_H;
-            }
+        let (known, near) = groups(&s);
+        v.push(Part::Heading(i18n::t("plugin.scanprint.section.devices").into(), Vec::new()));
+        if known.is_empty() {
+            v.push(Part::Note(i18n::t("bt.nonePaired").into()));
         }
+        let first_near = known.len();
+        for (i, d) in known.into_iter().chain(near).enumerate() {
+            if i == first_near {
+                v.push(nearby(scanning));
+            }
+            let id = i as u32;
+            let in_flight = self.sh.is_busy(&d.id);
+            let buttons = match (i < first_near, d.connected) {
+                _ if in_flight => Vec::new(),
+                (true, true) => vec![("ui/close", DISCONNECT + id)],
+                (true, false) => vec![("ui/trash", FORGET + id)],
+                _ => Vec::new(),
+            };
+            v.push(Part::Row(Line {
+                id: ROW + id,
+                icon: icon(&d),
+                title: d.name.clone(),
+                value: d.battery.map(|b| format!("{b}%")).unwrap_or_default(),
+                selected: d.connected,
+                action: !in_flight && !d.connected && !busy,
+                busy: in_flight,
+                buttons,
+                ..Line::default()
+            }));
+            self.rows.push(d);
+        }
+        if self.rows.len() == first_near {
+            v.push(nearby(scanning));
+            v.push(Part::Note(i18n::t(if scanning { "bt.searching" } else { "bt.noneFound" }).into()));
+        }
+        v
     }
 
     fn paint_dialog(&mut self, cv: &mut Canvas, p: &mut Paint) {
@@ -347,11 +268,7 @@ impl Menu for BluetoothMenu {
         self.dialog.is_some() || self.question.is_some()
     }
 
-    fn zones(&self) -> &[(R, u32)] {
-        &self.zones
-    }
-
-    fn press(&mut self, id: u32, _x: f32, _y: f32) -> Out {
+    fn press(&mut self, id: u32, _at: Option<f32>) -> Out {
         let Some(s) = self.sh.get() else { return Out::None };
         match id {
             SWITCH => {
@@ -386,6 +303,8 @@ impl Menu for BluetoothMenu {
                     self.run("disconnect", &d, i18n::tf("bt.disconnectedFrom", &[("name", &d.name)]), i18n::tf("bt.disconnectFailed", &[("name", &d.name)]));
                 }
             }
+            // A row that only tells something, or while something else is being done.
+            id if self.sh.any_busy() || self.rows.get((id - ROW) as usize).is_none_or(|d| d.connected) => return Out::None,
             id if id >= ROW => {
                 if let Some(d) = self.rows.get((id - ROW) as usize).cloned() {
                     let ok = i18n::tf("bt.connectedTo", &[("name", &d.name)]);
@@ -504,5 +423,47 @@ impl Menu for BluetoothMenu {
 
     fn toasts(&mut self) -> Vec<(String, bool)> {
         self.sh.take_results()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dev(name: &str, connected: bool, paired: bool) -> Device {
+        Device { id: name.into(), name: name.into(), connected, paired, ..Device::default() }
+    }
+
+    #[test]
+    fn the_device_in_use_is_the_figure() {
+        i18n::load_str(include_str!("../i18n/en.json"), None);
+        let mut s = Status { available: true, present: true, powered: true, devices: vec![dev("Keyboard", false, true), dev("Headphones", true, true)], ..Status::default() };
+        s.devices[1].battery = Some(80);
+        let f = device(&s, false);
+        assert_eq!((f.value.as_str(), f.sub.as_str(), f.off), ("Headphones", "Connected · battery 80%", false));
+        s.devices[0].connected = true;
+        assert_eq!((device(&s, false).value.as_str(), device(&s, false).sub.as_str()), ("2 connected", "Keyboard · Headphones"));
+        s.powered = false;
+        let f = device(&s, false);
+        assert!(f.off && f.value == "Bluetooth" && !f.switch.unwrap().disabled);
+        s.present = false;
+        assert!(device(&s, false).switch.unwrap().disabled);
+    }
+
+    #[test]
+    fn the_rows_are_the_known_devices_then_the_nearby_ones() {
+        let mut m = BluetoothMenu::new();
+        let mut blocked = dev("Blocked", false, false);
+        blocked.blocked = true;
+        let devices = vec![dev("New", false, false), dev("Keyboard", false, true), dev("Headphones", true, true), blocked];
+        *m.sh.snap.lock().unwrap() = Some(Status { available: true, present: true, powered: true, devices, ..Status::default() });
+        let v = m.parts();
+        assert_eq!(m.rows.iter().map(|d| d.name.as_str()).collect::<Vec<_>>(), ["Headphones", "Keyboard", "New"]);
+        let rows: Vec<&Line> = v.iter().filter_map(|p| if let Part::Row(l) = p { Some(l) } else { None }).collect();
+        assert!(rows[0].selected && rows[0].buttons == [("ui/close", DISCONNECT)]);
+        assert!(rows[1].action && rows[1].buttons == [("ui/trash", FORGET + 1)]);
+        assert!(rows[2].action && rows[2].buttons.is_empty());
+        // The connected one does nothing when its row is pressed.
+        assert!(matches!(m.press(ROW, None), Out::None));
     }
 }

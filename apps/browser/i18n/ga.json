@@ -175,8 +175,8 @@
   "plugin.browser.status.openHere": "Oscail an leathanach",
   "plugin.browser.print.preparing": "Ag ullmhú le priontáil…",
   "lite.browser.name": "Brabhsálaí",
-  "lite.browser.weekdays": "Luan,Máirt,Céad,Déar,Aoine,Sath,Domh",
-  "lite.browser.months": "Ean,Feabh,Márta,Aib,Beal,Meith,Iúil,Lún,MFómh,DFómh,Samh,Noll",
+  "lite.browser.weekdays": "Dé Luain,Dé Máirt,Dé Céadaoin,Déardaoin,Dé hAoine,Dé Sathairn,Dé Domhnaigh",
+  "lite.browser.months": "Eanáir,Feabhra,Márta,Aibreán,Bealtaine,Meitheamh,Iúil,Lúnasa,Meán Fómhair,Deireadh Fómhair,Samhain,Nollaig",
   "lite.browser.date": "{weekday} {day} {month}",
   "plugin.browser.shield.onBlocked.two": "Blocáil fógraí: ar siúl, {count} blocáilte",
   "plugin.browser.shield.onBlocked.few": "Blocáil fógraí: ar siúl, {count} blocáilte",
@@ -188,5 +188,6 @@
   "lite.browser.lowMemory": "Is beag cuimhne atá ag an ríomhaire seo: coinnigh beagán cluaisíní oscailte.",
   "lite.browser.openLinkTab": "Oscail an nasc i gcluaisín nua",
   "lite.browser.downloadLink": "Íoslódáil an nasc",
-  "lite.browser.recentSites": "Suíomhanna le déanaí"
+  "lite.browser.recentSites": "Suíomhanna le déanaí",
+  "lite.browser.startPage": "Leathanach tosaigh"
 }

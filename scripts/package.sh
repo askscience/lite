@@ -244,6 +244,17 @@ for p in $PACKAGES; do
             for f in "$dir"/data/keys/*; do
                 [ -e "$f" ] && put 644 "$f" "$PREFIX/share/lite/${p#lite-}/keys/${f##*/}"
             done
+            # A service of the machine (lite-sync-server): its configuration, a systemd
+            # unit and an OpenRC script. nfpm-configs.py gives each distribution its own.
+            for f in "$dir"/data/*.conf; do
+                [ -e "$f" ] && put 644 "$f" "/etc/${f##*/}"
+            done
+            for f in "$dir"/data/*.service; do
+                [ -e "$f" ] && put_text 644 "$f" "$PREFIX/lib/systemd/system/${f##*/}"
+            done
+            for f in "$dir"/data/*.openrc; do
+                [ -e "$f" ] && put_text 755 "$f" "/etc/init.d/$(basename "$f" .openrc)"
+            done
             # AppStream metainfo, for lite-store and every software centre (docs/store.md).
             if command -v python3 >/dev/null 2>&1; then
                 mkdir -p "$STAGE$PREFIX/share/metainfo"

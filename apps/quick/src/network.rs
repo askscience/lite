@@ -1,6 +1,6 @@
-//! The Network menu (LiteAura's `networkMenu.js`): the signal of the network in
-//! use as the hero with the Wi-Fi switch, the visible networks (a scan button
-//! ends their label), the saved ones and the wired links. A secured network not
+//! The Network menu (LiteAura's `networkMenu.js`): the network in use as the figure,
+//! its signal under it and the Wi-Fi switch beside it, the visible networks (a scan
+//! button ends their heading), the saved ones and the wired links. A secured network not
 //! yet saved asks for its passphrase; forgetting one asks first.
 //!
 //! Whatever manages Wi-Fi (NetworkManager, iwd, wpa_supplicant) is lite-sys's
@@ -9,13 +9,14 @@
 
 use std::time::Duration;
 
+use lite_sys::link;
 use lite_sys::wifi::{self, Network, Saved, Status};
 use lite_ui::dialog::{Confirm, DialogEvent, Form};
-use lite_ui::hudmenu::{self, Hero, Row};
+use lite_ui::hudmenu::{Figure, Line, Part, Small, Switch};
 use lite_ui::keys::{code, Key};
-use lite_ui::{i18n, inside, Canvas, Text, R};
+use lite_ui::{i18n, inside, Canvas, Text};
 
-use crate::menu::{self, Menu, Out, Paint, Shared};
+use crate::menu::{self, figure, Menu, Out, Paint, Shared};
 
 const SWITCH: u32 = 1;
 const SCAN: u32 = 2;
@@ -26,6 +27,8 @@ const DISCONNECT: u32 = 300;
 const FORGET_ACTIVE: u32 = 301;
 const SAVED: u32 = 400;
 const FORGET: u32 = 500;
+const WIRED: u32 = 600;
+const SETTINGS: u32 = 4;
 
 enum Dialog {
     Password(Box<Form>, Network),
@@ -36,17 +39,30 @@ enum Dialog {
 
 pub struct NetworkMenu {
     sh: Shared<Status>,
-    zones: Vec<(R, u32)>,
     dialog: Option<Dialog>,
 }
 
+const WIFI: [&str; 5] = ["hud/wifi-0", "hud/wifi-1", "hud/wifi-2", "hud/wifi-3", "hud/wifi-4"];
+/// How good a signal is, by [`link::signal_level`].
+const SIGNAL: [&str; 5] = ["lite.quick.signal.weak", "lite.quick.signal.weak", "lite.quick.signal.fair", "lite.quick.signal.good", "lite.quick.signal.excellent"];
+
+/// The parts there are, on one line.
+fn join<const N: usize>(bits: [Option<String>; N]) -> String {
+    bits.into_iter().flatten().filter(|b| !b.is_empty()).collect::<Vec<_>>().join(" · ")
+}
+
+/// Why nothing answers for the network.
+fn unavailable(s: &Status) -> String {
+    if s.reason.is_empty() { i18n::t("net.nmUnavailable").into() } else { s.reason.clone() }
+}
+
 fn manager() -> Result<Box<dyn wifi::Manager>, String> {
-    wifi::open().map_err(|s| s.reason)
+    wifi::open().map_err(|s| unavailable(&s))
 }
 
 impl NetworkMenu {
     pub fn new() -> NetworkMenu {
-        NetworkMenu { sh: Shared::default(), zones: Vec::new(), dialog: None }
+        NetworkMenu { sh: Shared::default(), dialog: None }
     }
 
     fn connect(&mut self, net: Network, password: Option<String>) {
@@ -64,206 +80,102 @@ impl NetworkMenu {
         s.saved.iter().filter(|p| !p.ssid.is_empty() && Some(p.ssid.as_str()) != active).cloned().collect()
     }
 
-    fn sub_of(n: &Network) -> String {
-        let mut bits: Vec<String> = Vec::new();
-        if n.known && !n.active {
-            bits.push(i18n::t("net.known").into());
+    /// The figure: what the machine is connected with, and how.
+    fn figure(s: &Status, busy: bool) -> Figure {
+        let link = s.connection.as_ref().filter(|_| s.available);
+        let wired = s.wired.iter().find(|i| i.up);
+        let wifi_on = s.available && s.present && s.enabled;
+        let connected = i18n::t("bt.connected").to_string();
+        let value = match (link, wired) {
+            (Some(c), _) => c.ssid.clone(),
+            (None, Some(_)) => i18n::t("net.ethernet").into(),
+            _ if wifi_on => i18n::t("net.notConnected").into(),
+            _ => i18n::t("net.wifi").into(),
+        };
+        let sub = if let Some(c) = link {
+            join([Some(connected), Some(i18n::t(SIGNAL[link::signal_level(c.strength).min(4) as usize]).into())])
+        } else if let Some(w) = wired {
+            join([Some(connected), Some(w.name.clone()), w.speed.map(|v| format!("{v} Mb/s"))])
+        } else if !s.available {
+            unavailable(s)
+        } else if !s.present {
+            i18n::t("net.noWifiHardware").into()
+        } else if !s.hardware_enabled {
+            i18n::t("net.hardwareSwitch").into()
+        } else if s.enabled {
+            s.interfaces.join(", ")
+        } else {
+            i18n::t("net.wifiOffHint").into()
+        };
+        let disabled = !s.available || !s.present || !s.hardware_enabled || busy;
+        Figure { value, sub, off: link.is_none() && wired.is_none(), switch: Some(Switch { id: SWITCH, on: s.enabled, disabled }), ..Figure::default() }
+    }
+
+    /// The row of a visible network.
+    fn line(s: &Status, i: usize, n: &Network, busy: bool, connecting: bool) -> Line {
+        let title = if n.ssid.is_empty() { i18n::t("net.hiddenNetwork").to_string() } else { n.ssid.clone() };
+        let icon = WIFI[n.level().min(4) as usize];
+        let mut l = Line { id: NET + i as u32, icon, title, busy: connecting, ..Line::default() };
+        if n.active {
+            l.selected = true;
+            // What it is: how it is protected, its band, this machine's address.
+            let security = if n.security.is_empty() { i18n::t("net.open").to_string() } else { n.security.clone() };
+            l.sub = join([Some(security), n.band.map(str::to_string), s.connection.as_ref().and_then(|c| c.ip4.clone())]);
+            if s.saved.iter().any(|p| p.ssid == n.ssid) {
+                l.buttons.push(("ui/trash", FORGET_ACTIVE));
+            }
+            l.buttons.push(("ui/close", DISCONNECT));
+        } else {
+            l.lock = n.secured;
+            if n.known {
+                l.value = i18n::t("net.known").into();
+            }
+            l.action = !busy;
         }
-        bits.push(if n.security.is_empty() { i18n::t("net.open").into() } else { n.security.clone() });
-        if let Some(b) = n.band {
-            bits.push(b.into());
-        }
-        bits.join(" · ")
+        l
     }
 }
 
 impl Menu for NetworkMenu {
-    fn height(&mut self, _text: &Text, max: f32) -> f32 {
-        let mut h = hudmenu::PAD * 2.0 + hudmenu::HERO_H;
-        match self.sh.get() {
-            None => h += hudmenu::NOTE_H,
-            Some(s) if !s.available => h += hudmenu::NOTE_H * 2.0,
-            Some(s) => {
-                h += hudmenu::LABEL_H + s.networks.len().max(1) as f32 * hudmenu::ROW_SUB_H;
-                let saved = Self::visible_saved(&s).len();
-                if saved > 0 {
-                    h += hudmenu::GAP + hudmenu::LABEL_H + saved as f32 * hudmenu::ROW_SUB_H;
-                }
-                if !s.wired.is_empty() {
-                    h += hudmenu::GAP + hudmenu::LABEL_H + s.wired.len() as f32 * hudmenu::ROW_SUB_H;
-                }
-            }
-        }
-        h.min(max)
-    }
-
-    fn paint(&mut self, cv: &mut Canvas, p: &mut Paint, r: R) {
-        self.zones.clear();
-        hudmenu::popup(cv, r, lite_core::theme::c("panel.card"));
-        let (x, w) = (r.0 + hudmenu::PAD, r.2 - 2.0 * hudmenu::PAD);
-        let mut y = r.1 + hudmenu::PAD;
-        let bottom = r.1 + r.3 - hudmenu::PAD;
+    fn parts(&mut self) -> Vec<Part> {
         let Some(s) = self.sh.get() else {
-            hudmenu::hero(cv, p.text, x, y, w, &Hero { value: i18n::t("net.wifi"), is_text: true, off: true, icon: "hud/wifi-off", icon_on: false, warn: false, hint: "", switch: None, switch_disabled: true });
-            hudmenu::note(cv, p.text, x, y + hudmenu::HERO_H, w, i18n::t("net.loading"));
-            return;
+            return vec![figure(i18n::t("net.wifi"), "", i18n::t("net.loading").into(), true)];
         };
         let busy = self.sh.any_busy();
-        let link = if s.available { s.connection.clone() } else { None };
-        let wired_up = s.wired.iter().find(|i| i.up).cloned();
-        let wifi_on = s.available && s.present && s.enabled;
-        let (value, is_text) = match (&link, &wired_up) {
-            (Some(c), _) => (format!("{}%", c.strength), false),
-            (None, Some(_)) => (i18n::t("net.ethernet").to_string(), true),
-            _ if wifi_on => (i18n::t("net.notConnected").to_string(), true),
-            _ => (i18n::t("net.wifi").to_string(), true),
-        };
-        let icon = match (&link, &wired_up) {
-            (Some(c), _) => ["hud/wifi-0", "hud/wifi-1", "hud/wifi-2", "hud/wifi-3", "hud/wifi-4"][lite_sys::link::signal_level(c.strength) as usize],
-            (None, Some(_)) => "hud/ethernet",
-            _ if wifi_on => "hud/wifi-0",
-            _ if !s.hardware_enabled => "hud/wifi-blocked",
-            _ => "hud/wifi-off",
-        };
-        let hint = if !s.available {
-            if s.reason.is_empty() { i18n::t("net.nmUnavailable").to_string() } else { s.reason.clone() }
-        } else if let Some(c) = &link {
-            [Some(c.ssid.clone()), Some(c.security.clone()), c.band.map(str::to_string), c.ip4.clone()].into_iter().flatten().filter(|b| !b.is_empty()).collect::<Vec<_>>().join(" · ")
-        } else if let Some(wd) = &wired_up {
-            [Some(wd.name.clone()), wd.speed.map(|v| format!("{v} Mb/s"))].into_iter().flatten().collect::<Vec<_>>().join(" · ")
-        } else if !s.present {
-            i18n::t("net.noWifiHardware").to_string()
-        } else if !s.hardware_enabled {
-            i18n::t("net.hardwareSwitch").to_string()
-        } else if s.enabled {
-            s.interfaces.join(", ")
-        } else {
-            i18n::t("net.wifiOffHint").to_string()
-        };
-        let switch_disabled = !s.available || !s.present || !s.hardware_enabled || busy;
-        let sw = hudmenu::hero(
-            cv,
-            p.text,
-            x,
-            y,
-            w,
-            &Hero { value: &value, is_text, off: link.is_none() && wired_up.is_none(), icon, icon_on: link.is_some() || wired_up.is_some(), warn: false, hint: &hint, switch: Some(if s.enabled { 1.0 } else { 0.0 }), switch_disabled },
-        );
-        if let (Some(sw), false) = (sw, switch_disabled) {
-            self.zones.push((sw, SWITCH));
-        }
-        y += hudmenu::HERO_H;
-        if !s.available {
-            hudmenu::note(cv, p.text, x, y, w, i18n::t("net.unavailable"));
-            hudmenu::note(cv, p.text, x, y + hudmenu::NOTE_H, w, if s.reason.is_empty() { i18n::t("net.nmUnreachable") } else { &s.reason });
-            return;
-        }
-
-        // Visible networks; the scan button ends the label.
-        let count = (!s.networks.is_empty()).then(|| s.networks.len().to_string());
-        let right = hudmenu::label(cv, p.text, x, y, w, i18n::t("net.available"), count.as_deref());
-        let scanning = self.sh.is_busy("scan");
-        let sb = hudmenu::label_button(right, y);
-        let can_scan = s.present && s.enabled && !scanning;
-        if scanning {
-            lite_ui::feedback::spinner(cv, sb.0 + sb.2 / 2.0, sb.1 + sb.3 / 2.0, 14.0, p.spin, lite_core::theme::c("palette.muted"));
-        } else {
-            hudmenu::icon_button(cv, sb, "ui/refresh", (p.hover)(SCAN), !can_scan);
-        }
-        if can_scan {
-            self.zones.push((sb, SCAN));
-        }
-        if s.present && s.enabled {
-            let hb = (sb.0 - sb.2 - 4.0, sb.1, sb.2, sb.3);
-            hudmenu::icon_button(cv, hb, "ui/plus", (p.hover)(HIDDEN), busy);
-            if !busy {
-                self.zones.push((hb, HIDDEN));
-            }
-        }
-        y += hudmenu::LABEL_H;
-        if s.networks.is_empty() {
-            hudmenu::note(cv, p.text, x, y, w, i18n::t("net.noneFound"));
-            y += hudmenu::ROW_SUB_H;
-        }
-        let profiles = s.saved.clone();
-        for (i, n) in s.networks.iter().enumerate() {
-            if y + hudmenu::ROW_SUB_H > bottom {
-                break;
-            }
-            let rr = (x, y, w, hudmenu::ROW_SUB_H);
-            let id = NET + i as u32;
-            let sub = Self::sub_of(n);
-            let title = if n.ssid.is_empty() { i18n::t("net.hiddenNetwork").to_string() } else { n.ssid.clone() };
-            let pct = format!("{}%", n.strength);
-            let connecting = self.sh.is_busy(&format!("connect:{}", n.ssid));
-            let icon = ["hud/wifi-0", "hud/wifi-1", "hud/wifi-2", "hud/wifi-3", "hud/wifi-4"][n.level() as usize];
-            if n.active {
-                let saved = profiles.iter().any(|p| p.ssid == n.ssid);
-                let buttons: Vec<&str> = if saved { vec!["ui/trash", "ui/close"] } else { vec!["ui/close"] };
-                let hov = if saved { vec![(p.hover)(FORGET_ACTIVE), (p.hover)(DISCONNECT)] } else { vec![(p.hover)(DISCONNECT)] };
-                let rects = hudmenu::row(cv, p.text, rr, &Row { icon, title: &title, sub: Some(&sub), selected: true, buttons: &buttons, button_hover: &hov, ..Default::default() });
-                if saved {
-                    self.zones.push((rects[0], FORGET_ACTIVE));
-                    self.zones.push((rects[1], DISCONNECT));
-                } else if let Some(r0) = rects.first() {
-                    self.zones.push((*r0, DISCONNECT));
-                }
-            } else {
-                hudmenu::row(
-                    cv,
-                    p.text,
-                    rr,
-                    &Row {
-                        icon,
-                        title: &title,
-                        sub: Some(&sub),
-                        value: Some(&pct),
-                        lock: n.secured,
-                        action: !busy,
-                        hover: (p.hover)(id),
-                        busy: connecting.then_some(p.spin),
-                        ..Default::default()
-                    },
-                );
-                if !busy {
-                    self.zones.push((rr, id));
+        let mut v = vec![Part::Figure(Self::figure(&s, busy))];
+        if s.available {
+            // Switched off, or without an adapter, there is nothing to look for.
+            if s.present && s.enabled {
+                let scan = Small { id: SCAN, icon: "ui/refresh", busy: self.sh.is_busy("scan"), disabled: false };
+                let hidden = Small { id: HIDDEN, icon: "ui/plus", busy: false, disabled: busy };
+                v.push(Part::Heading(i18n::t("net.available").into(), vec![scan, hidden]));
+                if s.networks.is_empty() {
+                    v.push(Part::Note(i18n::t("net.noneFound").into()));
                 }
             }
-            y += hudmenu::ROW_SUB_H;
-        }
-
-        let saved = Self::visible_saved(&s);
-        if !saved.is_empty() && y + hudmenu::GAP + hudmenu::LABEL_H + hudmenu::ROW_SUB_H <= bottom {
-            y += hudmenu::GAP;
-            hudmenu::label(cv, p.text, x, y, w, i18n::t("net.saved"), None);
-            y += hudmenu::LABEL_H;
-            for (i, sv) in saved.iter().enumerate() {
-                if y + hudmenu::ROW_SUB_H > bottom {
-                    break;
-                }
-                let rr = (x, y, w, hudmenu::ROW_SUB_H);
-                let sub = i18n::t(if sv.autoconnect { "net.autoconnect" } else { "net.manual" });
-                let hov = [(p.hover)(FORGET + i as u32)];
-                let rects = hudmenu::row(cv, p.text, rr, &Row { icon: "ui/lock", title: &sv.ssid, sub: Some(sub), action: !busy, hover: (p.hover)(SAVED + i as u32), buttons: &["ui/trash"], button_hover: &hov, ..Default::default() });
-                self.zones.push((rr, SAVED + i as u32));
-                self.zones.push((rects[0], FORGET + i as u32));
-                y += hudmenu::ROW_SUB_H;
+            for (i, n) in s.networks.iter().enumerate() {
+                let connecting = self.sh.is_busy(&format!("connect:{}", n.ssid));
+                v.push(Part::Row(Self::line(&s, i, n, busy, connecting)));
+            }
+            let saved = Self::visible_saved(&s);
+            if !saved.is_empty() {
+                v.push(Part::Heading(i18n::t("net.saved").into(), Vec::new()));
+            }
+            for (i, p) in saved.into_iter().enumerate() {
+                let i = i as u32;
+                let value = if p.autoconnect { String::new() } else { i18n::t("net.manual").to_string() };
+                v.push(Part::Row(Line { id: SAVED + i, icon: "ui/lock", title: p.ssid, value, action: !busy, buttons: vec![("ui/trash", FORGET + i)], ..Line::default() }));
+            }
+            if !s.wired.is_empty() {
+                v.push(Part::Heading(i18n::t("net.wired").into(), Vec::new()));
+            }
+            for (i, l) in s.wired.iter().enumerate() {
+                let value = join([Some(i18n::t(if l.up { "net.up" } else { "net.down" }).to_string()), l.speed.map(|v| format!("{v} Mb/s"))]);
+                v.push(Part::Row(Line { id: WIRED + i as u32, icon: "hud/ethernet", title: l.name.clone(), value, ..Line::default() }));
             }
         }
-
-        if !s.wired.is_empty() && y + hudmenu::GAP + hudmenu::LABEL_H + hudmenu::ROW_SUB_H <= bottom {
-            y += hudmenu::GAP;
-            hudmenu::label(cv, p.text, x, y, w, i18n::t("net.wired"), None);
-            y += hudmenu::LABEL_H;
-            for l in &s.wired {
-                if y + hudmenu::ROW_SUB_H > bottom {
-                    break;
-                }
-                let sub = [Some(i18n::t(if l.up { "net.up" } else { "net.down" }).to_string()), l.speed.map(|v| format!("{v} Mb/s"))].into_iter().flatten().collect::<Vec<_>>().join(" · ");
-                hudmenu::row(cv, p.text, (x, y, w, hudmenu::ROW_SUB_H), &Row { icon: "hud/ethernet", title: &l.name, sub: Some(&sub), ..Default::default() });
-                y += hudmenu::ROW_SUB_H;
-            }
-        }
+        v.push(Part::Link(SETTINGS, i18n::t("lite.quick.networkSettings").into()));
+        v
     }
 
     fn paint_dialog(&mut self, cv: &mut Canvas, p: &mut Paint) {
@@ -285,11 +197,11 @@ impl Menu for NetworkMenu {
         self.dialog.is_some()
     }
 
-    fn zones(&self) -> &[(R, u32)] {
-        &self.zones
-    }
-
-    fn press(&mut self, id: u32, _x: f32, _y: f32) -> Out {
+    fn press(&mut self, id: u32, _at: Option<f32>) -> Out {
+        if id == SETTINGS {
+            lite_core::bus::send_or_start("lite-settings", "open network");
+            return Out::Close;
+        }
         let Some(s) = self.sh.get() else { return Out::None };
         match id {
             SWITCH => {
@@ -303,6 +215,9 @@ impl Menu for NetworkMenu {
                 });
                 Out::Repaint
             }
+            // Its row is there to look at while something else is being done.
+            id if id >= WIRED => Out::None,
+            id if self.sh.any_busy() && (NET..DISCONNECT).contains(&id) => Out::None,
             SCAN => {
                 self.sh.action("network", "scan".into(), String::new(), || {
                     let mut m = manager()?;
@@ -496,4 +411,68 @@ impl NetworkMenu {
 fn forget_dialog(p: &Saved) -> Confirm {
     let msg = format!("{}\n{}", i18n::tf("net.forgetConfirmTitle", &[("name", &p.ssid)]), i18n::t("net.forgetConfirmBody"));
     Confirm::new(msg, i18n::t("common.forget"), i18n::t("common.cancel"), true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lite_sys::wifi::Connection;
+
+    fn status() -> Status {
+        let net = |ssid: &str, strength, secured, known, active| Network { ssid: ssid.into(), strength, secured, known, active, security: if secured { "WPA2".into() } else { String::new() }, ..Network::default() };
+        Status {
+            available: true,
+            present: true,
+            enabled: true,
+            hardware_enabled: true,
+            networks: vec![net("Home", 90, true, true, true), net("Library", 60, true, false, false), net("Guests", 40, false, true, false)],
+            connection: Some(Connection { ssid: "Home".into(), strength: 90, security: "WPA2".into(), band: Some("5 GHz"), ip4: Some("192.0.2.7".into()) }),
+            ..Status::default()
+        }
+    }
+
+    #[test]
+    fn the_network_in_use_is_the_figure() {
+        i18n::load_str(include_str!("../i18n/en.json"), None);
+        let mut s = status();
+        let f = NetworkMenu::figure(&s, false);
+        assert_eq!((f.value.as_str(), f.sub.as_str(), f.off), ("Home", "Connected · excellent signal", false));
+        assert_eq!(f.switch, Some(Switch { id: SWITCH, on: true, disabled: false }));
+        // Off, no adapter, nobody to ask: why, and a switch that cannot be pressed when
+        // it would do nothing.
+        s.connection = None;
+        s.enabled = false;
+        assert!(NetworkMenu::figure(&s, false).off);
+        assert_eq!(NetworkMenu::figure(&s, false).sub, "Wi-Fi is off");
+        assert!(!NetworkMenu::figure(&s, false).switch.unwrap().disabled);
+        s.present = false;
+        assert_eq!(NetworkMenu::figure(&s, false).sub, "No Wi-Fi hardware");
+        assert!(NetworkMenu::figure(&s, false).switch.unwrap().disabled);
+        let gone = Status { reason: "no manager runs".into(), ..Status::default() };
+        assert_eq!(NetworkMenu::figure(&gone, false).sub, "no manager runs");
+    }
+
+    #[test]
+    fn the_rows_say_what_can_be_done() {
+        i18n::load_str(include_str!("../i18n/en.json"), None);
+        let s = status();
+        let home = NetworkMenu::line(&s, 0, &s.networks[0], false, false);
+        assert!(home.selected && !home.action && home.buttons.len() == 1, "not saved: nothing to forget");
+        assert_eq!(home.sub, "WPA2 · 192.0.2.7");
+        let library = NetworkMenu::line(&s, 1, &s.networks[1], false, false);
+        assert!(library.lock && library.action && library.value.is_empty());
+        let guests = NetworkMenu::line(&s, 2, &s.networks[2], true, false);
+        assert!(!guests.lock && !guests.action && guests.value == "Saved");
+    }
+
+    #[test]
+    fn a_menu_with_no_manager_still_leads_to_the_settings() {
+        let mut m = NetworkMenu::new();
+        assert!(matches!(&m.parts()[..], [Part::Figure(_)]));
+        *m.sh.snap.lock().unwrap() = Some(Status::default());
+        assert!(matches!(&m.parts()[..], [Part::Figure(_), Part::Link(SETTINGS, _)]));
+        // Switched off: no list, and no advice to look again.
+        *m.sh.snap.lock().unwrap() = Some(Status { available: true, present: true, ..Status::default() });
+        assert!(matches!(&m.parts()[..], [Part::Figure(_), Part::Link(SETTINGS, _)]));
+    }
 }

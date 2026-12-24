@@ -52,6 +52,20 @@ pub fn search_parts(r: R, has_text: bool) -> SearchParts {
     SearchParts { field: (x, r.1, (end - x).max(20.0), r.3), clear }
 }
 
+/// The pill of a search bar and its magnifier, for one with another field inside
+/// ([`search_parts`] says where).
+pub fn search_ground(cv: &mut Canvas, r: R, focused: bool, hover: f32) {
+    let th = theme::current();
+    let radius = super::radius(r.3);
+    if focused {
+        super::frame(cv, r, radius, true);
+    } else {
+        fill_rrect(cv, r.0, r.1, r.2, r.3, radius, mix(th.color("control.search"), th.color("control.search_hover"), hover));
+    }
+    let icon = if focused { th.color("palette.text") } else { th.color("palette.muted") };
+    icons::search(cv, r.0 + GLASS, r.1 + r.3 / 2.0, 16.0, icon);
+}
+
 /// Paints the search bar `f` in `r`, `placeholder` while empty. `hover` is the
 /// pill's hover and `clear_hover` the clear button's (0 to 1). Returns its parts.
 #[allow(clippy::too_many_arguments)]
@@ -60,16 +74,8 @@ pub fn search_bar(cv: &mut Canvas, text: &mut Text, r: R, f: &TextField, placeho
     if !cv.visible(r.0, r.1, r.2, r.3) {
         return parts;
     }
+    search_ground(cv, r, f.focused && !access::elsewhere(), hover);
     let th = theme::current();
-    let radius = super::radius(r.3);
-    let focused = f.focused && !access::elsewhere();
-    if focused {
-        super::frame(cv, r, radius, true);
-    } else {
-        fill_rrect(cv, r.0, r.1, r.2, r.3, radius, mix(th.color("control.search"), th.color("control.search_hover"), hover));
-    }
-    let icon = if focused { th.color("palette.text") } else { th.color("palette.muted") };
-    icons::search(cv, r.0 + GLASS, r.1 + r.3 / 2.0, 16.0, icon);
     // The placeholder ends in an ellipsis inside the pill, never under the clear
     // button or a control beside it (typed text is clipped by the field).
     access::add(cv, r, || Info::new(Role::Field, placeholder).on(f.focused));

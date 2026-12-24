@@ -26,8 +26,10 @@ const MAX_PIXELS: u64 = 40_000_000;
 pub struct CoverKey {
     pub id: String,
     pub stamp: i64,
+    /// The size on screen in device pixels, and the radius of the corners.
     pub w: u32,
     pub h: u32,
+    pub r: u32,
 }
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
@@ -48,7 +50,7 @@ pub enum Answer {
     Image(ImageKey, Option<Pixmap>),
 }
 
-struct Lru<K> {
+pub struct Lru<K> {
     map: HashMap<K, (Rc<Pixmap>, u64)>,
     bytes: usize,
     budget: usize,
@@ -56,11 +58,11 @@ struct Lru<K> {
 }
 
 impl<K: Clone + Eq + Hash> Lru<K> {
-    fn new(budget: usize) -> Lru<K> {
+    pub fn new(budget: usize) -> Lru<K> {
         Lru { map: HashMap::new(), bytes: 0, budget, clock: 0 }
     }
 
-    fn get(&mut self, k: &K) -> Option<Rc<Pixmap>> {
+    pub fn get(&mut self, k: &K) -> Option<Rc<Pixmap>> {
         self.clock += 1;
         let c = self.clock;
         self.map.get_mut(k).map(|e| {
@@ -69,7 +71,7 @@ impl<K: Clone + Eq + Hash> Lru<K> {
         })
     }
 
-    fn put(&mut self, k: K, p: Pixmap) {
+    pub fn put(&mut self, k: K, p: Pixmap) {
         self.clock += 1;
         self.bytes += p.data().len();
         if let Some((old, _)) = self.map.insert(k, (Rc::new(p), self.clock)) {
@@ -128,6 +130,15 @@ impl Pictures {
             self.worker.send(Job::Cover(key.clone(), path.to_path_buf()));
         }
         None
+    }
+
+    /// The cover of a book without one: LiteAura's gradient in the hue of its title.
+    pub fn blank(&mut self, key: &CoverKey, title: &str) -> Option<Rc<Pixmap>> {
+        if let Some(p) = self.covers.get(key) {
+            return Some(p);
+        }
+        self.covers.put(key.clone(), crate::widget::placeholder(crate::widget::hue_for(title) as f32, key.w, key.h, key.r as f32)?);
+        self.covers.get(key)
     }
 
     pub fn image(&mut self, key: &ImageKey) -> Option<Rc<Pixmap>> {
@@ -207,7 +218,16 @@ pub fn covers_dir() -> PathBuf {
 }
 
 fn cover_file(k: &CoverKey) -> PathBuf {
-    covers_dir().join(format!("{}-{}-{}x{}.rgba", k.id, k.stamp, k.w, k.h))
+    covers_dir().join(format!("{}-{}-{}x{}r{}.rgba", k.id, k.stamp, k.w, k.h, k.r))
+}
+
+/// Covers smaller than this (the one in the bar) are not kept on disk.
+const KEPT: u32 = 64;
+
+/// The whole cover of a book, for the head of the page.
+pub fn whole(path: &Path) -> Option<Pixmap> {
+    let (_, bytes) = book::open(path).ok()?.cover_bytes()?;
+    premultiplied(decode(&bytes, 1600)?.to_rgba8())
 }
 
 /// A cover at its box size: from the disk cache, else from the book.
@@ -223,7 +243,10 @@ pub fn cover(k: &CoverKey, path: &Path) -> Option<Pixmap> {
     let (_, bytes) = b.cover_bytes()?;
     let img = decode(&bytes, k.w.max(k.h) * 2)?;
     let mut pm = cover_fit(&img, k.w, k.h)?;
-    lite_ui::canvas::round_corners(&mut pm, 6.0);
+    lite_ui::canvas::round_corners(&mut pm, k.r as f32);
+    if k.w < KEPT {
+        return Some(pm);
+    }
     let mut out = Vec::with_capacity(8 + pm.data().len());
     out.extend_from_slice(&k.w.to_le_bytes());
     out.extend_from_slice(&k.h.to_le_bytes());

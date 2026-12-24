@@ -58,5 +58,19 @@
   "lite.office.unlock": "Atverti",
   "lite.office.wrongPassword": "Neteisingas slaptažodis.",
   "lite.office.weekdays": "pirmadienis,antradienis,trečiadienis,ketvirtadienis,penktadienis,šeštadienis,sekmadienis",
-  "lite.office.months": "sausio,vasario,kovo,balandžio,gegužės,birželio,liepos,rugpjūčio,rugsėjo,spalio,lapkričio,gruodžio"
+  "lite.office.months": "sausio,vasario,kovo,balandžio,gegužės,birželio,liepos,rugpjūčio,rugsėjo,spalio,lapkričio,gruodžio",
+  "lite.office.monthsShort": "saus.,vas.,kov.,bal.,geg.,birž.,liep.,rugp.,rugs.,spal.,lapkr.,gruod.",
+  "lite.office.weekdaysShort": "Pr,An,Tr,Kt,Pn,Št,Sk",
+  "lite.office.titleOnly": "Tik pavadinimas",
+  "lite.office.centeredText": "Centruotas tekstas",
+  "lite.office.hideSlide": "Slėpti skaidrę",
+  "lite.office.hideRows": "Slėpti eilutes",
+  "lite.office.showRows": "Rodyti eilutes",
+  "lite.office.hideColumns": "Slėpti stulpelius",
+  "lite.office.showColumns": "Rodyti stulpelius",
+  "lite.office.openLink": "Atverti nuorodą",
+  "lite.office.linkFailed": "Šios nuorodos atverti nepavyksta",
+  "lite.office.notAllowed": "Šis langelis nepriima tokios reikšmės",
+  "lite.office.chart.radar": "Radaro",
+  "lite.office.chart.scatter": "Sklaidos"
 }

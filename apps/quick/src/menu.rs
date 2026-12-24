@@ -5,8 +5,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use lite_core::bus;
+use lite_ui::hudmenu::{Figure, Part};
 use lite_ui::keys::Key;
-use lite_ui::{inside, Canvas, Text, R};
+use lite_ui::{Canvas, Text, R};
 
 /// What a press or a key asks of the host.
 pub enum Out {
@@ -19,33 +20,20 @@ pub enum Out {
     Toast(String, bool),
 }
 
-/// What the host lends a menu while painting.
+/// What the host lends a dialog while painting.
 pub struct Paint<'a> {
     pub text: &'a mut Text,
-    /// The hover of a zone id, 0..1.
-    pub hover: &'a dyn Fn(u32) -> f32,
-    /// The spinner's angle now.
-    pub spin: f32,
     /// The surface size.
     pub win: (f32, f32),
 }
 
 pub trait Menu {
-    /// The popup width.
-    fn width(&self) -> f32 {
-        lite_ui::hudmenu::WIDE
-    }
+    /// What it shows now, from the top. The host lays it out, paints what changed and
+    /// tells which id was pressed.
+    fn parts(&mut self) -> Vec<Part>;
 
-    /// Whether the popup's right edge lines up with its bar button (else centered).
-    fn right_aligned(&self) -> bool {
-        true
-    }
-
-    /// The popup height for the current state, at most `max`.
-    fn height(&mut self, text: &Text, max: f32) -> f32;
-
-    /// Paints the popup at `r` and records its zones.
-    fn paint(&mut self, cv: &mut Canvas, p: &mut Paint, r: R);
+    /// Paints a [`Part::Own`] in `r`.
+    fn own(&self, _cv: &mut Canvas, _text: &mut Text, _id: u32, _r: R, _hover: &dyn Fn(u32) -> f32) {}
 
     /// A dialog over everything (a passphrase, a confirmation), painted last.
     fn paint_dialog(&mut self, _cv: &mut Canvas, _p: &mut Paint) {}
@@ -55,10 +43,8 @@ pub trait Menu {
         false
     }
 
-    /// The clickable zones painted last, as (rectangle, id).
-    fn zones(&self) -> &[(R, u32)];
-
-    fn press(&mut self, id: u32, x: f32, y: f32) -> Out;
+    /// `id` was pressed; `at`: where along it, 0 to 1, when it is a slider.
+    fn press(&mut self, id: u32, at: Option<f32>) -> Out;
 
     /// A press while a dialog is up.
     fn press_dialog(&mut self, _text: &Text, _x: f32, _y: f32) -> Out {
@@ -66,11 +52,11 @@ pub trait Menu {
     }
 
     /// The pointer moved while pressed (a slider).
-    fn drag(&mut self, _x: f32) -> Out {
+    fn drag(&mut self, _at: f32) -> Out {
         Out::None
     }
 
-    fn release(&mut self, _x: f32) -> Out {
+    fn release(&mut self, _at: f32) -> Out {
         Out::None
     }
 
@@ -113,6 +99,12 @@ pub trait Menu {
     fn toasts(&mut self) -> Vec<(String, bool)> {
         Vec::new()
     }
+}
+
+/// The figure of a menu with nothing beside it: words, a line under them, `off` when
+/// there is nothing in use.
+pub fn figure(value: &str, unit: &str, sub: String, off: bool) -> Part {
+    Part::Figure(Figure { value: value.into(), unit: unit.into(), sub, off, ..Figure::default() })
 }
 
 /// Wakes the panel host from a worker thread: `refresh <menu>`.
@@ -194,9 +186,4 @@ impl<S: Clone + Send + 'static> Shared<S> {
     pub fn take_results(&self) -> Vec<(String, bool)> {
         self.results.lock().map(|mut v| std::mem::take(&mut *v)).unwrap_or_default()
     }
-}
-
-/// The zone of `zones` under `(x, y)`; the last painted wins.
-pub fn hit(zones: &[(R, u32)], x: f32, y: f32) -> Option<u32> {
-    zones.iter().rev().find(|(r, _)| inside(*r, x, y)).map(|(_, id)| *id)
 }

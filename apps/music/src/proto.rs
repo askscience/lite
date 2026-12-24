@@ -13,7 +13,7 @@ use serde_json::Value;
 /// The player's bus name.
 pub const PLAYER: &str = "lite-music-player";
 /// Apps the player always tells about a change.
-pub const LISTENERS: [&str; 2] = ["lite-music", "lite-music-widgets"];
+pub const LISTENERS: [&str; 3] = ["lite-music", "lite-music-widgets", "lite-dock"];
 /// A datagram is at most 8 KB: a longer payload goes through a file.
 const INLINE_MAX: usize = 7000;
 

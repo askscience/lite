@@ -3,6 +3,8 @@
 //! chosen one. The app keeps the objects; this module works in the page's units and
 //! is told how many pixels one is.
 
+use resvg::tiny_skia::{PathBuilder, Stroke, Transform};
+
 use crate::canvas::{fill_circle, fill_rect, Canvas};
 use crate::{theme, R};
 
@@ -146,6 +148,48 @@ pub fn paint(cv: &mut Canvas, r: R, line: bool) {
     }
 }
 
+/// The same turned by `angle` degrees about its middle; without `handles` it can only
+/// be moved.
+pub fn paint_turned(cv: &mut Canvas, r: R, line: bool, angle: f32, with_handles: bool) {
+    if angle == 0.0 && with_handles {
+        return paint(cv, r, line);
+    }
+    let accent = theme::current().color("palette.accent");
+    let mid = (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0);
+    let corners = [(r.0, r.1), (r.0 + r.2, r.1), (r.0 + r.2, r.1 + r.3), (r.0, r.1 + r.3)].map(|p| turned(p, mid, angle));
+    let mut b = PathBuilder::new();
+    b.move_to(corners[0].0, corners[0].1);
+    if line {
+        b.line_to(corners[2].0, corners[2].1);
+    } else {
+        corners[1..].iter().for_each(|p| b.line_to(p.0, p.1));
+        b.close();
+    }
+    if let Some(p) = b.finish() {
+        cv.stroke_path(&p, &crate::canvas::paint(accent), &Stroke::default(), Transform::identity(), None);
+    }
+    for (_, x, y) in handles(r, line).into_iter().filter(|_| with_handles) {
+        let (x, y) = turned((x, y), mid, angle);
+        fill_circle(cv, x, y, 5.5, accent);
+        fill_circle(cv, x, y, 3.5, resvg::tiny_skia::Color::WHITE);
+    }
+}
+
+/// `p` turned by `angle` degrees clockwise about `mid`.
+pub fn turned(p: (f32, f32), mid: (f32, f32), angle: f32) -> (f32, f32) {
+    let (sn, cs) = angle.to_radians().sin_cos();
+    let (x, y) = (p.0 - mid.0, p.1 - mid.1);
+    (mid.0 + x * cs - y * sn, mid.1 + x * sn + y * cs)
+}
+
+/// `now` is `was` sized in its own directions while it stands turned by `angle`: put so
+/// that the side that was not dragged stays where it was.
+pub fn settled(was: R, now: R, angle: f32) -> R {
+    let mid = |r: R| (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0);
+    let c = turned(mid(now), mid(was), angle);
+    (c.0 - now.2 / 2.0, c.1 - now.3 / 2.0, now.2, now.3)
+}
+
 /// The guides being snapped to, over a page shown at `page` with `z` pixels a unit.
 pub fn paint_guides(cv: &mut Canvas, page: R, z: f32, guides: &[Guide]) {
     let c = theme::current().color("palette.accent");
@@ -187,6 +231,18 @@ mod tests {
         assert_eq!(g, vec![(true, 320.0)]);
         assert_eq!(moved(O, 117.0, 3.0, PAGE, &[], 0.0).0, (217.0, 103.0, 200.0, 100.0));
         assert_eq!(moved(O, 3.0, 0.0, PAGE, &[(105.0, 300.0, 10.0, 10.0)], 6.0).0 .0, 105.0);
+    }
+
+    #[test]
+    fn a_turned_object_keeps_its_other_side() {
+        let near = |a: (f32, f32), b: (f32, f32)| (a.0 - b.0).abs() < 0.01 && (a.1 - b.1).abs() < 0.01;
+        assert!(near(turned((10.0, 0.0), (0.0, 0.0), 90.0), (0.0, 10.0)));
+        // Made wider to the right, standing on its end: the top stays.
+        let was = (100.0, 100.0, 100.0, 40.0);
+        let r = settled(was, (100.0, 100.0, 160.0, 40.0), 90.0);
+        let top = |r: R| turned((r.0, r.1 + r.3 / 2.0), (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0), 90.0);
+        assert!(near(top(was), top(r)) && (r.2, r.3) == (160.0, 40.0), "{r:?}");
+        assert_eq!(settled(was, (90.0, 100.0, 110.0, 40.0), 0.0), (90.0, 100.0, 110.0, 40.0));
     }
 
     #[test]

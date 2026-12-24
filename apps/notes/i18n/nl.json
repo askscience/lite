@@ -127,5 +127,7 @@
   "plugin.notes.date.months": "jan,feb,mrt,apr,mei,jun,jul,aug,sep,okt,nov,dec",
   "plugin.notes.toast.exported": "Opgeslagen in {path}",
   "plugin.notes.confirm.cancel": "Annuleren",
-  "plugin.notes.view.pinned": "Vastgezet"
+  "plugin.notes.view.pinned": "Vastgezet",
+  "lite.notes.back": "Terug",
+  "lite.notes.edited.today": "Vandaag om {time} bewerkt"
 }

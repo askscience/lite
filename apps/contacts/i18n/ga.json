@@ -181,5 +181,13 @@
   "plugin.contacts.count.contacts.many": "{count} dteagmhálaí",
   "plugin.contacts.notify.birthdayAge.two": "Tá {name} {count} bhliain d'aois inniu",
   "plugin.contacts.notify.birthdayAge.few": "Tá {name} {count} bliana d'aois inniu",
-  "plugin.contacts.notify.birthdayAge.many": "Tá {name} {count} mbliana d'aois inniu"
+  "plugin.contacts.notify.birthdayAge.many": "Tá {name} {count} mbliana d'aois inniu",
+  "lite.contacts.back": "Ar ais",
+  "lite.contacts.write": "Scríobh ríomhphost",
+  "lite.contacts.birthday.today": "Breithlá, inniu",
+  "lite.contacts.birthday.in.one": "Breithlá, i gceann {count} lá",
+  "lite.contacts.birthday.in.two": "Breithlá, i gceann {count} lá",
+  "lite.contacts.birthday.in.few": "Breithlá, i gceann {count} lá",
+  "lite.contacts.birthday.in.many": "Breithlá, i gceann {count} lá",
+  "lite.contacts.birthday.in.other": "Breithlá, i gceann {count} lá"
 }

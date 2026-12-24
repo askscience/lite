@@ -127,7 +127,16 @@ pub struct Entry {
     pub id: String,
     pub title: String,
     pub preview: String,
+    /// The apps it used, by name.
+    pub apps: Vec<String>,
     pub updated: u64,
+}
+
+impl Entry {
+    /// What stands under its title: the apps it used, else the last thing said.
+    pub fn small(&self) -> String {
+        if self.apps.is_empty() { self.preview.clone() } else { self.apps.join(", ") }
+    }
 }
 
 pub fn now() -> u64 {
@@ -178,6 +187,18 @@ impl Conversation {
         let s = last.map(|r| r.text.as_str()).unwrap_or("");
         let one: String = s.split_whitespace().collect::<Vec<_>>().join(" ");
         one.chars().take(90).collect()
+    }
+
+    /// The names of the apps it used, in order.
+    pub fn used(&self) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for l in self.rows.iter().filter(|r| r.kind == Kind::Tool).filter_map(|r| r.data["app_label"].as_str()) {
+            if !l.is_empty() && !out.iter().any(|o| o == l) {
+                out.push(l.to_string());
+            }
+        }
+        out.truncate(4);
+        out
     }
 
     /// The title, else the start of the first message (LiteAura's fallback).
@@ -238,7 +259,7 @@ impl Conversation {
         write_private(&chat_path(&self.id), &data);
         let mut list = list();
         list.retain(|e| e.id != self.id);
-        list.insert(0, Entry { id: self.id.clone(), title: self.shown_title(), preview: self.preview(), updated: self.updated });
+        list.insert(0, Entry { id: self.id.clone(), title: self.shown_title(), preview: self.preview(), apps: self.used(), updated: self.updated });
         save_list(&list);
     }
 }
@@ -267,6 +288,7 @@ pub fn list() -> Vec<Entry> {
                 id: e.get("id")?.as_str()?.to_string(),
                 title: e.get("title").and_then(Value::as_str).unwrap_or("").to_string(),
                 preview: e.get("preview").and_then(Value::as_str).unwrap_or("").to_string(),
+                apps: e.get("apps").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default(),
                 updated: e.get("updated").and_then(Value::as_u64).unwrap_or(0),
             })
         })
@@ -276,7 +298,7 @@ pub fn list() -> Vec<Entry> {
 }
 
 fn save_list(list: &[Entry]) {
-    let items: Vec<Value> = list.iter().map(|e| json!({"id": e.id, "title": e.title, "preview": e.preview, "updated": e.updated})).collect();
+    let items: Vec<Value> = list.iter().map(|e| json!({"id": e.id, "title": e.title, "preview": e.preview, "apps": e.apps, "updated": e.updated})).collect();
     write_private(&list_path(), &serde_json::to_vec(&items).unwrap_or_default());
 }
 

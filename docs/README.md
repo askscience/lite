@@ -26,7 +26,8 @@ package each part, and how to install the whole session.
 | [install.md](install.md) | installing the session on a machine |
 | [session.md](session.md) | session start, sway config, login screen |
 | [lock.md](lock.md) | the lock screen: how it stays locked, how the password is checked, the way back in |
-| [sync.md](sync.md) | sync between a person's computers: what travels, who sees what, pairing, keys, merging, threats |
+| [sync.md](sync.md) | sync between a person's computers: what travels, who sees what, pairing, keys, merging, the browser, threats |
+| [sync-server.md](sync-server.md) | a server of one's own that keeps the sealed documents: setting it up, what it can see |
 | [configuration.md](configuration.md) | user files and environment variables |
 | [theming.md](theming.md) | colors and looks: where they live today |
 | [icons.md](icons.md) | the icon library: sets, names, resolution, tint, caches |

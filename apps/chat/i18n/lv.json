@@ -90,5 +90,15 @@
   "voice.recognitionFailed": "Runas atpazīšana neizdevās",
   "voice.playbackUnavailable": "Balss atskaņošana nav pieejama",
   "voice.unavailable": "Balss nav pieejama. Joprojām varat pieskarties, lai rakstītu",
-  "common.downloadingModel": "Lejupielādē {model} modeli… {percent}%"
+  "common.downloadingModel": "Lejupielādē {model} modeli… {percent}%",
+  "lite.chat.search": "Meklēt sarunās",
+  "lite.chat.attach": "Pievienot failus",
+  "lite.chat.dock": "Piestiprināt sānos",
+  "lite.chat.day.today": "Šodien",
+  "lite.chat.day.yesterday": "Vakar",
+  "lite.chat.day.week": "Šonedēļ",
+  "lite.chat.day.earlier": "Agrāk",
+  "lite.chat.back": "Atpakaļ",
+  "lite.chat.delete_chat": "Dzēst tērzēšanu",
+  "lite.chat.nothing_found": "Nekas nav atrasts"
 }

@@ -284,5 +284,16 @@
   "plugin.reader.widget.continue": "Jatka lukemista",
   "plugin.reader.widget.empty": "Ei kesken olevaa kirjaa",
   "plugin.reader.widget.openLibrary": "Avaa kirjasto",
-  "plugin.reader.widget.unavailable": "Lukija ei ole käytettävissä"
+  "plugin.reader.widget.unavailable": "Lukija ei ole käytettävissä",
+  "lite.reader.library": "Kirjasto",
+  "lite.reader.store": "Kauppa",
+  "lite.reader.now": "Luet nyt",
+  "lite.reader.yours": "Kirjastosi",
+  "lite.reader.continue": "Jatka",
+  "lite.reader.new": "Uusi",
+  "lite.reader.chapterOf": "luku {n}/{total}",
+  "lite.reader.minutes": "noin {count} minuuttia",
+  "lite.reader.hours.one": "noin {count} tunti",
+  "lite.reader.hours.other": "noin {count} tuntia",
+  "lite.reader.back": "Takaisin"
 }

@@ -211,7 +211,7 @@ impl<'a> Canvas<'a> {
     /// moves its edge by a hair, so a part painted alone would not be the same as in a
     /// whole paint.
     fn whole(&mut self, path: &Path, t: Transform, pad: f32, draw: impl FnOnce(&mut PixmapMut, Transform)) {
-        const MOST: i32 = 256 * 256;
+        const MOST: i32 = 300 * 300;
         let (pw, ph) = (self.pm.width() as i32, self.pm.height() as i32);
         let Some(b) = path.bounds().transform(t) else { return draw(&mut self.pm, t) };
         let (x0, y0) = ((b.left() - pad).floor() as i32, (b.top() - pad).floor() as i32);
@@ -379,6 +379,43 @@ pub fn shade_down(cv: &mut Canvas, r: R, radius: f32, from: f32, color: Color, s
     }
 }
 
+/// The body `r` with corners `radius`, `from` at its top going over to `to` within `over`
+/// px, and `to` below: the ground of a page's menus, in the tone and then the page. One
+/// color for each row of device pixels, mixed as the eye sees them; both colors opaque. In
+/// plain greys ([`crate::tint::grey`]) it is `to` alone.
+pub fn tone_body(cv: &mut Canvas, r: R, radius: f32, over: f32, from: Color, to: Color) {
+    if !cv.visible(r.0, r.1, r.2, r.3) {
+        return;
+    }
+    let from = if crate::tint::grey() { to } else { from };
+    let s = cv.scale();
+    let (x0, y0, x1, y1) = (cv.dev(r.0), cv.dev(r.1), cv.dev(r.0 + r.2), cv.dev(r.1 + r.3));
+    let rad = (radius * s).min((x1 - x0) as f32 / 2.0).min((y1 - y0) as f32 / 2.0).max(0.0);
+    let (top, bottom) = (cv.origin().1, cv.origin().1 + cv.raw_height() as i32);
+    let (a, b) = (crate::color::to_oklab(from), crate::color::to_oklab(to));
+    let plain = from == to;
+    for y in y0.max(top)..y1.min(bottom) {
+        let mid = y as f32 + 0.5;
+        let t = (mid - y0 as f32) / (over * s).max(1.0);
+        let c = if plain || t >= 1.0 { to } else { crate::color::from_oklab([0, 1, 2].map(|i| a[i] + (b[i] - a[i]) * t), 1.0) };
+        // How far into the round of a corner this row is.
+        let dy = (y0 as f32 + rad - mid).max(mid - (y1 as f32 - rad));
+        let mut side = 0;
+        if dy > 0.0 {
+            side = ((rad - (rad * rad - dy * dy).max(0.0).sqrt()).ceil() as i32 + 1).min((x1 - x0) / 2);
+            for i in 0..side {
+                let dx = (rad - i as f32 - 0.5).max(0.0);
+                let part = (rad + 0.5 - (dx * dx + dy * dy).sqrt()).clamp(0.0, 1.0);
+                if part > 0.0 {
+                    blend_px(cv, x0 + i, y, 1, 1, crate::color::fade(c, part));
+                    blend_px(cv, x1 - 1 - i, y, 1, 1, crate::color::fade(c, part));
+                }
+            }
+        }
+        blend_px(cv, x0 + side, y, x1 - x0 - 2 * side, 1, c);
+    }
+}
+
 /// Writes `px` over every pixel of `area` (premultiplied RGBA). Sixteen bytes per
 /// store: a `copy_from_slice` of four bytes is a call of memcpy for every pixel,
 /// which was most of the time of a full repaint on the netbook.
@@ -410,12 +447,17 @@ fn blend_px(cv: &mut Canvas, x: i32, y: i32, w: i32, h: i32, c: Color) {
         return;
     }
     let p = c.premultiply().to_color_u8();
+    // A clear color changes nothing: a menu's backdrop is one, as large as the screen.
+    if p.alpha() == 0 {
+        return;
+    }
     let src = [p.red(), p.green(), p.blue(), p.alpha()];
     let inv = 255 - p.alpha() as u16;
     let stride = rw as usize * 4;
     let data = cv.data_mut();
     // 16 bytes (4 pixels) per step, in 16-bit lanes: the compiler turns this into
-    // SSE2 multiplies (pmullw), which every x86-64 CPU has.
+    // SSE2 multiplies (pmullw), which every x86-64 CPU has. One short loop for each step
+    // over copies: written as one over the line itself, half of it stayed byte by byte.
     let mut src16 = [0u8; 16];
     for (i, b) in src16.iter_mut().enumerate() {
         *b = src[i & 3];
@@ -426,15 +468,21 @@ fn blend_px(cv: &mut Canvas, x: i32, y: i32, w: i32, h: i32, c: Color) {
             fill_px(line, src);
             continue;
         }
-        let mut chunks = line.chunks_exact_mut(16);
-        for c in &mut chunks {
-            let c: &mut [u8; 16] = c.try_into().unwrap();
+        let (chunks, rest) = line.as_chunks_mut::<16>();
+        for c in chunks {
+            // Counted loops over arrays: what an iterator does here stays a call.
+            let (under, mut t) = (*c, [0u16; 16]);
             for j in 0..16 {
-                let t = c[j] as u16 * inv + 128;
-                c[j] = src16[j].wrapping_add(((t + (t >> 8)) >> 8) as u8);
+                t[j] = under[j] as u16 * inv + 128;
+            }
+            for t in &mut t {
+                *t = (*t + (*t >> 8)) >> 8;
+            }
+            for j in 0..16 {
+                c[j] = (t[j] as u8).wrapping_add(src16[j]);
             }
         }
-        for (j, b) in chunks.into_remainder().iter_mut().enumerate() {
+        for (j, b) in rest.iter_mut().enumerate() {
             let t = *b as u16 * inv + 128;
             *b = src[j & 3].wrapping_add(((t + (t >> 8)) >> 8) as u8);
         }
@@ -774,10 +822,19 @@ pub fn soft_shadow(cv: &mut Canvas, body: (f32, f32, f32, f32, f32), spread: f32
     let shadow_body = (x, y + dy, w, h, r);
     let stride = cw as usize * 4;
     let data = cv.pm.data_mut();
+    // Off the corners the darkness is that of the pixel beside it, along the top and the
+    // bottom, or of the one above, along the sides; and a ground of one color takes it the
+    // same way. What came out there is written again: three pixels of four on a popup.
+    let (mx0, mx1) = ((x + rr + 1.0) * s - ox, (x + w - rr - 1.0) * s - ox);
+    let (my0, my1) = ((y + dy.max(0.0) + rr + 1.0) * s - oy, (y + dy.min(0.0) + h - rr - 1.0) * s - oy);
+    let word = |p: &[u8]| u32::from_ne_bytes([p[0], p[1], p[2], p[3]]);
+    let mut above: Vec<Option<(u32, u32)>> = vec![None; (i1 - i0) as usize];
     for j in j0..j1 {
         let fy = j as f32 + 0.5;
         let py = (fy + oy) / s;
         let row = j as usize * stride;
+        let along = fy > my0 && fy < my1;
+        let mut beside: Option<(u32, u32)> = None;
         let mut i = i0;
         while i < i1 {
             let fx = i as f32 + 0.5;
@@ -787,9 +844,21 @@ pub fn soft_shadow(cv: &mut Canvas, body: (f32, f32, f32, f32, f32), spread: f32
                 i = (end.floor() as i32).max(i + 1);
                 continue;
             }
+            let k = row + i as usize * 4;
+            let before = word(&data[k..k + 4]);
+            let level = fx > mx0 && fx < mx1;
+            let known = if along { &mut above[(i - i0) as usize] } else { &mut beside };
+            if let Some((_, after)) = known.filter(|n| (along || level) && n.0 == before) {
+                data[k..k + 4].copy_from_slice(&after.to_ne_bytes());
+                i += 1;
+                continue;
+            }
             let px = (fx + ox) / s;
             let d = rrect_distance(px, py, shadow_body);
             if d >= spread {
+                if along || level {
+                    *known = Some((before, before));
+                }
                 i += 1;
                 continue;
             }
@@ -798,7 +867,6 @@ pub fn soft_shadow(cv: &mut Canvas, body: (f32, f32, f32, f32, f32), spread: f32
             let inside = (0.5 - rrect_distance(px, py, body) * s).clamp(0.0, 1.0);
             a *= 1.0 - inside;
             if a > 0.5 / 255.0 {
-                let k = row + i as usize * 4;
                 let px = &mut data[k..k + 4];
                 let keep = 1.0 - a;
                 let blend = |d: u8, sc: f32| (d as f32 * keep + sc * a * 255.0 + 0.5).min(255.0) as u8;
@@ -806,6 +874,9 @@ pub fn soft_shadow(cv: &mut Canvas, body: (f32, f32, f32, f32, f32), spread: f32
                 px[1] = blend(px[1], src.1);
                 px[2] = blend(px[2], src.2);
                 px[3] = blend(px[3], 1.0);
+            }
+            if along || level {
+                *known = Some((before, word(&data[k..k + 4])));
             }
             i += 1;
         }
@@ -837,6 +908,37 @@ mod tests {
         set_paint_target(2.0, 3072, 1920);
         set_paint_target(2.0, 300, 200);
         assert_eq!(picture_budget(6 << 20), 3072 * 1920 * 4 * 2);
+    }
+
+    /// What the shadow takes over from the pixel beside or above is what it would have
+    /// computed: every pixel is that of a canvas which shows nothing else.
+    #[test]
+    fn a_shadow_is_the_same_pixel_by_pixel() {
+        let (w, h) = (90u32, 100u32);
+        for (body, spread, dy, scale) in [((20.0, 18.0, 44.0, 50.0, 10.0), 16.0, 5.0, 1.0), ((20.5, 20.3, 40.0, 46.0, 0.0), 12.0, -3.0, 1.0), ((14.0, 12.0, 16.0, 20.0, 4.0), 8.0, 2.0, 1.5)] {
+            let shade = Color::from_rgba8(10, 20, 40, 120);
+            let mut pm = Pixmap::new(w, h).unwrap();
+            // Clear, then two colors in stripes both ways.
+            for (i, p) in pm.data_mut().chunks_exact_mut(4).enumerate() {
+                let (x, y) = (i as u32 % w, i as u32 / w);
+                if x > 25 && (x / 7 + y / 5) % 3 != 0 {
+                    p.copy_from_slice(if y > 70 { &[90, 60, 30, 255] } else { &[20, 30, 10, 90] });
+                }
+            }
+            let base = pm.clone();
+            let size = ((w as f32 / scale) as u32, (h as f32 / scale) as u32);
+            soft_shadow(&mut Canvas::scaled(pm.as_mut(), 0, 0, size.0, size.1, scale), body, spread, dy, shade);
+            assert!(pm.data() != base.data());
+            let mut one = Pixmap::new(1, 1).unwrap();
+            for y in 0..h {
+                for x in 0..w {
+                    let at = ((y * w + x) * 4) as usize;
+                    one.data_mut().copy_from_slice(&base.data()[at..at + 4]);
+                    soft_shadow(&mut Canvas::scaled(one.as_mut(), x, y, size.0, size.1, scale), body, spread, dy, shade);
+                    assert_eq!(one.data(), &pm.data()[at..at + 4], "{x},{y} of {body:?}");
+                }
+            }
+        }
     }
 
     #[test]
@@ -997,6 +1099,49 @@ mod tests {
             }
         }
     }
+
+    /// A color over whole pixels: each byte as the formula has it, also at the end of a row
+    /// that is no multiple of the step, and nothing at all for a clear one.
+    #[test]
+    fn a_color_is_laid_byte_by_byte_the_same() {
+        let ground: Vec<u8> = (0..11 * 3).flat_map(|i| [(i * 7) as u8, (i * 5) as u8, i as u8, 255]).collect();
+        for a in [0u8, 1, 40, 128, 254, 255] {
+            let mut pm = Pixmap::from_vec(ground.clone(), resvg::tiny_skia::IntSize::from_wh(11, 3).unwrap()).unwrap();
+            let c = Color::from_rgba8(200, 90, 30, a);
+            blend_px(&mut Canvas::new(pm.as_mut(), 0, 0, 11, 3), 0, 0, 11, 3, c);
+            let p = c.premultiply().to_color_u8();
+            let s = [p.red(), p.green(), p.blue(), p.alpha()];
+            for (i, (now, was)) in pm.data().iter().zip(&ground).enumerate() {
+                let t = *was as u32 * (255 - a as u32) + 128;
+                assert_eq!(*now as u32, s[i & 3] as u32 + ((t + (t >> 8)) >> 8), "byte {i} at {a}");
+            }
+        }
+    }
+}
+
+/// Runs `draw` on a canvas of `w`×`h` of its own and lays it with its middle at
+/// (`cx`, `cy`), turned `degrees` to the left. A quarter turn stays sharp.
+pub fn turned(cv: &mut Canvas, (w, h): (f32, f32), (cx, cy): (f32, f32), degrees: f32, draw: impl FnOnce(&mut Canvas)) {
+    let reach = (w * w + h * h).sqrt() / 2.0 + 1.0;
+    if !cv.visible(cx - reach, cy - reach, 2.0 * reach, 2.0 * reach) {
+        return;
+    }
+    let s = cv.scale();
+    let (pw, ph) = ((w * s).ceil().max(1.0), (h * s).ceil().max(1.0));
+    if pw > 8192.0 || ph > 8192.0 {
+        return;
+    }
+    let Some(mut layer) = Pixmap::new(pw as u32, ph as u32) else { return };
+    draw(&mut Canvas::scaled(layer.as_mut(), 0, 0, w.ceil() as u32, h.ceil() as u32, s));
+    let (mut x, mut y) = (cx * s - cv.ox, cy * s - cv.oy);
+    let quarter = degrees.rem_euclid(180.0) == 90.0;
+    if quarter {
+        // Its edges on whole pixels.
+        (x, y) = ((x - ph / 2.0).round() + ph / 2.0, (y - pw / 2.0).round() + pw / 2.0);
+    }
+    let t = Transform::from_translate(-pw / 2.0, -ph / 2.0).post_concat(Transform::from_rotate(-degrees)).post_translate(x, y);
+    let paint = PixmapPaint { quality: if quarter { FilterQuality::Nearest } else { FilterQuality::Bilinear }, ..PixmapPaint::default() };
+    cv.pm.draw_pixmap(0, 0, layer.as_ref(), &paint, t, None);
 }
 
 /// Runs `draw` on the part of `cv` inside `r` (surface pixels). For content that

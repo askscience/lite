@@ -292,5 +292,18 @@
   "plugin.reader.widget.continue": "Tęsti skaitymą",
   "plugin.reader.widget.empty": "Nėra pradėtos knygos",
   "plugin.reader.widget.openLibrary": "Atverti biblioteką",
-  "plugin.reader.widget.unavailable": "Skaityklė nepasiekiama"
+  "plugin.reader.widget.unavailable": "Skaityklė nepasiekiama",
+  "lite.reader.library": "Biblioteka",
+  "lite.reader.store": "Parduotuvė",
+  "lite.reader.now": "Skaitote",
+  "lite.reader.yours": "Jūsų biblioteka",
+  "lite.reader.continue": "Tęsti",
+  "lite.reader.new": "Nauja",
+  "lite.reader.chapterOf": "{n} skyrius iš {total}",
+  "lite.reader.minutes": "apie {count} min.",
+  "lite.reader.hours.one": "apie {count} valandą",
+  "lite.reader.hours.few": "apie {count} valandas",
+  "lite.reader.hours.many": "apie {count} valandos",
+  "lite.reader.hours.other": "apie {count} valandų",
+  "lite.reader.back": "Atgal"
 }

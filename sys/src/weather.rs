@@ -1,5 +1,5 @@
 //! The weather at the user's place, as LiteAura's top bar shows it: Open-Meteo's
-//! current conditions and five days, with the place's time zone.
+//! current conditions, the next hours and five days, with the place's time zone.
 //!
 //! The place is `~/.config/lite/weather.conf` (`place = Rome`, or `latitude` and
 //! `longitude`), else the system time zone's city (`Europe/Rome` is Rome), found
@@ -14,6 +14,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 
+/// How many hours of a reading are kept: enough for the next few also when it is old.
+pub const HOURS: usize = 36;
+
 /// How old a reading may be before the bar fetches a new one.
 pub const MAX_AGE: Duration = Duration::from_secs(30 * 60);
 
@@ -27,6 +30,16 @@ pub struct Day {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct Hour {
+    /// "YYYY-MM-DDTHH:MM" at the place.
+    pub time: String,
+    pub code: i64,
+    pub temp: Option<f64>,
+    /// The sun is up.
+    pub day: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct Weather {
     pub place: String,
     pub lat: f64,
@@ -35,6 +48,12 @@ pub struct Weather {
     pub timezone: Option<String>,
     pub code: i64,
     pub temp: Option<f64>,
+    /// What it feels like.
+    pub feels: Option<f64>,
+    /// The hours from the reading on, [`HOURS`] at most.
+    pub hourly: Vec<Hour>,
+    /// Seconds the place's clock is ahead of UTC.
+    pub offset: i64,
     pub daily: Vec<Day>,
     /// Unix seconds of the reading.
     pub at: u64,
@@ -72,6 +91,38 @@ pub fn icon(code: i64) -> &'static str {
         95 | 96 | 99 => "insights/weather-storm",
         _ => "insights/weather-cloud",
     }
+}
+
+/// [`icon`] for an hour: a clear night has the moon.
+pub fn hour_icon(h: &Hour) -> &'static str {
+    match h.code {
+        0..=2 if !h.day => "ui/moon",
+        c => icon(c),
+    }
+}
+
+impl Weather {
+    /// The next `n` hours, `now` being the Unix seconds.
+    pub fn next_hours(&self, now: i64, n: usize) -> &[Hour] {
+        let at = local_hour(now + self.offset);
+        let from = self.hourly.iter().position(|h| h.time.as_str() > at.as_str()).unwrap_or(self.hourly.len());
+        &self.hourly[from..(from + n).min(self.hourly.len())]
+    }
+}
+
+/// "YYYY-MM-DDTHH:59" of `secs` counted at a place's own clock: every hour after it is
+/// one to come.
+fn local_hour(secs: i64) -> String {
+    let (days, hour) = (secs.div_euclid(86_400), secs.rem_euclid(86_400) / 3600);
+    // The civil date of a day number (Howard Hinnant's algorithm).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let (d, m) = (doy - (153 * mp + 2) / 5 + 1, if mp < 10 { mp + 3 } else { mp - 9 });
+    format!("{:04}-{m:02}-{d:02}T{hour:02}:59", yoe + era * 400 + (m <= 2) as i64)
 }
 
 /// "21°", or "—" when unknown.
@@ -170,7 +221,9 @@ pub fn stale(w: Option<&Weather>) -> bool {
 pub fn to_json(w: &Weather) -> Value {
     json!({
         "place": w.place, "lat": w.lat, "lon": w.lon, "timezone": w.timezone,
-        "current": { "code": w.code, "temp": w.temp },
+        "current": { "code": w.code, "temp": w.temp, "feels": w.feels },
+        "offset": w.offset,
+        "hourly": w.hourly.iter().map(|h| json!({ "time": h.time, "code": h.code, "temp": h.temp, "day": h.day })).collect::<Vec<_>>(),
         "daily": w.daily.iter().map(|d| json!({ "date": d.date, "code": d.code, "min": d.min, "max": d.max })).collect::<Vec<_>>(),
         "at": w.at,
     })
@@ -184,6 +237,13 @@ pub fn from_json(v: &Value) -> Option<Weather> {
         timezone: v["timezone"].as_str().map(str::to_string),
         code: v["current"]["code"].as_i64().unwrap_or(3),
         temp: v["current"]["temp"].as_f64(),
+        feels: v["current"]["feels"].as_f64(),
+        offset: v["offset"].as_i64().unwrap_or(0),
+        // A cache written before there were any has none.
+        hourly: v["hourly"]
+            .as_array()
+            .map(|a| a.iter().map(|h| Hour { time: h["time"].as_str().unwrap_or("").to_string(), code: h["code"].as_i64().unwrap_or(3), temp: h["temp"].as_f64(), day: h["day"].as_bool().unwrap_or(true) }).collect())
+            .unwrap_or_default(),
         daily: v["daily"]
             .as_array()
             .map(|a| {
@@ -214,6 +274,24 @@ pub fn parse_forecast(v: &Value, place: &str, lat: f64, lon: f64, at: u64) -> Op
                 .collect()
         })
         .unwrap_or_default();
+    let hourly = &v["hourly"];
+    let since = cur["time"].as_str().unwrap_or("");
+    let hours = hourly["time"]
+        .as_array()
+        .map(|t| {
+            t.iter()
+                .enumerate()
+                .filter(|(_, h)| h.as_str().is_some_and(|h| h > since))
+                .take(HOURS)
+                .map(|(i, h)| Hour {
+                    time: h.as_str().unwrap_or("").to_string(),
+                    code: hourly["weather_code"][i].as_i64().unwrap_or(0),
+                    temp: hourly["temperature_2m"][i].as_f64(),
+                    day: hourly["is_day"][i].as_i64() != Some(0),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
     Some(Weather {
         place: place.to_string(),
         lat,
@@ -221,6 +299,9 @@ pub fn parse_forecast(v: &Value, place: &str, lat: f64, lon: f64, at: u64) -> Op
         timezone: v["timezone"].as_str().map(str::to_string),
         code: cur["weather_code"].as_i64().unwrap_or(0),
         temp: cur["temperature_2m"].as_f64(),
+        feels: cur["apparent_temperature"].as_f64(),
+        hourly: hours,
+        offset: v["utc_offset_seconds"].as_i64().unwrap_or(0),
         daily: days,
         at,
     })
@@ -228,7 +309,7 @@ pub fn parse_forecast(v: &Value, place: &str, lat: f64, lon: f64, at: u64) -> Op
 
 pub fn forecast_url(lat: f64, lon: f64) -> String {
     format!(
-        "https://api.open-meteo.com/v1/forecast?latitude={lat:.4}&longitude={lon:.4}&current=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min&forecast_days=5&timezone=auto"
+        "https://api.open-meteo.com/v1/forecast?latitude={lat:.4}&longitude={lon:.4}&current=temperature_2m,apparent_temperature,weather_code&hourly=temperature_2m,weather_code,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min&forecast_days=5&timezone=auto"
     )
 }
 
@@ -329,14 +410,25 @@ mod tests {
     fn forecast_and_cache_round_trip() {
         let v = serde_json::json!({
             "timezone": "Europe/Rome",
-            "current": { "temperature_2m": 12.4, "weather_code": 61 },
+            "utc_offset_seconds": 3600,
+            "current": { "time": "2026-12-21T16:15", "temperature_2m": 12.4, "apparent_temperature": 10.6, "weather_code": 61 },
+            "hourly": { "time": ["2026-12-21T16:00", "2026-12-21T17:00", "2026-12-21T18:00"], "temperature_2m": [12.5, 11.9, 11.0], "weather_code": [61, 0, 0], "is_day": [1, 0, 1] },
             "daily": { "time": ["2026-12-21", "2026-12-22"], "weather_code": [61, 3],
                        "temperature_2m_max": [13.0, 11.2], "temperature_2m_min": [7.1, 5.0] }
         });
         let w = parse_forecast(&v, "Rome", 41.89, 12.48, 100).unwrap();
         assert_eq!((w.code, w.temp, w.daily.len(), w.timezone.as_deref()), (61, Some(12.4), 2, Some("Europe/Rome")));
         assert_eq!(w.daily[1], Day { date: "2026-12-22".into(), code: 3, min: Some(5.0), max: Some(11.2) });
+        assert_eq!((w.feels, w.hourly.len(), w.offset), (Some(10.6), 2, 3600), "an hour that is over is left out");
+        assert_eq!((hour_icon(&w.hourly[0]), hour_icon(&w.hourly[1])), ("ui/moon", "insights/weather-sun"));
+        // 2026-12-21 17:30 at the place, an hour ahead of UTC.
+        assert_eq!(local_hour(1_797_870_600 + 3600), "2026-12-21T17:59");
+        assert_eq!(w.next_hours(1_797_870_600, 6).iter().map(|h| h.time.as_str()).collect::<Vec<_>>(), ["2026-12-21T18:00"]);
+        assert!(w.next_hours(1_797_870_600 + 7200, 6).is_empty());
+        assert_eq!((local_hour(0), local_hour(951_782_400)), ("1970-01-01T00:59".into(), "2000-02-29T00:59".to_string()));
         assert_eq!(from_json(&to_json(&w)), Some(w.clone()));
+        let old = serde_json::json!({ "lat": 1.0, "lon": 2.0, "current": { "code": 3, "temp": 5.0 } });
+        assert!(from_json(&old).is_some_and(|w| w.hourly.is_empty() && w.feels.is_none()));
         assert!(stale(Some(&w)));
         assert!(stale(None));
         let fresh = Weather { at: now(), ..w };

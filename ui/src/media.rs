@@ -62,6 +62,8 @@ pub enum Shape {
     /// Videos: a 16:9 frame with rounded corners (LiteAura's `mediaCard`
     /// with `aspect: 'video'`).
     Wide,
+    /// News, photos: 16:10.
+    Photo,
     /// Books, films: 2:3, standing.
     Tall,
 }
@@ -71,8 +73,8 @@ impl Shape {
     /// small picture in a row or a bar.
     pub fn radius(self, side: f32) -> f32 {
         match self {
-            Shape::Square | Shape::Wide | Shape::Tall if side >= 100.0 => 15.0,
-            Shape::Square | Shape::Wide | Shape::Tall => (5.0 + 0.1 * side).clamp(4.0, 12.0).round(),
+            Shape::Square | Shape::Wide | Shape::Photo | Shape::Tall if side >= 100.0 => 15.0,
+            Shape::Square | Shape::Wide | Shape::Photo | Shape::Tall => (5.0 + 0.1 * side).clamp(4.0, 12.0).round(),
             Shape::Round => (side / 2.0).floor(),
         }
     }
@@ -107,6 +109,7 @@ pub fn art_rect(r: R) -> R {
 pub fn art_height(w: f32, shape: Shape) -> f32 {
     match shape {
         Shape::Wide => (w * 9.0 / 16.0).round(),
+        Shape::Photo => (w / 1.6).round(),
         Shape::Tall => (w * 1.5).round(),
         _ => w,
     }
@@ -179,7 +182,7 @@ pub fn artwork(cv: &mut Canvas, a: R, art: Option<&Pixmap>, fallback: &str, shap
         None => {
             let tint = th.color("control.button_secondary");
             match shape {
-                Shape::Square | Shape::Wide | Shape::Tall => fill_rrect(cv, a.0, a.1, a.2, a.3, shape.radius(a.2), tint),
+                Shape::Square | Shape::Wide | Shape::Photo | Shape::Tall => fill_rrect(cv, a.0, a.1, a.2, a.3, shape.radius(a.2), tint),
                 Shape::Round => fill_circle(cv, a.0 + a.2 / 2.0, a.1 + a.3 / 2.0, a.2 / 2.0, tint),
             }
             icon::draw(cv, fallback, a.0 + a.2 / 2.0, a.1 + a.3 / 2.0, (a.2 * 0.34).clamp(14.0, 64.0).round(), th.color("palette.muted"));
@@ -206,12 +209,14 @@ pub struct Card<'a> {
     pub play: Option<f32>,
     /// Goes up a little under the pointer: the app paints [`LIFT`] px over it too.
     pub lifts: bool,
+    /// The title goes on in a second line: a headline.
+    pub long: bool,
     pub hover: f32,
 }
 
 impl Default for Card<'_> {
     fn default() -> Self {
-        Card { art: None, icon: "", title: "", sub: "", shape: Shape::Square, current: false, progress: 0.0, play: None, lifts: false, hover: 0.0 }
+        Card { art: None, icon: "", title: "", sub: "", shape: Shape::Square, current: false, progress: 0.0, play: None, lifts: false, long: false, hover: 0.0 }
     }
 }
 
@@ -302,7 +307,14 @@ impl Card<'_> {
         let line = if self.progress > 0.0 { 11.0 } else { 0.0 };
         let sub_h = if self.sub.is_empty() { 3.0 } else { theme::line(SUB_LINE) };
         let y2 = a.1 + a.3 - TEXT_Y - line - sub_h;
-        let y1 = y2 - theme::line(TITLE_LINE);
+        let (x, room) = (a.0 + TEXT_X, a.2 - 2.0 * TEXT_X);
+        let mut cuts = Vec::new();
+        if self.long && text.width(self.title, TITLE, Weight::Bold) > room {
+            text.wrap(self.title, TITLE, Weight::Bold, room, &mut cuts);
+        }
+        // The lines before the last, which takes all the rest.
+        let first = if cuts.len() > 1 { Some(cuts[0]) } else { None };
+        let y1 = y2 - theme::line(TITLE_LINE) * if first.is_some() { 2.0 } else { 1.0 };
         let shade = match self.art {
             Some(pm) => shade_of(pm),
             None => Shade { color: oklch(0.2, 0.012, 250.0), light: if th.is_dark() { 90 } else { 235 } },
@@ -316,8 +328,13 @@ impl Card<'_> {
         let need = (0..=47).map(|i| i as f32 * 0.02).find(|&k| contrast(Color::WHITE, crate::color::mix(grey, shade.color, k)) >= 4.5).unwrap_or(STRENGTH);
         let bend = if need <= STRENGTH * t { 1.0 } else { ((need / STRENGTH).min(0.99).ln() / t.ln()).clamp(0.2, 1.0) };
         shade_down(cv, a, radius, FROM, shade.color, STRENGTH, bend);
-        let (x, room) = (a.0 + TEXT_X, a.2 - 2.0 * TEXT_X);
-        text.draw_fit(cv, self.title, x, baseline(y1, theme::line(TITLE_LINE), TITLE), TITLE, Weight::Bold, Color::WHITE, room);
+        let (mut rest, mut y) = (self.title, y1);
+        if let Some((from, to)) = first {
+            text.draw(cv, self.title[from..to].trim_end(), x, baseline(y, theme::line(TITLE_LINE), TITLE), TITLE, Weight::Bold, Color::WHITE);
+            rest = self.title[to..].trim_start();
+            y += theme::line(TITLE_LINE);
+        }
+        text.draw_fit(cv, rest, x, baseline(y, theme::line(TITLE_LINE), TITLE), TITLE, Weight::Bold, Color::WHITE, room);
         if !self.sub.is_empty() {
             // On the line of the title's size, as it is written after it.
             text.draw_fit(cv, self.sub, x, baseline(y2, theme::line(SUB_LINE), TITLE), SUB, Weight::Regular, faded(Color::WHITE, 0.8), room);

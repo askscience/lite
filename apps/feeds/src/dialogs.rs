@@ -200,8 +200,7 @@ impl Feeds {
     }
 
     pub fn close_menus_pub(&mut self) {
-        self.head_bar.close_menu();
-        self.art_bar.close_menu();
+        self.top.bar.close_menu();
         self.popup = None;
         self.ctx = None;
     }

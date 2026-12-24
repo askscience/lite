@@ -6,14 +6,13 @@
 //! OPML, full-text extraction, the SQLite tables and their full-text index)
 //! and the same translations (`i18n/`, read with `lite_ui::i18n`).
 //!
-//! As in LiteAura the window bar holds the search, Add a feed, Mark all as
-//! read, Refresh and Settings; below it three panes: the subscriptions rail
-//! (the smart views with their counts, folders that fold, feeds with their
-//! icon and unread count), the article list (meta line with the unread dot,
-//! title, excerpt, thumbnail; more pages load at the end) and the reader (the
-//! article's HTML as `lite_ui::richtext`: headings, paragraphs, lists, quotes,
-//! code, links and pictures). At 700 px and under the panes are a stack: the
-//! rail is the floor, the list and the article slide over it with a Back button.
+//! Three pages in the strip of the window: For you (what is not read yet, or the newest
+//! when all is), Sources (a column with the smart views and their counts, folders that
+//! fold and feeds with their icon and unread count, and the articles of the chosen one)
+//! and Saved. The first article stands in the head of For you and Saved, the others are
+//! rows; more load at the end. An article opens as a page over them, with a Back button
+//! (its HTML as `lite_ui::richtext`: headings, paragraphs, lists, quotes, code, links and
+//! pictures). In a narrow window the column of Sources is a page before its articles.
 //!
 //! Nothing runs while idle but the refresh timer: feeds are fetched on a
 //! worker thread (see `net`) when their time comes, pictures on another one
@@ -45,20 +44,21 @@ use lite_feeds_core::store::{self, ItemQuery, Mark};
 use lite_feeds_core::{service, MIGRATIONS};
 use lite_ui::anim::Fades;
 use lite_ui::app::{self, App, Cx, Id, Pointer, WindowSpec, BTN_LEFT, BTN_RIGHT};
-use lite_ui::button::ButtonKind;
-use lite_ui::canvas::fill_rect;
+use lite_ui::backdrop::Backdrops;
 use lite_ui::clipboard::Clipboard;
-use lite_ui::compact::{self, Action, Align, Toolbar};
+use lite_ui::compact::Action;
 use lite_ui::feedback::{Empty, Toast};
 use lite_ui::field::{self, FieldEvent, TextField};
 use lite_ui::filechooser::{Event as ChooserEvent, FileChooser, Filter as FileFilter, Options};
 use lite_ui::geom::inflate;
+use lite_ui::head::Head;
 use lite_ui::keys::code;
 use lite_ui::menu::{Click, ContextMenu, Entry, Item as MenuItem};
 use lite_ui::pinned::{Pinned, Tag, TagEvent, Took};
-use lite_ui::panes::{self, Frame, PaneStack};
 use lite_ui::scroll::Scroll;
-use lite_ui::{chrome, i18n, inside, theme, Canvas, Key, Text, Weight, R};
+use lite_ui::tint::Tint;
+use lite_ui::top::{self, Fill, Mini, Top};
+use lite_ui::{chrome, i18n, inside, parts, theme, Canvas, Key, Text, R};
 use serde_json::{json, Value};
 
 use dialogs::Dialog;
@@ -68,9 +68,8 @@ pub const APP: &str = "lite-feeds";
 /// The one user of a Lite desktop, where LiteAura's code takes a user id.
 pub const USER: &str = "local";
 
-pub const HEADER: f32 = 46.0;
-/// The bar of the list and article panes.
-pub const BAR: f32 = 46.0;
+/// The app's own tint, while nothing shown has a picture.
+const OWN: Tint = Tint::new(150.0, 0.06);
 /// Articles read from the database at a time (LiteAura's page).
 const PAGE: i64 = 50;
 /// Rows scrolled past are marked read in one write after this pause.
@@ -80,13 +79,15 @@ const SEARCH_DELAY: Duration = Duration::from_millis(250);
 /// When another process is refreshing, look again after this.
 const BUSY_RETRY: Duration = Duration::from_secs(60);
 
-/// A pane of the window, floor first.
+/// A page of the strip.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum Pane {
-    Side,
-    List,
-    Article,
+pub enum Tab {
+    ForYou,
+    Sources,
+    Saved,
 }
+
+const TABS: [Tab; 3] = [Tab::ForYou, Tab::Sources, Tab::Saved];
 
 /// A command of a bar.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -102,12 +103,9 @@ pub enum Act {
     Play,
     Queue,
     Download,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum Bar {
-    Head,
-    Article,
+    /// Pinned feeds, folders and topics.
+    Tags,
+    Page(Tab),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -115,8 +113,10 @@ pub enum Hit {
     Search,
     SearchClear,
     Act(Act),
-    More(Bar),
-    MoreRow(Bar, u8),
+    More,
+    MoreRow(u8),
+    /// Action `n` of the head.
+    HeadAct(u8),
     /// Row `n` of the rail.
     Side(u16),
     /// The chevron of folder row `n` of the rail.
@@ -127,11 +127,9 @@ pub enum Hit {
     RowPlay(u32),
     /// The download button of episode row `n`.
     RowDownload(u32),
-    Back(Pane),
+    Back,
     /// The article's text (a link or a picture may be under the press).
     ArtText,
-    /// The play button of the episode card.
-    EpisodePlay,
     /// The subscribe button of welcome suggestion `n`.
     Suggest(u16),
     Dlg(dialogs::DHit),
@@ -208,17 +206,19 @@ mod cm {
 /// Window geometry, computed in `layout`.
 #[derive(Default)]
 pub struct Lay {
-    /// The window title (empty in a compact window).
-    pub title: String,
-    pub search: R,
+    /// A page is one column (the sources are a page of their own).
+    pub narrow: bool,
+    /// Whether the column of sources and the articles are there (no article is open).
+    pub rail: bool,
+    pub list: bool,
+    /// The page takes the line of tags.
+    pub tags: bool,
+    /// The ground of the column, its entries, the articles and an open one. The top of
+    /// the window floats over them.
+    pub ground: R,
     pub side: R,
-    pub list: R,
-    pub list_bar: R,
-    pub list_body: R,
+    pub body: R,
     pub art: R,
-    pub art_bar: R,
-    pub art_body: R,
-    pub stacked: bool,
 }
 
 pub struct Feeds {
@@ -236,7 +236,14 @@ pub struct Feeds {
     /// The smart views' counts (`store::view_counts`).
     pub counts: Value,
     pub collapsed: HashSet<String>,
+    pub tab: Tab,
+    /// What the page lists, and what Sources had last.
     pub scope: Scope,
+    pub source: Scope,
+    /// Nothing is unread: For you has the newest.
+    pub newest: bool,
+    /// In a narrow window: the articles of a source, over the column.
+    pub listing: bool,
     pub rows: Vec<list::Row>,
     pub has_more: bool,
     pub loaded: bool,
@@ -253,9 +260,13 @@ pub struct Feeds {
     pub list: list::ListLay,
     pub list_scroll: Scroll,
     pub art_scroll: Scroll,
-    pub panes: PaneStack<Pane>,
-    pub head_bar: Toolbar<Act>,
-    pub art_bar: Toolbar<Act>,
+    /// The top of the window, the head of the page and its picture.
+    pub top: Top<Hit>,
+    pub head: Head,
+    pub hero_h: f32,
+    pub backs: Option<Backdrops>,
+    head_shown: String,
+    was_barred: bool,
     pub lay: Lay,
     pub hits: Vec<(R, Hit)>,
     pub modal_from: usize,
@@ -278,8 +289,8 @@ pub struct Feeds {
     pub read_due: Option<Instant>,
     /// When the next scheduled refresh runs.
     pub refresh_at: Option<Instant>,
-    /// A refresh the user asked for runs: the Refresh button spins.
-    pub spinning: Option<Instant>,
+    /// A refresh the user asked for runs: the Refresh button is lit.
+    pub spinning: bool,
     pub subs: std::collections::VecDeque<SubFrom>,
     pub suggestions: Vec<Suggestion>,
     pub clip: Option<Clipboard>,
@@ -301,10 +312,6 @@ pub fn opened_file() -> PathBuf {
 /// widget is placed).
 pub fn notify_widgets() {
     lite_core::bus::send(&lite_core::widgets::bus_name(APP), "refresh");
-}
-
-pub fn baseline(r: R, size: f32) -> f32 {
-    (r.1 + r.3 / 2.0 + size * 0.36).round()
 }
 
 /// Opens a web address or a file with its app. False when nothing opens it.
@@ -370,11 +377,16 @@ fn prefs_path() -> PathBuf {
     lite_core::paths::data_dir("feeds").join("settings.json")
 }
 
-fn load_prefs() -> (Scope, HashSet<String>) {
+fn load_prefs() -> (Tab, Scope, HashSet<String>) {
     let v = std::fs::read_to_string(prefs_path()).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()).unwrap_or(Value::Null);
     let scope = Scope::parse(v["scope"].as_str().unwrap_or(""));
     let collapsed = v["collapsed"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default();
-    (scope, collapsed)
+    let tab = match v["page"].as_str() {
+        Some("sources") => Tab::Sources,
+        Some("saved") => Tab::Saved,
+        _ => Tab::ForYou,
+    };
+    (tab, scope, collapsed)
 }
 
 impl Feeds {
@@ -399,7 +411,7 @@ impl Feeds {
     fn save_prefs(&self) {
         let mut c: Vec<&String> = self.collapsed.iter().collect();
         c.sort();
-        let body = json!({ "scope": self.scope.key(), "collapsed": c }).to_string();
+        let body = json!({ "page": match self.tab { Tab::ForYou => "foryou", Tab::Sources => "sources", Tab::Saved => "saved" }, "scope": self.source.key(), "collapsed": c }).to_string();
         let _ = lite_core::paths::write_atomic(&prefs_path(), body.as_bytes());
     }
 
@@ -435,14 +447,15 @@ impl Feeds {
         self.loose = loose;
         self.counts = store::view_counts(&self.db, USER).unwrap_or(Value::Null);
         // A scope gone (unsubscribed, folder deleted) falls back to Unread.
-        let gone = match &self.scope {
+        let gone = match &self.source {
             Scope::Feed(id) => !self.feeds.iter().any(|f| &f.id == id),
             Scope::Folder(id) => !self.folders.iter().any(|(f, _)| f == id),
             Scope::View(_) => false,
         };
         if gone {
-            self.scope = Scope::View("unread");
+            self.source = Scope::View("unread");
         }
+        self.scope = self.scope_of(self.tab);
         if self.feeds.is_empty() && self.suggestions.is_empty() {
             self.suggestions = self.starters();
         }
@@ -472,6 +485,8 @@ impl Feeds {
             Scope::Folder(id) => ("all".to_string(), None, Some(id.clone())),
         };
         let q = self.query.trim();
+        // For you looks in every feed, and has the newest when nothing is unread.
+        let view = if self.tab == Tab::ForYou && (self.newest || !q.is_empty()) { "all".to_string() } else { view };
         ItemQuery { view, feed_id, folder_id, q: (!q.is_empty()).then(|| q.to_string()), limit, offset, since: None, oldest_first: false }
     }
 
@@ -479,7 +494,13 @@ impl Feeds {
     /// the scroll kept).
     pub fn load_items(&mut self, keep: bool) {
         let limit = if keep { (self.rows.len() as i64).max(PAGE) } else { PAGE };
-        match store::items(&self.db, USER, &self.query_for(0, limit)) {
+        self.newest = false;
+        let mut list = store::items(&self.db, USER, &self.query_for(0, limit));
+        if self.tab == Tab::ForYou && self.query.trim().is_empty() && list.as_ref().is_ok_and(|l| l.is_empty()) {
+            self.newest = true;
+            list = store::items(&self.db, USER, &self.query_for(0, limit));
+        }
+        match list {
             Ok(list) => {
                 self.has_more = list.len() as i64 >= limit;
                 self.rows = list.iter().map(list::Row::from_item).collect();
@@ -561,14 +582,40 @@ impl Feeds {
     }
 
     pub fn select_scope(&mut self, cx: &mut Cx<Self>, s: Scope) {
+        if s == Scope::View("starred") {
+            return self.show_tab(cx, Tab::Saved);
+        }
+        self.source = s;
+        self.listing = true;
+        self.show_page(cx, Tab::Sources);
+    }
+
+    /// What a page lists.
+    fn scope_of(&self, tab: Tab) -> Scope {
+        match tab {
+            Tab::ForYou => Scope::View("unread"),
+            Tab::Sources => self.source.clone(),
+            Tab::Saved => Scope::View("starred"),
+        }
+    }
+
+    /// A press on the strip: the page from its top; Sources in a narrow window at its
+    /// column.
+    fn show_tab(&mut self, cx: &mut Cx<Self>, tab: Tab) {
+        self.listing = false;
+        self.show_page(cx, tab);
+    }
+
+    fn show_page(&mut self, cx: &mut Cx<Self>, tab: Tab) {
         self.flush_read();
-        self.scope = s;
+        self.art = None;
+        self.tab = tab;
+        self.scope = self.scope_of(tab);
         self.save_prefs();
         self.query.clear();
         self.search.set("");
         self.search_due = None;
         self.load_items(false);
-        self.panes.show(Pane::List);
         self.relayout(cx);
     }
 
@@ -592,10 +639,8 @@ impl Feeds {
         if was_unread {
             self.set_read_now(&[id.to_string()], true);
         }
-        if self.panes.is_stacked() && !self.panes.is_open(Pane::List) {
-            self.panes.show(Pane::List);
-        }
-        self.panes.show(Pane::Article);
+        self.search.focused = false;
+        self.focus = Focus::None;
         self.relayout(cx);
         if std::env::var_os("LITE_FEEDS_TIMING").is_some() {
             eprintln!("{APP}: article opened in {:.1} ms", t0.elapsed().as_secs_f64() * 1000.0);
@@ -685,7 +730,7 @@ impl Feeds {
             return;
         }
         let off = self.list_scroll.offset();
-        let past: Vec<usize> = self.list.rows.iter().enumerate().take_while(|(_, l)| l.y + l.h <= off).filter(|(i, _)| !self.rows[*i].read).map(|(i, _)| i).collect();
+        let past: Vec<usize> = (0..self.rows.len()).take_while(|i| self.list.row_span(*i).is_some_and(|(_, y)| y <= off)).filter(|i| !self.rows[*i].read).collect();
         if past.is_empty() {
             return;
         }
@@ -693,8 +738,9 @@ impl Feeds {
             self.queue_read(i);
         }
         self.layout_side();
-        cx.mark_area(self.id, self.lay.side);
-        cx.mark_area(self.id, self.lay.list_bar);
+        if self.lay.rail {
+            cx.mark_area(self.id, self.lay.side);
+        }
     }
 
     pub fn set_star(&mut self, cx: &mut Cx<Self>, id: &str, starred: bool) {
@@ -772,9 +818,7 @@ impl Feeds {
 
     pub fn refresh(&mut self, cx: &mut Cx<Self>, feed: Option<String>) {
         self.net.start(net::Job::Now(feed));
-        if self.spinning.is_none() {
-            self.spinning = Some(Instant::now());
-        }
+        self.spinning = true;
         self.mark_hit(cx, Hit::Act(Act::Refresh));
     }
 
@@ -796,7 +840,7 @@ impl Feeds {
             match done {
                 net::Done::Refreshed { manual, feed, new_items, errors, busy, .. } => {
                     if manual {
-                        self.spinning = None;
+                        self.spinning = false;
                         self.mark_hit(cx, Hit::Act(Act::Refresh));
                         if !busy {
                             self.info(if new_items > 0 { i18n::tp("plugin.feeds.toast.newItems", new_items as i64, &[]) } else { t("plugin.feeds.toast.noNew").to_string() });
@@ -925,8 +969,7 @@ impl Feeds {
         a.extracting = true;
         let id = a.item.id.clone();
         self.net.start(net::Job::Extract(id));
-        self.layout_art_bar();
-        cx.mark_area(self.id, self.lay.art_bar);
+        self.relayout(cx);
     }
 
     /// Plays an episode (the downloaded file, else the publisher's address):
@@ -1032,134 +1075,174 @@ impl Feeds {
         if w < 1.0 {
             return;
         }
-        let compact = compact::is_compact(w);
-        let mut l = Lay { stacked: self.panes.is_stacked(), ..Lay::default() };
-        let cy = HEADER / 2.0;
-        // The window controls come first (lite-ui's chrome).
-        let mut x = chrome::INSET;
-        if !compact {
-            l.title = t("plugin.feeds.app").to_string();
-            x = chrome::INSET + self.text.width(&l.title, 15.0, Weight::Medium) + 16.0;
+        let narrow = w <= chrome::NARROW;
+        let whole = (0.0, 0.0, w, h);
+        let sources = self.tab == Tab::Sources && !self.feeds.is_empty();
+        let mut l = Lay { narrow, list: self.art.is_none(), rail: sources && self.art.is_none(), body: whole, art: whole, ..Lay::default() };
+        if l.rail {
+            if narrow {
+                // One of the two at a time.
+                l.list = self.listing || !self.query.is_empty();
+                l.rail = !l.list;
+                l.side = (8.0, parts::SIDE_TOP, w - 16.0, h - parts::SIDE_TOP);
+            } else {
+                l.ground = (0.0, 0.0, parts::SIDE_W, h);
+                l.side = (0.0, parts::SIDE_TOP, parts::SIDE_W, h - parts::SIDE_TOP);
+                l.body = (parts::SIDE_W, 0.0, w - parts::SIDE_W, h);
+            }
         }
-        let min_search = if compact { 110.0 } else { 160.0 };
-        let right = w - 8.0;
-        let acts = self.head_actions();
-        // The search, the tags button, the tools.
-        let tag_w = lite_ui::pinned::BUTTON + 2.0;
-        let bar_r = (x + min_search + tag_w + 8.0, cy - 16.0, (right - x - min_search - tag_w - 8.0).max(0.0), 32.0);
-        self.head_bar.layout(&self.text, &acts, bar_r, compact);
-        let bar_left = self.head_bar.area().map(|a| a.0).unwrap_or(right);
-        let sw = (bar_left - tag_w - 6.0 - x).clamp(0.0, 420.0);
-        self.tags.button = (bar_left - tag_w - 2.0, cy - 17.0, lite_ui::pinned::BUTTON, 34.0);
-        l.search = (bar_left - tag_w - 6.0 - sw, cy - field::SEARCH_H / 2.0, sw, field::SEARCH_H);
-        let body = (0.0, HEADER, w, h - HEADER);
-        if l.stacked {
-            l.side = body;
-            l.list = body;
-            l.art = body;
-        } else {
-            let sw = (w * 0.22).clamp(190.0, 250.0).round();
-            let lw = (w * 0.34).clamp(260.0, 380.0).round();
-            l.side = (0.0, HEADER, sw, body.3);
-            l.list = (sw + 1.0, HEADER, lw, body.3);
-            l.art = (sw + lw + 2.0, HEADER, (w - sw - lw - 2.0).max(0.0), body.3);
-        }
-        l.list_bar = (l.list.0, l.list.1, l.list.2, BAR);
-        // The pinned tags and the one in use: a line under the list's bar.
+        l.tags = l.list && self.tab != Tab::Saved;
+        self.lay = l;
         let active = self.active_tags();
         self.tags.set_active(active);
-        let row = self.tags.row_h();
-        let line = if row > 0.0 { row + 2.0 } else { 0.0 };
-        self.tags.place(&self.text, (l.list.0 + 12.0, l.list.1 + BAR + 6.0, if row > 0.0 { l.list.2 - 24.0 } else { 0.0 }, row));
-        l.list_body = (l.list.0, l.list.1 + BAR + line, l.list.2, (l.list.3 - BAR - line).max(0.0));
-        l.art_bar = (l.art.0, l.art.1, l.art.2, BAR);
-        l.art_body = (l.art.0, l.art.1 + BAR, l.art.2, (l.art.3 - BAR).max(0.0));
-        self.lay = l;
-        self.layout_art_bar();
+        let pages = pages();
+        let fill = self.fill(&pages);
+        self.top.layout(&self.text, w, &fill);
         self.layout_side();
         self.layout_list();
         self.layout_article();
-    }
-
-    pub fn layout_art_bar(&mut self) {
-        let b = self.lay.art_bar;
-        let left = if self.lay.stacked { 52.0 } else { 12.0 };
-        let acts = self.art_actions();
-        let r = (b.0 + left, b.1 + (BAR - 32.0) / 2.0, (b.2 - left - 8.0).max(0.0), 32.0);
-        self.art_bar.layout(&self.text, &acts, r, compact::is_compact(self.w) || b.2 < 420.0);
+        self.was_barred = self.barred();
     }
 
     pub fn relayout(&mut self, cx: &mut Cx<Self>) {
         self.layout();
+        self.retint(cx);
         self.fx.reset();
         cx.mark(self.id);
     }
 
-    /// The rows changed (read, star): the list and the article bar repaint.
+    /// The rows changed (read, star): the page repaints.
     pub fn relayout_rows(&mut self, cx: &mut Cx<Self>) {
         self.layout_list();
-        self.layout_art_bar();
-        cx.mark_area(self.id, self.lay.list);
-        cx.mark_area(self.id, self.lay.art_bar);
-        cx.mark_area(self.id, self.lay.side);
+        self.layout_article();
+        cx.mark(self.id);
     }
 
-    /// The header's actions (the last ones fold first).
+    /// The room at the sides of a page.
+    pub fn pad(&self) -> f32 {
+        parts::page_pad(self.w)
+    }
+
+    /// The picture of the page's head: empty when it has none.
+    pub fn head_art(&self) -> &str {
+        if !self.settings.proxy_images {
+            return "";
+        }
+        match &self.art {
+            Some(a) if a.item.image_url.is_empty() && a.item.is_media() => &a.item.feed_icon,
+            Some(a) => &a.item.image_url,
+            None if self.hero() => &self.rows[0].image,
+            None => "",
+        }
+    }
+
+    /// Gives the window the tint of what it shows.
+    fn retint(&mut self, cx: &mut Cx<Self>) {
+        if self.head_art() != self.head_shown {
+            // Another page: its picture, not the last one while that is on its way.
+            self.head_shown = self.head_art().to_string();
+            if let Some(b) = &mut self.backs {
+                b.forget(0);
+            }
+        }
+        let made = self.backs.as_ref().filter(|_| !self.head_shown.is_empty()).and_then(|b| b.tint(0));
+        cx.set_tint(self.id, Some(made.unwrap_or(OWN)));
+    }
+
+    /// Paints the head of the page, or of the article, from `top` on.
+    pub fn paint_head(&mut self, cv: &mut Canvas, top: f32) {
+        let url = self.head_art().to_string();
+        let feed = self.art.as_ref().map(|a| &a.item.feed_id).or(self.rows.first().map(|r| &r.feed_id));
+        let private_ok = self.feeds.iter().find(|f| Some(&f.id) == feed).is_some_and(|f| Self::private_feed(&f.url));
+        let spec = self.head.spec(cv.scale());
+        let made = match &mut self.backs {
+            Some(b) if !url.is_empty() => {
+                let id = url.clone();
+                b.head(0, &id, &spec, move || Box::new(move || images::whole(&url, private_ok)))
+            }
+            _ => None,
+        };
+        let fx = &self.fx;
+        self.head.paint(cv, &mut self.text, top, made.as_deref(), |i| fx.get(Hit::HeadAct(i as u8)));
+    }
+
+    /// Whether the page is scrolled so far that the top is a bar.
+    pub fn barred(&self) -> bool {
+        let headed = self.art.is_some() || self.hero();
+        let off = if self.art.is_some() { self.art_scroll.offset() } else if self.lay.list { self.list_scroll.offset() } else { 0.0 };
+        // A page with no head has its heading right under the top.
+        if headed { top::scrolled(off) } else { off > 14.0 }
+    }
+
+    /// Repaints the page after a scroll; all of the window when its head became a bar.
+    fn mark_page(&mut self, cx: &mut Cx<Self>) {
+        let bar = self.barred();
+        if std::mem::replace(&mut self.was_barred, bar) == bar {
+            cx.mark_area(self.id, if self.art.is_some() { self.lay.art } else { self.lay.body });
+        } else {
+            cx.mark(self.id);
+        }
+    }
+
+    /// All the window can do beside the open article.
     pub fn head_actions(&self) -> Vec<Action<'static, Act>> {
         vec![
-            Action::button(Act::Add, t("plugin.feeds.action.add"), ButtonKind::Primary).with_icon(icons::plus).keep(),
-            Action::icon(Act::MarkAll, icons::check, t("plugin.feeds.action.markAllRead")),
-            Action::icon(Act::Refresh, icons::refresh, t("plugin.feeds.action.refresh")),
-            Action::icon(Act::Settings, icons::settings, t("plugin.feeds.action.settings")),
+            Action::named(Act::Add, "ui/plus", t("plugin.feeds.action.add")),
+            Action::named(Act::MarkAll, "ui/check", t("plugin.feeds.action.markAllRead")),
+            Action::named(Act::Refresh, "ui/refresh", t("plugin.feeds.action.refresh")),
+            Action::named(Act::Settings, "ui/settings", t("plugin.feeds.action.settings")),
         ]
     }
 
-    /// The article bar's actions.
+    /// What the top of the window has now.
+    fn fill<'a>(&self, pages: &'a [(Hit, &'static str, &'static str); 3]) -> Fill<'a, Hit> {
+        let sources = self.tab == Tab::Sources && self.art.is_none();
+        let act = |a: Act, icon, key| Action::named(Hit::Act(a), icon, t(key));
+        let mut actions = Vec::with_capacity(3);
+        if sources && !self.feeds.is_empty() {
+            actions.push(act(Act::Tags, "ui/filter", "lite.feeds.topics").active(self.tags.is_open()));
+            actions.push(act(Act::MarkAll, "ui/check", "plugin.feeds.action.markAllRead"));
+        }
+        actions.push(act(Act::Refresh, "ui/refresh", "plugin.feeds.action.refresh").active(self.spinning));
+        Fill {
+            pages,
+            page: TABS.iter().position(|t| *t == self.tab).unwrap_or(0),
+            back: (self.art.is_some() || self.lay.narrow && sources && self.lay.list && !self.feeds.is_empty()).then(|| (Hit::Back, t("lite.feeds.back"))),
+            search: Some((Hit::Search, t("plugin.feeds.search"))),
+            searching: self.art.is_none() && (self.search.focused || !self.search.is_empty()),
+            actions,
+            settings: Some((Hit::Act(Act::Settings), t("plugin.feeds.action.settings"))),
+            new: (sources || self.feeds.is_empty()).then(|| (Hit::Act(Act::Add), "ui/plus", t("plugin.feeds.action.add"))),
+        }
+    }
+
+    /// What can be done with the open article.
     pub fn art_actions(&self) -> Vec<Action<'static, Act>> {
         let Some(a) = &self.art else { return Vec::new() };
         let it = &a.item;
         let mut v = vec![
-            Action::icon(Act::Star, icons::star, t(if it.starred { "plugin.feeds.action.unstar" } else { "plugin.feeds.action.star" })).active(it.starred),
-            Action::icon(Act::Read, icons::eye, t(if it.read { "plugin.feeds.action.markUnread" } else { "plugin.feeds.action.markRead" })),
+            Action::named(Act::Star, "ui/pin", t(if it.starred { "plugin.feeds.action.unstar" } else { "plugin.feeds.action.star" })).active(it.starred),
         ];
         if !it.url.is_empty() {
-            v.push(Action::icon(Act::Open, icons::link, t("plugin.feeds.action.openOriginal")).keep());
+            v.push(Action::named(Act::Open, "ui/link", t("plugin.feeds.action.openOriginal")));
             if !it.is_media() {
                 let loaded = !it.full_content.is_empty();
-                v.push(Action::icon(Act::Full, icons::doc, t(if loaded { "plugin.feeds.action.fullTextLoaded" } else { "plugin.feeds.action.fullText" })).disabled(loaded || a.extracting).active(loaded));
+                v.push(Action::named(Act::Full, "ui/doc", t(if loaded { "plugin.feeds.action.fullTextLoaded" } else { "plugin.feeds.action.fullText" })).disabled(loaded || a.extracting).active(loaded || a.extracting));
             }
         }
         if it.is_media() {
             let queued = it.queue_pos.is_some();
-            v.push(Action::icon(Act::Queue, if queued { icons::minus } else { icons::list_ordered }, t(if queued { "plugin.feeds.action.unqueue" } else { "plugin.feeds.action.queue" })));
-            let (icon, key): (lite_ui::icons::IconFn, &'static str) = match it.download_state.as_str() {
-                "downloading" | "queued" => (icons::stop, "plugin.feeds.download.cancel"),
-                "done" => (icons::check, "plugin.feeds.download.remove"),
-                "error" => (icons::warning, "plugin.feeds.download.retry"),
-                _ => (icons::download, "plugin.feeds.download.start"),
+            v.push(Action::named(Act::Queue, "ui/list-ordered", t(if queued { "plugin.feeds.action.unqueue" } else { "plugin.feeds.action.queue" })).active(queued));
+            let (icon, key) = match it.download_state.as_str() {
+                "downloading" | "queued" => ("ui/stop", "plugin.feeds.download.cancel"),
+                "done" => ("ui/check", "plugin.feeds.download.remove"),
+                "error" => ("ui/warning", "plugin.feeds.download.retry"),
+                _ => ("ui/download", "plugin.feeds.download.start"),
             };
-            v.push(Action::icon(Act::Download, icon, t(key)));
+            v.push(Action::named(Act::Download, icon, t(key)).active(it.download_state == "done"));
         }
+        v.push(Action::named(Act::Read, "ui/eye", t(if it.read { "plugin.feeds.action.markUnread" } else { "plugin.feeds.action.markRead" })));
         v
-    }
-
-    pub fn actions_of(&self, bar: Bar) -> Vec<Action<'static, Act>> {
-        match bar {
-            Bar::Head => self.head_actions(),
-            Bar::Article => self.art_actions(),
-        }
-    }
-
-    pub fn toolbar(&mut self, bar: Bar) -> &mut Toolbar<Act> {
-        match bar {
-            Bar::Head => &mut self.head_bar,
-            Bar::Article => &mut self.art_bar,
-        }
-    }
-
-    /// Whether pane `p` takes input now: while stacked, only the top one.
-    pub fn pane_live(&self, p: Pane) -> bool {
-        !self.panes.is_stacked() || self.panes.top() == p
     }
 
     fn modal_open(&self) -> bool {
@@ -1172,7 +1255,7 @@ impl Feeds {
     }
 
     fn any_menu(&self) -> bool {
-        self.head_bar.menu_open() || self.art_bar.menu_open()
+        self.top.bar.menu_open()
     }
 
     fn rect_of(&self, h: Hit) -> Option<R> {
@@ -1182,7 +1265,7 @@ impl Feeds {
     fn mark_hit(&self, cx: &mut Cx<Self>, h: Hit) {
         if let Some(r) = self.rect_of(h) {
             let r = match h {
-                Hit::Row(_) => (r.0, r.1 - 1.0, r.2, r.3 + 2.0),
+                Hit::Row(_) => (r.0 - parts::ROW_PAD, r.1 - 1.0, r.2 + 2.0 * parts::ROW_PAD, r.3 + 2.0),
                 _ => inflate(r, 4.0),
             };
             cx.mark_area(self.id, r);
@@ -1196,33 +1279,28 @@ impl Feeds {
             return;
         }
         let th = theme::current();
-        let bg = th.color("palette.panel");
-        lite_ui::glass::fill_window(cv, bg);
+        lite_ui::glass::fill_window(cv, th.color("palette.panel"));
         let mut hits = std::mem::take(&mut self.hits);
         hits.clear();
-        self.paint_header(cv, &mut hits);
-        if self.lay.stacked {
-            let area = (0.0, HEADER, self.w, self.h - HEADER);
-            match self.panes.frame(self.w) {
-                Frame::Still(p) => self.paint_pane(cv, &mut hits, p),
-                Frame::Slide { under, over, dx } => {
-                    self.paint_pane(cv, &mut hits, under);
-                    panes::edge(cv, area, dx);
-                    cv.shifted(dx, 0.0, |cv| {
-                        fill_rect(cv, area.0, area.1, area.2, area.3, bg);
-                        self.paint_pane(cv, &mut hits, over);
-                    });
-                }
-            }
+        if self.art.is_some() {
+            self.paint_article(cv, &mut hits);
         } else {
-            self.paint_pane(cv, &mut hits, Pane::Side);
-            self.paint_pane(cv, &mut hits, Pane::List);
-            self.paint_pane(cv, &mut hits, Pane::Article);
-            let sep = th.color("control.separator");
-            let (l, a) = (self.lay.list, self.lay.art);
-            fill_rect(cv, l.0 - 1.0, l.1, 1.0, l.3, sep);
-            fill_rect(cv, a.0 - 1.0, a.1, 1.0, a.3, sep);
+            if self.lay.rail {
+                if self.lay.narrow {
+                    lite_ui::head::tone_down(cv, (0.0, 0.0, self.w, 330.0));
+                }
+                self.paint_side(cv, &mut hits);
+            }
+            if self.lay.list {
+                self.paint_list(cv, &mut hits);
+                self.place_tags();
+                self.tags.paint_row(cv, &mut self.text);
+                let b = self.lay.body;
+                let y = if self.was_barred { top::H } else { 0.0 };
+                self.list_scroll.paint_bar(cv, (b.0, y, b.2, b.3 - y));
+            }
         }
+        self.paint_top(cv, &mut hits);
         self.modal_from = hits.len();
         self.paint_menus(cv, &mut hits);
         self.tags.paint_menu(cv, &mut self.text);
@@ -1240,73 +1318,43 @@ impl Feeds {
         self.want_images();
     }
 
-    fn paint_pane(&mut self, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>, p: Pane) {
-        match p {
-            Pane::Side => self.paint_side(cv, hits),
-            Pane::List => {
-                self.paint_list(cv, hits);
-                self.tags.paint_row(cv, &mut self.text);
-            }
-            Pane::Article => self.paint_article(cv, hits),
+    fn paint_top(&mut self, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
+        let pages = pages();
+        let fill = self.fill(&pages);
+        hits.extend(self.top.hits().map(|(r, h)| (r, h.unwrap_or(Hit::More))));
+        let field = self.top.field;
+        if let Some(r) = field {
+            hits.push((r, Hit::Search));
+            hits.extend(field::search_parts(r, !self.search.is_empty()).clear.map(|c| (c, Hit::SearchClear)));
         }
-    }
-
-    fn paint_header(&mut self, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
-        let th = theme::current();
-        let w = self.w;
-        let cy = HEADER / 2.0;
-        if cv.visible(0.0, 0.0, w, HEADER) {
-            fill_rect(cv, 0.0, HEADER - 1.0, w, 1.0, th.color("control.separator"));
-            if !self.lay.title.is_empty() {
-                self.text.draw(cv, &self.lay.title, chrome::INSET, cy + 5.0, 15.0, Weight::Medium, th.color("palette.text"));
-            }
+        if !cv.visible(0.0, 0.0, self.w, top::H) {
+            return;
         }
-        let s = self.lay.search;
-        if s.2 > 40.0 {
-            hits.push((s, Hit::Search));
-            let parts = field::search_bar(cv, &mut self.text, s, &self.search, t("plugin.feeds.search"), self.fx.get(Hit::Search), self.fx.get(Hit::SearchClear));
-            if let Some(c) = parts.clear {
-                hits.push((c, Hit::SearchClear));
-            }
-        }
-        self.tags.paint_button(cv);
-        let acts = self.head_actions();
-        for (r, a) in self.head_bar.hits() {
-            hits.push((r, a.map(Hit::Act).unwrap_or(Hit::More(Bar::Head))));
-        }
+        let bar = self.barred();
+        let url = self.head_art().to_string();
+        let picture = if bar && !url.is_empty() { self.images.get(&(url, list::MINI_FIT)) } else { None };
+        let title = match &self.art {
+            Some(a) => a.item.title.clone(),
+            None if self.tab == Tab::Sources => self.scope_title(),
+            None => fill.pages[fill.page].1.to_string(),
+        };
         let fx = &self.fx;
-        let spin = self.spinning.map(|s| lite_ui::feedback::spinner_angle(s.elapsed()));
-        let muted = th.color("palette.muted");
-        self.head_bar.paint_with(cv, &mut self.text, &acts, |a| fx.get(Hit::Act(a)), fx.get(Hit::More(Bar::Head)), |cv, _, a, x, y, c| {
-            // The Refresh button spins while a refresh the user asked for runs.
-            match (a, spin) {
-                (Act::Refresh, Some(angle)) => {
-                    lite_ui::feedback::spinner(cv, x, y, 16.0, angle, c);
-                    true
-                }
-                _ => false,
-            }
-        });
-        let _ = muted;
+        self.top.paint(cv, &mut self.text, &fill, Some(Mini { picture: picture.as_deref(), title: &title }), bar, |h| fx.get(h), fx.get(Hit::More));
+        if let Some(r) = field {
+            field::search_bar(cv, &mut self.text, r, &self.search, if r.2 < 90.0 { "" } else { t("plugin.feeds.search") }, fx.get(Hit::Search), fx.get(Hit::SearchClear));
+        }
     }
 
-    /// The open More menu of a bar.
+    /// The open More menu of the top.
     fn paint_menus(&mut self, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
-        for bar in [Bar::Head, Bar::Article] {
-            let acts = self.actions_of(bar);
-            let tb = match bar {
-                Bar::Head => &self.head_bar,
-                Bar::Article => &self.art_bar,
-            };
-            if !tb.menu_open() {
-                continue;
-            }
-            for (r, i) in tb.menu_rows() {
-                hits.push((r, Hit::MoreRow(bar, i as u8)));
-            }
-            let fx = &self.fx;
-            tb.paint_menu(cv, &mut self.text, &acts, |i| fx.get(Hit::MoreRow(bar, i as u8)));
+        if !self.top.bar.menu_open() {
+            return;
         }
+        hits.extend(self.top.bar.menu_rows().map(|(r, i)| (r, Hit::MoreRow(i as u8))));
+        let pages = pages();
+        let fill = self.fill(&pages);
+        let fx = &self.fx;
+        self.top.paint_menu(cv, &mut self.text, &fill, |i| fx.get(Hit::MoreRow(i as u8)));
     }
 
     /// The pictures on screen (or about to be): asked for when the list changed.
@@ -1315,6 +1363,10 @@ impl Feeds {
         self.side_images(&mut reqs);
         self.list_images(&mut reqs);
         self.article_images(&mut reqs);
+        let url = self.head_art();
+        if self.barred() && !url.is_empty() {
+            reqs.push(images::Req { url: url.to_string(), fit: list::MINI_FIT, private_ok: false });
+        }
         let keys: Vec<images::Key> = reqs.iter().map(|r| (r.url.clone(), r.fit)).collect();
         if keys != self.wanted {
             self.wanted = keys;
@@ -1341,7 +1393,9 @@ impl Feeds {
             Focus::None => {}
         }
         self.focus = f;
-        cx.mark_area(self.id, inflate(self.lay.search, 2.0));
+        // The field takes the button's place, or gives it back.
+        self.layout();
+        cx.mark_area(self.id, self.top.area());
         if !self.dialogs.is_empty() {
             cx.mark(self.id);
         }
@@ -1356,6 +1410,8 @@ impl Feeds {
             }
             Act::Refresh => self.refresh(cx, None),
             Act::Settings => self.open_settings(cx),
+            Act::Tags => _ = self.tags_did(cx, Took { used: true, event: Some(TagEvent::Open), mark: None }),
+            Act::Page(p) => self.show_tab(cx, p),
             Act::Star => {
                 if let Some((id, s)) = self.art.as_ref().map(|a| (a.item.id.clone(), a.item.starred)) {
                     self.set_star(cx, &id, !s);
@@ -1478,11 +1534,10 @@ impl Feeds {
     }
 
     fn close_menus(&mut self) -> bool {
-        let a = self.head_bar.close_menu().is_some();
-        let b = self.art_bar.close_menu().is_some();
+        let a = self.top.bar.close_menu().is_some();
         let c = self.popup.take().is_some();
         let d = self.ctx.take().is_some();
-        a || b || c || d
+        a || c || d
     }
 
     // ---------- Context menus ----------
@@ -1654,10 +1709,9 @@ impl Feeds {
                 }
                 if self.art.as_ref().is_some_and(|a| a.item.feed_id == feed) {
                     self.art = None;
-                    self.panes.close(Pane::Article);
                 }
-                if self.scope == Scope::Feed(feed.to_string()) {
-                    self.scope = Scope::View("unread");
+                if self.source == Scope::Feed(feed.to_string()) {
+                    self.source = Scope::View("unread");
                     self.save_prefs();
                 }
                 self.info(i18n::tf("plugin.feeds.toast.unsubscribed", &[("name", &name)]));
@@ -1674,10 +1728,16 @@ impl Feeds {
     fn press(&mut self, cx: &mut Cx<Self>, hit: Hit, x: f32, y: f32, button: u32) {
         match hit {
             Hit::Search => {
+                if self.art.take().is_some() {
+                    // The search looks in the page under the article.
+                    self.relayout(cx);
+                }
                 self.set_focus(cx, Focus::Search);
-                let parts = field::search_parts(self.lay.search, !self.search.is_empty());
-                self.search.click(&self.text, parts.field, x, 13.5);
-                cx.mark_area(self.id, inflate(self.lay.search, 2.0));
+                if let Some(r) = self.top.field {
+                    let parts = field::search_parts(r, !self.search.is_empty());
+                    self.search.click(&self.text, parts.field, x, 13.5);
+                }
+                cx.mark_area(self.id, self.top.area());
             }
             Hit::SearchClear => {
                 self.search.set("");
@@ -1688,24 +1748,35 @@ impl Feeds {
                 self.close_menus();
                 self.act(cx, a);
             }
-            Hit::More(bar) => {
-                let acts = self.actions_of(bar);
-                let bounds = (self.w, self.h);
-                let other = if bar == Bar::Head { Bar::Article } else { Bar::Head };
-                self.toolbar(other).close_menu();
-                let text = std::mem::take(&mut self.text);
-                self.toolbar(bar).toggle_menu(&text, &acts, bounds);
-                self.text = text;
+            Hit::More => {
+                let pages = pages();
+                let fill = self.fill(&pages);
+                self.top.toggle_menu(&self.text, &fill, (self.w, self.h));
                 self.fx.reset();
                 cx.mark(self.id);
             }
-            Hit::MoreRow(bar, i) => {
-                let acts = self.actions_of(bar);
-                let chosen = self.toolbar(bar).menu_action(&acts, i as usize);
+            Hit::MoreRow(i) => {
+                let pages = pages();
+                let chosen = self.top.menu_action(&self.fill(&pages), i as usize);
                 self.close_menus();
                 cx.mark(self.id);
-                if let Some(a) = chosen {
-                    self.act(cx, a);
+                if let Some(h) = chosen {
+                    self.press(cx, h, x, y, button);
+                }
+            }
+            Hit::HeadAct(i) => {
+                if self.art.is_some() {
+                    if let Some(a) = self.art_act(i as usize) {
+                        self.act(cx, a);
+                    }
+                    return;
+                }
+                let Some(r) = self.rows.first().cloned() else { return };
+                match i {
+                    0 if r.media.is_some() => self.play(&r.id),
+                    0 => self.open_item(cx, &r.id),
+                    1 => self.set_star(cx, &r.id, !r.starred),
+                    _ => _ = open_external(&r.url),
                 }
             }
             Hit::Side(i) => {
@@ -1733,13 +1804,14 @@ impl Feeds {
                     self.download_button(cx, &id);
                 }
             }
-            Hit::Back(_) => self.pane_back(cx),
+            Hit::Back => {
+                self.page_back(cx);
+            }
             Hit::ArtText => {
                 if button == BTN_LEFT {
                     self.press_article(x, y);
                 }
             }
-            Hit::EpisodePlay => self.act(cx, Act::Play),
             Hit::Suggest(i) => self.subscribe_suggestion(cx, i as usize),
             Hit::Dlg(d) => self.press_dialog(cx, d, x, y),
             Hit::Popup(i) => self.pick_popup(cx, i as usize),
@@ -1776,14 +1848,21 @@ impl Feeds {
         cx.mark_area(self.id, self.lay.side);
     }
 
-    fn pane_back(&mut self, cx: &mut Cx<Self>) {
-        self.panes.back();
+    /// Out of the article, or of the articles of a source in a narrow window.
+    fn page_back(&mut self, cx: &mut Cx<Self>) -> bool {
+        if self.art.take().is_none() {
+            if !(self.lay.narrow && self.tab == Tab::Sources && self.listing) {
+                return false;
+            }
+            self.listing = false;
+        }
         self.relayout(cx);
+        true
     }
 
     /// The search text changed: the list follows after a pause (`now`: at once).
     fn search_changed(&mut self, cx: &mut Cx<Self>, now: bool) {
-        cx.mark_area(self.id, inflate(self.lay.search, 2.0));
+        cx.mark_area(self.id, self.top.area());
         if now {
             self.apply_search(cx);
         } else {
@@ -1810,7 +1889,8 @@ impl Feeds {
             Some(TagEvent::Open) => {
                 self.set_focus(cx, Focus::None);
                 let groups = model::tag_groups(&self.folders, self.feeds.iter().map(|f| (f.id.as_str(), f.title.as_str(), f.kind == "podcast")));
-                self.tags.open(&self.text, (self.w, self.h), None, groups, self.search.text());
+                let at = self.top.rect_of(Hit::Act(Act::Tags)).or(self.top.bar.more);
+                self.tags.open(&self.text, (self.w, self.h), at, groups, self.search.text());
                 cx.mark(self.id);
             }
             Some(TagEvent::Apply(t)) => {
@@ -1846,9 +1926,6 @@ impl Feeds {
         self.flush_read();
         self.query = self.search.text().to_string();
         self.load_items(false);
-        if self.panes.is_stacked() && self.panes.top() == Pane::Side {
-            self.panes.show(Pane::List);
-        }
         self.relayout(cx);
     }
 
@@ -1863,15 +1940,7 @@ impl Feeds {
             self.load_more();
         }
         let id = self.rows[next].id.clone();
-        // While stacked, the article slides in only when it is open already.
-        let show = !self.panes.is_stacked() || self.panes.is_open(Pane::Article);
-        if show {
-            self.open_item(cx, &id);
-        } else {
-            self.open_item(cx, &id);
-            self.panes.back();
-            self.relayout(cx);
-        }
+        self.open_item(cx, &id);
     }
 
     fn key_search(&mut self, cx: &mut Cx<Self>, k: Key) {
@@ -1898,33 +1967,40 @@ impl Feeds {
                         self.open_item(cx, &id);
                     }
                 }
-                FieldEvent::Moved => cx.mark_area(self.id, inflate(self.lay.search, 2.0)),
+                FieldEvent::Moved => cx.mark_area(self.id, self.top.area()),
                 FieldEvent::Ignored => {}
             },
         }
     }
 
-    fn scroll_article(&mut self, cx: &mut Cx<Self>, dy: f32) {
-        if self.art_scroll.by(dy) {
-            cx.mark_area(self.id, self.lay.art_body);
+    /// Scrolls what is open: the article, or the list.
+    fn scroll_page(&mut self, cx: &mut Cx<Self>, dy: f32) {
+        if self.art.is_some() {
+            if self.art_scroll.by(dy) {
+                self.mark_page(cx);
+            }
+        } else if self.lay.list && self.list_scroll.by(dy) {
+            self.list_scrolled(cx);
         }
     }
 
     fn key_plain(&mut self, cx: &mut Cx<Self>, k: Key) {
         match k.code {
             code::ESC => {
-                if self.panes.is_stacked() && self.panes.depth() > 0 {
-                    self.pane_back(cx);
-                }
+                self.page_back(cx);
                 return;
             }
             code::DOWN => return self.step_item(cx, 1),
             code::UP => return self.step_item(cx, -1),
-            code::PAGE_DOWN => return self.scroll_article(cx, self.lay.art_body.3 * 0.85),
-            code::PAGE_UP => return self.scroll_article(cx, -self.lay.art_body.3 * 0.85),
+            code::PAGE_DOWN => return self.scroll_page(cx, self.h * 0.85),
+            code::PAGE_UP => return self.scroll_page(cx, -self.h * 0.85),
             code::HOME => {
-                self.art_scroll.jump(0.0);
-                cx.mark_area(self.id, self.lay.art_body);
+                if self.art.is_some() {
+                    self.art_scroll.jump(0.0);
+                } else {
+                    self.list_scroll.jump(0.0);
+                }
+                self.mark_page(cx);
                 return;
             }
             _ => {}
@@ -1954,15 +2030,14 @@ impl Feeds {
             Some('r') => self.refresh(cx, None),
             Some('A') => self.act(cx, Act::MarkAll),
             Some('/') => {
-                if self.panes.is_stacked() && self.panes.top() == Pane::Article {
-                    self.panes.back();
+                if self.art.take().is_some() {
                     self.relayout(cx);
                 }
                 self.set_focus(cx, Focus::Search);
             }
             Some(' ') => {
-                let dy = if k.shift { -1.0 } else { 1.0 } * self.lay.art_body.3 * 0.85;
-                self.scroll_article(cx, dy);
+                let dy = if k.shift { -1.0 } else { 1.0 } * self.h * 0.85;
+                self.scroll_page(cx, dy);
             }
             _ => {}
         }
@@ -1985,21 +2060,22 @@ impl Feeds {
 
     /// The list scrolled: rows scrolled past are read, the next page loads near the end.
     fn list_scrolled(&mut self, cx: &mut Cx<Self>) {
-        cx.mark_area(self.id, self.lay.list_body);
+        self.mark_page(cx);
         self.read_scrolled_past(cx);
         let off = self.list_scroll.offset();
-        if self.has_more && off + self.lay.list_body.3 > self.list.height - 400.0 {
+        if self.has_more && off + self.lay.body.3 > self.list.height - 400.0 {
             self.load_more();
-            cx.mark_area(self.id, self.lay.list_body);
+            cx.mark_area(self.id, self.lay.body);
         }
     }
 }
 
 impl Feeds {
-    /// The top bar's window menu: the header's actions, then the
-    /// open article's.
+    /// The top bar's window menu: the pages, what the window can do, then the open
+    /// article's.
     fn menu_list(&self) -> Vec<(Act, chrome::MenuEntry)> {
-        let mut v = chrome::from_actions(&self.head_actions());
+        let mut v: Vec<(Act, chrome::MenuEntry)> = pages().into_iter().zip(TABS).map(|((_, name, icon), p)| (Act::Page(p), chrome::MenuEntry::section(0, name, Some(icon), self.tab == p))).collect();
+        v.extend(chrome::from_actions(&self.head_actions()));
         v.extend(chrome::from_actions(&self.art_actions()));
         use chrome::{Spot, Title};
         chrome::arrange(v, |a| match a {
@@ -2009,7 +2085,7 @@ impl Feeds {
             Act::Star => Spot::new(Title::Edit).keys("S").line(),
             Act::Read => Spot::new(Title::Edit).keys("M"),
             Act::MarkAll => Spot::new(Title::Edit),
-            Act::Open | Act::Full => Spot::new(Title::View),
+            Act::Open | Act::Full | Act::Tags | Act::Page(_) => Spot::new(Title::View),
             Act::Play | Act::Queue => Spot::new(Title::Playback),
         })
     }
@@ -2040,8 +2116,8 @@ impl App for Feeds {
         self.w = w as f32;
         self.h = h as f32;
         self.close_menus();
-        self.panes.resize(self.w);
         self.layout();
+        self.retint(cx);
         self.tags.resize((self.w, self.h));
         self.layout_dialogs();
         if let Some((fc, _)) = &mut self.chooser {
@@ -2101,10 +2177,11 @@ impl App for Feeds {
         if let Pointer::Enter { x, y } | Pointer::Motion { x, y } = ev {
             self.pointer = (x, y);
         }
-        let free = self.dialogs.is_empty() && self.popup.is_none() && self.ctx.is_none() && !self.any_menu() && !self.panes.running();
+        let free = self.dialogs.is_empty() && self.popup.is_none() && self.ctx.is_none() && !self.any_menu();
         if self.tags.is_open() || free {
-            // The line belongs to the list: not there when another pane covers it.
-            self.tags.view = if !self.panes.is_stacked() || self.panes.top() == Pane::List { R::default() } else { (0.0, 0.0, self.w, HEADER) };
+            // The line is of the page: what went up under the bar is not there.
+            let y = if self.was_barred { top::H } else { 0.0 };
+            self.tags.view = (0.0, y, self.w, self.h - y);
             let took = self.tags.pointer(&self.text, ev, Some(self.pointer), (self.w, self.h));
             if self.tags_did(cx, took) {
                 return;
@@ -2119,19 +2196,15 @@ impl App for Feeds {
                     }
                     return;
                 }
-                let h = self.hit_at(x, y).filter(|h| !matches!(h, Hit::Modal | Hit::ArtText));
+                // The head opens its article, but does not light up.
+                let head = self.hero();
+                let h = self.hit_at(x, y).filter(|h| !matches!(h, Hit::Modal | Hit::ArtText) && !(head && *h == Hit::Row(0)));
                 self.fx.hover(h);
             }
             Pointer::Leave => {
                 self.fx.hover(None);
             }
             Pointer::Press { button: button @ (BTN_LEFT | BTN_RIGHT), x, y } => {
-                if self.panes.running() {
-                    self.panes.settle();
-                    self.layout();
-                    cx.mark(id);
-                    return;
-                }
                 if let Some((m, _)) = &mut self.ctx {
                     let click = m.click(&self.text, x, y);
                     match click {
@@ -2152,7 +2225,7 @@ impl App for Feeds {
                     return;
                 }
                 let in_popup = self.popup.as_ref().map(|p| p.menu.contains(x, y));
-                let in_menu = [&self.head_bar, &self.art_bar].iter().any(|b| b.menu_contains(x, y));
+                let in_menu = self.top.bar.menu_contains(x, y);
                 if in_popup == Some(false) || (self.any_menu() && !in_menu) {
                     self.close_menus();
                     self.fx.reset();
@@ -2161,7 +2234,7 @@ impl App for Feeds {
                 }
                 match self.hit_at(x, y) {
                     Some(h) => self.press(cx, h, x, y, button),
-                    None if y < HEADER && self.dialogs.is_empty() => {
+                    None if y < top::H && self.dialogs.is_empty() => {
                         self.set_focus(cx, Focus::None);
                         if button == BTN_LEFT {
                             cx.begin_move(id);
@@ -2169,7 +2242,7 @@ impl App for Feeds {
                     }
                     None if self.dialogs.is_empty() => {
                         self.set_focus(cx, Focus::None);
-                        if button == BTN_RIGHT && (inside(self.lay.side, x, y) || inside(self.lay.list, x, y)) {
+                        if button == BTN_RIGHT && self.art.is_none() {
                             self.window_menu(cx, x, y);
                         }
                     }
@@ -2191,17 +2264,12 @@ impl App for Feeds {
                 if !self.dialogs.is_empty() {
                     return self.scroll_dialog(cx, dy);
                 }
-                let l = &self.lay;
-                if inside(l.side, x, y) && self.pane_live(Pane::Side) {
+                if self.lay.rail && inside(self.lay.side, x, y) {
                     if self.side_scroll.by(dy) {
                         cx.mark_area(id, self.lay.side);
                     }
-                } else if inside(l.list_body, x, y) && self.pane_live(Pane::List) {
-                    if self.list_scroll.by(dy) {
-                        self.list_scrolled(cx);
-                    }
-                } else if inside(l.art_body, x, y) && self.pane_live(Pane::Article) {
-                    self.scroll_article(cx, dy);
+                } else {
+                    self.scroll_page(cx, dy);
                 }
             }
             _ => {}
@@ -2250,9 +2318,6 @@ impl App for Feeds {
 
     fn tick(&mut self, cx: &mut Cx<Self>) {
         let now = Instant::now();
-        if self.panes.tick() {
-            cx.mark_area(self.id, (0.0, HEADER, self.w, self.h - HEADER));
-        }
         if let Some(r) = self.toast.rect {
             if self.toast.expire(now) {
                 cx.mark_area(self.id, inflate(r, 14.0));
@@ -2278,9 +2343,6 @@ impl App for Feeds {
                 self.net.start(net::Job::Due);
             }
         }
-        if self.spinning.is_some() {
-            self.mark_hit(cx, Hit::Act(Act::Refresh));
-        }
         if let Some(r) = self.tags.tick(&self.text, (self.w, self.h)) {
             cx.mark_area(self.id, r);
         }
@@ -2296,7 +2358,7 @@ impl App for Feeds {
             self.list_scrolled(cx);
         }
         if self.art_scroll.running() {
-            cx.mark_area(self.id, self.lay.art_body);
+            self.mark_page(cx);
         }
         if self.dialog_scrolling() {
             cx.mark(self.id);
@@ -2308,10 +2370,8 @@ impl App for Feeds {
     }
 
     fn animating(&self, _id: Id) -> bool {
-        self.panes.running()
-            || self.fx_running
+        self.fx_running
             || self.tags.animating()
-            || self.spinning.is_some()
             || self.side_scroll.running()
             || self.list_scroll.running()
             || self.art_scroll.running()
@@ -2332,6 +2392,7 @@ impl App for Feeds {
 
     fn fds(&self) -> Vec<BorrowedFd<'_>> {
         let mut v = vec![self.net.fd(), self.images.fd()];
+        v.extend(self.backs.iter().map(Backdrops::fd));
         if let Some(c) = &self.clip {
             v.push(c.fd());
             v.extend(c.paste_fd());
@@ -2340,6 +2401,18 @@ impl App for Feeds {
     }
 
     fn fd_ready(&mut self, cx: &mut Cx<Self>, index: usize) {
+        // The pictures of the heads stand between the first two and the clipboard.
+        let index = match (index, self.backs.is_some()) {
+            (2, true) => {
+                if self.backs.as_mut().is_some_and(Backdrops::take) {
+                    self.retint(cx);
+                    cx.mark(self.id);
+                }
+                return;
+            }
+            (i, true) if i > 2 => i - 1,
+            (i, _) => i,
+        };
         match index {
             0 => self.net_done(cx),
             1 => {
@@ -2349,7 +2422,7 @@ impl App for Feeds {
                             self.layout_article();
                         }
                     }
-                    cx.mark_area(self.id, (0.0, HEADER, self.w, self.h - HEADER));
+                    cx.mark(self.id);
                 }
             }
             2 => {
@@ -2370,6 +2443,15 @@ impl App for Feeds {
         self.wanted.clear();
         self.relayout(cx);
     }
+}
+
+/// The pages, for the strip of the window's top.
+fn pages() -> [(Hit, &'static str, &'static str); 3] {
+    [
+        (Hit::Act(Act::Page(Tab::ForYou)), t("lite.feeds.foryou"), "ui/star"),
+        (Hit::Act(Act::Page(Tab::Sources)), t("lite.feeds.sources"), "ui/broadcast"),
+        (Hit::Act(Act::Page(Tab::Saved)), t("lite.feeds.saved"), "ui/pin"),
+    ]
 }
 
 /// Opens the database (created on first use) under `~/.local/share/lite/feeds`.
@@ -2423,18 +2505,14 @@ fn main() {
         eprintln!("{APP}: {e}");
         std::process::exit(1);
     });
-    let (scope, collapsed) = load_prefs();
+    let (tab, scope, collapsed) = load_prefs();
     app::run(APP, |cx: &mut Cx<Feeds>| {
         let title = t("plugin.feeds.app").to_string();
-        let id = cx.open_window(WindowSpec { app_id: APP, title, size: (1000, 620), min_size: (320, 400) });
-        cx.set_window_controls(id, Some(HEADER / 2.0));
+        let id = cx.open_window(WindowSpec { app_id: APP, title, size: (1000, 640), min_size: (320, 400) });
+        cx.set_window_controls(id, Some(top::CY));
+        cx.set_tint(id, Some(OWN));
         let mut search = TextField::new("");
         search.max_len = 200;
-        let bar = |align| {
-            let mut b = Toolbar::new(align);
-            (b.gap, b.icon_w, b.icon_size) = (2.0, 32.0, 19.0);
-            b
-        };
         let mut me = Feeds {
             id,
             w: 0.0,
@@ -2449,7 +2527,11 @@ fn main() {
             loose: Vec::new(),
             counts: Value::Null,
             collapsed,
-            scope,
+            tab,
+            scope: scope.clone(),
+            source: scope,
+            newest: false,
+            listing: false,
             rows: Vec::new(),
             has_more: false,
             loaded: false,
@@ -2463,9 +2545,12 @@ fn main() {
             list_scroll: Scroll::default(),
             tags: Pinned::new(APP, true),
             art_scroll: Scroll::default(),
-            panes: PaneStack::new(&[Pane::Side, Pane::List, Pane::Article]),
-            head_bar: bar(Align::End),
-            art_bar: bar(Align::End),
+            top: Top::default(),
+            head: Head::default(),
+            hero_h: 0.0,
+            backs: Backdrops::new().ok(),
+            head_shown: String::new(),
+            was_barred: false,
             lay: Lay::default(),
             hits: Vec::new(),
             modal_from: 0,
@@ -2485,7 +2570,7 @@ fn main() {
             pending_read: Vec::new(),
             read_due: None,
             refresh_at: None,
-            spinning: None,
+            spinning: false,
             subs: Default::default(),
             suggestions: Vec::new(),
             clip: Clipboard::connect(),
@@ -2494,8 +2579,6 @@ fn main() {
         };
         me.load_overview();
         me.load_items(false);
-        // A narrow window opens on the list (LiteAura shows the items pane first).
-        me.panes.show(Pane::List);
         if let Some(id) = cmd.strip_prefix("open ") {
             me.open_later = Some(id.to_string());
         }

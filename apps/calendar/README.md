@@ -6,18 +6,22 @@ Ported from LiteAura's `calendar` plugin: see PORTING.md.
 
 ## Views
 
-Month, Week, Day and Agenda, as in LiteAura, with the last one chosen kept for
-the next start. The month shows each day's events as chips (all-day and
-multi-day events tinted across their days); a press selects a day and shows its
-events under the grid, a double press makes a new event there, and a chip can
-be dragged to another day. Week and Day are a time grid from 07:00 with the
-all-day strip on top: a press on an hour makes a one-hour event, blocks are
-moved by dragging and lengthened from their lower edge, a weekday's head opens
-that day. Agenda lists 60 days from the selected one, with "Show more days".
-A change to an event of a series asks whether it goes to this one, this and the
-following ones, or all of them.
+Month, Week, Day and Agenda are the pages of the window's top, with the last one
+chosen kept for the next start. Each has its dates as a large title, with Previous and
+Next beside it. The month shows a dot under the days with events; a press selects a day,
+and beside the month stand the coming days from that one (in a narrow window they slide
+over it). A double press on a day makes a new event there, and an event dropped on a day
+moves to it. Week and Day are a time grid from 07:00 with the all-day strip on top: a
+press on an hour makes a one-hour event, blocks are moved by dragging and lengthened from
+their lower edge, a weekday's head opens that day. Agenda lists 60 days from the selected
+one, with "Show more days". A press on an event opens it; the pointer on it shows Delete.
+A change to an event of a series asks whether it goes to this one, this and the following
+ones, or all of them.
 
-The Calendars panel (the stack button) shows, hides, renames, recolours,
+Search (Ctrl+F) looks in titles, places and notes from a year ago to two years ahead, and
+shows a series once: its next event.
+
+The Calendars panel (under More) shows, hides, renames, recolours,
 deletes and exports calendars, makes new ones and imports a `.ics` file, and
 keeps the CalDAV accounts. Import and export open lite-ui's file chooser over
 the window, in `~/Documents` first (export saves as the event's or the

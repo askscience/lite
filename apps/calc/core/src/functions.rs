@@ -5,22 +5,37 @@ use std::rc::Rc;
 
 use crate::engine::{clean, col_name, compare, parse_value, Criterion, ErrorKind, Expr, Key, Value, MAX_COLS, MAX_ROWS};
 use crate::eval::{on_sheet, Arg, Eval, Grid, Look, EMPTY};
-use crate::numfmt;
+use crate::{more, numfmt};
 
 type Out<T> = Result<T, ErrorKind>;
 
 /// Every function there is, for the list the window proposes.
 pub const FUNCTIONS: &[&str] = &[
-    "ABS", "ACOS", "ADDRESS", "AGGREGATE", "AND", "ASIN", "ATAN", "ATAN2", "AVEDEV", "AVERAGE", "AVERAGEA", "AVERAGEIF", "AVERAGEIFS", "CEILING", "CEILING.MATH", "CHAR", "CHOOSE", "CLEAN", "CODE",
-    "COLUMN", "COLUMNS", "COMBIN", "CONCAT", "CONCATENATE", "CORREL", "COS", "COSH", "COUNT", "COUNTA", "COUNTBLANK", "COUNTIF", "COUNTIFS", "DATE", "DATEDIF", "DATEVALUE", "DAY", "DAYS", "DAYS360",
-    "DEGREES", "DEVSQ", "EDATE", "EOMONTH", "EVEN", "EXACT", "EXP", "FACT", "FALSE", "FIND", "FIXED", "FLOOR", "FLOOR.MATH", "FORECAST", "FORECAST.LINEAR", "FV", "GCD", "GEOMEAN", "HARMEAN",
-    "HLOOKUP", "HOUR", "HYPERLINK", "IF", "IFERROR", "IFNA", "IFS", "INDEX", "INDIRECT", "INT", "INTERCEPT", "IPMT", "IRR", "ISBLANK", "ISERR", "ISERROR", "ISEVEN", "ISLOGICAL", "ISNA", "ISNONTEXT",
-    "ISNUMBER", "ISODD", "ISOWEEKNUM", "ISTEXT", "LARGE", "LCM", "LEFT", "LEN", "LN", "LOG", "LOG10", "LOOKUP", "LOWER", "MATCH", "MAX", "MAXA", "MAXIFS", "MEDIAN", "MID", "MIN", "MINA", "MINIFS",
-    "MINUTE", "MOD", "MODE", "MODE.SNGL", "MONTH", "MROUND", "N", "NA", "NETWORKDAYS", "NOT", "NOW", "NPER", "NPV", "ODD", "OFFSET", "OR", "PERCENTILE", "PERCENTILE.INC", "PERMUT", "PI", "PMT", "POWER",
-    "PPMT", "PRODUCT", "PROPER", "PV", "QUARTILE", "QUARTILE.INC", "QUOTIENT", "RADIANS", "RAND", "RANDBETWEEN", "RANK", "RANK.AVG", "RANK.EQ", "RATE", "REPLACE", "REPT", "RIGHT", "ROUND",
-    "ROUNDDOWN", "ROUNDUP", "ROW", "ROWS", "RSQ", "SEARCH", "SECOND", "SIGN", "SIN", "SINH", "SLN", "SLOPE", "SMALL", "SQRT", "STDEV", "STDEV.P", "STDEV.S", "STDEVP", "SUBSTITUTE", "SUBTOTAL", "SUM",
-    "SUMIF", "SUMIFS", "SUMPRODUCT", "SUMSQ", "SWITCH", "T", "TAN", "TANH", "TEXT", "TEXTJOIN", "TIME", "TIMEVALUE", "TODAY", "TRIM", "TRUE", "TRUNC", "TYPE", "UNICHAR", "UNICODE", "UPPER", "VALUE",
-    "VAR", "VAR.P", "VAR.S", "VARP", "VLOOKUP", "WEEKDAY", "WEEKNUM", "WORKDAY", "XLOOKUP", "XMATCH", "XOR", "YEAR", "YEARFRAC",
+    "ABS", "ACOS", "ACOSH", "ACOT", "ACOTH", "ADDRESS", "AGGREGATE", "ANCHORARRAY", "AND", "ARABIC", "AREAS", "ASC", "ASIN", "ASINH", "ATAN", "ATAN2", "ATANH", "AVEDEV", "AVERAGE", "AVERAGEA", "AVERAGEIF",
+    "AVERAGEIFS", "B", "BASE", "BETA.DIST", "BETA.INV", "BETADIST", "BETAINV", "BIN2DEC", "BIN2HEX", "BIN2OCT", "BINOM.DIST", "BINOM.DIST.RANGE", "BINOM.INV", "BINOMDIST", "BITAND", "BITLSHIFT",
+    "BITOR", "BITRSHIFT", "BITXOR", "CEILING", "CEILING.MATH", "CEILING.PRECISE", "CELL", "CHAR", "CHIDIST", "CHIINV", "CHISQ.DIST", "CHISQ.DIST.RT", "CHISQ.INV", "CHISQ.INV.RT", "CHISQ.TEST",
+    "CHISQDIST", "CHISQINV", "CHITEST", "CHOOSE", "CHOOSECOLS", "CHOOSEROWS", "CLEAN", "CODE", "COLUMN", "COLUMNS", "COMBIN", "COMBINA", "CONCAT", "CONCATENATE", "CONFIDENCE", "CONFIDENCE.NORM",
+    "CONFIDENCE.T", "CONVERT", "CORREL", "COS", "COSH", "COT", "COTH", "COUNT", "COUNTA", "COUNTBLANK", "COUNTIF", "COUNTIFS", "COVAR", "COVARIANCE.P", "COVARIANCE.S", "CRITBINOM", "CSC", "CSCH",
+    "CUMIPMT", "CUMPRINC", "DATE", "DATEDIF", "DATEVALUE", "DAVERAGE", "DAY", "DAYS", "DAYS360", "DAYSINMONTH", "DAYSINYEAR", "DB", "DBCS", "DCOUNT", "DCOUNTA", "DDB", "DEC2BIN", "DEC2HEX", "DEC2OCT",
+    "DECIMAL", "DEGREES", "DELTA", "DEVSQ", "DGET", "DISC", "DMAX", "DMIN", "DOLLAR", "DOLLARDE", "DOLLARFR", "DPRODUCT", "DROP", "DSTDEV", "DSTDEVP", "DSUM", "DVAR", "DVARP", "EASTERSUNDAY", "EDATE",
+    "EFFECT", "ENCODEURL", "EOMONTH", "ERF", "ERF.PRECISE", "ERFC", "ERFC.PRECISE", "ERROR.TYPE", "ERRORTYPE", "EUROCONVERT", "EVEN", "EXACT", "EXP", "EXPON.DIST", "EXPONDIST", "F.DIST", "F.DIST.RT",
+    "F.INV", "F.INV.RT", "F.TEST", "FACT", "FACTDOUBLE", "FALSE", "FDIST", "FILTER", "FIND", "FINV", "FISHER", "FISHERINV", "FIXED", "FLOOR", "FLOOR.MATH", "FLOOR.PRECISE", "FORECAST",
+    "FORECAST.LINEAR", "FORMULATEXT", "FREQUENCY", "FTEST", "FV", "FVSCHEDULE", "GAMMA", "GAMMA.DIST", "GAMMA.INV", "GAMMADIST", "GAMMAINV", "GAMMALN", "GAMMALN.PRECISE", "GAUSS", "GCD", "GEOMEAN",
+    "GESTEP", "GROWTH", "HARMEAN", "HEX2BIN", "HEX2DEC", "HEX2OCT", "HLOOKUP", "HOUR", "HSTACK", "HYPERLINK", "HYPGEOM.DIST", "HYPGEOMDIST", "IF", "IFERROR", "IFNA", "IFS", "INDEX", "INDIRECT", "INT",
+    "INTERCEPT", "INTRATE", "IPMT", "IRR", "ISBLANK", "ISERR", "ISERROR", "ISEVEN", "ISFORMULA", "ISLEAPYEAR", "ISLOGICAL", "ISNA", "ISNONTEXT", "ISNUMBER", "ISO.CEILING", "ISODD", "ISOWEEKNUM",
+    "ISPMT", "ISREF", "ISTEXT", "JIS", "KURT", "LARGE", "LCM", "LEFT", "LEFTB", "LEN", "LENB", "LINEST", "LN", "LOG", "LOG10", "LOGEST", "LOGINV", "LOGNORM.DIST", "LOGNORM.INV", "LOGNORMDIST",
+    "LOOKUP", "LOWER", "MATCH", "MAX", "MAXA", "MAXIFS", "MDETERM", "MEDIAN", "MID", "MIDB", "MIN", "MINA", "MINIFS", "MINUTE", "MINVERSE", "MIRR", "MMULT", "MOD", "MODE", "MODE.MULT", "MODE.SNGL",
+    "MONTH", "MONTHS", "MROUND", "MULTINOMIAL", "MUNIT", "N", "NA", "NEGBINOM.DIST", "NEGBINOMDIST", "NETWORKDAYS", "NETWORKDAYS.INTL", "NOMINAL", "NORM.DIST", "NORM.INV", "NORM.S.DIST", "NORM.S.INV",
+    "NORMDIST", "NORMINV", "NORMSDIST", "NORMSINV", "NOT", "NOW", "NPER", "NPV", "NUMBERVALUE", "OCT2BIN", "OCT2DEC", "OCT2HEX", "ODD", "OFFSET", "OR", "PDURATION", "PEARSON", "PERCENTILE",
+    "PERCENTILE.EXC", "PERCENTILE.INC", "PERCENTRANK", "PERCENTRANK.EXC", "PERCENTRANK.INC", "PERMUT", "PERMUTATIONA", "PHI", "PI", "PMT", "POISSON", "POISSON.DIST", "POWER", "PPMT", "PROB",
+    "PRODUCT", "PROPER", "PV", "QUARTILE", "QUARTILE.EXC", "QUARTILE.INC", "QUOTIENT", "RADIANS", "RAND", "RANDARRAY", "RANDBETWEEN", "RANK", "RANK.AVG", "RANK.EQ", "RATE", "RECEIVED", "REPLACE",
+    "REPT", "RIGHT", "RIGHTB", "ROMAN", "ROT13", "ROUND", "ROUNDDOWN", "ROUNDUP", "ROW", "ROWS", "RRI", "RSQ", "SEARCH", "SEC", "SECH", "SECOND", "SEQUENCE", "SERIESSUM", "SHEET", "SHEETS", "SIGN",
+    "SIN", "SINH", "SKEW", "SKEW.P", "SLN", "SLOPE", "SMALL", "SORT", "SORTBY", "SQRT", "SQRTPI", "STANDARDIZE", "STDEV", "STDEV.P", "STDEV.S", "STDEVA", "STDEVP", "STDEVPA", "STEYX", "SUBSTITUTE",
+    "SUBTOTAL", "SUM", "SUMIF", "SUMIFS", "SUMPRODUCT", "SUMSQ", "SUMX2MY2", "SUMX2PY2", "SUMXMY2", "SWITCH", "SYD", "T", "T.DIST", "T.DIST.2T", "T.DIST.RT", "T.INV", "T.INV.2T", "T.TEST", "TAKE",
+    "TAN", "TANH", "TBILLEQ", "TBILLPRICE", "TBILLYIELD", "TDIST", "TEXT", "TEXTAFTER", "TEXTBEFORE", "TEXTJOIN", "TEXTSPLIT", "TIME", "TIMEVALUE", "TINV", "TOCOL", "TODAY", "TOROW", "TRANSPOSE",
+    "TREND", "TRIM", "TRIMMEAN", "TRUE", "TRUNC", "TTEST", "TYPE", "UNICHAR", "UNICODE", "UNIQUE", "UPPER", "VALUE", "VAR", "VAR.P", "VAR.S", "VARA", "VARP", "VARPA", "VDB", "VLOOKUP", "VSTACK",
+    "WEEKDAY", "WEEKNUM", "WEEKS", "WEEKSINYEAR", "WEIBULL", "WEIBULL.DIST", "WORKDAY", "WORKDAY.INTL", "WRAPCOLS", "WRAPROWS", "XIRR", "XLOOKUP", "XMATCH", "XNPV", "XOR", "YEAR", "YEARFRAC", "YEARS",
+    "Z.TEST", "ZTEST",
 ];
 
 pub fn knows(name: &str) -> bool {
@@ -141,7 +156,7 @@ fn numbers(args: &[Arg]) -> Out<Vec<f64>> {
 }
 
 /// As [`numbers`], with text in cells as 0 and truths as 1 (`AVERAGEA`, `MAXA`).
-fn all_numbers(args: &[Arg]) -> Out<Vec<f64>> {
+pub(crate) fn all_numbers(args: &[Arg]) -> Out<Vec<f64>> {
     let mut out = Vec::new();
     let mut bad = None;
     for a in args {
@@ -174,7 +189,7 @@ fn spread(v: &[f64]) -> f64 {
     v.iter().map(|x| (x - m) * (x - m)).sum()
 }
 
-fn aggregate(name: &str, v: Vec<f64>) -> Out<f64> {
+pub(crate) fn aggregate(name: &str, v: Vec<f64>) -> Out<f64> {
     let n = v.len();
     Ok(match name {
         "SUM" => v.iter().sum(),
@@ -205,27 +220,27 @@ fn aggregate(name: &str, v: Vec<f64>) -> Out<f64> {
         "HARMEAN" => n as f64 / v.iter().map(|x| 1.0 / x).sum::<f64>(),
         "MODE" | "MODE.SNGL" => {
             // The first of those that come most often.
-            let s = sorted(v.iter().map(|x| clean(*x)).collect());
+            let s = sorted(v.clone());
             let count = |x: f64| s.partition_point(|y| *y <= x) - s.partition_point(|y| *y < x);
-            let most = v.iter().map(|x| count(clean(*x))).max().unwrap_or(0);
+            let most = v.iter().map(|x| count(*x)).max().unwrap_or(0);
             if most < 2 {
                 return Err(ErrorKind::NA);
             }
-            v.iter().copied().find(|x| count(clean(*x)) == most).unwrap_or(0.0)
+            v.iter().copied().find(|x| count(*x) == most).unwrap_or(0.0)
         }
         _ => return Err(ErrorKind::Name),
     })
 }
 
 /// Of a sorted list, between two of it where none falls on the place.
-fn percentile(v: &[f64], k: f64) -> f64 {
+pub(crate) fn percentile(v: &[f64], k: f64) -> f64 {
     let at = k * (v.len() - 1) as f64;
     let (lo, hi) = (at.floor() as usize, at.ceil() as usize);
     v[lo] + (v[hi.min(v.len() - 1)] - v[lo]) * (at - lo as f64)
 }
 
 /// Pairs of numbers from two lists of the same shape.
-fn both(a: &Arg, b: &Arg) -> Out<Vec<(f64, f64)>> {
+pub(crate) fn both(a: &Arg, b: &Arg) -> Out<Vec<(f64, f64)>> {
     let (a, b) = (a.grid(), b.grid());
     if a.size() != b.size() {
         return Err(ErrorKind::NA);
@@ -257,7 +272,7 @@ fn line(p: &[(f64, f64)]) -> Out<(f64, f64)> {
     Ok((m, my - m * mx))
 }
 
-fn correl(p: &[(f64, f64)]) -> Out<f64> {
+pub(crate) fn correl(p: &[(f64, f64)]) -> Out<f64> {
     let n = p.len() as f64;
     let (mx, my) = (p.iter().map(|q| q.0).sum::<f64>() / n, p.iter().map(|q| q.1).sum::<f64>() / n);
     let (mut xx, mut yy, mut xy) = (0.0, 0.0, 0.0);
@@ -280,7 +295,7 @@ fn single(name: &str) -> bool {
             | "ISNA" | "ISNONTEXT" | "ISNUMBER" | "ISODD" | "ISOWEEKNUM" | "ISTEXT" | "LEFT" | "LEN" | "LN" | "LOG" | "LOG10" | "LOWER" | "MID" | "MINUTE" | "MOD" | "MONTH" | "MROUND" | "NOT" | "ODD"
             | "PERMUT" | "POWER" | "PROPER" | "QUOTIENT" | "RADIANS" | "REPLACE" | "REPT" | "RIGHT" | "ROUND" | "ROUNDDOWN" | "ROUNDUP" | "SEARCH" | "SECOND" | "SIGN" | "SIN" | "SINH" | "SQRT"
             | "SUBSTITUTE" | "TAN" | "TANH" | "TEXT" | "TIME" | "TIMEVALUE" | "TRIM" | "TRUNC" | "UNICHAR" | "UNICODE" | "UPPER" | "VALUE" | "WEEKDAY" | "WEEKNUM" | "YEAR" | "YEARFRAC"
-    )
+    ) || more::takes(name).is_some()
 }
 
 /// Whether argument `i` of a function is one value, where a list says several.
@@ -312,7 +327,7 @@ pub(crate) fn takes_list(name: &str, i: usize, ods: bool) -> bool {
         "AGGREGATE" => i > 1,
         "INDEX" => i == 0 && !ods,
         "MATCH" | "VLOOKUP" | "HLOOKUP" => i == 1 && ods,
-        _ => false,
+        n => more::takes_list(n),
     }
 }
 
@@ -321,6 +336,7 @@ pub(crate) fn several(e: &Expr) -> bool {
     let Expr::Call(name, args) = e else { return matches!(e, Expr::Range(..) | Expr::Span(..)) };
     let small = |e: &Expr| matches!(e, Expr::Num(1.0) | Expr::Missing);
     match name.as_str() {
+        "ANCHORARRAY" => true,
         "ROW" | "COLUMN" => args.first().is_some_and(several),
         "IF" | "CHOOSE" => args.iter().skip(1).any(several),
         "IFERROR" | "IFNA" => args.iter().any(several),
@@ -342,8 +358,94 @@ fn takes(name: &str) -> (usize, usize) {
         "DAYS360" | "FIND" | "SEARCH" | "YEARFRAC" => (2, 3),
         "FIXED" | "CEILING.MATH" | "FLOOR.MATH" => (1, 3),
         "CEILING" | "FLOOR" | "ISOWEEKNUM" | "LEFT" | "LOG" | "RIGHT" | "ROUND" | "ROUNDDOWN" | "ROUNDUP" | "TRUNC" | "WEEKDAY" | "WEEKNUM" => (1, 2),
-        _ => (1, 1),
+        n => more::takes(n).unwrap_or((1, 1)),
     }
+}
+
+/// Whether argument `i` of a function that is no function of single values may be a list,
+/// and the function then has one answer for each of it.
+fn spread_over(name: &str, i: usize) -> bool {
+    match name {
+        "IF" | "IFERROR" | "IFNA" | "COUNTIF" | "SUMIF" | "AVERAGEIF" | "SUBTOTAL" | "AGGREGATE" | "HYPERLINK" | "OFFSET" | "LOOKUP" => name == "LOOKUP" && i == 0,
+        "IFS" | "SWITCH" | "CHOOSE" => true,
+        "NPV" => false,
+        n => !single(n) && takes_one(n, i),
+    }
+}
+
+/// Whether what it comes to may be several values.
+fn listed(e: &Expr) -> bool {
+    match e {
+        Expr::Range(a, b) => a != b,
+        Expr::Span(..) => true,
+        Expr::List(rows, cols, _) => rows * cols > 1,
+        Expr::Neg(x) | Expr::Percent(x) => listed(x),
+        Expr::Bin(_, a, b) => listed(a) || listed(b),
+        Expr::Call(name, args) => match name.as_str() {
+            "ROW" | "COLUMN" | "OFFSET" | "TRANSPOSE" | "FREQUENCY" | "MMULT" => args.first().is_some_and(listed),
+            "INDEX" => several(e) || args.iter().skip(1).any(listed),
+            "IF" | "IFERROR" | "IFNA" | "IFS" | "SWITCH" | "CHOOSE" => args.iter().any(listed),
+            "INDIRECT" => several(e) || args.iter().any(listed),
+            "COUNTIF" | "SUMIF" | "AVERAGEIF" => args.get(1).is_some_and(listed),
+            n if more::answers_list(n) => true,
+            n if single(n) => args.iter().any(listed),
+            n => args.iter().enumerate().any(|(i, a)| spread_over(n, i) && listed(a)),
+        },
+        _ => false,
+    }
+}
+
+/// The answers for each of the lists among the arguments that are asked one value; `None`
+/// when there is no list after all.
+fn each_of<'s>(ev: &Eval<'s>, name: &str, raw: &[Expr]) -> Out<Option<Arg<'s>>> {
+    let lists: Vec<Option<Arg>> = raw.iter().enumerate().map(|(i, e)| (spread_over(name, i) && listed(e)).then(|| ev.eval(e))).collect();
+    if !lists.iter().enumerate().any(|(i, a)| takes_one(name, i) && a.as_ref().is_some_and(|a| a.several().is_some())) {
+        return Ok(None);
+    }
+    // What does not change is worked out once.
+    let fixed = |e: &Expr| match e {
+        Expr::Call(..) | Expr::Bin(..) | Expr::Neg(_) | Expr::Percent(_) if !matches!(name, "IFS" | "SWITCH" | "CHOOSE") => match ev.eval(e) {
+            Arg::Missing => Expr::Missing,
+            Arg::Cell(_, k) => Expr::Ref(k),
+            Arg::Val(v) => Expr::List(1, 1, vec![v]),
+            Arg::Range(g) => match g.from {
+                Some((a, b)) => Expr::Range(a, b),
+                None => Expr::List(g.used.0, g.used.1, g.iter().cloned().collect()),
+            },
+        },
+        e => e.clone(),
+    };
+    let args: Vec<Expr> = raw.iter().zip(&lists).map(|(e, l)| if l.is_some() { Expr::Missing } else { fixed(e) }).collect();
+    placed_each(&args, lists, |a| call(ev, name, a).unwrap_or_else(|k| Value::Error(k).into()).one().clone())
+}
+
+/// `f` of the arguments with each place of the lists in turn.
+fn placed_each<'s>(args: &[Expr], lists: Vec<Option<Arg<'s>>>, f: impl Fn(&[Expr]) -> Value) -> Out<Option<Arg<'s>>> {
+    let several: Vec<&Rc<Grid>> = lists.iter().flatten().filter_map(Arg::several).collect();
+    if several.is_empty() {
+        return Ok(None);
+    }
+    let rows = several.iter().map(|g| if g.rows == 1 { 1 } else { g.used.0.max(1) }).max().unwrap_or(1);
+    let cols = several.iter().map(|g| if g.cols == 1 { 1 } else { g.used.1.max(1) }).max().unwrap_or(1);
+    if rows * cols > 200_000 {
+        return Err(ErrorKind::Num);
+    }
+    let mut args = args.to_vec();
+    let mut out = Vec::with_capacity(rows * cols);
+    for r in 0..rows {
+        for c in 0..cols {
+            for (a, l) in args.iter_mut().zip(&lists) {
+                let Some(l) = l else { continue };
+                let v = match l.several() {
+                    Some(g) => g.get(if g.rows == 1 { 0 } else { r }, if g.cols == 1 { 0 } else { c }).cloned().unwrap_or(Value::Error(ErrorKind::NA)),
+                    None => l.one().clone(),
+                };
+                *a = Expr::List(1, 1, vec![v]);
+            }
+            out.push(f(&args));
+        }
+    }
+    Ok(Some(Arg::Range(Rc::new(Grid::own(rows, cols, out)))))
 }
 
 pub(crate) fn call<'s>(ev: &Eval<'s>, name: &str, raw: &[Expr]) -> Out<Arg<'s>> {
@@ -354,6 +456,22 @@ pub(crate) fn call<'s>(ev: &Eval<'s>, name: &str, raw: &[Expr]) -> Out<Arg<'s>> 
         has(a, b)?;
         let args: Vec<Arg> = raw.iter().map(|a| ev.eval(a)).collect();
         return Ok(ev.over(&args, |v| of_one(name, v)));
+    }
+    if raw.iter().enumerate().any(|(i, e)| spread_over(name, i) && takes_one(name, i) && listed(e)) {
+        if let Some(out) = each_of(ev, name, raw)? {
+            return Ok(out);
+        }
+    }
+    if name == "SUBTOTAL" && raw.len() == 2 {
+        // `SUBTOTAL(3,OFFSET(A1,ROW(1:9),0))`: one for each of the places.
+        if let Expr::Call(inner, args) = &raw[1] {
+            if matches!(inner.as_str(), "OFFSET" | "INDIRECT") && args.iter().enumerate().any(|(i, e)| takes_one(inner, i) && listed(e)) {
+                let lists: Vec<Option<Arg>> = args.iter().enumerate().map(|(i, e)| (takes_one(inner, i) && listed(e)).then(|| ev.eval(e))).collect();
+                if let Some(out) = placed_each(args, lists, |a| ev.eval(&Expr::Call(name.into(), vec![raw[0].clone(), Expr::Call(inner.clone(), a.to_vec())])).one().clone())? {
+                    return Ok(out);
+                }
+            }
+        }
     }
     // Those that look only at what they take, or at where it is.
     match name {
@@ -433,8 +551,19 @@ pub(crate) fn call<'s>(ev: &Eval<'s>, name: &str, raw: &[Expr]) -> Out<Arg<'s>> 
         }
         "ROWS" | "COLUMNS" => {
             has(1, 1)?;
-            let g = one(0).grid();
-            return Ok(Value::Number(if name == "ROWS" { g.rows } else { g.cols } as f64).into());
+            let (rows, cols) = match ev.place(&raw[0]) {
+                Some((a, b)) => ((b.row - a.row + 1) as usize, (b.col - a.col + 1) as usize),
+                None => {
+                    let g = one(0).grid();
+                    (g.rows, g.cols)
+                }
+            };
+            return Ok(Value::Number(if name == "ROWS" { rows } else { cols } as f64).into());
+        }
+        "ANCHORARRAY" => {
+            has(1, 1)?;
+            let (a, _) = ev.place(&raw[0]).ok_or(ErrorKind::Ref)?;
+            return Ok(cells(ev, a, ev.end(a).ok_or(ErrorKind::Ref)?));
         }
         "OFFSET" => {
             has(3, 5)?;
@@ -460,7 +589,7 @@ pub(crate) fn call<'s>(ev: &Eval<'s>, name: &str, raw: &[Expr]) -> Out<Arg<'s>> 
             has(1, 2)?;
             let to = text(one(0).one())?;
             let by_number = raw.len() == 2 && !matches!(one(1), Arg::Missing) && !truth(one(1).one())?;
-            let (a, b) = if by_number { numbered_ref(ev, &to) } else { ev.read(&to) }.ok_or(ErrorKind::Ref)?;
+            let (a, b) = if by_number { numbered_ref(ev, &to) } else { ev.read(&to).or_else(|| ev.read(&dotted(&to)?)) }.ok_or(ErrorKind::Ref)?;
             return Ok(cells(ev, a, b));
         }
         "INDEX" => return index(ev, raw),
@@ -477,8 +606,21 @@ pub(crate) fn call<'s>(ev: &Eval<'s>, name: &str, raw: &[Expr]) -> Out<Arg<'s>> 
         }
         _ => {}
     }
+    if let Some(out) = more::call(ev, name, raw)? {
+        return Ok(out);
+    }
     let args: Vec<Arg> = raw.iter().map(|a| ev.eval(a)).collect();
     of_lists(ev, name, &args).map(Arg::Val)
+}
+
+/// `Sheet.A1:B2` and `$'My sheet'.A1`, as LibreOffice writes them: with `!` for the point.
+fn dotted(text: &str) -> Option<String> {
+    let t = text.trim().trim_start_matches('$');
+    let first = t.split_once(':').map_or(t, |p| p.0);
+    let at = first.rfind('.').filter(|i| *i > 0)?;
+    let second = t[at + 1..].split_once(':').map_or(String::new(), |(_, b)| format!(":{}", b.rsplit_once('.').map_or(b, |p| p.1)));
+    let sheet = t[..at].trim_matches('\'').replace("''", "'");
+    Some(format!("{}!{}{second}", crate::engine::quote_sheet(&sheet), &first[at + 1..]))
 }
 
 /// `R3C15`, `R[-1]C`, `Data!R1C1:R9C2`, `C[2]`.
@@ -520,7 +662,7 @@ fn cells<'s>(ev: &Eval<'s>, a: Key, b: Key) -> Arg<'s> {
 
 /* ── of single values ───────────────────────────────────────── */
 
-fn round(x: f64, digits: f64, how: &str) -> f64 {
+pub(crate) fn round(x: f64, digits: f64, how: &str) -> f64 {
     let f = 10f64.powf(digits.abs());
     let scaled = clean(if digits < 0.0 { x / f } else { x * f });
     let r = match how {
@@ -543,7 +685,7 @@ fn multiple(x: f64, step: f64, up: bool) -> f64 {
 
 fn of_one(name: &str, v: &[&Value]) -> Out<Value> {
     // What asks about errors takes them.
-    if name.starts_with("IS") && !matches!(name, "ISEVEN" | "ISODD" | "ISOWEEKNUM") {
+    if name.starts_with("IS") && !matches!(name, "ISEVEN" | "ISODD" | "ISOWEEKNUM" | "ISO.CEILING" | "ISLEAPYEAR") {
         let v = v[0];
         return Ok(Value::Bool(match name {
             "ISBLANK" => *v == Value::Empty,
@@ -578,7 +720,8 @@ fn of_one(name: &str, v: &[&Value]) -> Out<Value> {
             if m == 0.0 { 0.0 } else { clean(x / m).round() * m }
         }
         "CEILING" | "FLOOR" => {
-            let (x, m) = (n(0)?, or(1, 1.0)?);
+            // An empty cell is 0 there.
+            let (x, m) = (n(0)?, v.get(1).map_or(Ok(1.0), |v| num(v))?);
             if x > 0.0 && m < 0.0 {
                 return Err(ErrorKind::Num);
             }
@@ -835,11 +978,12 @@ fn of_one(name: &str, v: &[&Value]) -> Out<Value> {
         }
         "TEXT" => {
             let code = s(1)?;
+            let words = |v: &Value| word(numfmt::show_text(&v.to_text(), &code).map_or_else(|| v.to_text(), |o| o.text));
             return match (v[0], num(v[0])) {
                 (Value::Error(k), _) => Err(*k),
-                (Value::Bool(_), _) => word(v[0].to_text()),
+                (Value::Bool(_), _) => words(v[0]),
                 (_, Ok(n)) if code.trim() != "@" => word(numfmt::format_with_code(n, &code)),
-                _ => word(v[0].to_text()),
+                _ => words(v[0]),
             };
         }
         "FIXED" => {
@@ -850,7 +994,7 @@ fn of_one(name: &str, v: &[&Value]) -> Out<Value> {
             let code = format!("{}{}{zeros}", if plain { "0" } else { "#,##0" }, if zeros.is_empty() { "" } else { "." });
             return word(numfmt::format_with_code(x, &code));
         }
-        _ => return Err(ErrorKind::Name),
+        _ => return more::of_one(name, v),
     };
     finite(r)
 }
@@ -887,7 +1031,7 @@ fn days360(a: f64, b: f64, european: bool) -> f64 {
     ((y2 - y1) * 360) as f64 + (m2 as f64 - m1 as f64) * 30.0 + d2 as f64 - d1 as f64
 }
 
-fn yearfrac(a: f64, b: f64, basis: i64) -> Out<f64> {
+pub(crate) fn yearfrac(a: f64, b: f64, basis: i64) -> Out<f64> {
     let (a, b) = (a.min(b), a.max(b));
     Ok(match basis {
         0 => {
@@ -976,6 +1120,9 @@ fn of_lists(ev: &Eval, name: &str, args: &[Arg]) -> Out<Value> {
                     }
                 }
                 return Ok(Value::Number(k as f64));
+            }
+            if name.starts_with("MODE") && args.iter().any(|a| matches!(a, Arg::Val(Value::Text(_)))) {
+                return Err(VALUE);
             }
             numbered(numbers(args).and_then(|v| aggregate(name, v)))
         }
@@ -1141,7 +1288,13 @@ fn of_lists(ev: &Eval, name: &str, args: &[Arg]) -> Out<Value> {
                 format!("{}{}", part("R", r, row), part("C", c, col))
             };
             Ok(Value::Text(match args.get(4) {
-                Some(s) => format!("{}!{cell}", crate::engine::quote_sheet(&text(s.one())?)),
+                Some(s) => {
+                    let s = text(s.one())?;
+                    // `[Book1]Sheet1` stands without quotes when both names could.
+                    let bare = |n: &str| !crate::engine::quote_sheet(n).starts_with('\'');
+                    let plain = s.strip_prefix('[').and_then(|s| s.split_once(']')).is_some_and(|(f, n)| bare(f) && bare(n));
+                    format!("{}!{cell}", if plain { s } else { crate::engine::quote_sheet(&s) })
+                }
                 None => cell,
             }))
         }
@@ -1277,7 +1430,7 @@ fn of_lists(ev: &Eval, name: &str, args: &[Arg]) -> Out<Value> {
             }
             finite((n(0)? - n(1)?) / n(2)?)
         }
-        _ => Err(ErrorKind::Name),
+        _ => more::of_lists(name, args),
     }
 }
 
@@ -1299,7 +1452,7 @@ fn payment(r: f64, n: f64, now: f64, then: f64, first: f64) -> f64 {
 }
 
 /// Where `f` is 0, near `x`.
-fn root(x: f64, f: impl Fn(f64) -> f64) -> Out<Value> {
+pub(crate) fn root(x: f64, f: impl Fn(f64) -> f64) -> Out<Value> {
     let (mut a, mut b) = (x, x + 0.01);
     let (mut fa, mut fb) = (f(a), f(b));
     for _ in 0..200 {
@@ -1327,6 +1480,10 @@ fn sumproduct(args: &[Arg]) -> Out<Value> {
     if grids.iter().any(|g| (g.rows, g.cols) != (first.rows, first.cols)) {
         return Err(VALUE);
     }
+    // One cell each: they are multiplied as such.
+    if grids.len() > 1 && first.size() == 1 && grids.iter().any(|g| matches!(g.get(0, 0), Some(Value::Text(_)))) {
+        return Err(VALUE);
+    }
     let (rows, cols) = grids.iter().fold((usize::MAX, usize::MAX), |a, g| (a.0.min(g.used.0), a.1.min(g.used.1)));
     let mut sum = 0.0;
     for r in 0..rows {
@@ -1351,6 +1508,8 @@ fn subtotal<'s>(ev: &Eval<'s>, name: &str, raw: &[Expr]) -> Out<Arg<'s>> {
         return Err(VALUE);
     }
     let kind = num(ev.eval(&raw[0]).one())? as i64;
+    // From 101 on, and `AGGREGATE`, also without the rows hidden by hand.
+    let by_hand = skip == 2 || kind > 100;
     let (kind, how) = if skip == 1 { (if kind > 100 { kind - 100 } else { kind }, 0) } else { (kind, num(ev.eval(&raw[1]).one())? as i64) };
     // 0 to 3 and 5, 7 leave out hidden rows; 2, 3, 6, 7 errors; 0 to 3 other totals.
     let (hidden, errors, totals) = if skip == 1 { (true, false, true) } else { (matches!(how, 1 | 3 | 5 | 7), matches!(how, 2 | 3 | 6 | 7), how < 4) };
@@ -1364,7 +1523,7 @@ fn subtotal<'s>(ev: &Eval<'s>, name: &str, raw: &[Expr]) -> Out<Arg<'s>> {
         for r in 0..g.used.0 {
             for c in 0..g.used.1 {
                 if let Some(at) = g.from.map(|f| Key { sheet: f.0.sheet, row: f.0.row + r as u32, col: f.0.col + c as u32 }) {
-                    if hidden && ev.is_hidden(at) {
+                    if hidden && (ev.is_hidden(at) || by_hand && ev.is_concealed(at)) {
                         continue;
                     }
                     if totals && ev.formula(at).is_some_and(|f| f.to_uppercase().contains("SUBTOTAL(") || f.to_uppercase().contains("AGGREGATE(")) {
@@ -1404,6 +1563,7 @@ fn subtotal<'s>(ev: &Eval<'s>, name: &str, raw: &[Expr]) -> Out<Arg<'s>> {
             }
             percentile(&v, n)
         }
+        18 | 19 => more::exclusive(v, if kind == 19 { k(3)?.trunc() / 4.0 } else { k(3)? })?,
         _ => return Err(VALUE),
     };
     finite(r).map(Arg::Val)
@@ -1622,10 +1782,15 @@ fn position(key: &Value, row: &Row, mode: i32) -> Option<usize> {
     while lo < hi {
         let mid = lo + (hi - lo - 1) / 2;
         match (mid..hi).find(|i| same_kind(key, row.at(*i))) {
-            Some(i) if compare(row.at(i), key) != Ordering::Greater => {
-                best = Some(i);
-                lo = i + 1;
-            }
+            Some(i) => match compare(row.at(i), key) {
+                Ordering::Less => {
+                    best = Some(i);
+                    lo = i + 1;
+                }
+                // The last of those that follow and are the same.
+                Ordering::Equal => return (i + 1..hi).filter(|n| same_kind(key, row.at(*n))).take_while(|n| compare(row.at(*n), key) == Ordering::Equal).last().or(Some(i)),
+                Ordering::Greater => hi = mid,
+            },
             _ => hi = mid,
         }
     }

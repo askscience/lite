@@ -288,5 +288,17 @@
   "plugin.reader.widget.continue": "Continuă lectura",
   "plugin.reader.widget.empty": "Nicio carte începută",
   "plugin.reader.widget.openLibrary": "Deschide biblioteca",
-  "plugin.reader.widget.unavailable": "Cititorul nu este disponibil"
+  "plugin.reader.widget.unavailable": "Cititorul nu este disponibil",
+  "lite.reader.library": "Bibliotecă",
+  "lite.reader.store": "Magazin",
+  "lite.reader.now": "Citești acum",
+  "lite.reader.yours": "Biblioteca ta",
+  "lite.reader.continue": "Continuă",
+  "lite.reader.new": "Nouă",
+  "lite.reader.chapterOf": "capitolul {n} din {total}",
+  "lite.reader.minutes": "aproximativ {count} min",
+  "lite.reader.hours.one": "aproximativ {count} oră",
+  "lite.reader.hours.few": "aproximativ {count} ore",
+  "lite.reader.hours.other": "aproximativ {count} de ore",
+  "lite.reader.back": "Înapoi"
 }

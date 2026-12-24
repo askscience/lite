@@ -45,10 +45,12 @@ use lite_ui::canvas::fill_rrect;
 use lite_ui::clipboard::Clipboard;
 use lite_ui::dialog::{Confirm, DialogEvent, Prompt};
 use lite_ui::feedback::{progress, Toast};
-use lite_ui::field::{self, hint, FieldEvent, TextField, ToggleRow, CONTROL_H, LABEL_GAP, LABEL_H};
+use lite_ui::field::{self, hint, FieldEvent, TextField, CONTROL_H, LABEL_GAP, LABEL_H};
 use lite_ui::icons::{self, IconFn};
+use lite_ui::layout::{self, Pos, Row, Tiles, GROUP_GAP, PAD_X};
 use lite_ui::menu::{Menu, Select};
-use lite_ui::{anim, i18n, icon, inside, keys, Canvas, Key, Text, Weight, R};
+use lite_ui::widgets::{SWITCH_H, SWITCH_W};
+use lite_ui::{anim, i18n, icon, inside, keys, parts, widgets, Canvas, Key, Text, Weight, R};
 
 /// A text field of the page.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -404,6 +406,8 @@ const FAST: Duration = Duration::from_secs(1);
 
 const GAP: f32 = 14.0;
 const PAD: f32 = 14.0;
+/// Where the words of a card of the page with an icon start.
+const CARD_LEAD: f32 = 52.0;
 const TEXT: f32 = 13.5;
 const BTN_H: f32 = 30.0;
 const ICON_BTN: f32 = 32.0;
@@ -428,7 +432,8 @@ pub struct Page {
     field_rects: [Option<R>; FIELDS.len()],
     select_rects: [Option<R>; SELECTS],
     menu: Option<(Menu, Sel, Vec<String>)>,
-    enabled_row: ToggleRow,
+    /// The cards of the page.
+    pub tiles: Tiles,
     enabled_anim: Anim,
     lines: Vec<(usize, usize)>,
     pub dialog: Option<Dialog>,
@@ -438,7 +443,7 @@ pub struct Page {
     paste_into: Option<F>,
     /// The machine is of the netbook class (`lite_ai::machine::slow`: lite-hw's minimal tier).
     slow: bool,
-    /// The page was made narrow (under 700 px): icon-only buttons.
+    /// The page was made narrow (`chrome::NARROW`): icon-only buttons.
     compact: bool,
     /// lite-hw's tier: which providers and local engines are offered.
     tier: Tier,
@@ -473,7 +478,7 @@ impl Default for Page {
             field_rects: [None; FIELDS.len()],
             select_rects: [None; SELECTS],
             menu: None,
-            enabled_row: ToggleRow::default(),
+            tiles: Tiles::default(),
             enabled_anim: Anim::new(0.0),
             lines: Vec::new(),
             dialog: None,
@@ -1079,30 +1084,33 @@ impl Page {
     /// gets where each field's label is (its i18n key, y, height), for the
     /// search.
     #[allow(clippy::too_many_arguments)]
-    pub fn paint(&mut self, cv: &mut Canvas, text: &mut Text, x: f32, w: f32, mut y: f32, compact: bool, hover: &dyn Fn(AiHit) -> f32, hits: &mut Vec<(R, AiHit)>, marks: &mut Vec<(&'static str, f32, f32)>) -> f32 {
+    pub fn paint(&mut self, cv: &mut Canvas, text: &mut Text, ox: f32, ow: f32, mut y: f32, compact: bool, hover: &dyn Fn(AiHit) -> f32, hits: &mut Vec<(R, AiHit)>, marks: &mut Vec<(&'static str, f32, f32)>) -> f32 {
         self.compact = compact;
         self.field_rects = [None; FIELDS.len()];
         self.select_rects = [None; SELECTS];
+        self.tiles.begin();
         let Some(s) = self.snap.clone() else {
-            text.draw(cv, i18n::t("settings.remote.reading"), x, y + 18.0, 13.0, Weight::Regular, dim());
+            text.draw(cv, i18n::t("settings.remote.reading"), ox, y + 18.0, 13.0, Weight::Regular, dim());
             return y + 30.0;
         };
         let cfg = &s.cfg;
 
         // AI on or off.
-        if self.enabled_row.label.is_empty() {
-            self.enabled_row = ToggleRow::new(tr("enabled"), tr("enabledHint"));
-        }
-        let rh = self.enabled_row.layout(&*text, w);
-        let rr = (x, y, w, rh);
-        marks.push(("settings.assistant.enabled", y, rh));
-        self.enabled_row.paint(cv, text, rr, self.enabled_anim.value(), hover(AiHit::Enabled));
-        hits.push((rr, AiHit::Enabled));
-        y += rh + GAP;
+        let row = Row { title: tr("enabled"), desc: tr("enabledHint"), control: (SWITCH_W, SWITCH_H) };
+        let p = layout::place(&*text, ox, y, ow, &row, Pos::Only, &mut self.lines);
+        marks.push(("settings.assistant.enabled", y, p.r.3));
+        layout::paint_row(cv, text, &p, &row, &self.lines, hover(AiHit::Enabled), 0.0);
+        widgets::switch(cv, p.control.0, p.control.1, self.enabled_anim.value());
+        hits.push((p.r, AiHit::Enabled));
+        y += p.r.3;
         if !cfg.enabled {
             return y;
         }
+        y += GROUP_GAP;
+        // What is on the cards.
+        let (x, w) = (ox + PAD_X, ow - 2.0 * PAD_X);
 
+        y = self.tiles.open(cv, text, ox, y, ow, "");
         // The assistant's name.
         marks.push(("settings.assistant.name", y, LABEL_H + LABEL_GAP + CONTROL_H));
         y = self.text_field(cv, text, (x, y, w.min(360.0)), w, F::Name, tr("name"), "", hits);
@@ -1152,9 +1160,10 @@ impl Page {
                 y += hint(cv, text, ix, y, iw, tr("startStopHint"), false, &mut self.lines);
             }
         }
-        y += GAP;
+        y = self.tiles.close(y);
 
         // The model for summaries.
+        y = self.tiles.open(cv, text, ox, y, ow, "");
         marks.push(("settings.assistant.summaryModel", y, LABEL_H + LABEL_GAP + CONTROL_H));
         y = self.label(cv, text, x, y, w, tr("summaryModel"));
         let (_, labels, chosen) = self.options(Sel::Summary);
@@ -1167,9 +1176,10 @@ impl Page {
         marks.push(("chat.thinking", y, LABEL_H + LABEL_GAP + CONTROL_H));
         y = self.label(cv, text, x, y, w, i18n::t("chat.thinking"));
         self.select(cv, text, (x, y, w.min(220.0), CONTROL_H), Sel::Think, think_label(&cfg.think_level), hover, hits);
-        y += CONTROL_H + GAP;
+        y = self.tiles.close(y + CONTROL_H);
 
         // The provider and its details.
+        y = self.tiles.open(cv, text, ox, y, ow, "");
         marks.push(("settings.assistant.provider", y, LABEL_H + LABEL_GAP + CONTROL_H));
         y = self.label(cv, text, x, y, w, tr("provider"));
         let (values, labels, chosen) = self.options(Sel::Provider);
@@ -1185,14 +1195,18 @@ impl Page {
             marks.push(("settings.assistant.aiModel", y, LABEL_H + LABEL_GAP + CONTROL_H));
             y = self.ollama_fields(cv, text, x, w, y, &s, hover, hits);
         }
+        y = self.tiles.close(y);
 
         // The local model, where the hardware can run it.
         // Local engines only where the hardware class offers them.
         if let Some(st) = s.strata.as_ref().filter(|st| st.relevant() && self.tier == Tier::Gpu) {
-            marks.push(("settings.assistant.local.title", y + GAP, 60.0));
-            y = self.strata_card(cv, text, x, w, y + GAP, cfg, st, hover, hits);
+            marks.push(("settings.assistant.local.title", y, 60.0));
+            y = self.strata_card(cv, text, ox, ow, y, cfg, st, hover, hits) + GROUP_GAP;
         }
-        self.paint_music(cv, text, x, w, y + 2.0 * GAP, &s, hover, hits, marks)
+        marks.push(("lite.settings.music.title", y, 110.0));
+        y = self.tiles.open(cv, text, ox, y, ow, i18n::t("lite.settings.music.title"));
+        y = self.paint_music(cv, text, x, w, y, &s, hover, hits, marks);
+        self.tiles.close(y) - GROUP_GAP
     }
 
     fn label(&self, cv: &mut Canvas, text: &mut Text, x: f32, y: f32, w: f32, label: &str) -> f32 {
@@ -1360,7 +1374,7 @@ impl Page {
             }
         }
         let title = "Ollama";
-        self.card(cv, text, (x, y, w), "ui/download", st.answering, title, &lines, bar, &buttons, 0.0, hover, hits)
+        self.card(cv, text, (x, y, w), "ui/download", st.answering, title, &lines, bar, &buttons, None, hover, hits)
     }
 
     /// The local model's card (LiteAura's `localModel.js`).
@@ -1409,12 +1423,12 @@ impl Page {
         }
         let step = CONTROL_H + 8.0;
         let extra = if ready { rows.len() as f32 * step + PAD - 4.0 } else { 0.0 };
-        let mut y = self.card(cv, text, (x, y, w), "ui/brain", ready && st.server != "stopped", l("title"), &lines, None, &buttons, extra, hover, hits);
+        let mut y = self.card(cv, text, (x, y, w), "ui/brain", ready && st.server != "stopped", l("title"), &lines, None, &buttons, Some(extra), hover, hits);
         if !ready {
             return y;
         }
-        let tx = x + 46.0;
-        let lw = rows.iter().map(|r| text.width(r.0, TEXT, Weight::Regular)).fold(0.0, f32::max).min(w - 46.0 - 12.0 - 110.0);
+        let tx = x + CARD_LEAD;
+        let lw = rows.iter().map(|r| text.width(r.0, TEXT, Weight::Regular)).fold(0.0, f32::max).min(w - CARD_LEAD - 12.0 - 110.0);
         let sx = tx + lw + 12.0;
         for (name, sel, value) in rows {
             y += 8.0;
@@ -1432,14 +1446,15 @@ impl Page {
     }
 
     /// A card: icon (a check when `done`), title, lines (error ones in the
-    /// danger color), an optional progress bar and a row of buttons; its
-    /// background reaches `extra` lower (a control under it). Returns where
-    /// its text ends.
+    /// danger color), an optional progress bar and a row of buttons. It is a card of the
+    /// page when `extra` says how much lower its ground reaches (controls under it), else
+    /// one inside another. Returns where its text ends.
     #[allow(clippy::too_many_arguments)]
-    fn card(&mut self, cv: &mut Canvas, text: &mut Text, r: (f32, f32, f32), lead: &str, done: bool, title: &str, lines: &[(String, bool)], bar: Option<f32>, buttons: &[(AiHit, &'static str, IconFn, ButtonKind)], extra: f32, hover: &dyn Fn(AiHit) -> f32, hits: &mut Vec<(R, AiHit)>) -> f32 {
+    fn card(&mut self, cv: &mut Canvas, text: &mut Text, r: (f32, f32, f32), lead: &str, done: bool, title: &str, lines: &[(String, bool)], bar: Option<f32>, buttons: &[(AiHit, &'static str, IconFn, ButtonKind)], extra: Option<f32>, hover: &dyn Fn(AiHit) -> f32, hits: &mut Vec<(R, AiHit)>) -> f32 {
         let (x, y, w) = r;
-        let tx = x + 46.0;
-        let tw = w - 46.0 - PAD;
+        let lead_w = if extra.is_some() { CARD_LEAD } else { 46.0 };
+        let tx = x + lead_w;
+        let tw = w - lead_w - PAD;
         let mut h = PAD + 20.0;
         let mut scratch = Vec::new();
         for (l, _) in lines {
@@ -1455,9 +1470,12 @@ impl Page {
         let bh = if buttons.is_empty() { 0.0 } else { lite_ui::data::flow(widths, tx, 0.0, tw, BTN_H, 6.0, &mut rects) + 8.0 };
         h += bh + PAD - 4.0;
         if cv.visible(x, y, w, h + 60.0) {
-            fill_rrect(cv, x, y, w, h + extra, 12.0, c("panel.tile"));
+            match extra {
+                Some(e) => parts::tile(cv, (x, y, w, h + e)),
+                None => fill_rrect(cv, x, y, w, h, 12.0, c("panel.tile")),
+            }
             let (name, color) = if done { ("ui/check", accent()) } else { (lead, fg()) };
-            icon::draw(cv, name, x + 24.0, y + PAD + 9.0, 20.0, color);
+            icon::draw(cv, name, tx - 22.0 - (lead_w - 46.0) / 3.0, y + PAD + 9.0, 20.0, color);
             text.draw_fit(cv, title, tx, y + PAD + 14.0, 14.0, Weight::Medium, c("panel.label"), tw);
         }
         let mut cy = y + PAD + 20.0;

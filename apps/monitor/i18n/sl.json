@@ -105,5 +105,12 @@
   "plugin.monitor.widget.disk": "Disk",
   "plugin.monitor.widget.battery": "Baterija",
   "plugin.monitor.widget.gpu": "GPE",
-  "lite.monitor.cancel": "Prekliči"
+  "lite.monitor.cancel": "Prekliči",
+  "lite.monitor.cores": "Jedra: {n}",
+  "lite.monitor.load": "obremenitev {n}",
+  "lite.monitor.running": "Se izvaja {time}",
+  "lite.monitor.details": "Podrobnosti",
+  "lite.monitor.more": "Več",
+  "lite.monitor.back": "Nazaj",
+  "lite.monitor.sort": "Razvrsti po"
 }

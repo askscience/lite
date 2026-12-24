@@ -9,8 +9,10 @@ mod home;
 mod login;
 mod mcp;
 mod page;
+mod pictures;
 mod popups;
 mod state;
+mod tone;
 mod worker;
 
 use std::path::PathBuf;
@@ -43,6 +45,12 @@ pub fn drm_enabled() -> bool {
 /// The bookmarks widget reads its data again.
 pub fn bus_refresh_widgets() {
     lite_core::bus::send(&lite_core::widgets::bus_name(APP), "refresh");
+}
+
+/// Something that syncs changed here ("bookmarks", "history", "passwords"): lite-sync, when
+/// it runs, looks at the database.
+pub fn bus_changed(item: &str) {
+    lite_core::bus::send("lite-sync", &format!("browser {item}"));
 }
 
 /// What the command line names: a file here is an address too.

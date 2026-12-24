@@ -96,5 +96,15 @@
   "voice.recognitionFailed": "Ir-rikonoxximent tad-diskors falla",
   "voice.playbackUnavailable": "Id-daqq tal-vuċi mhux disponibbli",
   "voice.unavailable": "Il-vuċi mhix disponibbli. Xorta tista' tikteb b'tapta waħda",
-  "common.downloadingModel": "Qed jitniżżel il-mudell {model}… {percent}%"
+  "common.downloadingModel": "Qed jitniżżel il-mudell {model}… {percent}%",
+  "lite.chat.search": "Fittex fiċ-chats",
+  "lite.chat.attach": "Ehmeż fajls",
+  "lite.chat.dock": "Żomm fil-ġenb",
+  "lite.chat.day.today": "Illum",
+  "lite.chat.day.yesterday": "Ilbieraħ",
+  "lite.chat.day.week": "Din il-ġimgħa",
+  "lite.chat.day.earlier": "Qabel",
+  "lite.chat.back": "Lura",
+  "lite.chat.delete_chat": "Ħassar il-chat",
+  "lite.chat.nothing_found": "Ma nstab xejn"
 }

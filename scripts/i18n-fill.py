@@ -9,7 +9,8 @@ flat JSON, dotted keys). For every language LiteAura ships, each key missing fro
 exactly that English text (its own web/i18n or any plugin's), its translation in
 that language is used. Keys ending in `.weekdays` and `.months` (comma lists of
 short names, Monday first) come from the system's locale sources
-(/usr/share/i18n/locales). Messages already in a catalog are never changed.
+(/usr/share/i18n/locales), and so do `.longDays` (whole names, Sunday first) and
+`.longMonths` (as they stand after a day). Messages already in a catalog are never changed.
 
 --check only reports, per language, how many keys are still missing.
 """
@@ -29,6 +30,22 @@ LOCALES = {
 }
 # Short date order where it differs from "{weekday} {day} {month}".
 DATE = {"en": "{weekday} {month} {day}", "hu": "{month} {day}., {weekday}"}
+# The long one, where it differs from the same, and the months that take another form
+# after a day than glibc has.
+LONG = {
+    "en": "{weekday}, {month} {day}", "hu": "{month} {day}., {weekday}", "lt": "{weekday}, {month} {day} d.",
+    "mt": "{weekday}, {day} ta' {month}",
+    **dict.fromkeys(["cs", "da", "fi", "sk"], "{weekday} {day}. {month}"),
+    **dict.fromkeys(["de", "et", "hr", "lv", "sl"], "{weekday}, {day}. {month}"),
+    **dict.fromkeys(["es", "pt"], "{weekday}, {day} de {month}"),
+    **dict.fromkeys(["bg", "pl", "ro", "ru", "uk"], "{weekday}, {day} {month}"),
+}
+LONG_MONTHS = {
+    "fi": lambda m: m + "ta",
+    "lt": str.lower,
+    "sk": lambda m: {"marec": "marca", "september": "septembra", "október": "októbra", "november": "novembra", "december": "decembra"}.get(m, m + "a"),
+    "sl": lambda m: {"marec": "marca", "september": "septembra", "oktober": "oktobra", "november": "novembra", "december": "decembra"}.get(m, m + ("ja" if m.endswith("ar") else "a")),
+}
 
 
 def load(p: Path) -> dict:
@@ -78,6 +95,14 @@ def date_value(key: str, code: str):
     if key.endswith(".months"):
         months = locale_list(code, "abmon")
         return ",".join(m.rstrip(".") if code == "en" else m for m in months) if months and len(months) == 12 else None
+    if key.endswith(".longDays"):
+        days = locale_list(code, "day")
+        return ",".join(d.lower() if code in ("lt", "sk") else d for d in days) if days and len(days) == 7 else None
+    if key.endswith(".longMonths"):
+        months = locale_list(code, "mon")
+        return ",".join(map(LONG_MONTHS.get(code, str), months)) if months and len(months) == 12 else None
+    if key.endswith(".longDate"):
+        return LONG.get(code, "{weekday} {day} {month}")
     if key.endswith(".date"):
         return DATE.get(code, "{weekday} {day} {month}")
     return None

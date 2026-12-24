@@ -190,5 +190,9 @@
   "plugin.videos.youtube.ready": "YouTube playback is ready",
   "plugin.videos.youtube.toolFailed": "Could not get the YouTube player tool",
   "plugin.videos.youtube.toolVersion": "yt-dlp {v}",
-  "plugin.videos.youtube.working": "Getting yt-dlp…"
+  "plugin.videos.youtube.working": "Getting yt-dlp…",
+  "lite.videos.left": "{n} min left",
+  "lite.videos.added": "Recently added",
+  "lite.videos.resume": "Resume",
+  "lite.videos.topics": "Topics"
 }

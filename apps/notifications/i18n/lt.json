@@ -1,18 +1,18 @@
 {
-  "notif.title": "Pranešimai",
   "notif.dnd": "Netrukdyti",
   "notif.dndOn": "Netrukdyti įjungta",
   "notif.clear": "Išvalyti visus pranešimus",
-  "notif.remove": "Pašalinti",
   "notif.empty": "Pranešimų nėra",
   "notif.emptyBody": "Tai, ką praneša programos, atsiduria čia, kad galėtumėte prie to grįžti.",
   "notif.today": "Šiandien",
   "notif.earlier": "Anksčiau",
   "notif.count.one": "{count} pranešimas",
   "notif.count.other": "{count} pranešimų",
-  "ui.dismissNotification": "Atmesti pranešimą",
   "lite.notifications.yesterday": "Vakar",
   "lite.notifications.months": "saus.,vas.,kov.,bal.,geg.,birž.,liep.,rugp.,rugs.,spal.,lapkr.,gruod.",
   "lite.notifications.date": "{weekday} {day} {month}",
-  "lite.notifications.weekdays": "Pr,An,Tr,Kt,Pn,Št,Sk"
+  "lite.notifications.weekdays": "Pr,An,Tr,Kt,Pn,Št,Sk",
+  "lite.notifications.new.one": "{count} naujas pranešimas",
+  "lite.notifications.new.other": "{count} naujų pranešimų",
+  "lite.notifications.new.few": "{count} nauji pranešimai"
 }

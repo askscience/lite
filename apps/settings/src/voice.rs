@@ -25,6 +25,7 @@ use lite_ui::dialog::{Confirm, DialogEvent};
 use lite_ui::feedback::{progress, Toast};
 use lite_ui::field::{self, hint, FieldEvent, TextField, CONTROL_H, LABEL_GAP, LABEL_H};
 use lite_ui::icons;
+use lite_ui::layout::{Tiles, GROUP_GAP, PAD_X};
 use lite_ui::menu::{Menu, Select};
 use lite_ui::{i18n, icon, inside, keys, Canvas, Key, Text, Weight, R};
 use lite_voice::client::{self, Reply};
@@ -165,6 +166,8 @@ pub struct Page {
     field_rects: [Option<R>; 3],
     select_rects: [Option<R>; SELECTS],
     menu: Option<(Menu, Sel, Vec<String>)>,
+    /// The cards of the page.
+    pub tiles: Tiles,
     lines: Vec<(usize, usize)>,
     /// Deleting a model: the confirmation, the language and the size (for a
     /// Piper voice: `piper` and its key; for Qwen3-TTS: `qwen` and the model).
@@ -189,6 +192,7 @@ impl Default for Page {
             field_rects: [None; 3],
             select_rects: [None; SELECTS],
             menu: None,
+            tiles: Tiles::default(),
             lines: Vec::new(),
             dialog: None,
             toast: Toast::default(),
@@ -625,20 +629,24 @@ impl Page {
     /// Paints the page from `y` in a column `w` wide at `x`; returns where it
     /// ends. The buttons are icons only, at every width.
     #[allow(clippy::too_many_arguments)]
-    pub fn paint(&mut self, cv: &mut Canvas, text: &mut Text, x: f32, w: f32, mut y: f32, hover: &dyn Fn(VHit) -> f32, hits: &mut Vec<(R, VHit)>) -> f32 {
+    pub fn paint(&mut self, cv: &mut Canvas, text: &mut Text, ox: f32, ow: f32, mut y: f32, hover: &dyn Fn(VHit) -> f32, hits: &mut Vec<(R, VHit)>) -> f32 {
         self.field_rects = [None; 3];
         self.select_rects = [None; SELECTS];
+        self.tiles.begin();
         if !self.installed {
-            return y + hint(cv, text, x, y + 4.0, w, tr("missing"), false, &mut self.lines) + 8.0;
+            return y + hint(cv, text, ox, y + 4.0, ow, tr("missing"), false, &mut self.lines) + 8.0;
         }
         let Some(st) = self.status.clone() else {
-            text.draw(cv, i18n::t("settings.remote.reading"), x, y + 18.0, 13.0, Weight::Regular, dim());
+            text.draw(cv, i18n::t("settings.remote.reading"), ox, y + 18.0, 13.0, Weight::Regular, dim());
             return y + 30.0;
         };
+        // What is on the cards.
+        let (x, w) = (ox + PAD_X, ow - 2.0 * PAD_X);
         let cfg = self.cfg.clone();
         let narrow = w.min(360.0);
 
         // The language.
+        y = self.tiles.open(cv, text, ox, y, ow, "");
         y = label(cv, text, x, y, w, i18n::t("settings.voice.language"));
         let (_, labels, chosen) = self.options(Sel::Language);
         let l = chosen.and_then(|i| labels.get(i).cloned()).unwrap_or_default();
@@ -648,10 +656,10 @@ impl Page {
         if !st.offline_built {
             y += hint(cv, text, x, y, w, tr("noOffline"), true, &mut self.lines);
         }
-        y += GAP;
+        y = self.tiles.close(y);
 
         // Speech recognition.
-        y = heading(cv, text, x, y, i18n::t("settings.voice.sttHeading"));
+        y = self.tiles.open(cv, text, ox, y, ow, i18n::t("settings.voice.sttHeading"));
         y = label(cv, text, x, y, w, i18n::t("settings.voice.sttEngine"));
         self.select(cv, text, (x, y, narrow, CONTROL_H), Sel::Stt, engine_label(&cfg.stt), hover, hits);
         y += CONTROL_H;
@@ -687,10 +695,10 @@ impl Page {
             y += CONTROL_H;
             y += hint(cv, text, x, y, w, i18n::t("settings.voice.stopListeningHint"), false, &mut self.lines);
         }
-        y += GAP;
+        y = self.tiles.close(y);
 
         // Speech output.
-        y = heading(cv, text, x, y, i18n::t("settings.voice.ttsHeading"));
+        y = self.tiles.open(cv, text, ox, y, ow, i18n::t("settings.voice.ttsHeading"));
         y = label(cv, text, x, y, w, i18n::t("settings.voice.ttsEngine"));
         self.select(cv, text, (x, y, narrow, CONTROL_H), Sel::Tts, engine_label(&cfg.tts), hover, hits);
         y += CONTROL_H;
@@ -730,7 +738,7 @@ impl Page {
             self.select(cv, text, (x, y, narrow, CONTROL_H), Sel::Replies, replies_label(&cfg.speak_replies), hover, hits);
             y += CONTROL_H;
         }
-        y + 8.0
+        self.tiles.close(y) - GROUP_GAP
     }
 
     /// Qwen3-TTS: the model with its download, what state it is in, who speaks.
@@ -930,11 +938,6 @@ impl Page {
 fn label(cv: &mut Canvas, text: &mut Text, x: f32, y: f32, w: f32, label: &str) -> f32 {
     field::label(cv, text, x, y, w, label);
     y + LABEL_H + LABEL_GAP
-}
-
-fn heading(cv: &mut Canvas, text: &mut Text, x: f32, y: f32, label: &str) -> f32 {
-    text.draw(cv, label, x, y + 12.0, 12.0, Weight::Medium, c("panel.section"));
-    y + 22.0
 }
 
 /// An engine of the selects: automatic, off, or by its name.

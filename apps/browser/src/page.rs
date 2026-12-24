@@ -34,6 +34,31 @@ if(e.classList&&c.size<4000)for(var j=0;j<e.classList.length;j++)c.add(e.classLi
 return JSON.stringify({c:Array.from(c),i:Array.from(i)});
 })()"#;
 
+/// The color a site gives itself (`<meta name="theme-color">`, the one for the light or
+/// the dark as the page has it), as `rgb(r, g, b)`; empty without one.
+pub const SITE_COLOR: &str = r#"(function(){
+var m=[].slice.call(document.querySelectorAll('meta[name="theme-color"]')).find(function(e){
+return !e.media||matchMedia(e.media).matches;});
+if(!m||!m.content)return '';
+var s=document.createElement('span').style;s.color=m.content;if(!s.color)return '';
+var c=document.createElement('canvas');c.width=c.height=1;var x=c.getContext('2d');
+if(!x)return '';x.fillStyle=s.color;x.fillRect(0,0,1,1);var d=x.getImageData(0,0,1,1).data;
+return d[3]<128?'':'rgb('+d[0]+', '+d[1]+', '+d[2]+')';
+})()"#;
+
+/// The tint of what [`SITE_COLOR`] gave; none for a grey, white or black.
+pub fn site_tint(color: &str) -> Option<lite_ui::Tint> {
+    let inner = color.trim().strip_prefix("rgb(")?.strip_suffix(')')?;
+    let mut it = inner.split(',').map(|v| v.trim().parse::<u8>());
+    let (Some(Ok(r)), Some(Ok(g)), Some(Ok(b)), None) = (it.next(), it.next(), it.next(), it.next()) else { return None };
+    colored(lite_ui::Tint::of_color(lite_ui::rgba(r, g, b, 1.0)))
+}
+
+/// A tint strong enough to be one.
+pub fn colored(t: lite_ui::Tint) -> Option<lite_ui::Tint> {
+    (t.chroma >= 0.015).then_some(t)
+}
+
 /// Reads the login form the user filled: a JSON string
 /// `{found, origin, username, password}` (found is false without a password field).
 pub const READ_LOGIN: &str = r#"(function(){
@@ -85,6 +110,14 @@ mod tests {
         let gate = YOUTUBE_ADS.find("host !== 'youtube.com'").expect("host gate");
         assert!(gate < YOUTUBE_ADS.find("window.fetch").expect("fetch patch"));
         assert!(YOUTUBE_ADS.contains("adPlacements") && YOUTUBE_ADS.trim_end().ends_with("})();"));
+    }
+
+    #[test]
+    fn a_site_gives_its_color_unless_it_is_a_grey() {
+        assert!(site_tint("rgb(90, 40, 200)").is_some());
+        for c in ["", "rgb(255, 255, 255)", "rgb(18, 18, 18)", "red", "rgb(1, 2)", "rgb(300, 0, 0)"] {
+            assert_eq!(site_tint(c), None, "{c}");
+        }
     }
 
     #[test]

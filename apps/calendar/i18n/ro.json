@@ -195,5 +195,14 @@
   "plugin.calendar.widget.nothingToday": "Nimic azi",
   "plugin.calendar.widget.nothingSoon": "Nimic în zilele următoare",
   "plugin.calendar.widget.unavailable": "Calendarul nu este disponibil",
-  "plugin.calendar.toast.exported": "Salvat în {path}"
+  "plugin.calendar.toast.exported": "Salvat în {path}",
+  "lite.calendar.weekday.sunday": "duminică",
+  "lite.calendar.weekday.monday": "luni",
+  "lite.calendar.weekday.tuesday": "marți",
+  "lite.calendar.weekday.wednesday": "miercuri",
+  "lite.calendar.weekday.thursday": "joi",
+  "lite.calendar.weekday.friday": "vineri",
+  "lite.calendar.weekday.saturday": "sâmbătă",
+  "lite.calendar.search": "Caută",
+  "common.back": "Înapoi"
 }

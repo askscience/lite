@@ -33,7 +33,7 @@ mod toggle;
 
 pub use check::{checkbox, round_check, text_box};
 pub use hint::{hint, hint_height, CONTROL_H, HINT_GAP, HINT_LINE, HINT_SIZE};
-pub use search::{search_bar, search_parts, SearchParts, SEARCH_H};
+pub use search::{search_bar, search_ground, search_parts, SearchParts, SEARCH_H};
 pub use spin::{spin, spin_parts, Spin, SpinParts, SPIN_H, SPIN_W};
 pub use toggle::{ToggleRow, TOGGLE_ROW_H};
 

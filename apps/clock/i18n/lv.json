@@ -119,5 +119,11 @@
   "plugin.clock.widget.paused": "Apturēts",
   "plugin.clock.widget.empty": "Nav modinātāju vai taimeru",
   "plugin.clock.widget.unavailable": "Pulkstenis nav pieejams",
-  "plugin.clock.editor.weekdays": "P ,O ,T ,C ,Pk,S ,Sv"
+  "plugin.clock.editor.weekdays": "P ,O ,T ,C ,Pk,S ,Sv",
+  "lite.clock.date": "{weekday}, {day}. {month}",
+  "lite.clock.weekdays": "pirmdiena,otrdiena,trešdiena,ceturtdiena,piektdiena,sestdiena,svētdiena",
+  "lite.clock.months": "janvāris,februāris,marts,aprīlis,maijs,jūnijs,jūlijs,augusts,septembris,oktobris,novembris,decembris",
+  "lite.clock.sunrise": "Saullēkts plkst. {time}",
+  "lite.clock.sunset": "Saulriets plkst. {time}",
+  "lite.clock.next": "nākamais modinātājs {when}"
 }

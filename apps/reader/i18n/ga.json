@@ -296,5 +296,19 @@
   "plugin.reader.widget.continue": "Lean ar aghaidh ag léamh",
   "plugin.reader.widget.empty": "Níl aon leabhar ar siúl",
   "plugin.reader.widget.openLibrary": "Oscail an leabharlann",
-  "plugin.reader.widget.unavailable": "Níl an Léitheoir ar fáil"
+  "plugin.reader.widget.unavailable": "Níl an Léitheoir ar fáil",
+  "lite.reader.library": "Leabharlann",
+  "lite.reader.store": "Siopa",
+  "lite.reader.now": "Tá tú ag léamh",
+  "lite.reader.yours": "Do leabharlann",
+  "lite.reader.continue": "Lean ar aghaidh",
+  "lite.reader.new": "Nua",
+  "lite.reader.chapterOf": "caibidil {n} as {total}",
+  "lite.reader.minutes": "thart ar {count} nóiméad",
+  "lite.reader.hours.one": "thart ar {count} uair",
+  "lite.reader.hours.two": "thart ar {count} uair",
+  "lite.reader.hours.few": "thart ar {count} huaire",
+  "lite.reader.hours.many": "thart ar {count} n-uaire",
+  "lite.reader.hours.other": "thart ar {count} uair",
+  "lite.reader.back": "Ar ais"
 }

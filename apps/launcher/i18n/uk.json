@@ -1,4 +1,9 @@
 {
   "lite.launcher.search": "Пошук застосунків, налаштувань і файлів",
-  "lite.launcher.nothing": "Нічого не знайдено"
+  "lite.launcher.nothing": "Нічого не знайдено",
+  "lite.launcher.open": "Відкриті",
+  "launcher.search": "Пошук",
+  "hud.settings": "Налаштування",
+  "chat.toolCard.family.files": "Файли",
+  "plugins.categoryAll": "Усі"
 }

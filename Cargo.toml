@@ -96,6 +96,8 @@ members = [
     "crates/oorbit-sim",
     "apps/sync",
     "apps/sync/core",
+    "apps/sync/net",
+    "apps/sync-server",
 ]
 
 [profile.release]

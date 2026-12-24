@@ -1,6 +1,6 @@
 # lite-chat
 
-Lite's AI assistant: a chat with any OpenAI-compatible service (OpenAI, DeepSeek, OpenRouter, a local server) that acts through every Lite app's MCP tools. Docked on the left edge, where it pushes windows aside, or detached as a normal window. Answers stream in as full Markdown (pulldown-cmark); tool calls show as cards; destructive tools ask for approval; questions, plans and choices come as cards; thinking goes into a fold; chats are kept in a history.
+Lite's AI assistant: a chat with any OpenAI-compatible service (OpenAI, DeepSeek, OpenRouter, a local server) that acts through every Lite app's MCP tools. Docked on the left edge, where it pushes windows aside, or detached as a window with the chats beside the open one. Answers stream in as full Markdown (pulldown-cmark); tool calls show as one line of steps, results as rows with their picture; destructive tools ask for approval; questions, plans and choices come as cards; thinking goes into a fold; chats are kept by day and can be searched.
 
 Part of the Lite shell; it runs on its own and can be packaged on its own.
 
@@ -10,7 +10,7 @@ lite-chat ask <text>           # show the panel and send <text>
 lite-chat new                  # also: history, stop, think on|off, listen single|wake, stop-listening, wake-word on|off
 ```
 
-- **Messages** (on `$XDG_RUNTIME_DIR/lite/lite-chat.sock`): the commands above, `ai sync` from lite-dock and `reload` from lite-settings (the shared settings changed). It sends `ai open`, `ai state`, `ai step`, `ai asks`, `ai think`, `ai name`, `ai level` to lite-dock's AI button ([docs/messages.md](../../docs/messages.md)); `src/ai.rs` holds all of it. The voice daemon's answers (`voice ...`) arrive here too.
+- **Messages** (on `$XDG_RUNTIME_DIR/lite/lite-chat.sock`): the commands above, `ai sync` from lite-dock and `reload` from lite-settings (the shared settings changed). It sends `ai open`, `ai state`, `ai asks`, `ai think`, `ai name` to lite-dock ([docs/messages.md](../../docs/messages.md)); `src/ai.rs` holds all of it. The voice daemon's answers (`voice ...`) arrive here too.
 - **Voice:** `listen` asks [lite-voice](../../voice/README.md) to listen once; the words heard are the question and the answer is read aloud after a spoken question (or always, or never: Settings › Voice). `src/voice.rs` holds it; lite-voice is linked without its engines, so the binary still has no audio or TLS code.
 - **Service:** the one chosen in Settings › Assistant (`~/.config/lite/ai.json`, shared through [lite-ai](../../ai/README.md); an older `chat.conf` is imported once). The settings button opens that page; a small form of its own is left for systems without lite-settings. A local server Lite knows how to start is started before a turn and stopped when idle ([docs/ai.md](../../docs/ai.md)).
 - **Tools:** the apps' MCP servers (`lite-<app> --mcp`), found through their desktop entries, started on first use and stopped after 60 s idle ([docs/mcp.md](../../docs/mcp.md)).

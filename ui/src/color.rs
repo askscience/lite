@@ -34,6 +34,13 @@ pub fn oklch(l: f32, c: f32, h: f32) -> Color {
     from_oklab([l, c * cos, c * sin], 1.0)
 }
 
+/// A color that goes with `name` (a site, a person) and with the ones beside it, at
+/// lightness `l`.
+pub fn of_name(name: &str, l: f32) -> Color {
+    let h = name.to_lowercase().bytes().fold(2166136261u32, |h, b| (h ^ b as u32).wrapping_mul(16777619));
+    oklch(l, 0.12, (h >> 8) as f32 % 360.0)
+}
+
 /// The OKLCH lightness, chroma and hue (0 to 360) of `c`.
 pub fn to_oklch(c: Color) -> (f32, f32, f32) {
     let [l, a, b] = to_oklab(c);
@@ -73,6 +80,12 @@ pub fn mix_ok(a: Color, b: Color, t: f32) -> Color {
 pub fn luminance(c: Color) -> f32 {
     let l = |v: f32| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
     0.2126 * l(c.red()) + 0.7152 * l(c.green()) + 0.0722 * l(c.blue())
+}
+
+/// A document's color `c` on a dark ground of the theme, which it was not chosen for: as
+/// much lighter as it takes to read it. On a light ground it stays as it is.
+pub fn on_dark(c: Color, ground: Color) -> Color {
+    if luminance(ground) > 0.18 || contrast(c, ground) >= 4.0 { c } else { readable(c, ground, 4.0) }
 }
 
 /// Contrast ratio of two opaque colors, 1 to 21 (WCAG): small text needs 4.5.
@@ -148,6 +161,15 @@ mod tests {
         let (l, ch, h) = to_oklch(oklch(0.6, 0.1, 200.0));
         assert!((l - 0.6).abs() < 0.01 && (ch - 0.1).abs() < 0.01 && (h - 200.0).abs() < 2.0, "{l} {ch} {h}");
         near(mix_ok(Color::BLACK, Color::WHITE, 1.0), 255, 255, 255);
+    }
+
+    #[test]
+    fn dark_letters_read_on_a_dark_ground() {
+        let (dark, blue) = (rgba(27, 28, 38, 1.0), rgba(0, 0, 255, 1.0));
+        assert!(on_dark(blue, dark).red() > 0.2);
+        assert_eq!(on_dark(blue, Color::WHITE), blue);
+        let yellow = rgba(255, 230, 0, 1.0);
+        assert_eq!((on_dark(yellow, dark), on_dark(yellow, Color::WHITE)), (yellow, yellow));
     }
 
     #[test]

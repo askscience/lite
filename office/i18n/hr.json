@@ -58,5 +58,19 @@
   "lite.office.unlock": "Otvori",
   "lite.office.wrongPassword": "Pogrešna lozinka.",
   "lite.office.weekdays": "ponedjeljak,utorak,srijeda,četvrtak,petak,subota,nedjelja",
-  "lite.office.months": "siječnja,veljače,ožujka,travnja,svibnja,lipnja,srpnja,kolovoza,rujna,listopada,studenoga,prosinca"
+  "lite.office.months": "siječnja,veljače,ožujka,travnja,svibnja,lipnja,srpnja,kolovoza,rujna,listopada,studenoga,prosinca",
+  "lite.office.monthsShort": "sij,velj,ožu,tra,svi,lip,srp,kol,ruj,lis,stu,pro",
+  "lite.office.weekdaysShort": "pon,uto,sri,čet,pet,sub,ned",
+  "lite.office.titleOnly": "Samo naslov",
+  "lite.office.centeredText": "Centrirani tekst",
+  "lite.office.hideSlide": "Sakrij slajd",
+  "lite.office.hideRows": "Sakrij retke",
+  "lite.office.showRows": "Prikaži retke",
+  "lite.office.hideColumns": "Sakrij stupce",
+  "lite.office.showColumns": "Prikaži stupce",
+  "lite.office.openLink": "Otvori poveznicu",
+  "lite.office.linkFailed": "Ovu poveznicu nije moguće otvoriti",
+  "lite.office.notAllowed": "Ova ćelija ne prihvaća tu vrijednost",
+  "lite.office.chart.radar": "Radarski",
+  "lite.office.chart.scatter": "Raspršeni"
 }

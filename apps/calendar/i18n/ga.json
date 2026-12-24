@@ -195,5 +195,14 @@
   "plugin.calendar.widget.nothingToday": "Faic inniu",
   "plugin.calendar.widget.nothingSoon": "Faic sna laethanta seo romhainn",
   "plugin.calendar.widget.unavailable": "Níl an féilire ar fáil",
-  "plugin.calendar.toast.exported": "Sábháilte go {path}"
+  "plugin.calendar.toast.exported": "Sábháilte go {path}",
+  "lite.calendar.weekday.sunday": "Dé Domhnaigh",
+  "lite.calendar.weekday.monday": "Dé Luain",
+  "lite.calendar.weekday.tuesday": "Dé Máirt",
+  "lite.calendar.weekday.wednesday": "Dé Céadaoin",
+  "lite.calendar.weekday.thursday": "Déardaoin",
+  "lite.calendar.weekday.friday": "Dé hAoine",
+  "lite.calendar.weekday.saturday": "Dé Sathairn",
+  "lite.calendar.search": "Cuardaigh",
+  "common.back": "Ar ais"
 }

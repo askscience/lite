@@ -361,7 +361,13 @@ fn layout_xml() -> String {
     )
 }
 
-fn notes_master_xml() -> String {
+/// The theme pages of notes get when the deck has none to share.
+pub fn notes_theme_xml() -> String {
+    theme_xml(&spec::palette(""), "Notes")
+}
+
+/// The page all pages of notes stand on.
+pub fn notes_master_xml() -> String {
     format!(
         "{DECL}<p:notesMaster {NSDECL}><p:cSld><p:spTree>{GROUP_HEAD}\
          <p:sp><p:nvSpPr><p:cNvPr id=\"2\" name=\"Slide Image Placeholder 1\"/><p:cNvSpPr><a:spLocks noGrp=\"1\" noRot=\"1\" noChangeAspect=\"1\"/></p:cNvSpPr><p:nvPr><p:ph type=\"sldImg\" idx=\"2\"/></p:nvPr></p:nvSpPr>\

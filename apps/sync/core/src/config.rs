@@ -37,7 +37,7 @@ pub struct Config {
     pub on: bool,
     /// This computer's name for the others; empty: the host's.
     pub name: String,
-    /// What this computer shares and takes ("settings", "themes").
+    /// What this computer shares and takes ([`crate::items::ITEMS`]).
     pub items: BTreeSet<String>,
     pub net: Net,
     pub relay: String,

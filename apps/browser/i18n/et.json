@@ -175,12 +175,13 @@
   "plugin.browser.status.openHere": "Ava leht",
   "plugin.browser.print.preparing": "Printimise ettevalmistamine…",
   "lite.browser.name": "Brauser",
-  "lite.browser.weekdays": "E,T,K,N,R,L,P",
-  "lite.browser.months": "jaan ,veebr,märts,apr  ,mai  ,juuni,juuli,aug  ,sept ,okt  ,nov  ,dets ",
-  "lite.browser.date": "{weekday} {day} {month}",
+  "lite.browser.weekdays": "esmaspäev,teisipäev,kolmapäev,neljapäev,reede,laupäev,pühapäev",
+  "lite.browser.months": "jaanuar,veebruar,märts,aprill,mai,juuni,juuli,august,september,oktoober,november,detsember",
+  "lite.browser.date": "{weekday}, {day}. {month}",
   "lite.browser.crashed": "See leht lakkas töötamast. Proovimiseks laadi uuesti.",
   "lite.browser.lowMemory": "Selles arvutis on vähe mälu: hoia avatud vähe vahekaarte.",
   "lite.browser.openLinkTab": "Ava link uuel vahekaardil",
   "lite.browser.downloadLink": "Laadi link alla",
-  "lite.browser.recentSites": "Hiljutised saidid"
+  "lite.browser.recentSites": "Hiljutised saidid",
+  "lite.browser.startPage": "Avaleht"
 }

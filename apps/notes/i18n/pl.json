@@ -127,5 +127,7 @@
   "plugin.notes.date.months": "sty,lut,mar,kwi,maj,cze,lip,sie,wrz,paź,lis,gru",
   "plugin.notes.toast.exported": "Zapisano w {path}",
   "plugin.notes.confirm.cancel": "Anuluj",
-  "plugin.notes.view.pinned": "Przypięte"
+  "plugin.notes.view.pinned": "Przypięte",
+  "lite.notes.back": "Wstecz",
+  "lite.notes.edited.today": "Edytowano dzisiaj o {time}"
 }

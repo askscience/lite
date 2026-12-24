@@ -3593,10 +3593,11 @@ dependencies = [
 
 [[package]]
 name = "lite-browser"
-version = "0.4.1"
+version = "0.5.0"
 dependencies = [
  "cc",
  "chrono",
+ "image 0.24.9",
  "lite-browser-core",
  "lite-compat",
  "lite-core",
@@ -3612,12 +3613,13 @@ dependencies = [
 
 [[package]]
 name = "lite-browser-core"
-version = "0.3.7"
+version = "0.4.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
  "futures",
  "lite-compat",
+ "lite-sync-core",
  "parking_lot",
  "reqwest 0.12.28",
  "semver",
@@ -3642,6 +3644,7 @@ dependencies = [
  "lite-calc-core",
  "lite-compat",
  "lite-core",
+ "lite-impress",
  "lite-mcp",
  "lite-office",
  "lite-ui",
@@ -3743,6 +3746,7 @@ name = "lite-chat"
 version = "0.1.9"
 dependencies = [
  "chrono",
+ "image 0.24.9",
  "lite-ai",
  "lite-core",
  "lite-mcp",
@@ -3855,7 +3859,9 @@ name = "lite-dock"
 version = "0.1.9"
 dependencies = [
  "lite-core",
+ "lite-sys",
  "lite-ui",
+ "rustix 0.38.44",
 ]
 
 [[package]]
@@ -4540,12 +4546,14 @@ dependencies = [
 
 [[package]]
 name = "lite-sync"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "iroh",
  "libc",
+ "lite-compat",
  "lite-core",
  "lite-sync-core",
+ "lite-sync-net",
  "serde",
  "serde_json",
  "tempfile",
@@ -4554,7 +4562,7 @@ dependencies = [
 
 [[package]]
 name = "lite-sync-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "argon2 0.5.3",
  "chacha20poly1305",
@@ -4562,13 +4570,42 @@ dependencies = [
  "hkdf",
  "hmac 0.12.1",
  "iroh-base",
+ "lite-compat",
  "postcard",
+ "psl",
  "rand_core 0.6.4",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
  "zeroize",
+]
+
+[[package]]
+name = "lite-sync-net"
+version = "0.2.0"
+dependencies = [
+ "iroh",
+ "libc",
+ "lite-sync-core",
+ "serde",
+ "tokio",
+ "zeroize",
+]
+
+[[package]]
+name = "lite-sync-server"
+version = "0.1.0"
+dependencies = [
+ "iroh",
+ "lite-compat",
+ "lite-sync",
+ "lite-sync-core",
+ "lite-sync-net",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]

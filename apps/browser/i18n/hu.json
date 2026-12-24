@@ -175,12 +175,13 @@
   "plugin.browser.status.openHere": "Oldal megnyitása",
   "plugin.browser.print.preparing": "Nyomtatás előkészítése…",
   "lite.browser.name": "Böngésző",
-  "lite.browser.weekdays": "h,k,sze,cs,p,szo,v",
-  "lite.browser.months": "jan,febr,márc,ápr,máj,jún,júl,aug,szept,okt,nov,dec",
+  "lite.browser.weekdays": "hétfő,kedd,szerda,csütörtök,péntek,szombat,vasárnap",
+  "lite.browser.months": "január,február,március,április,május,június,július,augusztus,szeptember,október,november,december",
   "lite.browser.date": "{month} {day}., {weekday}",
   "lite.browser.crashed": "Ez az oldal leállt. Töltse be újra a próbálkozáshoz.",
   "lite.browser.lowMemory": "Ebben a számítógépben kevés a memória: csak néhány lapot tartson nyitva.",
   "lite.browser.openLinkTab": "Hivatkozás megnyitása új lapon",
   "lite.browser.downloadLink": "Hivatkozás letöltése",
-  "lite.browser.recentSites": "Legutóbbi webhelyek"
+  "lite.browser.recentSites": "Legutóbbi webhelyek",
+  "lite.browser.startPage": "Kezdőlap"
 }

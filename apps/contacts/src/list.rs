@@ -1,23 +1,29 @@
-//! The list pane: the line of tags (the filter in use and the pinned ones) or the
-//! selection bar, the contacts in alphabetical sections with sticky letter
-//! headings, and the A to Z rail at the edge.
+//! The column of contacts: the search (or, while contacts are chosen, what to do with
+//! them), the line of tags (the filter in use and the pinned ones) and the contacts. A
+//! long list goes by letter, with the A to Z at its edge.
 
-use lite_ui::canvas::{clipped, fill_rect};
-use lite_ui::compact;
+use lite_ui::button::IconButton;
+use lite_ui::canvas::clipped;
 use lite_ui::data;
-use lite_ui::editorial;
 use lite_ui::field;
+use lite_ui::head;
+use lite_ui::parts::{self, ROW_PAD, SIDE_PAD};
 use lite_ui::pinned::{TagGroup, Tag};
 use lite_ui::{theme, Canvas, Weight, R};
 
 use crate::model::{self, Filter, Row, Section};
-use crate::{icons, t, Bar, Contacts, Hit};
+use crate::{t, Contacts, Hit};
 
-pub const ROW_H: f32 = 52.0;
-pub const HEAD_H: f32 = 28.0;
-const RAIL_W: f32 = 22.0;
-const SEL_H: f32 = 44.0;
-const AVATAR: f32 = 36.0;
+pub const ROW_H: f32 = 56.0;
+pub const HEAD_H: f32 = 33.8;
+const RAIL_W: f32 = 18.0;
+const SEL_H: f32 = 40.0;
+const AVATAR: f32 = 38.0;
+/// From the edges of the column to the search, and the space under it.
+const FIND_X: f32 = 16.0;
+const FIND_GAP: f32 = 10.0;
+/// With as many contacts as this the list has its letters, at its side too.
+const LETTERS_FROM: usize = 12;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ItemKind {
@@ -59,7 +65,7 @@ impl ListLay {
         for it in &self.items {
             if let ItemKind::Row(i) = it.kind {
                 if rows[i].id == id {
-                    found = Some((it.y - HEAD_H, it.y + ROW_H));
+                    found = Some(((it.y - HEAD_H).max(0.0), it.y + ROW_H));
                     if !rows[i].favorite {
                         break;
                     }
@@ -105,18 +111,20 @@ impl Contacts {
         let l = self.lay.list;
         model::filter(&self.rows, self.search.text(), &self.filter, &mut self.shown);
         let mut ll = std::mem::take(&mut self.list);
-        let strip_h;
+        let find = (l.0 + FIND_X, l.1 + parts::SIDE_TOP, l.2 - 2.0 * FIND_X, SEL_H);
+        self.lay.search = if self.selecting { R::default() } else { find };
         if self.selecting {
-            strip_h = SEL_H;
-            let cy = l.1 + SEL_H / 2.0;
-            ll.sel_done = (l.0 + 8.0, cy - 16.0, 32.0, 32.0);
+            let cy = find.1 + SEL_H / 2.0;
+            ll.sel_done = (find.0 - 4.0, cy - 17.0, 34.0, 34.0);
             let count = lite_ui::i18n::tp("plugin.contacts.count.selected", self.selection.len() as i64, &[]);
             let acts = self.sel_actions();
-            let x0 = l.0 + 46.0 + self.text.width(&count, 11.0, Weight::Mono).min(110.0) + 8.0;
-            let r = (x0, cy - 16.0, (l.0 + l.2 - 8.0 - x0).max(0.0), 32.0);
-            self.sel_bar.layout(&self.text, &acts, r, compact::is_compact(self.w));
-            let room = self.sel_bar.area().map(|a| a.0).unwrap_or(l.0 + l.2) - 8.0 - (l.0 + 46.0);
-            ll.sel_count = self.text.fit(&count.to_uppercase(), 11.0, Weight::Mono, room.max(0.0));
+            let x0 = ll.sel_done.0 + 40.0;
+            let end = find.0 + find.2 + 4.0;
+            // The words keep their room; the actions that have none are under More.
+            let x1 = (x0 + self.text.width(&count, 14.0, Weight::Medium) + 8.0).min(end - 38.0);
+            self.sel_bar.layout(&self.text, &acts, (x1, cy - 17.0, (end - x1).max(0.0), 34.0), true);
+            let room = self.sel_bar.area().map(|a| a.0).unwrap_or(end) - 8.0 - x0;
+            ll.sel_count = self.text.fit(&count, 14.0, Weight::Medium, room.max(0.0));
         } else {
             // Favourites and the groups are tags: a line with the one in use and
             // the pinned ones, nothing when there is none.
@@ -124,28 +132,29 @@ impl Contacts {
             self.tags.know(&groups);
             let active = self.active_tag();
             self.tags.set_active(active.into_iter().collect());
-            let h = self.tags.row_h();
-            strip_h = if h > 0.0 { h + 6.0 } else { 0.0 };
         }
         let row = if self.selecting { 0.0 } else { self.tags.row_h() };
-        self.tags.place(&self.text, (l.0 + 12.0, l.1 + 8.0, if row > 0.0 { l.2 - 24.0 } else { 0.0 }, row));
-        self.lay.strip = (l.0, l.1, l.2, strip_h);
-        let body = (l.0, l.1 + strip_h, l.2, (l.3 - strip_h).max(0.0));
+        let y0 = find.1 + find.3 + FIND_GAP;
+        self.tags.place(&self.text, (find.0, y0, if row > 0.0 { find.2 } else { 0.0 }, row));
+        let body = (l.0, y0 + row, l.2, (l.1 + l.3 - y0 - row).max(0.0));
         self.lay.body = body;
         let query = !self.search.text().trim().is_empty();
-        ll.secs = model::sections(&self.rows, &self.shown, !query && self.filter == Filter::All);
+        let letters = !query && self.shown.len() >= LETTERS_FROM;
+        ll.secs = model::sections(&self.rows, &self.shown, letters && self.filter == Filter::All);
         ll.items.clear();
         let mut y = 0.0;
         for (k, s) in ll.secs.iter().enumerate() {
-            ll.items.push(Item { y, kind: ItemKind::Head(k) });
-            y += HEAD_H;
+            if letters {
+                ll.items.push(Item { y, kind: ItemKind::Head(k) });
+                y += HEAD_H;
+            }
             for &i in &s.items {
                 ll.items.push(Item { y, kind: ItemKind::Row(i) });
                 y += ROW_H;
             }
         }
         ll.height = y + 12.0;
-        self.lay.rail = (!query && self.shown.len() >= 12).then_some((body.0 + body.2 - RAIL_W - 2.0, body.1 + 4.0, RAIL_W, (body.3 - 8.0).max(0.0)));
+        self.lay.rail = letters.then_some((body.0 + body.2 - RAIL_W - 4.0, body.1 + 4.0, RAIL_W, (body.3 - 12.0).max(0.0)));
         self.list_scroll.layout(ll.height, body.3);
         self.list = ll;
     }
@@ -156,15 +165,19 @@ impl Contacts {
         if self.selecting {
             hits.push((self.list.sel_done, Hit::SelDone));
             for (r, a) in self.sel_bar.hits() {
-                hits.push((r, a.map(Hit::Act).unwrap_or(Hit::More(Bar::Sel))));
+                hits.push((r, a.unwrap_or(Hit::SelMore)));
             }
+        }
+        if !self.selecting {
+            hits.push((self.lay.search, Hit::Search));
+            hits.extend(field::search_parts(self.lay.search, !self.search.is_empty()).clear.map(|r| (r, Hit::SearchClear)));
         }
         if self.shown.is_empty() {
             return;
         }
         let body = self.lay.body;
         let off = self.list_scroll.offset();
-        let trim = if self.lay.rail.is_some() { RAIL_W + 4.0 } else { 0.0 };
+        let (x, w) = self.row_x();
         for it in &self.list.items[self.list.first_at(off)..] {
             let y = body.1 + it.y - off;
             if y > body.1 + body.3 {
@@ -174,7 +187,7 @@ impl Contacts {
                 let top = y.max(body.1);
                 let bottom = (y + ROW_H).min(body.1 + body.3);
                 if bottom > top {
-                    hits.push(((body.0, top, body.2 - trim, bottom - top), Hit::Row(i as u32)));
+                    hits.push(((x, top, w, bottom - top), Hit::Row(i as u32)));
                 }
             }
         }
@@ -183,104 +196,103 @@ impl Contacts {
         }
     }
 
+    /// The left edge and the width of a row.
+    fn row_x(&self) -> (f32, f32) {
+        let b = self.lay.body;
+        (b.0 + SIDE_PAD, b.2 - 2.0 * SIDE_PAD - if self.lay.rail.is_some() { RAIL_W - 2.0 } else { 0.0 })
+    }
+
     pub fn paint_list(&mut self, cv: &mut Canvas) {
         let l = self.lay.list;
         if !cv.visible(l.0, l.1, l.2, l.3) {
             return;
         }
         let th = theme::current();
-        let (fg, muted, accent) = (th.color("palette.text"), th.color("palette.muted"), th.color("palette.accent"));
-        // The strip.
-        let s = self.lay.strip;
+        let (fg, muted, accent) = (th.color("palette.text"), th.color("palette.muted"), th.accent_ink());
+        if self.lay.stacked {
+            head::tone_down(cv, (l.0, l.1, l.2, 190.0));
+        } else {
+            parts::side_ground(cv, l);
+        }
+        let fx = &self.fx;
         if self.selecting {
             let d = self.list.sel_done;
-            lite_ui::button::tool_button(cv, d.0 + 16.0, d.1 + 16.0, 32.0, icons::close, fg, self.fx.get(Hit::SelDone));
-            self.text.draw(cv, &self.list.sel_count, l.0 + 46.0, (s.1 + s.3 / 2.0 + 4.0).round(), 11.0, Weight::Mono, muted);
+            IconButton::new("ui/close").paint(cv, d, fx.get(Hit::SelDone));
+            self.text.draw(cv, &self.list.sel_count, d.0 + 40.0, lite_ui::text::baseline(d.1, d.3, 14.0), 14.0, Weight::Medium, fg);
             let acts = self.sel_actions();
-            let fx = &self.fx;
-            self.sel_bar.paint(cv, &mut self.text, &acts, |a| fx.get(Hit::Act(a)), fx.get(Hit::More(Bar::Sel)));
+            self.sel_bar.paint(cv, &mut self.text, &acts, |a| fx.get(a), fx.get(Hit::SelMore));
         } else {
+            field::search_bar(cv, &mut self.text, self.lay.search, &self.search, t("plugin.contacts.search.placeholder"), fx.get(Hit::Search), fx.get(Hit::SearchClear));
             self.tags.paint_row(cv, &mut self.text);
-        }
-        if s.3 > 0.0 {
-            editorial::hairline(cv, l.0, s.1 + s.3 - 1.0, l.2);
         }
         // The rows.
         let body = self.lay.body;
         if self.shown.is_empty() {
             if self.loaded {
-                let (icon, title, text): (lite_ui::icons::IconFn, &str, &str) = if self.rows.is_empty() {
-                    (icons::user, t("plugin.contacts.empty.title"), t("plugin.contacts.empty.body"))
+                let (icon, title, text) = if self.rows.is_empty() {
+                    ("ui/users", t("plugin.contacts.empty.title"), t("plugin.contacts.empty.body"))
                 } else {
-                    (icons::search, t("plugin.contacts.empty.noMatch"), "")
+                    ("ui/search", t("plugin.contacts.empty.noMatch"), "")
                 };
-                let h = self.empty.layout(&self.text, text, body.2);
-                let y = body.1 + 40.0f32.min((body.3 - h).max(0.0) / 2.0);
-                self.empty.paint(cv, &mut self.text, (body.0, y, body.2, h), icon, title, text);
+                self.empty.paint_in(cv, &mut self.text, body, icon, title, text);
             }
             return;
         }
         let off = self.list_scroll.offset();
         let first = self.list.first_at(off);
         let rail = self.lay.rail;
-        let right_pad = if rail.is_some() { 28.0 } else { 14.0 };
-        let selected_fill = data::selected_fill();
-        let panel = th.color("palette.panel");
+        let (rx, rw) = self.row_x();
+        // A search says why a contact is there.
+        let subs = !self.search.text().trim().is_empty();
         let Contacts { list, rows, text, fx, photos, db, selection, selecting, selected, .. } = self;
-        clipped(cv, body, |cv| {
+        // The letter of the section at the top stays there, pushed up by the next one.
+        let sticky = list.items[..=first.min(list.items.len() - 1)].iter().rev().find_map(|it| match it.kind {
+            ItemKind::Head(k) => Some(k),
+            _ => None,
+        });
+        let top = sticky.map(|k| {
+            let next = list.items.iter().find(|it| matches!(it.kind, ItemKind::Head(n) if n > k)).map(|it| body.1 + it.y - off);
+            (k, next.filter(|y| *y < body.1 + HEAD_H).map_or(body.1, |y| y - HEAD_H))
+        });
+        let cut = top.map_or(body.1, |(_, y)| y + HEAD_H);
+        clipped(cv, (body.0, cut, body.2, body.1 + body.3 - cut), |cv| {
             for it in &list.items[first..] {
                 let y = body.1 + it.y - off;
                 if y > body.1 + body.3 {
                     break;
                 }
                 match it.kind {
-                    ItemKind::Head(k) => paint_head(cv, text, body, y, &list.secs[k], panel, muted),
+                    ItemKind::Head(k) => paint_head(cv, text, rx, y, &list.secs[k], muted),
                     ItemKind::Row(i) => {
-                        let r = (body.0, y, body.2, ROW_H);
+                        let r = (rx, y, rw, ROW_H);
+                        if !cv.visible(r.0, r.1, r.2, r.3) {
+                            continue;
+                        }
                         let row = &rows[i];
                         let chosen = if *selecting { selection.contains(&row.id) } else { selected.as_deref() == Some(row.id.as_str()) };
-                        if chosen {
-                            fill_rect(cv, r.0, r.1, r.2, r.3 - 1.0, selected_fill);
-                        }
-                        data::row_hover(cv, (r.0 + 4.0, r.1 + 2.0, r.2 - 8.0, r.3 - 4.0), fx.get(Hit::Row(i as u32)));
+                        data::row_ground(cv, r, chosen, fx.get(Hit::Row(i as u32)));
                         let cy = r.1 + r.3 / 2.0;
-                        let mut x = r.0 + 14.0;
+                        let mut x = r.0 + ROW_PAD;
                         if *selecting {
                             field::round_check(cv, x + 10.0, cy, 20.0, chosen, None, 1.5, 0.0);
-                            x += 32.0;
+                            x += 30.0;
                         }
                         let photo = if row.has_photo { photos.get(db, &row.id, row.photo_rev, AVATAR as u32) } else { None };
                         data::avatar(cv, text, x + AVATAR / 2.0, cy, AVATAR, &row.name, &row.initials, photo);
-                        let tx = x + AVATAR + 12.0;
+                        let tx = x + AVATAR + 14.0;
                         let star = if row.favorite { 20.0 } else { 0.0 };
-                        let room = r.0 + r.2 - right_pad - star - tx;
                         let name = if row.name.is_empty() { t("plugin.contacts.noName") } else { row.name.as_str() };
-                        if row.sub.is_empty() {
-                            text.draw_fit(cv, name, tx, (cy + 14.0 * 0.36).round(), 14.0, Weight::Medium, fg, room);
-                        } else {
-                            text.draw_fit(cv, name, tx, (cy - 3.0).round(), 14.0, Weight::Medium, fg, room);
-                            text.draw_fit(cv, &row.sub, tx, (cy + 14.0).round(), 12.0, Weight::Regular, muted, room);
-                        }
+                        parts::row_text(cv, text, r, tx, r.0 + r.2 - ROW_PAD - star - tx, name, if subs { &row.sub } else { "" }, chosen);
                         if row.favorite {
-                            icons::star(cv, r.0 + r.2 - right_pad - 7.0, cy, 14.0, accent);
+                            lite_ui::icons::star(cv, r.0 + r.2 - ROW_PAD - 6.0, cy, 14.0, accent);
                         }
-                        editorial::hairline(cv, tx, r.1 + r.3 - 1.0, r.0 + r.2 - tx);
                     }
                 }
             }
-            // The heading of the section at the top stays there, pushed up by the next one.
-            if let Some(k) = list.items[..=first.min(list.items.len() - 1)].iter().rev().find_map(|it| match it.kind {
-                ItemKind::Head(k) => Some(k),
-                _ => None,
-            }) {
-                let next = list.items.iter().find(|it| matches!(it.kind, ItemKind::Head(n) if n > k)).map(|it| body.1 + it.y - off);
-                let y = match next {
-                    Some(ny) if ny < body.1 + HEAD_H => ny - HEAD_H,
-                    _ => body.1,
-                };
-                paint_head(cv, text, body, y, &list.secs[k], panel, muted);
-            }
         });
+        if let Some((k, y)) = top {
+            clipped(cv, (body.0, body.1, body.2, HEAD_H), |cv| paint_head(cv, text, rx, y, &list.secs[k], muted));
+        }
         if let Some(r) = rail {
             let n = model::INDEX_LETTERS.len() as f32;
             let step = r.3 / n;
@@ -291,7 +303,7 @@ impl Contacts {
                 let cy = r.1 + step * (k as f32 + 0.5);
                 let col = if present.contains(&c) { accent } else { dim };
                 let s = c.encode_utf8(&mut buf);
-                self.text.draw_center(cv, s, r.0 + r.2 / 2.0, (cy + 10.0 * 0.36).round(), 10.0, Weight::Mono, col);
+                self.text.draw_center(cv, s, r.0 + r.2 / 2.0, (cy + 10.0 * 0.36).round(), 10.0, Weight::Medium, col);
             }
         }
         if self.list_scroll.scrolls() {
@@ -300,11 +312,9 @@ impl Contacts {
     }
 }
 
-/// A section heading: the letter (or "Favourites") over the panel color, so it
-/// can stay on top of the rows that scroll under it.
-fn paint_head(cv: &mut Canvas, text: &mut lite_ui::Text, body: R, y: f32, s: &Section, bg: lite_ui::tiny_skia::Color, muted: lite_ui::tiny_skia::Color) {
-    fill_rect(cv, body.0, y, body.2, HEAD_H, bg);
+/// The name of a section over its contacts: a letter, or "Favourites".
+fn paint_head(cv: &mut Canvas, text: &mut lite_ui::Text, x: f32, y: f32, s: &Section, muted: lite_ui::tiny_skia::Color) {
     let mut buf = [0u8; 4];
-    let label: String = if s.favorites { t("plugin.contacts.filter.favorites").to_uppercase() } else { s.letter.encode_utf8(&mut buf).to_string() };
-    text.draw(cv, &label, body.0 + 16.0, (y + 19.0).round(), 10.5, Weight::Mono, muted);
+    let label = if s.favorites { t("plugin.contacts.filter.favorites") } else { &*s.letter.encode_utf8(&mut buf) };
+    text.draw(cv, label, x + ROW_PAD, lite_ui::text::baseline(y + 12.0, 16.8, 12.0), 12.0, Weight::Regular, muted);
 }

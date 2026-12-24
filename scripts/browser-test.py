@@ -59,6 +59,7 @@ spec.loader.exec_module(click_test)
 BIN = click_test.BIN
 BROWSER = os.path.join(BIN, "lite-browser")
 WALL = "#30a040"
+OTHER_WALL = "#c040c0"
 # The netbook's output and bar: 1024x600, a 30 px exclusive bar on top.
 SCREEN = (1024, 600)
 BAR_H = 30
@@ -278,12 +279,14 @@ def main():
         win = sway.window("lite-browser")
         if win:
             r, (f, radius) = win["rect"], frame()
-            img = shot()
-            panel = tuple(int(PANEL[i:i + 2], 16) for i in (1, 3, 5))
-            near = lambda p: all(abs(a - b) <= 1 for a, b in zip(p, panel))
-            home_px = img.at(r["x"] + f + 12, r["y"] + r["height"] - f - radius - 12)
-            bar_px = img.at(r["x"] + r["width"] - f - 40, r["y"] + f + 4)
-            check("opaque start page and toolbar", near(home_px) and near(bar_px), f"start page {home_px} toolbar {bar_px} panel {panel}")
+            # Nothing changes with what is behind the window.
+            at = [(r["x"] + f + 12, r["y"] + r["height"] - f - radius - 12), (r["x"] + r["width"] - f - 40, r["y"] + f + 4)]
+            first = shot()
+            sway.msg("output", "*", "bg", OTHER_WALL, "solid_color")
+            time.sleep(1)
+            then = shot()
+            sway.msg("output", "*", "bg", WALL, "solid_color")
+            check("opaque start page and toolbar", all(first.at(*p) == then.at(*p) for p in at), f"{[(first.at(*p), then.at(*p)) for p in at]}")
         sway.msg("output", "*", "mode", "1024x480")
         time.sleep(2)
         placed("window fits a smaller output", 480)

@@ -127,5 +127,7 @@
   "plugin.notes.date.months": "saus.,vas.,kov.,bal.,geg.,birž.,liep.,rugp.,rugs.,spal.,lapkr.,gruod.",
   "plugin.notes.toast.exported": "Išsaugota {path}",
   "plugin.notes.confirm.cancel": "Atšaukti",
-  "plugin.notes.view.pinned": "Prisegti užrašai"
+  "plugin.notes.view.pinned": "Prisegti užrašai",
+  "lite.notes.back": "Atgal",
+  "lite.notes.edited.today": "Redaguota šiandien {time}"
 }

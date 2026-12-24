@@ -195,5 +195,14 @@
   "plugin.calendar.widget.nothingToday": "Τίποτα σήμερα",
   "plugin.calendar.widget.nothingSoon": "Τίποτα τις επόμενες μέρες",
   "plugin.calendar.widget.unavailable": "Το ημερολόγιο δεν είναι διαθέσιμο",
-  "plugin.calendar.toast.exported": "Αποθηκεύτηκε στο {path}"
+  "plugin.calendar.toast.exported": "Αποθηκεύτηκε στο {path}",
+  "lite.calendar.weekday.sunday": "Κυριακή",
+  "lite.calendar.weekday.monday": "Δευτέρα",
+  "lite.calendar.weekday.tuesday": "Τρίτη",
+  "lite.calendar.weekday.wednesday": "Τετάρτη",
+  "lite.calendar.weekday.thursday": "Πέμπτη",
+  "lite.calendar.weekday.friday": "Παρασκευή",
+  "lite.calendar.weekday.saturday": "Σάββατο",
+  "lite.calendar.search": "Αναζήτηση",
+  "common.back": "Πίσω"
 }

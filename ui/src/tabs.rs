@@ -12,7 +12,7 @@
 //! let hit = tabs::rect(r, tabs.len(), i);
 //! ```
 
-use resvg::tiny_skia::Color;
+use resvg::tiny_skia::{Color, Pixmap};
 
 use crate::access::{self, Info, Role};
 use crate::canvas::{fill_rrect, Canvas};
@@ -215,6 +215,183 @@ pub fn section(cv: &mut Canvas, text: &mut Text, r: R, icon: &str, label: &str, 
     let x = (c.0 + (c.2 - ICON - ICON_GAP - text.width(&label, SIZE, Weight::Medium)) / 2.0).round();
     crate::icon::draw(cv, icon, x + ICON / 2.0, cy, ICON, ink);
     text.draw(cv, &label, x + ICON + ICON_GAP, baseline(c.1, c.3, SIZE), SIZE, Weight::Medium, ink);
+}
+
+// ---------- Open pages ----------
+
+/// What stands before the name of an open page.
+#[derive(Clone, Copy, Debug)]
+pub enum Mark<'a> {
+    /// A catalog icon by name.
+    Icon(&'a str),
+    /// The page's own picture.
+    Picture(&'a Pixmap),
+    /// Its letter on a color of its own, for a page without a picture.
+    Letter,
+}
+
+const PAGE_MAX: f32 = 220.0;
+/// The chosen page never gets narrower than this.
+const CHOSEN_MIN: f32 = 96.0;
+const MARK: f32 = 17.0;
+const CROSS: f32 = 12.0;
+/// The room of the button that closes a page.
+const CROSS_HIT: f32 = 22.0;
+const PLUS: f32 = 34.0;
+
+/// The pages a person opened, as in a browser: the strip of a window's pages
+/// ([`crate::top`]) with a mark, a name and a cross on the chosen one, a plus after it.
+/// Too many get narrower, down to their marks; then the strip starts later. In a narrow
+/// window only the chosen one has its name.
+///
+/// ```ignore
+/// strip.layout(&text, 98.0, w - 14.0, 27.0, &names, active, w <= chrome::NARROW);
+/// strip.paint(cv, &mut text, &names, |i| Mark::Icon("ui/globe"), active, |part| fx.get(part));
+/// hits.extend(strip.parts());
+/// ```
+#[derive(Clone, Debug, Default)]
+pub struct OpenPages {
+    r: R,
+    /// Those that fit, from `first`.
+    cells: Vec<R>,
+    first: usize,
+    plus: R,
+    chosen: usize,
+    pad: f32,
+    narrow: bool,
+}
+
+impl OpenPages {
+    /// From `x` to at most `end`, the plus included, centered at `cy`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn layout(&mut self, m: &impl Metrics, x: f32, end: f32, cy: f32, names: &[&str], chosen: usize, narrow: bool) {
+        let n = names.len();
+        self.pad = if narrow { 11.0 } else { 15.0 };
+        (self.chosen, self.narrow) = (chosen, narrow);
+        let small = if narrow { 8.0 } else { self.pad } * 2.0 + MARK;
+        let mut widths: Vec<f32> = names
+            .iter()
+            .enumerate()
+            .map(|(i, name)| {
+                if narrow && i != chosen {
+                    return small;
+                }
+                let cross = if i == chosen { ICON_GAP + CROSS } else { 0.0 };
+                (2.0 * self.pad + ICON + ICON_GAP + m.width(name, SIZE, Weight::Medium) + cross).ceil().min(PAGE_MAX)
+            })
+            .collect();
+        let room = (end - x - 4.0 - PLUS - 2.0 * INSET).max(small);
+        let least = |i: usize| if i == chosen { CHOSEN_MIN.min(room) } else { small };
+        if widths.iter().sum::<f32>() > room {
+            // The widest first, down to their marks.
+            let at = |k: f32| -> Vec<f32> { widths.iter().enumerate().map(|(i, w)| w.min(k.max(least(i)))).collect() };
+            let (mut lo, mut hi) = (0.0, PAGE_MAX);
+            for _ in 0..20 {
+                let k = (lo + hi) / 2.0;
+                if at(k).iter().sum::<f32>() > room {
+                    hi = k;
+                } else {
+                    lo = k;
+                }
+            }
+            widths = at(lo).into_iter().map(f32::floor).collect();
+        }
+        let fits = |from: usize, to: usize| widths[from..to].iter().sum::<f32>() <= room;
+        self.first = self.first.min(chosen.min(n.saturating_sub(1)));
+        if fits(0, n) {
+            self.first = 0;
+        } else {
+            while self.first < chosen && !fits(self.first, (chosen + 1).min(n)) {
+                self.first += 1;
+            }
+            // No empty end while there are pages before.
+            while self.first > 0 && fits(self.first - 1, n) {
+                self.first -= 1;
+            }
+        }
+        let y = cy - PAGES_H / 2.0;
+        let mut cx = x + INSET;
+        self.cells.clear();
+        for w in &widths[self.first..] {
+            if cx + w > x + INSET + room + 0.5 {
+                break;
+            }
+            self.cells.push((cx, y + INSET, *w, PAGES_H - 2.0 * INSET));
+            cx += w;
+        }
+        self.r = (x, y, cx + INSET - x, PAGES_H);
+        self.plus = (self.r.0 + self.r.2 + 4.0, cy - PLUS / 2.0, PLUS, PLUS);
+    }
+
+    /// The cross of page `i` in its cell: the chosen one's always, another's under the
+    /// pointer where there is room for it.
+    fn cross(&self, i: usize, c: R) -> Option<R> {
+        (i == self.chosen || (!self.narrow && c.2 >= CHOSEN_MIN)).then(|| (c.0 + c.2 - self.pad - CROSS / 2.0 - CROSS_HIT / 2.0, c.1 + (c.3 - CROSS_HIT) / 2.0, CROSS_HIT, CROSS_HIT))
+    }
+
+    /// Every part with its place; a cross comes after its page and lies on it.
+    pub fn parts(&self) -> Vec<(R, StripHit)> {
+        let mut v = Vec::with_capacity(self.cells.len() * 2 + 1);
+        for (k, c) in self.cells.iter().enumerate() {
+            let i = self.first + k;
+            v.push((*c, StripHit::Tab(i)));
+            v.extend(self.cross(i, *c).map(|r| (r, StripHit::Close(i))));
+        }
+        v.push((self.plus, StripHit::Add));
+        v
+    }
+
+    /// The right end of what is drawn.
+    pub fn end(&self) -> f32 {
+        self.plus.0 + self.plus.2
+    }
+
+    pub fn paint<'a>(&self, cv: &mut Canvas, text: &mut Text, names: &[&str], mark: impl Fn(usize) -> Mark<'a>, hover: impl Fn(StripHit) -> f32) {
+        let r = self.r;
+        if !cv.visible(r.0, r.1, r.2 + 8.0 + PLUS, r.3) {
+            return;
+        }
+        let th = theme::current();
+        let at = strip(cv, &th, r, &self.cells, self.chosen.wrapping_sub(self.first));
+        for (k, c) in self.cells.iter().enumerate() {
+            let i = self.first + k;
+            let Some(name) = names.get(i) else { break };
+            let on = i == self.chosen;
+            access::add(cv, *c, || Info::new(Role::Choice, name).on(on));
+            let over = hover(StripHit::Close(i));
+            let ink = cell_ink(cv, &th, *c, k, self.chosen.wrapping_sub(self.first), at, hover(StripHit::Tab(i)).max(over));
+            let named = !self.narrow || on;
+            let x = if named && c.2 >= 2.0 * self.pad + ICON { c.0 + self.pad } else { c.0 + (c.2 - ICON) / 2.0 };
+            let cy = c.1 + c.3 / 2.0;
+            match mark(i) {
+                Mark::Icon(icon) => {
+                    crate::icon::draw(cv, icon, x + ICON / 2.0, cy, ICON, ink);
+                }
+                Mark::Picture(pm) => {
+                    let d = (x, cy - ICON / 2.0, ICON, ICON);
+                    crate::imageview::paint_scaled(cv, pm.as_ref(), d, d, crate::imageview::Quality::Best);
+                }
+                Mark::Letter => {
+                    fill_rrect(cv, x, cy - MARK / 2.0, MARK, MARK, 5.0, crate::color::of_name(name, 0.6));
+                    text.draw_center(cv, &crate::parts::letter_of(name), x + MARK / 2.0, baseline(cy - MARK / 2.0, MARK, 10.0), 10.0, Weight::Bold, Color::WHITE);
+                }
+            }
+            let cross = self.cross(i, *c).map(|r| (r, if on { 1.0 } else { hover(StripHit::Tab(i)).max(over) })).filter(|(_, k)| *k > 0.01);
+            if named {
+                let nx = x + ICON + ICON_GAP;
+                let stop = c.0 + c.2 - self.pad - if cross.is_some() { CROSS + ICON_GAP } else { 0.0 };
+                if stop - nx > 8.0 {
+                    text.draw_fit(cv, name, nx, baseline(c.1, c.3, SIZE), SIZE, Weight::Medium, ink, stop - nx + 0.5);
+                }
+            }
+            if let Some((q, k)) = cross {
+                access::add(cv, q, || Info::button("").icon("ui/close"));
+                widgets::highlight(cv, q, q.3 / 2.0, 0.14, over);
+                crate::icon::draw(cv, "ui/close", q.0 + q.2 / 2.0, cy, CROSS, crate::color::fade(ink, k * (0.75 + 0.25 * over)));
+            }
+        }
+        crate::button::IconButton::new("ui/plus").size(ICON + 2.0).paint(cv, self.plus, hover(StripHit::Add));
+    }
 }
 
 // ---------- Document tabs ----------
@@ -452,6 +629,29 @@ mod tests {
     impl Metrics for Fixed {
         fn adv(&self, _c: char, _size: f32, _w: Weight) -> f32 {
             7.0
+        }
+    }
+
+    #[test]
+    fn open_pages_fit_and_keep_the_chosen_one() {
+        let mut s = OpenPages::default();
+        let names = ["Start page", "A long name that is cut before its end", "Trains"];
+        s.layout(&Fixed, 98.0, 1166.0, 27.0, &names, 0, false);
+        // A mark, the name and a cross; the longest name stops at the most.
+        assert_eq!(s.cells.iter().map(|c| c.2).collect::<Vec<_>>(), [30.0 + 16.0 + 7.0 + 70.0 + 19.0, 220.0, 30.0 + 16.0 + 7.0 + 42.0]);
+        assert_eq!((s.r.0, s.r.1, s.r.3), (98.0, 9.0, 36.0));
+        // In a narrow window only the chosen one is named.
+        s.layout(&Fixed, 92.0, 376.0, 27.0, &names, 0, true);
+        assert_eq!(s.cells[1].2, 33.0);
+        assert!(s.cells[0].2 > 100.0 && s.end() <= 376.0);
+        let many: Vec<&str> = (0..60).map(|_| "Some page").collect();
+        for (w, narrow) in [(376.0, true), (1010.0, false)] {
+            for chosen in [0, 30, 59, 12] {
+                s.layout(&Fixed, 98.0, w, 27.0, &many, chosen, narrow);
+                assert!(s.end() <= w + 0.5, "{chosen}: {} past {w}", s.end());
+                assert!(s.parts().iter().any(|(r, h)| *h == StripHit::Tab(chosen) && r.2 >= 90.0), "{chosen}");
+                assert!(s.parts().iter().any(|(_, h)| *h == StripHit::Close(chosen)));
+            }
         }
     }
 

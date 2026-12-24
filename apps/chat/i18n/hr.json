@@ -90,5 +90,15 @@
   "voice.recognitionFailed": "Prepoznavanje govora nije uspjelo",
   "voice.playbackUnavailable": "Reprodukcija glasa nije dostupna",
   "voice.unavailable": "Glas nije dostupan. I dalje možete jednom dodirnuti za tipkanje",
-  "common.downloadingModel": "Preuzimanje modela {model}… {percent}%"
+  "common.downloadingModel": "Preuzimanje modela {model}… {percent}%",
+  "lite.chat.search": "Pretraži razgovore",
+  "lite.chat.attach": "Priloži datoteke",
+  "lite.chat.dock": "Prikvači sa strane",
+  "lite.chat.day.today": "Danas",
+  "lite.chat.day.yesterday": "Jučer",
+  "lite.chat.day.week": "Ovaj tjedan",
+  "lite.chat.day.earlier": "Ranije",
+  "lite.chat.back": "Natrag",
+  "lite.chat.delete_chat": "Izbriši razgovor",
+  "lite.chat.nothing_found": "Ništa nije pronađeno"
 }

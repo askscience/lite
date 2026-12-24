@@ -175,12 +175,13 @@
   "plugin.browser.status.openHere": "Seite öffnen",
   "plugin.browser.print.preparing": "Druck wird vorbereitet…",
   "lite.browser.name": "Browser",
-  "lite.browser.weekdays": "Mo,Di,Mi,Do,Fr,Sa,So",
-  "lite.browser.months": "Jan,Feb,Mär,Apr,Mai,Jun,Jul,Aug,Sep,Okt,Nov,Dez",
-  "lite.browser.date": "{weekday} {day} {month}",
+  "lite.browser.weekdays": "Montag,Dienstag,Mittwoch,Donnerstag,Freitag,Samstag,Sonntag",
+  "lite.browser.months": "Januar,Februar,März,April,Mai,Juni,Juli,August,September,Oktober,November,Dezember",
+  "lite.browser.date": "{weekday}, {day}. {month}",
   "lite.browser.crashed": "Diese Seite funktioniert nicht mehr. Neu laden, um es erneut zu versuchen.",
   "lite.browser.lowMemory": "Dieser Computer hat wenig Speicher: Lass nur wenige Tabs offen.",
   "lite.browser.openLinkTab": "Link in neuem Tab öffnen",
   "lite.browser.downloadLink": "Link herunterladen",
-  "lite.browser.recentSites": "Zuletzt besuchte Seiten"
+  "lite.browser.recentSites": "Zuletzt besuchte Seiten",
+  "lite.browser.startPage": "Startseite"
 }

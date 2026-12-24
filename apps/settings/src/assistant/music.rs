@@ -8,11 +8,11 @@ use lite_ai::config::Config;
 use lite_ai::downloads::jobs::{self, Ask, Job};
 use lite_ai::music::custom::Descriptor;
 use lite_ai::music::{self, yue2, Kind, Music, MusicProfile, Per, KINDS, READ_ON};
-use lite_core::theme::{c, dim, fg};
+use lite_core::theme::{dim, fg};
 use lite_ui::button::{tool_button, Button, ButtonKind};
 use lite_ui::dialog::{Confirm, Prompt};
 use lite_ui::field::{hint, CONTROL_H, LABEL_GAP, LABEL_H};
-use lite_ui::{i18n, icon, icons, Canvas, Text, Weight, R};
+use lite_ui::{i18n, icons, Canvas, Text, R};
 
 use crate::download;
 
@@ -262,11 +262,6 @@ impl Page {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn paint_music(&mut self, cv: &mut Canvas, text: &mut Text, x: f32, w: f32, mut y: f32, s: &Snap, hover: &dyn Fn(AiHit) -> f32, hits: &mut Vec<(R, AiHit)>, marks: &mut Vec<(&'static str, f32, f32)>) -> f32 {
         const ROW: f32 = LABEL_H + LABEL_GAP + CONTROL_H;
-        marks.push(("lite.settings.music.title", y, 24.0 + ROW));
-        icon::draw(cv, "ui/music", x + 9.0, y + 9.0, 18.0, fg());
-        text.draw_fit(cv, t("title"), x + 26.0, y + 14.0, 15.0, Weight::Medium, c("panel.label"), w - 26.0);
-        y += 24.0 + GAP - 4.0;
-
         let m = &s.cfg.music;
         let p = m.current().cloned();
         marks.push(("lite.settings.music.who", y, ROW));
@@ -275,7 +270,7 @@ impl Page {
         self.select(cv, text, (x, y, w, CONTROL_H), Sel::MusicWho, label, hover, hits);
         y += CONTROL_H;
         let Some(p) = p else {
-            return y + hint(cv, text, x, y, w, t("hint"), false, &mut self.lines) + GAP;
+            return y + hint(cv, text, x, y, w, t("hint"), false, &mut self.lines);
         };
         y += GAP;
 
@@ -352,7 +347,7 @@ impl Page {
         } else if let Some(k) = s.music.missing.filter(|_| p.kind != Kind::Local || jobs::of(&s.jobs, yue2::FAMILY).is_none()) {
             y += hint(cv, text, x, y, w, i18n::t(k), false, &mut self.lines);
         }
-        y + GAP
+        y
     }
 
     /// The engine on this computer: its size with the download, the plain

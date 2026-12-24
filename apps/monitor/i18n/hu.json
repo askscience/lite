@@ -105,5 +105,12 @@
   "plugin.monitor.widget.disk": "Lemez",
   "plugin.monitor.widget.battery": "Akkumulátor",
   "plugin.monitor.widget.gpu": "GPU",
-  "lite.monitor.cancel": "Mégse"
+  "lite.monitor.cancel": "Mégse",
+  "lite.monitor.cores": "{n} mag",
+  "lite.monitor.load": "terhelés: {n}",
+  "lite.monitor.running": "Futási idő: {time}",
+  "lite.monitor.details": "Részletek",
+  "lite.monitor.more": "Továbbiak",
+  "lite.monitor.back": "Vissza",
+  "lite.monitor.sort": "Rendezés alapja"
 }

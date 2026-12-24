@@ -1,4 +1,4 @@
-//! The World tab: saved cities with their time, day or night, the day against
+//! The World page: a tile for each saved city with its time, day or night, the day against
 //! here and the difference from the local time; move up and remove. Cities are
 //! added from the search page (`editor`).
 
@@ -7,17 +7,18 @@ use chrono_tz::Tz;
 use lite_clock_core::cities;
 use lite_clock_core::store::{self, SavedCity};
 use lite_ui::app::Cx;
-use lite_ui::{button, editorial, i18n, Canvas, Weight, R};
+use lite_ui::button::{IconButton, ICON};
+use lite_ui::{i18n, parts, Canvas, R};
 
+use crate::alarms::{time_and_line, TIME_LINE};
 use crate::model;
-use crate::{icons, up, Clock, Hit, PAD, USER};
-
-const ROW: f32 = 64.0;
+use crate::{icons, up, Clock, Hit, USER};
 
 pub struct CityItem {
     pub c: SavedCity,
     pub tz: Option<Tz>,
     pub time: String,
+    /// "Tokyo · Japan · Tomorrow · 8 h ahead".
     pub sub: String,
     pub day: bool,
     pub r: R,
@@ -75,14 +76,14 @@ impl Clock {
         for item in &mut self.cities {
             let Some(tz) = item.tz else {
                 item.time.clear();
-                item.sub = item.c.place.country.clone();
+                item.sub = format!("{} · {}", item.c.place.name, item.c.place.country);
                 continue;
             };
             let local = now.with_timezone(&tz);
             model::clock_label(&mut item.time, local.hour(), local.minute());
             item.day = cities::is_day(item.c.place.lat, item.c.place.lon, now, local.hour());
             let diff = (model::zone_offset(tz, now) - here) / 60;
-            let mut sub = String::new();
+            let mut sub = format!("{} · ", item.c.place.name);
             if !item.c.place.country.is_empty() {
                 sub.push_str(&item.c.place.country);
                 sub.push_str(" · ");
@@ -98,20 +99,18 @@ impl Clock {
         if self.cities.is_empty() {
             return self.layout_empty(y, i18n::t("plugin.clock.world.emptyBody"));
         }
-        let mut y = y;
-        let w = self.w;
-        for (i, item) in self.cities.iter_mut().enumerate() {
-            item.r = (6.0, y, w - 12.0, ROW);
-            let cy = y + ROW / 2.0;
-            item.rm_r = (w - PAD - 4.0 - 32.0, cy - 16.0, 32.0, 32.0);
-            item.up_r = (i > 0).then_some((item.rm_r.0 - 34.0, item.rm_r.1, 32.0, 32.0));
+        for i in 0..self.cities.len() {
+            let r = self.cell(i, y);
+            let item = &mut self.cities[i];
+            item.r = r;
+            item.rm_r = (r.0 + r.2 - parts::TILE_X + 6.0 - ICON, r.1 + (r.3 - ICON) / 2.0, ICON, ICON);
+            item.up_r = (i > 0).then_some((item.rm_r.0 - ICON - 4.0, item.rm_r.1, ICON, ICON));
             if let Some(r) = item.up_r {
                 self.hits.push((r, Hit::CityUp(i as u16), true));
             }
             self.hits.push((item.rm_r, Hit::CityRemove(i as u16), true));
-            y += ROW;
         }
-        y
+        self.cells_end(self.cities.len(), y)
     }
 
     pub fn paint_world(&mut self, cv: &mut Canvas, off: f32) {
@@ -120,36 +119,25 @@ impl Clock {
             return;
         }
         let th = lite_ui::theme::current();
-        let fg = th.color("palette.text");
-        let muted = th.color("palette.muted");
-        let size = if self.w < 520.0 { 19.0 } else { 24.0 };
-        let n = self.cities.len();
         for (i, item) in self.cities.iter().enumerate() {
             let r = up(item.r, off);
             if !cv.visible(r.0, r.1, r.2, r.3) {
                 continue;
             }
-            if i + 1 < n {
-                editorial::hairline(cv, PAD + 4.0, r.1 + r.3 - 0.5, self.w - 2.0 * PAD - 8.0);
-            }
-            let cy = r.1 + r.3 / 2.0;
-            let x = PAD + 4.0;
+            parts::tile(cv, r);
+            let right = item.up_r.unwrap_or(item.rm_r).0 - 8.0;
+            let end = time_and_line(cv, &mut self.text, r, right, &item.time, &item.sub, 1.0);
+            // Day or night there.
+            let (x, y) = (end + 20.0, r.1 + parts::TILE_Y + TIME_LINE / 2.0);
             if item.day {
-                lite_ui::icons::sun(cv, x + 10.0, cy, 20.0, th.color("palette.accent"));
+                lite_ui::icons::sun(cv, x, y, 18.0, th.color("palette.accent"));
             } else {
-                icons::night(cv, x + 10.0, cy, 20.0, muted);
+                icons::night(cv, x, y, 18.0, th.color("palette.muted"));
             }
-            let rm = up(item.rm_r, off);
-            let left_tool = item.up_r.map_or(rm.0, |u| u.0);
-            let time_right = left_tool - 8.0;
-            let time_x = self.text.draw_right(cv, &item.time, time_right, (cy + size * 0.36).round(), size, Weight::Medium, fg);
-            let tx = x + 32.0;
-            editorial::two_lines(cv, &mut self.text, tx, r.1, r.3, &item.c.place.name, &item.sub, fg, time_x - 12.0 - tx);
             if let Some(u) = item.up_r {
-                let u = up(u, off);
-                button::tool_button(cv, u.0 + 16.0, u.1 + 16.0, 32.0, lite_ui::icons::chevron_up, muted, self.fx.get(Hit::CityUp(i as u16)));
+                IconButton::new("ui/chevron-up").paint(cv, up(u, off), self.fx.get(Hit::CityUp(i as u16)));
             }
-            button::tool_button(cv, rm.0 + 16.0, rm.1 + 16.0, 32.0, icons::trash, th.color("palette.danger"), self.fx.get(Hit::CityRemove(i as u16)));
+            IconButton::new("ui/trash").paint(cv, up(item.rm_r, off), self.fx.get(Hit::CityRemove(i as u16)));
         }
     }
 

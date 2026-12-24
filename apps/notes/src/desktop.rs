@@ -290,7 +290,7 @@ impl Widgets {
         let card = &self.cards[i];
         let Some(note) = card.note.clone() else { return };
         let (ox, oy) = card.doc_at;
-        match md::hit(&card.lines, x - ox, y - oy) {
+        match md::hit(&card.lines, x - ox, y - oy, &md::CARD) {
             Some(md::Hit::Task(line)) => {
                 let Some((a, b, s)) = edit::toggle_task_line(&note.body, line as usize, None) else { return };
                 let body = format!("{}{}{}", &note.body[..a], s, &note.body[b..]);
@@ -496,7 +496,7 @@ fn paint_note(p: &mut Painter, card: &mut Card, list: &[Entry], r: R) {
             Some(doc) => {
                 let text = &*p.text;
                 let mut m = |s: &str, size: f32, w: Weight| text.width(s, size, w);
-                md::layout(doc, main.2, &mut m).0
+                md::layout(doc, main.2, &md::CARD, &mut m).0
             }
             None => Vec::new(),
         };
@@ -507,7 +507,7 @@ fn paint_note(p: &mut Painter, card: &mut Card, list: &[Entry], r: R) {
     } else {
         // Whole lines only: a long note stops at the last line that fits.
         let n = card.lines.iter().take_while(|l| l.y + l.h <= main.3).count().max(1);
-        md::paint(p.cv, p.text, &card.lines[..n], (main.0, main.1), main, main.2, &md::Colors::current());
+        md::paint(p.cv, p.text, &card.lines[..n], (main.0, main.1), main, main.2, &md::Colors::current(), &md::CARD);
     }
     if let Some(lr) = lower {
         let dim = c("palette.muted");

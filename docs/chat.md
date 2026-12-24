@@ -24,7 +24,7 @@ The window side (panel, detach, Markdown, settings) is in
 | `apps/chat/src/agent/stream.rs` | server-sent events into an answer (text, reasoning, calls, usage) |
 | `apps/chat/src/net.rs` | `curl` requests, streaming, cancel |
 | `apps/chat/src/store.rs` | conversations on disk |
-| `apps/chat/src/ai.rs` | the link with lite-dock's AI button |
+| `apps/chat/src/ai.rs` | the link with the assistant's dots in lite-dock |
 | `apps/chat/src/voice.rs` | the voice daemon's side: listening once for a question, reading the answer aloud ([voice.md](voice.md#the-chat-and-the-dock)) |
 | `ui/src/chat.rs` | lite-ui's chat controls: pending row, thinking fold, line of steps, result row, ask card, stopped mark, context gauge |
 
@@ -92,7 +92,8 @@ LiteAura sent 52.9K characters of prompt for five plugins.
   (from a table of known models, 32K when unknown). Past 60 % (or 40 messages),
   older turns are summarized in the background by a request of their own; the
   notes go at the end of the system prompt and the summarized messages leave the
-  log. The gauge beside the model name shows how full the window is.
+  log. A gauge beside Send shows how full the window is, from half of the way
+  to that summary on.
 - **Titles:** after the first answer a short request asks for a 2 to 4 word
   title.
 - **Stop:** Stop (the Send button while working, Escape, or `lite-chat stop`)
@@ -112,8 +113,10 @@ with a row per step, equal ones counted together, and a row opens its fields. A
 failed step only puts an error sign on the line; the reason is inside.
 
 What the user asked to have stays visible by itself: approvals and questions,
-and what was made, changed or removed (one compact row per app and kind, which
-opens the app). A tool counts as such by the verbs in its name, unless its app
+and what was made, changed or removed (one row per app and kind with a strip in
+the app's color, which opens the app). A result that names a picture (`cover` or
+`picture`, a file on this computer: what Music plays) shows on it, with its
+button to pause; a server the user added cannot show one. A tool counts as such by the verbs in its name, unless its app
 marks it read-only. The grouping is computed from the stored rows
 (`view.rs`, `Steps`), so an old conversation shows the same without a migration,
 and a closed line lays out nothing of what is in it.
@@ -125,7 +128,7 @@ annotations (MCP's default is destructive) asks first. The approval card shows t
 app, the call and its arguments, and three buttons: **Deny** (the model is told
 not to try again), **Allow for this chat** (no more approvals in this
 conversation), **Allow**. A card that waits while the panel is closed makes the
-AI button's ring breathe (`ai asks 1`).
+assistant's dots in the dock livelier (`ai asks 1`).
 
 A tool of a server the user added ([mcp.md](mcp.md#the-users-servers)) asks at the
 server's first use, even when it says it only reads; the card names the
@@ -138,7 +141,7 @@ shows Expired.
 ### Thinking
 
 The level is Settings › Assistant's (Off, Low, Medium, High,
-[ai.md](ai.md)); the header's brain button turns it off and back to the last
+[ai.md](ai.md)); the top's brain button turns it off and back to the last
 level. On: `reasoning_effort` `"low"`, `"medium"` or `"high"`
 (and DeepSeek's `thinking: {"type": "enabled"}`). Off: DeepSeek's `disabled`,
 otherwise `reasoning_effort: "none"` and `chat_template_kwargs.enable_thinking:
@@ -199,7 +202,7 @@ lite-chat [show|hide|toggle|new|history|stop|think on|think off]
 `ask` starts lite-chat when it is not running. The messages it takes and the
 ones it sends to lite-dock are in [messages.md](messages.md).
 
-`listen single` (the AI button's double tap or long press) asks lite-voice to
+`listen single` (a double tap or a long press on the assistant's dots) asks lite-voice to
 listen once; the words heard become the question, as `ask` would send them,
 and the answer is read aloud after a spoken question (Settings › Voice says
 when). `stop` also stops the reading.

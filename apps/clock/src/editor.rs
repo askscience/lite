@@ -11,15 +11,15 @@ use lite_ui::geom::inflate;
 use lite_ui::menu;
 use lite_ui::icons::IconFn;
 use lite_ui::button::{self, ButtonKind};
-use lite_ui::{data, dialog, editorial, i18n, keys, Canvas, Key, Weight, R};
+use lite_ui::{data, dialog, i18n, keys, parts, Canvas, Key, Weight, R};
 
 use crate::model::{self, two, SNOOZE_CHOICES};
-use crate::{alarms, icons, text_button, up, Clock, Hit, Page, HEADER, PAD, USER};
+use crate::{alarms, icons, text_button, up, Clock, Hit, Page, PAGE_TOP, USER};
 
 const SECTION: f32 = 12.5;
 const FIELD_H: f32 = 36.0;
 const FIELD_TEXT: f32 = 14.0;
-const RESULT_H: f32 = 52.0;
+const RESULT_H: f32 = parts::ROW_TWO;
 const SELECT_H: f32 = 34.0;
 /// Wheel pixels per step of a spinner.
 const WHEEL_STEP: f32 = 18.0;
@@ -279,11 +279,17 @@ impl Clock {
     }
 
     pub fn layout_city(&mut self, c: &mut CitySearch, top: f32) -> f32 {
-        c.field_r = (crate::LEFT + 34.0, 10.0, (self.w - crate::LEFT - PAD - 34.0).max(60.0), 32.0);
-        self.hits.push((c.field_r, Hit::Search, false));
+        let r = self.top.field.unwrap_or(ZERO);
+        let made = field::search_parts(r, !c.field.is_empty());
+        c.field_r = made.field;
+        self.hits.push((r, Hit::Search, false));
+        if let Some(r) = made.clear {
+            self.hits.push((r, Hit::SearchClear, false));
+        }
+        let pad = self.pad();
         let mut y = top;
         for (i, item) in c.results.iter_mut().enumerate() {
-            item.r = (6.0, y, self.w - 12.0, RESULT_H);
+            item.r = (pad - parts::ROW_PAD, y, self.w - 2.0 * (pad - parts::ROW_PAD), RESULT_H);
             self.hits.push((item.r, Hit::Result(i as u16), true));
             y += RESULT_H;
         }
@@ -356,28 +362,23 @@ impl Clock {
 
     pub fn paint_city(&mut self, cv: &mut Canvas, c: &CitySearch, off: f32) {
         let th = lite_ui::theme::current();
-        let fg = th.color("palette.text");
         let muted = th.color("palette.muted");
         if c.results.is_empty() {
             if !c.field.is_empty() {
-                let y = HEADER + 34.0 - off;
+                let y = PAGE_TOP + 34.0 - off;
                 self.text.draw_center(cv, i18n::t("plugin.clock.world.noResults"), self.w / 2.0, y, 14.0, Weight::Regular, muted);
             }
             return;
         }
-        let n = c.results.len();
         for (i, item) in c.results.iter().enumerate() {
             let r = up(item.r, off);
             if !cv.visible(r.0, r.1, r.2, r.3) {
                 continue;
             }
             data::row_hover(cv, r, self.fx.get(Hit::Result(i as u16)));
-            if i + 1 < n {
-                editorial::hairline(cv, PAD + 4.0, r.1 + r.3 - 0.5, self.w - 2.0 * PAD - 8.0);
-            }
-            let right = self.w - PAD - 6.0;
-            let tx = self.text.draw_right(cv, &item.time, right, (r.1 + r.3 / 2.0 + 6.0).round(), 16.0, Weight::Medium, fg);
-            editorial::two_lines(cv, &mut self.text, PAD + 6.0, r.1, r.3, &item.place.name, &item.sub, fg, tx - 12.0 - (PAD + 6.0));
+            let x = r.0 + parts::ROW_PAD;
+            let tx = parts::row_figure(cv, &mut self.text, r, r.0 + r.2 - parts::ROW_PAD, &item.time);
+            parts::row_text(cv, &mut self.text, r, x, tx - 12.0 - x, &item.place.name, &item.sub, false);
         }
     }
 
@@ -435,9 +436,17 @@ impl Clock {
                 Hit::Search => {
                     let x = self.pointer_x();
                     if let Some(Page::City(c)) = &mut self.page {
-                        c.field.click(&self.text, c.field_r, x, FIELD_TEXT);
+                        c.field.click(&self.text, c.field_r, x, 13.5);
                         cx.mark_area(self.id, c.field_r);
                     }
+                }
+                Hit::SearchClear => {
+                    if let Some(Page::City(c)) = &mut self.page {
+                        c.field.set("");
+                    }
+                    self.search();
+                    self.page_scroll.reset();
+                    self.relayout(cx);
                 }
                 _ => {}
             }
@@ -650,7 +659,7 @@ impl Clock {
                     self.page_scroll.reset();
                     self.relayout(cx);
                 }
-                FieldEvent::Moved => cx.mark_area(self.id, c.field_r),
+                FieldEvent::Moved => cx.mark_area(self.id, self.top.area()),
                 FieldEvent::Submit => self.add_city(cx, 0),
                 FieldEvent::Ignored => {}
             }

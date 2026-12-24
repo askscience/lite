@@ -93,5 +93,15 @@
   "voice.recognitionFailed": "Rozpoznávání řeči se nezdařilo",
   "voice.playbackUnavailable": "Přehrávání hlasu není dostupné",
   "voice.unavailable": "Hlas není dostupný. Klepnutím můžete stále psát",
-  "common.downloadingModel": "Stahování modelu {model}… {percent}%"
+  "common.downloadingModel": "Stahování modelu {model}… {percent}%",
+  "lite.chat.search": "Hledat v chatech",
+  "lite.chat.attach": "Připojit soubory",
+  "lite.chat.dock": "Připnout na stranu",
+  "lite.chat.day.today": "Dnes",
+  "lite.chat.day.yesterday": "Včera",
+  "lite.chat.day.week": "Tento týden",
+  "lite.chat.day.earlier": "Dříve",
+  "lite.chat.back": "Zpět",
+  "lite.chat.delete_chat": "Smazat konverzaci",
+  "lite.chat.nothing_found": "Nic nenalezeno"
 }

@@ -4,8 +4,8 @@
 //! formats, pivot tables, macros, themes, printer settings) stays as it was, byte for
 //! byte. The result is read back and compared before it is used.
 
-mod ods;
-mod xlsx;
+pub mod ods;
+pub mod xlsx;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -53,12 +53,18 @@ pub fn save(file: &[u8], base: &Workbook, now: &Workbook, format: Format) -> Res
         Format::Xlsx => xlsx::save(parts, &base, now, &was, &values)?,
         _ => ods::save(parts, &base, now, &was, &values)?,
     };
+    let old = keep::parts(file).ok_or(Why("no package"))?;
+    if let Some(n) = out.iter().find(|(n, b)| (n.ends_with(".xml") || n.ends_with(".rels")) && old.get(*n) != Some(b) && !b.is_empty() && !xl::reads(b)) {
+        trace(&format!("not well-formed: {}", n.0));
+        return Err(Why("a part that does not read"));
+    }
+    drop(old);
     let bytes = keep::rewrite(file, &out).ok_or(Why("no package"))?;
-    let back = read(&bytes, format).ok_or(Why("not readable"))?;
-    match differs(&back, now, format) {
+    let mut back = read(&bytes, format).ok_or(Why("not readable"))?;
+    unseen(&mut back, &base, now);
+    match differs(&back, now, &values, format) {
         Some(w) => {
             trace(&format!("read back: {w}"));
-            if let Some(f) = std::env::var_os("LITE_SPLICE_DUMP") { let _ = std::fs::write(f, &bytes); }
             Err(Why("something else when read back"))
         }
         None => Ok(Some((bytes, back))),
@@ -130,14 +136,20 @@ pub fn changes(a: &Sheet, b: &Sheet, was: &BTreeMap<String, Value>, now: &BTreeM
         }
     }
     for k in a.formats.keys().chain(b.formats.keys()) {
-        if a.formats.get(k) != b.formats.get(k) {
+        if a.look(k) != b.look(k) {
             c.look.extend(address(k));
+        }
+    }
+    // A look for the whole cell wins over that of its letters.
+    for k in a.rich.keys().chain(b.rich.keys()) {
+        if a.letters(k) != b.letters(k) {
+            c.content.extend(address(k));
         }
     }
     // A number typed as `10%` brings its format.
     for k in c.content.clone() {
         let n = name(k);
-        if b.formats.get(&n).is_none_or(|f| f.num.is_none()) && b.cells.get(&n).is_some_and(|r| xl::implied_format(r).is_some()) {
+        if b.look(&n).is_none_or(|f| f.num.is_none()) && b.cells.get(&n).is_some_and(|r| xl::implied_format(r).is_some()) {
             c.look.insert(k);
         }
     }
@@ -159,17 +171,38 @@ fn settled(raw: &str, format: Format) -> String {
     }
 }
 
+/// Drops from `back` what the file has had all along and `now` never showed: a row that was
+/// one of a long run of empty ones has its own height once something is in it.
+fn unseen(back: &mut Workbook, base: &Workbook, now: &Workbook) {
+    for (s, n) in back.sheets.iter_mut().zip(&now.sheets) {
+        let old = source(base, n).map(|f| &base.sheets[f.0]);
+        // A column that comes or goes has a width there.
+        s.col_widths.retain(|k, _| {
+            let gone = |s: &Sheet| k.parse().is_ok_and(|c: u32| s.hidden_cols.contains(&c));
+            n.col_widths.contains_key(k) || !old.is_some_and(|o| !o.col_widths.contains_key(k) && gone(o) != gone(n))
+        });
+        s.row_heights.retain(|k, _| n.row_heights.contains_key(k) || old.is_some_and(|o| o.row_heights.contains_key(k)));
+    }
+}
+
 /// What of `now` the file does not give back.
-fn differs(back: &Workbook, now: &Workbook, format: Format) -> Option<String> {
+fn differs(back: &Workbook, now: &Workbook, values: &[BTreeMap<String, Value>], format: Format) -> Option<String> {
     let names = |w: &Workbook| w.sheets.iter().map(|s| s.name.clone()).collect::<Vec<_>>();
     if names(back) != names(now) {
         return Some(format!("sheets {:?}", names(back)));
     }
-    for (a, b) in back.sheets.iter().zip(&now.sheets) {
+    for ((a, b), values) in back.sheets.iter().zip(&now.sheets).zip(values) {
+        let (has, mut want) = (a.hidden_to(b.rows), b.hidden_to(a.rows));
+        let missing = !want.is_subset(&has);
+        want.extend(lite_calc_core::workbook::hidden_rows(b, values));
+        if a.hidden_cols != b.hidden_cols || missing || !has.is_subset(&want) || a.hidden_rest.is_some() != b.hidden_rest.is_some() {
+            return Some(format!("{}: hidden {:?} {:?} for {:?} {:?}", b.name, a.hidden_rows, a.hidden_cols, b.hidden_rows, b.hidden_cols));
+        }
         let filled = lite_calc_core::eval::filled(&b.cells, Some(&b.arrays.0));
         for k in a.cells.keys().chain(b.cells.keys()) {
             // What an array formula fills has its value of now.
-            if filled.contains_key(k.as_str()) && a.cells.get(k).is_some_and(|v| !v.starts_with('=')) {
+            let blank = || values.get(k).is_none_or(|v| v.to_text().is_empty());
+            if filled.contains_key(k.as_str()) && a.cells.get(k).map_or_else(blank, |v| !v.starts_with('=') || v.starts_with("=#")) {
                 continue;
             }
             let (x, y) = (a.cells.get(k).map_or("", String::as_str), b.cells.get(k).map_or("", String::as_str));
@@ -178,7 +211,11 @@ fn differs(back: &Workbook, now: &Workbook, format: Format) -> Option<String> {
             }
         }
         for k in a.formats.keys().chain(b.formats.keys()) {
-            let (x, mut y) = (a.formats.get(k).cloned().unwrap_or_default(), b.formats.get(k).cloned().unwrap_or_default());
+            let (x, y) = (a.look(k), b.look(k));
+            if x == y && (y.is_some_and(|f| f.num.is_some()) || b.cells.get(k).is_none_or(|r| xl::implied_format(r).is_none())) {
+                continue;
+            }
+            let (x, mut y) = (a.look(k).cloned().unwrap_or_default(), b.look(k).cloned().unwrap_or_default());
             if y.num.is_none() {
                 y.num = b.cells.get(k).and_then(|r| xl::implied_format(r));
             }
@@ -186,10 +223,22 @@ fn differs(back: &Workbook, now: &Workbook, format: Format) -> Option<String> {
                 return Some(format!("{}!{k}: {x:?} for {y:?}", b.name));
             }
         }
+        if let Some(k) = a.rich.keys().chain(b.rich.keys()).find(|k| a.letters(k) != b.letters(k)) {
+            return Some(format!("{}!{k}: letters {:?} for {:?}", b.name, a.letters(k), b.letters(k)));
+        }
+        if a.rules.len() != b.rules.len() {
+            return Some(format!("{}: {} conditional formats for {}", b.name, a.rules.len(), b.rules.len()));
+        }
+        if a.extras.sparks != b.extras.sparks {
+            return Some(format!("{}: sparklines {:?} now {:?}", b.name, a.extras.sparks, b.extras.sparks));
+        }
+        if a.extras.notes.len() != b.extras.notes.len() || a.extras.checks.len() != b.extras.checks.len() {
+            return Some(format!("{}: {} notes, {} checks for {}, {}", b.name, a.extras.notes.len(), a.extras.checks.len(), b.extras.notes.len(), b.extras.checks.len()));
+        }
         if a.freeze != b.freeze {
             return Some(format!("{}: {:?}", b.name, a.freeze));
         }
-        if a.filter != b.filter && !same_filter(a, b) {
+        if a.filter != b.filter && !same_filter(a, b, values) {
             return Some(format!("{}: {:?} for {:?}", b.name, a.filter, b.filter));
         }
         let near = |x: &BTreeMap<String, u32>, y: &BTreeMap<String, u32>| x.keys().chain(y.keys()).all(|k| x.get(k).zip(y.get(k)).is_some_and(|(x, y)| x.abs_diff(*y) <= 1));
@@ -198,7 +247,7 @@ fn differs(back: &Workbook, now: &Workbook, format: Format) -> Option<String> {
         }
         let mut left: Vec<&Chart> = a.charts.iter().collect();
         for c in &b.charts {
-            let Some(i) = left.iter().position(|x| x.kind == c.kind && x.title == c.title && x.source.eq_ignore_ascii_case(&c.source) && used(x, a) == used(c, b)) else { return Some(format!("{}: chart {c:?} in {left:?}", b.name)) };
+            let Some(i) = left.iter().position(|x| x.kind == c.kind && x.title == c.title && (x.source.eq_ignore_ascii_case(&c.source) && used(x, a) == used(c, b) || lines(x).is_some_and(|l| Some(l) == lines(c)))) else { return Some(format!("{}: chart {c:?} in {left:?}", b.name)) };
             left.remove(i);
         }
         if !left.is_empty() {
@@ -206,6 +255,11 @@ fn differs(back: &Workbook, now: &Workbook, format: Format) -> Option<String> {
         }
     }
     None
+}
+
+/// The cells of each line of a chart, where the file says them line by line.
+fn lines(c: &Chart) -> Option<Vec<[Option<&lite_calc_core::chart::Cells>; 3]>> {
+    Some(c.look()?.lines.iter().map(|l| [l.name.as_ref(), l.places.as_ref(), l.numbers.as_ref()]).collect())
 }
 
 /// The cells a chart takes its names and numbers from.
@@ -227,12 +281,29 @@ fn format_free(s: &str) -> String {
 fn same_look(a: &lite_calc_core::workbook::CellFormat, b: &lite_calc_core::workbook::CellFormat) -> bool {
     let code = |f: &lite_calc_core::workbook::CellFormat| f.num.as_ref().filter(|n| n.kind != "general").map(|n| n.code());
     let rest = |f: &lite_calc_core::workbook::CellFormat| lite_calc_core::workbook::CellFormat { num: None, ..f.clone() };
-    rest(a) == rest(b) && code(a) == code(b)
+    // A code may be written another way: what it makes in the file tells.
+    let style = |f: &lite_calc_core::workbook::CellFormat| f.num.as_ref().filter(|n| n.kind != "general").map(|n| lite_calc_core::ods_io::OdsStyles::data_xml("n", n));
+    rest(a) == rest(b) && (code(a) == code(b) || style(a) == style(b))
 }
 
-fn same_filter(a: &Sheet, b: &Sheet) -> bool {
+fn same_filter(a: &Sheet, b: &Sheet, values: &BTreeMap<String, Value>) -> bool {
     let (Some(x), Some(y)) = (&a.filter, &b.filter) else { return false };
     let range = |r: &str, s: &Sheet| engine::parse_range(r, s.rows);
-    let live = |f: &lite_calc_core::workbook::Filter| f.columns.iter().filter(|c| c.1.values.is_some() || c.1.condition.is_some()).map(|c| (c.0.clone(), c.1.values.clone().map(|v| v.into_iter().collect::<BTreeSet<_>>()), c.1.condition.clone())).collect::<Vec<_>>();
-    range(&x.range, a) == range(&y.range, b) && live(x) == live(y)
+    let live = |f: &lite_calc_core::workbook::Filter| f.columns.iter().filter(|c| c.1.values.is_some() || c.1.condition.is_some()).map(|c| (c.0.clone(), c.1.clone())).collect::<Vec<_>>();
+    // A value no row has any more is not looked for.
+    let some = |col: &str, v: &String| {
+        let (Some((lo, hi)), Some(col)) = (range(&y.range, b), lite_calc_core::workbook::col_index(col)) else { return false };
+        (lo.row + 1..=hi.row).any(|row| lite_calc_core::workbook::filter_text(values.get(&engine::ref_name(engine::Pos { row, col }))) == *v)
+    };
+    // Values that show the same are one in the file.
+    let alike = |(p, q): (&(String, _), &(String, _))| {
+        let (c, d): (&lite_calc_core::workbook::FilterCol, &lite_calc_core::workbook::FilterCol) = (&p.1, &q.1);
+        let held = match (&c.values, &d.values) {
+            (Some(c), Some(d)) => d.iter().all(|v| c.contains(v) || !some(&q.0, v)),
+            (c, d) => c.is_none() && d.is_none(),
+        };
+        p.0 == q.0 && held && c.condition == d.condition && c.second == d.second
+    };
+    let (p, q) = (live(x), live(y));
+    range(&x.range, a) == range(&y.range, b) && p.len() == q.len() && p.iter().zip(&q).all(alike)
 }

@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use lite_browser_core::host::PluginCtx;
@@ -18,13 +18,14 @@ use lite_browser_core::target::{normalize_input, Target};
 use lite_browser_core::{bookmarks, downloads, settings, suggest, zoom, USER};
 use lite_ui::anim::Fades;
 use lite_ui::autocomplete::{AcKey, Autocomplete, Suggestion};
+use lite_ui::backdrop::Backdrops;
 use lite_ui::feedback::Toast;
 use lite_ui::hosted::Hosted;
 use lite_ui::keys::code;
 use lite_ui::scroll::Scroll;
-use lite_ui::tabs::Strip;
+use lite_ui::tabs::OpenPages;
 use lite_ui::textarea::{TaEvent, TaStyle, TextArea};
-use lite_ui::{i18n, Key, Text, R};
+use lite_ui::{i18n, theme, Key, Text, Tint, R};
 use serde_json::Value as Json;
 
 use crate::bar::{self, Hit};
@@ -51,6 +52,8 @@ pub enum Event {
 pub const FD_WORKER: i32 = 0;
 pub const FD_BUS: i32 = 1;
 pub const FD_THEME: i32 = 2;
+pub const FD_WALLPAPER: i32 = 3;
+pub const FD_PICTURES: i32 = 4;
 
 pub struct Tab {
     pub id: u32,
@@ -67,6 +70,11 @@ pub struct Tab {
     /// Percent, remembered per site.
     pub zoom: i64,
     pub icon: Option<lite_ui::tiny_skia::Pixmap>,
+    /// The color the site gives itself, and the one of its icon.
+    site_tint: Option<Tint>,
+    icon_tint: Option<Tint>,
+    /// The page was asked for its color and has not answered yet.
+    asked: bool,
     pub audio: bool,
     /// An address to load when the tab is first shown (a restored session).
     pub pending: Option<String>,
@@ -95,6 +103,9 @@ impl Tab {
             forward: false,
             zoom: 100,
             icon: None,
+            site_tint: None,
+            icon_tint: None,
+            asked: false,
             audio: false,
             pending: None,
             typed: None,
@@ -112,7 +123,7 @@ impl Tab {
     /// What the tab strip shows.
     pub fn label(&self) -> String {
         if self.is_home() {
-            return i18n::t("plugin.browser.tabs.newTab").to_string();
+            return i18n::t("lite.browser.startPage").to_string();
         }
         if !self.title.trim().is_empty() {
             return self.title.clone();
@@ -182,7 +193,7 @@ pub struct Browser {
     pub active: usize,
     next_id: u32,
     pub address: TextArea,
-    pub strip: Strip,
+    pub strip: OpenPages,
     pub fx: Fades<Hit>,
     pub hits: Vec<(R, Hit)>,
     pub home_hits: Vec<(R, Hit)>,
@@ -203,6 +214,21 @@ pub struct Browser {
     pub home_scroll: Scroll,
     pub home_h: f32,
     pub worker: Worker,
+    /// The desktop's picture behind the time, and which it is.
+    pub backs: Backdrops,
+    pub wallpaper: usize,
+    /// The pictures of the news, and the files they were made of.
+    pub news_backs: Backdrops,
+    pub news_bytes: Arc<Mutex<HashMap<String, Arc<[u8]>>>>,
+    /// The tone of the window: what the tab shown gives.
+    tint: Option<Tint>,
+    tones: crate::tone::Watchers,
+    /// The minute the start page shows.
+    minute: i64,
+    /// The cell that adds a bookmark (window coordinates), and its panel's field.
+    pub add_at: R,
+    pub mark_field: lite_ui::field::TextField,
+    pub mark_error: Option<String>,
     pub toast: Toast,
     /// The link under the pointer in the page, since when, and its preview.
     pub hover_link: Option<(String, Instant)>,
@@ -238,14 +264,16 @@ pub struct Browser {
 enum JsFor {
     ReadLogin,
     Fill,
+    /// The color a site gives itself.
+    SiteColor(u32),
     /// The page's classes and ids, for its cosmetic rules.
     Cosmetic { id: u32, url: String },
 }
 
-pub const ADDRESS_SIZE: f32 = 13.5;
+pub const ADDRESS_SIZE: f32 = 14.0;
 
 fn address_field() -> TextArea {
-    let mut f = TextArea::new(TaStyle { size: ADDRESS_SIZE, line_h: 20.0, pad: (12.0, 8.0), single_line: true, framed: true, ..TaStyle::default() });
+    let mut f = TextArea::new(TaStyle { size: ADDRESS_SIZE, line_h: 20.0, pad: (0.0, 8.0), single_line: true, framed: false, ..TaStyle::default() });
     f.max_len = 8192;
     f
 }
@@ -283,7 +311,7 @@ impl Browser {
             active: 0,
             next_id: 1,
             address: address_field(),
-            strip: Strip::default(),
+            strip: OpenPages::default(),
             fx: Fades::default(),
             hits: Vec::new(),
             home_hits: Vec::new(),
@@ -301,6 +329,16 @@ impl Browser {
             home_scroll: Scroll::default(),
             home_h: 0.0,
             worker,
+            backs: Backdrops::new().expect("pictures"),
+            wallpaper: lite_core::Settings::load().wallpaper,
+            news_backs: Backdrops::new().expect("pictures"),
+            news_bytes: Default::default(),
+            tint: None,
+            tones: Default::default(),
+            minute: 0,
+            add_at: R::default(),
+            mark_field: lite_ui::field::TextField::new(""),
+            mark_error: None,
             toast: Toast::default(),
             hover_link: None,
             preview: None,
@@ -337,7 +375,7 @@ impl Browser {
     }
 
     pub fn compact(&self) -> bool {
-        lite_ui::compact::is_compact(self.w)
+        self.w <= lite_ui::chrome::NARROW
     }
 
     // ---------------------------------------------------------------- events
@@ -399,9 +437,20 @@ impl Browser {
     /// After every burst of events: timers for what is still moving.
     pub fn after_event(&mut self) {
         self.follow_menu();
+        self.follow_tint();
         let now = Instant::now();
         let mut wake: Option<Duration> = None;
         let mut soon = |d: Duration| wake = Some(wake.map_or(d, |w| w.min(d)));
+        if self.tab().is_some_and(|t| t.is_home()) {
+            // The start page shows the time.
+            use chrono::Timelike;
+            let time = chrono::Local::now();
+            let minute = time.timestamp() / 60;
+            if std::mem::replace(&mut self.minute, minute) != minute {
+                ffi::update(ffi::HOME, crate::home::clock_rect(self));
+            }
+            soon(Duration::from_millis(60_050 - (time.second() as u64 * 1000 + time.timestamp_subsec_millis() as u64).min(60_000)));
+        }
         for k in self.fx.running() {
             self.mark_hit(k);
             soon(Duration::from_millis(16));
@@ -473,6 +522,11 @@ impl Browser {
         if let Some(t) = &self.theme {
             use std::os::fd::{AsFd, AsRawFd};
             ffi::watch_fd(t.fd().as_fd().as_raw_fd(), FD_THEME);
+        }
+        {
+            use std::os::fd::AsRawFd;
+            ffi::watch_fd(self.backs.fd().as_raw_fd(), FD_WALLPAPER);
+            ffi::watch_fd(self.news_backs.fd().as_raw_fd(), FD_PICTURES);
         }
         // The cached engine loads before the first page (a quarter second in a
         // release build), so no page starts unfiltered; the lists are fetched
@@ -580,6 +634,8 @@ impl Browser {
 
     /// Shows the active tab's page (or the start page) and its address.
     pub fn show_active(&mut self) {
+        // Every start page opens at its top: a private one is not even as long.
+        self.home_scroll.reset();
         let Some(t) = self.tabs.get_mut(self.active) else { return };
         t.hidden_at = None;
         if t.frozen {
@@ -1049,6 +1105,9 @@ impl Browser {
             v::URL => {
                 let t = &mut self.tabs[i];
                 let old_host = zoom::host_key(&t.url);
+                if lite_browser_core::news::host_of(&t.url) != lite_browser_core::news::host_of(&text) {
+                    (t.site_tint, t.icon_tint, t.icon) = (None, None, None);
+                }
                 t.url = text.clone();
                 let host = zoom::host_key(&text);
                 if host != old_host {
@@ -1100,6 +1159,13 @@ impl Browser {
                     };
                     self.worker.record(self.ctx.clone(), t.url.clone(), query, mode);
                 }
+                if ok && !self.tabs[i].incognito && text.starts_with("http") {
+                    let token = self.js_next;
+                    self.js_next += 1;
+                    self.js_wait.insert(token, JsFor::SiteColor(id));
+                    self.tabs[i].asked = true;
+                    ffi::view_js(id, crate::page::SITE_COLOR, token);
+                }
                 if ok && lite_browser_core::filter::enabled() && text.starts_with("http") {
                     // Site rules and the generic rules for the classes the page uses.
                     let token = self.js_next;
@@ -1141,7 +1207,9 @@ impl Browser {
             }
             v::CLOSE => self.close_tab(i),
             v::ICON => {
-                self.tabs[i].icon = crate::page::load_icon(&text);
+                let icon = crate::page::load_icon(&text);
+                self.tabs[i].icon_tint = icon.as_ref().and_then(|pm| crate::page::colored(Tint::of_picture(pm)));
+                self.tabs[i].icon = icon;
                 self.mark_chrome();
             }
             v::AUDIO => self.tabs[i].audio = num > 0.0,
@@ -1205,6 +1273,12 @@ impl Browser {
                     self.mark_chrome();
                 }
             }
+            Some(JsFor::SiteColor(id)) => {
+                if let Some(i) = self.index_of(id) {
+                    self.tabs[i].site_tint = crate::page::site_tint(text);
+                    self.tabs[i].asked = false;
+                }
+            }
             Some(JsFor::Cosmetic { id, url }) => {
                 let j: serde_json::Value = serde_json::from_str(text).unwrap_or_default();
                 let list = |k: &str| -> Vec<String> {
@@ -1256,7 +1330,18 @@ impl Browser {
                     self.message(&m);
                 }
             }
+            FD_WALLPAPER => {
+                if self.backs.take() {
+                    ffi::update_all(ffi::HOME);
+                }
+            }
+            FD_PICTURES => {
+                if self.news_backs.take() {
+                    ffi::update_all(ffi::HOME);
+                }
+            }
             FD_THEME => {
+                self.read_wallpaper();
                 if self.theme.as_ref().is_some_and(|w| w.changed()) && lite_ui::theme::reload() {
                     for s in 0..4 {
                         self.bufs[s] = Hosted::new();
@@ -1284,6 +1369,10 @@ impl Browser {
                     }
                 }
                 self.home_scroll.reset();
+                if let (Some(n), Ok(mut kept)) = (&self.news, self.news_bytes.lock()) {
+                    kept.retain(|url, _| n.cards.iter().any(|c| c.image.as_deref() == Some(url.as_str())));
+                }
+                self.news_backs.retry();
                 ffi::update_all(ffi::HOME);
             }
             Done::Preview { url, preview } => {
@@ -1310,6 +1399,7 @@ impl Browser {
                 self.mark_chrome();
             }
             Done::Vault(v) => crate::popups::vault_done(self, v),
+            Done::Logins => crate::popups::refresh_panel(self),
         }
     }
 
@@ -1344,6 +1434,9 @@ impl Browser {
     /// A message on the socket: `open <url>`, `search <words>`, `find <text>`,
     /// `zoom <in|out|reset|percent>`, `print`, `refresh`, `raise`.
     pub fn message(&mut self, msg: &str) {
+        if self.tones.message(msg, self.tint) {
+            return;
+        }
         if let Some(req) = lite_ui::chrome::request(msg) {
             return self.menu_message(req);
         }
@@ -1381,6 +1474,8 @@ impl Browser {
             "print" => self.print(),
             "refresh" => {
                 self.reload_bookmarks();
+                self.worker.share_logins(self.ctx.clone());
+                self.mark_chrome();
                 ffi::update_all(ffi::HOME);
             }
             // The bar says when sway tiles the window: Qt does not tell.
@@ -1392,7 +1487,49 @@ impl Browser {
 
     // ---------------------------------------------------------------- home
 
+    /// Which picture the desktop has now.
+    fn read_wallpaper(&mut self) {
+        let now = lite_core::Settings::load().wallpaper;
+        if std::mem::replace(&mut self.wallpaper, now) != now {
+            ffi::update_all(ffi::HOME);
+        }
+    }
+
+    pub fn wallpaper_id(&self) -> String {
+        format!("wallpaper-{}", self.wallpaper)
+    }
+
+    /// The tone of the tab shown: of the start page its picture's, of a site its own; none
+    /// in a private tab and in plain greys.
+    fn page_tint(&self) -> Option<Tint> {
+        let t = self.tab().filter(|t| !t.incognito && !lite_ui::tint::grey())?;
+        if t.is_home() {
+            self.backs.tint(0)
+        } else {
+            t.site_tint.or(t.icon_tint)
+        }
+    }
+
+    /// Takes the tone of the tab shown, and tells who stands beside the window.
+    fn follow_tint(&mut self) {
+        let now = self.page_tint();
+        if now == self.tint {
+            return;
+        }
+        // A page on its way keeps the tone it had: no flash of the plain one between two.
+        if now.is_none() && self.tab().is_some_and(|t| !t.incognito && (t.loading || t.asked)) && !lite_ui::tint::grey() {
+            return;
+        }
+        self.tint = now;
+        self.tile = None;
+        for s in [ffi::CHROME, ffi::HOME, ffi::POPUP, ffi::STATUS, ffi::FRAME] {
+            ffi::update_all(s);
+        }
+        self.tones.update(now);
+    }
+
     pub fn load_home(&mut self) {
+        self.read_wallpaper();
         self.reload_bookmarks();
         if self.settings.news && !self.news_loading && self.tab().is_some_and(|t| !t.incognito) {
             self.news_loading = true;
@@ -1441,6 +1578,7 @@ impl Browser {
         }
         self.reload_bookmarks();
         crate::bus_refresh_widgets();
+        crate::bus_changed("bookmarks");
         self.mark_chrome();
     }
 
@@ -1547,7 +1685,7 @@ impl Browser {
     }
 
     fn mark_progress(&mut self) {
-        let y = bar::chrome_height(self) + if self.find.is_some() { bar::FIND_H } else { 0.0 };
+        let y = bar::CHROME_H + if self.find.is_some() { bar::FIND_H } else { 0.0 };
         ffi::update(ffi::CHROME, (0.0, y - 3.0, self.w, 3.0));
     }
 
@@ -1559,7 +1697,7 @@ impl Browser {
         }
         for (r, h) in &self.home_hits {
             if *h == k {
-                ffi::update(ffi::HOME, lite_ui::geom::inflate(*r, 2.0));
+                ffi::update(ffi::HOME, lite_ui::geom::inflate(*r, 4.0));
             }
         }
         if self.popup_hits.iter().any(|(_, h)| *h == k) {
@@ -1568,6 +1706,7 @@ impl Browser {
     }
 
     pub fn paint(&mut self, surface: i32, size: (u32, u32), scale: f32, r: R) -> &Hosted {
+        let _worn = theme::wear(self.tint);
         let s = surface.clamp(0, 3) as usize;
         let mut buf = std::mem::take(&mut self.bufs[s]);
         let full = buf.resize(size.0, size.1, scale);
@@ -1602,6 +1741,7 @@ impl Browser {
     /// The frame tile at `scale`, made again after a theme or scale change.
     pub fn frame_tile(&mut self, scale: f32) -> &Hosted {
         if self.tile.as_ref().is_none_or(|t| t.scale() != scale) {
+            let _worn = theme::wear(self.tint);
             self.tile = Some(lite_ui::hosted::frame_tile(scale));
         }
         self.tile.as_ref().expect("tile")

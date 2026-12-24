@@ -175,9 +175,9 @@
   "plugin.browser.status.openHere": "Otwórz stronę",
   "plugin.browser.print.preparing": "Przygotowywanie wydruku…",
   "lite.browser.name": "Przeglądarka",
-  "lite.browser.weekdays": "pon,wto,śro,czw,pią,sob,nie",
-  "lite.browser.months": "sty,lut,mar,kwi,maj,cze,lip,sie,wrz,paź,lis,gru",
-  "lite.browser.date": "{weekday} {day} {month}",
+  "lite.browser.weekdays": "poniedziałek,wtorek,środa,czwartek,piątek,sobota,niedziela",
+  "lite.browser.months": "stycznia,lutego,marca,kwietnia,maja,czerwca,lipca,sierpnia,września,października,listopada,grudnia",
+  "lite.browser.date": "{weekday}, {day} {month}",
   "plugin.browser.shield.onBlocked.few": "Blokowanie reklam: włączone, zablokowano {count} żądania",
   "plugin.browser.shield.onBlocked.many": "Blokowanie reklam: włączone, zablokowano {count} żądań",
   "plugin.browser.tabs.count.few": "{count} otwarte karty",
@@ -186,5 +186,6 @@
   "lite.browser.lowMemory": "Ten komputer ma mało pamięci: miej otwartych niewiele kart.",
   "lite.browser.openLinkTab": "Otwórz link w nowej karcie",
   "lite.browser.downloadLink": "Pobierz link",
-  "lite.browser.recentSites": "Ostatnie witryny"
+  "lite.browser.recentSites": "Ostatnie witryny",
+  "lite.browser.startPage": "Strona startowa"
 }

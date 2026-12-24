@@ -163,5 +163,10 @@
   "plugin.contacts.date.full": "{day} {month} {year}",
   "plugin.contacts.date.dayMonth": "{day} {month}",
   "plugin.contacts.file.exported": "Sparad i {path}",
-  "lite.contacts.renameGroup": "Byt namn"
+  "lite.contacts.renameGroup": "Byt namn",
+  "lite.contacts.back": "Tillbaka",
+  "lite.contacts.write": "Skriv ett mejl",
+  "lite.contacts.birthday.today": "Födelsedag, i dag",
+  "lite.contacts.birthday.in.one": "Födelsedag, om {count} dag",
+  "lite.contacts.birthday.in.other": "Födelsedag, om {count} dagar"
 }

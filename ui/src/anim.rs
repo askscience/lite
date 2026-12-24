@@ -254,6 +254,13 @@ impl<K: Copy + Eq + Hash> Fades<K> {
         self.current = None;
     }
 
+    /// Lights `k` at once and nothing else: a choice that comes with new content.
+    pub fn light(&mut self, k: Option<K>) {
+        self.reset();
+        self.map.extend(k.map(|k| (k, Anim::new(1.0))));
+        self.current = k;
+    }
+
     pub fn current(&self) -> Option<K> {
         self.current
     }
@@ -337,5 +344,7 @@ mod tests {
         let ch = f.hover(Some(2));
         assert!(ch.contains(&1) && ch.contains(&2));
         assert!(f.hover(Some(2)).is_empty());
+        f.light(Some(3));
+        assert_eq!((f.current(), f.get(3), f.get(1), f.get(2), f.running()), (Some(3), 1.0, 0.0, 0.0, vec![]));
     }
 }

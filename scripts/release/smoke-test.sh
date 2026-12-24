@@ -13,7 +13,8 @@
 # Checks, in order:
 #   1. a wrong key and an unsigned repository are both refused;
 #   2. every system package Lite names exists in the distribution;
-#   3. lite-desktop installs with the published key;
+#   3. lite-sync-server installs alone, with the published key, and answers;
+#      lite-desktop does too;
 #   4. two MCP servers answer `initialize`;
 #   5. lite-swayfx and lite-browser (built for this distribution) install,
 #      their programs find every library and lite-browser --mcp answers;
@@ -93,6 +94,22 @@ games_check() {
     ok "the games install, run and find their libraries"
 }
 
+# Nothing of the desktop comes with it, and it starts with nobody paired.
+server_check() {
+    [ "$1" = 1 ] || fail "lite-sync-server brought other packages of Lite"
+    [ -s /etc/lite-sync-server.conf ] || fail "lite-sync-server: no configuration"
+    export LITE_SYNC_SERVER_DATA="$T/server" LITE_SYNC_SERVER_SOCKET="$T/server.sock"
+    lite-sync-server serve 2>"$T/server.err" &
+    pid=$!
+    for _ in 1 2 3 4 5 6 7 8 9 10; do [ -S "$T/server.sock" ] && break; sleep 0.5; done
+    out=$(lite-sync-server status) || { cat "$T/server.err" >&2; fail "lite-sync-server status"; }
+    kill "$pid"
+    wait "$pid" 2>/dev/null || true
+    echo "$out" | grep -q 'not paired' || fail "lite-sync-server: $out"
+    unset LITE_SYNC_SERVER_DATA LITE_SYNC_SERVER_SOCKET
+    ok "lite-sync-server installs alone and runs"
+}
+
 files_check() {
     for f in /usr/bin/lite-session /usr/bin/lite-bar /usr/bin/lite-calculator /etc/lite/sway-config \
         /usr/share/wayland-sessions/lite.desktop /usr/share/lite/icons /usr/sbin/lite-powerctl \
@@ -134,6 +151,9 @@ deb)
     missing=$(for p in $(apt-cache pkgnames lite-); do apt-cache depends "$p"; done | grep -E '^ +[A-Za-z|]+: <' || true)
     [ -z "$missing" ] || { echo "$missing"; fail "names that are not Debian packages"; }
     ok "every dependency name exists in Debian"
+    apt-get install -y -qq --no-install-recommends lite-sync-server >/dev/null
+    server_check "$(dpkg-query -W -f '${Package}\n' 'lite-*' | wc -l)"
+    [ -f /usr/lib/systemd/system/lite-sync-server.service ] || fail "no systemd unit"
     apt-get install -y -qq --no-install-recommends lite-desktop >/dev/null
     ok "lite-desktop installed ($(dpkg-query -W -f '${Version}' lite-desktop))"
     files_check
@@ -183,6 +203,9 @@ rpm)
     ok "every dependency name exists in Fedora ($(wc -l < "$T/names") names)"
     # Slow mirrors: several at once, and leave one that crawls.
     printf 'max_parallel_downloads=10\nminrate=200k\ntimeout=15\n' >> /etc/dnf/dnf.conf
+    dnf install -y -q --setopt=install_weak_deps=False lite-sync-server </dev/null >"$T/dnf.log" 2>&1 || { cat "$T/dnf.log"; fail "dnf install lite-sync-server"; }
+    server_check "$(rpm -qa 'lite-*' | wc -l)"
+    [ -f /usr/lib/systemd/system/lite-sync-server.service ] || fail "no systemd unit"
     dnf install -y -q --setopt=install_weak_deps=False lite-desktop </dev/null >"$T/dnf.log" 2>&1 || { cat "$T/dnf.log"; fail "dnf install"; }
     ok "lite-desktop installed ($(rpm -q lite-desktop))"
     rpm -q --qf '%{NAME}: %{RSAHEADER:pgpsig}\n' lite-calculator
@@ -222,6 +245,9 @@ apk)
     # so a wrong name fails the install).
     echo "$URL/apk" >> /etc/apk/repositories
     apk update -q
+    apk add -q lite-sync-server
+    server_check "$(apk info -q | grep -c '^lite-')"
+    [ -x /etc/init.d/lite-sync-server ] || fail "no OpenRC script"
     apk add -q lite-desktop
     ok "lite-desktop installed ($(apk info -e -v lite-desktop))"
     files_check

@@ -93,5 +93,15 @@
   "voice.recognitionFailed": "Не вдалося розпізнати мовлення",
   "voice.playbackUnavailable": "Відтворення голосу недоступне",
   "voice.unavailable": "Голос недоступний. Торкніться, щоб ввести текст",
-  "common.downloadingModel": "Завантаження моделі {model}… {percent}%"
+  "common.downloadingModel": "Завантаження моделі {model}… {percent}%",
+  "lite.chat.search": "Пошук у чатах",
+  "lite.chat.attach": "Прикріпити файли",
+  "lite.chat.dock": "Закріпити збоку",
+  "lite.chat.day.today": "Сьогодні",
+  "lite.chat.day.yesterday": "Учора",
+  "lite.chat.day.week": "Цього тижня",
+  "lite.chat.day.earlier": "Раніше",
+  "lite.chat.back": "Назад",
+  "lite.chat.delete_chat": "Видалити чат",
+  "lite.chat.nothing_found": "Нічого не знайдено"
 }

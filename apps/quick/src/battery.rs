@@ -1,21 +1,23 @@
 //! The Battery menu (the part of LiteAura's `batteryMenu.js` a netbook has): the
-//! charge as the hero, its state and the time left under it, the brightness of the
+//! charge as the figure, its state and the time left under it, the brightness of the
 //! screen and of the keyboard, and the power mode where a service offers one
-//! (power-profiles-daemon). Without a battery the hero is the brightness.
+//! (power-profiles-daemon). Without a battery the figure is the brightness.
 
+use lite_core::bus;
 use lite_core::system::Backlight;
 use lite_sys::power::{self, Battery};
-use lite_ui::hudmenu::{self, Hero};
 use lite_sys::profiles::{self, Profiles};
-use lite_ui::{i18n, widgets, Canvas, Text, R};
+use lite_ui::hudmenu::{Figure, Line, Part, Round, Slide};
+use lite_ui::i18n;
 
-use crate::menu::{Menu, Out, Paint, Shared};
+use crate::menu::{Menu, Out, Shared};
 
 const SLIDER: u32 = 1;
 const KEYBOARD: u32 = 2;
+/// The round button: the settings of the screen.
+const SETTINGS: u32 = 3;
 /// The power modes, from here on.
 const MODE: u32 = 10;
-const MODES_H: f32 = 32.0;
 
 pub struct BatteryMenu {
     battery: Option<Battery>,
@@ -25,21 +27,16 @@ pub struct BatteryMenu {
     /// The keyboard's light and its level.
     keys: Option<(Backlight, f32)>,
     modes: Shared<Option<Profiles>>,
-    zones: Vec<(R, u32)>,
-    /// The sliders' tracks: the screen's, the keyboard's.
-    tracks: [(f32, f32); 2],
     /// The slider held.
     drag: Option<u32>,
 }
 
 impl BatteryMenu {
     pub fn new() -> BatteryMenu {
-        BatteryMenu { battery: None, backlight: Backlight::find(), bright: 0.0, keys: None, modes: Shared::default(), zones: Vec::new(), tracks: [(0.0, 1.0); 2], drag: None }
+        BatteryMenu { battery: None, backlight: Backlight::find(), bright: 0.0, keys: None, modes: Shared::default(), drag: None }
     }
 
-    fn set(&mut self, slider: u32, x: f32) -> Out {
-        let t = self.tracks[(slider == KEYBOARD) as usize];
-        let v = ((x - t.0) / (t.1 - t.0)).clamp(0.0, 1.0);
+    fn set(&mut self, slider: u32, v: f32) -> Out {
         if slider == KEYBOARD {
             if let Some((b, level)) = &mut self.keys {
                 b.set(v);
@@ -55,113 +52,100 @@ impl BatteryMenu {
     fn modes(&self) -> Option<Profiles> {
         self.modes.get().flatten()
     }
+}
 
-    /// A slider with its label; returns where the next part goes.
-    #[allow(clippy::too_many_arguments)]
-    fn slider(&mut self, cv: &mut Canvas, p: &mut Paint, x: f32, mut y: f32, w: f32, id: u32, label: &str, icon: &str, level: f32) -> f32 {
-        y += hudmenu::GAP;
-        hudmenu::label(cv, p.text, x, y, w, label, None);
-        y += hudmenu::LABEL_H;
-        let readout = (level * 100.0).round().to_string();
-        let (_, track) = hudmenu::slider_row(cv, p.text, (x, y, w, hudmenu::SLIDER_H), icon, 0.0, false, level, &readout, false, false);
-        self.tracks[(id == KEYBOARD) as usize] = track;
-        self.zones.push(((track.0 - 10.0, y + 6.0, track.1 - track.0 + 20.0, hudmenu::SLIDER_H - 12.0), id));
-        y + hudmenu::SLIDER_H
+fn percent(level: f32) -> String {
+    (level * 100.0).round().to_string()
+}
+
+/// "3 h 20", "20 min".
+fn duration(secs: u64) -> String {
+    match (secs / 3600, secs / 60 % 60) {
+        (0, m) => format!("{m} min"),
+        (h, m) => format!("{h} h {m:02}"),
     }
 }
 
+/// The figure of a battery.
+fn charge(b: &Battery) -> Figure {
+    let state = i18n::t(if b.charging {
+        "battery.charging"
+    } else if b.full {
+        "battery.full"
+    } else if b.plugged {
+        "battery.pluggedIn"
+    } else {
+        "battery.onBattery"
+    });
+    let time = b.seconds.map(|s| i18n::tf(if b.charging { "battery.timeToFull" } else { "battery.timeLeft" }, &[("duration", &duration(s))]));
+    let sub = match time {
+        // The time left says it is on battery.
+        Some(t) if !b.charging && !b.plugged => t,
+        Some(t) => format!("{state} · {t}"),
+        None => state.to_string(),
+    };
+    Figure { value: b.percent.to_string(), unit: "%".into(), warn: b.low(), sub, ..Figure::default() }
+}
+
+fn slide(id: u32, icon: &'static str, name: &'static str, level: f32) -> [Part; 2] {
+    let name = i18n::t(name).to_string();
+    [Part::Heading(name.clone(), Vec::new()), Part::Slide(Slide { id, icon, name, value: level, readout: percent(level), ..Slide::default() })]
+}
+
 impl Menu for BatteryMenu {
-    fn width(&self) -> f32 {
-        hudmenu::WIDTH
-    }
-
-    fn height(&mut self, _text: &Text, max: f32) -> f32 {
-        let slider = hudmenu::GAP + hudmenu::LABEL_H + hudmenu::SLIDER_H;
-        let mut body = if self.backlight.is_some() { slider } else { hudmenu::NOTE_H };
-        if self.keys.is_some() {
-            body += slider;
-        }
-        if self.modes().is_some() {
-            body += hudmenu::GAP + hudmenu::LABEL_H + MODES_H + hudmenu::GAP;
-        }
-        (hudmenu::PAD * 2.0 + hudmenu::HERO_H + body).min(max)
-    }
-
-    fn paint(&mut self, cv: &mut Canvas, p: &mut Paint, r: R) {
-        self.zones.clear();
-        hudmenu::popup(cv, r, lite_core::theme::c("panel.card"));
-        let (x, w) = (r.0 + hudmenu::PAD, r.2 - 2.0 * hudmenu::PAD);
-        let mut y = r.1 + hudmenu::PAD;
-        let bright_pct = format!("{}%", (self.bright * 100.0).round());
-        match &self.battery {
-            Some(b) => {
-                let state = if b.charging {
-                    i18n::t("battery.charging")
-                } else if b.full {
-                    i18n::t("battery.full")
-                } else if b.plugged {
-                    i18n::t("battery.pluggedIn")
-                } else {
-                    i18n::t("battery.onBattery")
-                };
-                let time = b.seconds.map(|s| {
-                    let d = power::duration_text(s);
-                    i18n::tf(if b.charging { "battery.timeToFull" } else { "battery.timeLeft" }, &[("duration", &d)])
-                });
-                let hint = [Some(state.to_string()), time].into_iter().flatten().collect::<Vec<_>>().join(" · ");
-                let value = format!("{}%", b.percent);
-                hudmenu::hero(cv, p.text, x, y, w, &Hero { value: &value, is_text: false, off: false, icon: b.icon(), icon_on: b.charging, warn: b.low(), hint: &hint, switch: None, switch_disabled: false });
-            }
+    fn parts(&mut self) -> Vec<Part> {
+        let settings = |icon, on| vec![Round { id: SETTINGS, icon, name: i18n::t("hud.settings").into(), on, disabled: false }];
+        let mut v = vec![Part::Figure(match &self.battery {
+            Some(b) => Figure { buttons: settings(b.icon(), b.charging), ..charge(b) },
             None => {
-                let (value, is_text) = if self.backlight.is_some() { (bright_pct.clone(), false) } else { (i18n::t("battery.label").to_string(), true) };
-                hudmenu::hero(cv, p.text, x, y, w, &Hero { value: &value, is_text, off: false, icon: "ui/brightness", icon_on: false, warn: false, hint: i18n::t("battery.none"), switch: None, switch_disabled: false });
+                let (value, unit) = if self.backlight.is_some() { (percent(self.bright), "%") } else { (i18n::t("battery.label").to_string(), "") };
+                Figure { value, unit: unit.into(), off: self.backlight.is_none(), sub: i18n::t("battery.none").into(), buttons: settings("ui/brightness", false), ..Figure::default() }
             }
-        }
-        y += hudmenu::HERO_H;
+        })];
         if self.backlight.is_some() {
-            y = self.slider(cv, p, x, y, w, SLIDER, i18n::t("settings.power.screenBrightness"), "ui/brightness", self.bright);
+            v.extend(slide(SLIDER, "ui/brightness", "plugin.image.dial.brightness", self.bright));
         } else {
-            hudmenu::note(cv, p.text, x, y, w, i18n::t("settings.power.screenBacklightUnavailable"));
-            y += hudmenu::NOTE_H;
+            v.push(Part::Heading(i18n::t("plugin.image.dial.brightness").into(), Vec::new()));
+            v.push(Part::Note(i18n::t("settings.power.screenBacklightUnavailable").into()));
         }
-        if let Some(level) = self.keys.as_ref().map(|k| k.1) {
-            y = self.slider(cv, p, x, y, w, KEYBOARD, i18n::t("settings.power.keyboardBacklight"), "ui/keyboard", level);
+        if let Some((_, level)) = &self.keys {
+            v.extend(slide(KEYBOARD, "ui/keyboard", "settings.power.keyboardBacklight", *level));
         }
         if let Some(m) = self.modes() {
-            y += hudmenu::GAP;
-            hudmenu::label(cv, p.text, x, y, w, i18n::t("power.mode"), None);
-            y += hudmenu::LABEL_H;
-            let labels: Vec<&str> = m.have.iter().map(|n| mode_label(n)).collect();
-            let chosen = m.have.iter().position(|n| *n == m.active).unwrap_or(usize::MAX);
-            let rects = widgets::segmented(cv, p.text, (x + 6.0, y, w - 12.0, MODES_H), &labels, chosen, |i| (p.hover)(MODE + i as u32));
-            self.zones.extend(rects.into_iter().zip(MODE..));
+            v.push(Part::Heading(i18n::t("power.mode").into(), Vec::new()));
+            for (i, name) in m.have.iter().enumerate() {
+                let (title, icon) = mode(name);
+                let selected = *name == m.active;
+                v.push(Part::Row(Line { id: MODE + i as u32, icon, title: i18n::t(title).into(), selected, action: !selected, ..Line::default() }));
+            }
         }
+        v
     }
 
-    fn zones(&self) -> &[(R, u32)] {
-        &self.zones
-    }
-
-    fn press(&mut self, id: u32, x: f32, _y: f32) -> Out {
-        if id == SLIDER || id == KEYBOARD {
+    fn press(&mut self, id: u32, at: Option<f32>) -> Out {
+        if let Some(at) = at {
             self.drag = Some(id);
-            return self.set(id, x);
+            return self.set(id, at);
+        }
+        if id == SETTINGS {
+            bus::send_or_start("lite-settings", "open display");
+            return Out::Close;
         }
         let Some(mode) = self.modes().and_then(|m| m.have.get(id.checked_sub(MODE)? as usize).copied()) else { return Out::None };
         self.modes.action("battery", mode.into(), String::new(), move || profiles::set(mode).map(Some));
         Out::None
     }
 
-    fn drag(&mut self, x: f32) -> Out {
+    fn drag(&mut self, at: f32) -> Out {
         match self.drag {
-            Some(id) => self.set(id, x),
+            Some(id) => self.set(id, at),
             None => Out::None,
         }
     }
 
-    fn release(&mut self, x: f32) -> Out {
+    fn release(&mut self, at: f32) -> Out {
         match self.drag.take() {
-            Some(id) => self.set(id, x),
+            Some(id) => self.set(id, at),
             None => Out::None,
         }
     }
@@ -186,10 +170,37 @@ impl Menu for BatteryMenu {
     }
 }
 
-fn mode_label(profile: &str) -> &'static str {
-    i18n::t(match profile {
-        "power-saver" => "power.saver",
-        "performance" => "power.performance",
-        _ => "power.balanced",
-    })
+/// The name and the icon of a power mode.
+fn mode(profile: &str) -> (&'static str, &'static str) {
+    match profile {
+        "power-saver" => ("power.saver", "ui/moon"),
+        "performance" => ("power.performance", "ui/speed"),
+        _ => ("power.balanced", "ui/contrast"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_line_says_what_the_battery_does() {
+        i18n::load_str(include_str!("../i18n/en.json"), None);
+        let mut b = Battery { percent: 62, seconds: Some(12_000), ..Battery::default() };
+        assert_eq!((charge(&b).value.as_str(), charge(&b).sub.as_str(), charge(&b).warn), ("62", "3 h 20 left", false));
+        b.percent = 9;
+        assert!(charge(&b).warn);
+        b.charging = true;
+        b.seconds = Some(1200);
+        assert_eq!(charge(&b).sub, "Charging · 20 min to full");
+        b = Battery { percent: 100, full: true, plugged: true, ..Battery::default() };
+        assert_eq!(charge(&b).sub, "Full");
+    }
+
+    #[test]
+    fn a_machine_without_a_battery_or_a_light_still_has_a_menu() {
+        let mut m = BatteryMenu { battery: None, backlight: None, bright: 0.0, keys: None, modes: Shared::default(), drag: None };
+        let v = m.parts();
+        assert!(matches!(&v[..], [Part::Figure(f), Part::Heading(..), Part::Note(_)] if f.off));
+    }
 }

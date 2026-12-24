@@ -127,5 +127,7 @@
   "plugin.notes.date.months": "jan,feb,mar,apr,máj,jún,júl,aug,sep,okt,nov,dec",
   "plugin.notes.toast.exported": "Uložené do {path}",
   "plugin.notes.confirm.cancel": "Zrušiť",
-  "plugin.notes.view.pinned": "Pripnuté"
+  "plugin.notes.view.pinned": "Pripnuté",
+  "lite.notes.back": "Späť",
+  "lite.notes.edited.today": "Upravené dnes o {time}"
 }

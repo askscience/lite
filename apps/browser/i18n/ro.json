@@ -175,14 +175,15 @@
   "plugin.browser.status.openHere": "Deschide pagina",
   "plugin.browser.print.preparing": "Se pregătește imprimarea…",
   "lite.browser.name": "Browser",
-  "lite.browser.weekdays": "Lu,Ma,Mi,Jo,Vi,Sb,Du",
-  "lite.browser.months": "ian,feb,mar,apr,mai,iun,iul,aug,sep,oct,nov,dec",
-  "lite.browser.date": "{weekday} {day} {month}",
+  "lite.browser.weekdays": "luni,marți,miercuri,joi,vineri,sâmbătă,duminică",
+  "lite.browser.months": "ianuarie,februarie,martie,aprilie,mai,iunie,iulie,august,septembrie,octombrie,noiembrie,decembrie",
+  "lite.browser.date": "{weekday}, {day} {month}",
   "plugin.browser.shield.onBlocked.few": "Blocare reclame: pornită, {count} elemente blocate",
   "plugin.browser.tabs.count.few": "{count} file deschise",
   "lite.browser.crashed": "Această pagină nu mai funcționează. Reîncărcați pentru a încerca din nou.",
   "lite.browser.lowMemory": "Acest computer are puțină memorie: țineți deschise puține file.",
   "lite.browser.openLinkTab": "Deschide linkul într-o filă nouă",
   "lite.browser.downloadLink": "Descarcă linkul",
-  "lite.browser.recentSites": "Site-uri recente"
+  "lite.browser.recentSites": "Site-uri recente",
+  "lite.browser.startPage": "Pagina de start"
 }

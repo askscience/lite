@@ -195,5 +195,14 @@
   "plugin.calendar.widget.nothingToday": "Danas ništa",
   "plugin.calendar.widget.nothingSoon": "Ništa idućih dana",
   "plugin.calendar.widget.unavailable": "Kalendar nije dostupan",
-  "plugin.calendar.toast.exported": "Spremljeno u {path}"
+  "plugin.calendar.toast.exported": "Spremljeno u {path}",
+  "lite.calendar.weekday.sunday": "nedjelja",
+  "lite.calendar.weekday.monday": "ponedjeljak",
+  "lite.calendar.weekday.tuesday": "utorak",
+  "lite.calendar.weekday.wednesday": "srijeda",
+  "lite.calendar.weekday.thursday": "četvrtak",
+  "lite.calendar.weekday.friday": "petak",
+  "lite.calendar.weekday.saturday": "subota",
+  "lite.calendar.search": "Pretraži",
+  "common.back": "Natrag"
 }

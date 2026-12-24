@@ -90,5 +90,15 @@
   "voice.recognitionFailed": "Recunoașterea vocală a eșuat",
   "voice.playbackUnavailable": "Redarea vocală nu este disponibilă",
   "voice.unavailable": "Vocea nu este disponibilă. Poți totuși să atingi o dată pentru a scrie",
-  "common.downloadingModel": "Se descarcă modelul {model}… {percent}%"
+  "common.downloadingModel": "Se descarcă modelul {model}… {percent}%",
+  "lite.chat.search": "Caută în conversații",
+  "lite.chat.attach": "Atașează fișiere",
+  "lite.chat.dock": "Fixează în lateral",
+  "lite.chat.day.today": "Astăzi",
+  "lite.chat.day.yesterday": "Ieri",
+  "lite.chat.day.week": "Săptămâna aceasta",
+  "lite.chat.day.earlier": "Mai devreme",
+  "lite.chat.back": "Înapoi",
+  "lite.chat.delete_chat": "Șterge conversația",
+  "lite.chat.nothing_found": "Nu s-a găsit nimic"
 }

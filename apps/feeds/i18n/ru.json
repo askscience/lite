@@ -172,5 +172,14 @@
   "plugin.feeds.date.year": "{day} {month} {year}",
   "plugin.feeds.date.full": "{day} {month} {year}, {time}",
   "plugin.feeds.settings.loadImages": "Показывать изображения в статьях",
-  "plugin.feeds.settings.loadImagesHint": "Изображения загружаются с сайтов, которые так видят, что вы читаете"
+  "plugin.feeds.settings.loadImagesHint": "Изображения загружаются с сайтов, которые так видят, что вы читаете",
+  "lite.feeds.foryou": "Для вас",
+  "lite.feeds.sources": "Источники",
+  "lite.feeds.saved": "Сохранённое",
+  "lite.feeds.back": "Назад",
+  "lite.feeds.topics": "Темы",
+  "lite.feeds.age.minutes": "{n} мин",
+  "lite.feeds.age.hours": "{n} ч",
+  "lite.feeds.age.yesterday": "вчера",
+  "lite.feeds.age.days": "{n} дн."
 }

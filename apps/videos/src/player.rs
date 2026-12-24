@@ -23,7 +23,7 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::time::{Duration, Instant};
 
 use lite_compat::Db;
-use lite_ui::button::IconButton;
+use lite_ui::button::{IconButton, KEY_SMALL};
 use lite_ui::canvas::{fill_rect, fill_rrect};
 use lite_ui::menu::{ContextMenu, Entry, Item as MItem};
 use lite_ui::tiny_skia::Color;
@@ -37,8 +37,8 @@ use lite_videos_core::{store, ytdlp};
 use crate::engine::{self, Engine, Input, Source, State};
 use crate::{t, USER};
 
-pub const HEADER: f32 = 50.0;
-pub const BAR_H: f32 = 64.0;
+pub const HEADER: f32 = lite_ui::top::H;
+pub const BAR_H: f32 = 78.0;
 pub const SKIP_S: f64 = 10.0;
 const HIDE_AFTER: Duration = Duration::from_millis(2800);
 const SAVE_EVERY: Duration = Duration::from_secs(10);
@@ -792,7 +792,7 @@ impl Player {
         }
         let b = l.bar;
         l.progress = (b.0 + 16.0, b.1 + 4.0, (b.2 - 32.0).max(10.0), 12.0);
-        let cy = b.1 + 40.0;
+        let cy = b.1 + 46.0;
         let sq = |x: f32| (x, cy - 17.0, 34.0, 34.0);
         let mut x = b.0 + 12.0;
         let push = |l: &mut PLay, x: &mut f32, h: PHit| {
@@ -802,7 +802,9 @@ impl Player {
         if self.items.len() > 1 && !compact {
             push(&mut l, &mut x, PHit::Prev);
         }
-        push(&mut l, &mut x, PHit::Play);
+        // The key button, as in the player bar of Music.
+        l.buttons.push(((x + 4.0, cy - KEY_SMALL / 2.0, KEY_SMALL, KEY_SMALL), PHit::Play));
+        x += KEY_SMALL + 10.0;
         if self.items.len() > 1 && !compact {
             push(&mut l, &mut x, PHit::Next);
         }
@@ -828,7 +830,7 @@ impl Player {
         }
         l.title = (x, cy - 12.0, (rx + 34.0 - x - 8.0).max(0.0), 24.0);
         if !full {
-            l.buttons.push(((lite_ui::chrome::INSET - 4.0, (HEADER - 36.0) / 2.0, 36.0, 36.0), PHit::Close));
+            l.buttons.push(((lite_ui::chrome::INSET - 4.0, (HEADER - 34.0) / 2.0, 34.0, 34.0), PHit::Close));
         }
         self.lay = l;
     }
@@ -915,15 +917,14 @@ impl Player {
         if !l.full {
             let hr = l.header;
             if cv.visible(hr.0, hr.1, hr.2, hr.3) {
-                fill_rect(cv, 0.0, HEADER - 1.0, hr.2, 1.0, th.color("control.separator"));
                 let x = lite_ui::chrome::INSET + 40.0;
                 let room = (hr.2 - x - 16.0).max(10.0);
                 let sub = self.subtitle();
                 if sub.is_empty() {
-                    text.draw_fit(cv, &self.title(), x, 30.0, 15.0, Weight::Medium, th.color("palette.text"), room);
+                    text.draw_fit(cv, &self.title(), x, 32.0, 15.0, Weight::Bold, th.color("palette.text"), room);
                 } else {
-                    text.draw_fit(cv, &self.title(), x, 22.0, 14.0, Weight::Medium, th.color("palette.text"), room);
-                    text.draw_fit(cv, &sub, x, 39.0, 12.0, Weight::Regular, th.color("palette.muted"), room);
+                    text.draw_fit(cv, &self.title(), x, 24.0, 14.0, Weight::Bold, th.color("palette.text"), room);
+                    text.draw_fit(cv, &sub, x, 41.0, 12.0, Weight::Regular, th.color("palette.muted"), room);
                 }
                 if let Some((r, _)) = l.buttons.iter().find(|(_, h)| *h == PHit::Close) {
                     IconButton::new("ui/arrow-left").size(18.0).paint(cv, *r, hover(PHit::Close));
@@ -1001,8 +1002,12 @@ impl Player {
                 PHit::Full => (if l.full { "ui/compress" } else { "ui/expand" }, false),
                 _ => continue,
             };
+            if *h == PHit::Play {
+                IconButton::new(name).key().paint(cv, r, hover(*h));
+                continue;
+            }
             let disabled = (*h == PHit::Subs && self.tracks.is_empty()) || (*h == PHit::Next && !self.has_next());
-            let b = IconButton::new(name).size(if *h == PHit::Play { 20.0 } else { 18.0 }).color(fg).active(on);
+            let b = IconButton::new(name).size(18.0).color(fg).active(on);
             b.strength(if veil { 0.22 } else { 0.10 }).disabled(disabled && !on).paint(cv, r, hover(*h));
         }
         let tr = sh(l.time);

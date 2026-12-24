@@ -68,7 +68,7 @@ A panel keeps its buffers while hidden, so opening it costs no allocation.
 | large card with shadow | 56 ms | 3.2 ms |
 | one icon | 0.154 ms | 0.031 ms |
 | buffer upload to sway | 10 ms | 3.3 ms |
-| launcher, full | 28 ms | 7 to 11 ms |
+| launcher, full (up to 0.1.9; [now](#launcher-and-the-bars-menus-020)) | 28 ms | 7 to 11 ms |
 | quick panel, full | 62 ms | 8.5 ms |
 | settings, full | 94 ms | 15 to 29 ms |
 | chat, per key typed | | 2.5 to 7 ms |
@@ -146,38 +146,35 @@ dynamic loader), which its window pays too. A server runs only while a client
 uses it and stops after 60 s idle ([mcp.md](mcp.md#the-client-and-the-lazy-pool)).
 Not measured on the netbook yet.
 
-## The AI button (lite-dock)
+## The dock (lite-dock)
 
-Measured on the development laptop (16 threads, release build, a 44 px button
-with a 6×6 grid, sway headless), not yet on the netbook:
+CPU in % of one core, the dock and the sway that shows it, 13 pinned apps, a window open and
+music shown. Builds of check.yml in a private headless sway: the development laptop at
+1536x960 under SwayFX (15 s for each row), the netbook (Atom N2600) at 1024x600 with sway's
+software renderer (30 s).
 
-| | 60 frames/s (the display) | 30 frames/s (`LITE_DOTS_FPS=30`) |
+| | laptop | netbook |
 |---|---|---|
-| idle | 0 % CPU, no frame after the first | same |
-| processing (thinking dots) | dock 2.1 %, sway 5.9 % | dock 1.0 %, sway 2.9 % |
-| tool glyph | dock 2.0 %, sway 5.7 % | dock 1.0 %, sway 3.0 % |
-| audio (level every 50 ms) | dock 2.5 %, sway 5.9 % | dock 1.2 %, sway 2.8 % |
-| paint per frame (48×48 area) | about 0.10 ms, upload 0.01 ms | same |
+| at rest | dock 0.3, sway 0.7 | dock 2.0, sway 1.3 |
+| at rest in plain greys, or with reduced motion | 0, 0 | 0, 0 |
+| the assistant at work | dock 0.9, sway 2.1 | dock 9.3, sway 5.0 |
+| pointer on the dots | dock 0.9, sway 2.0 | dock 8.3, sway 4.9 |
+| pointer going over the icons without a pause | dock 8.3, sway 6.3 | dock 49, sway 28 |
+| hidden, under a full screen window, or the screen off | 0, 0 | 0, 0 |
 
-- The dots sleep: after the still frame of a state, `animating` is false and
-  nothing runs until a message changes something. The error look ends on a timer.
-- At 30 frames a second the dock and sway do half the work and the dots, which
-  move slowly and ease by elapsed time, look the same. Machines with two physical
-  cores or fewer (the netbook) take 30 by themselves.
-- Dots are painted straight into the canvas pixels: 9.5, 13.5 and 17.7 µs for 25,
-  36 and 49 dots, against 73, 106 and 145 µs with tiny-skia circles under a mask
-  (`cargo test --release -p lite-ui bench_paint -- --ignored --nocapture`). The
-  whole button paints in 14 µs, its step in 0.4 µs (`bench_orb`).
-- The plate is drawn once per size, theme and state into a cached pixmap.
-- The dock background under the button (shadow, edge and body layers) is kept
-  for the button's frames: on a frame every 16 ms the layers cost about 0.27 ms
-  (cold caches, low clock), the copy almost nothing. The frame went from 0.29 ms
-  to 0.10 ms, the dock's CPU from 3.3 % to 2.1 %.
-- A level message does not paint by itself: the next paced frame shows it.
-- Memory: dock RSS 6.1 MB without the button, 6.2 MB with it, 6.3 MB after the
-  animations ran (PSS 3.9 MB, 4.0 MB, 4.1 MB).
-- lite-settings' preview plays LiteAura's demo loop only while the panel is open
-  and the preview is on screen: 2.8 % CPU while visible, 0 % once closed.
+- At rest the wave takes 10 steps a second, 6 on two cores or fewer, and only the field's
+  rectangle (134x62) is painted and shown; at work and under the pointer 25.
+- No step is taken while the last one was not shown, so a screen that is off stops the field
+  without a message about it. After work or the pointer the wave needs about two seconds to
+  calm down at the lively pace, in plain greys too.
+- The dots are written straight into the pixels, without paths: 270 dots paint in 0.06 ms on
+  the laptop.
+- The ground (shadow, edge and strip) is painted once and copied: under the field alone at
+  rest, all of it while the pointer is on the dock.
+- An icon that grows is one picture made at its largest size and scaled down by
+  `image::blend_scaled`; no size in between is made.
+- Hiding moves the surface by its margin and paints nothing.
+- Memory: RSS 7.0 MB on the laptop, 7.2 MB on the netbook (private and written: 1.5 MB).
 
 ## The assistant (lite-chat)
 
@@ -562,6 +559,43 @@ program of its own at low priority that ends with it, while the still is already
 - **The canvas is whole pixels.** Copying one pixel as four bytes went through `memcpy` for
   each: 38.8 % for what now takes 5 to 6 %.
 
+## Launcher and the bar's menus, 0.2.0
+
+Netbook, headless sway at 1024x600, 2026-12-23, the same test for every build:
+from the request to the first frame, median of eight openings after the first.
+"Tone" is `style.content_color` `full`, "greys" is `grey`.
+
+| | 0.1.9 | Tone | Greys |
+|---|---|---|---|
+| launcher opens | 65 ms | 43 ms | 40 ms |
+| launcher, first time after login | 137 ms | 128 ms | 125 ms |
+| a letter typed in it | 43 ms, 5 frames | 19 ms, 1 frame | 18 ms, 1 frame |
+| an arrow in it | 8.0 ms | 7.8 ms | 7.5 ms |
+| sound menu | 95 ms | 79 ms | 71 ms |
+| calendar menu | 34 ms | 20 ms | 18 ms |
+| network menu | 48 ms | 28 ms | 22 ms |
+| weather menu | 44 ms | 26 ms | 19 ms |
+| launcher, resident (its own) | 12.9 (3.4) MB | 13.3 (3.2) MB | 13.2 (3.2) MB |
+| lite-quick, resident (its own) | 13.7 (3.1) MB | 15.2 (4.0) MB | 14.8 (3.7) MB |
+
+- **A panel opens in one frame, and nothing is drawn at rest**: no frame and no
+  clock tick in 6 s, open or closed. Only the calendar draws while open: its
+  figure, once a second, about 4 ms.
+- **Half of every opening went into nothing**: `panel.menu_backdrop` is a clear
+  color, and it was blended over the whole screen. A clear color now returns at
+  once, and the loop for translucent ones is counted loops over arrays, which the
+  compiler turns into SSE2 lanes (before, half of it went byte by byte). It is in
+  `blend_px`, so every program has it.
+- **The wide shadow of a menu** reaches 68 px and cost more than the menu itself.
+  `widgets::popup_shadow` computes it once around a small body, then copies the
+  corners and repeats a row and a column. At a fractional scale it is still
+  computed whole.
+- **The tone is not waited for.** The menu opens in the tone that window had the
+  last time, or in none, and takes the answer in the fade.
+- **Most of the sound menu's time** passes before it draws: with a sound server
+  it asks `pactl` four times, as in 0.1.9 (here a stand-in script). Its drawing
+  takes 29 ms of the 79.
+
 ## Top bar and status menus (lite-bar, lite-quick)
 
 Measured on the laptop in a headless sway at 1024x600, release builds, 2026-12-21
@@ -667,8 +701,8 @@ pixman:
 
 | | Word | Calc | Impress |
 |---|---|---|---|
-| Binary (x86_64) | 33.6 MB | 7.6 MB | 8.2 MB |
-| PSS idle (its own memory) | 22 to 27 MB (7.4), one page | 15.2 MB (7.6), 1,596 cells and a chart | 16.9 MB (9.9), 5 slides |
+| Binary (x86_64, 2026-12-23) | 50.0 MB | 21.1 MB | 17.0 MB |
+| PSS idle (its own memory) | 22 to 27 MB (7.4), one page | 19.7 MB (5.4), a chart | 15.5 MB (7.8), 9 slides with pictures |
 | After editing | 42 to 50 MB (28), 70 pages | 20.1 MB (11.9) | 20.2 MB (10.1) |
 | Idle CPU | 0 ticks in 15 s | 0 in 15 s | 0 in 15 s, also while presenting |
 | Repaint of an edit | the header and status: 1.2 ms, plus the line | cell, headers and status: 1.4 ms | the stage: 25 ms |
@@ -678,6 +712,10 @@ Word, a 138-page document: read and checked in 131 ms, first layout 0.7 s, a key
 with its layout about 20 ms, .odt written in 93 ms, .docx in 46 ms, PDF in 1.1 s.
 WordCraft lays out the whole text after a change; keys typed faster than that
 are laid out once.
+
+Calc, a workbook of 175,000 cells: read in 0.76 s with a peak of 136 MB, two
+saves of 2.9 s each with a peak of 266 MB. A typed key costs about 1.5 ms of CPU,
+an arrow key 9 ms; a key in Impress about 4 ms.
 
 Word on the netbook (Atom N2600, headless sway, 1024 x 600, pixman, the portable
 x86-64 build, 2026-12-23):
@@ -690,12 +728,15 @@ x86-64 build, 2026-12-23):
 | A key (CPU of the main thread) | | 28 ms | 60 ms | about 150 ms |
 
 Over the budgets: the memory (WordCraft with its fonts and dictionaries), and a
-repaint of the whole page, 65 to 75 ms. Changed after that measurement, not
-measured again yet: opaque fills write 16 bytes at a time (`canvas::fill_px`;
-the call of memcpy for every pixel was most of a full repaint), a slow machine
-shows the caret's page at once instead of gliding there over several full frames
+repaint of the whole page, 65 to 75 ms. A second run with opaque fills that write
+16 bytes at a time (`canvas::fill_px`) gave the same times for a key (21, 56 and
+155 ms) and for a whole repaint (69 to 75 ms). A slow machine shows the caret's
+page at once instead of gliding there over several full frames
 (`Scroll::reveal_page`), and the recovery copy waits 20 times as long as the last
-one took, between 5 seconds and a minute (`lite_office::files::recovery_after`).
+one took, between 5 seconds and a minute (`lite_office::files::recovery_after`);
+these two were not measured there. A key in a long document costs the layout of
+all its pages: WordCraft keeps the lines of each paragraph and places them all
+again.
 
 ## Photos (lite-photos)
 
@@ -925,6 +966,26 @@ laptop and 40 s with the relay. A relay is held on to while somebody is paired, 
 what its column pays for: a ping every 15 s and a look at the network every 20 to 26 s.
 That is why connections to the other computers are not held: with one open, a prototype
 of the endpoint woke 88 times a minute instead of 20.
+
+## The sync server
+
+lite-sync-server 0.1.0 from its Debian package, on a small Debian 13 machine (one CPU,
+3 GB), 2026-12-23. Two computers on the home network, settings and a theme shared.
+
+| | Not paired | Paired, two computers, nothing changing |
+|---|---|---|
+| CPU | 0 in 60 s | 37 ms in 11 minutes (0.006 %), with one look round of the computers |
+| Wakeups | 0 in 60 s | 25 a minute |
+| Memory of its own (anonymous) | 0.25 MB | 0.8 MB |
+| Resident, with the program's pages | 2.6 MB | 7.0 MB |
+| Network | no socket | one UDP port |
+| Disk, data | 32 bytes | 8 KB (four documents) |
+
+- The highest its memory went is 23 MB, for a moment while a code is shown: making keys
+  of a code takes 19 MB on purpose.
+- The program is 8.0 MB, the package 3.9 MB.
+- A change made while the other computer was off was there in the first second after it
+  came back, from the server alone.
 
 ## Assistant settings (lite-settings, lite-ai)
 

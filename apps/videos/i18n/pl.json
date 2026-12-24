@@ -113,8 +113,6 @@
   "plugin.videos.meta.category": "Media",
   "plugin.videos.meta.description": "Wideo: twoje własne filmy i darmowy, legalny streaming w jednym odtwarzaczu",
   "plugin.videos.meta.episode": "Odcinek {n}",
-  "plugin.videos.meta.episodes.few": "{n} odcinki",
-  "plugin.videos.meta.episodes.many": "{n} odcinków",
   "plugin.videos.meta.episodes.one": "{n} odcinek",
   "plugin.videos.meta.episodes.other": "{n} odcinka",
   "plugin.videos.meta.season": "Sezon {n}",
@@ -122,8 +120,6 @@
   "plugin.videos.meta.specials": "Dodatki",
   "plugin.videos.meta.summary": "Wideo: lokalna biblioteka filmów i darmowy legalny streaming",
   "plugin.videos.meta.upNext": "Dalej",
-  "plugin.videos.meta.videos.few": "{n} filmy",
-  "plugin.videos.meta.videos.many": "{n} filmów",
   "plugin.videos.meta.videos.one": "{n} film",
   "plugin.videos.meta.videos.other": "{n} filmu",
   "plugin.videos.meta.watched": "Obejrzane",
@@ -194,5 +190,13 @@
   "plugin.videos.youtube.ready": "Odtwarzanie z YouTube jest gotowe",
   "plugin.videos.youtube.toolFailed": "Nie udało się pobrać narzędzia YouTube",
   "plugin.videos.youtube.toolVersion": "yt-dlp {v}",
-  "plugin.videos.youtube.working": "Pobieranie yt-dlp…"
+  "plugin.videos.youtube.working": "Pobieranie yt-dlp…",
+  "lite.videos.left": "Zostało {n} min",
+  "lite.videos.added": "Ostatnio dodane",
+  "lite.videos.resume": "Wznów",
+  "plugin.videos.meta.episodes.few": "{n} odcinki",
+  "plugin.videos.meta.episodes.many": "{n} odcinków",
+  "plugin.videos.meta.videos.few": "{n} filmy",
+  "plugin.videos.meta.videos.many": "{n} filmów",
+  "lite.videos.topics": "Tematy"
 }

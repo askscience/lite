@@ -23,7 +23,8 @@ use crate::canvas::{fill_rect, fill_rrect, Canvas};
 use crate::chart;
 use crate::chrome::NARROW;
 use crate::geom::R;
-use crate::text::{baseline, Text, Weight};
+use crate::button::ROUND;
+use crate::text::{baseline, Metrics, Spaced, Text, Weight, TITLE_SPACING};
 use crate::theme;
 
 /// From the sides of a page to what is on it.
@@ -186,6 +187,120 @@ pub fn event(cv: &mut Canvas, text: &mut Text, r: R, color: Color, title: &str, 
 /// Height of an [`event`] with two lines.
 pub const EVENT_H: f32 = 62.6;
 
+/// An [`event`] on a time grid, as small as its time: the same wash and strip, with one
+/// line under 36 px (the title, then the small text if there is room), else two at its
+/// top.
+#[allow(clippy::too_many_arguments)]
+pub fn event_block(cv: &mut Canvas, text: &mut Text, r: R, color: Color, title: &str, small: &str, hover: f32) {
+    const INSET: f32 = 13.0;
+    if !cv.visible(r.0, r.1, r.2, r.3) {
+        return;
+    }
+    access::add(cv, r, || Info::new(Role::Row, title));
+    let _q = access::quiet(cv);
+    let th = theme::current();
+    let (wash, strip) = crate::tint::wash(color);
+    let radius = th.round(9.0).min(r.3 / 2.0);
+    fill_rrect(cv, r.0, r.1, r.2, r.3, radius, wash);
+    crate::widgets::highlight(cv, r, radius, 0.05, hover);
+    let gap = (r.3 * 0.2).min(5.0);
+    fill_rrect(cv, r.0 + 5.0, r.1 + gap, 3.0, r.3 - 2.0 * gap, 1.5, strip);
+    let (ink, muted) = (th.color("palette.text"), th.color("palette.muted"));
+    let (x, room) = (r.0 + INSET, r.2 - INSET - 5.0);
+    if room < 6.0 {
+        return;
+    }
+    let line = theme::line(17.0);
+    if r.3 < 2.0 * line + 2.0 {
+        let end = text.draw_fit(cv, title, x, baseline(r.1, r.3, 12.5), 12.5, Weight::Medium, ink, room);
+        let left = r.0 + r.2 - 5.0 - end - 7.0;
+        if left > 30.0 {
+            text.draw_fit(cv, small, end + 7.0, baseline(r.1, r.3, 12.0), 12.0, Weight::Regular, muted, left);
+        }
+        return;
+    }
+    let y = r.1 + 4.0;
+    text.draw_fit(cv, title, x, baseline(y, line, 12.5), 12.5, Weight::Medium, ink, room);
+    text.draw_fit(cv, small, x, baseline(y + line, line, 12.0), 12.0, Weight::Regular, muted, room);
+}
+
+// ---------- the title of a page ----------
+
+/// The title of a page without a head: large, with a muted word after it (a year) and
+/// round soft buttons at the right end of its line. It gets smaller before it is cut.
+///
+/// ```ignore
+/// title.layout(&text, (30.0, parts::DETAILS_TOP, w - 60.0), parts::title_size(window_w), "December", "2026", 2);
+/// title.paint(cv, &mut text, -scroll);
+/// for (i, r) in title.buttons(-scroll).enumerate() { IconButton::new(ICONS[i]).soft().paint(cv, r, hover(i)); }
+/// ```
+#[derive(Clone, Debug, Default)]
+pub struct PageTitle {
+    x: f32,
+    y: f32,
+    size: f32,
+    /// Its height: what comes next starts under it.
+    pub h: f32,
+    title: String,
+    aside: String,
+    aside_x: f32,
+    buttons: Vec<R>,
+}
+
+/// The size of a page's title in a window `w` wide.
+pub fn title_size(w: f32) -> f32 {
+    if w <= 960.0 { 34.0 } else { 40.0 }
+}
+
+impl PageTitle {
+    /// The space between two of its buttons.
+    const BUTTON_GAP: f32 = 14.0;
+    const ASIDE: f32 = 18.0;
+    /// The least it shrinks to.
+    const LEAST: f32 = 20.0;
+
+    /// Lays it out from (`x`, `y`), `w` wide.
+    pub fn layout(&mut self, m: &impl Metrics, (x, y, w): (f32, f32, f32), size: f32, title: &str, aside: &str, buttons: usize) {
+        let n = buttons as f32;
+        let gap = Self::BUTTON_GAP;
+        let taken = if buttons > 0 { n * (ROUND + gap) } else { 0.0 };
+        let room = (w - taken).max(40.0);
+        let aside_w = if aside.is_empty() { 0.0 } else { gap + m.width(aside, Self::ASIDE, Weight::Regular) };
+        let full = Spaced(m, TITLE_SPACING).width(title, size, Weight::Bold);
+        let size = if full + aside_w > room { (size * (room - aside_w).max(1.0) / full.max(1.0)).max(Self::LEAST.min(size)) } else { size };
+        let line = theme::line(size * 1.08);
+        self.h = if buttons > 0 { line.max(ROUND) } else { line };
+        (self.x, self.y, self.size) = (x, y, size);
+        let cut = crate::text::cut_with(&Spaced(m, TITLE_SPACING), title, size, Weight::Bold, room);
+        self.title = match cut {
+            Some(i) => format!("{}…", title[..i].trim_end()),
+            None => title.to_string(),
+        };
+        let end = Spaced(m, TITLE_SPACING).width(&self.title, size, Weight::Bold);
+        self.aside_x = x + end + gap;
+        self.aside = if end + aside_w <= room + 0.5 { aside.to_string() } else { String::new() };
+        let top = y + self.h - ROUND;
+        self.buttons.clear();
+        self.buttons.extend((0..buttons).map(|i| (x + w - (n - i as f32) * (ROUND + gap) + gap, top, ROUND, ROUND)));
+    }
+
+    /// The buttons where they are with the page moved by `dy`.
+    pub fn buttons(&self, dy: f32) -> impl Iterator<Item = R> + '_ {
+        self.buttons.iter().map(move |r| (r.0, r.1 + dy, r.2, r.3))
+    }
+
+    pub fn paint(&self, cv: &mut Canvas, text: &mut Text, dy: f32) {
+        let th = theme::current();
+        let bottom = self.y + self.h + dy;
+        let line = theme::line(self.size * 1.08);
+        text.draw_spaced(cv, &self.title, self.x, baseline(bottom - line, line, self.size), self.size, Weight::Bold, TITLE_SPACING, th.color("palette.text"));
+        if !self.aside.is_empty() {
+            let line = theme::line(26.1);
+            text.draw(cv, &self.aside, self.aside_x, baseline(bottom - 4.0 - line, line, Self::ASIDE), Self::ASIDE, Weight::Regular, th.color("palette.muted"));
+        }
+    }
+}
+
 // ---------- figures ----------
 
 /// Side of a [`ring`].
@@ -194,6 +309,12 @@ const RING_W: f32 = 10.0;
 
 /// A ring filled to `frac` from the top, with a figure and a small line inside.
 pub fn ring(cv: &mut Canvas, text: &mut Text, r: R, frac: f32, figure: &str, small: &str) {
+    ring_toned(cv, text, r, frac, chart::Tone::Normal, figure, small);
+}
+
+/// A [`ring`] in the color of `tone`: something nearly full.
+#[allow(clippy::too_many_arguments)]
+pub fn ring_toned(cv: &mut Canvas, text: &mut Text, r: R, frac: f32, tone: chart::Tone, figure: &str, small: &str) {
     if !cv.visible(r.0, r.1, r.2, r.3) {
         return;
     }
@@ -204,7 +325,7 @@ pub fn ring(cv: &mut Canvas, text: &mut Text, r: R, frac: f32, figure: &str, sma
     let turn = std::f32::consts::TAU;
     crate::dial::stroke_ring(cv, cx, cy, mid, top, top + turn, RING_W, th.color("palette.soft2"));
     let frac = if frac.is_finite() { frac.clamp(0.0, 1.0) } else { 0.0 };
-    crate::dial::stroke_ring(cv, cx, cy, mid, top, top + turn * frac, RING_W, th.color("palette.accent"));
+    crate::dial::stroke_ring(cv, cx, cy, mid, top, top + turn * frac, RING_W, chart::tone_color(tone, th.color("palette.accent")));
     let k = d / RING;
     let (big, low) = ((20.0 * k).round(), (11.7 * k).max(10.0));
     let (bh, sh) = (big * 1.2, if small.is_empty() { 0.0 } else { low * 1.2 });
@@ -247,6 +368,28 @@ pub fn pairs(cv: &mut Canvas, text: &mut Text, x: f32, y: f32, w: f32, row: f32,
     list.len() as f32 * row
 }
 
+/// Height of a [`pairs_line`].
+pub const PAIRS_LINE: f32 = LINE;
+
+/// Names and their values side by side on one line of a tile, sharing `w` out.
+pub fn pairs_line(cv: &mut Canvas, text: &mut Text, x: f32, y: f32, w: f32, list: &[(&str, &str)]) {
+    const GAP: f32 = 14.0;
+    if list.is_empty() {
+        return;
+    }
+    let th = theme::current();
+    let n = list.len() as f32;
+    let names: f32 = list.iter().map(|(k, _)| text.width(k, TITLE, Weight::Regular)).sum();
+    let room = ((w - names - (2.0 * n - 1.0) * GAP) / n).max(20.0);
+    let at = baseline(y, theme::line(LINE), TITLE);
+    let mut x = x;
+    for (k, v) in list {
+        x = text.draw(cv, k, x, at, TITLE, Weight::Regular, th.color("palette.muted")) + GAP;
+        text.draw_fit(cv, v, x, at, TITLE, Weight::Medium, th.color("palette.text"), room);
+        x += room + GAP;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -261,6 +404,22 @@ mod tests {
         assert!(a(85, 18) > 240, "the first quarter is filled");
         assert!((10..120).contains(&a(18, 85)), "the rest is its track");
         assert_eq!(a(52, 30), 0);
+    }
+
+    #[test]
+    fn a_page_title_keeps_clear_of_its_buttons() {
+        let text = Text::new();
+        for w in [280.0, 330.0, 596.0] {
+            for title in ["May", "28 December 2026 to 3 January"] {
+                let mut t = PageTitle::default();
+                t.layout(&text, (30.0, 76.0, w), 40.0, title, "2027", 2);
+                let b: Vec<R> = t.buttons(0.0).collect();
+                assert!((b[1].0 + ROUND - (30.0 + w)).abs() < 0.01 && (b[1].0 - b[0].0 - 56.0).abs() < 0.01);
+                let end = if t.aside.is_empty() { t.aside_x - 14.0 } else { t.aside_x + text.width(&t.aside, 18.0, Weight::Regular) };
+                assert!(end <= b[0].0 + 0.5, "{title} at {w}: {end} over {}", b[0].0);
+                assert!(t.size >= 20.0 && t.size <= 40.0);
+            }
+        }
     }
 
     #[test]

@@ -195,5 +195,14 @@
   "plugin.calendar.widget.nothingToday": "Ma nincs semmi",
   "plugin.calendar.widget.nothingSoon": "A következő napokban nincs semmi",
   "plugin.calendar.widget.unavailable": "A naptár nem érhető el",
-  "plugin.calendar.toast.exported": "Elmentve ide: {path}"
+  "plugin.calendar.toast.exported": "Elmentve ide: {path}",
+  "lite.calendar.weekday.sunday": "vasárnap",
+  "lite.calendar.weekday.monday": "hétfő",
+  "lite.calendar.weekday.tuesday": "kedd",
+  "lite.calendar.weekday.wednesday": "szerda",
+  "lite.calendar.weekday.thursday": "csütörtök",
+  "lite.calendar.weekday.friday": "péntek",
+  "lite.calendar.weekday.saturday": "szombat",
+  "lite.calendar.search": "Keresés",
+  "common.back": "Vissza"
 }

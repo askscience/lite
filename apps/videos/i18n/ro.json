@@ -113,7 +113,6 @@
   "plugin.videos.meta.category": "Media",
   "plugin.videos.meta.description": "Videoclipuri: propriile tale videoclipuri și streaming gratuit și legal într-un singur player",
   "plugin.videos.meta.episode": "Episodul {n}",
-  "plugin.videos.meta.episodes.few": "{n} episoade",
   "plugin.videos.meta.episodes.one": "{n} episod",
   "plugin.videos.meta.episodes.other": "{n} de episoade",
   "plugin.videos.meta.season": "Sezonul {n}",
@@ -121,7 +120,6 @@
   "plugin.videos.meta.specials": "Extra",
   "plugin.videos.meta.summary": "Videoclipuri: bibliotecă video locală și streaming gratuit și legal",
   "plugin.videos.meta.upNext": "Urmează",
-  "plugin.videos.meta.videos.few": "{n} videoclipuri",
   "plugin.videos.meta.videos.one": "{n} videoclip",
   "plugin.videos.meta.videos.other": "{n} de videoclipuri",
   "plugin.videos.meta.watched": "Văzute",
@@ -192,5 +190,11 @@
   "plugin.videos.youtube.ready": "Redarea de pe YouTube este gata",
   "plugin.videos.youtube.toolFailed": "Instrumentul pentru YouTube nu a putut fi obținut",
   "plugin.videos.youtube.toolVersion": "yt-dlp {v}",
-  "plugin.videos.youtube.working": "Se obține yt-dlp…"
+  "plugin.videos.youtube.working": "Se obține yt-dlp…",
+  "lite.videos.left": "Mai sunt {n} min",
+  "lite.videos.added": "Adăugate recent",
+  "lite.videos.resume": "Continuă",
+  "plugin.videos.meta.episodes.few": "{n} episoade",
+  "plugin.videos.meta.videos.few": "{n} videoclipuri",
+  "lite.videos.topics": "Subiecte"
 }

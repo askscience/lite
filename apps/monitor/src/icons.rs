@@ -1,6 +1,5 @@
 //! The icons lite-monitor draws: glyphs of the icon library (`lite_ui::icon`),
-//! by the names LiteAura's Monitor uses (`ui/*`, `hud/*`). Every icon is also an
-//! `IconFn` (the functions at the end) for the controls that take one.
+//! by the names LiteAura's Monitor uses (`ui/*`, `hud/*`).
 
 use lite_ui::tiny_skia::Color;
 use lite_ui::{icon, Canvas};
@@ -44,7 +43,3 @@ impl Icon {
 pub fn draw(cv: &mut Canvas, icon: Icon, cx: f32, cy: f32, s: f32, color: Color) {
     icon::draw(cv, icon.name(), cx, cy, s, color);
 }
-
-// The icons as `IconFn`s, for tabs, toolbars and empty states.
-
-pub use lite_ui::icons::{close, layers, list, monitor, pause, play, refresh, search, stop};

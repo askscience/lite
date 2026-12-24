@@ -105,5 +105,12 @@
   "plugin.monitor.widget.disk": "Diskas",
   "plugin.monitor.widget.battery": "Baterija",
   "plugin.monitor.widget.gpu": "GPU",
-  "lite.monitor.cancel": "Atšaukti"
+  "lite.monitor.cancel": "Atšaukti",
+  "lite.monitor.cores": "{n} branduoliai",
+  "lite.monitor.load": "apkrova {n}",
+  "lite.monitor.running": "Veikia {time}",
+  "lite.monitor.details": "Išsamiau",
+  "lite.monitor.more": "Daugiau",
+  "lite.monitor.back": "Atgal",
+  "lite.monitor.sort": "Rikiuoti pagal"
 }

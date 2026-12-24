@@ -9,6 +9,10 @@
 //!    digest of every document of that.
 //! 3. [`Store::blobs`]: the documents that differ, sealed. [`Store::take`] merges them and
 //!    writes the files, in one go with a look at what changed here meanwhile.
+//!
+//! With a server ([`crate::shelf`]) it is the same in other words: [`Store::shelf_list`]
+//! says what to fetch, [`Store::shelf_take`] merges it, and [`Store::shelf_put`] gives
+//! what nobody has put there yet.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -16,6 +20,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
+use crate::browser;
 use crate::clock::Clock;
 use crate::crypto::{decode, encode, random, Blob, Head, Identity, Refused, BLOB_MAX};
 use crate::doc::{Doc, DocId, Val};
@@ -23,6 +28,8 @@ use crate::group::{Envelope, Group, Op};
 use crate::id::{Id, Short};
 use crate::items::{self, Docs, Places, Touched, COMPUTERS, THERE};
 use crate::pair::Card;
+use crate::paper::Paper;
+use crate::shelf::{Done, List, Put, Want, SLOTS_MAX};
 
 /// The most bytes of each message, checked before they are read.
 pub const HELLO_MAX: usize = 256 * 1024;
@@ -31,11 +38,15 @@ pub const SEALED_MAX: usize = BLOB_MAX + 1024;
 /// The most documents one exchange carries, and the bytes of them all.
 pub const BLOBS_MAX: usize = 256;
 pub const TOTAL_MAX: usize = 8 * 1024 * 1024;
+/// The most documents there are.
+const DOCS_MAX: usize = 1024;
 /// Replaced values kept.
 const PAST_MAX: usize = 100;
 /// Computers still to be told that they are out, or that this one left.
 const UNTOLD_MAX: usize = 32;
+/// Of the messages, and of the state's file.
 const VERSION: u8 = 1;
+const STATE: u8 = 2;
 
 /// Values that gave way to another computer's.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -48,7 +59,44 @@ pub struct Kept {
     pub gone: bool,
 }
 
-#[derive(Clone, Serialize, Deserialize)]
+/// What is known of a document on a server without fetching it again.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct Known {
+    copy: u64,
+    /// The group's key it is sealed with.
+    key: Short,
+    /// Which document, and its content; nothing when it could not be opened.
+    what: Option<(DocId, Id)>,
+    /// It was merged here (or comes from here).
+    taken: bool,
+}
+
+/// A server, as this computer saw it last.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+struct Shelf {
+    known: BTreeMap<(Id, Short), Known>,
+    used: u64,
+    limit: u64,
+    days: u32,
+    full: bool,
+}
+
+/// What a server said of itself, for the settings page.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Room {
+    pub used: u64,
+    pub limit: u64,
+    pub days: u32,
+    pub full: bool,
+}
+
+/// Documents with files of their own: they are large, and one bookmark more must not
+/// write all the others again.
+fn apart(id: &DocId) -> bool {
+    browser::ITEMS.contains(&id.item.as_str())
+}
+
+#[derive(Clone)]
 struct State {
     group: Group,
     docs: Docs,
@@ -65,11 +113,40 @@ struct State {
     /// Who is out by a word from here, or was left behind, and has not heard: the signed
     /// statements that say so. They stay when this computer goes to another group.
     untold: Vec<(Id, Vec<Op>)>,
+    shelves: BTreeMap<Id, Shelf>,
+    /// Where the servers are that were removed and do not know it yet.
+    goodbye: BTreeMap<Id, Vec<String>>,
+    mark: browser::Mark,
 }
+
+/// The fields of version 1, in their order.
+type First = (Group, Docs, Clock, u64, BTreeMap<DocId, Short>, BTreeMap<(Id, Short), u64>, Vec<Kept>, BTreeMap<Id, u64>, Vec<(Id, Vec<Op>)>);
+type Second = (BTreeMap<Id, Shelf>, BTreeMap<Id, Vec<String>>, browser::Mark);
 
 impl State {
     fn new(who: &Identity) -> State {
-        State { group: Group::found(who), docs: Docs::new(), clock: Clock::default(), copies: 0, slots: BTreeMap::new(), seen: BTreeMap::new(), past: Vec::new(), met: BTreeMap::new(), untold: Vec::new() }
+        State::of((Group::found(who), Docs::new(), Clock::default(), 0, BTreeMap::new(), BTreeMap::new(), Vec::new(), BTreeMap::new(), Vec::new()), Second::default())
+    }
+
+    fn of((group, docs, clock, copies, slots, seen, past, met, untold): First, (shelves, goodbye, mark): Second) -> State {
+        State { group, docs, clock, copies, slots, seen, past, met, untold, shelves, goodbye, mark }
+    }
+
+    /// `b` begins with the version.
+    fn read(b: &[u8]) -> Option<State> {
+        match b.split_first()? {
+            (1, b) => Some(State::of(decode(b).ok()?, Second::default())),
+            (2, b) => decode::<(First, Second)>(b).ok().map(|(a, b)| State::of(a, b)),
+            _ => None,
+        }
+    }
+
+    fn bytes(&self) -> Zeroizing<Vec<u8>> {
+        let docs: BTreeMap<&DocId, &Doc> = self.docs.iter().filter(|(id, _)| !apart(id)).collect();
+        let first = (&self.group, docs, &self.clock, self.copies, &self.slots, &self.seen, &self.past, &self.met, &self.untold);
+        let mut b = Zeroizing::new(vec![STATE]);
+        b.extend_from_slice(&Zeroizing::new(encode(&(first, (&self.shelves, &self.goodbye, &self.mark)))));
+        b
     }
 }
 
@@ -78,6 +155,13 @@ pub struct Store {
     places: Places,
     who: Identity,
     state: State,
+    /// Documents to be written to their own files.
+    dirty: BTreeSet<DocId>,
+    /// The last exchange did not carry everything.
+    more: bool,
+    /// A recovery code that was typed here, until the browser's vault has the keys of
+    /// the logins. Never written down.
+    paper: Option<Identity>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -97,12 +181,27 @@ pub struct Offer {
     heard: u64,
 }
 
+/// A document sealed for a server.
+pub struct Sealed {
+    pub head: Head,
+    pub bytes: Vec<u8>,
+    what: (DocId, Id),
+}
+
+type Plain = (DocId, Id, Zeroizing<Vec<u8>>);
+
+fn plain((id, d): (&DocId, &Doc)) -> Plain {
+    (id.clone(), d.digest(), Zeroizing::new(encode(&(id, d))))
+}
+
 /// What came of taking documents.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Taken {
     /// Something is new here, and may be to the others.
     pub changed: bool,
     pub touched: Touched,
+    /// There is more to fetch or to give than one exchange carries.
+    pub more: bool,
 }
 
 /// What a computer says of itself to its group.
@@ -113,6 +212,8 @@ pub struct About {
     /// Where it was last: `ip:port`, and the relay it uses.
     pub addrs: Vec<String>,
     pub relay: String,
+    /// Of a server: the addresses written in its settings.
+    pub public: Vec<String>,
 }
 
 fn seed_of(path: &Path) -> Option<Zeroizing<[u8; 32]>> {
@@ -122,15 +223,15 @@ fn seed_of(path: &Path) -> Option<Zeroizing<[u8; 32]>> {
 
 impl Store {
     /// Opens what is in `dir`, or starts anew: with a key of its own and a group of one.
-    pub fn open(dir: &Path, config: &Path) -> std::io::Result<Store> {
+    pub fn open(dir: &Path, config: &Path, browser: &Path) -> std::io::Result<Store> {
         use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
         std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
         std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
-        let places = Places { config: config.into(), deleted: dir.join("deleted-themes") };
+        let places = Places { config: config.into(), deleted: dir.join("deleted-themes"), browser: browser.into() };
         let who = seed_of(&dir.join("key")).map(|s| Identity::from_seed(&s));
         let state = std::fs::read(dir.join("state")).ok().map(Zeroizing::new);
         let (who, known) = match who {
-            Some(w) => (w, state.as_ref().and_then(|b| b.split_first()).filter(|(v, _)| **v == VERSION).and_then(|(_, b)| decode::<State>(b).ok())),
+            Some(w) => (w, state.as_ref().and_then(|b| State::read(b))),
             None => (Identity::new(), None),
         };
         if known.is_none() && state.is_some() {
@@ -139,22 +240,57 @@ impl Store {
         }
         let fresh = known.is_none();
         let state = known.unwrap_or_else(|| State::new(&who));
-        let s = Store { dir: dir.into(), places, who, state };
+        let mut s = Store { dir: dir.into(), places, who, state, dirty: BTreeSet::new(), more: false, paper: None };
         if fresh {
+            let _ = std::fs::remove_dir_all(s.dir.join("docs"));
             items::write(&s.dir.join("key"), &*s.who.seed(), 0o600)?;
             s.save()?;
         }
+        s.load_docs();
         Ok(s)
     }
 
-    fn save(&self) -> std::io::Result<()> {
-        let mut b = Zeroizing::new(vec![VERSION]);
-        b.extend_from_slice(&Zeroizing::new(encode(&self.state)));
-        items::write(&self.dir.join("state"), &b, 0o600)
+    fn load_docs(&mut self) {
+        for f in std::fs::read_dir(self.dir.join("docs")).into_iter().flatten().flatten() {
+            let Some((id, d)) = std::fs::read(f.path()).ok().and_then(|b| decode::<(DocId, Doc)>(&b).ok()) else {
+                // Cut short: the browser's database and the others still have it.
+                let _ = std::fs::remove_file(f.path());
+                continue;
+            };
+            if apart(&id) && items::is_doc(&id) {
+                // The document may be newer than the state beside it.
+                d.records.values().for_each(|r| self.state.clock.saw(&r.stamp));
+                self.state.docs.insert(id, d);
+            }
+        }
+    }
+
+    fn doc_file(&self, id: &DocId) -> PathBuf {
+        let h = Id(crate::crypto::hash("file of a document", &[id.item.as_bytes(), id.name.as_bytes()])).to_string();
+        self.dir.join("docs").join(&h[..32])
+    }
+
+    fn save(&mut self) -> std::io::Result<()> {
+        while let Some(id) = self.dirty.first().cloned() {
+            let path = self.doc_file(&id);
+            match self.state.docs.get(&id) {
+                Some(d) => items::write(&path, &Zeroizing::new(encode(&(&id, d))), 0o600)?,
+                None => match std::fs::remove_file(&path) {
+                    Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+                    _ => {}
+                },
+            }
+            self.dirty.remove(&id);
+        }
+        items::write(&self.dir.join("state"), &self.state.bytes(), 0o600)
+    }
+
+    fn mark_dirty(&mut self, ids: impl IntoIterator<Item = DocId>) {
+        self.dirty.extend(ids.into_iter().filter(apart));
     }
 
     /// Saves, or says so: what is in memory stays good, and the next save has it too.
-    fn keep(&self) {
+    fn keep(&mut self) {
         if let Err(e) = self.save() {
             eprintln!("lite-sync: {}: {e}", self.dir.display());
         }
@@ -177,18 +313,82 @@ impl Store {
     }
 
     pub fn was_removed(&self, id: &Id) -> bool {
-        self.state.group.roster().removed.contains(id)
+        self.state.group.roster().is_out(id)
     }
 
     /// The other computers of the group.
     pub fn others(&self) -> Vec<Id> {
-        self.state.group.roster().members.into_keys().filter(|i| *i != self.id()).collect()
+        self.state.group.roster().members.into_keys().filter(|i| *i != self.id() && !self.is_paper(i)).collect()
+    }
+
+    /// The servers that keep the group's documents.
+    pub fn servers(&self) -> Vec<Id> {
+        self.state.group.roster().servers.into_iter().collect()
+    }
+
+    fn said(&self, id: &Id, what: &str) -> &str {
+        self.state.docs.get(&DocId::new(COMPUTERS, "")).and_then(|d| d.get(&format!("{id}.{what}"))).and_then(Val::as_text).unwrap_or_default()
+    }
+
+    fn is_paper(&self, id: &Id) -> bool {
+        self.said(id, "kind") == "paper"
+    }
+
+    /// The recovery codes that are good, and when each was made (ms).
+    pub fn papers(&self) -> Vec<(Id, u64)> {
+        let when = |i: &Id| self.state.docs.get(&DocId::new(COMPUTERS, "")).and_then(|d| d.records.get(&format!("{i}.kind"))).map_or(0, |r| r.stamp.at);
+        self.state.group.roster().members.into_keys().filter(|i| self.is_paper(i)).map(|i| (i, when(&i))).collect()
+    }
+
+    pub fn room(&self, server: &Id) -> Room {
+        self.state.shelves.get(server).map(|s| Room { used: s.used, limit: s.limit, days: s.days, full: s.full }).unwrap_or_default()
     }
 
     // ---------- membership ----------
 
     pub fn card(&self, name: &str) -> Card {
-        Card { id: self.id(), box_id: self.who.box_id(), name: name.into(), group: self.state.group.id, others: !self.others().is_empty() }
+        Card { id: self.id(), box_id: self.who.box_id(), name: name.into(), group: self.state.group.id, others: self.has_company() }
+    }
+
+    /// Is there anything in the group that would be left behind?
+    fn has_company(&self) -> bool {
+        let r = self.state.group.roster();
+        r.members.len() > 1 || !r.servers.is_empty()
+    }
+
+    /// Takes the server of `card` on. Returns what it needs to know, which is no key.
+    pub fn admit_server(&mut self, card: &Card, consent: Vec<u8>, now: u64) -> Result<Vec<u8>, Refused> {
+        if !self.state.group.is_server(&card.id) {
+            self.state.group.serve(&self.who, card.id, card.box_id, consent)?;
+        }
+        self.say(card.id, &[("kind", "server"), ("name", &card.name)], now);
+        self.keep();
+        Ok(encode(&(self.state.group.id, self.state.group.ops())))
+    }
+
+    /// Where a server was found, until it says so itself: without a word of it nobody would
+    /// find it where calls do not get through, over a VPN or the internet.
+    pub fn place(&mut self, server: Id, addrs: &[String], public: &[String], now: u64) {
+        if self.state.group.is_server(&server) && self.about(&server).addrs.is_empty() {
+            self.say(server, &[("addrs", &addrs.join(",")), ("public", &public.join(","))], now);
+            self.keep();
+        }
+    }
+
+    /// Puts down what the group is to know of a member that does not speak for itself.
+    fn say(&mut self, id: Id, what: &[(&str, &str)], now: u64) -> bool {
+        let me = self.id();
+        let State { docs, clock, .. } = &mut self.state;
+        let d = docs.entry(DocId::new(COMPUTERS, "")).or_default();
+        let mut changed = false;
+        for (k, v) in what {
+            let k = format!("{id}.{k}");
+            if d.get(&k).and_then(Val::as_text).unwrap_or_default() != *v {
+                d.set(&k, Some(Val::text(v)), clock.tick(now, me));
+                changed = true;
+            }
+        }
+        changed
     }
 
     pub fn consent(&self, group: &Short) -> Vec<u8> {
@@ -226,14 +426,21 @@ impl Store {
     }
 
     fn forget_others(&mut self) {
-        let members = self.state.group.roster().members;
-        self.state.met.retain(|id, _| members.contains_key(id));
+        let r = self.state.group.roster();
+        let members = r.members;
+        self.state.met.retain(|id, _| members.contains_key(id) || r.servers.contains(id));
+        self.state.shelves.clear();
         self.state.seen.retain(|(id, _), _| members.contains_key(id));
         // Another group is another place: old names for the documents would link the two.
         self.state.slots.clear();
     }
 
     pub fn remove(&mut self, id: Id, now: u64) {
+        if self.state.group.is_server(&id) {
+            let about = self.about(&id);
+            self.state.goodbye.insert(id, about.addrs.into_iter().chain(about.public).collect());
+            self.state.shelves.remove(&id);
+        }
         self.state.group.remove(&self.who, id);
         self.owe(id);
         self.state.met.remove(&id);
@@ -244,22 +451,96 @@ impl Store {
 
     /// The names and addresses of computers that are out go too.
     fn drop_records(&mut self, now: u64) {
-        let (members, me) = (self.state.group.roster().members, self.id());
+        let (r, me) = (self.state.group.roster(), self.id());
+        self.state.shelves.retain(|id, _| r.servers.contains(id));
         let State { docs, clock, .. } = &mut self.state;
-        let Some(d) = docs.get_mut(&DocId::new(COMPUTERS, "")) else { return };
-        let old = |k: &str| k.split_once('.').and_then(|(id, _)| id.parse().ok()).is_none_or(|id: Id| !members.contains_key(&id));
-        let gone: Vec<String> = d.records.iter().filter(|(k, r)| r.val.is_some() && old(k)).map(|(k, _)| k.clone()).collect();
-        for k in gone {
-            d.set(&k, None, clock.tick(now, me));
+        let out = |id: Option<&str>| id.and_then(|id| id.parse().ok()).is_none_or(|id: Id| !r.members.contains_key(&id) && !r.servers.contains(&id));
+        if let Some(d) = docs.get_mut(&DocId::new(COMPUTERS, "")) {
+            let gone: Vec<String> = d.records.iter().filter(|(k, r)| r.val.is_some() && out(k.split('.').next())).map(|(k, _)| k.clone()).collect();
+            for k in gone {
+                d.set(&k, None, clock.tick(now, me));
+            }
         }
+        // Nobody seals the logins' key for their vaults any more.
+        let keys = DocId::new(browser::PASSWORDS, "keys");
+        if let Some(d) = docs.get_mut(&keys) {
+            let gone: Vec<String> = d.records.iter().filter(|(k, r)| r.val.is_some() && out(k.rsplit('.').next())).map(|(k, _)| k.clone()).collect();
+            if !gone.is_empty() {
+                gone.iter().for_each(|k| d.set(k, None, clock.tick(now, me)));
+                self.dirty.insert(keys);
+            }
+        }
+    }
+
+    // ---------- the recovery code ----------
+
+    /// Makes a recovery code, in the place of the one there was. It is told once.
+    pub fn new_paper(&mut self, now: u64) -> Result<Paper, Refused> {
+        self.drop_papers(now);
+        let paper = Paper::new();
+        let who = paper.identity();
+        let consent = crate::group::consent(&who, &self.state.group.id);
+        self.state.group.add(&self.who, who.id(), who.box_id(), consent)?;
+        self.say(who.id(), &[("kind", "paper")], now);
+        self.keep();
+        Ok(paper)
+    }
+
+    pub fn drop_papers(&mut self, now: u64) {
+        for (id, _) in self.papers() {
+            self.state.group.remove(&self.who, id);
+        }
+        self.drop_records(now);
+        self.keep();
+    }
+
+    /// A recovery code was typed here. In the group already: it only has to open the
+    /// logins again ([`Store::scan`] sees to that). True when that is all.
+    pub fn use_paper(&mut self, paper: &Paper) -> bool {
+        let who = paper.identity();
+        let member = self.is_member(&who.id());
+        self.paper = Some(who);
+        member
+    }
+
+    /// What a server told who holds a recovery code: the group, with this computer let in
+    /// by it. Nothing is changed here before [`Store::adopt`].
+    pub fn recovered(&self, paper: &Identity, ops: &[Op], envelopes: &[Envelope]) -> Result<Group, Refused> {
+        let mut g = Group::of(ops)?;
+        // The code's own signature is in the statement that let it in: nobody can make up
+        // a group that has it.
+        if !g.has(&paper.id()) {
+            return Err(Refused::Stranger);
+        }
+        if self.has_company() && g.id != self.state.group.id {
+            return Err(Refused::Group);
+        }
+        for e in envelopes {
+            let _ = g.take(paper, e);
+        }
+        if g.keys().next().is_none() {
+            return Err(Refused::NoKey);
+        }
+        if !g.has(&self.id()) {
+            g.add(paper, self.id(), self.who.box_id(), self.consent(&g.id))?;
+        }
+        Ok(g)
+    }
+
+    pub fn adopt(&mut self, g: Group) {
+        self.state.group = g;
+        self.state.group.renew();
+        self.forget_others();
+        self.keep();
     }
 
     /// Says to the others that it goes ([`Store::hello`] carries it), before
     /// [`Store::reset`].
     pub fn leave(&mut self) {
         let me = self.id();
+        let servers = self.servers();
         self.state.group.remove(&self.who, me);
-        for id in self.others() {
+        for id in self.others().into_iter().chain(servers) {
             self.owe(id);
         }
         self.keep();
@@ -288,9 +569,15 @@ impl Store {
     pub fn told(&mut self, id: &Id) {
         let had = self.state.untold.len();
         self.state.untold.retain(|(i, _)| i != id);
+        self.state.goodbye.remove(id);
         if self.state.untold.len() != had {
             self.keep();
         }
+    }
+
+    /// Servers that were removed while they were off, and where they were.
+    pub fn goodbyes(&self) -> Vec<(Id, Vec<String>)> {
+        self.state.goodbye.iter().map(|(id, a)| (*id, a.clone())).collect()
     }
 
     /// What the computer of `card` has not heard about its own group, when the two are
@@ -333,6 +620,12 @@ impl Store {
         self.state.group = Group::found(&self.who);
         self.state.docs.remove(&DocId::new(COMPUTERS, ""));
         self.state.copies = 0;
+        self.paper = None;
+        // The vault keeps its keys of the logins; the vaults of the others are others'.
+        let keys = DocId::new(browser::PASSWORDS, "keys");
+        if self.state.docs.remove(&keys).is_some() {
+            self.dirty.insert(keys);
+        }
         self.forget_others();
         items::write(&self.dir.join("key"), &*self.who.seed(), 0o600)?;
         self.save()
@@ -344,15 +637,104 @@ impl Store {
     pub fn scan(&mut self, shared: &BTreeSet<String>, now: u64) -> bool {
         let me = self.id();
         self.mend(now);
-        let State { docs, clock, .. } = &mut self.state;
-        let mut changed = false;
+        let before = self.state.mark.clone();
+        let mut changed = Vec::new();
         for item in items::ITEMS.iter().filter(|i| shared.contains(**i)) {
-            changed |= !self.places.scan(item, docs, clock, now, me).is_empty();
+            if browser::ITEMS.contains(item) {
+                changed.extend(self.scan_browser(item, now));
+            } else {
+                let State { docs, clock, .. } = &mut self.state;
+                changed.extend(self.places.scan(item, docs, clock, now, me));
+            }
         }
-        if changed {
+        let new = !changed.is_empty();
+        self.mark_dirty(changed);
+        if new || self.state.mark != before {
             self.keep();
         }
-        changed
+        new
+    }
+
+    fn scan_browser(&mut self, item: &str, now: u64) -> Vec<DocId> {
+        let Some(db) = browser::open(&self.places.browser) else { return Vec::new() };
+        let me = self.id();
+        let done = (|| {
+            let mut out = Vec::new();
+            if item == browser::PASSWORDS {
+                browser::share_logins(&db, Some(&me))?;
+                self.see_to_the_vault(&db)?;
+                let lost = browser::take_lost(&db)?;
+                for (name, group) in lost.into_iter().fold(BTreeMap::<String, Vec<(String, Val)>>::new(), |mut m, (k, v)| {
+                    m.entry(k.get(..1).unwrap_or("").to_string()).or_default().push((k, Val::Text(v)));
+                    m
+                }) {
+                    let doc = DocId::new(item, &name);
+                    let values: Vec<(String, Val)> = group.into_iter().filter(|(k, v)| items::wanted(&doc, k, Some(v))).collect();
+                    let from = values.first().and_then(|(k, _)| self.state.docs.get(&doc)?.records.get(k)).map_or(me, |r| r.stamp.by);
+                    if !values.is_empty() {
+                        self.keep_past(Kept { n: 0, at: now, from, doc, values, gone: false });
+                    }
+                }
+            }
+            let State { docs, clock, mark, .. } = &mut self.state;
+            out.extend(browser::scan(&db, item, docs, clock, now, me, mark)?);
+            // A database not seen before gets what the documents have.
+            if mark.db.get(item) != browser::get(&db, browser::META, "db")?.as_ref() {
+                browser::apply(&db, item, docs, &BTreeSet::new(), mark)?;
+            }
+            Ok::<_, lite_compat::errors::AppError>(out)
+        })();
+        done.unwrap_or_else(|e| {
+            // Busy, or broken: another time.
+            eprintln!("lite-sync: the browser's {item}: {e}");
+            Vec::new()
+        })
+    }
+
+    /// The vaults' public keys in the browser's table are those of the group's members,
+    /// the recovery code's among them; and a code typed here opens the logins for this
+    /// computer's vault as soon as there is one.
+    fn see_to_the_vault(&mut self, db: &lite_compat::db::Db) -> Result<(), lite_compat::errors::AppError> {
+        use browser::{all, put, PUB, WRAP};
+        let (members, me) = (self.state.group.roster().members, self.id());
+        let pubs = all(db, PUB)?;
+        let here = |id: &str| id.parse::<Id>().is_ok_and(|i| members.contains_key(&i));
+        for k in pubs.keys().filter(|k| !here(k)) {
+            put(db, PUB, k, None)?;
+        }
+        let wraps = all(db, WRAP)?;
+        for k in wraps.keys().filter(|k| !here(k.rsplit('.').next().unwrap_or(""))) {
+            put(db, WRAP, k, None)?;
+        }
+        for (id, _) in self.papers() {
+            let v = format!("paper:{}", members[&id]);
+            if pubs.get(&id.to_string()) != Some(&v) {
+                put(db, PUB, &id.to_string(), Some(&v))?;
+            }
+        }
+        let Some(paper) = &self.paper else { return Ok(()) };
+        let Some(mine) = pubs.get(&me.to_string()).and_then(|p| p.parse::<Id>().ok()) else { return Ok(()) };
+        let of = |k: &str| k.split_once('.').filter(|(_, id)| *id == paper.id().to_string()).map(|(vk, _)| vk.to_string());
+        let mut done = false;
+        let known = self.state.docs.get(&DocId::new(browser::PASSWORDS, "keys"));
+        for (k, r) in known.into_iter().flat_map(|d| &d.records) {
+            let Some(vk) = k.strip_prefix("wrap.").and_then(of) else { continue };
+            let Some(secret) = r.val.as_ref().and_then(Val::as_text).and_then(crate::crypto::unhex).and_then(|b| paper.unseal(&b).ok()) else { continue };
+            put(db, WRAP, &format!("{vk}.{me}"), Some(&crate::crypto::hex(&crate::crypto::seal_to(&mine, &secret))))?;
+            done = true;
+        }
+        if done {
+            self.paper = None;
+        }
+        Ok(())
+    }
+
+    /// Tells the browser what is shared, when that changed.
+    pub fn share(&self, shared: &BTreeSet<String>) {
+        if let Some(db) = browser::open(&self.places.browser) {
+            let me = self.id();
+            let _ = browser::share_logins(&db, shared.contains(browser::PASSWORDS).then_some(&me));
+        }
     }
 
     /// The clock was years ahead, and is right again: what was stamped then is stamped
@@ -361,9 +743,12 @@ impl Store {
         let me = self.id();
         let State { docs, clock, .. } = &mut self.state;
         if clock.mend(now) {
-            for d in docs.values_mut() {
+            for (id, d) in docs.iter_mut() {
                 for r in d.records.values_mut().filter(|r| Clock::allows(now, &r.stamp).is_err()) {
                     r.stamp = clock.tick(now, me);
+                    if apart(id) {
+                        self.dirty.insert(id.clone());
+                    }
                 }
             }
         }
@@ -390,10 +775,9 @@ impl Store {
 
     /// What computer `id` said of itself.
     pub fn about(&self, id: &Id) -> About {
-        let d = self.state.docs.get(&DocId::new(COMPUTERS, ""));
-        let get = |k: &str| d.and_then(|d| d.get(&format!("{id}.{k}"))).and_then(Val::as_text).unwrap_or_default().to_string();
+        let get = |k: &str| self.said(id, k).to_string();
         let list = |k: &str| get(k).split(',').filter(|s| !s.is_empty()).take(16).map(String::from).collect();
-        About { name: crate::config::clean_name(&get("name")), items: list("items"), addrs: list("addrs"), relay: get("relay") }
+        About { name: crate::config::clean_name(&get("name")), items: list("items"), addrs: list("addrs"), relay: get("relay"), public: list("public") }
     }
 
     pub fn met(&self, id: &Id) -> u64 {
@@ -441,6 +825,11 @@ impl Store {
         self.state.docs.iter().filter(|(id, d)| (id.item == COMPUTERS || shared.contains(&id.item)) && !d.records.is_empty())
     }
 
+    /// Is there more to give than the last [`Store::blobs`] or [`Store::shelf_put`] did?
+    pub fn more(&self) -> bool {
+        self.more
+    }
+
     pub fn offer(&self, peer: &Id, shared: &BTreeSet<String>) -> Vec<u8> {
         let heard = self.state.seen.iter().filter(|((id, _), _)| id == peer).map(|(_, c)| *c).max().unwrap_or(0);
         let have = self.shared(shared).map(|(id, d)| (id.clone(), d.digest())).collect();
@@ -470,24 +859,32 @@ impl Store {
     pub fn blobs(&mut self, offer: &Offer, shared: &BTreeSet<String>) -> Vec<Vec<u8>> {
         let theirs: BTreeMap<&DocId, &Id> = offer.have.iter().map(|(id, d)| (id, d)).collect();
         let both: BTreeSet<String> = shared.intersection(&offer.items).cloned().collect();
-        let send: Vec<(DocId, Zeroizing<Vec<u8>>)> = self
-            .shared(&both)
-            .filter(|(id, d)| theirs.get(id) != Some(&&d.digest()))
-            .map(|(id, d)| (id.clone(), Zeroizing::new(encode(&(id, d)))))
-            .take(BLOBS_MAX)
-            .collect();
+        let send: Vec<Plain> = self.shared(&both).filter(|(id, d)| theirs.get(id) != Some(&&d.digest())).map(plain).collect();
+        self.seal_all(send).into_iter().map(|s| s.bytes).collect()
+    }
+
+    /// Seals as many documents as one exchange carries.
+    fn seal_all(&mut self, send: Vec<Plain>) -> Vec<Sealed> {
+        self.more = false;
         let Some((key, secret)) = self.state.group.key().map(|k| (k.id, Zeroizing::new(*k.secret()))) else { return Vec::new() };
         let (group, author) = (self.state.group.id, self.id());
-        let mut out = Vec::new();
+        let mut out: Vec<Sealed> = Vec::new();
         let mut total = 0;
-        for (id, data) in send {
-            self.state.copies += 1;
-            let slot = *self.state.slots.entry(id).or_insert_with(|| Short(random()));
-            let b = encode(&Blob::seal(&self.who, &secret, Head { v: 1, group, key, author, slot, copy: self.state.copies }, &data));
-            total += b.len();
-            if b.len() <= SEALED_MAX && total <= TOTAL_MAX {
-                out.push(b);
+        for (id, digest, data) in send {
+            if data.len() + 2048 > BLOB_MAX {
+                eprintln!("lite-sync: a document of {} is too large to send", id.item);
+                continue;
             }
+            if out.len() == BLOBS_MAX || total + data.len() + 4096 > TOTAL_MAX {
+                self.more = true;
+                break;
+            }
+            self.state.copies += 1;
+            let slot = *self.state.slots.entry(id.clone()).or_insert_with(|| Short(random()));
+            let head = Head { v: 1, group, key, author, slot, copy: self.state.copies };
+            let bytes = encode(&Blob::seal(&self.who, &secret, head.clone(), &data));
+            total += bytes.len();
+            out.push(Sealed { head, bytes, what: (id, digest) });
         }
         if !out.is_empty() {
             // Before they go: a number must not be used again.
@@ -499,8 +896,195 @@ impl Store {
         out
     }
 
-    /// Opens a document of the group, whoever brought it.
+    // ---------- with a server ----------
+
+    /// Takes the statements a server carries. What they say counts, not that it says so:
+    /// they are signed by the group's computers. An error: this computer is out
+    /// ([`Refused::Group`]), or the server is.
+    pub fn take_greeting(&mut self, server: &Id, b: &[u8], now: u64) -> Result<(), Refused> {
+        if !self.state.group.is_server(server) {
+            return Err(Refused::Stranger);
+        }
+        let g: crate::shelf::Greeting = decode(b)?;
+        if g.v != crate::shelf::V {
+            return Err(Refused::Malformed);
+        }
+        if self.state.group.learn(&g.ops)? {
+            self.drop_records(now);
+            self.keep();
+        }
+        if !self.is_member(&self.id()) {
+            return Err(Refused::Group);
+        }
+        if !self.state.group.is_server(server) {
+            return Err(Refused::Stranger);
+        }
+        Ok(())
+    }
+
+    /// What to fetch of a server's list. Its keys for this computer are taken in.
+    pub fn shelf_list(&mut self, server: &Id, list: &List, shared: &BTreeSet<String>, now: u64) -> Want {
+        for e in &list.envelopes {
+            // Signed by a member, or passed over.
+            let _ = self.state.group.take(&self.who, e);
+        }
+        let name = crate::config::clean_name(&list.name);
+        let join = |v: &[String]| v.iter().filter(|a| a.len() <= 260 && !a.contains(|c: char| c == ',' || c.is_control())).take(8).cloned().collect::<Vec<_>>().join(",");
+        let relay = crate::config::clean_relay(&list.relay).unwrap_or_default();
+        self.say(*server, &[("kind", "server"), ("name", &name), ("addrs", &join(&list.addrs)), ("public", &join(&list.public)), ("relay", &relay)], now);
+        let me = self.id();
+        let State { group, shelves, seen, copies, .. } = &mut self.state;
+        let s = shelves.entry(*server).or_default();
+        (s.used, s.limit, s.days) = (list.used, list.limit, list.days);
+        let there: BTreeMap<(Id, Short), u64> = list.items.iter().map(|i| ((i.author, i.slot), i.copy)).collect();
+        s.known.retain(|k, v| there.get(k) == Some(&v.copy));
+        let r = group.roster();
+        let (mut want, mut total) = (Want::default(), 0);
+        self.more = false;
+        for i in &list.items {
+            if i.author == me {
+                // This computer was put back to an old state: go on from there.
+                *copies = (*copies).max(i.copy.min(u64::MAX / 2));
+                continue;
+            }
+            let known = match s.known.get(&(i.author, i.slot)) {
+                Some(Known { what: Some((doc, _)), taken, .. }) => *taken || !(doc.item == COMPUTERS || shared.contains(&doc.item)),
+                Some(Known { what: None, key, .. }) => group.key_named(key).is_none(),
+                None => false,
+            };
+            // Older than what its author gave this computer directly.
+            let old = seen.get(&(i.author, i.slot)).is_some_and(|c| i.copy < *c);
+            if known || old || !r.members.contains_key(&i.author) || i.size as usize > SEALED_MAX {
+                continue;
+            }
+            if want.items.len() == BLOBS_MAX || total + i.size as usize > TOTAL_MAX {
+                self.more = true;
+                break;
+            }
+            total += i.size as usize;
+            want.items.push((i.author, i.slot, i.copy));
+        }
+        want
+    }
+
+    /// Takes what a server sent for `want`. One that was altered refuses it all; one this
+    /// computer cannot open, or knows a later copy of, is passed over.
+    pub fn shelf_take(&mut self, server: &Id, want: &Want, blobs: &[Vec<u8>], shared: &BTreeSet<String>, now: u64) -> Result<Taken, Refused> {
+        let more = self.more;
+        let asked: BTreeSet<(Id, Short, u64)> = want.items.iter().copied().collect();
+        let (mut news, mut known) = (Vec::new(), Vec::new());
+        for b in blobs {
+            let blob: Blob = decode(b)?;
+            let (at, key) = ((blob.head.author, blob.head.slot, blob.head.copy), blob.head.key);
+            if !asked.contains(&at) {
+                return Err(Refused::Malformed);
+            }
+            let mut k = Known { copy: at.2, key, what: None, taken: false };
+            match self.open_blob(b, false) {
+                Ok((h, id, d)) => {
+                    if d.check(now).is_err() {
+                        // The clock of one computer is wrong: that must not keep all the
+                        // others' documents from this one. It is asked for again.
+                        continue;
+                    }
+                    k.what = Some((id.clone(), d.digest()));
+                    if self.state.seen.get(&(at.0, at.1)).is_none_or(|c| at.2 >= *c) {
+                        k.taken = id.item == COMPUTERS || shared.contains(&id.item);
+                        news.push((h, id, d));
+                    }
+                }
+                // No key yet, somebody who is out, or an item of a newer version.
+                Err(Refused::NoKey | Refused::Stranger | Refused::Malformed) if blob.check().is_ok() => {}
+                Err(e) => return Err(e),
+            }
+            known.push(((at.0, at.1), k));
+        }
+        let mut out = self.merge_all(news, shared, now)?;
+        self.state.shelves.entry(*server).or_default().known.extend(known);
+        self.keep();
+        out.more = more && !blobs.is_empty();
+        Ok(out)
+    }
+
+    /// What the server lacks: the documents nobody has put there as they are here, sealed
+    /// with the key in use, and that key for who has not got it from there yet.
+    pub fn shelf_put(&mut self, server: &Id, list: &List, shared: &BTreeSet<String>) -> (Put, Vec<Sealed>) {
+        self.state.group.renew();
+        let me = self.id();
+        let r = self.state.group.roster();
+        let Some(key) = self.state.group.key().map(|k| k.id) else { return Default::default() };
+        let missing = r.members.keys().filter(|m| **m != me && !list.has.contains(&(**m, key)));
+        let envelopes = missing.filter_map(|m| self.state.group.envelope(&self.who, m)).collect();
+        let empty = Shelf::default();
+        let shelf = self.state.shelves.get(server).unwrap_or(&empty);
+        let have: BTreeSet<(&DocId, &Id)> = shelf.known.values().filter(|k| k.key == key).filter_map(|k| k.what.as_ref()).map(|(id, d)| (id, d)).collect();
+        let send = self.shared(shared).filter(|(id, d)| !have.contains(&(*id, &d.digest()))).map(plain).collect();
+        let used: BTreeSet<Short> = self.shared(shared).filter_map(|(id, _)| self.state.slots.get(id)).copied().collect();
+        let drop = list.items.iter().filter(|i| i.author == me && !used.contains(&i.slot)).map(|i| i.slot).take(SLOTS_MAX).collect();
+        let blobs = self.seal_all(send);
+        (Put { ops: Vec::new(), envelopes, drop }, blobs)
+    }
+
+    /// The server kept the first of `blobs`.
+    pub fn shelf_done(&mut self, server: &Id, blobs: &[Sealed], done: Done) {
+        let s = self.state.shelves.entry(*server).or_default();
+        s.full = done.full;
+        for b in blobs.iter().take(done.stored as usize) {
+            let h = &b.head;
+            s.known.insert((h.author, h.slot), Known { copy: h.copy, key: h.key, what: Some(b.what.clone()), taken: true });
+        }
+        self.keep();
+    }
+
+    /// Brings back what `item` had at another time, out of a server's old copies: each
+    /// value that is another now is changed back, here and now. What was added since
+    /// stays.
+    pub fn restore(&mut self, item: &str, blobs: &[Vec<u8>], now: u64) -> Result<Option<Touched>, Refused> {
+        let mut then: BTreeMap<DocId, Doc> = BTreeMap::new();
+        for b in blobs {
+            if let Ok((_, id, d)) = self.open_blob(b, true) {
+                if id.item == item {
+                    then.entry(id.clone()).or_default().merge(&d, &mut Clock::default(), |k, v| items::wanted(&id, k, v));
+                }
+            }
+        }
+        if then.is_empty() {
+            return Ok(None);
+        }
+        self.scan(&[item.to_string()].into(), now);
+        let me = self.id();
+        let State { docs, clock, .. } = &mut self.state;
+        let mut touched = BTreeSet::new();
+        for (id, old) in then {
+            let d = docs.entry(id.clone()).or_default();
+            for (k, r) in old.records.into_iter().filter(|(_, r)| r.val.is_some()) {
+                if d.get(&k) != r.val.as_ref() {
+                    d.set(&k, r.val, clock.tick(now, me));
+                    touched.insert(id.clone());
+                }
+            }
+        }
+        self.mark_dirty(touched.iter().cloned());
+        let t = self.apply(item, &touched).map_err(|_| Refused::Malformed)?;
+        self.keep();
+        Ok(Some(t))
+    }
+
+    /// Opens a document of the group that is news.
     fn unseal(&self, b: &[u8]) -> Result<(Head, DocId, Doc), Refused> {
+        if b.len() > SEALED_MAX {
+            return Err(Refused::Malformed);
+        }
+        let blob: Blob = decode(b)?;
+        if blob.head.group == self.state.group.id && self.state.seen.get(&(blob.head.author, blob.head.slot)).is_some_and(|c| blob.head.copy <= *c) {
+            return Err(Refused::Replayed);
+        }
+        self.open_blob(b, false)
+    }
+
+    /// Opens a document of the group, whoever brought it and however old it is; `own`: one
+    /// of this computer's too.
+    fn open_blob(&self, b: &[u8], own: bool) -> Result<(Head, DocId, Doc), Refused> {
         if b.len() > SEALED_MAX {
             return Err(Refused::Malformed);
         }
@@ -508,11 +1092,8 @@ impl Store {
         if blob.head.group != self.state.group.id {
             return Err(Refused::Group);
         }
-        if blob.head.author == self.id() || !self.is_member(&blob.head.author) {
+        if (blob.head.author == self.id() && !own) || !self.is_member(&blob.head.author) {
             return Err(Refused::Stranger);
-        }
-        if self.state.seen.get(&(blob.head.author, blob.head.slot)).is_some_and(|c| blob.head.copy <= *c) {
-            return Err(Refused::Replayed);
         }
         let key = self.state.group.key_named(&blob.head.key).ok_or(Refused::NoKey)?;
         let (id, doc): (DocId, Doc) = decode(&blob.open(key.secret())?)?;
@@ -536,17 +1117,23 @@ impl Store {
                 Err(e) => return Err(e),
             }
         }
+        self.merge_all(news, shared, now)
+    }
+
+    fn merge_all(&mut self, news: Vec<(Head, DocId, Doc)>, shared: &BTreeSet<String>, now: u64) -> Result<Taken, Refused> {
         if news.is_empty() {
             return Ok(Taken::default());
         }
         // From here to the files nothing waits: a change made here a moment ago is seen
         // first, and what is written is what the documents say.
         self.scan(shared, now);
-        let before = self.state.clone();
+        let touched: BTreeSet<DocId> = news.iter().map(|(_, id, _)| id.clone()).collect();
+        let before: Vec<(DocId, Option<Doc>)> = touched.iter().map(|id| (id.clone(), self.state.docs.get(id).cloned())).collect();
+        let (clock, seen, past) = (self.state.clock, self.state.seen.clone(), self.state.past.clone());
         let mut out = Taken::default();
         for (h, id, d) in news {
             let slots = self.state.seen.keys().filter(|(a, _)| *a == h.author).count();
-            if slots >= 2 * BLOBS_MAX {
+            if slots >= 2 * DOCS_MAX {
                 self.state.seen.retain(|(a, _), _| *a != h.author);
             }
             self.state.seen.insert((h.author, h.slot), h.copy);
@@ -554,38 +1141,56 @@ impl Store {
                 out.changed |= self.merge(&id, &d, now);
             }
         }
-        for item in items::ITEMS.iter().filter(|i| shared.contains(**i)) {
-            match self.places.apply(item, &self.state.docs) {
-                Ok(t) => {
-                    out.touched.settings |= t.settings;
-                    out.touched.input |= t.input;
-                    out.touched.language |= t.language;
-                    out.touched.themes |= t.themes;
-                }
+        for item in items::ITEMS.iter().filter(|i| shared.contains(**i) && touched.iter().any(|id| id.item == **i)) {
+            match self.apply(item, &touched) {
+                Ok(t) => out.touched = out.touched.and(t),
                 Err(e) => {
                     // Not written: not taken either, or the old files would look like a
                     // change made here.
-                    eprintln!("lite-sync: {}: {e}", self.places.config.display());
-                    self.state = before;
+                    eprintln!("lite-sync: {item}: {e}");
+                    for (id, d) in before {
+                        match d {
+                            Some(d) => self.state.docs.insert(id, d),
+                            None => self.state.docs.remove(&id),
+                        };
+                    }
+                    (self.state.clock, self.state.seen, self.state.past) = (clock, seen, past);
                     return Err(Refused::Malformed);
                 }
             }
         }
+        self.mark_dirty(touched);
         self.drop_records(now);
         self.keep();
         Ok(out)
     }
 
+    /// Brings the files, or the browser's database, to what the documents say.
+    fn apply(&mut self, item: &str, touched: &BTreeSet<DocId>) -> std::io::Result<Touched> {
+        if !browser::ITEMS.contains(&item) {
+            return self.places.apply(item, &self.state.docs);
+        }
+        // Until the browser has a database the documents keep it ([`Store::scan`]).
+        let Some(db) = browser::open(&self.places.browser) else { return Ok(Touched::default()) };
+        let State { docs, mark, .. } = &mut self.state;
+        let browser = browser::apply(&db, item, docs, touched, mark).map_err(|e| std::io::Error::other(e.to_string()))?;
+        Ok(Touched { browser, ..Touched::default() })
+    }
+
     fn merge(&mut self, id: &DocId, d: &Doc, now: u64) -> bool {
         let State { docs, clock, .. } = &mut self.state;
-        if !docs.contains_key(id) && docs.len() >= BLOBS_MAX {
+        if (!docs.contains_key(id) && docs.len() >= DOCS_MAX) || browser::is_past(id, now) {
             return false;
         }
         let mine = docs.entry(id.clone()).or_default();
         let was = mine.records.contains_key(THERE) && items::there(mine);
         let changes = mine.merge(d, clock, |k, v| items::wanted(id, k, v));
         let gone = was && !items::there(mine);
-        if id.item != COMPUTERS {
+        if id.item == browser::HISTORY {
+            // What was cleared or is too old does not come back with it.
+            let tidied = browser::tidy(docs, now);
+            self.mark_dirty(tidied);
+        } else if id.item != COMPUTERS && id.name != "keys" {
             let from = changes.iter().map(|c| c.by).next();
             let values: Vec<(String, Val)> = changes.iter().filter(|c| c.key != THERE).filter_map(|c| Some((c.key.clone(), c.old.clone()??))).collect();
             if let Some(from) = from.filter(|_| gone || !values.is_empty()) {
@@ -631,7 +1236,9 @@ impl Store {
         for (key, v) in &k.values {
             d.set(key, Some(v.clone()), clock.tick(now, me));
         }
-        let t = self.places.apply(&k.doc.item, &self.state.docs).ok()?;
+        let touched: BTreeSet<DocId> = [k.doc.clone()].into();
+        self.mark_dirty(touched.iter().cloned());
+        let t = self.apply(&k.doc.item, &touched).ok()?;
         self.state.past.remove(i);
         self.keep();
         Some(t)
@@ -651,10 +1258,14 @@ mod tests {
         on: BTreeSet<String>,
     }
 
+    fn open(dir: &Path) -> Store {
+        Store::open(&dir.join("sync"), &dir.join("lite"), &dir.join("browser.db")).unwrap()
+    }
+
     fn pc() -> Pc {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(dir.path().join("lite/themes")).unwrap();
-        let s = Store::open(&dir.path().join("sync"), &dir.path().join("lite")).unwrap();
+        let s = open(dir.path());
         Pc { s, dir, on: ["settings".to_string(), "themes".to_string()].into() }
     }
 
@@ -666,7 +1277,7 @@ mod tests {
             std::fs::read_to_string(self.dir.path().join("lite").join(name)).unwrap_or_default()
         }
         fn open_again(&mut self) {
-            self.s = Store::open(&self.dir.path().join("sync"), &self.dir.path().join("lite")).unwrap();
+            self.s = open(self.dir.path());
         }
         fn card(&self) -> Card {
             self.s.card("x")
@@ -927,7 +1538,7 @@ mod tests {
             d.set(k, Some(v), crate::clock::Stamp { at, count: 0, by: a.s.id() });
             d
         };
-        for (item, name) in [("themes", "../../../.bashrc"), ("themes", "/etc/x"), ("settings", "ai.json"), ("ai", "")] {
+        for (item, name) in [("themes", "../../../.bashrc"), ("themes", "/etc/x"), ("settings", "ai.json"), ("mcp", ""), ("cookies", "")] {
             assert_eq!(b.s.take(&[seal(&encode(&(DocId::new(item, name), doc("name", Val::text("x"), NOW))), 1_000)], &b.on, NOW), Err(Refused::Malformed));
         }
         // Keys that do not travel are passed over; a line break or a far future refuse it all.
@@ -939,12 +1550,12 @@ mod tests {
         assert!(b.s.take(&[vec![0; SEALED_MAX + 1]], &b.on, NOW).is_err());
         assert_eq!(b.text("settings.conf"), "dock=1\n");
         // More themes than anybody has: a bounded number is kept.
-        for i in 0..BLOBS_MAX as u64 + 50 {
+        for i in 0..DOCS_MAX as u64 + 50 {
             let head = Head { v: 1, group: a.s.group().id, key, author: a.s.id(), slot: Short(random()), copy: 3_000 + i };
             let blob = encode(&Blob::seal(a.s.who(), &secret, head, &encode(&(DocId::new("themes", &format!("t{i}")), doc("name", Val::text("t"), NOW)))));
             b.s.take(&[blob], &["settings".to_string(), "themes".to_string()].into(), NOW).unwrap();
         }
-        assert!(b.s.state.docs.len() <= BLOBS_MAX && b.s.state.seen.len() <= 2 * BLOBS_MAX);
+        assert!(b.s.state.docs.len() <= DOCS_MAX && b.s.state.seen.len() <= 2 * DOCS_MAX);
     }
 
     #[test]

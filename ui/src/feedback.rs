@@ -15,7 +15,7 @@
 use std::hash::Hasher;
 use std::time::{Duration, Instant};
 
-use resvg::tiny_skia::{Color, GradientStop, LineCap, PathBuilder, Point, RadialGradient, Rect, SpreadMode, Stroke, Transform};
+use resvg::tiny_skia::{Color, FillRule, GradientStop, LineCap, PathBuilder, Point, RadialGradient, SpreadMode, Stroke, Transform};
 
 use crate::canvas::{fill_rrect, paint, Canvas};
 use crate::color::fade;
@@ -87,8 +87,13 @@ impl Toast {
 
     /// Where it shows in a `w`×`h` window.
     pub fn place(&mut self, text: &Text, w: f32, h: f32) -> R {
-        let tw = (text.width(&self.msg, TOAST, Weight::Medium) + 34.0).ceil().min(w - 32.0);
-        let r = (((w - tw) / 2.0).round(), h - 58.0, tw.round(), 36.0);
+        self.place_in(text, (0.0, 0.0, w, h))
+    }
+
+    /// Where it shows in a part of the window: centred, over its lower edge.
+    pub fn place_in(&mut self, text: &Text, area: R) -> R {
+        let tw = (text.width(&self.msg, TOAST, Weight::Medium) + 34.0).ceil().min(area.2 - 32.0);
+        let r = ((area.0 + (area.2 - tw) / 2.0).round(), area.1 + area.3 - 58.0, tw.round(), 36.0);
         self.rect = Some(r);
         r
     }
@@ -281,6 +286,8 @@ pub struct Empty {
 
 /// The soft square of an empty state and the icon on it.
 const DISC: f32 = 76.0;
+/// How far its light reaches.
+const HALO: f32 = 190.0;
 const ICON: f32 = 26.0;
 const TITLE_SIZE: f32 = 14.0;
 const BODY: f32 = 14.0;
@@ -363,22 +370,16 @@ impl Empty {
     }
 }
 
-/// The light an empty state stands in: the page's tone round its icon, gone before the
-/// foot (a button may stand there).
+/// The light an empty state stands in: the page's tone round its icon, gone on every
+/// side before it meets anything.
 fn halo(cv: &mut Canvas, r: R, tone: Color) {
-    let (cx, cy) = (r.0 + r.2 / 2.0, r.1 + DISC / 2.0);
-    let (top, bottom) = (DISC / 2.0 + 40.0, r.3 - DISC / 2.0 + 96.0);
-    // Two halves of an ellipse, the one below reaching further: it is gone at every edge.
-    for (y, h, reach) in [(cy - top, top, top), (cy, bottom, bottom)] {
-        let stops = vec![GradientStop::new(0.0, tone), GradientStop::new(0.5, fade(tone, 0.45)), GradientStop::new(1.0, fade(tone, 0.0))];
-        let at = Point::from_xy(0.0, 0.0);
-        let place = Transform::from_row(r.2 / 2.0, 0.0, 0.0, reach, cx, cy);
-        let (Some(shader), Some(b)) = (RadialGradient::new(at, at, 1.0, stops, SpreadMode::Pad, place), Rect::from_xywh(r.0, y, r.2, h)) else { return };
-        let mut p = paint(tone);
-        p.shader = shader;
-        p.anti_alias = false;
-        cv.fill_rect(b, &p, Transform::identity(), None);
-    }
+    let reach = (r.2 / 2.0).min(HALO);
+    let at = Point::from_xy(r.0 + r.2 / 2.0, r.1 + DISC / 2.0);
+    let stops = vec![GradientStop::new(0.0, tone), GradientStop::new(1.0, fade(tone, 0.0))];
+    let (Some(shader), Some(path)) = (RadialGradient::new(at, at, reach, stops, SpreadMode::Pad, Transform::identity()), PathBuilder::from_circle(at.x, at.y, reach)) else { return };
+    let mut p = paint(tone);
+    p.shader = shader;
+    cv.fill_path(&path, &p, FillRule::Winding, Transform::identity(), None);
 }
 
 #[cfg(test)]

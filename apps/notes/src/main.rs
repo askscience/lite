@@ -2,17 +2,22 @@
 //!
 //! Ported from LiteAura's Notes plugin: the same store (the crate lite-notes-core,
 //! detached from the plugin), the same SQLite tables with their FTS5 index, and
-//! the same translations (`i18n/`, read with `lite_ui::i18n`). The window has up
-//! to three panes: the sidebar (views and tags with their counts), the list
-//! (search hits with the matching words marked) and the open note: its bar
-//! (Write | Read, pin, colour, archive, export, delete; restore and delete for
-//! good in the trash), the formatting row, the title and the Markdown source. Read
-//! shows the rendered note, whose checklist boxes tick the item in the source; a
-//! pane wide enough shows it beside the source while writing.
+//! the same translations (`i18n/`, read with `lite_ui::i18n`).
 //!
-//! A narrow window (700 px and under) shows one pane at a time with lite-ui's
-//! pane stack: the note slides in over the list and its bar has a Back button;
-//! the toolbars are compact and fold what does not fit into a "More" menu.
+//! The window has the look of every app (docs/lite-ui.md): the notes in the column at
+//! the side, each with a bar of its colour (a search marks the words it found), and the
+//! open note as a page: its title, when it changed and its tags, and the note rendered.
+//! A checklist box ticks the item in the source; a press on the text writes there, with
+//! the formatting row over the Markdown source, and Escape goes back to reading. Who
+//! prefers to write from the start says so once (Write, under More). A page wide enough
+//! shows the rendered note beside the source. The page wears the note's colour.
+//!
+//! The top has the note's pin and colour, a new note, and under More all the rest: the
+//! archive, export and delete, the views (notes, pinned, archive, trash), the tags,
+//! import, and the search, which has a field in the column once there are many notes.
+//!
+//! A narrow window ([`chrome::NARROW`]) shows one pane at a time with lite-ui's pane
+//! stack: the note slides in over the list and the top has a Back button.
 //!
 //! Every change saves itself after a short pause, and when the note changes or
 //! the window closes; a note left empty is removed.
@@ -37,21 +42,28 @@ use lite_notes_core::store::{self, ListQuery, NewNote, Note, Patch};
 use lite_notes_core::{text as ntext, MIGRATIONS};
 use lite_ui::anim::Fades;
 use lite_ui::app::{self, App, Cx, Id, Pointer, WindowSpec, BTN_LEFT, BTN_RIGHT};
-use lite_ui::button::{Button, ButtonKind, IconButton};
-use lite_ui::compact::{self, Action, Align, Toolbar};
+use lite_ui::button::{ButtonKind, IconButton};
+use lite_ui::compact::{Action, Align, Toolbar};
+use lite_ui::dialog;
 use lite_ui::filechooser::{Event as ChooserEvent, FileChooser, Filter as FileFilter, Options};
 use lite_ui::pinned::{TagGroup, Pinned, Tag, TagEvent, Took};
 use lite_ui::panes::{self, Frame, PaneStack};
-use lite_ui::canvas::{clipped, fill_circle, fill_rect, fill_rrect};
-use lite_ui::color::{fade, mix, rgba};
-use lite_ui::feedback::Empty;
+use lite_ui::canvas::{clipped, fill_rect, fill_rrect};
+use lite_ui::color::{fade, oklch, rgba, to_oklch};
+use lite_ui::feedback::{Empty, Toast};
 use lite_ui::field;
 use lite_ui::geom::inflate;
+use lite_ui::head::tone_down;
+use lite_ui::menu::{self, Click, ContextMenu, Nav};
+use lite_ui::parts::{self, PageTitle};
 use lite_ui::scroll::Scroll;
 use lite_ui::theme::{self, Entry};
 use lite_ui::tiny_skia::Color;
 use lite_ui::icons::IconFn;
-use lite_ui::{access, chrome, i18n, icons as uicons, inside, keys, widgets, Canvas, Key, Text, Weight, R};
+use lite_ui::text::baseline;
+use lite_ui::tint::Tint;
+use lite_ui::top::{self, Fill, Mini, Top};
+use lite_ui::{access, chrome, data, i18n, icons as uicons, inside, keys, widgets, Canvas, Key, Text, Weight, R};
 
 use lite_ui::clipboard::Clipboard;
 use edit::Prefix;
@@ -61,23 +73,33 @@ const APP: &str = "lite-notes";
 /// The one user of a Lite desktop, where LiteAura's code takes a user id.
 const USER: &str = "local";
 
-const HEADER: f32 = 50.0;
-const SIDE_W: f32 = 188.0;
-const LIST_W: f32 = 290.0;
-const BAR_H: f32 = 46.0;
-const FMT_H: f32 = 36.0;
-const SIDE_ROW: f32 = 34.0;
-/// From this width the sidebar always shows.
-const WIDE: f32 = 900.0;
+/// The app's own tint: of a note without a colour.
+const OWN: Tint = Tint::new(90.0, 0.06);
+
+/// The page of a note: the widest its text gets, the line that says when it changed, and
+/// the spaces over it and over the text.
+const NOTE_W: f32 = 560.0;
+const META_GAP: f32 = 6.0;
+const META_H: f32 = 26.4;
+const BODY_GAP: f32 = 16.0;
+/// How far the page's tone goes down.
+const TONE_H: f32 = 320.0;
+/// The formatting row, and the space between the source and the rendered note.
+const FMT_H: f32 = 34.0;
+const HALF_GAP: f32 = 32.0;
 /// From this note pane width the rendered note sits beside the source.
 const SIDE_BY_SIDE: f32 = 860.0;
-const ROW_PAD: f32 = 18.0;
-const SUB_LH: f32 = 17.0;
+/// With this many notes the search has its field in the column all the time.
+const FIND_FROM: i64 = 8;
+const FIND_H: f32 = 40.0;
+const FIND_X: f32 = 16.0;
+/// The bar of a note's colour in its row, and where the row's text starts.
+const BAR: R = (12.0, 12.3, 10.0, 34.0);
+const ROW_TEXT: f32 = 36.0;
 
 const SAVE_DELAY: Duration = Duration::from_millis(700);
 const SEARCH_DELAY: Duration = Duration::from_millis(220);
 const PREVIEW_DELAY: Duration = Duration::from_millis(150);
-const TOAST_TIME: Duration = Duration::from_millis(2600);
 
 /// Note colours: the names the store keeps and their swatches (LiteAura's).
 const COLORS: [(&str, (u8, u8, u8)); 10] = [
@@ -96,14 +118,12 @@ const COLORS: [(&str, (u8, u8, u8)); 10] = [
 /// The app's theme keys.
 const THEME: &[Entry] = &[
     Entry::color("notes.line", "@veil/9%"),
-    Entry::color("notes.row_active", "@accent/16%"),
     Entry::color("notes.mark", "@accent/30%"),
     Entry::color("notes.tag", "@veil/9%"),
     Entry::color("notes.link", "@accent"),
     Entry::color("notes.code_background", "@shade/25%"),
     Entry::color("notes.inline_code", "@veil/9%"),
     Entry::color("notes.quote_bar", "@veil/18%"),
-    Entry::color("notes.toast", "@background"),
 ];
 
 fn c(key: &str) -> Color {
@@ -112,6 +132,17 @@ fn c(key: &str) -> Color {
 
 fn note_color(name: &str) -> Option<Color> {
     COLORS.iter().find(|(n, _)| !n.is_empty() && *n == name).map(|(_, (r, g, b))| rgba(*r, *g, *b, 1.0))
+}
+
+/// The bar of a note in the column: its colour as light as every other's.
+fn bar_color(name: &str) -> Color {
+    match note_color(name) {
+        Some(col) => {
+            let (_, chroma, hue) = to_oklch(col);
+            oklch(0.72, chroma.min(0.11), hue)
+        }
+        None => fade(c("palette.muted"), 0.35),
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -124,6 +155,15 @@ enum ViewId {
 
 impl ViewId {
     const ALL: [ViewId; 4] = [ViewId::Notes, ViewId::Pinned, ViewId::Archive, ViewId::Trash];
+
+    fn icon(self) -> &'static str {
+        match self {
+            ViewId::Notes => "ui/doc",
+            ViewId::Pinned => "ui/pin",
+            ViewId::Archive => "ui/archive",
+            ViewId::Trash => "ui/trash",
+        }
+    }
 
     fn name(self) -> &'static str {
         match self {
@@ -160,7 +200,7 @@ enum Fmt {
 
 const FORMATS: [Fmt; 10] = [Fmt::H2, Fmt::Bold, Fmt::Italic, Fmt::Strike, Fmt::Task, Fmt::Bullet, Fmt::Number, Fmt::Quote, Fmt::Code, Fmt::Link];
 
-/// The panes: in a narrow window (lite_ui::compact::COMPACT_MAX) one shows at
+/// The panes: in a narrow window (lite_ui::chrome::NARROW) one shows at
 /// a time, the list under the note.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Pane {
@@ -168,17 +208,17 @@ enum Pane {
     Note,
 }
 
-/// The note's toolbars.
-const BAR: u8 = 0;
+/// The bars with a More menu: the window's top and the formatting row.
+const TOP: u8 = 0;
 const FMT: u8 = 1;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 enum Hit {
-    Close,
     New,
     Import,
-    SideToggle,
+    Search,
     SearchClear,
+    Tags,
     View(ViewId),
     Row(u16),
     EmptyTrash,
@@ -187,16 +227,16 @@ enum Hit {
     Pin,
     Color,
     Archive,
-    Export,
+    ExportMd,
+    CopyMd,
     Delete,
     Restore,
     Purge,
     Format(Fmt),
     Swatch(u8),
-    MenuItem(u8),
     ConfirmOk,
     ConfirmCancel,
-    /// The More button of a toolbar (BAR or FMT), and a row of its menu.
+    /// The More button of a bar (TOP or FMT), and a row of its menu.
     More(u8),
     MoreRow(u8, u8),
 }
@@ -227,10 +267,8 @@ enum Act {
     Purge,
 }
 
-struct MenuItem {
-    label: &'static str,
-    act: Act,
-    danger: bool,
+impl Act {
+    const ALL: [Act; 7] = [Act::ExportMd, Act::CopyMd, Act::Pin, Act::Archive, Act::Delete, Act::Restore, Act::Purge];
 }
 
 enum Confirm {
@@ -242,9 +280,9 @@ enum Popup {
     None,
     /// The colour swatches under the button at this rectangle.
     Color(R),
-    /// A menu at `r` for the note `target` (the open one when `None`).
-    Menu { items: Vec<MenuItem>, target: Option<String>, r: R },
-    Confirm { msg: String, ok: &'static str, act: Confirm },
+    /// The right-click menu of the note `target`.
+    Menu { menu: ContextMenu, target: String },
+    Confirm { ask: dialog::Confirm, act: Confirm },
 }
 
 /// The open note as the store has it; its text lives in the editors.
@@ -273,29 +311,24 @@ impl Cur {
     }
 }
 
-/// A list row with its text laid out for the list width.
+/// A row of the column.
 struct Row {
     id: String,
-    display: String,
+    title: String,
     color: String,
     pinned: bool,
     archived: bool,
-    /// The excerpt, or the search snippet without its markers.
-    sub_src: String,
-    /// Byte ranges of the search hits in `sub_src`.
-    sub_hits: Vec<(usize, usize)>,
-    meta_src: String,
-    title: String,
-    sub: Vec<(String, Vec<(usize, usize)>)>,
-    meta: String,
-    y: f32,
-    h: f32,
+    /// The excerpt, or the words around what a search found.
+    small: String,
+    /// Byte ranges of the search hits in `small`.
+    marks: Vec<(usize, usize)>,
 }
 
 struct Preview {
     lines: Vec<md::Line>,
     links: Vec<String>,
     tags: Vec<String>,
+    height: f32,
 }
 
 enum PreviewHit {
@@ -306,21 +339,20 @@ enum PreviewHit {
 
 #[derive(Default, Clone, Copy)]
 struct Lay {
-    search: R,
-    side: Option<R>,
-    side_over: bool,
-    list: Option<R>,
+    list: R,
+    /// The search field in the column, while it shows.
+    search: Option<R>,
+    rows: R,
     note: Option<R>,
-    bar: R,
-    /// The Write | Read switch (icons only on a narrow pane).
-    seg: R,
-    status: R,
-    fmt: Option<R>,
     title: R,
     meta: R,
+    fmt: Option<R>,
     body: Option<R>,
+    /// Where the rendered note shows (the whole page while reading), and where its first
+    /// line starts and how wide it is with nothing scrolled.
     preview: Option<R>,
-    stripe: R,
+    text: (f32, f32),
+    text_w: f32,
 }
 
 struct Notes {
@@ -337,13 +369,11 @@ struct Notes {
     empty_note: Empty,
     search_at: Option<Instant>,
     rows: Vec<Row>,
-    rows_w: (f32, f32),
     list_scroll: Scroll,
     counts: [i64; 4],
     count_labels: [String; 4],
-    /// Every tag of the notes; they are behind the button beside the search.
+    /// Every tag of the notes; they are under More, and the pinned ones over the rows.
     tags: Vec<String>,
-    side_scroll: Scroll,
     pinned: Pinned,
     cur: Option<Cur>,
     title: TextArea,
@@ -354,24 +384,29 @@ struct Notes {
     save_at: Option<Instant>,
     status: Status,
     read_mode: bool,
+    /// How a note opens: a press on the text writes in this one only.
+    opens_read: bool,
     preview: Option<Preview>,
     preview_key: (u64, f32),
     preview_at: Option<Instant>,
     preview_scroll: Scroll,
     focus: Focus,
-    side_open: bool,
     panes: PaneStack<Pane>,
-    /// The note's actions and its formatting row.
-    bar: Toolbar<Hit>,
+    top: Top<Hit>,
+    /// Whether the note is scrolled under the top.
+    barred: bool,
+    head: PageTitle,
     fmt_bar: Toolbar<Hit>,
     lay: Lay,
     hits: Vec<(R, Hit)>,
+    /// The hits of an open menu or dialog start here.
+    modal_from: usize,
     fx: Fades<Hit>,
     fx_running: bool,
     pointer: (f32, f32),
     drag: Focus,
     popup: Popup,
-    toast: Option<(String, Instant, bool)>,
+    toast: Toast,
     clip: Option<Clipboard>,
     clip_local: String,
     paste_to: Focus,
@@ -408,30 +443,26 @@ fn tilde(path: &std::path::Path) -> String {
     lite_ui::filechooser::tilde(path, &home)
 }
 
-/// The note bar's actions, in bar order (the last ones fold first), and how
-/// many there are.
-fn note_actions_of(cur: Option<&Cur>) -> ([Action<'static, Hit>; 5], usize) {
+/// What can be done with the open note: pin and colour in the top, the rest under More.
+fn note_actions_of(cur: Option<&Cur>, read: bool) -> Vec<Action<'static, Hit>> {
     let t = i18n::t;
-    let none = Action::icon(Hit::Close, icons::doc, "");
-    let Some(cur) = cur else { return ([none; 5], 0) };
+    let Some(cur) = cur else { return Vec::new() };
     if cur.trashed {
-        let acts = [
-            Action::icon(Hit::Restore, icons::undo, t("plugin.notes.action.restore")),
-            Action::icon(Hit::Purge, icons::trash, t("plugin.notes.action.purge")).kind(ButtonKind::Danger),
-            none,
-            none,
-            none,
+        return vec![
+            Action::named(Hit::Restore, "ui/undo", t("plugin.notes.action.restore")),
+            Action::named(Hit::Purge, "ui/trash", t("plugin.notes.action.purge")).kind(ButtonKind::Danger),
         ];
-        return (acts, 2);
     }
-    let acts = [
-        Action::icon(Hit::Pin, icons::pin, t(if cur.pinned { "plugin.notes.action.unpin" } else { "plugin.notes.action.pin" })).active(cur.pinned),
-        Action::icon(Hit::Color, icons::palette, t("plugin.notes.action.color")),
-        Action::icon(Hit::Archive, icons::archive, t(if cur.archived { "plugin.notes.action.unarchive" } else { "plugin.notes.action.archive" })),
-        Action::icon(Hit::Export, icons::download, t("plugin.notes.action.export")),
-        Action::icon(Hit::Delete, icons::trash, t("plugin.notes.action.delete")).kind(ButtonKind::Danger),
-    ];
-    (acts, 5)
+    let mode = if read { Action::named(Hit::Mode(false), "ui/pencil", t("plugin.notes.mode.write")) } else { Action::named(Hit::Mode(true), "ui/eye", t("plugin.notes.mode.read")) };
+    vec![
+        Action::named(Hit::Pin, "ui/pin", t(if cur.pinned { "plugin.notes.action.unpin" } else { "plugin.notes.action.pin" })).active(cur.pinned),
+        Action::named(Hit::Color, "ui/palette", t("plugin.notes.action.color")),
+        mode.in_menu(),
+        Action::named(Hit::Archive, "ui/archive", t(if cur.archived { "plugin.notes.action.unarchive" } else { "plugin.notes.action.archive" })).in_menu(),
+        Action::named(Hit::ExportMd, "ui/download", t("plugin.notes.export.markdown")).in_menu(),
+        Action::named(Hit::CopyMd, "ui/copy", t("plugin.notes.export.copy")).in_menu(),
+        Action::named(Hit::Delete, "ui/trash", t("plugin.notes.action.delete")).kind(ButtonKind::Danger).in_menu(),
+    ]
 }
 
 /// The formatting row, in bar order, with LiteAura's glyphs.
@@ -472,6 +503,17 @@ fn fmt_date(iso: &str) -> String {
     }
 }
 
+/// When a note changed, as its page says it.
+fn edited(iso: &str) -> String {
+    let today = DateTime::parse_from_rfc3339(iso).is_ok_and(|d| d.with_timezone(&Local).date_naive() == Local::now().date_naive());
+    let date = fmt_date(iso);
+    if today {
+        i18n::tf("lite.notes.edited.today", &[("time", &date)])
+    } else {
+        i18n::tf("plugin.notes.doc.edited", &[("date", &date)])
+    }
+}
+
 /// The search snippet without its hit markers (`\u{2}`..`\u{3}`), and the hits.
 fn snippet_parts(s: &str) -> (String, Vec<(usize, usize)>) {
     let mut out = String::with_capacity(s.len());
@@ -492,50 +534,15 @@ fn snippet_parts(s: &str) -> (String, Vec<(usize, usize)>) {
     (out, hits)
 }
 
-/// Splits `s` into at most `max_lines` lines of width `max`: byte ranges, the last
-/// one cut (true: add an ellipsis) when text is left.
-fn wrap_lines(text: &Text, s: &str, size: f32, w: Weight, max: f32, max_lines: usize) -> Vec<(usize, usize, bool)> {
-    let mut out = Vec::new();
-    let mut start = 0;
-    while start < s.len() && out.len() < max_lines {
-        let mut x = 0.0;
-        let mut space = None;
-        let mut end = s.len();
-        for (i, ch) in lite_ui::emoji::pieces(&s[start..]) {
-            let i = start + i;
-            let cw = text.piece(ch, size, w);
-            if ch == " " {
-                space = Some(i);
-            } else if x + cw > max && i > start {
-                end = match space {
-                    Some(sp) if sp > start => sp,
-                    _ => i,
-                };
-                break;
-            }
-            x += cw;
-        }
-        if out.len() + 1 == max_lines && end < s.len() {
-            let ell = text.advance('…', size, w);
-            let (mut x, mut e) = (0.0, start);
-            for (i, ch) in lite_ui::emoji::pieces(&s[start..]) {
-                let cw = text.piece(ch, size, w);
-                if x + cw + ell > max {
-                    break;
-                }
-                x += cw;
-                e = start + i + ch.len();
-            }
-            out.push((start, e, true));
-            break;
-        }
-        out.push((start, end, false));
-        start = end;
-        while s[start..].starts_with(' ') {
-            start += 1;
-        }
-    }
-    out
+/// The part of a search's snippet that a row shows: from a few words before the first hit.
+fn around_hit(s: &str, hits: &[(usize, usize)]) -> (String, Vec<(usize, usize)>) {
+    const BEFORE: usize = 12;
+    let Some(&(first, _)) = hits.first() else { return (s.to_string(), Vec::new()) };
+    let Some((back, _)) = s[..first].char_indices().rev().nth(BEFORE) else { return (s.to_string(), hits.to_vec()) };
+    // From the start of a word.
+    let from = s[back..first].find(' ').map_or(first, |i| back + i + 1);
+    let lead = "…".len();
+    (format!("…{}", &s[from..]), hits.iter().map(|&(a, b)| (a - from + lead, b - from + lead)).collect())
 }
 
 /// Opens a link with its app (web, mail and phone links only).
@@ -553,10 +560,10 @@ fn settings_path() -> std::path::PathBuf {
     lite_core::paths::data_dir("notes").join("settings.json")
 }
 
-/// Write or Read, kept between runs (LiteAura kept it in the browser).
+/// How a note opens: to read, unless the user chose Write.
 fn load_read_mode() -> bool {
     let v: serde_json::Value = std::fs::read_to_string(settings_path()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
-    v.get("mode").and_then(|m| m.as_str()) == Some("read")
+    v.get("mode").and_then(|m| m.as_str()) != Some("write")
 }
 
 /// Whether the canvas paints only inside `r` (nothing drawn can spill out of it).
@@ -569,24 +576,19 @@ impl Notes {
     // ---------- Messages ----------
 
     fn toast(&mut self, cx: &mut Cx<Self>, msg: String, error: bool) {
-        if let Some(r) = self.toast_rect() {
-            cx.mark_area(self.id, inflate(r, 14.0));
-        }
-        self.toast = Some((msg, Instant::now() + TOAST_TIME, error));
-        if let Some(r) = self.toast_rect() {
-            cx.mark_area(self.id, inflate(r, 14.0));
+        for _ in 0..2 {
+            // What it covered before, and what it covers now.
+            if let Some(r) = self.toast.rect {
+                cx.mark_area(self.id, inflate(r, 14.0));
+            }
+            self.toast.show(msg.clone(), error);
+            self.toast.place(&self.text, self.w, self.h);
         }
     }
 
     fn toast_key(&mut self, cx: &mut Cx<Self>, key: &str, error: bool) {
         let msg = i18n::t(key).to_string();
         self.toast(cx, msg, error);
-    }
-
-    fn toast_rect(&self) -> Option<R> {
-        let (msg, _, _) = self.toast.as_ref()?;
-        let tw = (self.text.width(msg, 13.0, Weight::Regular) + 36.0).min(self.w - 24.0).round();
-        Some((((self.w - tw) / 2.0).round(), self.h - 58.0, tw, 38.0))
     }
 
     // ---------- The list ----------
@@ -612,38 +614,26 @@ impl Notes {
         let query = ListQuery { view: Some(self.view.name().into()), tag: self.tag.clone(), q: (!q.is_empty()).then(|| q.to_string()), limit: None };
         match store::list(&self.db, USER, &query) {
             Ok(hits) => {
-                let trash = self.view == ViewId::Trash;
                 self.rows = hits
                     .into_iter()
                     .map(|h| {
                         let n = &h.note;
-                        let (sub_src, sub_hits) = match &h.snippet {
-                            Some(s) => snippet_parts(s),
+                        let (small, marks) = match &h.snippet {
+                            Some(s) => {
+                                let (s, hits) = snippet_parts(s);
+                                around_hit(&s, &hits)
+                            }
                             None => (ntext::excerpt(&n.title, &n.body, 160), Vec::new()),
                         };
-                        let mut bits = vec![fmt_date(if trash { n.trashed_at.as_deref().unwrap_or("") } else { &n.updated_at })];
-                        let (done, total) = ntext::checklist_counts(&n.body);
-                        if total > 0 {
-                            bits.push(format!("{done}/{total}"));
-                        }
-                        if !n.tags.is_empty() {
-                            bits.push(n.tags.iter().take(3).map(|t| format!("#{t}")).collect::<Vec<_>>().join(" "));
-                        }
-                        bits.retain(|b| !b.is_empty());
+                        let title = n.display_title();
                         Row {
                             id: n.id.clone(),
-                            display: n.display_title(),
+                            title: if title.is_empty() { i18n::t("plugin.notes.untitled").to_string() } else { title },
                             color: n.color.clone(),
                             pinned: n.pinned,
                             archived: n.archived,
-                            sub_src,
-                            sub_hits,
-                            meta_src: bits.join(" · "),
-                            title: String::new(),
-                            sub: Vec::new(),
-                            meta: String::new(),
-                            y: 0.0,
-                            h: 0.0,
+                            small,
+                            marks,
                         }
                     })
                     .collect();
@@ -653,7 +643,9 @@ impl Notes {
         if let Ok(v) = store::view_counts(&self.db, USER) {
             let n = |k: &str| v.get(k).and_then(|x| x.as_i64()).unwrap_or(0);
             self.counts = [n("notes"), self.pinned_count(), n("archive"), n("trash")];
-            self.count_labels = self.counts.map(|n| if n > 0 { n.to_string() } else { String::new() });
+            for ((label, view), n) in self.count_labels.iter_mut().zip(ViewId::ALL).zip(self.counts) {
+                *label = if n > 0 { format!("{}  {n}", view.label()) } else { view.label().to_string() };
+            }
         }
         let tags = store::tag_counts(&self.db, USER).unwrap_or_default();
         if let Some(t) = &self.tag {
@@ -665,50 +657,7 @@ impl Notes {
         }
         self.tags = tags.into_iter().map(|(t, _)| t).collect();
         self.pinned.know(&tag_groups(&self.tags));
-        self.rows_w.0 = -1.0;
-        self.layout();
-        self.fx.reset();
-        cx.mark(self.id);
-    }
-
-    /// Lays the rows out for the list width (titles fitted, excerpts wrapped).
-    fn layout_rows(&mut self) {
-        let Some(l) = self.lay.list else { return };
-        let w = l.2 - 2.0 * ROW_PAD;
-        let key = (w, theme::text_scale());
-        if key != self.rows_w {
-            self.rows_w = key;
-            let untitled = i18n::t("plugin.notes.untitled");
-            let trash = self.view == ViewId::Trash;
-            let mut y = if trash { 52.0 } else { 0.0 };
-            for r in &mut self.rows {
-                let mut room = w;
-                if !r.color.is_empty() {
-                    room -= 16.0;
-                }
-                if r.pinned && !trash {
-                    room -= 22.0;
-                }
-                let title = if r.display.is_empty() { untitled } else { &r.display };
-                r.title = self.text.fit(title, 14.0, Weight::Medium, room.max(20.0));
-                r.sub = wrap_lines(&self.text, &r.sub_src, 12.5, Weight::Regular, w, 2)
-                    .into_iter()
-                    .map(|(a, b, cut)| {
-                        let mut s = r.sub_src[a..b].to_string();
-                        if cut {
-                            s.push('…');
-                        }
-                        let hits = r.sub_hits.iter().filter(|(x, y)| *y > a && *x < b).map(|&(x, y)| (x.max(a) - a, y.min(b) - a)).collect();
-                        (s, hits)
-                    })
-                    .collect();
-                r.meta = self.text.fit(&r.meta_src, 10.5, Weight::Mono, w);
-                r.y = y;
-                r.h = 12.0 + 20.0 + r.sub.len() as f32 * lite_ui::theme::line(SUB_LH) + 16.0 + 10.0;
-                y += r.h + 1.0;
-            }
-            self.list_scroll.layout(y, l.3);
-        }
+        self.relayout(cx);
     }
 
     // ---------- The open note ----------
@@ -724,6 +673,7 @@ impl Notes {
         self.dirty = false;
         self.save_at = None;
         self.status = Status::None;
+        self.read_mode = self.opens_read;
         if matches!(self.focus, Focus::Title | Focus::Body) {
             self.set_focus(cx, Focus::None);
         }
@@ -740,7 +690,7 @@ impl Notes {
         self.meta.clear();
         let Some(c) = &self.cur else { return };
         if !c.updated_at.is_empty() {
-            self.meta = i18n::tf("plugin.notes.doc.edited", &[("date", &fmt_date(&c.updated_at))]);
+            self.meta = edited(&c.updated_at);
         }
         if !c.tags.is_empty() {
             if !self.meta.is_empty() {
@@ -779,7 +729,7 @@ impl Notes {
         self.save_at = Some(Instant::now() + SAVE_DELAY);
         if self.status != Status::None {
             self.status = Status::None;
-            cx.mark_area(self.id, self.lay.status);
+            cx.mark_area(self.id, self.lay.meta);
         }
         if self.title.is_empty() && self.refresh_title_ph() {
             cx.mark_area(self.id, self.lay.title);
@@ -827,7 +777,6 @@ impl Notes {
                 self.toast_key(cx, "plugin.notes.toast.saveFailed", true);
             }
         }
-        cx.mark_area(self.id, self.lay.status);
         cx.mark_area(self.id, self.lay.meta);
     }
 
@@ -887,9 +836,9 @@ impl Notes {
             created_at: String::new(),
             updated_at: String::new(),
         };
-        self.read_mode = false;
         self.panes.show(Pane::Note);
         self.set_current(cx, Some(&draft));
+        self.read_mode = false;
         self.drop_if_empty(prev);
         self.load_list(cx);
         self.set_focus(cx, Focus::Body);
@@ -1043,11 +992,18 @@ impl Notes {
     fn ask_purge(&mut self, cx: &mut Cx<Self>, target: Option<String>) {
         let Some(id) = target.or_else(|| self.cur_id()) else { return };
         let name = match self.rows.iter().find(|r| r.id == id) {
-            Some(r) if !r.display.is_empty() => r.display.clone(),
-            _ => i18n::t("plugin.notes.untitled").to_string(),
+            Some(r) => r.title.as_str(),
+            _ => i18n::t("plugin.notes.untitled"),
         };
-        let msg = i18n::tf("plugin.notes.confirm.purge", &[("title", &name)]);
-        self.popup = Popup::Confirm { msg, ok: i18n::t("plugin.notes.action.purge"), act: Confirm::Purge(id) };
+        let msg = i18n::tf("plugin.notes.confirm.purge", &[("title", name)]);
+        self.ask(cx, msg, "plugin.notes.action.purge", Confirm::Purge(id));
+    }
+
+    /// Asks before something that cannot be undone.
+    fn ask(&mut self, cx: &mut Cx<Self>, msg: String, ok: &str, act: Confirm) {
+        let mut ask = dialog::Confirm::new(msg, i18n::t(ok), i18n::t("plugin.notes.confirm.cancel"), true);
+        ask.layout(&self.text, self.w, self.h);
+        self.popup = Popup::Confirm { ask, act };
         self.fx.reset();
         cx.mark(self.id);
     }
@@ -1207,12 +1163,8 @@ impl Notes {
         self.view = v;
         self.tag = None;
         self.list_scroll.reset();
-        if self.w < WIDE {
-            self.side_open = false;
-        }
         self.panes.reset();
         self.load_list(cx);
-        self.relayout(cx);
     }
 
     /// What the tags control says: opens its menu, sets or clears the filter.
@@ -1223,10 +1175,12 @@ impl Notes {
         match took.event {
             Some(TagEvent::Open) => {
                 self.set_focus(cx, Focus::None);
-                self.pinned.open(&self.text, (self.w, self.h), None, tag_groups(&self.tags), "");
+                let at = self.more_rect();
+                self.pinned.open(&self.text, (self.w, self.h), at, tag_groups(&self.tags), "");
                 cx.mark(self.id);
             }
             Some(TagEvent::Apply(t)) => self.set_tag(cx, t.id.strip_prefix("tag:").map(str::to_string)),
+            Some(TagEvent::Clear(t)) if t.id.starts_with(VIEW_TAG) => self.set_view(cx, ViewId::Notes),
             Some(TagEvent::Clear(_)) => self.set_tag(cx, None),
             Some(TagEvent::Changed) => self.relayout(cx),
             Some(TagEvent::Extra(..)) | None => {}
@@ -1241,21 +1195,22 @@ impl Notes {
             self.view = ViewId::Notes;
         }
         self.list_scroll.reset();
-        if self.w < WIDE {
-            self.side_open = false;
-        }
         self.panes.reset();
         self.load_list(cx);
-        self.relayout(cx);
     }
 
-    fn set_mode(&mut self, cx: &mut Cx<Self>, read: bool) {
+    /// Reads or writes the open note; with `keep` the next ones open like this too.
+    fn set_mode(&mut self, cx: &mut Cx<Self>, read: bool, keep: bool) {
+        if keep && read != self.opens_read {
+            self.opens_read = read;
+            let v = serde_json::json!({ "mode": if read { "read" } else { "write" } });
+            let _ = lite_core::paths::write_atomic(&settings_path(), v.to_string().as_bytes());
+        }
         if read == self.read_mode {
             return;
         }
         self.read_mode = read;
-        let v = serde_json::json!({ "mode": if read { "read" } else { "write" } });
-        let _ = lite_core::paths::write_atomic(&settings_path(), v.to_string().as_bytes());
+        self.preview_scroll.reset();
         if read && matches!(self.focus, Focus::Title | Focus::Body) {
             self.set_focus(cx, Focus::None);
         }
@@ -1263,6 +1218,19 @@ impl Notes {
         if !read {
             self.set_focus(cx, Focus::Body);
         }
+    }
+
+    /// Writes where the rendered text was pressed.
+    fn write_at(&mut self, cx: &mut Cx<Self>, x: f32, y: f32) {
+        let Some(p) = &self.preview else { return };
+        let (ox, oy) = self.text_origin();
+        let text = &self.text;
+        let source = self.body.text();
+        let at = md::source_at(&p.lines, &source, x - ox, y - oy, &md::PAGE, &mut |s: &str, size: f32, w: Weight| text.width(s, size, w));
+        self.set_mode(cx, false, false);
+        self.body.set_selection_offsets(at, at, &self.text);
+        self.body.reveal(&self.text);
+        cx.mark(self.id);
     }
 
     // ---------- Commands from other apps ----------
@@ -1303,14 +1271,10 @@ impl Notes {
         self.tag = None;
         self.search.set_text("", &self.text);
         self.search_at = None;
-        self.side_open = false;
         self.load_list(cx);
         self.open_note(cx, id);
         self.panes.show(Pane::Note);
-        if let Some(i) = self.rows.iter().position(|r| r.id == id) {
-            let (top, bottom) = (self.rows[i].y, self.rows[i].y + self.rows[i].h);
-            self.list_scroll.reveal(top, bottom);
-        }
+        self.reveal_row(id);
         self.relayout(cx);
     }
 
@@ -1349,8 +1313,7 @@ impl Notes {
                 }
                 self.refresh_meta();
                 self.refresh_title_ph();
-                self.ensure_preview();
-                cx.mark(self.id);
+                self.relayout(cx);
             }
             Ok(None) => {
                 self.panes.reset();
@@ -1367,7 +1330,7 @@ impl Notes {
             return;
         }
         if self.read_mode {
-            self.set_mode(cx, false);
+            self.set_mode(cx, false, false);
         }
         let value = self.body.text();
         let (s, e) = self.body.selection_offsets();
@@ -1443,18 +1406,52 @@ impl Notes {
             self.preview = None;
             return;
         };
-        let key = (self.body.revision(), r.2);
-        if key == self.preview_key {
-            return;
+        let key = (self.body.revision(), self.lay.text_w);
+        if key != self.preview_key || self.preview.is_none() {
+            self.preview_key = key;
+            let doc = md::parse(&self.body.text());
+            let text = &self.text;
+            let mut m = |s: &str, size: f32, w: Weight| text.width(s, size, w);
+            let (lines, height) = md::layout(&doc, self.lay.text_w.max(60.0), &md::PAGE, &mut m);
+            self.preview = Some(Preview { lines, links: doc.links, tags: doc.tags, height });
         }
-        self.preview_key = key;
-        let doc = md::parse(&self.body.text());
-        let text = &self.text;
-        let mut m = |s: &str, size: f32, w: Weight| text.width(s, size, w);
-        let maxw = (r.2 - 10.0).max(60.0);
-        let (lines, height) = md::layout(&doc, maxw, &mut m);
-        self.preview_scroll.layout(height + 24.0, r.3);
-        self.preview = Some(Preview { lines, links: doc.links, tags: doc.tags });
+        let height = self.preview.as_ref().map_or(0.0, |p| p.height);
+        self.preview_scroll.layout(self.lay.text.1 - r.1 + height + 40.0, r.3);
+    }
+
+    /// Whether the open note shows as a page to read (a deleted one always does).
+    fn reading(&self) -> bool {
+        self.lay.body.is_none()
+    }
+
+    /// How far the page is scrolled while reading; writing, its title stays.
+    fn page_off(&self) -> f32 {
+        if self.reading() {
+            self.preview_scroll.offset()
+        } else {
+            0.0
+        }
+    }
+
+    /// Where the first rendered line is now.
+    fn text_origin(&self) -> (f32, f32) {
+        let (x, y) = self.lay.text;
+        (x, y - self.preview_scroll.offset())
+    }
+
+    fn is_barred(&self) -> bool {
+        self.pane_live(Pane::Note) && self.cur.is_some() && self.reading() && top::scrolled(self.page_off())
+    }
+
+    /// Repaints the note after a scroll, and the top when its bar comes or goes.
+    fn mark_scrolled(&mut self, cx: &mut Cx<Self>) {
+        if let Some(r) = self.lay.preview {
+            cx.mark_area(self.id, r);
+        }
+        let bar = self.is_barred();
+        if std::mem::replace(&mut self.barred, bar) != bar {
+            cx.mark_area(self.id, (0.0, 0.0, self.w, top::H));
+        }
     }
 
     // ---------- Clipboard ----------
@@ -1513,15 +1510,27 @@ impl Notes {
             return;
         }
         let id = self.id;
-        let search = self.lay.search;
-        for (g, on) in [(self.focus, false), (f, true)] {
+        let old = std::mem::replace(&mut self.focus, f);
+        for (g, on) in [(old, false), (f, true)] {
             if let Some(ta) = self.ta(g) {
                 ta.focused = on;
                 cx.mark_area(id, inflate(ta.rect(), 3.0));
             }
         }
-        self.focus = f;
-        cx.mark_area(id, inflate(search, 3.0));
+        if f == Focus::Title {
+            self.preview_scroll.reset();
+        }
+        // The field of the search comes and goes, and the title is laid out at rest.
+        if [old, f].iter().any(|f| matches!(f, Focus::Search | Focus::Title)) {
+            self.relayout(cx);
+        }
+    }
+
+    /// Shows the search's field and writes in it.
+    fn find(&mut self, cx: &mut Cx<Self>) {
+        self.panes.reset();
+        self.set_focus(cx, Focus::Search);
+        self.relayout(cx);
     }
 
     // ---------- Layout ----------
@@ -1529,135 +1538,111 @@ impl Notes {
     fn layout(&mut self) {
         let (w, h) = (self.w, self.h);
         let mut l = Lay::default();
-        let wide = w >= WIDE;
-        let stacked = self.panes.is_stacked();
-        let top = HEADER;
-        let bh = h - HEADER;
-        // The header: [controls] [sidebar] Notes .......... [search] [New note] [Import]
-        // Between the search and New note: the tags button.
-        let right = w - 12.0 - 34.0 - 8.0 - self.new_button_w() - 10.0 - lite_ui::pinned::BUTTON;
-        let left = if wide { chrome::INSET } else { chrome::INSET + 36.0 } + if self.titled() { self.text.width(i18n::t("plugin.notes.widget.notes"), 16.0, Weight::Medium) + 16.0 } else { 0.0 };
-        let sw = (right - left).clamp(60.0, 380.0);
-        l.search = ((right - sw).round(), 9.0, sw.round(), 32.0);
-        self.pinned.button = (right + 2.0, HEADER / 2.0 - 17.0, lite_ui::pinned::BUTTON, 34.0);
-        let mut x = 0.0;
-        if wide {
-            l.side = Some((0.0, top, SIDE_W, bh));
-            x = SIDE_W;
-        }
-        if stacked {
-            // Both panes at rest fill the body; the stack shows one at a time.
-            l.list = Some((0.0, top, w, bh));
-            if self.cur.is_some() {
-                l.note = Some((0.0, top, w, bh));
-            }
+        if self.panes.is_stacked() {
+            // Both panes at rest fill the window; the stack shows one at a time.
+            l.list = (0.0, 0.0, w, h);
+            l.note = self.cur.is_some().then_some(l.list);
         } else {
-            let lw = if wide { LIST_W } else { (w * 0.4).clamp(240.0, LIST_W).round() };
-            l.list = Some((x, top, lw, bh));
-            l.note = Some((x + lw, top, w - x - lw, bh));
+            l.list = (0.0, 0.0, parts::SIDE_W, h);
+            l.note = Some((parts::SIDE_W, 0.0, w - parts::SIDE_W, h));
         }
-        // Over the list, a line with the tag in use and the pinned ones.
-        self.pinned.set_active(self.tag.iter().map(|t| note_tag(t)).collect());
+        // The column: the search, the tags in use and the pinned ones, the notes.
+        let mut y = parts::SIDE_TOP;
+        let (x, room) = (l.list.0 + FIND_X, l.list.2 - 2.0 * FIND_X);
+        if self.focus == Focus::Search || !self.search.is_empty() || self.counts[0] >= FIND_FROM {
+            l.search = Some((x, y, room, FIND_H));
+            y += FIND_H + 10.0;
+        }
+        let view = (self.view != ViewId::Notes).then(|| Tag::new(format!("{VIEW_TAG}{}", self.view.name()), self.view.label(), self.view.icon()));
+        self.pinned.set_active(view.into_iter().chain(self.tag.iter().map(|t| note_tag(t))).collect());
         let row = self.pinned.row_h();
-        if let Some(r) = l.list.as_mut().filter(|_| row > 0.0) {
-            self.pinned.place(&self.text, (r.0 + 12.0, r.1 + 8.0, r.2 - 24.0, row));
-            r.1 += row + 6.0;
-            r.3 -= row + 6.0;
-        } else {
-            self.pinned.place(&self.text, R::default());
-        }
-        if !wide && self.side_open && l.list.is_some() && self.pane_live(Pane::List) {
-            l.side = Some((0.0, top, SIDE_W.min(w), bh));
-            l.side_over = true;
-        }
+        self.pinned.place(&self.text, if row > 0.0 { (x, y, room, row) } else { R::default() });
+        y += row;
+        l.rows = (l.list.0, y, l.list.2, (h - y).max(0.0));
+        self.list_scroll.layout(self.rows.len() as f32 * parts::ROW_TWO + 12.0, l.rows.3);
         if let (Some(n), Some(cur)) = (l.note, self.cur.as_ref()) {
-            l.bar = (n.0, n.1, n.2, BAR_H);
-            let back = if stacked { 40.0 } else { 0.0 };
-            // A compact window shows the Write | Read switch as icons.
-            let seg_w = if cur.trashed {
-                0.0
-            } else if n.2 < 480.0 || compact::is_compact(w) {
-                84.0
-            } else {
-                172.0
-            };
-            l.seg = (n.0 + 12.0 + back, n.1 + (BAR_H / 2.0 - 15.0).round(), seg_w, 30.0);
-            l.status = (n.0 + 12.0 + back + seg_w + 12.0, n.1 + 13.0, 96.0, 20.0);
-            let start = if self.status_shown(n.2) { l.status.0 + l.status.2 } else { l.seg.0 + seg_w + 8.0 };
-            let right = n.0 + n.2 - 12.0;
-            let (acts, k) = self.note_actions();
-            self.bar.layout(&self.text, &acts[..k], (start, n.1 + (BAR_H / 2.0 - 16.0).round(), right - start, 32.0), compact::is_compact(w));
-            let mut y = n.1 + BAR_H;
+            let narrow = w <= chrome::NARROW;
+            let (pad, over) = if narrow { (22.0, 76.0) } else { (40.0, 86.0) };
             let write = !self.read_mode && !cur.trashed;
+            let both = write && n.2 >= SIDE_BY_SIDE;
+            let (x, all) = (n.0 + pad, n.2 - 2.0 * pad);
+            let dw = if both { all } else { all.min(NOTE_W) };
+            let size = parts::title_size(w);
+            self.head.layout(&self.text, (x, n.1 + over, dw), size, self.title.line(0), "", 0);
+            l.title = (x, n.1 + over, dw, self.head.h);
+            l.meta = (x, l.title.1 + l.title.3 + META_GAP, dw, theme::line(META_H));
+            let mut y = l.meta.1 + l.meta.3;
             if write {
-                l.fmt = Some((n.0, y, n.2, FMT_H));
-                let fy = y + FMT_H / 2.0;
-                let acts = format_actions();
-                self.fmt_bar.layout(&self.text, &acts, (n.0 + 10.0, fy - 15.0, n.2 - 20.0, 30.0), compact::is_compact(w));
-                y += FMT_H + 1.0;
+                let f = (x - 7.0, y + 6.0, dw + 14.0, FMT_H);
+                self.fmt_bar.layout(&self.text, &format_actions(), f, true);
+                l.fmt = Some(f);
+                y = f.1 + f.3 + 6.0;
+            } else {
+                y += BODY_GAP;
             }
-            let padx = (n.2 * 0.04).clamp(16.0, 44.0).round();
-            let dx = n.0 + padx;
-            let dw = n.2 - 2.0 * padx;
-            let y0 = (y + 14.0).round();
-            l.stripe = (n.0 + (padx / 2.0).round() - 2.0, y0, 3.0, n.1 + n.3 - y0 - 14.0);
-            l.title = (dx, y0, dw, 38.0);
-            l.meta = (dx, y0 + 40.0, dw, 18.0);
-            let body_top = y0 + 66.0;
-            let body = (dx, body_top, dw + 6.0, n.1 + n.3 - body_top);
+            let bottom = n.1 + n.3;
+            (l.text, l.text_w) = ((x, y), dw);
             if write {
-                if n.2 >= SIDE_BY_SIDE {
-                    let half = ((body.2 - 32.0) / 2.0).round();
-                    l.body = Some((body.0, body.1, half, body.3));
-                    l.preview = Some((body.0 + half + 32.0, body.1, body.2 - half - 32.0, body.3));
-                } else {
-                    l.body = Some(body);
+                let bw = if both { ((dw - HALF_GAP) / 2.0).round() } else { dw };
+                l.body = Some((x, y, bw, bottom - y));
+                if both {
+                    let px = x + bw + HALF_GAP;
+                    l.preview = Some((px, y, bw, bottom - y));
+                    (l.text, l.text_w) = ((px, y), bw);
                 }
             } else {
-                l.preview = Some(body);
+                l.preview = Some(n);
+            }
+            if self.title.style.size != size || self.title.style.line_h != self.head.h {
+                (self.title.style.size, self.title.style.line_h) = (size, self.head.h);
+                self.title.relayout(&self.text);
             }
         }
-        if l.note.is_none() || self.cur.is_none() {
-            self.bar.layout(&self.text, &[], (0.0, 0.0, 0.0, 0.0), false);
-        }
         if l.fmt.is_none() {
-            self.fmt_bar.layout(&self.text, &[], (0.0, 0.0, 0.0, 0.0), false);
+            self.fmt_bar.layout(&self.text, &[], R::default(), true);
         }
         self.lay = l;
-        self.search.set_rect((l.search.0 + 32.0, l.search.1 + 1.0, l.search.2 - 62.0, l.search.3 - 2.0), &self.text);
+        let find = l.search.map(|r| field::search_parts(r, !self.search.is_empty()).field).unwrap_or_default();
+        self.search.set_rect((find.0 + field::INSET, find.1 + 5.0, (find.2 - 2.0 * field::INSET).max(0.0), (find.3 - 10.0).max(0.0)), &self.text);
         self.title.set_rect(l.title, &self.text);
         self.body.set_rect(l.body.unwrap_or_default(), &self.text);
-        if let Some(s) = l.side {
-            let content = 8.0 + 4.0 * SIDE_ROW + 8.0;
-            self.side_scroll.layout(content, s.3);
-        }
-        self.layout_rows();
         self.ensure_preview();
+        self.barred = self.is_barred();
+        self.layout_top();
     }
 
-    /// A compact window leaves the title's room to the search.
-    fn titled(&self) -> bool {
-        !compact::is_compact(self.w)
+    fn layout_top(&mut self) {
+        let views = self.count_labels.clone();
+        let fill = self.fill(&views);
+        self.top.layout(&self.text, self.w, &fill);
     }
 
-    /// New note: icon and label, the icon alone when compact.
-    fn new_button(&self) -> Button<'static> {
-        let label = if compact::is_compact(self.w) { "" } else { i18n::t("plugin.notes.action.new") };
-        Button::new(label, ButtonKind::Primary).icon(uicons::plus).size(13.5)
-    }
-
-    fn new_button_w(&self) -> f32 {
-        if compact::is_compact(self.w) {
-            36.0
-        } else {
-            self.new_button().width(&self.text)
+    /// What the top has: the open note's actions, the notebook's under More, a new note.
+    fn fill<'a>(&self, views: &'a [String; 4]) -> Fill<'a, Hit> {
+        let t = i18n::t;
+        let covers = self.panes.is_stacked() && self.panes.top() == Pane::Note;
+        let mut actions: Vec<Action<'a, Hit>> = Vec::with_capacity(16);
+        if self.pane_live(Pane::Note) {
+            actions.extend(note_actions_of(self.cur.as_ref(), self.read_mode));
         }
-    }
-
-    /// Whether the save status shows in a note pane `w` wide: it steps back
-    /// when the pane or the window is narrow.
-    fn status_shown(&self, w: f32) -> bool {
-        w >= 520.0 && !compact::is_compact(self.w)
+        if !covers {
+            let act = |h, icon, label| Action::named(h, icon, label).in_menu();
+            actions.push(act(Hit::Search, "ui/search", t("plugin.notes.search")));
+            if !self.tags.is_empty() {
+                actions.push(act(Hit::Tags, "ui/filter", t("plugin.notes.tags")).active(self.tag.is_some()));
+            }
+            actions.extend(ViewId::ALL.into_iter().zip(views).map(|(v, label)| act(Hit::View(v), v.icon(), label.as_str()).active(self.view == v)));
+            if self.view == ViewId::Trash {
+                actions.push(act(Hit::EmptyTrash, "ui/trash", t("plugin.notes.action.emptyTrash")).kind(ButtonKind::Danger).disabled(self.counts[3] == 0));
+            }
+            actions.push(act(Hit::Import, "ui/upload", t("plugin.notes.action.import")));
+        }
+        Fill {
+            back: covers.then(|| (Hit::Back, t("lite.notes.back"))),
+            actions,
+            new: Some((Hit::New, "ui/plus", t("plugin.notes.action.new"))),
+            ..Fill::default()
+        }
     }
 
     /// Whether pane `p` takes input now: always while wide; stacked, only the top one.
@@ -1665,44 +1650,34 @@ impl Notes {
         !self.panes.is_stacked() || self.panes.top() == p
     }
 
-    fn note_actions(&self) -> ([Action<'static, Hit>; 5], usize) {
-        note_actions_of(self.cur.as_ref())
+    /// The top's More button: what is under it opens there.
+    fn more_rect(&self) -> Option<R> {
+        self.top.hits().find(|(_, h)| h.is_none()).map(|(r, _)| r)
     }
 
-    /// Where a popup of a note action opens: under its button, or under More
-    /// when it folded.
-    fn tool_anchor(&self, h: Hit) -> Option<R> {
-        self.bar.rect_of(h).or(self.bar.more)
+    fn menu_open(&self) -> bool {
+        self.top.bar.menu_open() || self.fmt_bar.menu_open()
     }
 
-    fn toolbar(&self, which: u8) -> &Toolbar<Hit> {
-        if which == FMT {
-            &self.fmt_bar
-        } else {
-            &self.bar
-        }
-    }
-
-    /// Opens or closes the More menu of toolbar `which`.
+    /// Opens or closes the More menu of bar `which`.
     fn toggle_more(&mut self, cx: &mut Cx<Self>, which: u8) {
         let bounds = (self.w, self.h);
-        let r = if which == FMT {
-            self.bar.close_menu();
-            self.fmt_bar.toggle_menu(&self.text, &format_actions(), bounds)
+        if which == FMT {
+            self.top.bar.close_menu();
+            self.fmt_bar.toggle_menu(&self.text, &format_actions(), bounds);
         } else {
             self.fmt_bar.close_menu();
-            let (acts, k) = self.note_actions();
-            self.bar.toggle_menu(&self.text, &acts[..k], bounds)
-        };
-        self.fx.reset();
-        if r.is_some() {
-            cx.mark(self.id);
+            let views = self.count_labels.clone();
+            let fill = self.fill(&views);
+            self.top.toggle_menu(&self.text, &fill, bounds);
         }
+        self.fx.reset();
+        cx.mark(self.id);
     }
 
     /// Closes an open More menu; true when one was open.
     fn close_more(&mut self, cx: &mut Cx<Self>) -> bool {
-        let closed = self.bar.close_menu().or(self.fmt_bar.close_menu()).is_some();
+        let closed = self.top.bar.close_menu().or(self.fmt_bar.close_menu()).is_some();
         if closed {
             self.fx.reset();
             cx.mark(self.id);
@@ -1710,14 +1685,22 @@ impl Notes {
         closed
     }
 
+    /// The page wears the open note's colour.
+    fn retint(&self, cx: &mut Cx<Self>) {
+        let color = self.cur.as_ref().filter(|_| self.pane_live(Pane::Note)).and_then(|c| note_color(&c.color));
+        cx.set_tint(self.id, Some(color.map_or(OWN, Tint::of_color)));
+    }
+
     fn relayout(&mut self, cx: &mut Cx<Self>) {
         self.layout();
+        self.retint(cx);
         self.fx.reset();
         cx.mark(self.id);
     }
 
     fn hit_at(&self, x: f32, y: f32) -> Option<Hit> {
-        self.hits.iter().rev().find(|(r, _)| inside(*r, x, y)).map(|(_, h)| *h)
+        let from = if matches!(self.popup, Popup::None) && !self.menu_open() { 0 } else { self.modal_from.min(self.hits.len()) };
+        self.hits[from..].iter().rev().find(|(r, _)| inside(*r, x, y)).map(|(_, h)| *h)
     }
 
     fn rect_of(&self, h: Hit) -> Option<R> {
@@ -1729,9 +1712,8 @@ impl Notes {
     fn paint_all(&mut self, cv: &mut Canvas) {
         lite_ui::glass::fill_window(cv, c("palette.panel"));
         self.hits.clear();
-        self.paint_header(cv);
         if self.panes.is_stacked() {
-            let area = (0.0, HEADER, self.w, self.h - HEADER);
+            let area = self.lay.list;
             match self.panes.frame(self.w) {
                 Frame::Still(p) => self.paint_pane(cv, p),
                 Frame::Slide { under, over, dx } => {
@@ -1744,29 +1726,23 @@ impl Notes {
                 }
             }
         } else {
-            self.paint_pane(cv, Pane::List);
             self.paint_pane(cv, Pane::Note);
+            self.paint_pane(cv, Pane::List);
         }
-        if let Some(r) = self.lay.side {
-            self.paint_side(cv, r);
-        }
-        self.paint_popup(cv);
+        self.paint_top(cv);
+        self.modal_from = self.hits.len();
         self.paint_more(cv);
+        self.paint_popup(cv);
         self.pinned.paint_menu(cv, &mut self.text);
         if let Some((fc, _)) = &mut self.chooser {
             fc.paint(cv, &mut self.text);
         }
-        self.paint_toast(cv);
+        self.toast.paint(cv, &mut self.text);
     }
 
     fn paint_pane(&mut self, cv: &mut Canvas, p: Pane) {
         match p {
-            Pane::List => {
-                if let Some(r) = self.lay.list {
-                    self.pinned.paint_row(cv, &mut self.text);
-                    self.paint_list(cv, r);
-                }
-            }
+            Pane::List => self.paint_list(cv),
             Pane::Note => {
                 if let Some(r) = self.lay.note {
                     self.paint_note(cv, r);
@@ -1775,147 +1751,44 @@ impl Notes {
         }
     }
 
+    fn paint_top(&mut self, cv: &mut Canvas) {
+        let views = self.count_labels.clone();
+        let fill = self.fill(&views);
+        let Notes { top, hits, fx, text, title, title_ph, .. } = self;
+        hits.extend(top.hits().map(|(r, h)| (r, h.unwrap_or(Hit::More(TOP)))));
+        let title = if title.is_empty() { title_ph.as_str() } else { title.line(0) };
+        top.paint(cv, text, &fill, Some(Mini { picture: None, title }), self.barred, |h| fx.get(h), fx.get(Hit::More(TOP)));
+    }
+
     /// The open More menu, over everything.
     fn paint_more(&mut self, cv: &mut Canvas) {
-        for which in [BAR, FMT] {
-            if !self.toolbar(which).menu_open() {
-                continue;
-            }
-            let Notes { bar, fmt_bar, text, fx, cur, hits, .. } = self;
-            let tb = if which == FMT { &*fmt_bar } else { &*bar };
-            hits.extend(tb.menu_rows().map(|(r, i)| (r, Hit::MoreRow(which, i as u8))));
-            let hover = |i: usize| fx.get(Hit::MoreRow(which, i as u8));
-            if which == FMT {
-                fmt_bar.paint_menu(cv, text, &format_actions(), hover);
-            } else {
-                let color = cur.as_ref().and_then(|c| note_color(&c.color));
-                let (acts, k) = note_actions_of(cur.as_ref());
-                bar.paint_menu_with(cv, text, &acts[..k], hover, |cv, _, id, x, y, _| match (id, color) {
-                    (Hit::Color, Some(col)) => {
-                        fill_circle(cv, x, y, 6.0, col);
-                        true
-                    }
-                    _ => false,
-                });
-            }
+        if self.top.bar.menu_open() {
+            let views = self.count_labels.clone();
+            let fill = self.fill(&views);
+            let Notes { top, hits, fx, text, .. } = self;
+            hits.extend(top.bar.menu_rows().map(|(r, i)| (r, Hit::MoreRow(TOP, i as u8))));
+            top.paint_menu(cv, text, &fill, |i| fx.get(Hit::MoreRow(TOP, i as u8)));
+        }
+        if self.fmt_bar.menu_open() {
+            let Notes { fmt_bar, hits, fx, text, .. } = self;
+            hits.extend(fmt_bar.menu_rows().map(|(r, i)| (r, Hit::MoreRow(FMT, i as u8))));
+            fmt_bar.paint_menu(cv, text, &format_actions(), |i| fx.get(Hit::MoreRow(FMT, i as u8)));
         }
     }
 
-    fn paint_header(&mut self, cv: &mut Canvas) {
-        let fg = c("palette.text");
-        let dim = c("palette.muted");
-        let cy = HEADER / 2.0;
-        // The window controls come first (lite-ui's chrome).
-        let mut x = chrome::INSET;
-        if self.w < WIDE {
-            let r = (chrome::INSET - 6.0, cy - 17.0, 34.0, 34.0);
-            self.hits.push((r, Hit::SideToggle));
-            IconButton::draw(icons::menu).active(self.side_open).paint(cv, r, self.fx.get(Hit::SideToggle));
-            x = chrome::INSET + 36.0;
-        }
-        if self.titled() {
-            self.text.draw(cv, i18n::t("plugin.notes.widget.notes"), x, cy + 5.5, 16.0, Weight::Medium, fg);
-        }
-        // The search field: icon, text, clear.
-        let s = self.lay.search;
-        if cv.visible(s.0 - 2.0, s.1 - 2.0, s.2 + 4.0, s.3 + 4.0) {
-            let focus = self.focus == Focus::Search;
-            field::frame(cv, s, s.3 / 2.0, focus && !access::elsewhere());
-            icons::search(cv, s.0 + 17.0, s.1 + s.3 / 2.0, 18.0, dim);
-            access::add(cv, s, || access::Info::new(access::Role::Field, i18n::t("plugin.notes.search")).on(focus));
-            let _parts = access::quiet(cv);
-            self.search.paint(cv, &mut self.text, i18n::t("plugin.notes.search"));
-        }
-        if !self.search.is_empty() {
-            let r = (s.0 + s.2 - 30.0, s.1 + 2.0, 28.0, 28.0);
-            self.hits.push((r, Hit::SearchClear));
-            IconButton::new("ui/close").size(16.0).color(dim).paint(cv, r, self.fx.get(Hit::SearchClear));
-        }
-        self.pinned.paint_button(cv);
-        // New note, then Import.
-        let nw = self.new_button_w();
-        let r = (self.w - 12.0 - 34.0 - 8.0 - nw, cy - 16.0, nw, 32.0);
-        self.hits.push((r, Hit::New));
-        self.new_button().paint(cv, &mut self.text, r, self.fx.get(Hit::New));
-        let r = (self.w - 12.0 - 34.0, cy - 17.0, 34.0, 34.0);
-        self.hits.push((r, Hit::Import));
-        IconButton::new("ui/upload").size(19.0).color(dim).paint(cv, r, self.fx.get(Hit::Import));
-        fill_rect(cv, 0.0, HEADER - 1.0, self.w, 1.0, c("notes.line"));
-    }
-
-    /// One sidebar row: registers its hit (the part inside the sidebar) and says
-    /// whether to draw it.
-    fn side_row(&mut self, cv: &Canvas, r: R, row: R, hit: Hit) -> bool {
-        let top = row.1.max(r.1);
-        let bottom = (row.1 + row.3).min(r.1 + r.3);
-        if bottom > top {
-            self.hits.push(((row.0, top, row.2, bottom - top), hit));
-        }
-        cv.visible(row.0, row.1, row.2, row.3)
-    }
-
-    fn paint_side(&mut self, cv: &mut Canvas, r: R) {
-        if self.lay.side_over {
-            // A panel over the list.
-            fill_rect(cv, r.0, r.1, r.2, r.3, c("palette.panel"));
-            fill_rect(cv, r.0 + r.2, r.1, 1.0, r.3, c("control.separator"));
+    /// The column of the notes.
+    fn paint_list(&mut self, cv: &mut Canvas) {
+        let l = self.lay.list;
+        if self.panes.is_stacked() {
+            tone_down(cv, (l.0, l.1, l.2, 190.0));
         } else {
-            fill_rect(cv, r.0 + r.2 - 1.0, r.1, 1.0, r.3, c("notes.line"));
+            parts::side_ground(cv, l);
         }
-        let off = self.side_scroll.offset();
-        let fg = c("palette.text");
-        let dim = c("palette.muted");
-        let accent = c("palette.accent");
-        let active = c("notes.row_active");
-        let (x0, rw) = (r.0 + 8.0, r.2 - 16.0);
-        let mut y = r.1 + 8.0 - off;
-        for (k, v) in ViewId::ALL.into_iter().enumerate() {
-            let row = (x0, y, rw, SIDE_ROW - 2.0);
-            y += SIDE_ROW;
-            let hit = Hit::View(v);
-            if !self.side_row(cv, r, row, hit) {
-                continue;
-            }
-            let on = self.view == v && self.tag.is_none();
-            if on {
-                lite_ui::motion::chosen(cv, row);
-                fill_rrect(cv, row.0, row.1, row.2, row.3, 9.0, active);
-            }
-            widgets::highlight(cv, row, 9.0, 0.08, self.fx.get(hit));
-            let col = if self.view == v { accent } else { fg };
-            let (ix, iy) = (row.0 + 18.0, row.1 + row.3 / 2.0);
-            match v {
-                ViewId::Notes => icons::doc(cv, ix, iy, 18.0, col),
-                ViewId::Pinned => icons::pin(cv, ix, iy, 18.0, col),
-                ViewId::Archive => icons::archive(cv, ix, iy, 18.0, col),
-                ViewId::Trash => icons::trash(cv, ix, iy, 18.0, col),
-            }
-            let count = &self.count_labels[k];
-            let nw = self.text.width(count, 12.0, Weight::Regular);
-            let label = self.text.fit(v.label(), 13.5, Weight::Regular, row.2 - 50.0 - nw);
-            self.text.draw(cv, &label, row.0 + 36.0, iy + 4.8, 13.5, Weight::Regular, fg);
-            let count = &self.count_labels[k];
-            self.text.draw(cv, count, row.0 + row.2 - 10.0 - nw, iy + 4.3, 12.0, Weight::Regular, dim);
+        if let Some(s) = self.lay.search {
+            self.paint_search(cv, s);
         }
-        self.side_scroll.paint_bar(cv, r);
-    }
-
-    fn paint_list(&mut self, cv: &mut Canvas, l: R) {
-        fill_rect(cv, l.0 + l.2 - 1.0, l.1, 1.0, l.3, c("notes.line"));
-        let off = self.list_scroll.offset();
-        let fg = c("palette.text");
-        let dim = c("palette.muted");
-        let trash = self.view == ViewId::Trash;
-        if trash {
-            let r = (l.0 + 14.0, l.1 + 10.0 - off, l.2 - 30.0, 32.0);
-            if r.1 + r.3 > l.1 {
-                self.hits.push((r, Hit::EmptyTrash));
-            }
-            if cv.visible(r.0, r.1, r.2, r.3) {
-                let b = Button::new(i18n::t("plugin.notes.action.emptyTrash"), ButtonKind::Danger).icon(uicons::trash).size(13.0);
-                b.disabled(self.counts[3] == 0).paint(cv, &mut self.text, r, self.fx.get(Hit::EmptyTrash));
-            }
-        }
+        self.pinned.paint_row(cv, &mut self.text);
+        let area = self.lay.rows;
         if self.rows.is_empty() {
             let (title, body) = if !self.search.is_blank() || self.tag.is_some() {
                 ("plugin.notes.empty.noMatch", "plugin.notes.empty.noMatchBody")
@@ -1926,170 +1799,147 @@ impl Notes {
                     _ => ("plugin.notes.empty.notes", "plugin.notes.empty.notesBody"),
                 }
             };
-            self.empty.paint_in(cv, &mut self.text, l, "ui/doc", i18n::t(title), i18n::t(body));
+            self.empty.paint_in(cv, &mut self.text, area, self.view.icon(), i18n::t(title), i18n::t(body));
             return;
         }
+        let off = self.list_scroll.offset();
+        let first = (off / parts::ROW_TWO) as usize;
+        let row = |i: usize| (area.0 + parts::SIDE_PAD, area.1 + i as f32 * parts::ROW_TWO - off, area.2 - 2.0 * parts::SIDE_PAD, parts::ROW_TWO);
         // Row hits, for the rows on screen.
-        let first = self.rows.partition_point(|r| r.y + r.h < off);
         for i in first..self.rows.len() {
-            let y = l.1 + self.rows[i].y - off;
-            if y > l.1 + l.3 {
+            let r = row(i);
+            if r.1 > area.1 + area.3 {
                 break;
             }
-            let top = y.max(l.1);
-            let bottom = (y + self.rows[i].h).min(l.1 + l.3);
+            let top = r.1.max(area.1);
+            let bottom = (r.1 + r.3).min(area.1 + area.3);
             if bottom > top {
-                self.hits.push(((l.0, top, l.2 - 1.0, bottom - top), Hit::Row(i as u16)));
+                self.hits.push(((r.0, top, r.2, bottom - top), Hit::Row(i as u16)));
             }
         }
         let cur = self.cur.as_ref().and_then(|c| c.id.as_deref());
-        let (active, line, mark, faint, hover) = (c("notes.row_active"), c("notes.line"), c("notes.mark"), c("palette.faint"), c("control.hover"));
+        let (mark, muted) = (c("notes.mark"), c("palette.muted"));
+        let trash = self.view == ViewId::Trash;
         let Notes { rows, text, fx, .. } = self;
-        let draw = |cv: &mut Canvas| {
+        let mut draw = |cv: &mut Canvas| {
             for (i, rw) in rows.iter().enumerate().skip(first) {
-                let y = l.1 + rw.y - off;
-                if y > l.1 + l.3 {
+                let r = row(i);
+                if r.1 > area.1 + area.3 {
                     break;
                 }
-                let rr = (l.0, y, l.2 - 1.0, rw.h);
-                if !cv.visible(rr.0, rr.1, rr.2, rr.3 + 1.0) {
+                if !cv.visible(r.0, r.1, r.2, r.3) {
                     continue;
                 }
-                if cur == Some(rw.id.as_str()) {
-                    fill_rect(cv, rr.0, rr.1, rr.2, rr.3, active);
-                }
-                let hv = fx.get(Hit::Row(i as u16));
-                if hv > 0.0 {
-                    fill_rect(cv, rr.0, rr.1, rr.2, rr.3, fade(hover, 0.06 * hv));
-                }
-                fill_rect(cv, rr.0, rr.1 + rr.3, rr.2, 1.0, line);
-                let mut x = l.0 + ROW_PAD;
-                let ty = y + 27.0;
-                if let Some(col) = note_color(&rw.color) {
-                    fill_circle(cv, x + 4.0, ty - 5.0, 4.0, col);
-                    x += 16.0;
-                }
-                let end = text.draw(cv, &rw.title, x, ty, 14.0, Weight::Medium, fg);
+                let on = cur == Some(rw.id.as_str());
+                data::row_ground(cv, r, on, fx.get(Hit::Row(i as u16)));
+                fill_rrect(cv, r.0 + BAR.0, r.1 + BAR.1, BAR.2, BAR.3, theme::current().round(BAR.2 / 2.0).min(BAR.2 / 2.0), bar_color(&rw.color));
+                let x = r.0 + ROW_TEXT;
+                let mut room = r.2 - ROW_TEXT - parts::ROW_PAD;
                 if rw.pinned && !trash {
-                    icons::pin(cv, end + 12.0, ty - 5.0, 14.0, dim);
+                    room -= 18.0;
+                    uicons::pin(cv, r.0 + r.2 - parts::ROW_PAD - 6.0, r.1 + r.3 / 2.0, 14.0, muted);
                 }
-                let mut sy = ty + lite_ui::theme::line(SUB_LH) + 1.0;
-                let sx = l.0 + ROW_PAD;
-                for (s, hits) in &rw.sub {
-                    for &(a, b) in hits {
-                        let hx = sx + text.width(&s[..a], 12.5, Weight::Regular);
-                        let hw = text.width(&s[a..b], 12.5, Weight::Regular);
-                        fill_rrect(cv, hx - 1.0, sy - 12.0, hw + 2.0, 16.0, 3.0, mark);
+                let line = theme::line(20.3);
+                let y = r.1 + r.3 / 2.0;
+                for &(a, b) in &rw.marks {
+                    let hx = x + text.width(&rw.small[..a], parts::SMALL, Weight::Regular);
+                    let hw = text.width(&rw.small[a..b], parts::SMALL, Weight::Regular).min(x + room - hx);
+                    if hw > 0.0 {
+                        fill_rrect(cv, hx - 1.0, y + 2.0, hw + 2.0, line - 4.0, 4.0, mark);
                     }
-                    text.draw(cv, s, sx, sy, 12.5, Weight::Regular, dim);
-                    sy += lite_ui::theme::line(SUB_LH);
                 }
-                text.draw(cv, &rw.meta, sx, y + rw.h - 12.0, 10.5, Weight::Mono, faint);
+                parts::row_text(cv, text, r, x, room, &rw.title, &rw.small, on);
             }
         };
-        if clip_within(cv, l) {
-            let mut draw = draw;
+        if clip_within(cv, area) {
             draw(cv);
         } else {
-            clipped(cv, l, draw);
+            clipped(cv, area, draw);
         }
-        self.list_scroll.paint_bar(cv, l);
+        self.list_scroll.paint_bar(cv, area);
+    }
+
+    /// The search in the column.
+    fn paint_search(&mut self, cv: &mut Canvas, s: R) {
+        let clear = field::search_parts(s, !self.search.is_empty()).clear;
+        if let Some(r) = clear {
+            self.hits.push((r, Hit::SearchClear));
+        }
+        if !cv.visible(s.0 - 2.0, s.1 - 2.0, s.2 + 4.0, s.3 + 4.0) {
+            return;
+        }
+        let focus = self.focus == Focus::Search;
+        let hint = i18n::t("plugin.notes.search");
+        access::add(cv, s, || access::Info::new(access::Role::Field, hint).on(focus));
+        field::search_ground(cv, s, focus && !access::elsewhere(), 0.0);
+        {
+            let _parts = access::quiet(cv);
+            let hint = if self.search.is_empty() { self.text.fit(hint, 13.5, Weight::Regular, self.search.rect().2) } else { String::new() };
+            self.search.paint(cv, &mut self.text, &hint);
+        }
+        if let Some(r) = clear {
+            IconButton::new("ui/close").size(16.0).color(c("palette.muted")).paint(cv, r, self.fx.get(Hit::SearchClear));
+        }
     }
 
     fn paint_note(&mut self, cv: &mut Canvas, n: R) {
-        let dim = c("palette.muted");
-        let Some(cur) = self.cur.as_ref() else {
-            self.empty_note.paint_in(cv, &mut self.text, n, "ui/pencil", i18n::t("plugin.notes.empty.noNote"), i18n::t("plugin.notes.empty.noNoteBody"));
+        tone_down(cv, (n.0, n.1, n.2, TONE_H));
+        if self.cur.is_none() {
+            let area = (n.0, n.1 + top::H, n.2, n.3 - top::H);
+            self.empty_note.paint_in(cv, &mut self.text, area, "ui/pencil", i18n::t("plugin.notes.empty.noNote"), i18n::t("plugin.notes.empty.noNoteBody"));
             return;
-        };
-        let (trashed, archived, color) = (cur.trashed, cur.archived, note_color(&cur.color));
-        let bar = self.lay.bar;
-        let cy = bar.1 + bar.3 / 2.0;
-        if self.panes.is_stacked() {
-            let r = (bar.0 + 6.0, cy - 17.0, 34.0, 34.0);
-            self.hits.push((r, Hit::Back));
-            panes::back_button(cv, r.0 + 17.0, cy, self.fx.get(Hit::Back));
         }
-        if !trashed {
-            let r = self.lay.seg;
-            self.hits.push(((r.0, r.1, r.2 / 2.0, r.3), Hit::Mode(false)));
-            self.hits.push(((r.0 + r.2 / 2.0, r.1, r.2 / 2.0, r.3), Hit::Mode(true)));
-            if cv.visible(r.0, r.1, r.2, r.3) {
-                let icons_only = r.2 < 100.0;
-                let labels = if icons_only { ["", ""] } else { [i18n::t("plugin.notes.mode.write"), i18n::t("plugin.notes.mode.read")] };
-                let fx = &self.fx;
-                widgets::segmented(cv, &mut self.text, r, &labels, self.read_mode as usize, |i| fx.get(Hit::Mode(i == 1)));
-                if icons_only {
-                    let th = theme::current();
-                    let (on, off) = (th.color("palette.on_accent"), th.color("palette.text"));
-                    let (wc, rc) = if self.read_mode { (off, on) } else { (on, off) };
-                    icons::pencil(cv, r.0 + r.2 * 0.25, r.1 + r.3 / 2.0, 17.0, wc);
-                    icons::eye(cv, r.0 + r.2 * 0.75, r.1 + r.3 / 2.0, 18.0, rc);
+        let dy = -self.page_off();
+        // The title as every page has it; written, in its field.
+        if self.focus == Focus::Title || self.title.is_empty() {
+            let at = self.lay.title;
+            cv.shifted(0.0, dy, |cv| {
+                if cv.visible(at.0, at.1, at.2, at.3) {
+                    self.title.paint(cv, &mut self.text, &self.title_ph);
                 }
-            }
-        }
-        // The save status steps back when the pane is narrow.
-        let st = self.lay.status;
-        if cv.visible(st.0, st.1, st.2, st.3) && self.status_shown(bar.2) {
-            let (s, col) = match self.status {
-                Status::None => ("", dim),
-                Status::Saved => (i18n::t("plugin.notes.status.saved"), dim),
-                Status::Error => (i18n::t("plugin.notes.status.error"), c("palette.danger")),
-            };
-            if !s.is_empty() {
-                let s = self.text.fit(&s.to_uppercase(), 10.5, Weight::Mono, st.2);
-                self.text.draw(cv, &s, st.0, st.1 + 14.0, 10.5, Weight::Mono, col);
-            }
-        }
-        // The actions, then the formatting row: what does not fit folds into More.
-        {
-            let Notes { bar, fmt_bar, hits, .. } = self;
-            hits.extend(bar.hits().map(|(r, h)| (r, h.unwrap_or(Hit::More(BAR)))));
-            hits.extend(fmt_bar.hits().map(|(r, h)| (r, h.unwrap_or(Hit::More(FMT)))));
-        }
-        {
-            let accent = c("palette.accent");
-            let (acts, k) = note_actions_of(self.cur.as_ref());
-            let Notes { bar, text, fx, .. } = self;
-            bar.paint_with(cv, text, &acts[..k], |h| fx.get(h), fx.get(Hit::More(BAR)), |cv, _, id, x, y, fg| match id {
-                Hit::Color => {
-                    match color {
-                        Some(col) => fill_circle(cv, x, y, 8.0, col),
-                        None => icons::palette(cv, x, y, 20.0, fg),
-                    }
-                    true
-                }
-                Hit::Archive => {
-                    icons::archive(cv, x, y, 20.0, if archived { accent } else { fg });
-                    true
-                }
-                _ => false,
             });
+        } else {
+            self.head.paint(cv, &mut self.text, dy);
         }
+        self.paint_meta(cv, dy);
         if let Some(f) = self.lay.fmt {
-            let Notes { fmt_bar, text, fx, .. } = self;
-            fmt_bar.paint(cv, text, &format_actions(), |h| fx.get(h), fx.get(Hit::More(FMT)));
-            fill_rect(cv, n.0, f.1 + f.3, n.2, 1.0, c("notes.line"));
-        }
-        // The page: colour stripe, title, meta, source and rendered note.
-        if let Some(col) = color {
-            let s = self.lay.stripe;
-            fill_rrect(cv, s.0, s.1, s.2, s.3, 1.5, col);
-        }
-        self.title.paint(cv, &mut self.text, &self.title_ph);
-        let m = self.lay.meta;
-        if cv.visible(m.0, m.1, m.2, m.3) && !self.meta.is_empty() {
-            let s = self.text.fit(&self.meta, 12.0, Weight::Regular, m.2);
-            self.text.draw(cv, &s, m.0, m.1 + 13.0, 12.0, Weight::Regular, dim);
+            let Notes { fmt_bar, text, fx, hits, .. } = self;
+            hits.extend(fmt_bar.hits().map(|(r, h)| (r, h.unwrap_or(Hit::More(FMT)))));
+            if cv.visible(f.0, f.1, f.2, f.3) {
+                fmt_bar.paint(cv, text, &format_actions(), |h| fx.get(h), fx.get(Hit::More(FMT)));
+            }
         }
         if self.lay.body.is_some() {
             self.body.paint(cv, &mut self.text, i18n::t("plugin.notes.editor.placeholder"));
         }
         if let Some(p) = self.lay.preview {
-            if self.lay.body.is_some() {
-                fill_rect(cv, p.0 - 16.0, p.1, 1.0, p.3, c("notes.line"));
-            }
             self.paint_preview(cv, p);
+        }
+    }
+
+    /// When the note changed and its tags; while it is written, whether it is saved.
+    fn paint_meta(&mut self, cv: &mut Canvas, dy: f32) {
+        let m = self.lay.meta;
+        let y = m.1 + dy;
+        if !cv.visible(m.0, y, m.2, m.3) {
+            return;
+        }
+        let muted = c("palette.muted");
+        let (status, ink) = match self.status {
+            Status::Saved if !self.reading() => (i18n::t("plugin.notes.status.saved"), muted),
+            Status::Error => (i18n::t("plugin.notes.status.error"), c("palette.danger")),
+            _ => ("", muted),
+        };
+        let base = baseline(y, m.3, parts::SMALL);
+        let kept = if status.is_empty() { 0.0 } else { self.text.width(status, parts::SMALL, Weight::Regular) + 16.0 };
+        let s = self.text.fit(&self.meta, parts::SMALL, Weight::Regular, (m.2 - kept).max(0.0));
+        let end = self.text.draw(cv, &s, m.0, base, parts::SMALL, Weight::Regular, muted);
+        if !status.is_empty() {
+            let mut x = m.0;
+            if !s.is_empty() {
+                x = self.text.draw(cv, " · ", end, base, parts::SMALL, Weight::Regular, muted);
+            }
+            self.text.draw(cv, status, x, base, parts::SMALL, Weight::Regular, ink);
         }
     }
 
@@ -2097,19 +1947,18 @@ impl Notes {
         if !cv.visible(r.0, r.1, r.2, r.3) {
             return;
         }
-        let off = self.preview_scroll.offset();
+        let at = self.text_origin();
+        let maxw = self.lay.text_w.max(60.0);
         let Notes { preview, text, .. } = self;
         let Some(p) = preview.as_ref() else { return };
-        let maxw = (r.2 - 10.0).max(60.0);
-        let draw = |cv: &mut Canvas| {
+        let mut draw = |cv: &mut Canvas| {
             if p.lines.is_empty() {
-                text.draw(cv, i18n::t("plugin.notes.editor.emptyPreview"), r.0, r.1 + 16.0 - off, md::SIZE, Weight::Regular, c("palette.muted"));
+                text.draw(cv, i18n::t("plugin.notes.editor.emptyPreview"), at.0, baseline(at.1, theme::line(md::PAGE.lh), md::PAGE.size), md::PAGE.size, Weight::Regular, c("palette.muted"));
             } else {
-                md::paint(cv, text, &p.lines, (r.0, r.1 - off), r, maxw, &md::Colors::current());
+                md::paint(cv, text, &p.lines, at, r, maxw, &md::Colors::current(), &md::PAGE);
             }
         };
         if clip_within(cv, r) {
-            let mut draw = draw;
             draw(cv);
         } else {
             clipped(cv, r, draw);
@@ -2121,7 +1970,11 @@ impl Notes {
     fn preview_hit(&self, x: f32, y: f32) -> Option<PreviewHit> {
         let r = self.lay.preview?;
         let p = self.preview.as_ref()?;
-        match md::hit(&p.lines, x - r.0, y - r.1 + self.preview_scroll.offset())? {
+        if !inside(r, x, y) {
+            return None;
+        }
+        let (ox, oy) = self.text_origin();
+        match md::hit(&p.lines, x - ox, y - oy, &md::PAGE)? {
             md::Hit::Task(line) => Some(PreviewHit::Task(line)),
             md::Hit::Link(l) => p.links.get(l as usize).map(|u| PreviewHit::Link(u.clone())),
             md::Hit::Tag(t) => p.tags.get(t as usize).map(|t| PreviewHit::Tag(t.clone())),
@@ -2129,8 +1982,8 @@ impl Notes {
     }
 
     fn paint_popup(&mut self, cv: &mut Canvas) {
-        let panel = c("palette.panel");
-        match &self.popup {
+        let Notes { popup, hits, fx, text, cur, .. } = self;
+        match popup {
             Popup::None => {}
             Popup::Color(anchor) => {
                 let (cols, size, gap) = (5usize, 28.0, 8.0);
@@ -2138,98 +1991,61 @@ impl Notes {
                 let ph = 2.0 * size + gap + 24.0;
                 let x = (anchor.0 + anchor.2 - pw).clamp(8.0, self.w - pw - 8.0).round();
                 let r = (x, anchor.1 + anchor.3 + 4.0, pw, ph);
-                widgets::card(cv, r, 14.0, panel);
-                let cur = self.cur.as_ref().map_or("", |n| n.color.as_str());
+                widgets::card(cv, r, 14.0, c("control.menu"));
+                let cur = cur.as_ref().map_or("", |n| n.color.as_str());
                 for (i, (name, rgb)) in COLORS.iter().enumerate() {
                     let (col, row) = (i % cols, i / cols);
                     let sr = (r.0 + 12.0 + col as f32 * (size + gap), r.1 + 12.0 + row as f32 * (size + gap), size, size);
-                    self.hits.push((sr, Hit::Swatch(i as u8)));
+                    hits.push((sr, Hit::Swatch(i as u8)));
                     let color = (!name.is_empty()).then(|| rgba(rgb.0, rgb.1, rgb.2, 1.0));
-                    lite_ui::swatches::dot(cv, sr, color, *name == cur, self.fx.get(Hit::Swatch(i as u8)));
+                    lite_ui::swatches::dot(cv, sr, color, *name == cur, fx.get(Hit::Swatch(i as u8)));
                 }
             }
-            Popup::Menu { items, r, .. } => {
-                widgets::card(cv, *r, 12.0, panel);
-                for (i, it) in items.iter().enumerate() {
-                    let ir = (r.0 + 6.0, r.1 + 6.0 + i as f32 * 34.0, r.2 - 12.0, 32.0);
-                    self.hits.push((ir, Hit::MenuItem(i as u8)));
-                    widgets::highlight(cv, ir, 8.0, 0.1, self.fx.get(Hit::MenuItem(i as u8)));
-                    let col = if it.danger { c("palette.danger") } else { c("palette.text") };
-                    self.text.draw(cv, it.label, ir.0 + 12.0, ir.1 + 21.0, 13.5, Weight::Regular, col);
-                }
-            }
-            Popup::Confirm { msg, ok, .. } => {
-                fill_rect(cv, 0.0, 0.0, self.w, self.h, fade(c("palette.shade"), 0.35));
-                let pw = (self.w - 32.0).min(380.0).round();
-                let lines = wrap_lines(&self.text, msg, 14.5, Weight::Regular, pw - 40.0, 4);
-                let ph = 24.0 + lines.len() as f32 * 21.0 + 24.0 + 36.0 + 20.0;
-                let r = (((self.w - pw) / 2.0).round(), ((self.h - ph) / 2.0).round(), pw, ph);
-                widgets::card(cv, r, 16.0, panel);
-                let mut y = r.1 + 24.0 + 15.0;
-                for &(a, b, _) in &lines {
-                    self.text.draw(cv, &msg[a..b], r.0 + 20.0, y, 14.5, Weight::Regular, c("palette.text"));
-                    y += 21.0;
-                }
-                let by = r.1 + r.3 - 20.0 - 36.0;
-                let bw = ((pw - 40.0 - 10.0) / 2.0).round();
-                let cancel = (r.0 + 20.0, by, bw, 36.0);
-                let okr = (r.0 + r.2 - 20.0 - bw, by, bw, 36.0);
-                self.hits.push((cancel, Hit::ConfirmCancel));
-                self.hits.push((okr, Hit::ConfirmOk));
-                widgets::button(cv, &mut self.text, cancel, i18n::t("plugin.notes.confirm.cancel"), widgets::ButtonKind::Secondary, self.fx.get(Hit::ConfirmCancel));
-                let th = theme::current();
-                let bg = mix(th.color("palette.danger"), th.color("palette.text"), 0.12 * self.fx.get(Hit::ConfirmOk));
-                fill_rrect(cv, okr.0, okr.1, okr.2, okr.3, th.num("style.control_radius").min(18.0), bg);
-                let label = self.text.fit(ok, 14.0, Weight::Medium, okr.2 - 16.0);
-                let lw = self.text.width(&label, 14.0, Weight::Medium);
-                self.text.draw(cv, &label, (okr.0 + (okr.2 - lw) / 2.0).round(), okr.1 + 23.0, 14.0, Weight::Medium, rgba(255, 255, 255, 1.0));
+            Popup::Menu { menu, .. } => menu.paint(cv, text),
+            Popup::Confirm { ask, .. } => {
+                hits.push((ask.cancel_r, Hit::ConfirmCancel));
+                hits.push((ask.ok_r, Hit::ConfirmOk));
+                ask.paint(cv, text, (0.0, 0.0, self.w, self.h), [fx.get(Hit::ConfirmCancel), fx.get(Hit::ConfirmOk)]);
             }
         }
-    }
-
-    fn paint_toast(&mut self, cv: &mut Canvas) {
-        let Some(r) = self.toast_rect() else { return };
-        if !cv.visible(r.0 - 12.0, r.1 - 12.0, r.2 + 24.0, r.3 + 24.0) {
-            return;
-        }
-        let Some((msg, _, error)) = &self.toast else { return };
-        widgets::card(cv, r, r.3 / 2.0, c("notes.toast"));
-        let col = if *error { c("palette.danger") } else { c("palette.text") };
-        let s = self.text.fit(msg, 13.0, Weight::Regular, r.2 - 34.0);
-        self.text.draw(cv, &s, r.0 + 18.0, r.1 + 24.0, 13.0, Weight::Regular, col);
     }
 
     // ---------- Input ----------
 
-    fn open_menu(&mut self, cx: &mut Cx<Self>, items: Vec<MenuItem>, target: Option<String>, at: (f32, f32), above: f32) {
-        let mw = items.iter().map(|i| self.text.width(i.label, 13.5, Weight::Regular)).fold(150.0, f32::max) + 40.0;
-        let mh = items.len() as f32 * 34.0 + 12.0;
-        let x = at.0.clamp(8.0, (self.w - mw - 8.0).max(8.0));
-        let y = if at.1 + mh > self.h - 8.0 { (above - mh - 4.0).max(8.0) } else { at.1 };
-        self.popup = Popup::Menu { items, target, r: (x.round(), y.round(), mw.round(), mh) };
+    /// The right-click menu of a row.
+    fn row_menu(&mut self, cx: &mut Cx<Self>, i: usize) {
+        let Some(row) = self.rows.get(i) else { return };
+        let item = |act: Act, icon: &'static str, key: &str| {
+            let id = Act::ALL.iter().position(|a| *a == act).unwrap_or(0) as u32;
+            menu::Entry::Item(menu::Item { danger: matches!(act, Act::Delete | Act::Purge), ..menu::Item::new(id, i18n::t(key), icon) })
+        };
+        let entries = if self.view == ViewId::Trash {
+            vec![item(Act::Restore, "ui/undo", "plugin.notes.action.restore"), item(Act::Purge, "ui/trash", "plugin.notes.action.purge")]
+        } else {
+            vec![
+                item(Act::Pin, "ui/pin", if row.pinned { "plugin.notes.action.unpin" } else { "plugin.notes.action.pin" }),
+                item(Act::Archive, "ui/archive", if row.archived { "plugin.notes.action.unarchive" } else { "plugin.notes.action.archive" }),
+                item(Act::ExportMd, "ui/download", "plugin.notes.export.markdown"),
+                item(Act::CopyMd, "ui/copy", "plugin.notes.export.copy"),
+                menu::Entry::Separator,
+                item(Act::Delete, "ui/trash", "plugin.notes.action.delete"),
+            ]
+        };
+        let (x, y) = self.pointer;
+        let menu = ContextMenu::at(&self.text, entries, x, y, (self.w, self.h));
+        self.popup = Popup::Menu { menu, target: row.id.clone() };
         self.fx.reset();
         cx.mark(self.id);
     }
 
-    /// The right-click menu of a row.
-    fn row_menu(&mut self, cx: &mut Cx<Self>, i: usize) {
-        let Some(row) = self.rows.get(i) else { return };
-        let id = row.id.clone();
-        let t = i18n::t;
-        let item = |key: &'static str, act: Act, danger: bool| MenuItem { label: t(key), act, danger };
-        let items = if self.view == ViewId::Trash {
-            vec![item("plugin.notes.action.restore", Act::Restore, false), item("plugin.notes.action.purge", Act::Purge, true)]
-        } else {
-            vec![
-                item(if row.pinned { "plugin.notes.action.unpin" } else { "plugin.notes.action.pin" }, Act::Pin, false),
-                item(if row.archived { "plugin.notes.action.unarchive" } else { "plugin.notes.action.archive" }, Act::Archive, false),
-                item("plugin.notes.export.markdown", Act::ExportMd, false),
-                item("plugin.notes.export.copy", Act::CopyMd, false),
-                item("plugin.notes.action.delete", Act::Delete, true),
-            ]
-        };
-        let (x, y) = self.pointer;
-        self.open_menu(cx, items, Some(id), (x, y), y);
+    /// What was chosen in the right-click menu.
+    fn menu_chose(&mut self, cx: &mut Cx<Self>, id: u32) {
+        cx.mark(self.id);
+        if let Popup::Menu { target, .. } = std::mem::replace(&mut self.popup, Popup::None) {
+            if let Some(act) = Act::ALL.get(id as usize) {
+                self.menu_act(cx, *act, Some(target));
+            }
+        }
     }
 
     fn menu_act(&mut self, cx: &mut Cx<Self>, act: Act, target: Option<String>) {
@@ -2253,14 +2069,11 @@ impl Notes {
 
     fn press(&mut self, cx: &mut Cx<Self>, hit: Hit) {
         match hit {
-            Hit::Close => self.quit(cx),
             Hit::New => self.new_note(cx),
             Hit::Import => self.ask_import(cx),
-            Hit::SideToggle => {
-                // Stacked, the drawer opens over the list.
-                self.panes.reset();
-                self.side_open = !self.side_open;
-                self.relayout(cx);
+            Hit::Search => self.find(cx),
+            Hit::Tags => {
+                self.tags_did(cx, Took { used: true, event: Some(TagEvent::Open), mark: None });
             }
             Hit::SearchClear => {
                 self.search.set_text("", &self.text);
@@ -2277,10 +2090,7 @@ impl Notes {
             }
             Hit::EmptyTrash => {
                 if self.counts[3] > 0 {
-                    let msg = i18n::t("plugin.notes.confirm.emptyTrash").to_string();
-                    self.popup = Popup::Confirm { msg, ok: i18n::t("plugin.notes.action.emptyTrash"), act: Confirm::EmptyTrash };
-                    self.fx.reset();
-                    cx.mark(self.id);
+                    self.ask(cx, i18n::t("plugin.notes.confirm.emptyTrash").to_string(), "plugin.notes.action.emptyTrash", Confirm::EmptyTrash);
                 }
             }
             Hit::Back => {
@@ -2290,42 +2100,24 @@ impl Notes {
                 self.set_focus(cx, Focus::None);
                 self.drop_if_empty(id);
                 self.load_list(cx);
-                self.relayout(cx);
             }
-            Hit::Mode(read) => self.set_mode(cx, read),
+            Hit::Mode(read) => self.set_mode(cx, read, true),
             Hit::Pin => self.toggle_pin(cx, None),
             Hit::Color => {
-                if let Some(r) = self.tool_anchor(Hit::Color) {
+                if let Some(r) = self.top.rect_of(Hit::Color).or(self.more_rect()) {
                     self.popup = Popup::Color(r);
                     self.fx.reset();
                     cx.mark(self.id);
                 }
             }
             Hit::Archive => self.toggle_archive(cx, None),
-            Hit::Export => {
-                if let Some(r) = self.tool_anchor(Hit::Export) {
-                    let t = i18n::t;
-                    let items = vec![
-                        MenuItem { label: t("plugin.notes.export.markdown"), act: Act::ExportMd, danger: false },
-                        MenuItem { label: t("plugin.notes.export.copy"), act: Act::CopyMd, danger: false },
-                    ];
-                    self.open_menu(cx, items, None, (r.0 + r.2 - 220.0, r.1 + r.3 + 4.0), r.1);
-                }
-            }
+            Hit::ExportMd => self.export_md(cx, None),
+            Hit::CopyMd => self.copy_md(cx, None),
             Hit::Delete => self.trash_note(cx, None),
             Hit::Restore => self.restore_note(cx, None),
             Hit::Purge => self.ask_purge(cx, None),
             Hit::Format(f) => self.format(cx, f),
             Hit::Swatch(i) => self.set_color(cx, i as usize),
-            Hit::MenuItem(i) => {
-                let popup = std::mem::replace(&mut self.popup, Popup::None);
-                cx.mark(self.id);
-                if let Popup::Menu { items, target, .. } = popup {
-                    if let Some(it) = items.get(i as usize) {
-                        self.menu_act(cx, it.act, target);
-                    }
-                }
-            }
             Hit::ConfirmOk => {
                 let popup = std::mem::replace(&mut self.popup, Popup::None);
                 cx.mark(self.id);
@@ -2345,8 +2137,8 @@ impl Notes {
                 let act = if which == FMT {
                     self.fmt_bar.menu_action(&format_actions(), i as usize)
                 } else {
-                    let (acts, k) = self.note_actions();
-                    self.bar.menu_action(&acts[..k], i as usize)
+                    let views = self.count_labels.clone();
+                    self.top.menu_action(&self.fill(&views), i as usize)
                 };
                 self.close_more(cx);
                 if let Some(h) = act {
@@ -2368,14 +2160,16 @@ impl Notes {
         };
         let id = self.rows[i].id.clone();
         self.open_note(cx, &id);
-        if let Some(i) = self.rows.iter().position(|r| r.id == id) {
-            let (top, bottom) = (self.rows[i].y, self.rows[i].y + self.rows[i].h);
-            if self.list_scroll.reveal(top, bottom) {
-                if let Some(l) = self.lay.list {
-                    cx.mark_area(self.id, l);
-                }
-            }
+        if self.reveal_row(&id) {
+            cx.mark_area(self.id, self.lay.list);
         }
+    }
+
+    /// Scrolls the column to note `id`; whether it moved.
+    fn reveal_row(&mut self, id: &str) -> bool {
+        let Some(i) = self.rows.iter().position(|r| r.id == id) else { return false };
+        let y = i as f32 * parts::ROW_TWO;
+        self.list_scroll.reveal(y, y + parts::ROW_TWO)
     }
 
     /// A key for the body: list and formatting keys first, then the editor.
@@ -2414,7 +2208,8 @@ impl Notes {
             return;
         }
         if k.code == keys::code::ESC {
-            return self.set_focus(cx, Focus::None);
+            // Back to the page it was written from.
+            return if self.opens_read { self.set_mode(cx, true, false) } else { self.set_focus(cx, Focus::None) };
         }
         let ev = self.body.key(k, &self.text);
         self.ta_event(cx, Focus::Body, ev);
@@ -2442,7 +2237,8 @@ impl Notes {
         match f {
             Focus::Search => {
                 self.search_at = Some(Instant::now() + SEARCH_DELAY);
-                cx.mark_area(self.id, self.lay.search);
+                // The clear button comes and goes.
+                self.relayout(cx);
             }
             Focus::Title | Focus::Body => self.on_edit(cx),
             Focus::None => {}
@@ -2459,7 +2255,7 @@ impl Notes {
 }
 
 impl Notes {
-    /// The top bar's window menu: the sidebar's views, New and Import, then
+    /// The top bar's window menu: the views, New and Import, then
     /// the open note's actions.
     fn menu_list(&self) -> Vec<(Hit, chrome::MenuEntry)> {
         let mut v: Vec<(Hit, chrome::MenuEntry)> = ViewId::ALL
@@ -2468,10 +2264,13 @@ impl Notes {
             .collect();
         v.push((Hit::New, chrome::MenuEntry::action(0, i18n::t("plugin.notes.action.new"), Some("ui/plus"))));
         v.push((Hit::Import, chrome::MenuEntry::action(0, i18n::t("plugin.notes.action.import"), Some("ui/upload"))));
-        let (acts, n) = note_actions_of(self.cur.as_ref());
-        v.extend(chrome::from_actions(&acts[..n]));
+        v.push((Hit::Search, chrome::MenuEntry::action(0, i18n::t("plugin.notes.search"), Some("ui/search"))));
+        if self.view == ViewId::Trash {
+            v.push((Hit::EmptyTrash, chrome::MenuEntry::action(0, i18n::t("plugin.notes.action.emptyTrash"), Some("ui/trash")).disabled(self.counts[3] == 0)));
+        }
+        v.extend(chrome::from_actions(&note_actions_of(self.cur.as_ref(), self.read_mode)));
         // The formatting row, while a note can be written.
-        if n > 2 {
+        if self.cur.as_ref().is_some_and(|c| !c.trashed) {
             v.extend(chrome::from_actions(&format_actions()));
         }
         use chrome::{Spot, Title};
@@ -2479,8 +2278,10 @@ impl Notes {
             Hit::View(_) => Spot::new(Title::View),
             Hit::New => Spot::new(Title::File).keys("Ctrl+N"),
             Hit::Import => Spot::new(Title::File).line(),
-            Hit::Export => Spot::new(Title::File),
-            Hit::Delete | Hit::Purge => Spot::new(Title::Edit).line(),
+            Hit::ExportMd | Hit::CopyMd => Spot::new(Title::File),
+            Hit::Mode(_) => Spot::new(Title::View).line(),
+            Hit::Search => Spot::new(Title::Edit).keys("Ctrl+F"),
+            Hit::Delete | Hit::Purge | Hit::EmptyTrash => Spot::new(Title::Edit).line(),
             Hit::Format(f) => {
                 let s = Spot::new(Title::Format);
                 match f {
@@ -2496,6 +2297,10 @@ impl Notes {
         })
     }
 }
+
+/// The view that shows, when it is not the notes, is a tag over the rows like the others:
+/// its cross goes back.
+const VIEW_TAG: &str = "view:";
 
 fn note_tag(t: &str) -> Tag {
     Tag::new(format!("tag:{t}"), format!("#{t}"), "")
@@ -2531,15 +2336,25 @@ impl App for Notes {
         self.paint_all(cv);
     }
 
-    fn configured(&mut self, _cx: &mut Cx<Self>, _id: Id, w: u32, h: u32) {
-        if w as f32 != self.w {
-            // The drawer belongs to the layout it was opened in.
-            self.side_open = false;
-        }
+    fn configured(&mut self, cx: &mut Cx<Self>, _id: Id, w: u32, h: u32) {
+        let first = self.w < 1.0;
         self.w = w as f32;
         self.h = h as f32;
         self.panes.resize(self.w);
-        self.layout();
+        self.close_more(cx);
+        // Where there is room beside the list, its first note is there from the start.
+        if first && !self.panes.is_stacked() && self.cur.is_none() {
+            let note = self.rows.first().and_then(|r| store::get(&self.db, USER, &r.id).ok().flatten());
+            if note.is_some() {
+                self.set_current(cx, note.as_ref());
+            }
+        }
+        self.relayout(cx);
+        self.toast.place(&self.text, self.w, self.h);
+        match &mut self.popup {
+            Popup::Confirm { ask, .. } => ask.layout(&self.text, self.w, self.h),
+            p => *p = Popup::None,
+        }
         self.pinned.resize((self.w, self.h));
         if let Some((fc, _)) = &mut self.chooser {
             fc.layout(&self.text, self.w, self.h);
@@ -2558,11 +2373,10 @@ impl App for Notes {
         if let Pointer::Enter { x, y } | Pointer::Motion { x, y } = ev {
             self.pointer = (x, y);
         }
-        let free = matches!(self.popup, Popup::None) && !self.bar.menu_open() && !self.fmt_bar.menu_open() && !self.panes.running() && self.drag == Focus::None;
-        let covered = self.lay.side.filter(|_| self.lay.side_over).is_some_and(|s| inside(s, self.pointer.0, self.pointer.1));
-        if self.pinned.is_open() || free && !covered {
+        let free = matches!(self.popup, Popup::None) && !self.menu_open() && !self.panes.running() && self.drag == Focus::None;
+        if self.pinned.is_open() || free {
             // The row belongs to the list: not there while a note covers it.
-            self.pinned.view = if self.pane_live(Pane::List) { R::default() } else { (0.0, 0.0, self.w, HEADER) };
+            self.pinned.view = if self.pane_live(Pane::List) { R::default() } else { (0.0, 0.0, 1.0, 1.0) };
             let took = self.pinned.pointer(&self.text, ev, Some(self.pointer), (self.w, self.h));
             if self.tags_did(cx, took) {
                 return;
@@ -2582,6 +2396,12 @@ impl App for Notes {
                         if let Some(r) = ta.take_damage() {
                             cx.mark_area(id, r);
                         }
+                    }
+                    return;
+                }
+                if let Popup::Menu { menu, .. } = &mut self.popup {
+                    if menu.pointer(&self.text, x, y) {
+                        cx.mark_area(id, inflate(menu.area(), 14.0));
                     }
                     return;
                 }
@@ -2605,7 +2425,7 @@ impl App for Notes {
                     cx.mark(id);
                     return;
                 }
-                if self.bar.menu_open() || self.fmt_bar.menu_open() {
+                if self.menu_open() {
                     match self.hit_at(x, y) {
                         Some(h @ Hit::MoreRow(..)) if button == BTN_LEFT => self.press(cx, h),
                         _ => {
@@ -2614,9 +2434,20 @@ impl App for Notes {
                     }
                     return;
                 }
+                if let Popup::Menu { menu, .. } = &mut self.popup {
+                    match menu.click(&self.text, x, y) {
+                        Click::Item(i) => self.menu_chose(cx, i),
+                        Click::Inside => {}
+                        Click::Outside => {
+                            self.popup = Popup::None;
+                            cx.mark(id);
+                        }
+                    }
+                    return;
+                }
                 if !matches!(self.popup, Popup::None) {
                     match self.hit_at(x, y) {
-                        Some(h @ (Hit::Swatch(_) | Hit::MenuItem(_) | Hit::ConfirmOk | Hit::ConfirmCancel)) if button == BTN_LEFT => self.press(cx, h),
+                        Some(h @ (Hit::Swatch(_) | Hit::ConfirmOk | Hit::ConfirmCancel)) if button == BTN_LEFT => self.press(cx, h),
                         _ => {
                             self.popup = Popup::None;
                             cx.mark(id);
@@ -2630,10 +2461,15 @@ impl App for Notes {
                     }
                     return;
                 }
-                let side_cover = self.lay.side.filter(|_| self.lay.side_over).is_some_and(|s| inside(s, x, y));
-                let note_open = self.cur.is_some() && self.lay.note.is_some() && !side_cover && self.pane_live(Pane::Note);
+                let note_open = self.cur.is_some() && self.lay.note.is_some() && self.pane_live(Pane::Note);
+                let off = self.page_off();
+                let t = self.lay.title;
                 // The editors take the presses inside them.
-                let editors = [(Focus::Search, self.lay.search, true), (Focus::Title, self.lay.title, note_open), (Focus::Body, self.lay.body.unwrap_or_default(), note_open)];
+                let editors = [
+                    (Focus::Search, self.lay.search.unwrap_or_default(), self.pane_live(Pane::List)),
+                    (Focus::Title, (t.0, t.1 - off, t.2, t.3), note_open),
+                    (Focus::Body, self.lay.body.unwrap_or_default(), note_open),
+                ];
                 let hit = self.hit_at(x, y);
                 if let Some(&(f, _, _)) = editors.iter().find(|(_, r, ok)| *ok && r.2 > 0.0 && inside(*r, x, y)) {
                     if hit.is_none() {
@@ -2644,6 +2480,8 @@ impl App for Notes {
                             Focus::Title => title,
                             _ => body,
                         };
+                        // The page went back to its top for the title.
+                        let y = if f == Focus::Title { y + off } else { y };
                         ta.press(x, y, false, text);
                         if let Some(r) = ta.take_damage() {
                             cx.mark_area(id, r);
@@ -2652,46 +2490,62 @@ impl App for Notes {
                         return;
                     }
                 }
-                if let Some(ph) = self.lay.preview.filter(|r| inside(*r, x, y) && !side_cover && self.pane_live(Pane::Note)).and_then(|_| self.preview_hit(x, y)) {
-                    match ph {
-                        PreviewHit::Task(line) => self.toggle_task(cx, line),
-                        PreviewHit::Link(url) => open_link(&url),
-                        PreviewHit::Tag(t) => self.set_tag(cx, Some(t)),
+                if hit.is_none() && note_open {
+                    match self.preview_hit(x, y) {
+                        Some(PreviewHit::Task(line)) => return self.toggle_task(cx, line),
+                        Some(PreviewHit::Link(url)) => return open_link(&url),
+                        Some(PreviewHit::Tag(t)) => return self.set_tag(cx, Some(t)),
+                        None => {}
                     }
-                    return;
+                    let (ox, oy) = self.text_origin();
+                    let trashed = self.cur.as_ref().is_some_and(|c| c.trashed);
+                    if self.reading() && !trashed && y >= oy.max(top::H) && x >= ox && x <= ox + self.lay.text_w {
+                        return self.write_at(cx, x, y);
+                    }
                 }
                 match hit {
                     Some(h) => self.press(cx, h),
-                    // The header stands for a title bar: dragging it moves the window.
-                    None if y < HEADER => cx.begin_move(id),
-                    None => {
-                        if self.lay.side_over && !side_cover {
-                            self.side_open = false;
-                            self.relayout(cx);
-                        } else if self.focus == Focus::Search {
-                            self.set_focus(cx, Focus::None);
-                        }
-                    }
+                    // The top stands for a title bar: dragging it moves the window.
+                    None if y < top::H => cx.begin_move(id),
+                    None if self.focus == Focus::Search => self.set_focus(cx, Focus::None),
+                    None => {}
                 }
             }
             Pointer::Scroll { dy } => {
                 let (x, y) = self.pointer;
-                if let Some(s) = self.lay.side.filter(|r| inside(*r, x, y)) {
-                    if self.side_scroll.by(dy) {
-                        cx.mark_area(id, s);
+                if let Popup::Menu { menu, .. } = &mut self.popup {
+                    if menu.scroll(x, y, dy) {
+                        cx.mark_area(id, inflate(menu.area(), 14.0));
                     }
-                } else if let Some(l) = self.lay.list.filter(|r| inside(*r, x, y) && self.pane_live(Pane::List)) {
+                    return;
+                }
+                if self.menu_open() {
+                    if self.top.bar.scroll_menu(dy) || self.fmt_bar.scroll_menu(dy) {
+                        cx.mark(id);
+                    }
+                    return;
+                }
+                if !matches!(self.popup, Popup::None) {
+                    return;
+                }
+                if inside(self.lay.list, x, y) && self.pane_live(Pane::List) {
                     if self.list_scroll.by(dy) {
-                        cx.mark_area(id, l);
+                        cx.mark_area(id, self.lay.rows);
                     }
-                } else if let Some(b) = self.lay.body.filter(|r| inside(*r, x, y)) {
+                    return;
+                }
+                if !self.pane_live(Pane::Note) || self.cur.is_none() {
+                    return;
+                }
+                if let Some(b) = self.lay.body.filter(|r| inside(*r, x, y)) {
                     if self.body.scroll_by(dy) {
                         cx.mark_area(id, b);
                     }
-                } else if let Some(p) = self.lay.preview.filter(|r| inside(*r, x, y)) {
-                    if self.preview_scroll.by(dy) {
-                        cx.mark_area(id, p);
+                } else if self.lay.preview.is_some_and(|r| inside(r, x, y)) && self.preview_scroll.by(dy) {
+                    if self.reading() && self.focus == Focus::Title {
+                        self.set_focus(cx, Focus::None);
                     }
+                    self.mark_scrolled(cx);
                 }
             }
             _ => {}
@@ -2714,6 +2568,18 @@ impl App for Notes {
         if k.code == keys::code::ESC && self.close_more(cx) {
             return;
         }
+        if let Popup::Menu { menu, .. } = &mut self.popup {
+            match menu.key(&self.text, &k) {
+                Nav::Item(i) => self.menu_chose(cx, i),
+                Nav::Moved => cx.mark(self.id),
+                Nav::Close => {
+                    self.popup = Popup::None;
+                    cx.mark(self.id);
+                }
+                Nav::Before | Nav::After | Nav::None => {}
+            }
+            return;
+        }
         if !matches!(self.popup, Popup::None) {
             match k.code {
                 keys::code::ESC => {
@@ -2730,7 +2596,7 @@ impl App for Notes {
             match letter {
                 Some('n') if !k.shift => return self.new_note(cx),
                 Some('f') => {
-                    self.set_focus(cx, Focus::Search);
+                    self.find(cx);
                     self.search.select_all(&self.text);
                     if let Some(r) = self.search.take_damage() {
                         cx.mark_area(self.id, r);
@@ -2787,16 +2653,15 @@ impl App for Notes {
             Focus::None => match k.code {
                 keys::code::UP => self.step_row(cx, -1),
                 keys::code::DOWN => self.step_row(cx, 1),
-                keys::code::ESC if self.side_open => {
-                    self.side_open = false;
-                    self.relayout(cx);
-                }
                 keys::code::ESC if self.panes.is_stacked() && self.panes.top() == Pane::Note => self.press(cx, Hit::Back),
-                keys::code::ENTER if self.cur.is_some() && self.lay.body.is_some() => self.set_focus(cx, Focus::Body),
+                keys::code::ENTER if self.cur.as_ref().is_some_and(|c| !c.trashed) && self.pane_live(Pane::Note) => {
+                    self.set_mode(cx, false, false);
+                    self.set_focus(cx, Focus::Body);
+                }
                 _ => {
                     // Typing outside the editors searches.
                     if let Some(ch) = k.text().filter(|_| !k.alt) {
-                        self.set_focus(cx, Focus::Search);
+                        self.find(cx);
                         let mut b = [0u8; 4];
                         self.insert_into(cx, Focus::Search, ch.encode_utf8(&mut b));
                     }
@@ -2809,7 +2674,7 @@ impl App for Notes {
         let now = Instant::now();
         // A pane sliding: the body repaints each frame until it rests.
         if self.panes.tick() {
-            cx.mark_area(self.id, (0.0, HEADER, self.w, self.h - HEADER));
+            cx.mark(self.id);
         }
         if self.save_at.is_some_and(|t| now >= t) {
             self.flush(cx);
@@ -2817,9 +2682,7 @@ impl App for Notes {
         if self.search_at.is_some_and(|t| now >= t) {
             self.search_at = None;
             self.list_scroll.reset();
-            if self.panes.is_stacked() && self.panes.reset() {
-                self.layout();
-            }
+            self.panes.reset();
             self.load_list(cx);
         }
         if self.preview_at.is_some_and(|t| now >= t) {
@@ -2829,11 +2692,10 @@ impl App for Notes {
                 cx.mark_area(self.id, r);
             }
         }
-        if self.toast.as_ref().is_some_and(|t| now >= t.1) {
-            if let Some(r) = self.toast_rect() {
+        if self.toast.expire(now) {
+            if let Some(r) = self.toast.rect {
                 cx.mark_area(self.id, inflate(r, 14.0));
             }
-            self.toast = None;
         }
         if let Some(r) = self.pinned.tick(&self.text, (self.w, self.h)) {
             cx.mark_area(self.id, r);
@@ -2845,10 +2707,11 @@ impl App for Notes {
                 cx.mark_area(self.id, inflate(r, 2.0));
             }
         }
-        for (s, r) in [(&self.list_scroll, self.lay.list), (&self.side_scroll, self.lay.side), (&self.preview_scroll, self.lay.preview)] {
-            if let Some(r) = r.filter(|_| s.running()) {
-                cx.mark_area(self.id, r);
-            }
+        if self.list_scroll.running() {
+            cx.mark_area(self.id, self.lay.rows);
+        }
+        if self.preview_scroll.running() {
+            self.mark_scrolled(cx);
         }
         let id = self.id;
         for f in [Focus::Search, Focus::Title, Focus::Body] {
@@ -2871,7 +2734,6 @@ impl App for Notes {
             || self.fx_running
             || self.pinned.animating()
             || self.list_scroll.running()
-            || self.side_scroll.running()
             || self.preview_scroll.running()
             || self.body.scrolling()
             || self.chooser.as_ref().is_some_and(|(fc, _)| fc.animating())
@@ -2879,7 +2741,7 @@ impl App for Notes {
 
     fn wake_in(&self) -> Option<Duration> {
         let now = Instant::now();
-        [self.save_at, self.search_at, self.preview_at, self.toast.as_ref().map(|t| t.1), self.pinned.wake_in().map(|d| now + d)]
+        [self.save_at, self.search_at, self.preview_at, self.toast.deadline(), self.pinned.wake_in().map(|d| now + d)]
             .into_iter()
             .flatten()
             .map(|t| t.saturating_duration_since(now))
@@ -2916,9 +2778,8 @@ impl App for Notes {
         self.search.relayout(&self.text);
         self.title.relayout(&self.text);
         self.body.relayout(&self.text);
-        self.rows_w.0 = -1.0;
         self.preview_key = (u64::MAX, 0.0);
-        self.layout();
+        self.relayout(cx);
         cx.mark_all();
     }
 }
@@ -2954,13 +2815,13 @@ fn main() {
     let read_mode = load_read_mode();
     app::run(APP, |cx: &mut Cx<Notes>| {
         let title = i18n::t("plugin.notes.widget.notes").to_string();
-        let id = cx.open_window(WindowSpec { app_id: APP, title, size: (980, 580), min_size: (360, 420) });
-        cx.set_window_controls(id, Some(HEADER / 2.0));
+        let id = cx.open_window(WindowSpec { app_id: APP, title, size: (1000, 660), min_size: (360, 420) });
+        cx.set_window_controls(id, Some(top::CY));
         let style = |size: f32, weight: Weight, line_h: f32, single_line: bool| TaStyle { size, weight, line_h, pad: (0.0, if single_line { 0.0 } else { 2.0 }), single_line, framed: false };
         let mut me = Notes {
             id,
-            w: 980.0,
-            h: 580.0,
+            w: 1000.0,
+            h: 660.0,
             text: Text::new(),
             db,
             view: ViewId::Notes,
@@ -2970,53 +2831,49 @@ fn main() {
             empty_note: Empty::default(),
             search_at: None,
             rows: Vec::new(),
-            rows_w: (-1.0, 0.0),
             list_scroll: Scroll::default(),
             counts: [0; 4],
             count_labels: Default::default(),
             tags: Vec::new(),
-            side_scroll: Scroll::default(),
             pinned: Pinned::new(APP, false),
             cur: None,
-            title: TextArea::new(style(24.0, Weight::Medium, 38.0, true)),
-            body: TextArea::new(style(13.5, Weight::Mono, 22.0, false)),
+            title: TextArea::new(style(40.0, Weight::Bold, 43.0, true)),
+            body: TextArea::new(style(md::PAGE.size, Weight::Regular, md::PAGE.lh, false)),
             title_ph: String::new(),
             meta: String::new(),
             dirty: false,
             save_at: None,
             status: Status::None,
             read_mode,
+            opens_read: read_mode,
             preview: None,
             preview_key: (u64::MAX, 0.0),
             preview_at: None,
             preview_scroll: Scroll::default(),
             focus: Focus::None,
-            side_open: false,
-            panes: PaneStack::new(&[Pane::List, Pane::Note]),
-            bar: {
-                let mut b = Toolbar::new(Align::End);
-                (b.gap, b.icon_w, b.icon_size) = (2.0, 32.0, 20.0);
-                b
-            },
+            panes: PaneStack::new(&[Pane::List, Pane::Note]).max_width(chrome::NARROW),
+            top: Top::default(),
+            barred: false,
+            head: PageTitle::default(),
             fmt_bar: {
                 let mut b = Toolbar::new(Align::Start);
-                (b.gap, b.icon_w, b.icon_size) = (2.0, 32.0, 20.0);
+                (b.gap, b.icon_w, b.icon_size) = (4.0, FMT_H, 20.0);
                 b
             },
             lay: Lay::default(),
             hits: Vec::new(),
+            modal_from: 0,
             fx: Fades::default(),
             fx_running: false,
             pointer: (0.0, 0.0),
             drag: Focus::None,
             popup: Popup::None,
-            toast: None,
+            toast: Toast::default(),
             clip: Clipboard::connect(),
             clip_local: String::new(),
             paste_to: Focus::None,
             chooser: None,
         };
-        me.layout();
         me.load_list(cx);
         if let Some(cmd) = cmd {
             me.command(cx, &cmd);
@@ -3053,6 +2910,20 @@ mod tests {
         let (s, hits) = snippet_parts("a \u{2}città\u{3} b \u{2}x\u{3}");
         assert_eq!(s, "a città b x");
         assert_eq!(hits, vec![(2, 8), (11, 12)]);
+    }
+
+    #[test]
+    fn a_row_shows_the_words_around_a_hit() {
+        let s = "prima molte altre parole e poi la fioriera lunga";
+        let a = s.find("fioriera").unwrap();
+        let (row, marks) = around_hit(s, &[(a, a + 8)]);
+        assert!(row.starts_with('…') && row.len() < s.len(), "{row}");
+        assert_eq!(&row[marks[0].0..marks[0].1], "fioriera");
+        let (row, marks) = around_hit("la fioriera", &[(3, 11)]);
+        assert_eq!((row.as_str(), marks), ("la fioriera", vec![(3, 11)]));
+        // A hit in the middle of a long word starts the row.
+        let (row, marks) = around_hit("supercalifragilistico", &[(17, 21)]);
+        assert_eq!((row.as_str(), marks), ("…tico", vec![(3, 7)]));
     }
 
     #[test]

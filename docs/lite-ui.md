@@ -12,23 +12,23 @@ a new program can use it without lite-core.
 | `text` | `Text`: fonts, glyph cache, measuring, ellipsis, drawing; `draw_fit`, `draw_right`, `draw_center`, `cut`; `wrap` (word wrap into reusable ranges); the `Metrics` trait |
 | `icon` | icons by name from the icon library (LiteAura's catalog and sets): `draw`, `pixmap`, `exists`, `preview`, `generation`; set, theme override and base resolution, accent tint, memory and disk caches ([icons.md](icons.md)) |
 | `icons` | `IconFn`, the shape every icon-taking control accepts, and the catalog names controls use most as `IconFn`s (`icons::trash` draws `ui/trash`); `logout` and `detach`, still drawn with paths |
-| `image` | SVG and PNG icon files (other programs' icons) at a given size |
+| `image` | SVG and PNG icon files (other programs' icons) at a given size; `cover_file`, a picture file cut to a size (on a thread); `svg` and `svg_size` for a picture of a document; `halved`, a large picture made small with every pixel counted; `blend_scaled`, a small one that grows or moves between the pixels |
 | `widgets` | card, `card_shell` (shadow and edge only), `card_shadow` (the shadow alone), `card_edge_inside` (the edge inside a card whose shadow the compositor draws), `compositor_shadow` (the card's shadow as SwayFX parameters), `window` (a whole surface drawn as a rounded card), highlight, switch, slider, separator, icon tile, `segmented`, `swatch`, `checkerboard`; re-exports `button`, `icon_button`, `Button`, `ButtonKind` |
 | `button` | `Button` (label, icon, four kinds, text size, disabled), `button`; `IconButton`, every button that is only an icon (size, shape, color, face, active, selected, disabled), with `tool_button` and `round_button` as short forms; `icon_button` (the hover alone, for an icon the app draws) |
-| `field` | form controls: `label` (the caption over a control), `frame` (the box of a field), `TextField` (one line, `secret` for passwords; `paint_labelled` with its caption), `checkbox`, `round_check`, `text_box`, `Spin` and `spin` (a number spinner), `search_bar` (a search pill with a clear button), `ToggleRow` (a switch with its label and hint), `hint` and `hint_height` (the wrapped help or error line under a control, `field({ hint })`) |
+| `field` | form controls: `label` (the caption over a control), `frame` (the box of a field), `TextField` (one line, `secret` for passwords; `paint_labelled` with its caption), `checkbox`, `round_check`, `text_box`, `Spin` and `spin` (a number spinner), `search_bar` (a search pill with a clear button; `search_ground` paints the pill alone, for a `TextArea` inside), `ToggleRow` (a switch with its label and hint), `hint` and `hint_height` (the wrapped help or error line under a control, `field({ hint })`) |
 | `textarea` | `TextArea`: a multi-line editor (wrapping, selection, undo, clipboard events), bare or framed like a field |
 | `code` | `CodeView`: a code editor (line numbers, syntax spans and marks from the app's `Decor`, selection, smart indent, comment, bracket match, undo, wrap) built for 5 MB texts on the netbook; `viewer` for text only shown (no cursor line); `Buffer`, text kept in chunks of lines |
-| `tabs` | the strip of an app's pages: `tabs::paint` (equal cells in a given rectangle); [`top`](#the-top) places the one of a window; `Strip`, a document tab strip (capitals, unsaved dot, close button, +; tabs shrink and scroll to the active one) |
+| `tabs` | the strip of an app's pages: `tabs::paint` (equal cells in a given rectangle); [`top`](#the-top) places the one of a window; `OpenPages`, the same strip for the pages a person opened (a mark, a name, a cross, a + after them; a browser); `Strip`, a document tab strip (capitals, unsaved dot, close button, +; tabs shrink and scroll to the active one) |
 | `chrome` | a window's controls (LiteAura's `.tile-header-controls`): Close and Full screen at the left of the header, `INSET` (where the app's own header starts), `rect`, `hit`, `paint`; the window menu the top bar shows (`MenuEntry`, `from_actions`, `from_tabs`, `from_menu`, `numbered`, `pick`, the `app-menu` messages) and its strings in 26 languages ([Window controls](#window-controls)) |
 | `menu` | `Select` (the closed control, `lead` room for an icon: its label cut before the chevron, open, hovered, disabled, small) and `Menu`, its drop-down list with the check on the chosen item (also an action menu with icons); `ContextMenu`, a right-click menu with a heading, separators, check marks, disabled rows and submenus; `Menu::open_choices` and `paint_choices` give every item an icon |
-| `orb` | `Orb`, the AI button (LiteAura's sphere): plate styles, the dots, states, the asks ring, `Gestures` (tap, double tap, long press with LiteAura's timings) |
-| `dots` | the dot grid of LiteAura's voice bar: `Grid` layout, `Signal` (voice level, bands, tool steps), `Dots` (glyph, eq, ripple and firefly effects, cross-fades, sleep), `Demo` (the settings preview loop), `glyphs` (the 13 tool glyphs) |
+| `assistant` | `Assistant`, the assistant's look everywhere: a field of dots with a wave through it, calm at rest and full at work, its states (`Voice`) and its `Gestures` (tap, double tap, long press with LiteAura's timings) ([assistant](#assistant)) |
+| `tone` | the tone of the window in use, for the dock, the launcher and the menus of the bar: `Follower`, `ask`, `parse`; the runtime answers for every app ([Tone](#tone)) |
 | `datepicker` | `DatePicker`, a month calendar (Monday first, or any `first_weekday`), and `Date`, a small calendar date |
 | `chipstrip` | `ChipStrip`: a row of chips that never wraps; wider than its row it scrolls sideways (wheel, drag past `SLOP` (8 px; a row that fits never drags, so a wobbly click is still a click), `reveal`) and `paint_fades` fades the edge with more (LiteAura's `.music-chips--scroll`); chips act on release unless the row was dragged |
 | `pinned` | tags, categories and topics (`Pinned`): one button that opens a menu with all of them (a card, a sheet in a narrow window; grouped, with a search), each with a pin; the pinned ones and the one in use in a single line of chips; `Pins`, the file they are kept in, and `tool`, the MCP tool that lists and changes them. See [Tags](#pinned) |
 | `data` | chips (`chip`, `chip_width`, `one_line` with a "+N" for the rest, `flow`, for dialogs and sheets only), list rows (`row_ground`, `row_hover`, `selected_fill`), sidebar entries (`nav_row`, `nav_icon` when folded to icons, `nav_ground`), `avatar` (a round photo or initials on a color from the name; `avatar_photo` makes the round photo once), `KeyValue` (label and value rows) |
 | `editorial` | `eyebrow`, `hairline`, `two_lines`, `large_title` (a view's big title with its meta beside it) |
-| `chat` | the assistant's controls (LiteAura's chat cards): `pending` (spinner and status line), `fold_head`/`fold_body` (the Thinking fold), `StepsHead`/`steps_head` (the slim line for everything the assistant did: icon or spinner, summary, error sign, chevron), `StepRow`/`step_row` and `StepDetails` (its opened list: a row per step, ×N, the fields or the error of an opened one), `ResultRow`/`result_row` (something made, changed or removed: one compact row that opens its app), `AskSpec`/`AskView` (approval, question, plan and choice cards: text, code, steps, option rows or chips, a field, buttons, the outcome once answered), `stopped_mark`, `gauge` (the context window ring) |
+| `chat` | the assistant's controls (LiteAura's chat cards): `bubble` (the user's message), `pending` (spinner and status line), `fold_head`/`fold_body` (the Thinking fold), `StepsHead`/`steps_head` (the slim line for everything the assistant did: icon or spinner, summary, error sign, chevron), `StepRow`/`step_row` and `StepDetails` (its opened list: a row per step, ×N, the fields or the error of an opened one), `ResultRow`/`result_row` (something made, changed or removed: one row with a strip in its app's color, that opens it), `PictureRow`/`picture_row` (a result with a picture: the cover behind its title and the round button), `picture_button`, `AskSpec`/`AskView` (approval, question, plan and choice cards: text, code, steps, option rows or chips, a field, buttons, the outcome once answered; `plain` leaves the card out: a question is part of the talk), `stopped_mark`, `gauge` (the context window ring) |
 | `feedback` | `Toast` (`show_for` for a longer one, `hide` ends it early), `Snack`, `progress`, `badge`, `Empty` (empty state; `paint_in` lays it out in a pane), `spinner` (a turning arc while something loads) |
 | `chart` | live figures: `Series` (a ring buffer of samples), `sparkline` (line and area history with a crosshair), `tip` (its readout), `meter` (a level bar), `bars` (bar histories and per-core bars), `tone` (normal, warm, hot) |
 | `overlay` | `veil` (dims a window under a dialog), `popover` (places a popup next to its control), `Modal` (a titled card over the window, normal or wide, with a close button and a body that may scroll), `Sheet` (LiteAura `sheet`: a card rising from the bottom edge of a narrow window, full width, up to 82% of its height, a grip, no title; a press outside closes it) |
@@ -57,27 +57,29 @@ a new program can use it without lite-core.
 | `swatches` | `Swatches`: the color palette popup of a formatting row, with an automatic or empty choice and a custom color; `dot`: one round color of a row in the page, placed with `data::flow` |
 | `emoji` | `pieces`, `next`, `prev`: a text split into what the eye takes for one character; the colour pictures of the system's emoji font |
 | `glyphs` | `GlyphCache`: glyphs of a document's own fonts, their coverage kept at quarter-pixel places (3 MB, LRU by generation) |
-| `grid` | `Grid`: a virtualized cell grid (Calc): sizes by `Axis`, headers, frozen panes, zoom, selection, edges to drag; the app paints the cells that show |
-| `plot` | charts of a table's numbers (Calc): columns, bars, lines, areas, pie, with a tidy axis and a legend |
-| `boxtext` | styled text in a box (Impress): `layout` at any zoom with the same line breaks, bullets, shrinking to the box; `Editor`, the text being typed in it |
-| `objects` | objects on a canvas (Impress): `handles`, moving and resizing with snapping, the frame and its guides |
+| `grid` | `Grid`: a virtualized cell grid (Calc): sizes by `Axis`, headers, frozen panes, zoom, selection, edges to drag, `leftward` (columns from right to left), `plain` (no grid lines); the app paints the cells that show |
+| `plot` | charts of a table's numbers (Calc): columns, bars, lines, areas, pie, ring, scatter, radar, mixed kinds, two axes, with a tidy axis and a legend |
+| `boxtext` | styled text in a box (Impress): `layout` at any zoom with the same line breaks, bullets, shrinking to the box, letters set apart; `Editor`, the text being typed in it |
+| `richbox` | text of many looks in a box (decks of other programs): paragraphs with spans of their own size, weight and color, bullets, indents, spacing, columns, tabs; `layout`, `paint`, `shrink`, `Laid` for the `boxtext` editor |
+| `objects` | objects on a canvas (Impress): `handles`, moving and resizing with snapping, the frame and its guides; `turned` and `paint_turned` for an object at an angle |
 | `mapview` | `MapView`: the viewport of a map in Web Mercator (centre, zoom, bearing, drag, zoom about a point, fit a box, glide) over one `Picture` a little larger than the view: moving it copies pixels, `wants` says when to draw the next (on a worker) and for which `Camera`; `to_screen`, `to_geo` |
 | `column` | `Column`: a scrolling column of controls described top to bottom (a side panel, a settings page): `heading`, `para`, `row`, `buttons`, `segment`, `toggle`, `slider` (with `slider_at`), `select`, `card`, `stats`, `empty`, `progress`, `spinner`, `field` (the app paints it), with `hit`, `rect_of`, `reveal` from the same rectangles |
 | `imageview` | `ImageView`: a picture fitted to its view, zoomed about a point (wheel, keys, double click toggles fit and actual size), panned, never past its edges; `paint_scaled` samples only the damaged part (nearest while moving, bilinear at rest) |
+| `tip` | `Tip`: a small card with a title and a text beside what it is about (a note on a cell, what a field takes): placed right, left, under or over it with room, wider for a long text, ends in dots when there is none |
 | `dial` | `Dial`: a rotary number control (drag, wheel, Shift for fine steps, double click resets); `paint` draws knob, arc, value and label |
 | `timeline`, `stepgrid`, `pianoroll` | music editing: `Scale`, ruler, lane grid and playhead, and the same in seconds with clips for video; rows of steps; notes on rows of any tuning |
 | `fader` | a vertical fader in dB, and `Meter`: a level bar with peak hold and a clip light that says when it moved |
-| `media` | pictures of a page: `Card` (a picture with its title on it: square, 16:9, 2:3, or round with the title under it; progress, a play button under the pointer), `artwork`, `grid` and `grid_x`, `card_height_for`, `art_progress`, `art_badge`, `heading`, shelves (`shelf_parts`, `shelf_head`, `shelf_columns`), the older `hero` banner and `progress_line` |
-| `tint`, `head`, `top`, `playerbar`, `parts` | the look of an app: a page's tones, its head, the top of its window, the bar of what plays, tiles and rows ([The look of an app](#the-look-of-an-app)) |
+| `media` | pictures of a page: `Card` (a picture with its title on it, in two lines for a headline: square, 16:9, 16:10, 2:3, or round with the title under it; progress, a play button under the pointer), `artwork`, `grid` and `grid_x`, `card_height_for`, `art_progress`, `art_badge`, `heading`, shelves (`shelf_parts`, `shelf_head`, `shelf_columns`), the older `hero` banner and `progress_line` |
+| `tint`, `head`, `top`, `playerbar`, `parts` | the look of an app: a page's tones, its head (`head::stage`: the picture behind centered texts, as on a start page), the top of its window, the bar of what plays, tiles and rows ([The look of an app](#the-look-of-an-app)) |
 | `video` | video on subsurfaces ([video.md](video.md)): `VideoView` (a desynchronised picture subsurface scaled by `wp_viewporter`, and an overlay subsurface painted with a `Canvas` only when it changes, both without input), `FrameTarget` (`Send`: a decoder thread fills shared-memory XRGB8888 buffers and presents them, skipping frames the compositor has not asked for), `fit` (a picture's place in a box, keeping its shape); `crop` shows a part of the picture, `present_areas` redraws only what a frame changed, `asked` says whether the compositor wants one (not for a hidden surface) |
 | `idle` | `Idle`: whether there was no input for a while (`ext-idle-notify-v1`), for what may rest when nobody looks |
 | `waveform` | a sound's waveform from peak buckets (`columns`, `paint`, `paint_columns`: one 2 px bar per 3 px column, progress and selection colors, `columns_for`), `meter` (a level bar, green to amber to red) and `level_of` (a block's peak on a -50..0 dB scale): the Recorder's live view and player |
 | `hitmap` | `scan` and `print`: an app's `hit_at` sampled on a grid into one box per target, printed as `<app> hit <target> x y w h` (the `debug hits` message that `scripts/click-test.py` and `scripts/check-hits.py` read) |
 | `back` | `BackStack`: one order for Escape, newest layer first |
 | `lock` | the session lock (`ext-session-lock-v1`): an app whose `locks_session` is true locks as it starts, gets one surface per output (`Cx::lock_surfaces`, outputs plugged in later too) and hears `session_lock`; only `Cx::unlock_session` ends it ([lock.md](lock.md)) |
-| `hudmenu` | the top bar's status menus (LiteAura's `hudMenuShared.js`): `popup` (the card), `Hero` and `hero` (the state as one big value or a name, its glyph, a switch, a mono hint), `label` (mono capitals with a count), `Row` and `row` (40 px rows with icon or picture, title, sub line, value, lock, accent check, busy spinner, trailing buttons), `slider_row` (a lead button, a thin track, a readout), `note`, `hairline`, `icon_button`, `place` (under a bar button, kept on screen); the sizes as constants, so a menu lays itself out before painting |
+| `hudmenu` | the menus of the top bar (LiteAura's `hudMenuShared.js`): a menu says what it holds as a list of `Part`s (`Figure`: one large value or name with its unit, the line under it, round buttons or a switch; `Heading` with small buttons; `Slide`: icon or mute button, track, readout; `Row`: icon, title, sub line, value, lock, chosen with a check, busy, buttons that come on hover; `Note`, `Link`, `Own` for what the app paints), and a `Sheet` lays it out, scrolls it under its figure, tells what was pressed (`hit`, `along` a slider) and which areas changed (`show` returns `Fresh`), and paints it; the single pieces for popups with a layout of their own (`popup`, `label`, `row`, `note`, `icon_button`); `place` (under a bar button, kept on screen), `covers` (with its shadow) |
 | `notification` | notification cards (LiteAura's `notifications.js` and `notificationCenter.js`): `Banner` (icon, app, time, title, body, action buttons, close; critical with the accent edge) and `Row` (a history row with unread dot and remove button), each with `layout` then `paint`, so hit tests use the same rects |
-| `layout` | settings rows (LiteAura's `controlGroup`/`controlCard`): a `Row` (title, optional description, control size) is `place`d in a column, the control beside the text or under it when the column is narrow; `paint_row` draws it as part of a grouped card (`Pos::of(i, n)`: rounded top and bottom, hairlines between, one path so translucent fills never overlap) with hover and a found highlight; `heading` (a group's small title), `group_card` |
+| `layout` | settings rows (LiteAura's `controlGroup`/`controlCard`) on cards: a `Row` (title, optional description, control size) is `place`d in a column at its `Pos` in the card (`Pos::of(i, n)`), the control beside the text or under it when there is no room (a title is never cut for its control); `paint_row` draws it with hover and a found highlight; `heading` (the title at the top of a card: the rows under it are `Pos::titled`), `section` (the title of a part made of cards), `group_card`, `Tiles` (cards around content whose height is known only once it is drawn) |
 | `preview` | the card that shows a file without opening it: `over` (over a window, or filling a narrow one), `place` (head with icon, name, line and buttons; body; foot), `paint` ([preview and transport](#preview-and-transport)) |
 | `transport` | the control bar of something that plays: play, time, seek bar, length, sound button, volume; `paint_wave`, the same as a waveform |
 | `markdown` | `parse`: Markdown as a `richtext` document |
@@ -575,6 +577,28 @@ pills, tabs and chips, `Bold` for titles, eyebrows, card titles. `Text::draw_spa
 `text::TITLE_SPACING`, `HEADING_SPACING`, `FIGURE_SPACING`; `text::baseline(top, line height,
 size)` is where a browser puts a line, for a box taken from the design.
 
+### Tone
+
+What lies beside the window in use (the dock, the launcher, the menus of the bar) can stand in its tone. An app
+does nothing for it: `cx.set_tint` is all, and the runtime tells who asks, on the app's
+socket ([messages.md](messages.md#the-tone-of-a-window)). The side that asks keeps a
+`tone::Follower`:
+
+```rust
+let mut tone = Follower::new("lite-dock");              // its own name: where the answers go
+if tone.focus(app_id_of_the_focused_window) { repaint() }  // another window has the focus
+if tone.message(msg) { repaint() }                       // App::message
+cx.set_tint(id, tone.tint());                            // or theme::wear(tone.tint())
+```
+
+A program that looks at the focus before its first `App::tick` has no socket for the answer yet:
+it calls `tone.again()` in that tick.
+
+There is one message when the focus changes, one answer, and another one only when the tint
+changes; at rest there is none. `tone::ask(app, me)` asks once, for a window without the
+focus. A sober app, one that does not answer and every other program give `None`, the theme's
+own tone.
+
 ### Plain greys
 
 `style.content_color` `grey` is the light choice, for a slow machine and for who wants no
@@ -583,8 +607,9 @@ of the theme. An app does nothing for it. The parts leave out what costs instead
 in grey: `set_tint` is ignored, no color is taken from a picture, the head shows its picture as
 a rounded square of 200 px (150, over the texts, in a narrow window), the page's top and the
 empty page have no gradient, a graph is a line without its area, `Backdrops` cuts the picture
-of a card instead of fading it, the compositor blurs nothing (`style.blur` is ignored), the key
-button's shadow is small. A part of an app that draws a gradient, a glow or a blur of its own
+of a card instead of fading it, the compositor blurs nothing (`style.blur` is ignored), the shadows of
+the key button and of the bar's menus are small, and those menus and the launcher are flat fills
+that ask no window for its tone. A part of an app that draws a gradient, a glow or a blur of its own
 asks `tint::grey()` and fills the area with one color.
 
 ### The top
@@ -650,8 +675,9 @@ head's top.
 | Side column at the left, 250 px | `parts::side_ground`, rows from `SIDE_TOP`; `data::nav_row`; `sidecolumn` when it folds |
 | Details at the right | `parts::details_w(w)`: `None` when there is no room |
 | Tiles | `parts::tile`, `tile_title` (`TILE_X`, `TILE_Y`, `TILE_TITLED`, `TILE_GAP`); `card::card` is the same ground |
-| Event cards | `parts::event`, `EVENT_H` |
-| Figures | `parts::ring` (figure and name inside), `meter_row`, `pairs` (names and values), `chart::area` (a graph that fills a rectangle, coming out of nothing at its left if asked) |
+| Event cards | `parts::event`, `EVENT_H`; on a time grid `parts::event_block`, as small as its time |
+| Title of a page with no head | `parts::PageTitle`: large, a muted word after it, round buttons at the end of its line; under it `head::tone_down` for the page's tone |
+| Figures | `parts::ring` (figure and name inside; `ring_toned` when it is nearly full), `meter_row`, `pairs` (names and values, a row each), `pairs_line` (side by side), `chart::cores` (standing meters), `chart::area` (a graph that fills a rectangle, coming out of nothing at its left if asked) |
 | Key button, 54 and 42 px | `IconButton::new(icon).key()` in a rectangle of `button::KEY` or `KEY_SMALL`; one per page |
 | Round soft button, 42 px | `IconButton::new(icon).soft()`, `button::ROUND` |
 | Icon button, 34 px | `IconButton::new(icon)`, `button::ICON` |
@@ -888,46 +914,47 @@ Headings show in small capitals; a checked item shows a check mark, a disabled
 one is faint and does not click. lite-dock shows it on its own full-screen
 overlay surface, since the dock's surface is too small to hold it.
 
-### orb and dots
+A menu about something that can be seen starts with `Entry::Picture(Picture { title,
+picture, close })`: its picture 118 px high with the title on it and a close button
+(`close.id` is what a click returns). Open the menu at once, make the picture on a thread
+at `picture_size()` in device pixels with corners of `ContextMenu::picture_radius()`, and
+give it with `set_picture`, which returns the area to repaint. Before it comes, and for a
+smaller one (an icon), there is a plain ground.
 
-`Orb` is the AI button: a plate in one of LiteAura's `orb_style`s with the dot
-grid of the voice bar on it. The owner feeds it the assistant's state and draws
-it where it wants:
+### assistant
+
+The assistant's one look, the same everywhere: 27 columns by 10 rows of dots with a wave
+through them, fading out to the right so they melt into what they lie on. There is no
+ground, border or text, and nothing to choose.
 
 ```rust
-let mut orb = Orb::new();                       // Orb::demo() plays LiteAura's preview loop
-orb.set_state(Voice::Processing, now_ms());     // disabled, warming, idle, listening, ...
-orb.step(Some("web_search"), now);              // a tool glyph; None clears it
-orb.level(0.6, 0.0, now);                       // voice level and pan, for the audio look
-orb.set_asks(true, now);                        // the breathing accent ring
-// animating(): true while a frame must follow; tick(now) says whether to repaint
-if orb.tick(now) { cx.mark_area(id, orb.area(r)); }
-orb.resize(r.2, r.3, now);
-orb.paint(cv, r, now);                          // r in whole pixels
+let mut face = Assistant::new();
+face.set_state(Voice::Processing, now_ms());   // disabled, warming, idle, listening, ...
+face.set_asks(true);                           // it waits for an answer
+face.set_hover(true);                          // under the pointer
+if face.tick(now) { cx.mark_area(id, rect); }  // only while it shows; else face.expire(now)
+face.paint(cv, r, radius, face.ink(accent));   // at the left of r, as high as r; the ground first
+// App::wake_in: face.deadline(), or face.hidden_deadline() while nobody sees it
 ```
 
-The dots draw one still frame and then sleep: `animating()` turns false and
-`tick` returns false until a state, step or level arrives, so an idle button
-costs no CPU. While they move, frames follow the display; machines with two
-physical cores or fewer take at most 30 a second (`LITE_DOTS_FPS` overrides,
-0 = the display's pace). `orb.sync_theme()` reads the `orb.*` theme keys again
-(call it from `theme_changed`); `set_paused(true)` stops the demo of a preview
-that is out of sight.
+- `level()` is where the wave goes: 0.16 at rest, 0.6 under the pointer or while it asks, 1
+  while it listens, thinks or speaks.
+- At rest it takes 10 steps a second, 6 on a machine with two cores or fewer; 25 while
+  livelier. With reduced motion `tick` is true only when the state changes. Off or warming
+  up it is faint and still.
+- In plain greys (`tint::grey()`) it is one still picture at rest and moves only when
+  `level()` is higher; it is 150 px wide and ends there without fading.
+- It is `reach()` wide for a height of 62 px, and scales with the height. Mark that part only,
+  and keep a copy of the ground under it if the ground costs something (lite-dock does).
+- After each step call `ui.pace(true)` and take no other while `ui.frame_pending()`: on a
+  screen that is off no frame is ever shown, so nothing runs.
+- `sync_theme()` reads reduced motion and the grey choice again (call it from `theme_changed`).
 
 `Gestures` is LiteAura's sphere input: `press(now)` on the primary button,
 `release(now)` and `poll(now)` give a `Gesture` (`Tap` 500 ms after a release
 with no second tap, `DoubleTap` by any of LiteAura's three paths including the
 late one within 300 ms, `LongPressStart` after 400 ms held, `LongPressEnd`);
-`deadline()` is when to poll next (for `wake_in`), `pressed()` the pressed look
-(`PRESS_SCALE`, one pixel lower).
-
-The `dots` module holds the parts: `Grid::layout(w, h, scale)` (a pitch of about
-7 device pixels, at least five rows, a vertical layout when the area is tall),
-`Signal` (16 bands, a history of 96 samples every 45 ms, peaks), `Dots` (mode by
-`React`, cross-fades between idle, audio and tool looks, the four effects) and
-`glyphs::dot_glyph(action)` (LiteAura's prefix table: `web_search` gives the
-search glyph, an unknown tool the spark). Dots are painted straight into the
-canvas pixels, about 8 times faster than tiny-skia circles.
+`deadline()` is when to poll next (for `wake_in`).
 
 ### compact
 
@@ -1142,6 +1169,10 @@ g.at(x, y);                                  // a cell, a header, an edge to dra
 g.reveal(r, c); g.scroll_by(dx, dy); g.shown(block);    // the part of a block on screen: what to repaint
 ```
 
+`leftward` puts the first column on the right, `plain` leaves out the lines, `bare` the
+headers; `heads()` is the room the headers take. Letters in a document's own color go
+through `color::readable(c, ground)`, which lightens dark ones on a dark theme.
+
 ### boxtext and objects
 
 The canvas of a slide. A `boxtext::Layout` is worked out in the page's units, so
@@ -1162,6 +1193,19 @@ objects::paint(cv, on_screen(r), is_line); objects::paint_guides(cv, page, zoom,
 `plot::paint(cv, &mut text, rect, &Plot { .. }, ground, ink, scale, &number, empty)` draws a
 chart of `Series`; `number` writes the axis values in the user's language and
 `empty` is the text shown without data. For live histories see `chart`.
+
+What a `Plot` can say beyond `kind`, `categories` and `series` (all have a plain default):
+
+| Field | |
+|---|---|
+| `stacked` | the numbers of a category on top of each other |
+| `kinds` | what each series is, where a chart mixes columns, lines and areas |
+| `up`, `second` | the axis of the numbers and the one at the other side (`Axis`: title, ends), and the series that go by the second |
+| `across`, `along` | the title of the axis of the categories; the ends of a scatter chart's horizontal one |
+| `says`, `mute` | values or percentages by the parts, and the series without them; labels that would overlap are left out |
+| `xs`, `joined` | a scatter chart's horizontal numbers, and the series with a line through their points |
+| `flip` | the categories run from the far end |
+| `colors`, `legend` | own colors of the series, a pie's slices; whether the names show |
 
 ### glyphs
 
@@ -1637,10 +1681,8 @@ added to the matching module when an app needs them, never drawn inside one app.
 | `menu.js` | `menu`: `Menu` (menuSurface, menuItem) |
 | article and mail bodies (HTML in the browser) | `richtext`: `Doc`, `layout`, `paint`, `hit` (the app converts its HTML or Markdown to a `Doc`) |
 | `../filePicker.js` | `filechooser`: `FileChooser` (pickPaths, pickFolder, pickFilesFromShell; acceptMatcher as `Filter`), and the save mode LiteAura gets from the browser's download; `folder_icon`/`file_icon` (folderIconFor, entryIcon) |
-| `../contextMenu.js` | `menu`: `ContextMenu`, `Entry`, `Item` (headings, separators, checked, disabled, submenus) |
-| `../voiceDots.js` | `dots`: `Grid`, `Signal`, `Dots`, `Demo` (the settings preview), `now_ms` |
-| `../voiceDotGlyphs.js` | `dots::glyphs`: `GLYPHS`, `dot_glyph` (dotGlyph) |
-| `../sphere.js`, `sphere.css` | `orb`: `Orb`, `Gestures`, `plate` (orb styles), `asks_ring`, `Look` |
+| `../contextMenu.js` | `menu`: `ContextMenu`, `Entry`, `Item`, `Picture` (headings, separators, checked, disabled, submenus) |
+| `../sphere.js` | `assistant`: `Gestures`; its look is Lite's own (`Assistant`), in place of the sphere and of `../voiceDots.js` |
 | `notifications.js` | not in lite-ui (desktop notifications belong to the shell) |
 | `overlay.js` | `overlay`: `veil` (under modal), `Modal` (modal); `dialog` for small dialogs; `popover` (popover.js); sheet, floating, tooltip: not yet |
 | `panes.js` | `panes::PaneStack` (paneStack) |
@@ -1648,7 +1690,7 @@ added to the matching module when an app needs them, never drawn inside one app.
 | plugin `photos/web` viewer stage (no shared component) | `imageview`: `ImageView` |
 | plugin `word/web`, `calc/web` format rows and swatches (no shared component) | `formatbar`: `FormatBar`; `swatches`: `Swatches` |
 | plugin `calc/web` grid and `chart.js` (no shared component) | `grid`: `Grid`; `plot` |
-| plugin `impress/web` stage text and `elements.js` (no shared component) | `boxtext`: `layout`, `Editor`; `objects` |
+| plugin `impress/web` stage text and `elements.js` (no shared component) | `boxtext`: `layout`, `Editor`; `objects`; `richbox` for other programs' decks |
 | `resize.js` | not yet |
 | `tabs.js` | `tabs` (tabStrip; tab: `Strip`) |
 | `timeline.js`, `timeScale.js` | `timeline`: `Scale` (beats), `Seconds` (seconds and timecodes), the rulers, grids, clips and playhead |
@@ -1661,7 +1703,7 @@ added to the matching module when an app needs them, never drawn inside one app.
 | `../icon.js` | `icon`: `draw` and `pixmap` (icon, setIcon), the set, theme and base resolution with `ALIASES`, `tint_svg` (tintSvg, `SHADE_FLOOR`/`SHADE_CEIL`), `exists`/`path` (loadIconSvg); `icons` for the common names as `IconFn`s. Id scoping is not needed: nothing is inlined |
 | `../iconset-loader.js` | `icon`: `SETS` (iconsetOptions), `set_dir` (the dark Infinity), `Index` (index.json: names and tint palettes), the theme keys `icons.set` and `icons.tint` (setIconset, setTint); `preview` for set pickers |
 | `../backStack.js` | `back::BackStack` (pushBack, removeBack, popBack) |
-| `../hudMenuShared.js` | `hudmenu`: `popup` (the popup), `hero` (menuHero), `label` (menuLabel), `row` (menuRow), `slider_row` (menuSlider), `note` (menuNote), `place` (anchoring under the chip) |
+| `../hudMenuShared.js` | `hudmenu`: `popup` (the popup), `Part::Figure` (menuHero), `Part::Heading` (menuLabel), `Part::Row` (menuRow), `Part::Slide` (menuSlider), `Part::Note` (menuNote), `place` (anchoring under the chip) |
 
 ## Text
 
@@ -1895,7 +1937,6 @@ window opens and shrinks like lite-ui's.
 | `LITE_UI_SCALE` | draws every surface at this scale (1, 1.5, 2) whatever the compositor prefers |
 | `LITE_UI_TEXT_PLAIN=1` | text without x-height snapping and contrast curve (to compare) |
 | `LITE_UI_SWIZZLE=1` | converts buffers to BGRA even when RGBA upload is possible |
-| `LITE_DOTS_FPS` | the most frames a second for the dots of `orb` (0: the display's pace; unset: 30 on machines with two cores or fewer) |
 | `LITE_UI_CPU_FADE=1` | panels fade on the CPU even when the compositor could do it |
 | `LITE_LANG` | the interface language for `i18n` (else `LC_ALL`, `LC_MESSAGES`, `LANG`) |
 | `LITE_I18N_DIR` | a folder of catalogs (`<app>/<code>.json`) searched instead of the installed ones |

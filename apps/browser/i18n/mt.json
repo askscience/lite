@@ -175,9 +175,9 @@
   "plugin.browser.status.openHere": "Iftaħ il-paġna",
   "plugin.browser.print.preparing": "Qed jipprepara biex jipprintja…",
   "lite.browser.name": "Browser",
-  "lite.browser.weekdays": "Tne,Tli,Erb,Ħam,Ġim,Sib,Ħad",
-  "lite.browser.months": "Jan,Fra,Mar,Apr,Mej,Ġun,Lul,Aww,Set,Ott,Nov,Diċ",
-  "lite.browser.date": "{weekday} {day} {month}",
+  "lite.browser.weekdays": "it-Tnejn,it-Tlieta,l-Erbgħa,il-Ħamis,il-Ġimgħa,is-Sibt,il-Ħadd",
+  "lite.browser.months": "Jannar,Frar,Marzu,April,Mejju,Ġunju,Lulju,Awwissu,Settembru,Ottubru,Novembru,Diċembru",
+  "lite.browser.date": "{weekday}, {day} ta’ {month}",
   "plugin.browser.shield.onBlocked.two": "Imblukkar tar-reklami: mixgħul, {count} imblukkati",
   "plugin.browser.shield.onBlocked.few": "Imblukkar tar-reklami: mixgħul, {count} imblukkati",
   "plugin.browser.shield.onBlocked.many": "Imblukkar tar-reklami: mixgħul, {count}-il imblukkat",
@@ -188,5 +188,6 @@
   "lite.browser.lowMemory": "Dan il-kompjuter għandu ftit memorja: żomm ftit tabs miftuħa.",
   "lite.browser.openLinkTab": "Iftaħ il-link f'tab ġdida",
   "lite.browser.downloadLink": "Niżżel il-link",
-  "lite.browser.recentSites": "Siti riċenti"
+  "lite.browser.recentSites": "Siti riċenti",
+  "lite.browser.startPage": "Paġna tal-bidu"
 }

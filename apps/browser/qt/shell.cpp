@@ -20,8 +20,10 @@
 #include <QImage>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QJsonArray>
 #include <QKeyEvent>
 #include <QMouseEvent>
+#include <QNetworkCookie>
 #include <QPainter>
 #include <QPointer>
 #include <QMap>
@@ -35,6 +37,7 @@
 #include <QWheelEvent>
 #include <QWindow>
 #include <QWebEngineContextMenuRequest>
+#include <QWebEngineCookieStore>
 #include <QWebEngineDownloadRequest>
 #include <QWebEngineFindTextResult>
 #include <QWebEngineFullScreenRequest>
@@ -477,6 +480,46 @@ void set_page_fullscreen(bool on) {
     }
 }
 
+// Sign-ins handed from one computer to another (docs/sync.md). Cookies that last until the
+// browser is closed are dropped from Chromium's file at its start: lite-sync gives them to
+// the browser that starts next through a file in the memory of $XDG_RUNTIME_DIR, for this
+// user only, deleted here at once.
+QString passing_file(const char *name) {
+    return QString::fromLocal8Bit(qgetenv("XDG_RUNTIME_DIR")) + QStringLiteral("/lite/") + QLatin1String(name);
+}
+
+void take_cookies(QWebEngineProfile *p) {
+    QFile f(passing_file("browser-cookies-in.json"));
+    if (!f.open(QIODevice::ReadOnly)) return;
+    const QJsonArray all = QJsonDocument::fromJson(f.readAll()).array();
+    f.close();
+    f.remove();
+    for (const QJsonValue &v : all) {
+        const QJsonObject o = v.toObject();
+        const QString domain = o.value(QStringLiteral("domain")).toString();
+        const QString path = o.value(QStringLiteral("path")).toString();
+        const bool secure = o.value(QStringLiteral("secure")).toBool();
+        const QString same = o.value(QStringLiteral("same_site")).toString();
+        QNetworkCookie c(o.value(QStringLiteral("name")).toString().toUtf8(), o.value(QStringLiteral("value")).toString().toUtf8());
+        c.setPath(path);
+        c.setSecure(secure);
+        c.setHttpOnly(o.value(QStringLiteral("http_only")).toBool());
+        if (same == QLatin1String("lax")) c.setSameSitePolicy(QNetworkCookie::SameSite::Lax);
+        if (same == QLatin1String("strict")) c.setSameSitePolicy(QNetworkCookie::SameSite::Strict);
+        if (same == QLatin1String("none")) c.setSameSitePolicy(QNetworkCookie::SameSite::None);
+        QString host = domain;
+        if (host.startsWith(QLatin1Char('.'))) {
+            c.setDomain(domain);
+            host.remove(0, 1);
+        }
+        QUrl from;
+        from.setScheme(secure ? QStringLiteral("https") : QStringLiteral("http"));
+        from.setHost(host);
+        from.setPath(path);
+        p->cookieStore()->setCookie(c, from);
+    }
+}
+
 // The profiles are made with the first page that needs one: Chromium (its
 // zygote processes, about 100 MB) starts only then, never for the start page.
 QWebEngineProfile *profile_for(bool incognito) {
@@ -495,6 +538,7 @@ QWebEngineProfile *profile_for(bool incognito) {
         g->profile->setPersistentCookiesPolicy(QWebEngineProfile::AllowPersistentCookies);
         if (g->cfg.software) g->profile->setHttpCacheMaximumSize(64 * 1024 * 1024);
         install_profile(g->profile, false);
+        take_cookies(g->profile);
     }
     return g->profile;
 }
@@ -887,7 +931,7 @@ int lbh_run(int argc, char **argv, const lb_config *cfg) {
     box->setContentsMargins(0, 0, 0, 0);
     box->setSpacing(0);
     g->chrome = new LiteSurface(LB_CHROME, win);
-    g->chrome->setFixedHeight(84);
+    g->chrome->setFixedHeight(100);
     g->stack = new QStackedWidget(win);
     // Its pages cover it: the window's frame is not repainted under them.
     g->stack->setAttribute(Qt::WA_OpaquePaintEvent);

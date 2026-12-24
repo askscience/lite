@@ -90,5 +90,15 @@
   "voice.recognitionFailed": "Échec de la reconnaissance vocale",
   "voice.playbackUnavailable": "Lecture vocale indisponible",
   "voice.unavailable": "Voix indisponible. Vous pouvez toujours appuyer une fois pour écrire",
-  "common.downloadingModel": "Téléchargement du modèle {model}… {percent} %"
+  "common.downloadingModel": "Téléchargement du modèle {model}… {percent} %",
+  "lite.chat.search": "Rechercher dans les discussions",
+  "lite.chat.attach": "Joindre des fichiers",
+  "lite.chat.dock": "Garder sur le côté",
+  "lite.chat.day.today": "Aujourd’hui",
+  "lite.chat.day.yesterday": "Hier",
+  "lite.chat.day.week": "Cette semaine",
+  "lite.chat.day.earlier": "Plus tôt",
+  "lite.chat.back": "Retour",
+  "lite.chat.delete_chat": "Supprimer la conversation",
+  "lite.chat.nothing_found": "Rien trouvé"
 }
