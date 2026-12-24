@@ -41,6 +41,8 @@ pub enum ErrorKind {
     NA,
     Circ,
     Parse,
+    /// A list with no room for its values, as the file says.
+    Spill,
 }
 
 impl ErrorKind {
@@ -55,6 +57,7 @@ impl ErrorKind {
             ErrorKind::NA => "#N/A",
             ErrorKind::Circ => "#CIRC!",
             ErrorKind::Parse => "#ERROR!",
+            ErrorKind::Spill => "#SPILL!",
         }
     }
 
@@ -69,6 +72,7 @@ impl ErrorKind {
             "#N/A" => ErrorKind::NA,
             "#CIRC!" => ErrorKind::Circ,
             "#ERROR!" => ErrorKind::Parse,
+            "#SPILL!" => ErrorKind::Spill,
             _ => return None,
         })
     }
@@ -132,7 +136,7 @@ pub fn parse_value(raw: &str) -> Value {
         return Value::Empty;
     }
     if s.starts_with('#') {
-        if let Some(k) = ErrorKind::from_code(&s.to_ascii_uppercase()).filter(|k| !matches!(k, ErrorKind::Circ | ErrorKind::Parse)) {
+        if let Some(k) = ErrorKind::from_code(&s.to_ascii_uppercase()).filter(|k| !matches!(k, ErrorKind::Circ | ErrorKind::Parse | ErrorKind::Spill)) {
             return Value::Error(k);
         }
     }
@@ -555,7 +559,17 @@ fn placed(src: &str) -> Result<(Vec<Tok>, Vec<(usize, usize)>), ErrorKind> {
         }
         if c == '#' {
             let rest: String = chars[i..chars.len().min(i + 8)].iter().collect();
+            // `B2#`: all the cells the formula in B2 fills.
+            if matches!(out.last(), Some(Tok::Word(w)) if parse_ref(w).is_some()) && !chars[i - 1].is_whitespace() {
+                i += 1;
+                out.push(Tok::Op("#"));
+                continue;
+            }
             let found = ["#NULL!", "#DIV/0!", "#VALUE!", "#NAME?", "#REF!", "#NUM!", "#N/A"].into_iter().find(|e| rest.to_uppercase().starts_with(e));
+            if found.is_none() && out.last() == Some(&Tok::Error(ErrorKind::Ref)) {
+                i += 1;
+                continue;
+            }
             let Some((e, k)) = found.and_then(|e| Some((e, ErrorKind::from_code(e)?))) else { return Err(ErrorKind::Parse) };
             i += e.len();
             out.push(Tok::Error(k));
@@ -791,14 +805,14 @@ impl Parser<'_> {
         let at = self.pos;
         let mut e = if self.peek_op("@") {
             self.bump();
-            let e = self.primary()?;
+            let e = self.whole()?;
             self.ones.push((at, self.pos));
             if self.within == Within::Formula {
                 self.outer.push(at);
             }
             Expr::One(Box::new(e))
         } else {
-            self.primary()?
+            self.whole()?
         };
         while self.peek_op("%") {
             self.bump();
@@ -806,6 +820,16 @@ impl Parser<'_> {
             e = Expr::Percent(Box::new(e));
         }
         Ok(e)
+    }
+
+    /// An operand, or the cells filled from it: `B2#`.
+    fn whole(&mut self) -> Result<Expr, ErrorKind> {
+        let e = self.primary()?;
+        if !self.peek_op("#") {
+            return Ok(e);
+        }
+        self.bump();
+        Ok(Expr::Call("ANCHORARRAY".into(), vec![e]))
     }
 
     /// What a name stands for: one of this sheet before one of the workbook.
@@ -1061,18 +1085,24 @@ pub struct Forms<'a> {
     sheets: Vec<&'a str>,
     named: bool,
     ods: bool,
+    /// The last cells of what array formulas fill, by their first.
+    areas: HashMap<Key, Pos>,
 }
 
 impl<'a> Forms<'a> {
     pub fn new(wb: &'a crate::workbook::Workbook, ods: bool) -> Forms<'a> {
         let sheets: Vec<&str> = wb.sheets.iter().map(|s| s.name.as_str()).chain(wb.outside.sheets.iter().map(|s| s.name.as_str())).collect();
-        Forms { scope: Scope::new(sheets.iter().copied(), &wb.names, &wb.tables), sheets, named: !wb.names.is_empty(), ods }
+        let mut areas = HashMap::new();
+        for (i, s) in wb.sheets.iter().enumerate().filter(|_| ods) {
+            areas.extend(s.arrays.0.keys().filter_map(|k| Some((parse_ref(k)?, s.array_at(k)?))).map(|(p, (rows, cols))| (Key::at(i as u16, p), Pos { row: p.row + rows.max(1) - 1, col: p.col + cols.max(1) - 1 })));
+        }
+        Forms { scope: Scope::new(sheets.iter().copied(), &wb.names, &wb.tables), sheets, named: !wb.names.is_empty(), ods, areas }
     }
 
     /// A plain formula of a file as it is written here, when that is another way.
     pub fn read(&self, raw: &str, sheet: usize, at: Pos) -> Option<String> {
         let src = raw.trim_start().strip_prefix('=')?;
-        if !self.named && !src.contains([':', '[']) || !src.contains('(') {
+        if !self.named && !src.contains([':', '[', '#']) || !src.contains('(') {
             return None;
         }
         let (toks, spans) = placed(src).ok()?;
@@ -1094,15 +1124,26 @@ impl<'a> Forms<'a> {
         Some(out)
     }
 
-    /// A formula with the cells where it names a table or parts of one: `.ods` files have
-    /// no tables.
+    /// A formula with the cells where it names a table or parts of one, or what a formula
+    /// fills: `.ods` files have neither.
     pub fn flat(&self, raw: &str, sheet: usize, at: Pos) -> Option<String> {
-        let src = raw.trim_start().strip_prefix('=').filter(|_| !self.scope.tables.is_empty())?;
+        let src = raw.trim_start().strip_prefix('=').filter(|s| !self.scope.tables.is_empty() || !self.areas.is_empty() && s.contains('#'))?;
         let (toks, spans) = placed(src).ok()?;
         let at = Key::at(sheet as u16, at);
         let mut cuts: Vec<(usize, usize, String)> = Vec::new();
         for (i, t) in toks.iter().enumerate() {
             let next = toks.get(i + 1);
+            if let (Tok::Word(w), Some(Tok::Op("#"))) = (t, next) {
+                let sheet = match i.checked_sub(1).map(|k| &toks[k]) {
+                    Some(Tok::Sheet(s)) => self.scope.sheets.get(&s.to_lowercase()).copied(),
+                    _ => Some(at.sheet),
+                };
+                if let Some((a, b)) = parse_ref(w).and_then(|a| Some((a, self.areas.get(&Key::at(sheet?, a))?))) {
+                    let name = |p: Pos| format!("${}${}", col_name(p.col), p.row);
+                    cuts.push((spans.get(i)?.0, spans.get(i + 1)?.1, if a == *b { name(a) } else { format!("{}:{}", name(a), name(*b)) }));
+                }
+                continue;
+            }
             let cells = match t {
                 Tok::Word(w) if !matches!(next, Some(Tok::Op("("))) => self.scope.tables.get(&w.to_lowercase()).map(|(s, t)| match next {
                     Some(Tok::Part(p)) => (part_of(t, *s, p, at), i + 1),
@@ -1167,13 +1208,18 @@ impl<'a> Forms<'a> {
     }
 }
 
-/// `SINGLE(x)`, as files write it, is `@x` here.
+/// `SINGLE(x)`, as files write it, is `@x` here, and `ANCHORARRAY(B2)` is `B2#`.
 pub fn with_ones(f: &str) -> String {
+    let one = said(f.to_string(), "SINGLE(", |x| Some(format!("@{x}")));
+    said(one, "ANCHORARRAY(", |x| parse_ref(x.rsplit('!').next().unwrap_or(x)).map(|_| format!("{x}#")))
+}
+
+/// The calls that open with `call`, each as `f` writes what is in it.
+fn said(mut s: String, call: &str, f: impl Fn(&str) -> Option<String>) -> String {
     let word = |c: Option<char>| c.is_some_and(is_word_char);
-    let mut s = f.to_string();
     let mut from = 0;
-    while let Some(i) = s[from..].find("SINGLE(").map(|i| i + from) {
-        from = i + 7;
+    while let Some(i) = s[from..].find(call).map(|i| i + from) {
+        from = i + call.len();
         if word(s[..i].chars().next_back()) {
             continue;
         }
@@ -1196,7 +1242,8 @@ pub fn with_ones(f: &str) -> String {
             }
         }
         let Some(end) = end else { break };
-        s = format!("{}@{}{}", &s[..i], &s[from..end], &s[end + 1..]);
+        let Some(new) = f(&s[from..end]) else { continue };
+        s = format!("{}{new}{}", &s[..i], &s[end + 1..]);
         from = i;
     }
     s
@@ -1376,10 +1423,13 @@ pub fn canonical_formula(formula: &str) -> String {
     let chars: Vec<char> = body.chars().collect();
     let mut out = String::with_capacity(body.len() + 8);
     let mut i = 0;
+    // Where the last reference begins with its sheet, and how deep in the brackets of a table.
+    let (mut own, mut deep) = (0, 0);
     while i < chars.len() {
         let c = chars[i];
         if c == '"' || c == '\'' {
             // "text" and 'sheet names' are copied as they are.
+            own = out.len();
             out.push(c);
             i += 1;
             while i < chars.len() {
@@ -1407,9 +1457,26 @@ pub fn canonical_formula(formula: &str) -> String {
             if next == Some(&'(') {
                 out.push_str(&canonical_name(&word));
             } else {
+                if !out.ends_with('!') {
+                    own = out.len();
+                }
                 out.push_str(&word);
+                if chars.get(i) == Some(&'#') && deep == 0 && parse_ref(&word).is_some() {
+                    // The file a sheet is in goes with it: `[1]Data!B2`.
+                    if let Some(k) = out[..own].strip_suffix(']').and_then(|t| t.rfind('[')) {
+                        own = k;
+                    }
+                    out.insert_str(own, "ANCHORARRAY(");
+                    out.push(')');
+                    i += 1;
+                }
             }
             continue;
+        }
+        match c {
+            '[' => deep += 1,
+            ']' => deep -= 1,
+            _ => {}
         }
         out.push(if c == ';' { ',' } else { c });
         i += 1;
@@ -1562,6 +1629,14 @@ pub fn formula_pieces(formula: &str) -> Vec<Piece> {
     }
     flush(&mut text, &mut out);
     out
+}
+
+/// A reference that stays the same wherever it is written: `B2` as `$B$2`, `B` as `$B`.
+pub fn fixed(word: &str) -> String {
+    match parse_ref(word) {
+        Some(p) => format!("${}${}", col_name(p.col), p.row),
+        None => format!("${}", word.trim_start_matches('$')),
+    }
 }
 
 /// Pieces back into formula text.
@@ -1988,6 +2063,8 @@ mod tests {
     fn canonical_formula_for_export() {
         assert_eq!(canonical_formula("=SOMMA(A1:A3;2)"), "=SUM(A1:A3,2)");
         assert_eq!(canonical_formula("=SE(A1>1;\"a;b\";0)"), "=IF(A1>1,\"a;b\",0)");
+        assert_eq!(canonical_formula("=SUM(B2#;'It''s (1)'!$C$3#)+Data!A1#&\"a1#\"+Sales[a1#]+#REF!"), "=SUM(ANCHORARRAY(B2),ANCHORARRAY('It''s (1)'!$C$3))+ANCHORARRAY(Data!A1)&\"a1#\"+Sales[a1#]+#REF!");
+        assert_eq!(with_ones("SUM(ANCHORARRAY(B2),ANCHORARRAY('It''s (1)'!$C$3))+SINGLE(ANCHORARRAY(A1))+ANCHORARRAY(OFFSET(A1,1,0))"), "SUM(B2#,'It''s (1)'!$C$3#)+@A1#+ANCHORARRAY(OFFSET(A1,1,0))");
         assert_eq!(canonical_formula("=E1+E(A1;B1)"), "=E1+AND(A1,B1)");
         assert_eq!(canonical_formula("=CERCA.VERT(A1;'Dati; 2'!A1:B9;2;FALSO)"), "=VLOOKUP(A1,'Dati; 2'!A1:B9,2,FALSO)");
     }

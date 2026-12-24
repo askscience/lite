@@ -163,14 +163,21 @@ pub struct Cells<'a> {
     fx: Vec<Fx<'a>>,
     /// By place, what the cells were, when formulas may read themselves.
     was: Option<Vec<Value>>,
+    /// The last cell of what an array formula fills, by its own.
+    ends: HashMap<Key, Key>,
 }
 
 impl<'a> Cells<'a> {
     fn new(input: &[Input<'a>]) -> Cells<'a> {
-        let mut c = Cells { sheets: Vec::new(), slots: Vec::new(), of: Vec::new(), fx: Vec::new(), was: None };
+        let mut c = Cells { sheets: Vec::new(), slots: Vec::new(), of: Vec::new(), fx: Vec::new(), was: None, ends: HashMap::new() };
         for (si, s) in input.iter().enumerate() {
             let mut cols: BTreeMap<u32, Vec<(u32, u32)>> = BTreeMap::new();
             let filled = filled(s.cells, s.arrays);
+            for (k, a) in s.arrays.into_iter().flatten().filter(|(k, a)| s.cells.get(*k).is_some_and(|r| a.raw.contains(r))) {
+                if let Some(p) = parse_ref(k) {
+                    c.ends.insert(Key::at(si as u16, p), Key { sheet: si as u16, row: p.row + a.rows.max(1) - 1, col: p.col + a.cols.max(1) - 1 });
+                }
+            }
             for (name, raw) in s.cells {
                 let Some(p) = parse_ref(name) else { continue };
                 let slot = c.slots.len() as u32;
@@ -532,6 +539,11 @@ impl<'s> Eval<'s> {
         self.place(&e)
     }
 
+    /// The last cell of what the array formula at `k` fills.
+    pub fn end(&self, k: Key) -> Option<Key> {
+        self.c.ends.get(&k).copied()
+    }
+
     pub fn cell(&self, k: Key) -> &'s Value {
         let Some(s) = self.c.slot(k) else { return &EMPTY };
         if self.c.slots[s as usize].get().is_none() {
@@ -739,6 +751,10 @@ impl<'s> Eval<'s> {
         let mut refs = Vec::new();
         if let Ok(e) = &expr {
             collect(e, &mut refs);
+            // `B2#` reads all that B2 fills.
+            if !self.c.ends.is_empty() && (fx.src.contains('#') || fx.src.contains("ANCHOR")) {
+                refs.iter_mut().filter(|r| r.0 == r.1).for_each(|r| r.1 = self.end(r.0).unwrap_or(r.1));
+            }
         }
         if fx.kept.is_some() && !expr.as_ref().is_ok_and(|e| known(e)) {
             self.words(fx, &mut refs);
@@ -858,7 +874,9 @@ impl<'s> Eval<'s> {
         if fx.array == Some(true) {
             self.lists.borrow_mut().insert(fx.key, v.grid());
         }
+        let blocked = fx.array != Some(true) && fx.kept.is_some_and(|k| k.value == Value::Error(ErrorKind::Spill));
         let v = match v {
+            Arg::Range(g) if blocked && g.size() > 1 => Value::Error(ErrorKind::Spill),
             // Several values are not one: a list has its first one here.
             Arg::Range(g) => g.get(0, 0).unwrap_or(&EMPTY).clone(),
             a => a.one().clone(),
@@ -911,7 +929,7 @@ fn new_eval<'s>(cells: &'s Cells<'s>, scope: &'s Scope<'s>, input: &[Input<'s>])
 /// `only`: the one sheet they read.
 pub(crate) fn with_values<T>(wb: &crate::workbook::Workbook, values: &[BTreeMap<String, Value>], only: Option<usize>, f: impl FnOnce(&Eval) -> T) -> T {
     let none = BTreeMap::new();
-    let input: Vec<Input> = wb.sheets.iter().enumerate().map(|(i, s)| Input { concealed: Some(&s.hidden_rows).filter(|h| !h.is_empty()), ..Input::new(&s.name, if only.is_none_or(|o| o == i) { &s.cells } else { &none }) }).collect();
+    let input: Vec<Input> = wb.sheets.iter().enumerate().map(|(i, s)| Input { arrays: Some(&s.arrays.0).filter(|a| !a.is_empty()), concealed: Some(&s.hidden_rows).filter(|h| !h.is_empty()), ..Input::new(&s.name, if only.is_none_or(|o| o == i) { &s.cells } else { &none }) }).collect();
     let cells = Cells::new(&input);
     let mut slot = 0;
     for (i, s) in input.iter().enumerate() {
@@ -1037,6 +1055,43 @@ mod tests {
         for (k, f, v) in [("C2", "=ABS(@A1:A3)", "2"), ("C3", "=SUM(ABS(A1:A3))", "6"), ("C1", "=SUM(@A1:A3*2)", "-2"), ("C5", "=ABS(@A1:A3)", "#VALUE!"), ("D1", "=SUM(@A1:A3,B9)", "6"), ("D2", "=A1:A3", "-2")] {
             w.sheets[0].cells.insert(k.into(), f.into());
             assert_eq!(at(&w, k), v, "{k} {f}");
+        }
+    }
+
+    #[test]
+    fn a_list_without_room_says_so() {
+        let mut w = Workbook::default();
+        for (k, v) in [("A1", "3"), ("A2", "1"), ("C1", "=SORT(A1:A2)"), ("C2", "7")] {
+            w.sheets[0].cells.insert(k.into(), v.into());
+        }
+        w.sheets[0].arrayed(vec![(parse_ref("C1").unwrap(), 1, 1)]);
+        assert_eq!(at(&w, "C1"), "1");
+        w.sheets[0].kept.0.insert("C1".into(), Kept { raw: "=SORT(A1:A2)".into(), value: Value::Error(ErrorKind::Spill), seen: None });
+        assert_eq!(at(&w, "C1"), "#SPILL!");
+        for bytes in [crate::xlsx::export(&w).unwrap(), crate::ods_io::export(&w).unwrap()] {
+            let back = if bytes.windows(12).any(|b| b == b"opendocument") { crate::ods_io::import(&bytes) } else { crate::xlsx::import(&bytes) }.unwrap();
+            assert_eq!(at(&back, "C1"), "#SPILL!");
+        }
+    }
+
+    #[test]
+    fn what_a_formula_fills_is_named_by_its_first_cell() {
+        let mut w = Workbook::default();
+        for (k, v) in [("A1", "3"), ("A2", "1"), ("A3", "2"), ("C1", "=SORT(A1:A3)"), ("C2", "1"), ("C3", "2"), ("E1", "=SUM(C1#)"), ("E2", "=ROWS(C1#)"), ("E3", "=SUM(ABS(C1#*2))"), ("E4", "=SUM(A1#)"), ("E5", "=INDEX(C1#,3)")] {
+            w.sheets[0].cells.insert(k.into(), v.into());
+        }
+        w.sheets[0].arrayed(vec![(parse_ref("C1").unwrap(), 3, 1)]);
+        for (k, v) in [("E1", "6"), ("E2", "3"), ("E3", "12"), ("E4", "#REF!"), ("E5", "3")] {
+            assert_eq!(at(&w, k), v, "{k}");
+        }
+        let write = |ods: bool, raw: &str| crate::engine::Forms::new(&w, ods).write(raw, 0, parse_ref("G1").unwrap()).0;
+        assert_eq!(write(false, "=SUM(C1#)"), "=SUM(C1#)");
+        assert_eq!(write(true, "=SUM(C1#)"), "=SUM($C$1:$C$3)");
+        for bytes in [crate::xlsx::export(&w).unwrap(), crate::ods_io::export(&w).unwrap()] {
+            let back = if bytes.windows(12).any(|b| b == b"opendocument") { crate::ods_io::import(&bytes) } else { crate::xlsx::import(&bytes) }.unwrap();
+            for (k, v) in [("E1", "6"), ("E2", "3"), ("E3", "12"), ("E5", "3")] {
+                assert_eq!(at(&back, k), v, "{k}: {}", back.sheets[0].cells[k]);
+            }
         }
     }
 

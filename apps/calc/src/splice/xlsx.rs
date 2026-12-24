@@ -1020,8 +1020,9 @@ fn rows_of(src: &str, a: &Sheet, b: &Sheet, was: &BTreeMap<String, Value>, value
         at.entry(n).or_insert(r);
     }
     // Where all rows that are not named are hidden, one that is there now says so itself.
+    let hidden = if b.hidden_rest.is_some() { unseen_rows(b, values) } else { BTreeSet::new() };
+    let away = |r: u32| hidden.contains(&r) || b.hidden_rest.is_some_and(|from| r >= from);
     if b.hidden_rest.is_some() {
-        let hidden = unseen_rows(b, values);
         for (n, r) in &at {
             let says = x.attr(*r, "hidden").is_some_and(|h| matches!(&*h, "1" | "true"));
             if !says && hidden.contains(n) {
@@ -1046,7 +1047,11 @@ fn rows_of(src: &str, a: &Sheet, b: &Sheet, was: &BTreeMap<String, Value>, value
         match at.get(&r) {
             Some(c) => e.put(x.els[*c].open.0, x.els[*c].open.1, set(x.tag(*c))),
             None => {
-                let row = set(&format!("<{pre}row r=\"{r}\"/>"));
+                // Without a say of its own it was hidden with the others.
+                let mut row = set(&format!("<{pre}row r=\"{r}\"/>"));
+                if hide.is_none() && away(r) {
+                    row = set_attr(&row, "hidden", Some("1"));
+                }
                 match at.range(r..).next() {
                     Some((_, n)) => e.insert(x.range(*n).0, row),
                     None if x.is_empty(data) => all.push_str(&row),

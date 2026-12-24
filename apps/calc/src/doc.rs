@@ -1398,6 +1398,63 @@ mod tests {
     }
 
     /// Cells an array formula leaves empty fill again when it comes to more.
+    /// `wb` as a file with one of its parts changed.
+    fn patched(wb: &Workbook, format: Format, part: &str, f: impl Fn(String) -> String) -> Loaded {
+        let mut p = keep::parts(&full(wb, None, format).unwrap()).unwrap();
+        let text = String::from_utf8(p[part].clone()).unwrap();
+        let new = f(text.clone());
+        assert_ne!(text, new);
+        p.insert(part.into(), new.into_bytes());
+        load("a", keep::write_package(&p).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn a_database_range_is_the_same_cells_from_everywhere() {
+        let mut wb = Workbook::default();
+        for (k, v) in [("A1", "n"), ("A2", "2"), ("A3", "3"), ("C5", "=SUM(A1:A3)")] {
+            wb.sheets[0].cells.insert(k.into(), v.into());
+        }
+        wb.sheets[0].name = "S".into();
+        let list = "<table:database-ranges><table:database-range table:name=\"sales\" table:target-range-address=\"S.A1:S.A3\"/></table:database-ranges></office:spreadsheet>";
+        let mut l = patched(&wb, Format::Ods, "content.xml", |t| t.replace("</office:spreadsheet>", list));
+        assert_eq!(l.wb.names.iter().find(|n| n.name == "sales").map(|n| n.body.as_str()), Some("S!$A$1:$A$3"));
+        l.wb.sheets[0].cells.insert("C5".into(), "=SUM(sales)".into());
+        assert_eq!(l.wb.evaluate()[0]["C5"], Value::Number(5.0));
+    }
+
+    #[test]
+    fn a_filter_goes_by_what_shows_where_that_counts() {
+        let mut wb = Workbook { as_shown: true, ..Default::default() };
+        let s = &mut wb.sheets[0];
+        for (k, v) in [("A1", "n"), ("A2", "8.0689"), ("A3", "3"), ("A4", "8.2")] {
+            s.cells.insert(k.into(), v.into());
+            s.formats.insert(k.into(), workbook::CellFormat { num: lite_calc_core::numfmt::NumFormat::from_code("0"), ..Default::default() }.into());
+        }
+        for format in [Format::Ods, Format::Xlsx] {
+            let mut d = Doc::opened(load("a", full(&wb, None, format).unwrap()).unwrap(), None, "a", Locale::of("en", "TRUE", "FALSE"));
+            d.change(at(0, 0), |s| s.filter = Some(Filter { range: "A1:A4".into(), columns: [("A".to_string(), workbook::FilterCol { values: Some(vec!["8".into()]), ..Default::default() })].into() }));
+            let w = d.snap().encode(format).unwrap();
+            assert!(w.lost.is_empty(), "{format:?} {:?}", w.lost);
+            let e = Doc::opened(load("a", w.bytes).unwrap(), None, "a", d.loc);
+            assert_eq!(e.wb.sheets[0].filter.as_ref().unwrap().columns["A"].values, Some(vec!["8".to_string()]), "{format:?}");
+            assert_eq!(workbook::unseen_rows(&e.wb.sheets[0], &e.values[0]), [3].into(), "{format:?}");
+        }
+    }
+
+    #[test]
+    fn a_new_height_leaves_a_row_hidden_with_the_others() {
+        let mut wb = Workbook::default();
+        wb.sheets[0].cells.insert("A1".into(), "x".into());
+        let l = patched(&wb, Format::Xlsx, "xl/worksheets/sheet1.xml", |t| t.replace("<sheetFormatPr ", "<sheetFormatPr zeroHeight=\"1\" "));
+        let mut d = Doc::opened(l, None, "a", Locale::of("en", "TRUE", "FALSE"));
+        assert!(d.wb.sheets[0].hidden_rows.contains(&2) && !d.wb.sheets[0].hidden_rows.contains(&1));
+        d.change(at(0, 0), |s| { s.row_heights.insert("2".into(), 47); });
+        let w = d.snap().encode(Format::Xlsx).unwrap();
+        assert!(w.lost.is_empty(), "{:?}", w.lost);
+        let back = load("a", w.bytes).unwrap().wb;
+        assert!(back.sheets[0].hidden_rows.contains(&2) && back.sheets[0].row_heights["2"] == 47);
+    }
+
     #[test]
     fn what_a_formula_leaves_empty_stays_its_own() {
         for format in [Format::Xlsx, Format::Ods] {
@@ -1417,6 +1474,10 @@ mod tests {
                 assert!(w.lost.is_empty(), "{format:?} {:?}", w.lost);
                 assert_eq!(now(&Doc::opened(load("a", w.bytes).unwrap(), None, "a", d.loc)), want, "{format:?}");
             }
+            // One of its cells typed over while the others come to nothing.
+            e.set_cells(vec![(0, 2, Some("9".into())), (1, 1, Some("10%".into()))], at(0, 2));
+            assert_eq!(now(&e), ["", "0.1", ""], "{format:?}");
+            assert!(e.snap().encode(format).unwrap().lost.is_empty(), "{format:?}");
         }
     }
 
