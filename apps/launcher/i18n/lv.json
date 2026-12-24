@@ -1,4 +1,9 @@
 {
   "lite.launcher.search": "Meklēt lietotnes, iestatījumus un failus",
-  "lite.launcher.nothing": "Nav rezultātu"
+  "lite.launcher.nothing": "Nav rezultātu",
+  "lite.launcher.open": "Atvērtās",
+  "launcher.search": "Meklēt",
+  "hud.settings": "Iestatījumi",
+  "chat.toolCard.family.files": "Faili",
+  "plugins.categoryAll": "Visi"
 }

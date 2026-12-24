@@ -137,6 +137,12 @@ class Shell:
         self.log = open(os.path.join(self.out, "shell.log"), "w")
         self.procs = []
         self.failed = 0
+        # Panels tell the bar when they open and close: until it runs, this listens for it.
+        self.panels = set()
+        os.makedirs(os.path.join(run, "lite"), exist_ok=True)
+        self.bar = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+        self.bar.bind(os.path.join(run, "lite/lite-bar.sock"))
+        threading.Thread(target=self.hear, args=(self.bar,), daemon=True).start()
         for kind, var in (("session", "DBUS_SESSION_BUS_ADDRESS"), ("system", "DBUS_SYSTEM_BUS_ADDRESS")):
             p = subprocess.Popen(["dbus-daemon", "--session", "--nofork", "--print-address=1", f"--address=unix:path={run}/{kind}.bus"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, preexec_fn=ct.with_parent)
             self.procs.append(p)
@@ -145,6 +151,14 @@ class Shell:
             assert self.env[k].startswith(run), k
         self.mouse = self.pipe("examples/clickbot", str(self.w), str(self.h))
         self.keys = self.pipe("examples/typebot", "--lines", "abcdefghijklmnopqrstuvwxyz0123456789 ")
+
+    def hear(self, bar):
+        while True:
+            word, _, name = bar.recv(4096).decode().partition(" ")
+            if word == "opened":
+                self.panels.add(name)
+            elif word == "closed":
+                self.panels.discard(name)
 
     def pipe(self, name, *args):
         p = subprocess.Popen([os.path.join(self.bin, name), *args], env=self.env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.log, text=True, preexec_fn=ct.with_parent)
@@ -404,6 +418,48 @@ def clipboard(s):
     s.check("a copy outlives its program", s.until(lambda: paste() == b"one that its program takes along"))
 
 
+def choices(s, d):
+    """Every way to choose an app: each of them leaves a file where it was started."""
+    ran = lambda i: os.path.join(s.sway.dir, f"ran{i}")
+    for i in range(40):
+        with open(os.path.join(d, f"lite-test{i}.desktop"), "w") as f:
+            f.write(f"[Desktop Entry]\nType=Application\nName=Test{i}\nExec=touch {ran(i)}\n")
+    shown = lambda: "lite-launcher" in s.panels
+    shut = lambda: s.until(lambda: not shown())
+    # The first result: under the search, at the left.
+    found = (s.w / 2 - min(s.w - 64, 1080) / 2 + 40, 130 if s.h <= 680 else 230)
+
+    def search(text):
+        s.tell("lite-launcher", "open")
+        s.check(f"it opens for {text!r}", s.until(shown))
+        time.sleep(0.4)
+        s.type(text)
+
+    search("test1")
+    s.key(106)
+    s.key(28)
+    s.check("an arrow, then Enter: the second result", s.until(lambda: os.path.exists(ran(10))) and not os.path.exists(ran(1)) and shut())
+    search("test27")
+    s.click(*found)
+    s.check("a click starts what is under the pointer", s.until(lambda: os.path.exists(ran(27))) and shut())
+    search("test33")
+    s.click(*found, button=274)
+    s.check("the middle button too", s.until(lambda: os.path.exists(ran(33))) and shut())
+    search("test35")
+    s.click(*found, button=273)
+    conf = os.path.join(s.home, ".config/lite/settings.conf")
+    s.check("the right button pins it", s.until(lambda: os.path.exists(conf) and "lite-test35" in open(conf).read()) and not os.path.exists(ran(35)))
+    s.shot("launcher-pinned")
+    s.click(s.w / 2, s.h - 12)
+    s.check("a click beside it all closes", shut())
+    search("nothing like this")
+    s.shot("launcher-nothing")
+    s.key(28)
+    s.check("Enter without a result does nothing", shown())
+    s.key(1)
+    s.check("Esc closes", shut())
+
+
 def launcher(s):
     apps(s)
     p = s.start("lite-launcher")
@@ -446,6 +502,7 @@ def launcher(s):
     s.check("Enter on a setting opens Settings", s.until(lambda: "lite-settings" in s.windows()))
     time.sleep(0.8)
     s.shot("launcher-setting-opened")
+    choices(s, d)
     s.sway.msg('[app_id="lite-settings"] kill')
     time.sleep(0.3)
     before = s.windows()
@@ -511,6 +568,7 @@ def desktop(s):
     s.check("Switch to workspace goes there", s.until(lambda: active() == "2"))
     s.sway.msg('[app_id="lite-calculator"] move position 60 60')
     # Layout: the bar tiles the windows, and lets them go.
+    os.remove(os.path.join(s.sway.dir, "lite/lite-bar.sock"))
     s.start("lite-bar")
     time.sleep(1)
     floats = lambda: [w for w in json.loads(s.sway.msg("-t", "get_tree", "-r"))["nodes"][-1]["nodes"] if w["name"] == "2"][0]["floating_nodes"]
@@ -790,6 +848,18 @@ def keys(s):
         time.sleep(1)
         s.shot("menu-" + menu)
         s.key(1)
+    # The sound menu under a button in the middle of the bar, 340 or 348 wide.
+    s.tell("lite-quick", "open sound %d 40" % (s.w / 2 - 20))
+    time.sleep(0.8)
+    left = s.w / 2 - 174
+    s.click(left + 80, 200)
+    low = int(read("vol"))
+    s.drag(left + 80, 200, left + 200, 200)
+    s.check(f"its slider moves, and is heard again ({low} {read('vol')} {read('mute')})", 0 < low < int(read("vol")) and read("mute") == "no")
+    s.click(left + 348 - 41, 86)
+    s.check("the round button mutes", s.until(lambda: read("mute") == "yes"))
+    s.click(s.w - 20, s.h - 20)
+    s.check("a click beside it closes", s.until(lambda: "lite-quick" not in s.panels))
     s.cost("the menus, closed", p)
 
 

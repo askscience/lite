@@ -1,18 +1,17 @@
 {
-  "notif.title": "Notificaciones",
   "notif.dnd": "No molestar",
   "notif.dndOn": "No molestar está activado",
   "notif.clear": "Borrar todas las notificaciones",
-  "notif.remove": "Eliminar",
   "notif.empty": "No hay notificaciones",
   "notif.emptyBody": "Lo que te dicen las apps llega aquí, para que puedas volver a ello.",
   "notif.today": "Hoy",
   "notif.earlier": "Antes",
   "notif.count.one": "{count} notificación",
   "notif.count.other": "{count} notificaciones",
-  "ui.dismissNotification": "Descartar la notificación",
   "lite.notifications.yesterday": "Ayer",
   "lite.notifications.months": "ene,feb,mar,abr,may,jun,jul,ago,sep,oct,nov,dic",
   "lite.notifications.date": "{weekday} {day} {month}",
-  "lite.notifications.weekdays": "lun,mar,mié,jue,vie,sáb,dom"
+  "lite.notifications.weekdays": "lun,mar,mié,jue,vie,sáb,dom",
+  "lite.notifications.new.one": "{count} notificación nueva",
+  "lite.notifications.new.other": "{count} notificaciones nuevas"
 }

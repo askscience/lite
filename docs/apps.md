@@ -229,16 +229,19 @@ transparent strip along the bottom edge that catches the pointer.
 
 ## lite-launcher
 
-A full-screen panel: a search field and the grid of installed apps (from desktop
-entries, Flatpak exports included). A dot marks the ones that are running.
+The whole screen under the bar, in the tone of the window in use going over to the
+page: the search in large words, the running apps, then all the others (from desktop
+entries, Flatpak exports included) with their icons in the person's icon set. A dot marks
+the ones that are running. Eight apps a line, smaller on a low screen (1024x600 shows
+them all), four on a narrow one.
 
 | Input | Action |
 |---|---|
-| typing | filters by name; under the apps, the settings and the files and folders of the home whose name matches |
-| arrows | move the selection |
-| Enter, click | opens the selected app, or goes to its window when it is running |
+| typing | filters by name and chooses the first; under the apps, the settings and the files and folders of the home whose name matches, in two columns |
+| arrows | move the choice, from the apps to what is under them too |
+| Enter, click, the round button | opens what is chosen, or goes to its window when it is running |
 | Shift+Enter, middle click | opens another copy |
-| wheel | more rows, when they do not all fit |
+| wheel | scrolls, when not all of it fits |
 | Esc, click outside | closes |
 | right click on an app | pin to the dock or unpin |
 
@@ -324,29 +327,32 @@ lite-clipboard [open|close|toggle|clear]
 The top bar's menus, as LiteAura's (`clockMenu.js`, `weatherMenu.js`,
 `networkMenu.js`, `bluetoothMenu.js`, `audioMenu.js`, `batteryMenu.js`). One
 process hosts them and shows one at a time, under the bar button that asked; a
-click outside or Esc closes it. Each is drawn from lite-ui's `hudmenu` parts
-(the hero with its big value, mono section labels, 40 px rows, slider rows), so
-they look alike.
+click outside or Esc closes it. Each is a list of lite-ui's `hudmenu` parts (a large
+figure with a line under it and a switch or round buttons beside it, small headings,
+sliders, rows, the chosen one filled), so they look alike, and only the parts that
+changed are painted again. They stand in the tone of the window in use, opaque; with
+the glass turned on (`style.blur`) what is behind them shows through.
 
-- **calendar**: the month grid with today in the accent and a dot on days with
-  events, the time now (seconds, and the zone), the chosen day's events and Open
-  Calendar. Events come from lite-calendar's own store through `lite-calendar
+- **calendar**: the time now with its seconds, the day and the zone, the month with today
+  filled and a dot on days with events, the chosen day's events in their calendars'
+  colors and Open Calendar. Events come from lite-calendar's own store through `lite-calendar
   --mcp` (`calendar_list` for the month), asked on a thread when the menu opens
   or the month changes. Page Up and Page Down change the month. Without
   lite-calendar the menu says so. The next alarm stands under the time: lite-clock
   leaves it in `~/.local/share/lite/clock/next-alarm`.
-- **weather**: the conditions now and five days, from the cache the bar writes.
-  Opened with an old reading, it asks the bar for a new one.
-- **network**: the Wi-Fi switch, the connection (signal, security, band,
-  address), the networks around with a password dialog for a secured one,
+- **weather**: the temperature, the conditions and what it feels like, the next six
+  hours and four days, from the cache the bar writes. Opened with an old reading, or by
+  its round button, it asks the bar for a new one.
+- **network**: the network in use and its signal with the Wi-Fi switch, the networks
+  around (the one in use with its security, band and address) with a password dialog for a secured one,
   the saved networks with Forget, and a wired line. The plus joins a network that
   hides its name. Works with NetworkManager,
   iwd or wpa_supplicant, found at run time.
-- **bluetooth**: the switch, connected, paired and nearby devices (a scan of
-  12 s), connect, disconnect, forget with a confirmation. A device being paired may
+- **bluetooth**: the device in use and its battery with the switch, the devices the
+  machine knows and the nearby ones (a scan of 12 s), connect, disconnect, forget with a confirmation. A device being paired may
   ask to compare a number, to type one on it, or for its PIN. BlueZ over D-Bus.
-- **sound**: the output volume as a big percentage, the output and input
-  sliders with their mute buttons and devices. A sound server through `pactl`
+- **sound**: the output volume as a big percentage, the output, input and apps'
+  sliders with their mute buttons, and the devices. A sound server through `pactl`
   when one runs, else ALSA's mixer through the kernel's control device; with
   ALSA, choosing a device writes `~/.config/lite/audio.conf`, which lite-audio
   reads.
@@ -384,7 +390,8 @@ wake the host with `refresh <menu>`. Radios are switched through
 
 ## lite-power
 
-The power menu under the power button: Lock, Suspend, Log out, Restart, Shut down.
+The power menu under the power button, in the look of the app menus of the bar: Lock,
+Suspend, Log out, Restart, Shut down.
 
 - Restart and Shut down ask first. What the machine cannot do (sleep in a virtual
   machine) is not listed: the kernel's `/sys/power/state` and logind tell.

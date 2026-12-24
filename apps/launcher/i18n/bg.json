@@ -1,4 +1,9 @@
 {
   "lite.launcher.search": "Търсене на приложения, настройки и файлове",
-  "lite.launcher.nothing": "Няма резултати"
+  "lite.launcher.nothing": "Няма резултати",
+  "lite.launcher.open": "Отворени",
+  "launcher.search": "Търсене",
+  "hud.settings": "Настройки",
+  "chat.toolCard.family.files": "Файлове",
+  "plugins.categoryAll": "Всички"
 }

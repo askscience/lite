@@ -1,18 +1,17 @@
 {
-  "notif.title": "Aviseringar",
   "notif.dnd": "Stör ej",
   "notif.dndOn": "Stör ej är på",
   "notif.clear": "Rensa alla aviseringar",
-  "notif.remove": "Ta bort",
   "notif.empty": "Inga aviseringar",
   "notif.emptyBody": "Det apparna berättar hamnar här, så att du kan gå tillbaka till det.",
   "notif.today": "I dag",
   "notif.earlier": "Tidigare",
   "notif.count.one": "{count} avisering",
   "notif.count.other": "{count} aviseringar",
-  "ui.dismissNotification": "Avfärda aviseringen",
   "lite.notifications.yesterday": "Igår",
   "lite.notifications.months": "jan,feb,mar,apr,maj,jun,jul,aug,sep,okt,nov,dec",
   "lite.notifications.date": "{weekday} {day} {month}",
-  "lite.notifications.weekdays": "mån,tis,ons,tor,fre,lör,sön"
+  "lite.notifications.weekdays": "mån,tis,ons,tor,fre,lör,sön",
+  "lite.notifications.new.one": "{count} ny avisering",
+  "lite.notifications.new.other": "{count} nya aviseringar"
 }

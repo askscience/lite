@@ -1,18 +1,18 @@
 {
-  "notif.title": "Oznámení",
   "notif.dnd": "Nerušit",
   "notif.dndOn": "Režim Nerušit je zapnutý",
   "notif.clear": "Vymazat všechna oznámení",
-  "notif.remove": "Odebrat",
   "notif.empty": "Žádná oznámení",
   "notif.emptyBody": "Co vám aplikace sdělí, skončí tady, abyste se k tomu mohli vrátit.",
   "notif.today": "Dnes",
   "notif.earlier": "Dříve",
   "notif.count.one": "{count} oznámení",
   "notif.count.other": "{count} oznámení",
-  "ui.dismissNotification": "Zavřít oznámení",
   "lite.notifications.yesterday": "Včera",
   "lite.notifications.months": "led,úno,bře,dub,kvě,čen,čec,srp,zář,říj,lis,pro",
   "lite.notifications.date": "{weekday} {day} {month}",
-  "lite.notifications.weekdays": "po,út,st,čt,pá,so,ne"
+  "lite.notifications.weekdays": "po,út,st,čt,pá,so,ne",
+  "lite.notifications.new.one": "{count} nové oznámení",
+  "lite.notifications.new.other": "{count} nových oznámení",
+  "lite.notifications.new.few": "{count} nová oznámení"
 }

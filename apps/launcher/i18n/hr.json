@@ -1,4 +1,9 @@
 {
   "lite.launcher.search": "Pretraži aplikacije, postavke i datoteke",
-  "lite.launcher.nothing": "Nema rezultata"
+  "lite.launcher.nothing": "Nema rezultata",
+  "lite.launcher.open": "Otvorene",
+  "launcher.search": "Pretraži",
+  "hud.settings": "Postavke",
+  "chat.toolCard.family.files": "Datoteke",
+  "plugins.categoryAll": "Sve"
 }

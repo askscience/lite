@@ -2,8 +2,9 @@
 //! and a history row (the notification center's list). LiteAura:
 //! `web/ui/components/notifications.js` (the banner: an icon tile, the app's
 //! name in small capitals, the title, the body, action buttons and a close
-//! button) and `web/js/notificationCenter.js` (`buildRow`: the icon, the app
-//! and when, the title and the body, a remove button).
+//! button) and `web/js/notificationCenter.js` (`buildRow`: the icon, the title and the
+//! body, the app and when, a remove button), as a row of the bar's menus
+//! ([`crate::hudmenu`]).
 //!
 //! Layout and painting only: the caller keeps the notifications, the hover
 //! state and the hits ([`Layout`] gives every rectangle). No allocation while
@@ -21,8 +22,8 @@ use crate::access::{self, Info, Role};
 use crate::button::{Button, ButtonKind};
 use crate::canvas::{fill_circle, fill_rrect, Canvas};
 use crate::geom::R;
-use crate::text::{Text, Weight};
-use crate::{icons, theme, widgets};
+use crate::text::{baseline, Text, Weight};
+use crate::{icons, theme};
 
 /// A banner's width (LiteAura: `min(400px, 100vw - 32px)`).
 pub const WIDTH: f32 = 400.0;
@@ -200,75 +201,90 @@ pub struct Row<'a> {
     pub critical: bool,
 }
 
-/// Where a row's parts are.
+/// The height of a row and the lines of its body.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RowLayout {
-    pub rect: R,
-    pub icon: R,
-    pub remove: R,
+    pub h: f32,
     pub lines: Vec<(usize, usize)>,
     pub cut: bool,
 }
 
-const ROW_ICON: f32 = 30.0;
+const ROW_ICON: f32 = 20.0;
+/// From a row's side to its icon and from there to the words; the lines of the title and of
+/// the app, and those of the body.
+const ROW_IN: f32 = crate::hudmenu::INSET;
+const ROW_GAP: f32 = 14.0;
+const ROW_LINE: f32 = 20.3;
+const ROW_BODY: f32 = 18.0;
+/// Over the first line and under the last.
+const ROW_OVER: f32 = 8.0;
+
+/// Where the words of a row in `r` begin and end: clear of its button.
+fn row_words(r: R) -> (f32, f32) {
+    (r.0 + ROW_IN + ROW_ICON + ROW_GAP, r.0 + r.2 - ROW_IN - crate::hudmenu::BUTTON)
+}
+
+/// Where the button that removes the row in `r` is.
+pub fn row_remove(r: R) -> R {
+    let b = crate::hudmenu::BUTTON;
+    (r.0 + r.2 - 10.0 - b + 6.0, r.1 + (r.3 - b) / 2.0, b, b)
+}
 
 impl Row<'_> {
-    pub fn layout(&self, text: &Text, x: f32, y: f32, w: f32) -> RowLayout {
-        let tx = x + 10.0 + ROW_ICON + 10.0;
-        let tw = (x + w - 34.0 - tx).max(40.0);
-        let (lines, cut) = if self.body.is_empty() { (Vec::new(), false) } else { lines(text, self.body, BODY, tw, ROW_LINES) };
-        let mut h = 10.0 + 14.0;
-        if !self.title.is_empty() {
-            h += 19.0;
-        }
-        h += lines.len() as f32 * theme::line(17.0) + 10.0;
-        let h = h.max(10.0 * 2.0 + ROW_ICON);
-        RowLayout { rect: (x, y, w, h.round()), icon: (x + 10.0, y + 10.0, ROW_ICON, ROW_ICON), remove: (x + w - 30.0, y + 8.0, 24.0, 24.0), lines, cut }
+    /// Lays it out over `w`.
+    pub fn layout(&self, text: &Text, w: f32) -> RowLayout {
+        let (from, to) = row_words((0.0, 0.0, w, 0.0));
+        let (lines, cut) = if self.body.is_empty() { (Vec::new(), false) } else { lines(text, self.body, BODY, (to - from).max(40.0), ROW_LINES) };
+        let named = if self.title.is_empty() { 1.0 } else { 2.0 };
+        let h = 2.0 * ROW_OVER + named * theme::line(ROW_LINE) + lines.len() as f32 * theme::line(ROW_BODY);
+        RowLayout { h: h.max(theme::line(crate::hudmenu::ROW_SUB_H)), lines, cut }
     }
 
-    /// Paints the row; `hover` lights it (when it opens something) and
-    /// `remove` its remove button, shown only while the row is hovered.
-    pub fn paint(&self, cv: &mut Canvas, text: &mut Text, l: &RowLayout, hover: f32, remove: Option<f32>, icon: impl FnOnce(&mut Canvas, R)) {
-        let r = l.rect;
+    /// Paints the row in `r`; `hover` lights it (when it opens something), `remove` is how
+    /// far its button shows and the hover of that. `icon` draws the icon in its square.
+    pub fn paint(&self, cv: &mut Canvas, text: &mut Text, r: R, l: &RowLayout, hover: f32, remove: (f32, f32), icon: impl FnOnce(&mut Canvas, R)) {
         if !cv.visible(r.0, r.1, r.2, r.3) {
             return;
         }
         let th = theme::current();
-        access::add(cv, r, || Info::new(Role::Row, self.title));
-        widgets::highlight(cv, r, 10.0, 0.08, hover);
-        let accent = th.color("palette.accent");
-        let mut soft = accent;
-        soft.set_alpha(0.14);
-        fill_rrect(cv, l.icon.0, l.icon.1, l.icon.2, l.icon.3, 8.0, soft);
-        icon(cv, l.icon);
-        if self.unread {
-            fill_circle(cv, l.icon.0 + l.icon.2 - 1.0, l.icon.1 + 1.0, 4.0, accent);
+        access::add(cv, r, || Info::new(Role::Row, if self.title.is_empty() { self.body } else { self.title }));
+        if hover > 0.004 {
+            fill_rrect(cv, r.0, r.1, r.2, r.3, th.num("style.control_radius"), crate::color::fade(th.color("palette.soft"), hover.min(1.0)));
         }
-        let (fg, muted) = (th.color("palette.text"), th.color("palette.muted"));
-        let tx = l.icon.0 + ROW_ICON + 10.0;
-        let right = r.0 + r.2 - 34.0;
-        let ww = text.width(self.when, 11.0, Weight::Regular);
-        text.draw_right(cv, self.when, right, r.1 + 21.0, 11.0, Weight::Regular, muted);
-        text.draw_fit(cv, &caps(self.app), tx, r.1 + 21.0, APP, Weight::Medium, if self.critical { accent } else { muted }, right - ww - 8.0 - tx);
-        let mut y = r.1 + 24.0;
+        let ic = (r.0 + ROW_IN, r.1 + (r.3 - ROW_ICON) / 2.0, ROW_ICON, ROW_ICON);
+        icon(cv, ic);
+        let (fg, muted, accent) = (th.color("palette.text"), th.color("palette.muted"), th.color("palette.accent"));
+        if self.unread {
+            fill_circle(cv, ic.0 + ic.2 + 1.0, ic.1 - 1.0, 3.0, accent);
+        }
+        let (x, end) = row_words(r);
+        let (line, small) = (theme::line(ROW_LINE), theme::line(ROW_BODY));
+        let high = (if self.title.is_empty() { 1.0 } else { 2.0 }) * line + l.lines.len() as f32 * small;
+        let mut y = r.1 + (r.3 - high) / 2.0;
         if !self.title.is_empty() {
-            text.draw_fit(cv, self.title, tx, y + 14.0, 13.5, Weight::Medium, fg, right - tx);
-            y += 19.0;
+            text.draw_fit(cv, self.title, x, baseline(y, line, TITLE), TITLE, Weight::Medium, fg, end - x);
+            y += line;
         }
         let second = mix(fg, muted, 0.45);
         let n = l.lines.len();
         for (i, &(a, b)) in l.lines.iter().enumerate() {
-            let line = self.body[a..b].trim_end();
+            let s = self.body[a..b].trim_end();
+            let base = baseline(y, small, BODY);
             if i + 1 == n && l.cut {
-                text.draw_fit(cv, &format!("{line} …"), tx, y + 13.0, BODY, Weight::Regular, second, right - tx);
+                text.draw_fit(cv, &format!("{s} …"), x, base, BODY, Weight::Regular, second, end - x);
             } else {
-                text.draw(cv, line, tx, y + 13.0, BODY, Weight::Regular, second);
+                text.draw(cv, s, x, base, BODY, Weight::Regular, second);
             }
-            y += theme::line(17.0);
+            y += small;
         }
-        if let Some(hv) = remove {
-            let (cx, cy) = (l.remove.0 + 12.0, l.remove.1 + 12.0);
-            crate::button::tool_button(cv, cx, cy, 24.0, icons::close, muted, hv);
+        let from = if self.app.is_empty() { self.when.to_string() } else { format!("{} · {}", self.app, self.when) };
+        text.draw_fit(cv, &from, x, baseline(y, line, TITLE), BODY, Weight::Regular, if self.critical { th.accent_ink() } else { muted }, end - x);
+        let b = row_remove(r);
+        if remove.0 > 0.01 {
+            crate::button::IconButton::new("ui/close").size(17.0).color(crate::color::fade(muted, remove.0)).paint(cv, b, remove.1);
+        } else {
+            // Out of sight, and still a stop of the keyboard.
+            access::add(cv, b, || Info::button("").icon("ui/close"));
         }
     }
 }
@@ -294,8 +310,12 @@ mod tests {
         assert!(l2.actions[1].0 > l2.actions[0].0 + l2.actions[0].2);
         assert!(l2.card.3 > l.card.3);
         let r = Row { app: "Mail", when: "5 min", title: "Ann", body: &long, unread: true, critical: false };
-        let rl = r.layout(&text, 0.0, 0.0, 360.0);
-        assert_eq!(rl.lines.len(), ROW_LINES);
-        assert!(rl.remove.0 + rl.remove.2 <= 360.0);
+        let rl = r.layout(&text, 332.0);
+        assert_eq!((rl.lines.len(), rl.cut), (ROW_LINES, true));
+        let bare = Row { body: "", ..r }.layout(&text, 332.0);
+        assert_eq!(bare.h, theme::line(crate::hudmenu::ROW_SUB_H));
+        assert!(rl.h > bare.h);
+        let b = row_remove((8.0, 100.0, 332.0, rl.h));
+        assert!(b.0 + b.2 <= 340.0 && row_words((8.0, 100.0, 332.0, rl.h)).1 <= b.0);
     }
 }

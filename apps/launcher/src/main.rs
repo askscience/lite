@@ -1,34 +1,49 @@
-//! lite-launcher: the app launcher, a full-screen panel with a search field and a
-//! grid of the installed apps.
+//! lite-launcher: the app launcher, over the whole screen in the tone of the window in
+//! use: the search in large words and the installed apps, the running ones first.
 //!
-//! Typing filters the grid; arrows move the selection, Enter opens it, Esc or a click
-//! outside closes. A dot marks the running apps: opening one goes to its window, a
-//! middle click opens another copy. A right click pins an app to the dock or unpins it.
+//! Typing filters the apps and chooses the first; arrows move the choice, Enter opens it,
+//! Esc or a click outside closes. A dot marks the running apps: opening one goes to its
+//! window, a middle click or Shift+Enter opens another copy. A right click pins an app to
+//! the dock or unpins it. Under the apps the search shows settings and files ([`find`]).
 //!
-//! Under the apps the search also shows settings and files ([`find`]).
+//! It is laid out ([`grid`]) when what it shows changes; typing and moving the choice
+//! paint only what they change.
 //!
 //! `lite-launcher open|close|toggle` controls the running launcher (or starts it open);
 //! `up` and `down` are the three-finger swipes, shared with lite-overview.
 
 mod find;
+mod grid;
 
 use std::os::fd::BorrowedFd;
 
 use lite_core::apps::{self, App as DesktopApp};
 use lite_core::overlay::Overlay;
-use lite_core::sway::{Ipc, Win};
-use lite_core::theme::{app_icon, c, n};
+use lite_core::sway::{self, Ipc, Win};
+use lite_core::theme::{app_icon, BAR_H};
 use lite_core::{bus, Settings};
-use lite_ui::i18n;
+use lite_ui::access::{self, Info, Role};
 use lite_ui::anim::Fades;
 use lite_ui::app::{self, App, Cx, Id, Pointer, BTN_LEFT, BTN_MIDDLE, BTN_RIGHT};
-use lite_ui::canvas::{fill_circle, fill_rect, fill_rrect};
-use lite_ui::{hudmenu, icons, inside, keys, widgets, Canvas, Key, Text, Weight, R};
+use lite_ui::button::IconButton;
+use lite_ui::canvas::{clipped, fill_circle, fill_rect, fill_rrect, tone_body};
+use lite_ui::color::{fade, mix};
+use lite_ui::scroll::Scroll;
+use lite_ui::text::{baseline, Metrics, Spaced};
+use lite_ui::{geom, i18n, icon, inside, keys, parts, theme, Canvas, Key, Text, Weight, R};
 
-const TILE_W: f32 = 112.0;
-const TILE_H: f32 = 108.0;
-/// The settings and files found, in rows under the apps.
-const ROWS_W: f32 = 560.0;
+use grid::{Counts, Grid, Heading, Look, Way};
+
+/// The tone goes over to the page within this height.
+const TONE: f32 = 420.0;
+/// Between the letters of the search, in its size.
+const SPACING: f32 = -0.035;
+const LABEL: f32 = 13.0;
+/// The icon under the pointer grows this much and goes up this far.
+const GROWN: f32 = 1.07;
+const LIFT: f32 = 2.0;
+/// The keys of the fades: the tiles from 0 on, and the round button.
+const BUTTON: usize = usize::MAX;
 
 /// What the panel shows: the search, the grid and their state.
 struct View {
@@ -37,18 +52,25 @@ struct View {
     /// Each app's window to go to, the focused one first ([`running`]).
     windows: Vec<Option<i64>>,
     query: String,
+    /// The apps shown, as places in `apps`: the running ones first while nothing is
+    /// searched.
+    list: Vec<usize>,
+    /// Their names, as far as they fit.
+    names: Vec<String>,
     /// Settings and files that match, after the apps.
     rows: Vec<find::Row>,
-    /// Counts through the apps shown, then the rows.
-    selected: usize,
-    /// The first row shown; it follows the chosen tile unless the wheel moved it.
-    top: usize,
-    follow: bool,
-    wheel: f32,
-    /// Tiles of the last frame (area, position in the filtered list).
-    tiles: Vec<(R, usize)>,
-    search_rect: R,
-    sel_fx: Fades<usize>,
+    /// Counts through the apps shown, then the rows. Nothing before something is typed
+    /// or pointed at.
+    chosen: Option<usize>,
+    /// The pointer chose it: its icon rises.
+    pointed: bool,
+    /// The size of the surface, once it is known, and the places in it.
+    size: (f32, f32),
+    look: Look,
+    grid: Grid,
+    scroll: Scroll,
+    scrolling: bool,
+    fx: Fades<usize>,
 }
 
 /// The window of each app of `apps` in `list`: the focused one, else the first.
@@ -63,138 +85,207 @@ fn running(apps: &[DesktopApp], list: &[Win]) -> Vec<Option<i64>> {
 }
 
 impl View {
-    fn filtered(&self) -> Vec<usize> {
+    fn new() -> View {
+        View {
+            text: Text::new(),
+            apps: Vec::new(),
+            windows: Vec::new(),
+            query: String::new(),
+            list: Vec::new(),
+            names: Vec::new(),
+            rows: Vec::new(),
+            chosen: None,
+            pointed: false,
+            size: (0.0, 0.0),
+            look: Look::of(1024.0, 600.0, 0.0),
+            grid: Grid::default(),
+            scroll: Scroll::default(),
+            scrolling: false,
+            fx: Fades::default(),
+        }
+    }
+
+    /// The apps for what is typed, the running ones first when nothing is; how many of
+    /// those there are.
+    fn filtered(&self) -> (Vec<usize>, usize) {
         let q = self.query.trim().to_lowercase();
-        (0..self.apps.len())
-            .filter(|&i| q.is_empty() || self.apps[i].name.to_lowercase().contains(&q) || self.apps[i].exec.to_lowercase().contains(&q))
-            .collect()
+        if !q.is_empty() {
+            let has = |a: &DesktopApp| a.name.to_lowercase().contains(&q) || a.exec.to_lowercase().contains(&q);
+            return ((0..self.apps.len()).filter(|&i| has(&self.apps[i])).collect(), 0);
+        }
+        let runs = |i: &usize| self.windows.get(*i).is_some_and(Option::is_some);
+        let (mut list, rest): (Vec<usize>, Vec<usize>) = (0..self.apps.len()).partition(runs);
+        let open = list.len();
+        list.extend(rest);
+        (list, open)
     }
 
-    fn paint(&mut self, cv: &mut Canvas) {
-        self.tiles.clear();
-        let (w, h) = (cv.width() as f32, cv.height() as f32);
-
-        // Search field.
-        let sw = (w - 64.0).min(460.0);
-        let (sx, sy, sh) = (((w - sw) / 2.0).round(), 14.0, 40.0);
-        self.search_rect = (sx, sy, sw, sh);
-        fill_rrect(cv, sx, sy, sw, sh, sh / 2.0, c("launcher.search"));
-        icons::search(cv, sx + 24.0, sy + sh / 2.0, 18.0, c("launcher.search_icon"));
-        let tx = sx + 42.0;
-        if self.query.is_empty() {
-            self.text.draw(cv, i18n::t("lite.launcher.search"), tx, sy + 26.0, 15.0, Weight::Regular, c("launcher.placeholder"));
-            fill_rect(cv, tx - 2.0, sy + 11.0, 1.5, 18.0, c("control.cursor"));
-        } else {
-            let end = self.text.draw(cv, &self.query, tx, sy + 26.0, 15.0, Weight::Regular, c("palette.text"));
-            fill_rect(cv, end + 1.0, sy + 11.0, 1.5, 18.0, c("control.cursor"));
-        }
-
-        // Grid of apps.
-        let list = self.filtered();
-        let total = list.len() + self.rows.len();
-        if self.selected >= total {
-            self.selected = total.saturating_sub(1);
-        }
-        if total == 0 {
-            let msg = i18n::t("lite.launcher.nothing");
-            let mw = self.text.width(msg, 15.0, Weight::Regular);
-            self.text.draw(cv, msg, ((w - mw) / 2.0).round(), 120.0, 15.0, Weight::Regular, c("launcher.placeholder"));
-            return;
-        }
-        let y0 = 82.0;
-        let y0 = if list.is_empty() { y0 } else { self.paint_apps(cv, &list, y0, w, h) };
-        self.paint_rows(cv, list.len(), y0, w, h);
+    /// Lays out what there is to show now.
+    fn lay_out(&mut self) {
+        let (list, open) = self.filtered();
+        let settings = self.rows.iter().filter(|r| r.is_setting()).count();
+        let counts = Counts { searching: !self.query.trim().is_empty(), open, apps: list.len(), settings, files: self.rows.len() - settings };
+        self.look = Look::of(self.size.0, self.size.1, BAR_H as f32);
+        self.grid = grid::lay_out(&self.look, self.size, counts);
+        self.scroll.layout(self.grid.height, self.grid.view.3);
+        let room = self.grid.tiles.first().map_or(0.0, |t| t.2 - 12.0);
+        self.names = list.iter().map(|&i| self.text.fit(&self.apps[i].name, LABEL, Weight::Regular, room)).collect();
+        self.list = list;
+        let n = self.grid.tiles.len();
+        self.chosen = self.chosen.filter(|_| n > 0).map(|c| c.min(n - 1));
     }
 
-    /// The settings and files under the apps, as many as fit.
-    fn paint_rows(&mut self, cv: &mut Canvas, first: usize, mut y: f32, w: f32, h: f32) {
-        let rw = (w - 64.0).min(ROWS_W);
-        let x = ((w - rw) / 2.0).round();
-        for (k, r) in self.rows.iter().enumerate() {
-            if y + hudmenu::ROW_SUB_H > h - 8.0 {
-                break;
-            }
-            let rect = (x, y, rw, hudmenu::ROW_SUB_H);
-            let row = hudmenu::Row { icon: r.icon(), title: &r.title, sub: Some(&r.sub), ..Default::default() };
-            widgets::highlight(cv, rect, 10.0, n("launcher.selected"), self.sel_fx.get(first + k));
-            hudmenu::row(cv, &mut self.text, rect, &row);
-            self.tiles.push((rect, first + k));
-            y += hudmenu::ROW_SUB_H;
-        }
+    /// Where tile `i` is now.
+    fn tile(&self, i: usize) -> Option<R> {
+        self.grid.tiles.get(i).map(|t| (t.0, t.1 - self.scroll.offset(), t.2, t.3))
     }
 
-    /// The grid of apps; returns where it ends.
-    fn paint_apps(&mut self, cv: &mut Canvas, list: &[usize], y0: f32, w: f32, h: f32) -> f32 {
-        let cols = (((w - 64.0) / TILE_W).floor() as usize).clamp(1, 7).min(list.len());
-        let gw = cols as f32 * TILE_W;
-        let x0 = ((w - gw) / 2.0).round();
-        let icon = apps::ICON as f32;
-        let (sel_strength, label_color, dot) = (n("launcher.selected"), c("launcher.label"), c("dock.dot"));
-        // The rows that fit, from `top`; the chosen tile's row is always among them.
-        let rows = list.len().div_ceil(cols);
-        let mut fit = (((h - y0) / TILE_H).floor() as usize).max(1);
-        // Room for what else was found: the first rows of apps are the best matches.
-        if !self.rows.is_empty() {
-            fit = fit.min(if h > 900.0 { 3 } else { 1 });
+    /// What tile `i` covers when it is lit.
+    fn area(&self, i: usize) -> Option<R> {
+        if i == BUTTON {
+            return Some(geom::inflate(self.grid.button, 2.0));
         }
-        if self.follow {
-            let row = self.selected.min(list.len() - 1) / cols;
-            self.top = self.top.clamp((row + 1).saturating_sub(fit), row);
-        }
-        self.top = self.top.min(rows.saturating_sub(fit));
-        for (n, &i) in list.iter().enumerate().skip(self.top * cols) {
-            let (c, r) = (n % cols, n / cols - self.top);
-            let (x, y) = (x0 + c as f32 * TILE_W, y0 + r as f32 * TILE_H);
-            if r >= fit {
-                break;
-            }
-            let rect = (x + 4.0, y + 2.0, TILE_W - 8.0, TILE_H - 4.0);
-            widgets::highlight(cv, rect, 14.0, sel_strength, self.sel_fx.get(n));
-            let name = self.apps[i].name.clone();
-            app_icon(cv, &mut self.text, Some(&self.apps[i]), &name, x + (TILE_W - icon) / 2.0, y + 14.0, icon);
-            let label = self.text.fit(&name, 13.0, Weight::Regular, TILE_W - 16.0);
-            let lw = self.text.width(&label, 13.0, Weight::Regular);
-            self.text.draw(cv, &label, (x + (TILE_W - lw) / 2.0).round(), y + 88.0, 13.0, Weight::Regular, label_color);
-            if self.windows.get(i).is_some_and(Option::is_some) {
-                fill_circle(cv, x + TILE_W / 2.0, y + 97.0, 2.0, dot);
-            }
-            self.tiles.push((rect, n));
-        }
-        y0 + rows.min(fit) as f32 * TILE_H + 6.0
+        // A row's light reaches past its words.
+        let t = geom::inflate(self.tile(i)?, 13.0);
+        let top = t.1.max(self.grid.view.1);
+        Some((t.0, top, t.2, (t.1 + t.3 - top).max(0.0)))
     }
 
     fn tile_at(&self, x: f32, y: f32) -> Option<usize> {
-        self.tiles.iter().find(|(r, _)| inside(*r, x, y)).map(|(_, n)| *n)
+        if inside(self.grid.button, x, y) {
+            return Some(BUTTON);
+        }
+        if !inside(self.grid.view, x, y) {
+            return None;
+        }
+        let y = y + self.scroll.offset();
+        self.grid.tiles.iter().position(|t| inside(*t, x, y))
     }
 
-    /// Tiles per row in the last frame.
-    fn columns(&self) -> usize {
-        let Some((first, _)) = self.tiles.first() else { return 1 };
-        self.tiles.iter().filter(|(r, _)| (r.1 - first.1).abs() < 1.0).count().max(1)
+    fn paint(&mut self, cv: &mut Canvas) {
+        let size = (cv.width() as f32, cv.height() as f32);
+        if self.size != size {
+            self.size = size;
+            self.lay_out();
+        }
+        let th = theme::current();
+        let whole = (0.0, 0.0, size.0, size.1);
+        tone_body(cv, whole, 0.0, TONE, th.color("palette.tone"), th.color("palette.panel"));
+        self.paint_search(cv);
+        let view = self.grid.view;
+        if self.scroll.scrolls() {
+            clipped(cv, view, |cv| self.paint_content(cv));
+        } else {
+            self.paint_content(cv);
+        }
+        self.scroll.paint_bar(cv, view);
     }
-}
 
-/// The tile or row one line up: the last app comes before the first row.
-fn above(at: usize, cols: usize, apps: usize) -> usize {
-    if at >= apps {
-        at.saturating_sub(1)
-    } else {
-        at.checked_sub(cols).unwrap_or(at)
+    fn paint_search(&mut self, cv: &mut Canvas) {
+        let th = theme::current();
+        let (r, b, px) = (self.grid.search, self.grid.button, self.look.words);
+        access::add(cv, b, || Info::button(i18n::t("launcher.search")));
+        {
+            let _q = access::quiet(cv);
+            IconButton::new("ui/search").soft().size(self.look.button_icon).paint(cv, b, self.fx.get(BUTTON));
+        }
+        let room = b.0 - 16.0 - r.0;
+        if !cv.visible(r.0, r.1, room, r.3) {
+            return;
+        }
+        let base = baseline(r.1, r.3, px);
+        let caret = |cv: &mut Canvas, x: f32| {
+            let h = (px * 1.17).round();
+            fill_rect(cv, x.round(), (r.1 + (r.3 - h) / 2.0).round(), 2.0, h, th.color("palette.accent"));
+        };
+        if self.query.is_empty() {
+            let hint = i18n::t("lite.launcher.search");
+            let w = Spaced(&self.text, SPACING).width(hint, px, Weight::Light);
+            // Words too long for a narrow screen are smaller.
+            let size = if w > room { (px * room / w).floor() } else { px };
+            self.text.draw_spaced(cv, hint, r.0, baseline(r.1, r.3, size), size, Weight::Light, SPACING, th.color("palette.muted"));
+            return caret(cv, r.0);
+        }
+        // The end of what is typed stays in sight.
+        let w = Spaced(&self.text, SPACING).width(&self.query, px, Weight::Light);
+        let x = r.0 - (w + 4.0 - room).max(0.0);
+        let (text, query) = (&mut self.text, &self.query);
+        clipped(cv, (r.0 - 2.0, r.1 - 8.0, room + 2.0, r.3 + 16.0), |cv| {
+            let end = text.draw_spaced(cv, query, x, base, px, Weight::Light, SPACING, th.color("palette.text"));
+            caret(cv, end + 1.0);
+        });
     }
-}
 
-/// One line down: after the last line of apps, the first row.
-fn below(at: usize, cols: usize, apps: usize, total: usize) -> usize {
-    if at >= apps {
-        (at + 1).min(total.saturating_sub(1))
-    } else if at + cols < apps {
-        at + cols
-    } else if at / cols < (apps - 1) / cols {
-        apps - 1
-    } else if apps < total {
-        apps
-    } else {
-        at
+    fn paint_content(&mut self, cv: &mut Canvas) {
+        let th = theme::current();
+        let off = self.scroll.offset();
+        let muted = th.color("palette.muted");
+        for (r, h) in &self.grid.headings {
+            let words = i18n::t(match h {
+                Heading::Open => "lite.launcher.open",
+                Heading::All => "plugins.categoryAll",
+                Heading::Settings => "hud.settings",
+                Heading::Files => "chat.toolCard.family.files",
+            });
+            self.text.draw_fit(cv, words, r.0, baseline(r.1 - off, r.3, LABEL), LABEL, Weight::Bold, muted, r.2);
+        }
+        if self.grid.tiles.is_empty() && !self.query.trim().is_empty() {
+            let v = self.grid.view;
+            self.text.draw(cv, i18n::t("lite.launcher.nothing"), self.grid.search.0, baseline(v.1 + 14.0, 24.0, 14.0), 14.0, Weight::Regular, muted);
+            return;
+        }
+        let ink = (th.color("palette.text"), th.accent_ink());
+        for n in 0..self.grid.tiles.len() {
+            let Some(r) = self.tile(n) else { break };
+            if !cv.visible(r.0 - 12.0, r.1, r.2 + 24.0, r.3) {
+                continue;
+            }
+            if n < self.list.len() {
+                self.paint_app(cv, n, r, ink);
+            } else {
+                self.paint_row(cv, n, r);
+            }
+        }
+    }
+
+    fn paint_app(&mut self, cv: &mut Canvas, n: usize, r: R, (plain, accent): (lite_ui::tiny_skia::Color, lite_ui::tiny_skia::Color)) {
+        let (i, look, lit) = (self.list[n], self.look, self.fx.get(n));
+        let app = &self.apps[i];
+        access::add(cv, r, || Info::new(Role::Item, &app.name).on(self.chosen == Some(n)));
+        let _q = access::quiet(cv);
+        if lit > 0.004 {
+            let th = theme::current();
+            fill_rrect(cv, r.0, r.1, r.2, r.3, th.round(18.0), fade(th.color("palette.soft"), lit));
+        }
+        let ink = mix(plain, accent, lit);
+        let up = if self.pointed { lit } else { 0.0 };
+        let (cx, cy) = (r.0 + r.2 / 2.0, r.1 + look.over + look.icon / 2.0 - LIFT * up);
+        // In steps of a pixel of the screen, each made once.
+        let k = cv.scale();
+        let size = (look.icon * (1.0 + (GROWN - 1.0) * up) * k).round() / k;
+        let glyph = app.lite_icon.as_deref().filter(|name| icon::exists(name));
+        if !glyph.is_some_and(|name| icon::draw(cv, name, cx, cy, size, ink)) {
+            // Another program's picture, made for one size.
+            app_icon(cv, &mut self.text, Some(app), &app.name, (cx - look.icon / 2.0).round(), (cy - look.icon / 2.0).round(), look.icon);
+        }
+        let y = r.1 + look.over + look.icon + look.gap;
+        self.text.draw_center(cv, &self.names[n], cx, baseline(y, theme::line(18.8), LABEL), LABEL, Weight::Regular, ink);
+        if self.windows.get(i).is_some_and(Option::is_some) {
+            fill_circle(cv, cx, r.1 + r.3 - look.dot, 2.0, accent);
+        }
+    }
+
+    fn paint_row(&mut self, cv: &mut Canvas, n: usize, r: R) {
+        let Some(row) = self.rows.get(n - self.list.len()) else { return };
+        access::add(cv, r, || Info::new(Role::Row, &row.title).on(self.chosen == Some(n)));
+        let _q = access::quiet(cv);
+        let th = theme::current();
+        let lit = self.fx.get(n);
+        if lit > 0.004 {
+            fill_rrect(cv, r.0 - 12.0, r.1, r.2 + 24.0, r.3, th.num("style.control_radius"), fade(th.color("palette.soft"), lit));
+        }
+        icon::draw(cv, row.icon(), r.0 + 11.0, r.1 + r.3 / 2.0, 22.0, th.color("palette.accent"));
+        parts::row_text(cv, &mut self.text, r, r.0 + 36.0, r.2 - 36.0, &row.title, &row.sub, false);
     }
 }
 
@@ -215,27 +306,30 @@ impl Launcher {
         // New installs show up; the dock learns about them too.
         self.v.apps = apps::load(i18n::language());
         bus::send(bus::DOCK, "reload");
-        let list = Ipc::connect_to("[]").map(|mut i| i.windows()).unwrap_or_default();
-        self.v.windows = running(&self.v.apps, &list);
+        let tree = Ipc::connect_to("[]").and_then(|mut i| i.tree()).unwrap_or_default();
+        self.v.windows = running(&self.v.apps, &sway::windows_in(&tree));
         self.v.query.clear();
         self.v.rows.clear();
         self.finder = None;
-        self.v.selected = 0;
-        self.v.top = 0;
-        self.v.follow = true;
-        self.v.sel_fx.reset();
-        self.v.sel_fx.hover(Some(0));
+        self.v.chosen = None;
+        self.v.scroll.reset();
+        self.v.scrolling = false;
+        self.v.fx.reset();
+        if self.v.size.0 > 0.0 {
+            self.v.lay_out();
+        }
         self.ov.open(cx);
+        self.ov.stand_over(cx, sway::window_in_use(&tree).as_deref());
     }
 
     /// Opens the chosen app, or goes to its window; `again` always opens a copy.
-    fn launch_selected(&mut self, cx: &mut Cx<Self>, again: bool) {
-        let list = self.v.filtered();
-        if let Some(r) = self.v.selected.checked_sub(list.len()).and_then(|k| self.v.rows.get(k)) {
+    fn launch_chosen(&mut self, cx: &mut Cx<Self>, again: bool) {
+        let Some(at) = self.v.chosen else { return };
+        if let Some(r) = at.checked_sub(self.v.list.len()).and_then(|k| self.v.rows.get(k)) {
             r.open();
             return self.close(cx);
         }
-        if let Some(&i) = list.get(self.v.selected) {
+        if let Some(&i) = self.v.list.get(at) {
             match self.v.windows.get(i).copied().flatten().filter(|_| !again) {
                 Some(id) => {
                     lite_core::sway::run_once(&format!("[con_id={id}] focus"));
@@ -260,10 +354,42 @@ impl Launcher {
         self.v.rows = self.finder.as_ref().map(|f| f.rows(&self.v.query)).unwrap_or_default();
     }
 
-    fn mark(&self, cx: &mut Cx<Self>) {
-        if let Some(id) = self.ov.id {
-            cx.mark(id);
+    /// Chooses tile `n`, with the pointer or the keys: the light goes over to it.
+    fn choose(&mut self, n: Option<usize>, pointed: bool) {
+        self.v.chosen = n;
+        self.v.pointed = pointed;
+        self.v.fx.hover(n);
+    }
+
+    /// Something else is typed: the first of what it finds is chosen.
+    fn typed(&mut self, cx: &mut Cx<Self>) {
+        let (list, end) = (std::mem::take(&mut self.v.list), self.v.grid.height);
+        let rows = std::mem::take(&mut self.v.rows);
+        let was = (self.v.chosen, self.v.grid.headings.len(), self.v.scroll.offset());
+        self.search();
+        self.v.scroll.reset();
+        self.v.chosen = Some(0).filter(|_| !self.v.query.trim().is_empty());
+        self.v.lay_out();
+        let Some(id) = self.ov.id else { return };
+        let s = self.v.grid.search;
+        cx.mark_area(id, (s.0 - 4.0, s.1 - 8.0, s.2 + 8.0, s.3 + 16.0));
+        if list == self.v.list && rows == self.v.rows && was == (self.v.chosen, self.v.grid.headings.len(), 0.0) {
+            return;
         }
+        self.v.pointed = false;
+        self.v.fx.light(self.v.chosen);
+        self.mark_content(cx, 0.0, end);
+    }
+
+    /// Paints what scrolls again, from `from` on: as far as it reaches now, and reached
+    /// before (`was` high).
+    fn mark_content(&self, cx: &mut Cx<Self>, from: f32, was: f32) {
+        let Some(id) = self.ov.id else { return };
+        let v = self.v.grid.view;
+        let top = v.1.max(from);
+        // Without results a line says so.
+        let end = v.1 + self.v.grid.height.max(was).max(60.0).min(v.3);
+        cx.mark_area(id, (v.0, top, v.2, (end - top).max(0.0)));
     }
 }
 
@@ -278,36 +404,31 @@ impl App for Launcher {
             return;
         }
         match ev {
-            Pointer::Enter { x, y } | Pointer::Motion { x, y } => {
-                if let Some(n) = self.v.tile_at(x, y).filter(|&n| n != self.v.selected) {
-                    self.v.selected = n;
-                    self.v.sel_fx.hover(Some(n));
+            Pointer::Enter { x, y } | Pointer::Motion { x, y } => match self.v.tile_at(x, y) {
+                Some(BUTTON) => {
+                    self.v.fx.hover(Some(BUTTON));
                 }
-            }
+                // What is chosen stays while something is typed: Enter opens it.
+                None if self.v.query.is_empty() => self.choose(None, true),
+                None if self.v.fx.current() == Some(BUTTON) => self.choose(self.v.chosen, true),
+                None => {}
+                n if n != self.v.chosen || self.v.fx.current() != n => self.choose(n, true),
+                _ => {}
+            },
             Pointer::Press { button: b @ (BTN_LEFT | BTN_MIDDLE), x, y } => match self.v.tile_at(x, y) {
+                // As Enter does.
+                Some(BUTTON) => self.launch_chosen(cx, b == BTN_MIDDLE),
                 Some(n) => {
-                    self.v.selected = n;
-                    self.launch_selected(cx, b == BTN_MIDDLE);
+                    self.v.chosen = Some(n);
+                    self.launch_chosen(cx, b == BTN_MIDDLE);
                 }
-                None if !inside(self.v.search_rect, x, y) => self.close(cx),
+                None if !inside(self.v.grid.search, x, y) => self.close(cx),
                 None => {}
             },
-            Pointer::Scroll { dy } => {
-                // A row for every notch of a wheel, or for as much of a touchpad's way.
-                self.v.wheel += dy;
-                if self.v.wheel.abs() < 15.0 {
-                    return;
-                }
-                let down = std::mem::take(&mut self.v.wheel) > 0.0;
-                self.v.follow = false;
-                self.v.top = if down { self.v.top + 1 } else { self.v.top.saturating_sub(1) };
-                self.v.sel_fx.reset();
-                self.mark(cx);
-            }
+            Pointer::Scroll { dy } => self.v.scrolling |= self.v.scroll.by(dy),
             Pointer::Press { button: BTN_RIGHT, x, y } => {
                 // Right click on a tile pins or unpins the app.
-                let list = self.v.filtered();
-                if let Some(&i) = self.v.tile_at(x, y).and_then(|n| list.get(n)) {
+                if let Some(&i) = self.v.tile_at(x, y).and_then(|n| self.v.list.get(n)) {
                     let mut s = Settings::load();
                     s.toggle_pin(&self.v.apps[i].id);
                     s.save();
@@ -322,58 +443,46 @@ impl App for Launcher {
         if !self.ov.is_open() {
             return;
         }
-        if k.code == keys::code::ESC {
-            return self.close(cx);
-        }
-        let cols = self.v.columns();
-        let apps = self.v.filtered().len();
-        let n = apps + self.v.rows.len();
-        let v = &mut self.v;
-        let before = v.selected;
-        match k.code {
-            keys::code::ENTER => return self.launch_selected(cx, k.shift),
+        let way = match k.code {
+            keys::code::ESC => return self.close(cx),
+            keys::code::ENTER => return self.launch_chosen(cx, k.shift),
             keys::code::BACKSPACE => {
-                if v.query.is_empty() {
-                    return;
+                if !self.v.query.is_empty() {
+                    let cut = lite_ui::emoji::prev(&self.v.query, self.v.query.len());
+                    self.v.query.truncate(cut);
+                    self.typed(cx);
                 }
-                let cut = lite_ui::emoji::prev(&v.query, v.query.len());
-                v.query.truncate(cut);
-                v.selected = 0;
+                return;
             }
-            keys::code::LEFT => v.selected = v.selected.saturating_sub(1),
-            keys::code::RIGHT => {
-                if v.selected + 1 < n {
-                    v.selected += 1;
+            keys::code::LEFT => Way::Left,
+            keys::code::RIGHT => Way::Right,
+            keys::code::UP => Way::Up,
+            keys::code::DOWN => Way::Down,
+            _ => {
+                if let Some(c) = k.text().filter(|_| self.v.query.chars().count() < 40) {
+                    self.v.query.push(c);
+                    self.typed(cx);
                 }
+                return;
             }
-            keys::code::UP => v.selected = above(v.selected, cols, apps),
-            keys::code::DOWN => v.selected = below(v.selected, cols, apps, n),
-            _ => match k.text() {
-                Some(c) if v.query.chars().count() < 40 => {
-                    v.query.push(c);
-                    v.selected = 0;
-                }
-                _ => return,
-            },
+        };
+        if self.v.grid.tiles.is_empty() {
+            return;
         }
-        if k.code == 0 || k.code == keys::code::BACKSPACE {
-            // The query changed: the grid changes.
-            self.search();
-            let v = &mut self.v;
-            v.follow = true;
-            v.sel_fx.reset();
-            v.sel_fx.hover(Some(v.selected));
-            self.mark(cx);
-        } else if v.selected != before {
-            v.follow = true;
-            v.sel_fx.hover(Some(v.selected)); // the highlight fades across
-            if !v.tiles.iter().any(|t| t.1 == v.selected) {
-                self.mark(cx); // its row comes in
-            }
+        // The first arrow chooses the first app.
+        let to = self.v.chosen.map_or(0, |at| grid::step(&self.v.grid.tiles, at, way));
+        if self.v.chosen != Some(to) {
+            self.choose(Some(to), false);
+            let (t, top) = (self.v.grid.tiles[to], self.v.grid.view.1);
+            // With its heading, when it is in the first line under one.
+            self.v.scrolling |= self.v.scroll.reveal_page(t.1 - top - 32.0, t.1 + t.3 - top + 6.0);
         }
     }
 
     fn message(&mut self, cx: &mut Cx<Self>, msg: &str) {
+        if self.ov.message(cx, msg) {
+            return;
+        }
         match msg {
             "open" => self.open(cx),
             "close" => self.close(cx),
@@ -391,14 +500,15 @@ impl App for Launcher {
 
     fn tick(&mut self, cx: &mut Cx<Self>) {
         self.ov.tick(cx);
-        let running = self.v.sel_fx.running();
+        let running = self.v.fx.running();
         self.fx_running = !running.is_empty();
-        if let Some(id) = self.ov.id.filter(|_| self.ov.is_open() && !self.ov.cpu_fade()) {
-            for n in running {
-                if let Some(&(r, _)) = self.v.tiles.iter().find(|(_, x)| *x == n) {
-                    cx.mark_area(id, lite_ui::geom::inflate(r, 2.0));
-                }
-            }
+        let Some(id) = self.ov.id.filter(|_| self.ov.is_open() && !self.ov.cpu_fade()) else { return };
+        for r in running.into_iter().filter_map(|n| self.v.area(n)) {
+            cx.mark_area(id, r);
+        }
+        if self.v.scrolling {
+            self.v.scrolling = self.v.scroll.running();
+            cx.mark_area(id, self.v.grid.view);
         }
     }
 
@@ -408,16 +518,27 @@ impl App for Launcher {
 
     fn fd_ready(&mut self, cx: &mut Cx<Self>, _index: usize) {
         if self.finder.as_mut().is_some_and(find::Finder::take) {
-            let rows = std::mem::take(&mut self.v.rows);
+            let (rows, end, from) = (std::mem::take(&mut self.v.rows), self.v.grid.height, self.v.grid.found);
             self.search();
             if rows != self.v.rows {
-                self.mark(cx);
+                self.v.lay_out();
+                if self.v.chosen.is_none() && !self.v.query.trim().is_empty() && !self.v.grid.tiles.is_empty() {
+                    self.choose(Some(0), false);
+                }
+                let off = self.v.scroll.offset();
+                self.mark_content(cx, from - off - 30.0, end);
             }
         }
     }
 
     fn animating(&self, id: Id) -> bool {
-        self.ov.is(id) && (self.ov.animating() || self.fx_running)
+        self.ov.is(id) && (self.ov.animating() || self.fx_running || self.v.scrolling)
+    }
+
+    fn theme_changed(&mut self, cx: &mut Cx<Self>) {
+        // Larger text needs more room.
+        self.v.lay_out();
+        cx.mark_all();
     }
 }
 
@@ -435,21 +556,8 @@ fn main() {
     let start_open = bus::panel_command_line(bus::LAUNCHER);
     app::run(bus::LAUNCHER, |cx: &mut Cx<Launcher>| {
         let mut l = Launcher {
-            ov: Overlay::new("lite-launcher", "launcher.backdrop"),
-            v: View {
-                text: Text::new(),
-                apps: Vec::new(),
-                windows: Vec::new(),
-                query: String::new(),
-                rows: Vec::new(),
-                selected: 0,
-                top: 0,
-                follow: true,
-                wheel: 0.0,
-                tiles: Vec::new(),
-                search_rect: (0.0, 0.0, 0.0, 0.0),
-                sel_fx: Fades::default(),
-            },
+            ov: Overlay::new("lite-launcher", "panel.menu_backdrop"),
+            v: View::new(),
             finder: None,
             fx_running: false,
         };
@@ -464,16 +572,36 @@ fn main() {
 mod tests {
     use super::*;
 
+    fn app(id: &str) -> DesktopApp {
+        apps::read(id, &format!("[Desktop Entry]\nName={id}\nExec={id}\n"), "").unwrap()
+    }
+
     #[test]
-    fn the_arrows_go_from_the_apps_to_the_rows_and_back() {
-        // Nine apps in lines of seven, then three rows.
-        let (cols, apps, total) = (7, 9, 12);
-        assert_eq!(below(1, cols, apps, total), 8);
-        assert_eq!(below(5, cols, apps, total), 8, "a short last line");
-        assert_eq!(below(8, cols, apps, total), 9);
-        assert_eq!((below(9, cols, apps, total), below(11, cols, apps, total)), (10, 11));
-        assert_eq!((above(9, cols, apps), above(8, cols, apps), above(3, cols, apps)), (8, 1, 3));
-        // Only apps, only rows, nothing.
-        assert_eq!((below(8, cols, 9, 9), below(0, 1, 0, 2), below(0, 1, 0, 0)), (8, 1, 0));
+    fn the_running_apps_come_first_until_something_is_typed() {
+        let mut v = View::new();
+        v.apps = ["books", "mail", "music"].map(app).into();
+        v.windows = vec![None, None, Some(4)];
+        assert_eq!(v.filtered(), (vec![2, 0, 1], 1));
+        v.query = " M".into();
+        assert_eq!(v.filtered(), (vec![1, 2], 0));
+        v.query = "none".into();
+        assert_eq!(v.filtered(), (vec![], 0));
+    }
+
+    #[test]
+    fn the_choice_stays_on_what_there_is() {
+        let mut v = View::new();
+        v.apps = ["books", "mail", "music"].map(app).into();
+        v.size = (1024.0, 570.0);
+        v.chosen = Some(2);
+        v.query = "b".into();
+        v.lay_out();
+        assert_eq!((v.chosen, v.grid.tiles.len()), (Some(0), 1));
+        let t = v.grid.tiles[0];
+        assert_eq!(v.tile_at(t.0 + 5.0, t.1 + 5.0), Some(0));
+        assert_eq!(v.tile_at(v.grid.button.0 + 5.0, v.grid.button.1 + 5.0), Some(BUTTON));
+        v.query = "none".into();
+        v.lay_out();
+        assert_eq!(v.chosen, None);
     }
 }

@@ -129,7 +129,8 @@ A commit message can ask for more: `[build: lite-files lite-pdf]` names crates,
 Qwen3-TTS, which nothing else asks for
 ([voice/README.md](../voice/README.md#building-qwen3-ttss-engine)). `[tests: lite-word lite-calc]` keeps the test
 programs of these crates, for tests on files that stay out of the repository
-(`scripts/office-corpus.py --exe`). The last commit of a push counts.
+(`scripts/office-corpus.py --exe`). `[symbols: lite-dock]` puts these programs with their
+symbols in `lite-test-bin/symbols`, for a profile. The last commit of a push counts.
 A push cancels the branch's build in progress: collect corrections and push them together,
 name the crates at work, and keep `[build: all]` for the last commit before a release.
 

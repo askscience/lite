@@ -50,7 +50,7 @@ when set.
   with a kind and a default), the files, the resolving of references, and an
   inotify watch on `~/.config/lite` and `~/.config/lite/themes`.
 - lite-ui registers its own keys (`palette`, `style`, `control`); lite-core adds
-  the shell's (`bar`, `dock`, `launcher`, `panel`, `power`, `chat`) and the built-in
+  the shell's (`bar`, `dock`, `panel`, `chat`) and the built-in
   themes with `lite_core::theme::init()`, which every Lite app calls first. Another
   app adds its own keys with `lite_ui::theme::register` and they show up in
   lite-theme by themselves (named after the key).
@@ -280,17 +280,6 @@ sets, the resolution and the tint. A theme can also ship its own glyphs in
 lite-theme lists the color keys without translated names (it shows the key in
 words).
 
-### Launcher (lite-launcher)
-
-| Key | Kind | Default | What it is |
-|---|---|---|---|
-| `launcher.backdrop` | color | `#090b11/86%` | Backdrop |
-| `launcher.search` | color | `@veil/9%` | Search field |
-| `launcher.search_icon` | color | `#c8cdd8/90%` | Search icon |
-| `launcher.placeholder` | color | `@faint` | Placeholder |
-| `launcher.label` | color | `@text` | App names |
-| `launcher.selected` | number 0.0 to 0.4, step 0.02 | `0.14` | Selected app |
-
 ### Overview (lite-overview)
 
 | Key | Kind | Default | What it is |
@@ -317,7 +306,6 @@ Its text is `lock.text` and `lock.dim`: like the lock screen it is dark in every
 | Key | Kind | Default | What it is |
 |---|---|---|---|
 | `panel.card` | color | `@panel` | Panel |
-| `panel.backdrop` | color | `@shade/18%` | Backdrop |
 | `panel.settings_backdrop` | color | `@shade/35%` | Settings backdrop |
 | `panel.tile` | color | `@veil/5%` | Tiles |
 | `panel.separator` | color | `@veil/8%` | Separator |
@@ -331,12 +319,6 @@ Its text is `lock.text` and `lock.dim`: like the lock screen it is dark in every
 | `panel.ring_hover` | color | `@veil/40%` | Hover ring |
 | `panel.pinned` | color | `@accent/22%` | Pinned app |
 | `panel.check` | color | `#ffffff` | Check mark |
-
-### Power menu (lite-power)
-
-| Key | Kind | Default | What it is |
-|---|---|---|---|
-| `power.poweroff` | color | `#ff8076` | Shut down |
 
 ### Chat (lite-chat)
 

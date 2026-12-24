@@ -1,4 +1,9 @@
 {
   "lite.launcher.search": "Sök appar, inställningar och filer",
-  "lite.launcher.nothing": "Inga träffar"
+  "lite.launcher.nothing": "Inga träffar",
+  "lite.launcher.open": "Öppna",
+  "launcher.search": "Sök",
+  "hud.settings": "Inställningar",
+  "chat.toolCard.family.files": "Filer",
+  "plugins.categoryAll": "Alla"
 }

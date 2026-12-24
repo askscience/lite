@@ -1,4 +1,9 @@
 {
   "lite.launcher.search": "Caută aplicații, setări și fișiere",
-  "lite.launcher.nothing": "Niciun rezultat"
+  "lite.launcher.nothing": "Niciun rezultat",
+  "lite.launcher.open": "Deschise",
+  "launcher.search": "Caută",
+  "hud.settings": "Setări",
+  "chat.toolCard.family.files": "Fișiere",
+  "plugins.categoryAll": "Toate"
 }

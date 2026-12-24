@@ -127,17 +127,25 @@ jobs:
 
       # What the headless tests need (scripts/lock-test.py --bin): the pointer and
       # keyboard stand-ins, the sheet of lite-ui's parts, and a lock screen that takes a
-      # test password.
+      # test password. [symbols: lite-dock] in the message adds these programs with their
+      # symbols, for a profile.
       - name: Programs for the headless tests
         if: contains(env.BUILD, 'lite-lock')
+        env:
+          MESSAGE: ${{ github.event.head_commit.message }}
         run: |
           set -eu
           mkdir -p test-bin/examples
           cargo build --release -p lite-lock --features lite-lock/test-password
           cp "target/$TARGET/release/lite-lock" test-bin/
-          cargo build --release -p lite-ui --example typebot --example clickbot --example controls
+          CARGO_PROFILE_RELEASE_STRIP=none cargo build --release -p lite-ui --example typebot --example clickbot --example controls
           cp "target/$TARGET"/release/examples/typebot "target/$TARGET"/release/examples/clickbot "target/$TARGET"/release/examples/controls test-bin/examples/
-          strip test-bin/lite-lock test-bin/examples/*
+          strip test-bin/lite-lock test-bin/examples/*bot
+          for c in $(printf '%s' "$MESSAGE" | sed -n 's/.*\[symbols:\([a-z0-9 -]*\)\].*/\1/p'); do
+            mkdir -p test-bin/symbols
+            CARGO_PROFILE_RELEASE_STRIP=none cargo build --release -p "$c" --bin "$c"
+            cp "target/$TARGET/release/$c" test-bin/symbols/
+          done
 
       - uses: actions/upload-artifact@v4
         if: contains(env.BUILD, 'lite-lock')

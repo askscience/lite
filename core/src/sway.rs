@@ -74,6 +74,29 @@ fn recv(s: &mut UnixStream) -> io::Result<(u32, Vec<u8>)> {
     Ok((ty, body))
 }
 
+/// The windows of a tree ([`Ipc::tree`]).
+pub fn windows_in(tree: &Value) -> Vec<Win> {
+    let mut out = Vec::new();
+    walk(tree, &mut out);
+    out
+}
+
+/// The app id of the window in use: the last one with the focus on the workspace in use,
+/// also while a panel has the keyboard. `None`: that workspace is empty.
+pub fn window_in_use(tree: &Value) -> Option<String> {
+    let mut node = tree;
+    while let Some(id) = node["focus"].get(0).and_then(Value::as_i64) {
+        let children = ["nodes", "floating_nodes"].into_iter().filter_map(|k| node[k].as_array()).flatten();
+        node = children.into_iter().find(|c| c["id"].as_i64() == Some(id))?;
+    }
+    windows_in(node).pop().map(|w| w.app_id)
+}
+
+/// [`window_in_use`], asked now.
+pub fn in_use_now() -> Option<String> {
+    window_in_use(&Ipc::connect_to("[]")?.tree()?)
+}
+
 fn walk(node: &Value, out: &mut Vec<Win>) {
     let is_window = node.get("pid").is_some_and(|p| !p.is_null())
         && matches!(node.get("type").and_then(Value::as_str), Some("con") | Some("floating_con"));
@@ -470,15 +493,7 @@ impl Ipc {
     }
 
     pub fn windows(&mut self) -> Vec<Win> {
-        let mut out = Vec::new();
-        if send(&mut self.cmd, GET_TREE, "").is_ok() {
-            if let Ok((_, body)) = recv(&mut self.cmd) {
-                if let Ok(tree) = serde_json::from_slice::<Value>(&body) {
-                    walk(&tree, &mut out);
-                }
-            }
-        }
-        out
+        self.tree().map(|t| windows_in(&t)).unwrap_or_default()
     }
 
     /// Reads whatever events arrived. Returns whether there was at least one, and
@@ -567,6 +582,22 @@ mod tests {
         assert_eq!(fitted((900, 700, 400, 300), &a), Some((900, 500, 400, 300)));
         assert_eq!(fitted((5000, 5000, 200, 100), &a), Some((1619, 700, 200, 100)));
         assert_eq!(fitted((0, 0, 10, 10), &[]), None);
+    }
+
+    #[test]
+    fn the_window_in_use_is_known_while_a_panel_has_the_keyboard() {
+        let tree = |ws: i64| -> Value {
+            serde_json::from_str(&format!(
+                r#"{{"id":1,"focus":[2],"nodes":[{{"id":2,"focus":[{ws},3],"nodes":[
+                  {{"id":3,"type":"workspace","focus":[7,8],"nodes":[{{"id":8,"type":"con","pid":3,"app_id":"foot","focus":[]}}],
+                    "floating_nodes":[{{"id":7,"type":"floating_con","pid":4,"app_id":"lite-music","focused":false,"focus":[]}}]}},
+                  {{"id":4,"type":"workspace","focus":[],"nodes":[]}}]}}]}}"#
+            ))
+            .unwrap()
+        };
+        assert_eq!(window_in_use(&tree(3)).as_deref(), Some("lite-music"));
+        assert_eq!(window_in_use(&tree(4)), None);
+        assert_eq!(window_in_use(&Value::Null), None);
     }
 
     #[test]

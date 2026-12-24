@@ -30,6 +30,7 @@ pub mod sway;
 pub mod system;
 pub mod text;
 pub mod theme;
+pub mod tone;
 pub mod wallpaper;
 pub mod widgets;
 

@@ -26,7 +26,7 @@ use crate::color::fade;
 use crate::geom::{inside, R};
 use crate::icons::{self, IconFn};
 use crate::overlay;
-use crate::text::{cut_with, Metrics, Text, Weight};
+use crate::text::{baseline, cut_with, Metrics, Text, Weight};
 use crate::theme;
 use crate::widgets;
 
@@ -370,6 +370,33 @@ const CTX_KEYS_MAX: f32 = 100.0;
 const CTX_MARK: f32 = 16.0;
 const CTX_GAP: f32 = 11.0;
 
+/// The measures of a [`ContextMenu`].
+#[derive(Debug)]
+struct Look {
+    /// Around the rows; a row's height and what it keeps at its sides.
+    pad: f32,
+    row: f32,
+    side: f32,
+    label: Weight,
+    /// The icons and the space after them.
+    icon: f32,
+    gap: f32,
+    /// A separator: its height, and whether it has a line.
+    sep: f32,
+    line: bool,
+    radius: f32,
+    min: f32,
+    max: f32,
+    /// How far the shadow reaches.
+    reach: f32,
+}
+
+static PLAIN: Look =
+    Look { pad: PAD, row: ROW_H, side: ROW_PAD, label: Weight::Regular, icon: CTX_MARK, gap: CTX_GAP, sep: CTX_SEP_H, line: true, radius: MENU_R, min: CTX_MIN_W, max: CTX_MAX_W, reach: 12.0 };
+
+/// Under the top bar ([`ContextMenu::bar`]).
+static BAR: Look = Look { pad: 7.0, row: 36.3, side: 12.0, label: Weight::Medium, icon: 20.0, gap: 14.0, sep: 7.0, line: false, radius: 17.0, min: 248.0, max: 340.0, reach: 68.0 };
+
 /// A right-click menu (LiteAura `contextMenu.js`): items with an icon, a check
 /// and a disabled look, shortcuts, headings, separators, and submenus that open
 /// beside their row. The app owns it, hands it pointer positions, wheel turns and
@@ -392,6 +419,7 @@ pub struct ContextMenu {
     /// The open submenu: the row it belongs to and its menu.
     pub sub: Option<(usize, Box<ContextMenu>)>,
     bounds: (f32, f32),
+    look: &'static Look,
 }
 
 /// Whether any of `entries` is checked, and whether any has an icon.
@@ -401,83 +429,98 @@ fn columns(entries: &[Entry]) -> (bool, bool) {
 }
 
 /// The room of those columns before the labels.
-fn lead((marks, icons): (bool, bool)) -> f32 {
-    (marks as u8 + icons as u8) as f32 * (CTX_MARK + CTX_GAP)
+fn lead(look: &Look, (marks, icons): (bool, bool)) -> f32 {
+    (marks as u8 + icons as u8) as f32 * (look.icon + look.gap)
 }
 
 impl ContextMenu {
     /// A menu for `entries` next to `anchor` (below it, or above when there is
     /// no room: over a dock at the bottom edge), inside `bounds`.
     pub fn open(text: &impl Metrics, entries: Vec<Entry>, anchor: R, bounds: (f32, f32)) -> ContextMenu {
-        let (w, h) = ContextMenu::measure(text, &entries);
+        let (w, h) = ContextMenu::measure(text, &entries, &PLAIN);
         // Taller than the room on either side of the anchor: the larger one.
         let room = (bounds.1 - anchor.1 - anchor.3).max(anchor.1) - 12.0;
         let rect = overlay::popover(anchor, w, h.min(room.max(ROW_H + 2.0 * PAD)), bounds);
-        ContextMenu::place(entries, rect, bounds)
+        ContextMenu::place(entries, rect, bounds, &PLAIN)
+    }
+
+    /// A menu of the top bar with its top left corner at (`x`, `y`), in the look of the
+    /// bar's other menus ([`crate::hudmenu`]): in the page's tone, with roomier rows and
+    /// groups set apart by a space.
+    pub fn bar(text: &impl Metrics, entries: Vec<Entry>, x: f32, y: f32, bounds: (f32, f32)) -> ContextMenu {
+        let (w, h) = ContextMenu::measure(text, &entries, &BAR);
+        let edge = crate::hudmenu::EDGE;
+        let h = h.min((bounds.1 - edge - y).max(BAR.row + 2.0 * BAR.pad));
+        let x = x.min(bounds.0 - w - edge).max(edge).round();
+        ContextMenu::place(entries, (x, y, w, h), bounds, &BAR)
     }
 
     /// A menu with its top left corner at (`x`, `y`) (a submenu beside its row),
     /// moved back inside `bounds`.
     pub fn at(text: &impl Metrics, entries: Vec<Entry>, x: f32, y: f32, bounds: (f32, f32)) -> ContextMenu {
-        let (w, h) = ContextMenu::measure(text, &entries);
+        ContextMenu::beside(text, entries, x, y, bounds, &PLAIN)
+    }
+
+    fn beside(text: &impl Metrics, entries: Vec<Entry>, x: f32, y: f32, bounds: (f32, f32), look: &'static Look) -> ContextMenu {
+        let (w, h) = ContextMenu::measure(text, &entries, look);
         let h = h.min((bounds.1 - 16.0).max(ROW_H + 2.0 * PAD));
         let x = x.min(bounds.0 - w - 8.0).max(8.0);
         let y = y.min(bounds.1 - h - 8.0).max(8.0);
-        ContextMenu::place(entries, (x, y, w, h), bounds)
+        ContextMenu::place(entries, (x, y, w, h), bounds, look)
     }
 
-    fn measure(text: &impl Metrics, entries: &[Entry]) -> (f32, f32) {
+    fn measure(text: &impl Metrics, entries: &[Entry], look: &Look) -> (f32, f32) {
         let mut widest: f32 = 0.0;
         let mut keys: f32 = 0.0;
-        let mut h = 2.0 * PAD;
+        let mut h = 2.0 * look.pad;
         for e in entries {
             match e {
                 Entry::Heading(s) => {
-                    widest = widest.max(text.width(&s.to_uppercase(), CTX_HEAD, Weight::Medium) - lead(columns(entries)));
+                    widest = widest.max(text.width(&s.to_uppercase(), CTX_HEAD, Weight::Medium) - lead(look, columns(entries)));
                     h += CTX_HEAD_H;
                 }
                 Entry::Item(it) => {
-                    widest = widest.max(text.width(&it.label, CTX_TEXT, Weight::Regular));
+                    widest = widest.max(text.width(&it.label, CTX_TEXT, look.label));
                     if let Some(k) = &it.keys {
                         keys = keys.max(text.width(k, CTX_KEYS, Weight::Regular) + CTX_KEYS_GAP);
                     }
-                    h += ROW_H;
+                    h += look.row;
                 }
                 Entry::Submenu(it, _) => {
-                    widest = widest.max(text.width(&it.label, CTX_TEXT, Weight::Regular) + CTX_MARK + CTX_GAP);
-                    h += ROW_H;
+                    widest = widest.max(text.width(&it.label, CTX_TEXT, look.label) + look.icon + look.gap);
+                    h += look.row;
                 }
-                Entry::Separator => h += CTX_SEP_H,
+                Entry::Separator => h += look.sep,
                 Entry::Picture(_) => {
-                    widest = widest.max(CTX_PIC_W - 2.0 * PAD - 2.0 * ROW_PAD - lead(columns(entries)));
+                    widest = widest.max(CTX_PIC_W - 2.0 * look.pad - 2.0 * look.side - lead(look, columns(entries)));
                     h += CTX_PIC_H + CTX_PIC_GAP;
                 }
             }
         }
         // Padding, check, gap, icon, gap, label, padding.
-        let w = (widest + 2.0 * PAD + 2.0 * ROW_PAD + lead(columns(entries))).min(CTX_MAX_W) + keys.min(CTX_KEYS_MAX);
-        (w.ceil().max(CTX_MIN_W), h)
+        let w = (widest + 2.0 * look.pad + 2.0 * look.side + lead(look, columns(entries))).min(look.max) + keys.min(CTX_KEYS_MAX);
+        (w.ceil().max(look.min), if look.line { h } else { h.ceil() })
     }
 
-    fn place(mut entries: Vec<Entry>, rect: R, bounds: (f32, f32)) -> ContextMenu {
+    fn place(mut entries: Vec<Entry>, rect: R, bounds: (f32, f32), look: &'static Look) -> ContextMenu {
         let mut rows = Vec::with_capacity(entries.len());
-        let mut y = rect.1 + PAD;
+        let mut y = rect.1 + look.pad;
         for e in &mut entries {
             let h = match e {
                 Entry::Heading(s) => {
                     *s = s.to_uppercase();
                     CTX_HEAD_H
                 }
-                Entry::Separator => CTX_SEP_H,
+                Entry::Separator => look.sep,
                 Entry::Picture(_) => CTX_PIC_H + CTX_PIC_GAP,
-                _ => ROW_H,
+                _ => look.row,
             };
-            rows.push((rect.0 + PAD, y, rect.2 - 2.0 * PAD, h));
+            rows.push((rect.0 + look.pad, y, rect.2 - 2.0 * look.pad, h));
             y += h;
         }
-        let max = (y + PAD - rect.1 - rect.3).max(0.0);
+        let max = (y + look.pad - rect.1 - rect.3).max(0.0);
         let columns = columns(&entries);
-        ContextMenu { entries, rect, rows, columns, off: 0.0, max, hover: None, sub: None, bounds }
+        ContextMenu { entries, rect, rows, columns, off: 0.0, max, hover: None, sub: None, bounds, look }
     }
 
     /// The rectangle of entry `i` (outside the card while it is scrolled away).
@@ -541,10 +584,24 @@ impl ContextMenu {
 
     /// Everything the menu covers (with its submenu and their shadows), to repaint.
     pub fn area(&self) -> R {
-        let r = crate::geom::inflate(self.rect, 12.0);
+        let r = crate::geom::inflate(self.rect, self.look.reach);
         match &self.sub {
             Some((_, m)) => crate::geom::union(r, m.area()),
             None => r,
+        }
+    }
+
+    /// Whether it has more rows than room.
+    pub fn scrolls(&self) -> bool {
+        self.max > 0.0
+    }
+
+    /// The row under the pointer or the keys, all there is to paint again when only that
+    /// changed ([`ContextMenu::area`] is the same).
+    pub fn lit(&self) -> Option<R> {
+        match (&self.sub, self.hover) {
+            (Some((_, m)), None) => m.lit(),
+            (_, at) => at.and_then(|i| self.row_rect(i)).map(|r| crate::geom::inflate(r, 1.0)),
         }
     }
 
@@ -568,12 +625,12 @@ impl ContextMenu {
         }
         let Entry::Submenu(_, items) = &self.entries[i] else { return };
         let Some(row) = self.row_rect(i) else { return };
-        let (w, _) = ContextMenu::measure(text, items);
-        let mut x = row.0 + row.2 + PAD + 4.0;
+        let (w, _) = ContextMenu::measure(text, items, self.look);
+        let mut x = row.0 + row.2 + self.look.pad + 4.0;
         if x + w > self.bounds.0 - 8.0 {
             x = self.rect.0 - w - 4.0;
         }
-        let sub = ContextMenu::at(text, items.clone(), x, row.1 - PAD, self.bounds);
+        let sub = ContextMenu::beside(text, items.clone(), x, row.1 - self.look.pad, self.bounds, self.look);
         self.sub = Some((i, Box::new(sub)));
     }
 
@@ -616,7 +673,7 @@ impl ContextMenu {
         self.hover = i;
         let Some(r) = i.and_then(|i| self.rows.get(i)).copied() else { return };
         // Into view.
-        let (top, bottom) = (self.rect.1 + PAD, self.rect.1 + self.rect.3 - PAD);
+        let (top, bottom) = (self.rect.1 + self.look.pad, self.rect.1 + self.rect.3 - self.look.pad);
         if r.1 - self.off < top {
             self.scroll_to(r.1 - top);
         } else if r.1 + r.3 - self.off > bottom {
@@ -705,19 +762,25 @@ impl ContextMenu {
     pub fn paint(&self, cv: &mut Canvas, text: &mut Text) {
         let th = theme::current();
         let r = self.rect;
-        let radius = th.round(MENU_R);
-        crate::glass::card(cv, crate::glass::Kind::Menu, r, radius, th.color("control.menu"));
+        let radius = th.round(self.look.radius);
+        if std::ptr::eq(self.look, &BAR) {
+            crate::motion::layer(cv, r, radius);
+            let tone = th.color("palette.tone");
+            crate::hudmenu::ground(cv, r, radius, tone, tone);
+        } else {
+            crate::glass::card(cv, crate::glass::Kind::Menu, r, radius, th.color("control.menu"));
+        }
         access::menu(cv, r, 0, 0);
         if self.max > 0.0 {
-            let view = (r.0, r.1 + PAD, r.2, r.3 - 2.0 * PAD);
+            let view = (r.0, r.1 + self.look.pad, r.2, r.3 - 2.0 * self.look.pad);
             crate::canvas::clipped(cv, view, |cv| self.paint_rows(cv, text));
             // An arrow in the edge that hides rows.
             let (x, ink) = (r.0 + r.2 / 2.0, th.color("palette.muted"));
             if self.off > 0.0 {
-                crate::icon::draw(cv, "ui/chevron-up", x, r.1 + PAD / 2.0 + 1.0, 10.0, ink);
+                crate::icon::draw(cv, "ui/chevron-up", x, r.1 + self.look.pad / 2.0 + 1.0, 10.0, ink);
             }
             if self.off < self.max {
-                crate::icon::draw(cv, "ui/chevron-down", x, r.1 + r.3 - PAD / 2.0 - 1.0, 10.0, ink);
+                crate::icon::draw(cv, "ui/chevron-down", x, r.1 + r.3 - self.look.pad / 2.0 - 1.0, 10.0, ink);
             }
         } else {
             self.paint_rows(cv, text);
@@ -729,6 +792,7 @@ impl ContextMenu {
 
     fn paint_rows(&self, cv: &mut Canvas, text: &mut Text) {
         let th = theme::current();
+        let look = self.look;
         let (fg, muted, accent, danger) = (th.color("palette.text"), th.color("palette.muted"), th.color("palette.accent"), th.color("palette.danger"));
         for (i, e) in self.entries.iter().enumerate() {
             let Some(rr) = self.row_rect(i) else { continue };
@@ -737,12 +801,13 @@ impl ContextMenu {
             }
             let mid = rr.1 + rr.3 / 2.0;
             match e {
+                Entry::Separator if !look.line => {}
                 Entry::Separator => {
-                    crate::canvas::fill_rect(cv, rr.0 + ROW_PAD, (mid - 0.5).round(), rr.2 - 2.0 * ROW_PAD, 1.0, th.color("control.separator"));
+                    crate::canvas::fill_rect(cv, rr.0 + look.side, (mid - 0.5).round(), rr.2 - 2.0 * look.side, 1.0, th.color("control.separator"));
                 }
                 Entry::Picture(p) => paint_picture(cv, text, p, (rr.0, rr.1, rr.2, CTX_PIC_H)),
                 Entry::Heading(s) => {
-                    text.draw_fit(cv, s, rr.0 + ROW_PAD, (rr.1 + 6.0 + CTX_HEAD).round(), CTX_HEAD, Weight::Medium, muted, rr.2 - 20.0);
+                    text.draw_fit(cv, s, rr.0 + look.side, (rr.1 + 6.0 + CTX_HEAD).round(), CTX_HEAD, Weight::Medium, muted, rr.2 - 20.0);
                 }
                 Entry::Item(it) | Entry::Submenu(it, _) => {
                     let open = self.sub.as_ref().is_some_and(|(k, _)| *k == i);
@@ -753,29 +818,29 @@ impl ContextMenu {
                     let k = if it.disabled { 0.4 } else { 1.0 };
                     let label = fade(if it.danger { danger } else if it.checked { th.accent_ink() } else { fg }, k);
                     let icon_c = fade(if it.danger { danger } else { fg }, k);
-                    let mut x = rr.0 + ROW_PAD;
+                    let mut x = rr.0 + look.side;
                     if it.checked {
-                        crate::icon::draw(cv, "ui/check", x + CTX_MARK / 2.0, mid, CTX_MARK, fade(accent, k));
+                        crate::icon::draw(cv, "ui/check", x + look.icon / 2.0, mid, CTX_MARK, fade(accent, k));
                     }
                     if self.columns.0 {
-                        x += CTX_MARK + CTX_GAP;
+                        x += look.icon + look.gap;
                     }
                     if let Some(name) = it.icon {
-                        crate::icon::draw(cv, name, x + CTX_MARK / 2.0, mid, CTX_MARK, icon_c);
+                        crate::icon::draw(cv, name, x + look.icon / 2.0, mid, look.icon, icon_c);
                     }
                     if self.columns.1 {
-                        x += CTX_MARK + CTX_GAP;
+                        x += look.icon + look.gap;
                     }
                     let chevron = matches!(e, Entry::Submenu(..));
-                    let mut max = rr.0 + rr.2 - ROW_PAD - x - if chevron { CTX_MARK + CTX_GAP } else { 0.0 };
+                    let mut max = rr.0 + rr.2 - look.side - x - if chevron { look.icon + look.gap } else { 0.0 };
                     if let Some(keys) = &it.keys {
                         let kw = text.width(keys, CTX_KEYS, Weight::Regular);
-                        text.draw_right(cv, keys, rr.0 + rr.2 - ROW_PAD, (mid + CTX_KEYS * 0.36).round(), CTX_KEYS, Weight::Regular, fade(muted, k));
+                        text.draw_right(cv, keys, rr.0 + rr.2 - look.side, if look.line { (mid + CTX_KEYS * 0.36).round() } else { baseline(rr.1, rr.3, CTX_KEYS) }, CTX_KEYS, Weight::Regular, fade(muted, k));
                         max -= kw + 10.0;
                     }
-                    text.draw_fit(cv, &it.label, x, (mid + CTX_TEXT * 0.36).round(), CTX_TEXT, Weight::Regular, label, max);
+                    text.draw_fit(cv, &it.label, x, if look.line { (mid + CTX_TEXT * 0.36).round() } else { baseline(rr.1, rr.3, CTX_TEXT) }, CTX_TEXT, look.label, label, max);
                     if chevron {
-                        crate::icon::draw(cv, "ui/chevron-right", rr.0 + rr.2 - ROW_PAD - CTX_MARK / 2.0, mid, CTX_MARK, icon_c);
+                        crate::icon::draw(cv, "ui/chevron-right", rr.0 + rr.2 - look.side - CTX_MARK / 2.0, mid, CTX_MARK, icon_c);
                     }
                 }
             }
@@ -1011,6 +1076,23 @@ mod tests {
         let r = m.row_rect(39).unwrap();
         assert!(r.1 + r.3 <= m.rect.1 + m.rect.3);
         assert!(!m.scroll(at.0, at.1, 100.0));
+    }
+
+    #[test]
+    fn a_menu_of_the_bar_has_its_own_measures() {
+        let row = |i| Entry::Item(Item::new(i, "New", "ui/plus"));
+        let mut m = ContextMenu::bar(&Fixed, vec![row(1), Entry::Separator, row(2)], 990.0, 36.0, (1024.0, 600.0));
+        // As wide as the design's, inside the screen, groups set apart by a space.
+        assert_eq!((m.rect.0, m.rect.1, m.rect.2, m.rect.3), (764.0, 36.0, 248.0, 94.0));
+        assert_eq!(m.lit(), None);
+        assert!(m.pointer(&Fixed, 800.0, 60.0));
+        let lit = m.lit().unwrap();
+        assert!(lit.3 < 40.0 && lit.1 < 60.0 && m.area().3 > 200.0);
+        assert_eq!(m.click(&Fixed, 800.0, 100.0), Click::Item(2));
+        // One with more rows than the screen has room for scrolls.
+        let long = ContextMenu::bar(&Fixed, (0..40).map(row).collect(), 10.0, 36.0, (1024.0, 600.0));
+        assert_eq!(long.rect.1 + long.rect.3, 588.0);
+        assert!(long.max > 0.0);
     }
 
     #[test]

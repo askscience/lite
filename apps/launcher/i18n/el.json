@@ -1,4 +1,9 @@
 {
   "lite.launcher.search": "Αναζήτηση εφαρμογών, ρυθμίσεων και αρχείων",
-  "lite.launcher.nothing": "Κανένα αποτέλεσμα"
+  "lite.launcher.nothing": "Κανένα αποτέλεσμα",
+  "lite.launcher.open": "Ανοιχτές",
+  "launcher.search": "Αναζήτηση",
+  "hud.settings": "Ρυθμίσεις",
+  "chat.toolCard.family.files": "Αρχεία",
+  "plugins.categoryAll": "Όλα"
 }

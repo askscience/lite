@@ -1,18 +1,17 @@
 {
-  "notif.title": "Notifikazzjonijiet",
   "notif.dnd": "Iddisturbax",
   "notif.dndOn": "Iddisturbax huwa mixgħul",
   "notif.clear": "Neħħi n-notifiki kollha",
-  "notif.remove": "Neħħi",
   "notif.empty": "L-ebda notifika",
   "notif.emptyBody": "Dak li jgħidulek l-apps jasal hawn, biex tkun tista’ terġa’ lura għalih.",
   "notif.today": "Illum",
   "notif.earlier": "Qabel",
   "notif.count.one": "{count} notifika",
   "notif.count.other": "{count} notifika",
-  "ui.dismissNotification": "Warrab in-notifika",
   "lite.notifications.yesterday": "Ilbieraħ",
   "lite.notifications.months": "Jan,Fra,Mar,Apr,Mej,Ġun,Lul,Aww,Set,Ott,Nov,Diċ",
   "lite.notifications.date": "{weekday} {day} {month}",
-  "lite.notifications.weekdays": "Tne,Tli,Erb,Ħam,Ġim,Sib,Ħad"
+  "lite.notifications.weekdays": "Tne,Tli,Erb,Ħam,Ġim,Sib,Ħad",
+  "lite.notifications.new.one": "{count} notifika ġdida",
+  "lite.notifications.new.other": "{count} notifiki ġodda"
 }
