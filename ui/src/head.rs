@@ -436,6 +436,79 @@ pub struct HeadFade {
     pub(crate) spots: [Spot; SPOTS],
 }
 
+/// The picture at the top of a page with its texts in the middle of it, as the start page
+/// of the browser has: whole down to two fifths of its height, then it melts into the
+/// page. Its texts are white and centered in `texts`; the picture gets as dark there as
+/// they need. For [`crate::backdrop::Backdrops::head`]; in plain greys there is none.
+pub fn stage(w: f32, h: f32, scale: f32, texts: R) -> Spec {
+    let fade = Fade::Stage(StageFade { look: HeadLook { see_through: false, ..HeadLook::current() }, texts });
+    Spec { w, h, scale, radius: 0.0, fade, look: Look { dark: false, veil: 1.0, grey: None } }
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct StageFade {
+    look: HeadLook,
+    texts: R,
+}
+
+/// What a white text on a stage has at least.
+const ON_STAGE: f32 = 3.4;
+
+pub(crate) fn compose_stage(picture: &Pixmap, spec: &Spec, f: &StageFade) -> Option<Backdrop> {
+    let (s, w, h) = (spec.scale, spec.w, spec.h);
+    let (dw, dh) = ((w * s).round().max(1.0) as u32, (h * s).round().max(1.0) as u32);
+    let tint = Tint::of_picture(picture);
+    let [page, tone, text, muted, accent] = f.look.colors(tint);
+    let mut out = crate::backdrop::cover(picture, dw, dh)?;
+    let rgb = |c: Color| [c.red() * 255.0, c.green() * 255.0, c.blue() * 255.0];
+    let opacity = f.look.picture();
+    for (y, line) in out.data_mut().chunks_exact_mut(dw as usize * 4).enumerate() {
+        let t = (y as f32 + 0.5) / s / h;
+        let ground = rgb(mix_ok(tone, page, t));
+        let m = opacity * down(0.4, 0.96, t);
+        for d in line.as_chunks_mut::<4>().0.iter_mut() {
+            let under = 1.0 - m * d[3] as f32 / 255.0;
+            for c in 0..3 {
+                d[c] = (d[c] as f32 * m + ground[c] * under + 0.5).min(255.0) as u8;
+            }
+            d[3] = 255;
+        }
+    }
+    // The light of each line under the texts, and the dark it takes: a soft round shade
+    // that ends well out of them.
+    let (tx, ty, tw, th) = f.texts;
+    let cells = ((tx * s).max(0.0) as usize, ((tx + tw) * s).min(dw as f32) as usize);
+    let rows = ((ty * s).max(0.0) as usize, ((ty + th) * s).min(dh as f32) as usize);
+    let mut need = 0.0f32;
+    for y in (rows.0..rows.1).step_by(3) {
+        let row = &out.data()[y * dw as usize * 4..][cells.0 * 4..cells.1.max(cells.0) * 4];
+        let n = (row.len() / 4).max(1) as f32;
+        let sum = row.as_chunks::<4>().0.iter().fold([0.0f32; 3], |a, p| std::array::from_fn(|c| a[c] + p[c] as f32));
+        let c = Color::from_rgba(sum[0] / n / 255.0, sum[1] / n / 255.0, sum[2] / n / 255.0, 1.0).unwrap_or(Color::BLACK);
+        let k = (0..=40).map(|i| i as f32 / 50.0).find(|&k| contrast(Color::WHITE, crate::color::mix(c, Color::BLACK, k)) >= ON_STAGE).unwrap_or(0.8);
+        need = need.max(k);
+    }
+    if need > 0.0 && tw > 0.0 {
+        let (cx, cy, rx, ry) = (tx + tw / 2.0, ty + th / 2.0, tw * 0.95, th * 1.15);
+        for (y, line) in out.data_mut().chunks_exact_mut(dw as usize * 4).enumerate() {
+            let dy = ((y as f32 + 0.5) / s - cy) / ry;
+            if dy.abs() >= 1.0 {
+                continue;
+            }
+            for (x, d) in line.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                let dx = ((x as f32 + 0.5) / s - cx) / rx;
+                let far = (dx * dx + dy * dy).sqrt();
+                if far < 1.0 {
+                    let k = 1.0 - need * ease(((1.0 - far) / 0.6).min(1.0));
+                    d[..3].iter_mut().for_each(|v| *v = (*v as f32 * k) as u8);
+                }
+            }
+        }
+    }
+    let on_accent = tint.palette(f.look.dark, f.look.strength).on_accent;
+    Some(Backdrop { pixmap: out, tones: Tones { ground: page, text, muted, accent, on_accent }, tint: Some(tint) })
+}
+
 /// From 1 at `a` to 0 at `b`, straight.
 fn down(a: f32, b: f32, x: f32) -> f32 {
     1.0 - ((x - a) / (b - a)).clamp(0.0, 1.0)
@@ -762,6 +835,21 @@ mod tests {
         h.layout(&Half, 1180.0, &Content { kind: Kind::Plain, ..album() });
         assert_eq!((h.square, h.text.0), (None, 34.0));
         theme::test_set("{}");
+    }
+
+    #[test]
+    fn white_texts_read_on_a_stage() {
+        for c in [Color::WHITE, Color::from_rgba8(160, 175, 215, 255), Color::BLACK] {
+            let mut pm = Pixmap::new(60, 40).unwrap();
+            pm.fill(c);
+            let made = compose_stage(&pm, &stage(120.0, 100.0, 1.0, (40.0, 40.0, 40.0, 20.0)), &StageFade { look: HeadLook { dark: false, strength: 1.0, see_through: false, own: [None; 5] }, texts: (40.0, 40.0, 40.0, 20.0) }).unwrap();
+            let p = made.pixmap.pixel(60, 50).unwrap();
+            assert!(contrast(Color::WHITE, Color::from_rgba8(p.red(), p.green(), p.blue(), 255)) >= 3.0, "{c:?}: {p:?}");
+            // Whole at the top, the page at the foot.
+            let (top, foot, page) = (made.pixmap.pixel(2, 2).unwrap(), made.pixmap.pixel(2, 99).unwrap(), made.tones.ground.to_color_u8());
+            assert!((top.red() as i32 - c.to_color_u8().red() as i32).abs() <= 2, "{top:?}");
+            assert!((foot.red() as i32 - page.red() as i32).abs() <= 3, "{foot:?} {page:?}");
+        }
     }
 
     #[test]

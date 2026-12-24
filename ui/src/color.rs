@@ -34,6 +34,13 @@ pub fn oklch(l: f32, c: f32, h: f32) -> Color {
     from_oklab([l, c * cos, c * sin], 1.0)
 }
 
+/// A color that goes with `name` (a site, a person) and with the ones beside it, at
+/// lightness `l`.
+pub fn of_name(name: &str, l: f32) -> Color {
+    let h = name.to_lowercase().bytes().fold(2166136261u32, |h, b| (h ^ b as u32).wrapping_mul(16777619));
+    oklch(l, 0.12, (h >> 8) as f32 % 360.0)
+}
+
 /// The OKLCH lightness, chroma and hue (0 to 360) of `c`.
 pub fn to_oklch(c: Color) -> (f32, f32, f32) {
     let [l, a, b] = to_oklab(c);
