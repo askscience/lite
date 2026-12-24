@@ -44,9 +44,10 @@ use lite_ui::assistant::{self, now_ms};
 use lite_ui::canvas::{fill_circle, fill_ring, fill_rrect, soft_shadow};
 use lite_ui::color::{fade, mix_ok};
 use lite_ui::i18n;
+use lite_ui::image::blend_scaled;
 use lite_ui::menu::{Click, ContextMenu, Entry, Item as MenuItem, Picture};
 use lite_ui::text::baseline;
-use lite_ui::tiny_skia::{Color, FilterQuality, Pixmap, PixmapPaint, Transform};
+use lite_ui::tiny_skia::{Color, Pixmap, PixmapPaint};
 use lite_ui::{geom, icon, inside, keys, overlaps, theme, tone, widgets, Canvas, Key, Text, Tint, Weight, R};
 
 use strip::{Content, Places, Strip};
@@ -71,6 +72,8 @@ const NAME: f32 = 14.5;
 const LABEL: f32 = 12.5;
 const TITLE: f32 = 13.5;
 const ARTIST: f32 = 12.0;
+/// The artist stands on a line of this size.
+const ARTIST_LINE: f32 = 14.0;
 /// A press that moves this far drags.
 const DRAG: f32 = 6.0;
 
@@ -982,9 +985,7 @@ impl Dock {
         match (&pm, still) {
             (Some(pm), None) => {
                 if cv.visible(x, y, size, size) {
-                    let k = size / pm.width() as f32;
-                    let paint = PixmapPaint { opacity: ink.alpha(), quality: FilterQuality::Bilinear, ..PixmapPaint::default() };
-                    cv.draw_pixmap(0, 0, (**pm).as_ref(), &paint, Transform::from_row(k, 0.0, 0.0, k, x, y), None);
+                    blend_scaled(cv, (**pm).as_ref(), (x, y, size, size), ink.alpha());
                 }
             }
             _ => {
@@ -1019,14 +1020,14 @@ impl Dock {
         icon::draw(cv, if t.playing { "ui/pause" } else { "ui/play" }, body.0 + b.0 + b.2 / 2.0, body.1 + b.1 + b.3 / 2.0, 16.0 * k, skin.text);
         if self.strip.title > 0.0 {
             let x = body.0 + p.title;
-            let (one, two) = (TITLE * k * 1.25, ARTIST * k * 1.25);
+            let (one, two) = (TITLE * k * 1.25, ARTIST_LINE * k * 1.25);
             let top = body.1 + (body.3 - one - two) / 2.0;
             let max = self.strip.title + 1.0;
             let artist = !t.artist.is_empty();
             let y = if artist { baseline(top, one, TITLE * k) } else { baseline(body.1, body.3, TITLE * k) };
             self.text.draw_fit(cv, &t.title, x, y, TITLE * k, Weight::Bold, skin.text, max);
             if artist {
-                self.text.draw_fit(cv, &t.artist, x, baseline(top + one, two, ARTIST * k), ARTIST * k, Weight::Regular, skin.muted, max);
+                self.text.draw_fit(cv, &t.artist, x, baseline(top + one, two, ARTIST_LINE * k), ARTIST * k, Weight::Regular, skin.muted, max);
             }
         }
     }

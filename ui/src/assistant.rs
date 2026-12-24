@@ -457,7 +457,8 @@ fn dot(cv: &mut Canvas, r: R, k: f32, radius: f32, at: (f32, f32), size: f32, c:
     let (wide, high, corner) = ((FIELD.0 * k * s).max(1.0), r.3 * s, radius * s);
     let right = left + r.2 * s;
     let (x0, x1) = (((cx - rad - 1.0).floor() as i32).max(0), ((cx + rad + 1.0).ceil() as i32).min(w).min(right.round() as i32));
-    let (y0, y1) = (((cy - rad - 1.0).floor() as i32).max(0), ((cy + rad + 1.0).ceil() as i32).min(h));
+    // The last row lies under the place: what is outside is cut.
+    let (y0, y1) = (((cy - rad - 1.0).floor() as i32).max(top.round() as i32).max(0), ((cy + rad + 1.0).ceil() as i32).min((top + high).round() as i32).min(h));
     let (cr, cg, cb, ca) = (c.red() * 255.0, c.green() * 255.0, c.blue() * 255.0, c.alpha());
     let data = cv.data_mut();
     for y in y0..y1 {
@@ -654,6 +655,10 @@ mod tests {
         assert_eq!(sum(135, 200), 0);
         // The first dot is in the corner that the strip cuts away.
         assert_eq!(pm.data()[(3 * 200 + 5) * 4 + 3], 0);
+        // The last row of dots hangs out below: it is cut.
+        let mut pm = Pixmap::new(200, 80).unwrap();
+        a.paint(&mut Canvas::new(pm.as_mut(), 0, 0, 200, 80), (0.0, 0.0, 172.0, 62.0), 22.0, Color::WHITE);
+        assert!(pm.data()[62 * 200 * 4..].iter().all(|v| *v == 0));
         // A narrow place ends the field sooner.
         let mut pm = Pixmap::new(200, 62).unwrap();
         a.paint(&mut Canvas::new(pm.as_mut(), 0, 0, 200, 62), (0.0, 0.0, 60.0, 62.0), 22.0, Color::WHITE);

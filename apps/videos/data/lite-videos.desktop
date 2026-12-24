@@ -53,6 +53,7 @@ Comment[sv]=Videor: lokalt videobibliotek och gratis laglig streaming
 Comment[uk]=Відео: локальна відеотека та безкоштовний легальний стримінг
 Exec=lite-videos %F
 Icon=lite-videos
+X-Lite-Icon=ui/video
 Categories=Utility;
 MimeType=video/mp4;video/x-m4v;video/quicktime;video/webm;video/x-matroska;video/matroska;video/x-msvideo;video/vnd.avi;video/x-ms-wmv;video/x-flv;video/mpeg;video/mp2t;video/ogg;video/3gpp;
 StartupWMClass=lite-videos
