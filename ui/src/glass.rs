@@ -89,7 +89,11 @@ pub const ENTRIES: &[Entry] = &[
 
 /// The layer namespaces SwayFX blurs (`layer_effects` in sway-swayfx.conf).
 pub const LAYER_NAMESPACES: &[&str] =
-    &["lite-bar", "lite-bar-menu", "lite-dock", "lite-dock-menu", "lite-quick", "lite-power", "lite-launcher", "lite-settings", "lite-theme", "lite-chat", "lite-notifications", "lite-keyboard", "lite-clipboard", "lite-widgets"];
+    &["lite-bar", "lite-bar-menu", "lite-dock", "lite-dock-menu", "lite-quick", "lite-power", "lite-launcher", "lite-settings", "lite-theme", "lite-chat", "lite-notifications", "lite-notifications-center", "lite-keyboard", "lite-clipboard", "lite-widgets"];
+
+/// Those whose panels stand in an opaque tone ([`crate::hudmenu::ground`], the launcher):
+/// what is behind them is blurred only for a person who turned the glass on.
+const OPAQUE_NAMESPACES: &[&str] = &["lite-bar-menu", "lite-quick", "lite-power", "lite-launcher", "lite-notifications-center", "lite-clipboard"];
 
 // ---------- mode ----------
 
@@ -128,6 +132,17 @@ pub fn mode() -> Mode {
         _ if can => Mode::Compositor,
         _ => Mode::Off,
     }
+}
+
+/// Whether the menus of the bar are glass too: only when the person says so
+/// (`style.blur` `on`), else they stand in their tone.
+pub fn menus() -> bool {
+    theme::current().choice("style.blur") == "on"
+}
+
+/// Whether the compositor blurs what is under the layer surfaces of `namespace`.
+pub fn blurs(namespace: &str) -> bool {
+    mode() == Mode::Compositor && (menus() || !OPAQUE_NAMESPACES.contains(&namespace))
 }
 
 /// How `kind` is drawn (the same for every kind; a window whose place on the
@@ -878,8 +893,8 @@ pub fn swayfx_commands() -> Vec<String> {
         return Vec::new();
     }
     let t = theme::current();
-    let on = mode() == Mode::Compositor;
-    let state = if on { "enable" } else { "disable" };
+    let word = |on: bool| if on { "enable" } else { "disable" };
+    let state = word(mode() == Mode::Compositor);
     let mut v = vec![
         format!("blur_radius {}", t.num("style.blur_radius").round() as i32),
         format!("blur_passes {}", t.num("style.blur_passes").round() as i32),
@@ -893,6 +908,7 @@ pub fn swayfx_commands() -> Vec<String> {
     v.push(format!("shadow_color {color}"));
     v.push(format!("shadow_inactive_color {color}"));
     for ns in LAYER_NAMESPACES {
+        let state = word(blurs(ns));
         v.push(format!("layer_effects \"{ns}\" \"blur {state}\""));
     }
     v

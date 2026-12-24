@@ -343,6 +343,41 @@ pub fn shade_down(cv: &mut Canvas, r: R, radius: f32, from: f32, color: Color, s
     }
 }
 
+/// The body `r` with corners `radius`, `from` at its top going over to `to` within `over`
+/// px, and `to` below: the ground of a page's menus, in the tone and then the page. One
+/// color for each row of device pixels, mixed as the eye sees them; both colors opaque.
+pub fn tone_body(cv: &mut Canvas, r: R, radius: f32, over: f32, from: Color, to: Color) {
+    if !cv.visible(r.0, r.1, r.2, r.3) {
+        return;
+    }
+    let s = cv.scale();
+    let (x0, y0, x1, y1) = (cv.dev(r.0), cv.dev(r.1), cv.dev(r.0 + r.2), cv.dev(r.1 + r.3));
+    let rad = (radius * s).min((x1 - x0) as f32 / 2.0).min((y1 - y0) as f32 / 2.0).max(0.0);
+    let (top, bottom) = (cv.origin().1, cv.origin().1 + cv.raw_height() as i32);
+    let (a, b) = (crate::color::to_oklab(from), crate::color::to_oklab(to));
+    let plain = from == to;
+    for y in y0.max(top)..y1.min(bottom) {
+        let mid = y as f32 + 0.5;
+        let t = (mid - y0 as f32) / (over * s).max(1.0);
+        let c = if plain || t >= 1.0 { to } else { crate::color::from_oklab([0, 1, 2].map(|i| a[i] + (b[i] - a[i]) * t), 1.0) };
+        // How far into the round of a corner this row is.
+        let dy = (y0 as f32 + rad - mid).max(mid - (y1 as f32 - rad));
+        let mut side = 0;
+        if dy > 0.0 {
+            side = ((rad - (rad * rad - dy * dy).max(0.0).sqrt()).ceil() as i32 + 1).min((x1 - x0) / 2);
+            for i in 0..side {
+                let dx = (rad - i as f32 - 0.5).max(0.0);
+                let part = (rad + 0.5 - (dx * dx + dy * dy).sqrt()).clamp(0.0, 1.0);
+                if part > 0.0 {
+                    blend_px(cv, x0 + i, y, 1, 1, crate::color::fade(c, part));
+                    blend_px(cv, x1 - 1 - i, y, 1, 1, crate::color::fade(c, part));
+                }
+            }
+        }
+        blend_px(cv, x0 + side, y, x1 - x0 - 2 * side, 1, c);
+    }
+}
+
 /// Writes `px` over every pixel of `area` (premultiplied RGBA). Sixteen bytes per
 /// store: a `copy_from_slice` of four bytes is a call of memcpy for every pixel,
 /// which was most of the time of a full repaint on the netbook.
