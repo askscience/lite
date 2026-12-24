@@ -103,7 +103,30 @@ struct Entry {
 }
 
 fn parse(path: &Path, lang: &str) -> Option<Entry> {
-    let text = std::fs::read_to_string(path).ok()?;
+    entry(&std::fs::read_to_string(path).ok()?, lang)
+}
+
+/// The app `id` of the desktop entry `text` (its file is `<id>.desktop`).
+pub fn read(id: &str, text: &str, lang: &str) -> Option<App> {
+    entry(text, lang).map(|e| app(id, e))
+}
+
+/// Its icon is found and drawn when first shown, not here.
+fn app(id: &str, e: Entry) -> App {
+    App {
+        id: id.to_string(),
+        name: e.name,
+        exec: e.exec,
+        terminal: e.terminal,
+        wm_class: e.wm_class,
+        lite_icon: e.lite_icon,
+        icon_path: RefCell::new(None),
+        icon_name: e.icon,
+        sized: RefCell::new(Vec::new()),
+    }
+}
+
+fn entry(text: &str, lang: &str) -> Option<Entry> {
     let mut in_entry = false;
     let (mut name, mut name_l10n, mut exec, mut icon) = (None, None, None, String::new());
     let mut terminal = false;
@@ -226,19 +249,7 @@ pub fn load(lang: &str) -> Vec<App> {
                 continue;
             }
             if let Some(e) = parse(&path, lang) {
-                let id = id.trim_end_matches(".desktop").to_string();
-                // Icons are found and drawn when first shown, not here.
-                apps.push(App {
-                    id,
-                    name: e.name,
-                    exec: e.exec,
-                    terminal: e.terminal,
-                    wm_class: e.wm_class,
-                    lite_icon: e.lite_icon,
-                    icon_path: RefCell::new(None),
-                    icon_name: e.icon,
-                    sized: RefCell::new(Vec::new()),
-                });
+                apps.push(app(id.trim_end_matches(".desktop"), e));
             }
         }
     }
@@ -259,18 +270,7 @@ pub fn find(app_id: &str, lang: &str) -> Option<App> {
         return None;
     }
     let path = app_dirs().into_iter().map(|d| d.join(&file)).find(|p| p.is_file())?;
-    let e = parse(&path, lang)?;
-    Some(App {
-        id: app_id.to_string(),
-        name: e.name,
-        exec: e.exec,
-        terminal: e.terminal,
-        wm_class: e.wm_class,
-        lite_icon: e.lite_icon,
-        icon_path: RefCell::new(None),
-        icon_name: e.icon,
-        sized: RefCell::new(Vec::new()),
-    })
+    Some(app(app_id, parse(&path, lang)?))
 }
 
 pub fn launch(app: &App) {

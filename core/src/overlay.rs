@@ -12,13 +12,17 @@
 use lite_ui::anim::{self, Anim, Ease};
 use lite_ui::app::{App, Cx, Id, LayerSpec};
 use lite_ui::canvas::{fill_rect, paint as solid};
+use lite_ui::tint::Tint;
 use lite_ui::tiny_skia::{Color, FilterQuality, Pattern, Pixmap, Rect, SpreadMode, Transform};
 use lite_ui::{Canvas, R};
 
-use crate::{bus, theme::BAR_H};
+use crate::tone::Borrowed;
+use crate::{bus, sway, theme::BAR_H};
 
 pub struct Overlay {
     name: &'static str,
+    /// The namespace of its layer.
+    layer: &'static str,
     /// The surface, mapped or kept hidden.
     pub id: Option<Id>,
     shown: bool,
@@ -31,6 +35,8 @@ pub struct Overlay {
     cache: Option<(Pixmap, R)>,
     /// Theme key of the color that dims what is behind the panel.
     pub backdrop: &'static str,
+    /// The tone of the window it opened over.
+    tone: Borrowed,
 }
 
 /// The rows and columns of `pm` that hold anything (alpha > 0), as a rectangle.
@@ -56,7 +62,12 @@ pub fn opaque_area(pm: &Pixmap) -> R {
 impl Overlay {
     /// A hidden panel host for app `name` (its layer namespace too).
     pub fn new(name: &'static str, backdrop: &'static str) -> Overlay {
-        Overlay { name, id: None, shown: false, closing: false, anim: Anim::new(0.0), alpha: false, cache: None, backdrop }
+        Overlay { name, layer: name, id: None, shown: false, closing: false, anim: Anim::new(0.0), alpha: false, cache: None, backdrop, tone: Borrowed::default() }
+    }
+
+    /// On a layer of the namespace `layer` (its app has other surfaces).
+    pub fn on(self, layer: &'static str) -> Overlay {
+        Overlay { layer, ..self }
     }
 
     /// Open and not closing.
@@ -85,11 +96,12 @@ impl Overlay {
                 id
             }
             _ => {
-                let id = cx.create(LayerSpec::overlay(self.name, BAR_H as i32));
+                let id = cx.create(LayerSpec::overlay(self.layer, BAR_H as i32));
                 // Compositors with ext-background-effect: blur where the panel
                 // paints, as SwayFX's layer_effects do (the whole surface; the
                 // backdrop is clear where nothing dims it).
-                lite_ui::glass::set_region(cx, id, &[((0.0, 0.0, 1.0e5, 1.0e5), 0.0)]);
+                let all = [((0.0, 0.0, 1.0e5, 1.0e5), 0.0)];
+                lite_ui::glass::set_region(cx, id, if lite_ui::glass::blurs(self.layer) { &all } else { &[] });
                 id
             }
         };
@@ -109,6 +121,33 @@ impl Overlay {
         self.anim.to(1.0, anim::NORMAL, Ease::OutCubic);
         cx.mark(id);
         bus::panel_opened(self.name);
+    }
+
+    /// The panel stands in the tone of the window in use, from right after it opened. The
+    /// answers come through [`Overlay::message`].
+    pub fn take_tone<A: App>(&mut self, cx: &mut Cx<A>) {
+        self.stand_over(cx, sway::in_use_now().as_deref());
+    }
+
+    /// [`Overlay::take_tone`] for who knows the app of that window already.
+    pub fn stand_over<A: App>(&mut self, cx: &mut Cx<A>, app: Option<&str>) {
+        let tint = self.tone.over(app, self.name);
+        self.wear(cx, tint);
+    }
+
+    /// Reads a message: whether it was the tone of the window.
+    pub fn message<A: App>(&mut self, cx: &mut Cx<A>, msg: &str) -> bool {
+        let Some(tint) = self.tone.message(msg) else { return msg.starts_with("tone is ") };
+        self.wear(cx, tint);
+        true
+    }
+
+    fn wear<A: App>(&mut self, cx: &mut Cx<A>, tint: Option<Tint>) {
+        if let Some(id) = self.id.filter(|&id| cx.exists(id) && cx.tint(id) != tint) {
+            cx.set_tint(id, tint);
+            // The picture that fades is in the old one.
+            self.cache = None;
+        }
     }
 
     /// Starts closing: the panel fades out, then hides (see [`Overlay::tick`]).
