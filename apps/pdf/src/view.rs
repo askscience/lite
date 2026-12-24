@@ -95,6 +95,8 @@ pub fn actions_of<'a>(me: &Pdf, page: &'a str, zoom: &'a str, compact: bool) -> 
         v.insert(v.len() - 1, Action::icon(Act::Print, icons::printer, t("plugin.pdf.toolbar.print")).disabled(!has));
     }
     if compact {
+        // The room of one more button: the page tells more than its arrow.
+        v.swap(1, 2);
         v.push(Action::icon(Act::Outline, icons::list, t("plugin.pdf.outline.title")).in_menu().disabled(!has));
         v.push(Action::icon(Act::SaveAs, icons::download, t("plugin.pdf.toolbar.saveAs")).in_menu().disabled(!has));
     }

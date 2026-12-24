@@ -103,7 +103,7 @@ impl ScanPrint {
         let side = (0.0, from, parts::SIDE_W, (self.h - from).max(0.0));
         let page = (parts::SIDE_W, body.1, self.w - parts::SIDE_W, body.3);
         (self.list_r, self.detail_r) = match self.section {
-            0 if self.stacked() => (body, body),
+            0 if self.stacked() || self.no_printer() => (body, body),
             1 => (body, body),
             // The glass over the settings when narrow.
             2 if self.panes.is_stacked() => {
@@ -263,7 +263,7 @@ impl ScanPrint {
         let pages = self.pages();
         let fill = self.fill(&pages);
         // The column of the printers or of the scan's settings, from the top to the foot.
-        if self.section != 1 && !self.panes.is_stacked() {
+        if self.section != 1 && !self.panes.is_stacked() && !(self.section == 0 && self.no_printer()) {
             parts::side_ground(cv, (0.0, 0.0, parts::SIDE_W, self.h));
         }
         let body = (0.0, top::H, self.w, (self.h - top::H).max(0.0));

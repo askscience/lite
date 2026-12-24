@@ -911,6 +911,11 @@ impl Shooter {
                 }
                 PaneFrame::Still(p) => self.paint_pane(cv, p),
             }
+        } else if self.shots.is_empty() && self.ed.id().is_none() {
+            // Nothing to list and nothing to choose: one page says so.
+            let list = std::mem::replace(&mut self.list, body);
+            self.paint_list(cv);
+            self.list = list;
         } else {
             parts::side_ground(cv, (0.0, 0.0, self.list.2, self.h));
             self.paint_pane(cv, Pane::List);

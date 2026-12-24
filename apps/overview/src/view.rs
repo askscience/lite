@@ -1093,6 +1093,9 @@ impl Screen {
         if self.main {
             self.query.focused = true;
             let (sh, ch) = (self.fx.get(Hit::Search), self.fx.get(Hit::Clear));
+            // The field's ground is see-through: a panel under it, or dark words on the veil.
+            let r = self.plan.search;
+            fill_rrect(cv, r.0, r.1, r.2, r.3, field::radius(r.3), c("palette.panel"));
             field::search_bar(cv, text, self.plan.search, &self.query, t("lite.overview.search"), sh, ch);
         }
         let listed = self.listed();

@@ -61,10 +61,15 @@ impl ScanPrint {
         self.build_dialog();
     }
 
+    /// Whether the search ended with no printer at all: one page says so, without a list.
+    pub fn no_printer(&self) -> bool {
+        self.devices.as_ref().is_some_and(|l| l.is_empty()) && self.nearby().is_empty() && self.found.is_some()
+    }
+
     fn device_list(&self, c: &mut Column<Hit>) {
         match &self.devices {
             None => c.spinner(),
-            Some(list) if list.is_empty() && self.nearby().is_empty() && self.found.is_some() => c.empty(&self.text, icons::printer, t("devices.empty"), t("devices.emptyHint")),
+            Some(_) if self.no_printer() => c.empty(&self.text, icons::printer, t("devices.empty"), t("devices.emptyHint")),
             Some(list) => {
                 for (i, d) in list.iter().enumerate() {
                     let (state, _) = status(&d.printer);

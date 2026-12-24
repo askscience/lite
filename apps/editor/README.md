@@ -18,7 +18,7 @@ for text, source, config and markup types) open files here.
 
 ## The window
 
-- **Tabs**: one per file, at most 30; mono capitals as in LiteAura, a dot for
+- **Tabs**: one per file, at most 30, in the window's top strip; a dot for
   unsaved changes, the close button on the active or hovered tab, middle click
   closes, + adds an Untitled tab. The tabs, their cursors and the unsaved
   drafts (up to 2 MB a tab) are kept in the database and come back at the next
