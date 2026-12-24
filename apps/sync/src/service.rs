@@ -566,7 +566,7 @@ impl Service {
         let Some(up) = &self.up else { return false };
         let relay = up.ep.addr().relay_urls().next().map(|r| r.to_string()).unwrap_or_default();
         let addrs = net::addrs(&up.ep, &self.way()).iter().map(|a| a.to_string()).collect();
-        let about = About { name: self.cfg.shown_name(), items: self.cfg.items.iter().cloned().collect(), addrs, relay };
+        let about = About { name: self.cfg.shown_name(), items: self.cfg.items.iter().cloned().collect(), addrs, relay, public: Vec::new() };
         self.store.borrow_mut().tell(&about, now())
     }
 

@@ -23,7 +23,7 @@ use lite_sync_core::store::{Store, Taken, BLOBS_MAX, HELLO_MAX, SEALED_MAX, TOTA
 use tokio::time::{timeout, Instant};
 
 use crate::lan::{self, Call, Lan};
-use crate::net::{both_say_yes, code, closed_with, exported, finish, guest, id_of, port_of, recv, route_to_server, send, Fault, Guest, Person, Question, Way, KNOCK_MAX};
+use crate::net::{both_say_yes, code, closed_with, finish, guest, id_of, port_of, recv, route_to_server, send, Fault, Guest, Person, Question, Way, KNOCK_MAX};
 use crate::now;
 
 pub const STORE: &[u8] = b"lite/store/1";
