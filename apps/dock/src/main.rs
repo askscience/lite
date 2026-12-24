@@ -48,7 +48,7 @@ use lite_ui::assistant::{self, now_ms};
 use lite_ui::canvas::{fill_circle, fill_ring, fill_rrect, soft_shadow};
 use lite_ui::color::{fade, mix_ok};
 use lite_ui::i18n;
-use lite_ui::image::blend_scaled;
+use lite_ui::image::{blend_faded, blend_scaled};
 use lite_ui::menu::{Click, ContextMenu, Entry, Item as MenuItem, Picture};
 use lite_ui::text::baseline;
 use lite_ui::tiny_skia::{Color, Pixmap, PixmapPaint};
@@ -1083,8 +1083,7 @@ impl Dock {
         if t > 0.996 {
             cv.draw_device_pixmap(b.0, b.1, pm.as_ref(), &PixmapPaint::default());
         } else {
-            let size = (pm.width() as f32 / s, pm.height() as f32 / s);
-            blend_scaled(cv, pm.as_ref(), (b.0, y, size.0, size.1), t);
+            blend_faded(cv, pm.as_ref(), b.0, y, t);
         }
     }
 
