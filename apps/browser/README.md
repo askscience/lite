@@ -30,6 +30,9 @@ PORTING.md for the module by module account).
 - Widevine (protected content), downloaded on demand as in LiteAura; the menu
   turns it off.
 - Pages follow the Lite theme's light or dark scheme (`prefers-color-scheme`).
+- Bookmarks, history and passwords can be the same on one's own computers, each when
+  switched on in Settings, Sync ([docs/sync.md](../../docs/sync.md#the-browser)):
+  `core/src/share.rs` seals the logins for the other vaults while this one is unlocked.
 - MCP tools: `browser_open`, `browser_search`, `browser_read`, `browser_find`,
   `browser_zoom`, `browser_print` ([docs/mcp.md](../../docs/mcp.md#lite-browser)).
 
@@ -140,7 +143,8 @@ The measured sizes and memory are in PORTING.md.
 `lite-browser [URL]`, `lite-browser open URL`, `lite-browser search WORDS`. A
 second start hands its request to the running window over the app socket
 (`open URL`, `search WORDS`, `find TEXT`, `find-back TEXT`,
-`zoom in|out|reset|PERCENT`, `zoom-refresh`, `print`, `refresh`, `raise`).
+`zoom in|out|reset|PERCENT`, `zoom-refresh`, `print`, `refresh`, `raise`, and `cookies`
+from lite-sync: lay down the cookies that are in no file, to hand them over).
 Switches that start with `--` go to Chromium (after Qt's `--webEngineArgs`,
 with the browser's own switches), for example `--proxy-server=...`. Qt ignores
 them all while `QTWEBENGINE_CHROMIUM_FLAGS` is set; then the browser adds its

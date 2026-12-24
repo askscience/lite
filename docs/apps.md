@@ -390,7 +390,7 @@ starts it with no window.
 | Display | Screen brightness (the backlight); Text size (80% to 160%, every app at once); for each screen its scale with the room it leaves, resolution, refresh rate, on or off, and a map to drag them into place when there are several ([session.md](session.md#screens)) |
 | Sound | Volume and mute (lite-sys mixer); Sound devices opens the quick menu's sound page |
 | Network | Wi-Fi and Bluetooth (links to the quick menu's pages), Remote: Tailscale and its public URL (below) |
-| Sync | Settings and themes the same on one's computers ([sync.md](sync.md)): the switch, this computer's name, the computers and adding one, what to sync, how they find each other, what other computers replaced |
+| Sync | Settings, themes, AI services and the browser the same on one's computers ([sync.md](sync.md)): the switch, this computer's name, the computers, the servers and adding one, the recovery code, what to sync, handing over sign-ins, how they find each other, what other computers replaced |
 | Assistant | AI providers and models ([ai.md](ai.md)), and a row to Voice |
 | Voice | Lite's speech engines ([voice.md](voice.md#settings)) |
 | Language and region | The interface language: Automatic (the system's) or one of the 26 |
