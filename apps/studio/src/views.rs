@@ -15,12 +15,13 @@ use lite_ui::{dial, i18n, timeline, Weight, R};
 
 use crate::params::param_label;
 use crate::ui::*;
-use crate::{Body, Entry, Page, Pane, Preview, Sel, Studio, Tab, BAR, BODIES, FOOTER, PAGES, TABS, V};
+use lite_studio_core::dj::{self, Key as Dj};
+use crate::{Drag, Body, Entry, Page, Pane, Preview, Sel, Studio, Tab, BAR, BODIES, FOOTER, PAGES, TABS, V};
 
 /// The arranger's tracks: head column, lane, automation lane.
 pub const HEAD_W: f32 = 176.0;
 pub const LANE_H: f32 = 52.0;
-pub const AUTO_H: f32 = 40.0;
+pub const AUTO_H: f32 = 64.0;
 /// The launcher's cells.
 pub const CELL_W: f32 = 128.0;
 pub const CELL_H: f32 = 44.0;
@@ -33,7 +34,7 @@ pub const MODULE_W: f32 = 172.0;
 pub const PORT_Y: f32 = 34.0;
 pub const PORT_DY: f32 = 18.0;
 
-fn t(k: &'static str) -> &'static str {
+pub fn t(k: &'static str) -> &'static str {
     i18n::t(k)
 }
 
@@ -179,6 +180,11 @@ impl Studio {
         }
         v.push(Action::named(Hit::Save, "ui/save", t("plugin.studio.toolbar.saveProject")));
         v.push(Action::named(Hit::Export, "ui/download", t("plugin.studio.toolbar.exportLabel")));
+        for (back, h, icon, label) in [(true, Hit::Undo, "ui/undo", "lite.studio.undo"), (false, Hit::Redo, "ui/redo", "lite.studio.redo")] {
+            if self.history.can(back) {
+                v.push(Action::named(h, icon, t(label)));
+            }
+        }
         v.push(Action::named(Hit::Open, "ui/folder-open", t("plugin.studio.project.openLabel")).in_menu());
         v.push(Action::named(Hit::SaveAs, "ui/copy", t("plugin.studio.project.saveAs")).in_menu());
         v.push(Action::named(Hit::Rename, "ui/pencil", t("plugin.studio.project.rename")).in_menu());
@@ -217,6 +223,8 @@ impl Studio {
             Hit::Save => Spot::new(Title::File).keys("Ctrl+S"),
             Hit::SaveAs | Hit::Rename => Spot::new(Title::File),
             Hit::Export => Spot::new(Title::File).keys("Ctrl+Shift+E"),
+            Hit::Undo => Spot::new(Title::Edit).keys("Ctrl+Z"),
+            Hit::Redo => Spot::new(Title::Edit).keys("Ctrl+Shift+Z"),
             _ => Spot::new(Title::View),
         })
     }
@@ -323,6 +331,7 @@ impl Studio {
         b.zone(Zone::Corner).icon((4.0, 0.0, 24.0, timeline::RULER_H), Hit::ZoomOut, "ui/zoom-out", false);
         b.icon((30.0, 0.0, 24.0, timeline::RULER_H), Hit::ZoomFit, "ui/expand", false);
         b.icon((56.0, 0.0, 24.0, timeline::RULER_H), Hit::ZoomIn, "ui/zoom-in", false);
+        b.icon((82.0, 0.0, 24.0, timeline::RULER_H), Hit::Cut, "ui/scissors", self.cutting);
         let ruler = (0.0, 0.0, w, timeline::RULER_H);
         b.zone(Zone::Top).add(ruler, Some(Hit::Ruler), Kind::Ruler);
         b.add(timeline::end_grip(ruler, &self.scale, self.arr.length_beats), Some(Hit::EndGrip), Kind::Line);
@@ -337,9 +346,13 @@ impl Studio {
             let by = y + 27.0;
             b.letter(12.0, by, Hit::Mute(tn), "M", tr.mute, false);
             b.letter(35.0, by, Hit::Solo(tn), "S", tr.solo, true);
-            b.letter(58.0, by, Hit::AutoOpen(tn), "A", self.auto_open.contains(&tr.id), false);
-            if tr.kind != "audio" {
-                b.icon((81.0, by, 20.0, 20.0), Hit::AddClip(tn), "ui/plus", false);
+            // "+" gives the track a line; the eye hides and shows its lines,
+            // with a dot while there are some out of sight.
+            let shown = self.auto_open.contains(&tr.id);
+            b.icon((58.0, by, 20.0, 20.0), Hit::Connect(tn), "ui/plus", self.connect == Some(t));
+            b.icon((81.0, by, 20.0, 20.0), Hit::AutoOpen(tn), "ui/eye", shown);
+            if !shown && !tr.automation.lanes.is_empty() {
+                b.add((98.0, by, 5.0, 5.0), None, Kind::Dot(tr.color));
             }
             if !self.compact() {
                 b.add((108.0, by + 8.0, hw - 118.0, 5.0), None, Kind::Meter(M::Track(tn)));
@@ -619,7 +632,11 @@ impl Studio {
                 Page::Editor => ("ui/pencil", "plugin.studio.panel.editor"),
                 Page::Devices => ("ui/layers", "plugin.studio.panel.devices"),
                 Page::Mixer => ("ui/channels", "plugin.studio.panel.mixer"),
+                Page::Dj => ("ui/speed", "lite.studio.dj.page"),
             };
+            if *p == Page::Dj && !self.shows_launcher() {
+                continue;
+            }
             let on = self.page == *p && (self.detail_open || self.panes.is_stacked());
             if compact {
                 b.icon((x, 3.0, 30.0, 30.0), Hit::Page(i as u8), icon, on);
@@ -639,8 +656,11 @@ impl Studio {
         if self.detail_open || self.panes.is_stacked() {
             match self.page {
                 Page::Editor => self.editor_tools(&mut b, x, right),
-                Page::Devices => self.voice_tabs(&mut b, x, right),
-                Page::Mixer => {}
+                Page::Devices => match self.connect {
+                    Some(c) => self.connect_tools(&mut b, x, c),
+                    None => self.voice_tabs(&mut b, x, right),
+                },
+                Page::Mixer | Page::Dj => {}
             }
         }
         // What does not fit scrolls sideways.
@@ -690,8 +710,23 @@ impl Studio {
         b.icon((x, 4.0, 28.0, 28.0), Hit::AddVoice, "ui/plus", false);
     }
 
+    /// While a line waits for its knob: what to do, a list by name, a way out.
+    fn connect_tools(&self, b: &mut Build, mut x: f32, track: usize) {
+        if !self.compact() {
+            let s = t("lite.studio.connectHint");
+            let w = self.text.borrow().width(s, 12.5, Weight::Medium) + 8.0;
+            b.text((x, 0.0, w, STRIP_H), s, 12.5, Tone::Accent, At::Left);
+            x += w + 6.0;
+        }
+        let s = S::Connect(track as u8);
+        b.select((x, 4.0, 150.0, 28.0), s, self.select_label(s));
+        b.icon((x + 156.0, 4.0, 28.0, 28.0), Hit::ConnectStop, "ui/close", false);
+    }
+
     fn build_detail(&mut self, area: R) {
         match self.page {
+            Page::Dj if self.shows_launcher() => self.build_dj(area),
+            Page::Dj => self.build_editor(area),
             Page::Editor => self.build_editor(area),
             Page::Devices => self.build_devices(area),
             Page::Mixer => self.build_mixer(area),
@@ -862,7 +897,7 @@ impl Studio {
     /// A device card at `x`: its title row, then its lists and knobs in
     /// columns down to `h`. Its width.
     #[allow(clippy::too_many_arguments)]
-    fn card(&self, b: &mut Build, x: f32, h: f32, title: &str, color: u32, faded: bool, tools: &[(Hit, &'static str, bool)], lists: &[S], knobs: &[P], automate: bool) -> f32 {
+    fn card(&self, b: &mut Build, x: f32, h: f32, title: &str, color: u32, faded: bool, tools: &[(Hit, &'static str, bool)], lists: &[S], knobs: &[P]) -> f32 {
         let rows = (((h - 38.0) / (dial::H + 4.0)).floor() as usize).max(1);
         let step = dial::W + 6.0;
         let list_cols = lists.len().div_ceil(rows * 2);
@@ -882,15 +917,48 @@ impl Studio {
         for (i, p) in knobs.iter().enumerate() {
             let (cx, cy) = (left + (i / rows) as f32 * step, 34.0 + (i % rows) as f32 * (dial::H + 4.0));
             b.knob(cx, cy, *p, false);
-            // A small button in the knob's corner puts it on a lane.
-            if automate {
-                b.icon((cx + dial::W - 13.0, cy - 2.0, 16.0, 16.0), Hit::Automate(*p), "ui/curves", self.is_automated(*p));
-            }
         }
         w
     }
 
+    /// A track's own devices: its inserts, then its place in the mix.
+    fn track_cards(&self, b: &mut Build, mut x: f32, h: f32, t: usize) -> f32 {
+        let Some(tr) = self.arr.tracks.get(t) else { return x };
+        let (n, gap) = (t as u8, 8.0);
+        for (i, e) in tr.fx.iter().enumerate() {
+            let i = i as u8;
+            let (lists, knobs) = split_named(fx::param_defs(&e.kind));
+            let lists: Vec<S> = lists.iter().map(|d| S::Named(P::TrackFx(n, i, d.key))).collect();
+            let knobs: Vec<P> = knobs.iter().map(|d| P::TrackFx(n, i, d.key)).collect();
+            let tools = [(Hit::InsertRemove(Owner::Track(n), i), "ui/close", false), (Hit::InsertPower(Owner::Track(n), i), "ui/power", !e.bypass)];
+            x += self.card(b, x, h, fx::label(&e.kind), tr.color, e.bypass, &tools, &lists, &knobs) + gap;
+        }
+        if tr.fx.len() < edit::MAX_FX {
+            b.select((x, h / 2.0 - 15.0, 140.0, 30.0), S::AddTrackFx(n), bare(&self.select_label(S::AddTrackFx(n))));
+            x += 140.0 + gap;
+        }
+        // Its place in the mix: level and pan above the two sends.
+        let step = dial::W + 6.0;
+        let w = (2.0 * step + 16.0).max(self.text.borrow().width(&tr.name, 12.5, Weight::Medium) + 40.0).round();
+        b.add((x, 6.0, w, h - 12.0), None, Kind::Card { dot: Some(tr.color), faded: false });
+        b.text((x + 22.0, 8.0, w - 30.0, 22.0), &tr.name, 12.5, Tone::Fg, At::Left);
+        for (i, p) in [P::Level(n), P::Pan(n), P::SendReverb(n), P::SendDelay(n)].into_iter().enumerate() {
+            b.knob(x + 8.0 + (i % 2) as f32 * step, 34.0 + (i / 2) as f32 * (dial::H + 4.0), p, false);
+        }
+        x + w + gap
+    }
+
     fn build_devices(&mut self, area: R) {
+        // A track that plays files, or has nothing selected to edit, shows
+        // its own devices.
+        let lone = self.audio_clip().and_then(|c| edit::track_of(&self.arr, c)).or(self.connect.filter(|_| self.voice().is_none()));
+        if let Some(t) = lone {
+            let mut b = Build::default();
+            let h = area.3.clamp(120.0, 270.0);
+            let x = self.track_cards(&mut b, 8.0, h, t);
+            self.views[V::Detail as usize].set(area, (0.0, 0.0), (x, h), b.items);
+            return;
+        }
         let Some(v) = self.voice() else {
             return self.message(area, "plugin.studio.empty.selectClipDevices");
         };
@@ -898,12 +966,11 @@ impl Studio {
         let h = area.3.clamp(120.0, 270.0);
         let mut x = 8.0;
         let gap = 8.0;
-        let auto = self.arr_clip().is_some();
         // The instrument: what it is, where it plays, its presets.
         let melodic = edit::is_melodic(&v.kind);
         let knobs: &[P] = if melodic { &[P::VOctave, P::VDegree] } else { &[] };
         let tools = [(Hit::SavePreset, "ui/star", false), (Hit::Presets, "ui/list", false)];
-        x += self.card(&mut b, x, h, kind_label(&v.kind), if voices::is_drum(&v.kind) { 0 } else { 1 }, false, &tools, &[S::Kind], knobs, false) + gap;
+        x += self.card(&mut b, x, h, kind_label(&v.kind), if voices::is_drum(&v.kind) { 0 } else { 1 }, false, &tools, &[S::Kind], knobs) + gap;
         if v.kind == "drumkit" {
             let (cw, ch) = (74.0, ((h - 44.0) / 4.0).floor().min(40.0));
             let w = cw * 4.0 + 148.0;
@@ -929,7 +996,7 @@ impl Studio {
             let of = |named: bool| defs.iter().filter(move |d| d.group == g && d.choices.is_empty() != named);
             let lists: Vec<S> = of(true).map(|d| S::Named(P::Synth(d.key))).collect();
             let knobs: Vec<P> = of(false).map(|d| P::Synth(d.key)).collect();
-            x += self.card(&mut b, x, h, g, device_color(g), false, &[], &lists, &knobs, auto) + gap;
+            x += self.card(&mut b, x, h, g, device_color(g), false, &[], &lists, &knobs) + gap;
         }
         for (i, e) in v.fx.iter().enumerate() {
             let n = i as u8;
@@ -937,15 +1004,19 @@ impl Studio {
             let lists: Vec<S> = lists.iter().map(|d| S::Named(P::VFx(n, d.key))).collect();
             let knobs: Vec<P> = knobs.iter().map(|d| P::VFx(n, d.key)).collect();
             let tools = [(Hit::FxRemove(n), "ui/close", false), (Hit::FxPower(n), "ui/power", !e.bypass)];
-            x += self.card(&mut b, x, h, fx::label(&e.kind), device_color(&e.kind), e.bypass, &tools, &lists, &knobs, auto) + gap;
+            x += self.card(&mut b, x, h, fx::label(&e.kind), device_color(&e.kind), e.bypass, &tools, &lists, &knobs) + gap;
         }
         if v.fx.len() < edit::MAX_FX {
             b.select((x, h / 2.0 - 15.0, 140.0, 30.0), S::AddFx, bare(&self.select_label(S::AddFx)));
             x += 140.0 + gap;
         }
-        x += self.card(&mut b, x, h, t("plugin.studio.device.output"), 7, false, &[], &[], &[P::VLevel, P::VPan, P::VAccent], auto) + gap;
+        x += self.card(&mut b, x, h, t("plugin.studio.device.output"), 7, false, &[], &[], &[P::VLevel, P::VPan, P::VAccent]) + gap;
         let bus: Vec<P> = crate::params::BUS.iter().map(|d| P::Bus(d.key)).collect();
-        x += self.card(&mut b, x, h, t("plugin.studio.device.patternBus"), 5, false, &[], &[], &bus, false) + gap;
+        x += self.card(&mut b, x, h, t("plugin.studio.device.patternBus"), 5, false, &[], &[], &bus) + gap;
+        // The arranger's track, after the clip's instrument.
+        if let Some(t) = self.arr_clip().and_then(|c| edit::track_of(&self.arr, c)) {
+            x = self.track_cards(&mut b, x, h, t);
+        }
         // Eight macros, each with the knobs it drives under it.
         let mw = 156.0;
         let w = mw * 8.0 + 12.0;
@@ -974,6 +1045,74 @@ impl Studio {
             }
         }
         self.views[V::Detail as usize].set(area, (0.0, 0.0), (x, content), b.items);
+    }
+
+    /* ── the launcher's live effects ── */
+
+    fn build_dj(&mut self, area: R) {
+        let mut b = Build::default();
+        let h = area.3.clamp(232.0, 270.0);
+        let (mut x, gap) = (8.0, 8.0);
+        let switch = |b: &mut Build, r: R, t: u8, k: Dj, label: &str, on: bool, to: f32| {
+            b.add(r, Some(Hit::DjSwitch(t, k, (to * 1000.0) as u16)), Kind::Pad { label: label.into(), on });
+        };
+        let hold = |b: &mut Build, r: R, t: u8, k: Dj, label: &str, on: bool, v: f32| {
+            b.add(r, Some(Hit::DjHold(t, k, (v * 1000.0) as u16)), Kind::Pad { label: label.into(), on });
+        };
+        let held = match self.drag {
+            Some(Drag::Hold { track, key }) => Some((track, key, self.dj_value(track, key))),
+            _ => None,
+        };
+        for (i, tr) in self.lch.tracks.iter().take(dj::TRACKS).enumerate() {
+            let n = i as u8;
+            let (v, w) = (self.dj.tracks[i], 216.0);
+            b.add((x, 6.0, w, h - 12.0), None, Kind::Card { dot: Some(tr.color), faded: false });
+            b.add((x + 22.0, 8.0, w - 30.0, 22.0), Some(Hit::DjTarget(n)), Kind::Chip { label: tr.name.clone(), on: self.dj_track == n, dot: None });
+            for (k, key) in [Dj::Filter, Dj::Echo, Dj::Reverb, Dj::Gate].into_iter().enumerate() {
+                b.knob(x + 10.0 + k as f32 * 50.0, 32.0, P::Dj(n, key), true);
+            }
+            let y = 32.0 + SMALL_H + 8.0;
+            b.select((x + 8.0, y, 66.0, 26.0), S::GateRate(n), self.select_label(S::GateRate(n)));
+            switch(&mut b, (x + 78.0, y, 54.0, 26.0), n, Dj::LowCut, t("lite.studio.dj.lowCut"), v.low_cut, if v.low_cut { 0.0 } else { 1.0 });
+            for (k, (side, label)) in [(1u8, "A"), (2, "B")].into_iter().enumerate() {
+                switch(&mut b, (x + 138.0 + k as f32 * 36.0, y, 34.0, 26.0), n, Dj::Side, label, v.side == side, if v.side == side { 0.0 } else { side as f32 });
+            }
+            let y = y + 34.0;
+            for (k, (beats, label)) in [(4.0, "1/1"), (1.0, "1/4"), (0.5, "1/8"), (0.25, "1/16"), (0.125, "1/32")].into_iter().enumerate() {
+                let on = held == Some((n, Dj::Repeat, beats));
+                hold(&mut b, (x + 8.0 + k as f32 * 40.5, y, 38.0, 30.0), n, Dj::Repeat, label, on, beats);
+            }
+            let y = y + 34.0;
+            hold(&mut b, (x + 8.0, y, 98.0, 30.0), n, Dj::Reverse, t("lite.studio.dj.reverse"), v.reverse, 1.0);
+            hold(&mut b, (x + 110.0, y, 98.0, 30.0), n, Dj::Freeze, t("lite.studio.dj.freeze"), v.freeze, 1.0);
+            x += w + gap;
+        }
+        // The master.
+        let w = 216.0;
+        let m = self.dj.master;
+        b.add((x, 6.0, w, h - 12.0), None, Kind::Card { dot: Some(3), faded: false });
+        b.text((x + 22.0, 8.0, 100.0, 22.0), t("plugin.studio.mixer.mainName"), 12.5, Tone::Fg, At::Left);
+        b.add((x + w - 72.0, 8.0, 64.0, 22.0), Some(Hit::DjDrop), Kind::Pad { label: t("lite.studio.dj.drop").into(), on: false });
+        b.knob(x + 10.0, 32.0, P::Dj(0, Dj::MasterFilter), true);
+        b.knob(x + 60.0, 32.0, P::Dj(0, Dj::Crossfade), true);
+        hold(&mut b, (x + 116.0, 36.0, 92.0, 30.0), 0, Dj::TapeStop, t("lite.studio.dj.tape"), m.tape, 1.0);
+        let y = 32.0 + SMALL_H + 8.0;
+        let bars = crate::params::RISERS[self.riser_bars] as f32;
+        switch(&mut b, (x + 8.0, y, 98.0, 28.0), 0, Dj::Riser, t("lite.studio.dj.riser"), m.riser > 0.0, if m.riser > 0.0 { 0.0 } else { bars });
+        b.select((x + 110.0, y + 1.0, 98.0, 26.0), S::RiserBars, self.select_label(S::RiserBars));
+        let y = y + 40.0;
+        b.text((x + 10.0, y, 96.0, 26.0), t("lite.studio.dj.quant"), 11.5, Tone::Muted, At::Left);
+        b.select((x + 110.0, y, 98.0, 26.0), S::Quant, self.select_label(S::Quant));
+        x += w + gap;
+        // One finger, two effects: the chosen track's filter and echo.
+        if let Some(tr) = self.lch.tracks.get(self.dj_track as usize) {
+            let w = h - 40.0;
+            b.add((x, 6.0, w + 16.0, h - 12.0), None, Kind::Card { dot: Some(tr.color), faded: false });
+            b.text((x + 22.0, 8.0, w - 10.0, 22.0), format!("{} \u{b7} XY", tr.name), 12.5, Tone::Fg, At::Left);
+            b.add((x + 8.0, 32.0, w, h - 46.0), Some(Hit::DjXy), Kind::Xy);
+            x += w + 16.0 + gap;
+        }
+        self.views[V::Detail as usize].set(area, (0.0, 0.0), (x, h), b.items);
     }
 
     /* ── mixer ── */
@@ -1297,6 +1436,9 @@ impl Studio {
             Hit::Select(S::Rotation) => "plugin.studio.hint.rotation",
             Hit::Field(F::Bpm) => "plugin.studio.hint.tempo",
             Hit::Detail => "plugin.studio.panel.pages",
+            Hit::Connect(_) | Hit::AutoAdd(_) => "lite.studio.connect",
+            Hit::AutoOpen(_) => "lite.studio.lines",
+            Hit::Cut => "lite.studio.cut",
             Hit::Song(h) => return self.song_name(h).to_string(),
             _ => return self.actions().iter().find(|a| a.id == h).map(|a| a.label.to_string()).unwrap_or_default(),
         };
@@ -1308,6 +1450,7 @@ impl Studio {
         t(match (self.page, self.sel) {
             (Page::Devices, _) => "plugin.studio.hint.devices",
             (Page::Mixer, _) => "plugin.studio.mixer.faderHint",
+            (Page::Dj, _) => "lite.studio.dj.hint",
             (Page::Editor, Sel::None) => "plugin.studio.hint.selectClip",
             _ if self.is_roll() => "plugin.studio.hint.editorNotes",
             _ if self.voice().is_some_and(|v| v.kind == "drumkit") => "plugin.studio.hint.editorPads",

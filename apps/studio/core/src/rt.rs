@@ -1388,7 +1388,13 @@ impl Builder {
                         }
                     }
                     // The first launch brings the deck.
-                    let deck = if c.shared.launching.load(Ordering::Relaxed) { None } else { Some(self.mixer(&set.arrangement(), &[], 0.0, false, &HashMap::new())?) };
+                    let deck = if c.shared.launching.load(Ordering::Relaxed) {
+                        None
+                    } else {
+                        let mut m = self.mixer(&set.arrangement(), &[], 0.0, false, &HashMap::new())?;
+                        m.enable_dj();
+                        Some(m)
+                    };
                     Ok::<_, String>((deck, players))
                 })();
                 c.finish(since, Deck::Launcher, None);
@@ -1442,7 +1448,8 @@ impl Builder {
             Job::LaunchReload { set } => {
                 self.loops = set.clone();
                 self.loops_ready(&(0..set.loops.len()).collect::<Vec<_>>());
-                let m = self.mixer(&set.arrangement(), &[], 0.0, false, &HashMap::new())?;
+                let mut m = self.mixer(&set.arrangement(), &[], 0.0, false, &HashMap::new())?;
+                m.enable_dj();
                 let mut players = Vec::new();
                 for (i, l) in set.loops.iter().enumerate() {
                     if let Some((scene, p)) = l {
@@ -1699,6 +1706,21 @@ impl Player {
 
     fn loop_frame(&self, a: &Arrangement) -> u64 {
         (a.length_beats * self.shared.rate() as f64 * 60.0 / a.bpm).round() as u64
+    }
+
+    /// A live knob or pad of the launcher: heard from the next block.
+    pub fn dj(&mut self, track: u8, key: crate::dj::Key, v: f32) {
+        self.send(Cmd::Dj { track, key, v });
+    }
+
+    /// Every live effect back to rest on the next bar.
+    pub fn dj_drop(&mut self) {
+        self.send(Cmd::DjDrop);
+    }
+
+    /// What a launched loop waits for, in beats.
+    pub fn set_quant(&mut self, beats: f32) {
+        self.send(Cmd::Quant(beats));
     }
 
     pub fn set_metronome(&mut self, on: bool) {

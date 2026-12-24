@@ -53,6 +53,8 @@ pub enum P {
     MyFx(u8, Key),
     /// The patch being built: module, parameter.
     Patch(u8, Key),
+    /// A live knob of the launcher: track, which.
+    Dj(u8, lite_studio_core::dj::Key),
 }
 
 /// A choice from a list.
@@ -70,6 +72,11 @@ pub enum S {
     PadKind,
     MacroPath(u8, u8),
     Lane(u8, u8),
+    /// The parameter a new line moves, by name.
+    Connect(u8),
+    GateRate(u8),
+    Quant,
+    RiserBars,
     AddTrackFx(u8),
     AddMasterFx,
     DelaySync,
@@ -167,7 +174,18 @@ pub enum Hit {
     Mute(u8),
     Solo(u8),
     AutoOpen(u8),
-    AddClip(u8),
+    Connect(u8),
+    ConnectStop,
+    Cut,
+    Undo,
+    Redo,
+    /// A held pad: track, effect, value in thousandths.
+    DjHold(u8, lite_studio_core::dj::Key, u16),
+    /// A switch: track, effect, the value it turns to.
+    DjSwitch(u8, lite_studio_core::dj::Key, u16),
+    DjTarget(u8),
+    DjXy,
+    DjDrop,
     RemoveTrack(u8),
     AddTrack,
     Clip(u16),
@@ -210,7 +228,6 @@ pub enum Hit {
     FxPower(u8),
     FxRemove(u8),
     Pad(u8),
-    Automate(P),
     MacroAdd(u8),
     MacroRemove(u8, u8),
     Insert(Owner, u8),
@@ -301,6 +318,11 @@ pub enum Kind {
     Keys,
     Roll,
     Cables,
+    /// A held pad or a switch of the live effects.
+    Pad { label: String, on: bool },
+    /// The two-way pad.
+    Xy,
+    Dot(u32),
     Module(u8),
     Waveform,
     LoadBar,

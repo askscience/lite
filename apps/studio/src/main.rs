@@ -28,6 +28,7 @@
 //! | `provider` | who writes AI songs changed in Settings |
 
 mod actions;
+mod history;
 mod input;
 mod jobs;
 mod mcp;
@@ -47,6 +48,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use lite_compat::Db;
+use lite_studio_core::dj;
 use lite_studio_core::edit::{self, Durations, Launcher, Sketch};
 use lite_studio_core::engine::{Arrangement, ArrangementClip, EffectConfig, MidiFxConfig, TrackConfig, VoiceConfig};
 use lite_studio_core::files::{AudioInfo, Entry as AudioFile};
@@ -152,9 +154,11 @@ pub enum Page {
     Editor,
     Devices,
     Mixer,
+    /// The launcher's live effects.
+    Dj,
 }
 
-pub const PAGES: [Page; 3] = [Page::Editor, Page::Devices, Page::Mixer];
+pub const PAGES: [Page; 4] = [Page::Editor, Page::Devices, Page::Mixer, Page::Dj];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Pane {
@@ -287,6 +291,10 @@ pub enum Drag {
     Cable { module: usize, port: usize, input: bool, to: (f32, f32) },
     /// Selecting text.
     Write(ui::Area),
+    /// A held pad of the launcher's effects.
+    Hold { track: u8, key: dj::Key },
+    /// The pad that moves two effects at once.
+    Xy { at: R },
     /// Empty ground: the view follows the pointer.
     Pan { v: V, at: (f32, f32) },
 }
@@ -335,6 +343,20 @@ pub struct Studio {
     pub lch: Launcher,
     /// The scene each launcher track should play.
     pub scenes: Vec<Option<u16>>,
+    pub history: history::History,
+    /// The track whose line is waiting for a knob.
+    pub connect: Option<usize>,
+    /// The cut tool is on.
+    pub cutting: bool,
+    /// Where a cut would fall: the clip and the beat.
+    pub cut_at: Option<(usize, f64)>,
+    /// The launcher's live knobs, and what they follow.
+    pub dj: dj::Vals,
+    /// The track the two-way pad moves.
+    pub dj_track: u8,
+    /// Launch quantization and the riser's length, as places in their lists.
+    pub quant: usize,
+    pub riser_bars: usize,
     pub sel: Sel,
     pub voice: usize,
     pub pad: usize,
@@ -734,6 +756,14 @@ fn main() {
             next_uid: 0,
             lch: actions::load_launcher(),
             scenes: Vec::new(),
+            history: history::History::default(),
+            connect: None,
+            cutting: false,
+            cut_at: None,
+            dj: dj::Vals::default(),
+            dj_track: 0,
+            quant: 2,
+            riser_bars: 1,
             sel: Sel::None,
             voice: 0,
             pad: 0,
@@ -802,6 +832,7 @@ fn main() {
             shown: Shown::default(),
         };
         s.arr.bpm = s.lch.bpm;
+        s.history.reset(&s.arr, &s.lch);
         s.read_lists();
         s.command(cx, &msg);
         s

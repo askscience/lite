@@ -457,6 +457,42 @@ pub fn add_track(a: &mut Arrangement, name: &str, p: TrackConfig) -> usize {
     a.clips.len() - 1
 }
 
+/// What a new clip on a track plays: its last clip's pattern, or with none
+/// left the instrument its name says.
+pub fn track_pattern(a: &Arrangement, track: usize) -> Option<TrackConfig> {
+    let t = a.tracks.get(track).filter(|t| t.kind != "audio")?;
+    let last = a.clips.iter().filter(|c| c.track == t.id && c.audio.is_none()).max_by(|x, y| x.start.total_cmp(&y.start));
+    if let Some(c) = last {
+        return Some(c.pattern.clone());
+    }
+    let named = t.name.to_lowercase();
+    Some(match KINDS.iter().find(|k| named.starts_with(**k)) {
+        Some(k) => simple_pattern(k),
+        None => lead_pattern(),
+    })
+}
+
+/// A clip with the track's own instrument on the bar at `beat`, or right
+/// after the clip that is in the way. Its place.
+pub fn add_clip_at(a: &mut Arrangement, track: usize, beat: f64, files: &Durations) -> Option<usize> {
+    let p = track_pattern(a, track)?;
+    let id = a.tracks[track].id.clone();
+    let mut start = (beat.max(0.0) / 4.0).floor() * 4.0;
+    let mut spans: Vec<(f64, f64)> = a.clips.iter().filter(|c| c.track == id).map(|c| (c.start, c.start + clip_beats(c, a.bpm, files))).collect();
+    spans.sort_by(|x, y| x.0.total_cmp(&y.0));
+    for (from, to) in &spans {
+        if start >= *from && start < *to {
+            start = *to;
+        }
+    }
+    // Not over the one that follows.
+    let room = spans.iter().map(|s| s.0 - start).filter(|r| *r > 0.01).fold(f64::INFINITY, f64::min);
+    let length = (room < crate::engine::pattern_beats(&p)).then_some(room);
+    a.clips.push(ArrangementClip { track: id, start, length_beats: length, pattern: p, ..ArrangementClip::default() });
+    fit_length(a, files);
+    Some(a.clips.len() - 1)
+}
+
 /// A WAV file on a new track of its own, at `start`. The place of its clip.
 pub fn add_audio(a: &mut Arrangement, path: &str, name: &str, start: f64, bpm: Option<f64>) -> usize {
     let t = ArrangementTrack { sends: Some(TrackSends::default()), ..new_track(a, name, "audio") };
@@ -494,7 +530,8 @@ pub fn split(a: &mut Arrangement, i: usize, beat: f64, files: &Durations) -> boo
     let bpm = a.bpm;
     let Some(c) = a.clips.get_mut(i) else { return false };
     let dur = clip_beats(c, bpm, files);
-    let at = (beat * 4.0).round() / 4.0;
+    // The caller snaps: the cut falls where it was shown.
+    let at = beat;
     if at <= c.start + 0.1 || at >= c.start + dur - 0.1 {
         return false;
     }
@@ -761,6 +798,19 @@ impl Launcher {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_new_clip_has_the_tracks_instrument() {
+        let files = super::Durations::new();
+        let mut a = super::blank("t");
+        super::add_track(&mut a, "Lead", super::lead_pattern());
+        let i = super::add_clip_at(&mut a, 0, 1.0, &files).unwrap();
+        // Over the first clip: it goes right after it.
+        assert_eq!((a.clips[i].pattern.title.as_str(), a.clips[i].start), ("Lead", super::clip_beats(&a.clips[0], a.bpm, &files)));
+        a.clips.clear();
+        let i = super::add_clip_at(&mut a, 0, 9.0, &files).unwrap();
+        assert_eq!((a.clips[i].pattern.voices[0].kind.as_str(), a.clips[i].start), ("lead", 8.0));
+    }
+
     use super::*;
     use crate::engine::{AutomationPoint, MacroAssignment};
     use serde_json::json;

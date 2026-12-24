@@ -6,6 +6,7 @@ use std::cell::Cell;
 
 use lite_studio_core::audio::NoAudio;
 use lite_studio_core::clip::{ClipPlayer, ClipSource};
+use lite_studio_core::dj::Key;
 use lite_studio_core::engine::{parse_arrangement, parse_config, pattern_arrangement, Arrangement, AutomationLane, AutomationPoint};
 use lite_studio_core::live::{Cmd, Deck, LiveEngine, Mixer, MixerSpec, Param, Preview, Trash};
 use lite_studio_core::mix::{render_mix, MixOptions};
@@ -133,8 +134,10 @@ fn the_audio_thread_never_allocates() {
     a.tracks[2].automation.lanes.push(AutomationLane { param: "voice.0.unison".into(), points: vec![AutomationPoint { beat: 0.0, value: 1.0 }, AutomationPoint { beat: 12.0, value: 7.0 }] });
     a.tracks[3].automation.lanes.push(AutomationLane { param: "voice.0.poly".into(), points: vec![AutomationPoint { beat: 0.0, value: 2.0 }, AutomationPoint { beat: 4.0, value: 24.0 }, AutomationPoint { beat: 12.0, value: 1.0 }] });
     let (mut e, mut trash) = engine();
+    let mut launcher = mixer(&Arrangement { tracks: a.tracks.clone(), ..Arrangement::default() }, 0.0, false);
+    launcher.enable_dj();
     let mut boxes = vec![
-        Cmd::Launcher(mixer(&Arrangement { tracks: a.tracks.clone(), ..Arrangement::default() }, 0.0, false)),
+        Cmd::Launcher(launcher),
         Cmd::Play { mixer: mixer(&a, 0.0, true), gen: 0 },
         Cmd::MasterChain(Box::new(Chain::new(&a.master_fx, &[], SR).unwrap())),
         Cmd::Chain { track: 4, chain: Box::new(Chain::new(&a.tracks[4].fx, &a.tracks[4].automation.lanes, SR).unwrap()) },
@@ -165,6 +168,18 @@ fn the_audio_thread_never_allocates() {
                 e.command(Cmd::Stop { gen: 1 });
                 e.command(Cmd::PreviewStop { which: 0 });
                 e.command(Cmd::LaunchStop { track: 0, now: false });
+            }
+            // The live effects, every one of them, on and off.
+            let v = if i % 80 < 40 { 0.8 } else { 0.0 };
+            for key in [Key::Filter, Key::Echo, Key::Reverb, Key::Gate, Key::LowCut, Key::Repeat, Key::Reverse, Key::Freeze] {
+                e.command(Cmd::Dj { track: (i % 2) as u8, key, v });
+            }
+            for key in [Key::MasterFilter, Key::TapeStop, Key::Riser, Key::Crossfade] {
+                e.command(Cmd::Dj { track: 0, key, v });
+            }
+            e.command(Cmd::Quant(if i % 100 < 50 { 4.0 } else { 1.0 }));
+            if i == 100 {
+                e.command(Cmd::DjDrop);
             }
             e.render(&mut l, &mut r);
         }

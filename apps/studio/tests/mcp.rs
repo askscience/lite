@@ -71,6 +71,13 @@ fn a_song_from_nothing_to_a_wav() {
     ] }));
     assert_eq!(s["tracks"].as_array().unwrap().len(), 1, "{s}");
     assert_eq!(s["clips"].as_array().unwrap().len(), 1, "{s}");
+    // A clip given no content plays its track's own instrument.
+    let added = sb.ok(&mut c, "studio_arrangement_edit", json!({ "ops": [{ "op": "add_clip", "track": "d", "start": 8 }] }));
+    assert_eq!(added["clips"].as_array().unwrap().len(), 2, "{added}");
+    let got = sb.ok(&mut c, "studio_arrangement_get", json!({ "id": id }));
+    let clips = got["clips"].as_array().or_else(|| got["arrangement"]["clips"].as_array()).unwrap();
+    assert_eq!(clips[1]["pattern"]["voices"][0]["kind"], clips[0]["pattern"]["voices"][0]["kind"], "{got}");
+    sb.ok(&mut c, "studio_arrangement_edit", json!({ "ops": [{ "op": "remove_clip", "index": 1 }] }));
     assert_eq!(s["tracks"][0]["level"], 0.5);
     let full = sb.ok(&mut c, "studio_arrangement_get", json!({ "id": id }));
     assert_eq!(full["tracks"][0]["automation"]["lanes"][0]["param"], "track.pan");

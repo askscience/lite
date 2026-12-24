@@ -7,7 +7,7 @@
 use lite_compat::Db;
 use lite_mcp::{Args, ServerInfo, Tool, ToolError};
 use lite_studio_core::engine::{self, Arrangement, TrackConfig};
-use lite_studio_core::{catalog, files, store};
+use lite_studio_core::{catalog, edit, files, store};
 use serde_json::{json, Value};
 
 use crate::{home, open_db, APP, USER};
@@ -236,7 +236,7 @@ pub fn tools() -> Vec<Tool> {
             })),
         Tool::new("studio_arrangement_edit", arrangement_edit)
             .title("Edit a project")
-            .description("Change an arrangement with up to 64 small operations, in order. op: set, add_track, update_track, remove_track, add_clip, update_clip, remove_clip, set_automation. Returns the updated summary.")
+            .description("Change an arrangement with up to 64 small operations, in order. op: set, add_track, update_track, remove_track, add_clip (without pattern or audio it plays the track's own instrument), update_clip, remove_clip, set_automation. Returns the updated summary.")
             .aliases(&["edit_arrangement", "studio_edit"])
             .schema(json!({
                 "type": "object",
@@ -248,7 +248,7 @@ pub fn tools() -> Vec<Tool> {
                             "op": { "type": "string", "enum": ["set", "add_track", "update_track", "remove_track", "add_clip", "update_clip", "remove_clip", "set_automation"] },
                             "track": { "type": "string", "description": "A track's id or name." },
                             "index": { "type": "integer", "description": "A clip's, from studio_arrangement_get." },
-                            "param": { "type": "string", "description": "track.level, track.pan, send.reverb, send.delay, voice.<i>.<param>, fx.<j>.<key>, master.master_gain." },
+                            "param": { "type": "string", "description": "track.level, track.pan, send.reverb, send.delay, voice.<i>.<param>, fx.<j>.<key>, master.master_gain, master.master_width." },
                             "points": { "type": "array", "items": { "type": "object" }, "description": "[{beat, value}]; empty removes the lane." }
                         },
                         "required": ["op"]
@@ -544,7 +544,9 @@ fn apply_op(v: &mut Value, op: &Value) -> Result<String, ToolError> {
             let mut c = json!({ "track": v["tracks"][i]["id"].clone(), "start": op["start"].as_f64().unwrap_or(0.0) });
             merge(&mut c, op, &["length_beats", "gain_db", "loop", "offset_beats", "pattern", "audio"]);
             if c.get("pattern").is_none() && c.get("audio").is_none() {
-                return Err(ToolError::new("add_clip needs a `pattern` or an `audio`"));
+                let arr = engine::parse_arrangement(v).map_err(ToolError::new)?;
+                let pattern = edit::track_pattern(&arr, i).ok_or_else(|| ToolError::new("add_clip on an audio track needs an `audio`"))?;
+                c["pattern"] = json!(pattern);
             }
             push(v, "clips", c);
             Ok("added clip".into())

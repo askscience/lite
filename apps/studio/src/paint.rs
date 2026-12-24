@@ -288,6 +288,19 @@ impl Studio {
                 Select::new(label).small().open(open).paint(cv, text, r, hover);
             }
             Kind::Knob { p, small } => {
+                // A ring in the track's colour says a line moves this knob;
+                // while a line waits, the knobs that can take it light up.
+                if let Some((t, path)) = self.lane_path(*p) {
+                    if let Some(tr) = self.arr.tracks.get(t) {
+                        if tr.automation.lanes.iter().any(|l| l.param == path) {
+                            let c = track_color(tr.color);
+                            fill_rrect(cv, r.0, r.1 - 2.0, r.2, r.3 + 2.0, 10.0, fade(c, 0.2));
+                            fill_circle(cv, r.0 + r.2 - 7.0, r.1 + 5.0, 3.5, c);
+                        } else if self.connect == Some(t) {
+                            fill_rrect(cv, r.0, r.1 - 2.0, r.2, r.3 + 2.0, 10.0, fade(accent, 0.14 + 0.1 * hover));
+                        }
+                    }
+                }
                 let spec = self.spec(*p);
                 let v = self.playing_value(*p).unwrap_or_else(|| self.value(*p));
                 let mut d = dial_of(&spec, v);
@@ -339,6 +352,20 @@ impl Studio {
                 }
                 let size = if r.3 < 22.0 { 10.5 } else { 12.5 };
                 text.draw_fit(cv, label, x, (r.1 + r.3 / 2.0 + size * 0.36).round(), size, Weight::Medium, if *on { accent } else { fg }, r.0 + r.2 - x - 6.0);
+            }
+            Kind::Dot(c) => fill_circle(cv, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, r.2 / 2.0, track_color(*c)),
+            Kind::Pad { label, on } => {
+                fill_rrect(cv, r.0, r.1, r.2, r.3, 7.0, if *on { accent } else { fade(fg, 0.07 + 0.07 * hover) });
+                let c = if *on { th.color("palette.on_accent") } else { fg };
+                let w = text.width(label, 11.5, Weight::Medium).min(r.2 - 4.0);
+                text.draw_fit(cv, label, (r.0 + (r.2 - w) / 2.0).round(), (r.1 + r.3 / 2.0 + 4.0).round(), 11.5, Weight::Medium, c, r.2 - 4.0);
+            }
+            Kind::Xy => {
+                fill_rrect(cv, r.0, r.1, r.2, r.3, 8.0, fade(fg, 0.05));
+                fill_rect(cv, r.0 + r.2 / 2.0, r.1 + 4.0, 1.0, r.3 - 8.0, fade(fg, 0.12));
+                let t = self.dj.tracks.get(self.dj_track as usize).copied().unwrap_or_default();
+                let (x, y) = (r.0 + (t.filter + 1.0) / 2.0 * r.2, r.1 + (1.0 - t.echo) * r.3);
+                fill_circle(cv, x.clamp(r.0 + 7.0, r.0 + r.2 - 7.0), y.clamp(r.1 + 7.0, r.1 + r.3 - 7.0), 7.0, accent);
             }
             // A place to press, drawn by what is under it.
             Kind::Line => self.paint_grip(cv, it, hover),
@@ -582,6 +609,16 @@ impl Studio {
                 text.draw(cv, &format!("{:+.1} dB", c.gain_db), end + 6.0, r.1 + 11.0, 9.5, Weight::Regular, th.color("palette.muted"));
             }
         }
+        // Where the scissors would cut, with the bar and the beat.
+        if let Some((_, beat)) = self.cut_at.filter(|(at, _)| *at == i) {
+            let x = (r.0 + (beat - c.start) as f32 * ppb).round();
+            if x > r.0 && x < r.0 + r.2 {
+                fill_rect(cv, x, r.1, 1.0, r.3, fg);
+                let label = format!("{}.{}", (beat / 4.0).floor() as u64 + 1, number(beat % 4.0 + 1.0));
+                fill_rrect(cv, x + 3.0, r.1 + r.3 - 16.0, 34.0, 14.0, 3.0, fg);
+                text.draw_fit(cv, &label, x + 6.0, r.1 + r.3 - 5.5, 9.5, Weight::Medium, th.color("palette.panel"), 30.0);
+            }
+        }
     }
 
     fn paint_lane(&self, cv: &mut Canvas, t: usize, l: usize, r: R) {
@@ -595,9 +632,18 @@ impl Studio {
         let (min, max) = self.lane_range(t, path);
         let y = |v: f64| r.1 + 5.0 + (r.3 - 10.0) * (1.0 - ((v - min) / (max - min).max(1e-9)).clamp(0.0, 1.0)) as f32;
         let base = y(edit::base_value(&self.arr, t, path));
-        fill_rect(cv, r.0, base, r.2, 1.0, fade(fg, 0.2));
-        let Some(lane) = tr.automation.lanes.get(l).filter(|l| !l.points.is_empty()) else { return };
         let color = track_color(tr.color);
+        let Some(lane) = tr.automation.lanes.get(l).filter(|l| !l.points.is_empty()) else {
+            // Where the knob stands, waiting for points: dashed, in view only.
+            let clip = cv.clip();
+            let mut x = r.0 + ((clip.0 - r.0) / 10.0).floor().max(0.0) * 10.0;
+            while x < (clip.0 + clip.2).min(r.0 + r.2) {
+                fill_rect(cv, x, base.round() - 1.0, 6.0, 2.0, fade(color, 0.7));
+                x += 10.0;
+            }
+            return;
+        };
+        fill_rect(cv, r.0, base, r.2, 1.0, fade(fg, 0.2));
         let pts: Vec<(f32, f32)> = lane.points.iter().map(|p| (r.0 + self.scale.x(p.beat), y(p.value))).collect();
         let mut line = vec![(r.0, pts[0].1)];
         line.extend(&pts);

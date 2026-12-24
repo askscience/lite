@@ -10,6 +10,7 @@ use lite_studio_core::voices::{self, ParamDef};
 use lite_studio_core::{fx, grid};
 use lite_ui::i18n;
 
+use lite_studio_core::dj::Key as Dj;
 use crate::ui::{Owner, P, S};
 use crate::{Sel, Studio};
 
@@ -109,6 +110,12 @@ pub fn number(v: f64) -> String {
     }
 }
 
+/// The gate's steps, in beats.
+pub const GATES: [(f32, &str); 4] = [(1.0, "1/4"), (0.5, "1/8"), (0.25, "1/16"), (0.125, "1/32")];
+/// What a launched loop waits for, in beats.
+pub const QUANTS: [(f32, &str); 5] = [(16.0, "4/1"), (8.0, "2/1"), (4.0, "1/1"), (1.0, "1/4"), (0.25, "1/16")];
+pub const RISERS: [u32; 4] = [2, 4, 8, 16];
+
 impl Studio {
     pub fn spec(&self, p: P) -> Spec {
         let none = || plain("", 0.0, 1.0, 0.01, 0.0);
@@ -159,7 +166,44 @@ impl Studio {
             P::MySynth(k) => find(MY_SYNTH, k).map_or_else(none, of),
             P::MyMidi(i, k) => self.my.midi.get(i as usize).and_then(|m| find(voices::midi_fx_defs(&m.kind), k)).map_or_else(none, of),
             P::Patch(m, k) => self.patch.modules.get(m as usize).and_then(|m| find(grid::module_params(&m.kind), k)).map_or_else(none, of),
+            P::Dj(_, k) => match k {
+                Dj::Filter => plain("lite.studio.dj.filter", -1.0, 1.0, 0.01, 0.0),
+                Dj::MasterFilter => plain("lite.studio.dj.filter", -1.0, 1.0, 0.01, 0.0),
+                Dj::Echo => plain("lite.studio.dj.echo", 0.0, 1.0, 0.01, 0.0),
+                Dj::Reverb => plain("lite.studio.dj.reverb", 0.0, 1.0, 0.01, 0.0),
+                Dj::Gate => plain("lite.studio.dj.gate", 0.0, 1.0, 0.01, 0.0),
+                Dj::Crossfade => plain("lite.studio.dj.crossfader", -1.0, 1.0, 0.01, 0.0),
+                _ => plain("", 0.0, 1.0, 0.01, 0.0),
+            },
         }
+    }
+
+    /// Where a live knob or pad stands.
+    pub fn dj_value(&self, track: u8, key: Dj) -> f32 {
+        let t = self.dj.tracks.get(track as usize).copied().unwrap_or_default();
+        let m = self.dj.master;
+        match key {
+            Dj::Filter => t.filter,
+            Dj::Echo => t.echo,
+            Dj::Reverb => t.reverb,
+            Dj::Gate => t.gate,
+            Dj::GateRate => t.gate_rate,
+            Dj::LowCut => t.low_cut as u8 as f32,
+            Dj::Side => t.side as f32,
+            Dj::Repeat => t.repeat,
+            Dj::Reverse => t.reverse as u8 as f32,
+            Dj::Freeze => t.freeze as u8 as f32,
+            Dj::MasterFilter => m.filter,
+            Dj::TapeStop => m.tape as u8 as f32,
+            Dj::Riser => m.riser,
+            Dj::Crossfade => m.cross,
+        }
+    }
+
+    /// Moves it, here and in what is heard.
+    pub fn set_dj(&mut self, track: u8, key: Dj, v: f32) {
+        self.dj.set(track, key, v);
+        self.player.dj(track, key, v);
     }
 
     pub fn value(&self, p: P) -> f64 {
@@ -202,6 +246,7 @@ impl Studio {
             P::MySynth(k) => own(&self.my.synth, k),
             P::MyMidi(i, k) => self.my.midi.get(i as usize).map_or(0.0, |m| own(&m.params, k)),
             P::Patch(m, k) => self.patch.modules.get(m as usize).map_or(0.0, |m| own(&m.params, k)),
+            P::Dj(t, k) => self.dj_value(t, k) as f64,
         }
     }
 
@@ -309,6 +354,7 @@ impl Studio {
                     e.params.insert(k.into(), x);
                 }
             }
+            P::Dj(t, k) => self.set_dj(t, k, x as f32),
             P::Patch(m, k) => {
                 if let Some(m) = self.patch.modules.get_mut(m as usize) {
                     m.params.insert(k.into(), x);
@@ -326,7 +372,7 @@ impl Studio {
     /// A knob of the project (saved, played), rather than of an instrument
     /// being built.
     pub fn is_project(p: P) -> bool {
-        !matches!(p, P::MySynth(_) | P::MyMidi(..) | P::MyFx(..) | P::Patch(..))
+        !matches!(p, P::MySynth(_) | P::MyMidi(..) | P::MyFx(..) | P::Patch(..) | P::Dj(..))
     }
 
     /* ── lists ── */
@@ -348,6 +394,10 @@ impl Studio {
             S::MacroPath(..) => self.voice().map(|v| edit::voice_knobs(v).iter().map(knob_name).collect()).unwrap_or_default(),
             S::Lane(t, _) => edit::automatable(&self.arr, t as usize).iter().map(|a| target_name(&a.target)).collect(),
             S::SongLength => self.songs.lengths().into_iter().map(crate::song::length_label).collect(),
+            S::Connect(t) => edit::automatable(&self.arr, t as usize).iter().map(|a| target_name(&a.target)).collect(),
+            S::GateRate(_) => GATES.iter().map(|g| g.1.to_string()).collect(),
+            S::Quant => QUANTS.iter().map(|q| q.1.to_string()).collect(),
+            S::RiserBars => RISERS.iter().map(|n| i18n::tf("lite.studio.dj.bars", &[("count", &n.to_string())])).collect(),
             S::DelaySync => SYNCS.iter().map(|(_, l)| l.to_string()).collect(),
             S::Loudness => TARGETS.iter().map(|n| if *n == 0 { t("plugin.studio.mixer.loudnessOff") } else { format!("\u{2212}{} LUFS", -n) }).collect(),
             S::MyFilter => ["lowpass", "highpass", "bandpass"].iter().map(|k| i18n::tn("plugin.studio.filter", k).to_string()).collect(),
@@ -380,6 +430,10 @@ impl Studio {
                 let path = self.arr.tracks.get(t as usize)?.automation.lanes.get(l as usize).map_or("track.level", |l| l.param.as_str());
                 edit::automatable(&self.arr, t as usize).iter().position(|a| a.path == path)
             }
+            S::Connect(_) => None,
+            S::GateRate(t) => GATES.iter().position(|g| g.0 == self.dj_value(t, Dj::GateRate)),
+            S::Quant => Some(self.quant),
+            S::RiserBars => Some(self.riser_bars),
             S::DelaySync => {
                 let d = lite_studio_core::strip::return_params(&self.arr).1;
                 match (d.get("sync"), d.get("time")) {
@@ -407,6 +461,7 @@ impl Studio {
             S::AddTrackFx(_) | S::AddMasterFx => return t("plugin.studio.mixer.addInsert"),
             S::AddMyFx => return t("plugin.studio.synthme.addFx"),
             S::AddMyMidi => return t("plugin.studio.synthme.addMidiFx"),
+            S::Connect(_) => return t("lite.studio.parameter"),
             _ => {}
         }
         let shown = self.chosen(s).and_then(|i| self.options(s).into_iter().nth(i));
@@ -511,6 +566,27 @@ impl Studio {
                     None => lanes.push(lite_studio_core::engine::AutomationLane { param: a.path, points: Vec::new() }),
                 }
             }
+            S::Connect(t) => {
+                let Some(a) = edit::automatable(&self.arr, t as usize).into_iter().nth(i) else { return false };
+                self.connect_to(t as usize, &a.path);
+            }
+            S::GateRate(t) => {
+                if let Some(g) = GATES.get(i) {
+                    self.set_dj(t, Dj::GateRate, g.0);
+                }
+                return false;
+            }
+            S::Quant => {
+                if let Some(q) = QUANTS.get(i) {
+                    self.quant = i;
+                    self.player.set_quant(q.0);
+                }
+                return false;
+            }
+            S::RiserBars => {
+                self.riser_bars = i.min(RISERS.len() - 1);
+                return false;
+            }
             S::DelaySync => {
                 let Some(v) = SYNCS.get(i) else { return false };
                 self.own_delay();
@@ -547,7 +623,7 @@ impl Studio {
 
     /// A choice that changes the project, not a tool's setting.
     pub fn is_project_choice(s: S) -> bool {
-        !matches!(s, S::Hits | S::Rotation | S::MyWave(_) | S::MyFilter | S::MyMidiKind(_) | S::AddMyMidi | S::AddMyFx) && !matches!(s, S::Named(p) if !Studio::is_project(p))
+        !matches!(s, S::Hits | S::Rotation | S::GateRate(_) | S::Quant | S::RiserBars | S::MyWave(_) | S::MyFilter | S::MyMidiKind(_) | S::AddMyMidi | S::AddMyFx) && !matches!(s, S::Named(p) if !Studio::is_project(p))
     }
 }
 
