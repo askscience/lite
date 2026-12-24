@@ -32,7 +32,7 @@ fn zone_name() -> Option<String> {
 }
 
 /// Part `n` of a list of names.
-fn pick(key: &str, n: u32) -> &'static str {
+fn pick(key: &'static str, n: u32) -> &'static str {
     i18n::t(key).split(',').nth(n as usize).unwrap_or("").trim()
 }
 
