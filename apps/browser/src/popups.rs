@@ -686,6 +686,7 @@ fn panel_click(b: &mut Browser, h: Hit) {
             PanelKind::History => {
                 let ctx = b.ctx.clone();
                 let _ = b.worker.rt.block_on(history::clear(&ctx, USER));
+                crate::bus_changed("history");
                 refresh_panel(b);
                 b.news = None;
             }
@@ -755,6 +756,7 @@ fn panel_click(b: &mut Browser, h: Hit) {
                         let id = bm.id.clone();
                         bookmarks::remove(&b.ctx, USER, &id);
                         crate::bus_refresh_widgets();
+                        crate::bus_changed("bookmarks");
                     }
                     b.reload_bookmarks();
                     refresh_panel(b);
@@ -872,6 +874,7 @@ pub fn login_read(b: &mut Browser, text: &str) {
                 Ok(_) => t("plugin.browser.passwords.saved"),
                 Err(_) => t("plugin.browser.passwords.saveFailed"),
             };
+            b.worker.share_logins(b.ctx.clone());
             b.toast.show(msg, false);
         }
     }

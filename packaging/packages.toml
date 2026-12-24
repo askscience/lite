@@ -158,10 +158,17 @@ depends = ["sway"]
 depends = ["sway", "curl"]
 recommends = ["lite-sync"]
 
-# Settings and themes the same on a person's computers (docs/sync.md). No window, no
-# text of its own: Settings shows it. Relays are checked against its own list of
-# certificate authorities.
+# Settings, themes, AI services and what the browser knows, the same on a person's
+# computers (docs/sync.md). No window, no text of its own: Settings shows it. Relays are
+# checked against its own list of certificate authorities.
 [package.lite-sync]
+depends = []
+
+# Keeps the sealed documents of lite-sync for computers that are off (docs/sync-server.md).
+# For any machine, without a desktop: `server` keeps it out of lite-desktop and off the
+# fonts and icons, and handles its service. A static program that needs no package.
+[package.lite-sync-server]
+server = true
 depends = []
 
 [package.lite-theme]

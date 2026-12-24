@@ -21,6 +21,9 @@ written only with --format: their archive is
 DIR/<name>-<version>-<format>.tar.gz, their dependencies the lines of
 DIR/<name>-<version>-<format>.depends (names that format resolves). A package
 whose packages.toml entry has `formats` exists in those only.
+
+A `server = true` package runs without a desktop: lite-desktop does not bring it, it
+gets none of the defaults, and packaging/service-*.sh restart and stop its service.
 """
 
 import argparse
@@ -114,9 +117,15 @@ def contents_of(archive, stage):
                 items.append({"src": m.linkname, "dst": dst, "type": "symlink"})
             elif m.isfile():
                 item = {"src": str(stage / m.name), "dst": dst, "file_info": {"mode": m.mode & 0o7777}}
-                if dst.startswith("/etc/"):
+                if dst.startswith("/etc/init.d/"):
+                    # OpenRC is Alpine's.
+                    item["packager"] = "apk"
+                elif dst.startswith("/etc/"):
                     item["type"] = "config|noreplace"
-                items.append(item)
+                if dst.startswith("/usr/lib/systemd/"):
+                    items += [item | {"packager": f} for f in ("deb", "rpm")]
+                else:
+                    items.append(item)
     return items
 
 
@@ -179,6 +188,7 @@ def main():
     if unknown:
         die(f"packages.toml names packages that do not exist: {', '.join(sorted(unknown))}")
     everything = apps + extras + ["lite-session", "lite-icons"]
+    desktop = [n for n in everything if not pkgs.get(n, {}).get("server")]
 
     epoch = os.environ.get("SOURCE_DATE_EPOCH") or subprocess.run(
         ["git", "-C", str(ROOT), "log", "-1", "--format=%ct"], capture_output=True, text=True
@@ -217,10 +227,10 @@ def main():
         release = int(p.get("release", 1))
         # What every app needs (fonts, icons), then what this one adds: an app that names
         # its own dependencies still draws text.
-        rel = {k: (defaults.get(k, []) if name in apps else []) + p.get(k, []) for k in ("depends", "recommends", "suggests")}
+        rel = {k: (defaults.get(k, []) if name in apps and name in desktop else []) + p.get(k, []) for k in ("depends", "recommends", "suggests")}
         overrides = {}
         for fmt in FORMATS:
-            o = {k: resolve(v, fmt, system, everything) for k, v in rel.items()}
+            o = {k: resolve(v, fmt, system, desktop) for k, v in rel.items()}
             if fmt == "apk":  # no weak dependencies in apk
                 o = {"depends": o["depends"]}
             overrides[fmt] = {k: v for k, v in o.items() if v}
@@ -248,6 +258,13 @@ def main():
             cfg["apk"] = {"signature": {"key_file": "${LITE_APK_KEY_FILE}", "key_name": "lite-packages.rsa.pub"}}
         if args.cpu and arch == "amd64":
             cfg["scripts"] = {"preinstall": str(ROOT / f"packaging/cpu-{args.cpu}.sh")}
+        if p.get("server"):
+            cfg["section"] = "net"
+            cfg["rpm"]["group"] = "System Environment/Daemons"
+            for when in ("postinstall", "preremove"):
+                script = out / f"{name}.{when}.sh"
+                script.write_text((ROOT / f"packaging/service-{when}.sh").read_text().replace("@SERVICE@", name))
+                cfg.setdefault("scripts", {})[when] = str(script)
         # JSON is valid YAML: no YAML library needed.
         (out / f"{name}.yaml").write_text(json.dumps(cfg, indent=1) + "\n")
         rows.append(f"{name}\t{version}\t{release}\t{arch}")

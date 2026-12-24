@@ -94,6 +94,8 @@ void lbh_set_title(const char *title);
 // source NULL takes it away. Pages get the change with their next load.
 void lbh_page_script(const char *name, const char *source);
 void lbh_quit(void);
+// Writes the cookies of this session for lite-sync, which deletes the file at once.
+void lbh_cookies(void);
 
 // ---- Rust functions the shell calls ----
 const uint8_t *lb_paint(int surface, int w, int h, double scale, double rx, double ry, double rw, double rh,

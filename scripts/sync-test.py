@@ -7,9 +7,10 @@ is left in --out.
     scripts/sync-test.py --bin DIR [--size 1024x600] [--scale 1] [--lang en] [--out DIR]
     scripts/sync-test.py --bin DIR --cost 60      # what the service costs at rest
 
-DIR holds lite-sync and lite-settings (the artifacts of the check workflow, see
-docs/development.md). No relay, no other machine, no sound; only programs started here
-are stopped, by their process id. --cost needs neither sway nor lite-settings.
+DIR holds lite-sync, lite-settings and, to have a server in it too, lite-sync-server (the
+artifacts of the check workflow, see docs/development.md). No relay, no other machine, no
+sound; only programs started here are stopped, by their process id. --cost needs neither
+sway nor lite-settings.
 """
 
 import argparse
@@ -227,6 +228,36 @@ def whole(t, a):
     book.start()
     t.until("back, it catches up", lambda: "gap=24" in book.text("settings.conf"))
 
+    if os.path.exists(os.path.join(t.bin, "lite-sync-server")):
+        server = Server(t)
+        t.until("the server runs", lambda: server.status().get("computers") == 0)
+        server.hire(desk, shot)
+        desk.say("pair-stop")
+        t.until("the other one has it too", lambda: any(s["state"] == "synced" for s in book.status().get("servers", [])))
+        shot("server")
+        desk.p.terminate()
+        desk.p.wait(5)
+        book.put("settings.conf", book.text("settings.conf").replace("gap=24", "gap=28"))
+        time.sleep(3)
+        book.p.terminate()
+        book.p.wait(5)
+        desk.start()
+        t.until("what was written while it was off comes from the server", lambda: "gap=28" in desk.text("settings.conf"))
+        data = b"".join(open(os.path.join(d, f), "rb").read() for d, _, fs in os.walk(os.path.join(server.dir, "data")) for f in fs)
+        t.check("the server cannot read it", data and b"gap" not in data and b"Dusk" not in data)
+        desk.say("paper")
+        t.until("a recovery code", lambda: desk.status()["paper"]["code"])
+        shot("paper")
+        desk.say("paper-seen")
+        for i in range(1, 4):
+            ui("debug", "scroll", "300")
+            shot(f"server-{i}")
+        ui("debug", "scroll", "-2000")
+        desk.say("remove", desk.status()["servers"][0]["id"])
+        t.until("a removed server has nothing left", lambda: server.status().get("computers") == 0 and server.status()["used"] == 0)
+        book.start()
+        t.until("both are back", lambda: any(c["state"] == "synced" for c in book.status().get("computers", [])))
+
     for pc in (book, desk):
         pc.say("join", given="0000-0000-0000\n")
     t.until("a wrong code finds nobody", lambda: desk.step() == "failed" and book.step() == "failed", 60)
@@ -241,6 +272,52 @@ def whole(t, a):
     shot("off-again")
     with open(os.path.join(t.out, "sync.log")) as f:
         t.check("nobody panicked", "panicked" not in f.read())
+
+
+class Server:
+    """lite-sync-server, on this machine only and with a folder of its own."""
+
+    def __init__(self, t, port=17685):
+        self.t, self.dir = t, os.path.join(t.dir, "server")
+        os.makedirs(self.dir)
+        with open(os.path.join(self.dir, "conf"), "w") as f:
+            f.write(f"name = Attic\nport = {port}\n")
+        self.env = dict(os.environ, LITE_SYNC_NET="loopback", LITE_SYNC_SERVER_CONFIG=os.path.join(self.dir, "conf"), LITE_SYNC_SERVER_DATA=os.path.join(self.dir, "data"), LITE_SYNC_SERVER_SOCKET=os.path.join(self.dir, "control.sock"))
+        self.exe = os.path.join(t.bin, "lite-sync-server")
+        self.p = subprocess.Popen([self.exe, "serve"], env=self.env, stdin=subprocess.DEVNULL, stdout=t.log, stderr=t.log, preexec_fn=ct.with_parent)
+        t.procs.append(self.p)
+
+    def status(self):
+        r = subprocess.run([self.exe, "status", "--json"], env=self.env, capture_output=True, text=True, timeout=10)
+        return json.loads(r.stdout) if r.returncode == 0 else {}
+
+    def hire(self, a, shot=lambda *_: None):
+        """Paired with `a` from the command line, as a person does it."""
+        t = self.t
+        p = subprocess.Popen([self.exe, "pair"], env=self.env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=t.log, text=True, preexec_fn=ct.with_parent)
+        t.procs.append(p)
+        lines = []
+
+        def upto(good):
+            while True:
+                l = p.stdout.readline()
+                if not l:
+                    return ""
+                lines.append(l.strip())
+                if good(lines[-1]):
+                    return lines[-1]
+
+        code = upto(lambda l: len(l) == 14 and l.count("-") == 2)
+        a.say("join", given=code.lower() + "\n")
+        number = upto(lambda l: len(l.replace(" ", "")) == 6 and l.replace(" ", "").isdigit())
+        t.until("the server and the computer show the same number", lambda: a.step() == "compare" and a.status()["pairing"]["number"].replace(" ", "") == number.replace(" ", ""))
+        t.check("the page knows that it is a server", a.status()["pairing"]["server"])
+        shot("server-compare")
+        p.stdin.write("y\n")
+        p.stdin.flush()
+        a.say("yes")
+        t.until(f"{a.name} has the server", lambda: any(s["state"] == "synced" for s in a.status().get("servers", [])))
+        t.check("the command says so and ends", p.wait(10) == 0)
 
 
 def cost(t, seconds):

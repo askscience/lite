@@ -20,9 +20,11 @@ pub enum Val {
 }
 
 pub const TEXT_MAX: usize = 4096;
+/// The most a value takes at all: a sealed login with a long note.
+pub const LONG_MAX: usize = 32 * 1024;
 const KEY_MAX: usize = 120;
 /// The most keys of one document.
-const KEYS_MAX: usize = 1000;
+pub const KEYS_MAX: usize = 1000;
 
 impl Val {
     pub fn text(s: &str) -> Val {
@@ -59,7 +61,7 @@ impl Val {
         match self {
             Val::Flag(_) => true,
             Val::Num(n) => n.is_finite(),
-            Val::Text(s) => s.len() <= TEXT_MAX && !s.contains(['\n', '\r', '\0']),
+            Val::Text(s) => s.len() <= LONG_MAX && !s.contains(['\n', '\r', '\0']),
         }
     }
 }
@@ -206,7 +208,7 @@ mod tests {
         };
         assert!(doc("a", Val::Flag(true), NOW).check(NOW).is_ok());
         assert_eq!(doc("a", Val::Flag(true), u64::MAX).check(NOW), Err(Refused::Clock));
-        for (k, v) in [("", Val::Flag(true)), ("a\nb", Val::Flag(true)), ("a", Val::Num(f64::NAN)), ("a", Val::text("x\ny=1")), ("a", Val::Text("x".repeat(TEXT_MAX + 1)))] {
+        for (k, v) in [("", Val::Flag(true)), ("a\nb", Val::Flag(true)), ("a", Val::Num(f64::NAN)), ("a", Val::text("x\ny=1")), ("a", Val::Text("x".repeat(LONG_MAX + 1)))] {
             assert_eq!(doc(k, v, NOW).check(NOW), Err(Refused::Malformed));
         }
         let mut many = Doc::default();

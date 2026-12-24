@@ -136,6 +136,9 @@ pub struct Card {
 pub enum Say<T> {
     It(T),
     News(Vec<Op>),
+    /// The answer of a server: it will keep the group's documents, not join the group.
+    /// Only ever instead of [`Say::It`] with a [`Welcome`].
+    Serve(T),
 }
 
 /// First message, from the computer that was given the code.
@@ -167,6 +170,14 @@ pub struct Meeting {
     knock: Knock,
     welcome: Welcome,
     bind: [u8; 32],
+    /// The one that shows the code is a server.
+    pub server: bool,
+}
+
+/// What a server signs and proves is under names of its own: its answer is never taken
+/// for a computer's, nor the other way round.
+fn side(server: bool) -> &'static str {
+    if server { "welcome of a server" } else { "welcome" }
 }
 
 fn mac(keys: &Keys, side: &str, bind: &[u8; 32], body: &[u8]) -> Hmac<Sha256> {
@@ -199,21 +210,21 @@ fn commitment(bind: &[u8; 32], drawn: &Id) -> Id {
 }
 
 /// The answer to a good knock. `drawn` is told only after the other's was ([`number`]).
-pub fn welcome(keys: &Keys, who: &Identity, card: Card, k: Knock, bind: [u8; 32], drawn: &Id) -> (Welcome, Meeting) {
+pub fn welcome(keys: &Keys, who: &Identity, card: Card, k: Knock, bind: [u8; 32], drawn: &Id, server: bool) -> (Welcome, Meeting) {
     let commit = commitment(&bind, drawn);
-    let sig = who.sign("welcome", &encode(&(&bind, &card, &commit.0[..])));
-    let mac = mac(keys, "welcome", &bind, &encode(&(&card, &commit, &sig))).finalize().into_bytes().to_vec();
+    let sig = who.sign(side(server), &encode(&(&bind, &card, &commit.0[..])));
+    let mac = mac(keys, side(server), &bind, &encode(&(&card, &commit, &sig))).finalize().into_bytes().to_vec();
     let w = Welcome { card, commit, sig, mac };
-    (w.clone(), Meeting { other: tidy(&k.card), knock: k, welcome: w, bind })
+    (w.clone(), Meeting { other: tidy(&k.card), knock: k, welcome: w, bind, server })
 }
 
-pub fn check_welcome(keys: &Keys, k: Knock, w: Welcome, bind: [u8; 32]) -> Result<Meeting, Refused> {
-    mac(keys, "welcome", &bind, &encode(&(&w.card, &w.commit, &w.sig))).verify_slice(&w.mac).map_err(|_| Refused::Stranger)?;
-    made_by(&w.card, "welcome", &bind, &w.commit.0, &w.sig)?;
+pub fn check_welcome(keys: &Keys, k: Knock, w: Welcome, bind: [u8; 32], server: bool) -> Result<Meeting, Refused> {
+    mac(keys, side(server), &bind, &encode(&(&w.card, &w.commit, &w.sig))).verify_slice(&w.mac).map_err(|_| Refused::Stranger)?;
+    made_by(&w.card, side(server), &bind, &w.commit.0, &w.sig)?;
     if w.card.id == k.card.id {
         return Err(Refused::Stranger);
     }
-    Ok(Meeting { other: tidy(&w.card), knock: k, welcome: w, bind })
+    Ok(Meeting { other: tidy(&w.card), knock: k, welcome: w, bind, server })
 }
 
 fn tidy(c: &Card) -> Card {
@@ -229,7 +240,8 @@ pub fn check_drawn(m: &Meeting, theirs: &Id) -> Result<(), Refused> {
 /// The six digits both show. `first` was drawn by the one that was given the code,
 /// `second` by the one that shows it.
 pub fn number(m: &Meeting, first: &Id, second: &Id) -> String {
-    let h = hash("number", &[&m.bind, &encode(&m.knock), &encode(&m.welcome), &first.0, &second.0]);
+    // Both saw the same kind of answer, or they show different digits.
+    let h = hash(if m.server { "number with a server" } else { "number" }, &[&m.bind, &encode(&m.knock), &encode(&m.welcome), &first.0, &second.0]);
     let n = u64::from_le_bytes(h[..8].try_into().expect("eight")) % 1_000_000;
     format!("{n:06}")
 }
@@ -254,7 +266,12 @@ pub fn host(shows: &Card, given: &Card) -> Option<Host> {
 
 impl Meeting {
     pub fn host(&self) -> Option<Host> {
-        host(&self.welcome.card, &self.knock.card)
+        let (shows, given) = (&self.welcome.card, &self.knock.card);
+        if self.server {
+            // The computer takes the server on. One that serves another group stays there.
+            return (!shows.others || shows.group == given.group).then_some(Host::Given);
+        }
+        host(shows, given)
     }
 }
 
@@ -297,8 +314,8 @@ mod tests {
         let k = knock(&keys, &j, card(&j, "Net\nbook"), &bind);
         check_knock(&keys, &k, &bind).unwrap();
         let (n1, n2) = (Id(random()), Id(random()));
-        let (w, mr) = welcome(&keys, &r, card(&r, "Desk"), k.clone(), bind, &n2);
-        let mj = check_welcome(&keys, k, w, bind).unwrap();
+        let (w, mr) = welcome(&keys, &r, card(&r, "Desk"), k.clone(), bind, &n2, false);
+        let mj = check_welcome(&keys, k, w, bind, false).unwrap();
         check_drawn(&mj, &n2).unwrap();
         assert_eq!((mr.other.name.as_str(), mj.other.name.as_str()), ("Netbook", "Desk"));
         assert_eq!(number(&mr, &n1, &n2), number(&mj, &n1, &n2));
@@ -318,9 +335,9 @@ mod tests {
         assert!(check_knock(&keys, &other, &bind).is_err());
         // With the code, in the name of a computer whose key it has not.
         assert!(check_knock(&keys, &knock(&keys, &r, card(&j, "B"), &bind), &bind).is_err());
-        let (mut w, _) = welcome(&keys, &r, card(&r, "A"), k.clone(), bind, &Id(random()));
+        let (mut w, _) = welcome(&keys, &r, card(&r, "A"), k.clone(), bind, &Id(random()), false);
         w.commit = Id(random());
-        assert!(check_welcome(&keys, k, w, bind).is_err());
+        assert!(check_welcome(&keys, k, w, bind, false).is_err());
     }
 
     #[test]
@@ -331,9 +348,9 @@ mod tests {
         let kj = knock(&keys, &j, card(&j, "B"), &b1);
         let km = knock(&keys, &m, card(&m, "B"), &b2);
         let (n1, n2, nm) = (Id(random()), Id(random()), Id(random()));
-        let (_, mr) = welcome(&keys, &r, card(&r, "A"), km, b2, &n2);
-        let (wm, _) = welcome(&keys, &m, card(&m, "A"), kj.clone(), b1, &nm);
-        let mj = check_welcome(&keys, kj, wm, b1).unwrap();
+        let (_, mr) = welcome(&keys, &r, card(&r, "A"), km, b2, &n2, false);
+        let (wm, _) = welcome(&keys, &m, card(&m, "A"), kj.clone(), b1, &nm, false);
+        let mj = check_welcome(&keys, kj, wm, b1, false).unwrap();
         // (Equal once in a million: compare what the digits are made of.)
         assert_ne!(hash("n", &[&encode(&mr.knock), &encode(&mr.welcome)]), hash("n", &[&encode(&mj.knock), &encode(&mj.welcome)]));
         assert_eq!(number(&mr, &n1, &n2).len(), 6);
@@ -350,5 +367,37 @@ mod tests {
         assert_eq!(host(&many, &alone), Some(Host::Shows));
         assert_eq!(host(&many, &many2), None);
         assert_eq!(host(&many, &many.clone()), Some(Host::Shows));
+    }
+
+    #[test]
+    fn a_server_is_not_taken_for_a_computer() {
+        let (s, j, keys, bind) = (Identity::new(), Identity::new(), Code::new().keys(), random());
+        let k = knock(&keys, &j, card(&j, "Desk"), &bind);
+        let (n1, n2) = (Id(random()), Id(random()));
+        let (w, ms) = welcome(&keys, &s, card(&s, "Attic"), k.clone(), bind, &n2, true);
+        assert!(check_welcome(&keys, k.clone(), w.clone(), bind, false).is_err(), "passed off as a computer's");
+        let mj = check_welcome(&keys, k.clone(), w, bind, true).unwrap();
+        assert_eq!(number(&ms, &n1, &n2), number(&mj, &n1, &n2));
+        assert_eq!((ms.host(), mj.host()), (Some(Host::Given), Some(Host::Given)));
+        // The digits are of the role too: the same words, thought to be of a computer.
+        let mut other = mj;
+        other.server = false;
+        let made = |m: &Meeting| hash(if m.server { "number with a server" } else { "number" }, &[&m.bind]);
+        assert_ne!(made(&ms), made(&other));
+        // And a computer's answer is not a server's.
+        let (w, _) = welcome(&keys, &s, card(&s, "Attic"), k.clone(), bind, &n2, false);
+        assert!(check_welcome(&keys, k, w, bind, true).is_err());
+    }
+
+    #[test]
+    fn a_server_keeps_to_one_group() {
+        let (s, j, keys, bind) = (Identity::new(), Identity::new(), Code::new().keys(), random());
+        let k = knock(&keys, &j, card(&j, "Desk"), &bind);
+        let busy = Card { others: true, ..card(&s, "Attic") };
+        let (_, m) = welcome(&keys, &s, busy.clone(), k.clone(), bind, &Id(random()), true);
+        assert_eq!(m.host(), None);
+        let same = Card { group: k.card().group, ..busy };
+        let (_, m) = welcome(&keys, &s, same, k, bind, &Id(random()), true);
+        assert_eq!(m.host(), Some(Host::Given));
     }
 }

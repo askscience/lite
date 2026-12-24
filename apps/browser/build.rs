@@ -18,7 +18,7 @@ fn main() {
     if std::env::var_os("LITE_BROWSER_NO_QT").is_some() {
         return;
     }
-    const MODULES: &[&str] = &["Qt6Core", "Qt6Gui", "Qt6Widgets", "Qt6Quick", "Qt6WebEngineCore", "Qt6WebEngineWidgets"];
+    const MODULES: &[&str] = &["Qt6Core", "Qt6Network", "Qt6Gui", "Qt6Widgets", "Qt6Quick", "Qt6WebEngineCore", "Qt6WebEngineWidgets"];
     let mut includes = Vec::new();
     let mut libs = Vec::new();
     let mut paths = Vec::new();

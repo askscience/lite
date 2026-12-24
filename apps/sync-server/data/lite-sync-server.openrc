@@ -1,0 +1,28 @@
+#!/sbin/openrc-run
+# The sealed documents of your computers (docs/sync-server.md).
+
+description="Lite sync server"
+command="/usr/local/bin/lite-sync-server"
+command_args="serve"
+command_user="lite-sync:lite-sync"
+command_background=true
+pidfile="/run/lite-sync-server.pid"
+output_log="/var/log/lite-sync-server.log"
+error_log="/var/log/lite-sync-server.log"
+umask=0077
+no_new_privs=yes
+capabilities=""
+
+depend() {
+	need net
+	after firewall
+}
+
+start_pre() {
+	# Its own user, made the first time: it cannot log in and owns nothing else.
+	getent group lite-sync >/dev/null || addgroup -S lite-sync || return 1
+	getent passwd lite-sync >/dev/null ||
+		adduser -S -D -H -h /var/lib/lite-sync-server -s /sbin/nologin -G lite-sync -g lite-sync-server lite-sync || return 1
+	checkpath -d -m 0700 -o lite-sync:lite-sync /var/lib/lite-sync-server /run/lite-sync-server
+	checkpath -f -m 0640 -o lite-sync:lite-sync /var/log/lite-sync-server.log
+}

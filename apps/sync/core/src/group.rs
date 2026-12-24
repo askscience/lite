@@ -10,6 +10,10 @@
 //!   one counts only when whoever removed it knew of it. When in doubt somebody is out:
 //!   pairing again costs a minute, a stranger in the group costs everything.
 //!
+//! A server ([`Act::Serve`]) belongs to the group and is no computer of it: it keeps the
+//! sealed documents and is never given a key, nothing it says about others counts, and it
+//! can only take itself out. An identity that ever was a server cannot be a computer.
+//!
 //! The documents are sealed with the group's key. There can be several ([`GroupKey`]):
 //! a removal makes a new one, two removals at the same time make two. A key is used for
 //! writing only when every computer removed so far was removed already when the key was
@@ -30,6 +34,9 @@ pub enum Act {
     Add { id: Id, box_id: Id, consent: Vec<u8> },
     /// `seen` names the statements of the removed computer its remover knew.
     Remove { id: Id, seen: Vec<Id> },
+    /// `id` keeps the group's sealed documents. `consent` is its signature on that, made
+    /// for another purpose than a computer's: one cannot be passed off as the other.
+    Serve { id: Id, box_id: Id, consent: Vec<u8> },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -43,6 +50,7 @@ pub struct Op {
 /// The most statements a group keeps, and computers it has.
 const OPS_MAX: usize = 512;
 pub const MEMBERS_MAX: usize = 32;
+pub const SERVERS_MAX: usize = 4;
 /// Old keys kept, for documents of computers that have not heard of a new one yet.
 const KEYS_MAX: usize = 12;
 
@@ -67,6 +75,7 @@ impl Op {
         match &self.act {
             Act::Found { nonce, box_id } if self.group != group_id(&self.by, nonce, box_id) => Err(Refused::Group),
             Act::Add { id, box_id, consent } => verify(id, "join", &encode(&(&self.group, box_id)), consent),
+            Act::Serve { id, box_id, consent } => verify(id, "serve", &encode(&(&self.group, box_id)), consent),
             Act::Remove { seen, .. } if seen.len() > OPS_MAX => Err(Refused::Malformed),
             _ => Ok(()),
         }
@@ -82,6 +91,11 @@ fn group_id(founder: &Id, nonce: &Short, box_id: &Id) -> Short {
 /// A computer's word that it joins `group`.
 pub fn consent(who: &Identity, group: &Short) -> Vec<u8> {
     who.sign("join", &encode(&(group, who.box_id())))
+}
+
+/// A server's word that it keeps the documents of `group`.
+pub fn consent_to_serve(who: &Identity, group: &Short) -> Vec<u8> {
+    who.sign("serve", &encode(&(group, who.box_id())))
 }
 
 /// One of the group's keys, as each computer keeps it.
@@ -118,6 +132,14 @@ pub struct Envelope {
 }
 
 impl Envelope {
+    /// Made by who it says? (What a server that carries it can ask.)
+    pub fn check(&self) -> Result<(), Refused> {
+        if self.sealed.len() > 256 || self.without.len() > OPS_MAX {
+            return Err(Refused::Malformed);
+        }
+        verify(&self.by, "key", &self.body(), &self.sig)
+    }
+
     fn body(&self) -> Vec<u8> {
         encode(&(&self.group, &self.key, self.epoch, &self.without, &self.to, &self.by, &self.sealed))
     }
@@ -136,10 +158,20 @@ pub struct Roster {
     /// The members and where keys are sealed to for each.
     pub members: BTreeMap<Id, Id>,
     pub removed: BTreeSet<Id>,
+    /// Who keeps the documents, and who did and is out. Neither ever had a key.
+    pub servers: BTreeSet<Id>,
+    pub dismissed: BTreeSet<Id>,
 }
 
-/// Members and removed computers according to `ops`, in any order.
-fn roster(ops: &[Op]) -> Roster {
+impl Roster {
+    /// Computers and servers that are out.
+    pub fn is_out(&self, id: &Id) -> bool {
+        self.removed.contains(id) || self.dismissed.contains(id)
+    }
+}
+
+/// Who was ever a computer of the group, removed or not.
+fn ever(ops: &[Op]) -> BTreeSet<Id> {
     let mut ever = BTreeSet::new();
     for op in ops {
         if let Act::Found { .. } = op.act {
@@ -148,24 +180,42 @@ fn roster(ops: &[Op]) -> Roster {
     }
     loop {
         let before = ever.len();
-        for op in ops.iter().filter(|o| matches!(o.act, Act::Add { .. })) {
+        for op in ops {
             if let (Act::Add { id, .. }, true) = (&op.act, ever.contains(&op.by)) {
                 ever.insert(*id);
             }
         }
         if ever.len() == before {
-            break;
+            return ever;
         }
     }
-    let removals: Vec<(&Id, &Vec<Id>)> = ops
-        .iter()
+}
+
+/// Who was ever made a server by a computer of the group.
+fn served(ops: &[Op], ever: &BTreeSet<Id>) -> BTreeSet<Id> {
+    ops.iter()
         .filter(|o| ever.contains(&o.by))
         .filter_map(|o| match &o.act {
-            Act::Remove { id, seen } => Some((id, seen)),
+            Act::Serve { id, .. } => Some(*id),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Members and removed computers according to `ops`, in any order.
+fn roster(ops: &[Op]) -> Roster {
+    let ever = ever(ops);
+    let served = served(ops, &ever);
+    let removals: Vec<(&Id, &Vec<Id>)> = ops
+        .iter()
+        .filter_map(|o| match &o.act {
+            // A server takes out itself and nobody else.
+            Act::Remove { id, seen } if ever.contains(&o.by) || (o.by == *id && served.contains(id)) => Some((id, seen)),
             _ => None,
         })
         .collect();
-    let removed: BTreeSet<Id> = removals.iter().map(|(id, _)| **id).collect();
+    let out: BTreeSet<Id> = removals.iter().map(|(id, _)| **id).collect();
+    let (dismissed, removed): (BTreeSet<Id>, BTreeSet<Id>) = out.into_iter().partition(|id| served.contains(id));
     let mut members = BTreeMap::new();
     for op in ops {
         if let Act::Found { box_id, .. } = op.act {
@@ -189,8 +239,16 @@ fn roster(ops: &[Op]) -> Roster {
             break;
         }
     }
-    members.retain(|id, _| !removed.contains(id));
-    Roster { members, removed }
+    let mut servers = BTreeSet::new();
+    for op in ops.iter().filter(|o| members.contains_key(&o.by) && !served.contains(&o.by) && stands(o)) {
+        if let Act::Serve { id, .. } = &op.act {
+            if !dismissed.contains(id) {
+                servers.insert(*id);
+            }
+        }
+    }
+    members.retain(|id, _| !removed.contains(id) && !served.contains(id));
+    Roster { members, removed, servers, dismissed }
 }
 
 impl Group {
@@ -211,8 +269,22 @@ impl Group {
         roster(&self.ops)
     }
 
+    /// The group as somebody without a key knows it: a server, or the one that holds a
+    /// recovery code before it is given its envelope.
+    pub fn of(ops: &[Op]) -> Result<Group, Refused> {
+        let id = ops.first().ok_or(Refused::Malformed)?.group;
+        let mut g = Group { id, ops: Vec::new(), keys: Vec::new() };
+        g.learn(ops)?;
+        Ok(g)
+    }
+
+    /// Is `id` a computer of the group?
     pub fn has(&self, id: &Id) -> bool {
         self.roster().members.contains_key(id)
+    }
+
+    pub fn is_server(&self, id: &Id) -> bool {
+        self.roster().servers.contains(id)
     }
 
     /// Did `id` go by itself?
@@ -258,7 +330,7 @@ impl Group {
 
     pub fn add(&mut self, who: &Identity, id: Id, box_id: Id, consent: Vec<u8>) -> Result<(), Refused> {
         let r = self.roster();
-        if r.removed.contains(&id) || !r.members.contains_key(&who.id()) || r.members.len() >= MEMBERS_MAX {
+        if r.is_out(&id) || r.servers.contains(&id) || !r.members.contains_key(&who.id()) || r.members.len() >= MEMBERS_MAX {
             return Err(Refused::Stranger);
         }
         let op = Op::new(who, self.id, Act::Add { id, box_id, consent });
@@ -267,14 +339,33 @@ impl Group {
         Ok(())
     }
 
-    /// Removes a computer and makes the key it will not have.
+    /// Makes `id` a server of the group.
+    pub fn serve(&mut self, who: &Identity, id: Id, box_id: Id, consent: Vec<u8>) -> Result<(), Refused> {
+        let r = self.roster();
+        if r.is_out(&id) || r.members.contains_key(&id) || !r.members.contains_key(&who.id()) || r.servers.len() >= SERVERS_MAX {
+            return Err(Refused::Stranger);
+        }
+        let op = Op::new(who, self.id, Act::Serve { id, box_id, consent });
+        op.check()?;
+        self.ops.push(op);
+        Ok(())
+    }
+
+    /// Removes a computer and makes the key it will not have. A server never had one.
     pub fn remove(&mut self, who: &Identity, id: Id) {
-        if self.roster().removed.contains(&id) {
+        if self.roster().is_out(&id) {
             return;
         }
         let seen = self.ops.iter().filter(|o| o.by == id).map(Op::name).collect();
         self.ops.push(Op::new(who, self.id, Act::Remove { id, seen }));
         self.renew();
+    }
+
+    /// A server goes by itself. It holds no key, so it makes none.
+    pub fn step_down(&mut self, who: &Identity) {
+        if self.is_server(&who.id()) {
+            self.ops.push(Op::new(who, self.id, Act::Remove { id: who.id(), seen: Vec::new() }));
+        }
     }
 
     /// Takes in statements from elsewhere. All must be sound, or none is taken. True
@@ -295,8 +386,16 @@ impl Group {
         if ops.len() > OPS_MAX || self.ops.len() + new.len() > OPS_MAX {
             return Err(Refused::Malformed);
         }
-        self.ops.extend(new.values().map(|o| (*o).clone()));
-        Ok(!new.is_empty())
+        // Statements of nobody the group knows say nothing, and would only fill it up
+        // until no removal fits any more.
+        let mut all = self.ops.clone();
+        all.extend(new.values().map(|o| (*o).clone()));
+        let ever = ever(&all);
+        let served = served(&all, &ever);
+        let before = self.ops.len();
+        all.retain(|o| ever.contains(&o.by) || (served.contains(&o.by) && matches!(&o.act, Act::Remove { id, .. } if *id == o.by)));
+        self.ops = all;
+        Ok(self.ops.len() > before)
     }
 
     /// Does `ops` prove that `id` is a member, going by this computer's own statements
@@ -525,5 +624,110 @@ mod tests {
         assert_eq!(g.clone().take(&a, &e), Err(Refused::Stranger));
         e.epoch += 1;
         assert_eq!(gb.clone().take(&b, &e), Err(Refused::Signature));
+    }
+
+    fn hire(g: &mut Group, by: &Identity, s: &Identity) -> Group {
+        g.serve(by, s.id(), s.box_id(), consent_to_serve(s, &g.id)).unwrap();
+        Group::of(g.ops()).unwrap()
+    }
+
+    #[test]
+    fn a_server_belongs_and_never_gets_the_key() {
+        let (a, b, s) = (Identity::new(), Identity::new(), Identity::new());
+        let mut ga = Group::found(&a);
+        let key = ga.key().unwrap().id;
+        let gs = hire(&mut ga, &a, &s);
+        assert!(gs.is_server(&s.id()) && !gs.has(&s.id()) && gs.key().is_none());
+        assert!(ga.envelope(&a, &s.id()).is_none());
+        // Not even an envelope made for it by hand is taken by one, or from one.
+        let gb = admit(&mut ga, &a, &b);
+        assert!(gb.is_server(&s.id()));
+        let mut e = ga.envelope(&a, &b.id()).unwrap();
+        e.by = s.id();
+        e.sig = s.sign("key", &e.body());
+        assert_eq!(gb.clone().take(&b, &e), Err(Refused::Stranger));
+        // It goes, and the group's key stays what it was: the server never had it.
+        ga.remove(&a, s.id());
+        assert!(!ga.is_server(&s.id()) && ga.roster().dismissed.contains(&s.id()) && ga.roster().removed.is_empty());
+        assert_eq!(ga.key().unwrap().id, key);
+        assert!(ga.serve(&a, s.id(), s.box_id(), consent_to_serve(&s, &ga.id)).is_err(), "for good");
+    }
+
+    #[test]
+    fn a_server_cannot_add_or_remove_anybody_but_itself() {
+        let (a, b, s, evil) = (Identity::new(), Identity::new(), Identity::new(), Identity::new());
+        let mut ga = Group::found(&a);
+        admit(&mut ga, &a, &b);
+        let mut gs = hire(&mut ga, &a, &s);
+        assert!(gs.add(&s, evil.id(), evil.box_id(), consent(&evil, &gs.id)).is_err());
+        assert!(gs.serve(&s, evil.id(), evil.box_id(), consent_to_serve(&evil, &gs.id)).is_err());
+        let g = gs.id;
+        // Written by hand, with good signatures.
+        for act in [
+            Act::Add { id: evil.id(), box_id: evil.box_id(), consent: consent(&evil, &g) },
+            Act::Serve { id: evil.id(), box_id: evil.box_id(), consent: consent_to_serve(&evil, &g) },
+            Act::Remove { id: a.id(), seen: vec![] },
+            Act::Remove { id: b.id(), seen: vec![] },
+        ] {
+            let before = ga.roster();
+            assert_eq!(ga.learn(&[Op::new(&s, g, act)]), Ok(false));
+            assert_eq!(ga.roster(), before);
+        }
+        gs.step_down(&s);
+        ga.learn(gs.ops()).unwrap();
+        assert!(!ga.is_server(&s.id()) && ga.roster().members.len() == 2);
+    }
+
+    #[test]
+    fn a_server_is_no_computer_whatever_somebody_says() {
+        let (a, b, s) = (Identity::new(), Identity::new(), Identity::new());
+        let mut ga = Group::found(&a);
+        // Its word to serve is no word to join.
+        assert!(ga.clone().add(&a, s.id(), s.box_id(), consent_to_serve(&s, &ga.id)).is_err());
+        assert!(ga.clone().serve(&a, s.id(), s.box_id(), consent(&s, &ga.id)).is_err());
+        // Even with both words given it stays a server.
+        let mut gb = admit(&mut ga, &a, &b);
+        hire(&mut ga, &a, &s);
+        gb.add(&b, s.id(), s.box_id(), consent(&s, &gb.id)).unwrap();
+        ga.learn(gb.ops()).unwrap();
+        gb.learn(ga.ops()).unwrap();
+        for g in [&ga, &gb] {
+            assert!(g.is_server(&s.id()) && !g.has(&s.id()) && g.envelope(&a, &s.id()).is_none());
+        }
+    }
+
+    #[test]
+    fn a_server_added_by_a_stolen_computer_goes_with_it() {
+        let (a, m, s) = (Identity::new(), Identity::new(), Identity::new());
+        let mut ga = Group::found(&a);
+        let mut gm = admit(&mut ga, &a, &m);
+        ga.remove(&a, m.id());
+        hire(&mut gm, &m, &s);
+        ga.learn(gm.ops()).unwrap();
+        assert!(!ga.is_server(&s.id()));
+    }
+
+    #[test]
+    fn strangers_cannot_fill_the_group_up() {
+        let (a, s) = (Identity::new(), Identity::new());
+        let mut g = Group::found(&a);
+        hire(&mut g, &a, &s);
+        let junk: Vec<Op> = (0..300)
+            .map(|_| {
+                let x = Identity::new();
+                Op::new(&x, g.id, Act::Remove { id: x.id(), seen: vec![] })
+            })
+            .collect();
+        let (n, key) = (g.ops().len(), g.key().unwrap().id);
+        assert_eq!(g.learn(&junk), Ok(false));
+        assert_eq!((g.ops().len(), g.key().unwrap().id), (n, key));
+    }
+
+    #[test]
+    fn statements_read_as_before() {
+        // A computer of 0.1.9 has the first three kinds: their bytes stay what they were.
+        let a = Act::Remove { id: Id([1; 32]), seen: vec![] };
+        assert_eq!(encode(&a)[0], 2);
+        assert_eq!(encode(&Act::Serve { id: Id([1; 32]), box_id: Id([1; 32]), consent: vec![] })[0], 3);
     }
 }

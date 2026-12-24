@@ -4,7 +4,9 @@
 //! lite-sync --daemon       # started by the session; ends at once while sync is off
 //! lite-sync on             # switch sync on (and run)
 //! lite-sync pair           # any message of docs/messages.md, to the one that runs
-//! lite-sync join           # asks for the code the other computer shows
+//! lite-sync join           # asks for the code the other computer (or a server) shows
+//! lite-sync recover        # asks for the recovery code, and for the server's line
+//! lite-sync restore history 2026-12-01   # as a server had it at the end of that day
 //! lite-sync                # what it says of itself (JSON)
 //! ```
 
@@ -19,6 +21,8 @@ use lite_sync_core::items::Touched;
 use lite_sync_core::status::{self, APP};
 use tokio::sync::mpsc;
 
+const BROWSER: &str = "lite-browser";
+
 fn config_file() -> PathBuf {
     lite_core::settings::config_dir().join("sync.json")
 }
@@ -30,7 +34,7 @@ fn main() {
             Ok(s) => println!("{s}"),
             Err(_) => println!("{}", if Config::load(&config_file()).on { "{\"on\":true,\"running\":false}" } else { "{\"on\":false}" }),
         },
-        Some("--help" | "-h") => println!("usage: lite-sync [--daemon | on | off | pair | join | yes | no | item settings|themes 0|1 | now | ...]"),
+        Some("--help" | "-h") => println!("usage: lite-sync [--daemon | on | off | pair | join | yes | no | item NAME 0|1 | recover | restore NAME YYYY-MM-DD | now | ...]"),
         Some("--daemon") => {
             if Config::load(&config_file()).on {
                 run();
@@ -48,17 +52,22 @@ fn main() {
             }
             run();
         }
-        Some("join") if args.len() > 1 => {
-            eprintln!("{APP}: every user of this computer can read a command line: give the code to `{APP} join` when it asks");
+        Some(cmd @ ("join" | "recover")) if args.len() > 1 => {
+            eprintln!("{APP}: every user of this computer can read a command line: give the code to `{APP} {cmd}` when it asks");
             std::process::exit(2);
         }
         Some(_) => {
             let mut msg = args.join(" ");
+            let ask = |what: &str| {
+                let mut line = String::new();
+                eprint!("{what}: ");
+                let _ = std::io::stdin().read_line(&mut line);
+                line.trim().to_string()
+            };
             if msg == "join" {
-                let mut code = String::new();
-                eprint!("the code: ");
-                let _ = std::io::stdin().read_line(&mut code);
-                msg = format!("join {}", code.trim());
+                msg = format!("join {}", ask("the code"));
+            } else if msg == "recover" {
+                msg = format!("recover {} {}", ask("the recovery code"), ask("what `lite-sync-server status` says for it (nothing: look on this network)"));
             }
             if !bus::send(APP, &msg) {
                 eprintln!("{APP}: sync is off (`{APP} on`)");
@@ -103,6 +112,7 @@ fn run() {
     let options = Options {
         config: lite_core::settings::config_dir(),
         data: lite_core::paths::data_dir("sync"),
+        browser: lite_core::paths::data_dir("browser"),
         status: status::path(),
         // Tests on one machine: nothing leaves it.
         loopback: std::env::var("LITE_SYNC_NET").is_ok_and(|v| v == "loopback"),
@@ -114,13 +124,18 @@ fn run() {
         told: Box::new(|| {
             bus::send(bus::SETTINGS, "sync status");
         }),
+        ask_browser: std::rc::Rc::new(|m| bus::send(BROWSER, m)),
+        asked: Box::new(|| {
+            std::thread::spawn(|| bus::send_or_start(bus::SETTINGS, "open sync lite.settings.sync.hand"));
+        }),
     };
     let done = tokio::task::LocalSet::new().block_on(&rt, async move {
         let (tx, rx) = mpsc::unbounded_channel();
         let sock = tokio::net::UnixDatagram::from_std(sock)?;
         let session = session().and_then(|s| s.set_nonblocking(true).ok().and_then(|()| tokio::net::UnixStream::from_std(s).ok()));
         tokio::task::spawn_local(async move {
-            let mut buf = [0u8; 4096];
+            // The sites whose sign-ins are handed over come in one message.
+            let mut buf = vec![0u8; 128 * 1024];
             let over = async {
                 match &session {
                     // Readable with nothing in it: hung up.
@@ -170,6 +185,15 @@ fn changed(t: Touched) {
     }
     if t.language && !t.settings {
         bus::send(bus::SETTINGS, "reload");
+    }
+    if t.ai {
+        bus::send(bus::CHAT, "reload");
+        if !t.settings {
+            bus::send(bus::SETTINGS, "reload");
+        }
+    }
+    if t.browser {
+        bus::send(BROWSER, "refresh");
     }
     // Themes are watched by every app.
 }
