@@ -114,5 +114,6 @@
   "plugin.recorder.widget.play": "Пусни последния запис",
   "plugin.recorder.widget.open": "Отвори в Диктофон",
   "plugin.recorder.widget.untitled": "Гласова бележка",
-  "plugin.recorder.widget.last": "Последен запис"
+  "plugin.recorder.widget.last": "Последен запис",
+  "recorder.back": "Назад"
 }

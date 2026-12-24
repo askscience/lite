@@ -114,5 +114,6 @@
   "plugin.recorder.widget.play": "Esita viimane salvestis",
   "plugin.recorder.widget.open": "Ava Diktofonis",
   "plugin.recorder.widget.untitled": "Häälmemo",
-  "plugin.recorder.widget.last": "Viimane salvestis"
+  "plugin.recorder.widget.last": "Viimane salvestis",
+  "recorder.back": "Tagasi"
 }

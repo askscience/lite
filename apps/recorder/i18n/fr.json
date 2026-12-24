@@ -114,5 +114,6 @@
   "plugin.recorder.widget.play": "Lire le dernier enregistrement",
   "plugin.recorder.widget.open": "Ouvrir dans Enregistreur",
   "plugin.recorder.widget.untitled": "Mémo vocal",
-  "plugin.recorder.widget.last": "Dernier enregistrement"
+  "plugin.recorder.widget.last": "Dernier enregistrement",
+  "recorder.back": "Retour"
 }

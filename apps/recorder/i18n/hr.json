@@ -114,5 +114,6 @@
   "plugin.recorder.widget.play": "Reproduciraj posljednju snimku",
   "plugin.recorder.widget.open": "Otvori u Diktafonu",
   "plugin.recorder.widget.untitled": "Glasovna bilješka",
-  "plugin.recorder.widget.last": "Posljednja snimka"
+  "plugin.recorder.widget.last": "Posljednja snimka",
+  "recorder.back": "Natrag"
 }

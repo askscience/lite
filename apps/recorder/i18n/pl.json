@@ -114,5 +114,6 @@
   "plugin.recorder.widget.play": "Odtwórz ostatnie nagranie",
   "plugin.recorder.widget.open": "Otwórz w Dyktafonie",
   "plugin.recorder.widget.untitled": "Notatka głosowa",
-  "plugin.recorder.widget.last": "Ostatnie nagranie"
+  "plugin.recorder.widget.last": "Ostatnie nagranie",
+  "recorder.back": "Wstecz"
 }

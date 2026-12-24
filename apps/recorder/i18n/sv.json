@@ -114,5 +114,6 @@
   "plugin.recorder.widget.play": "Spela upp den senaste inspelningen",
   "plugin.recorder.widget.open": "Öppna i Inspelare",
   "plugin.recorder.widget.untitled": "Röstmemo",
-  "plugin.recorder.widget.last": "Senaste inspelningen"
+  "plugin.recorder.widget.last": "Senaste inspelningen",
+  "recorder.back": "Tillbaka"
 }
