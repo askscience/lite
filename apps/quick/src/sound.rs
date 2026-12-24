@@ -79,6 +79,8 @@ impl Sound {
         if commit || !pactl || self.last_set.elapsed() > Duration::from_millis(80) {
             if let Some(m) = &self.mixer {
                 let r = match t {
+                    // ALSA's volume does it itself.
+                    Track::Device(t) if node.muted && pactl => m.set_volume(t, &node, pct).and_then(|()| m.set_mute(t, &node, false)),
                     Track::Device(t) => m.set_volume(t, &node, pct),
                     Track::App(_) => m.set_app_volume(&node, pct),
                 };
