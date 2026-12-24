@@ -3775,7 +3775,7 @@ dependencies = [
 
 [[package]]
 name = "lite-clock"
-version = "0.2.7"
+version = "0.2.8"
 dependencies = [
  "chrono",
  "chrono-tz",
@@ -4756,7 +4756,7 @@ dependencies = [
 
 [[package]]
 name = "lite-videos"
-version = "0.1.9"
+version = "0.2.0"
 dependencies = [
  "futures",
  "image 0.24.9",

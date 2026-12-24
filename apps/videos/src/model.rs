@@ -418,11 +418,12 @@ pub fn active_tags(m: &Videos) -> Vec<Tag> {
 fn home(m: &mut Videos) {
     m.yt_shelves.clear();
     m.home_disc.clear();
-    build_home(m);
     ask(m, Job::YtHome);
     for (src, view) in [(Source::Archive, "films"), (Source::Podcast, "latest"), (Source::Nasa, "space"), (Source::Ted, "latest")] {
         ask(m, Job::Discover(src, Query { view: view.into(), limit: 16, ..Default::default() }));
     }
+    // After the asks: with nothing of one's own yet the page says it is loading, not that it is empty.
+    build_home(m);
 }
 
 fn yt_title(s: &YtShelf) -> String {

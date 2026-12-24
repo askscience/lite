@@ -1,0 +1,12 @@
+{
+  "releases": [
+    {
+      "version": "0.2.8",
+      "date": "2026-12-25",
+      "changes": {
+        "en": ["No more crash when Clock is opened just after the assistant set an alarm."],
+        "it": ["Non va più in errore se lo apri subito dopo che l'assistente ha impostato una sveglia."]
+      }
+    }
+  ]
+}

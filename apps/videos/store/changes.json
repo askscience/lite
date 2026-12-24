@@ -1,0 +1,12 @@
+{
+  "releases": [
+    {
+      "version": "0.2.0",
+      "date": "2026-12-25",
+      "changes": {
+        "en": ["Home shows that it is loading instead of saying there is nothing to show."],
+        "it": ["La Home mostra che sta caricando invece di dire che non c'è niente."]
+      }
+    }
+  ]
+}

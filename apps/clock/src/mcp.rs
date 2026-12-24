@@ -68,6 +68,13 @@ fn scheduled() {
     }
     let exe = std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|_| APP.to_string());
     let _ = std::process::Command::new("sh").arg("-c").arg(r#"setsid "$0" background >/dev/null 2>&1 &"#).arg(exe).status();
+    // Until it answers: an app opened right after would start beside it and fail on the same socket.
+    for _ in 0..100 {
+        if lite_core::bus::send(APP, "refresh") {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
 }
 
 type Handler = fn(&Ctx, &Value) -> Result<Value, ToolError>;
