@@ -411,12 +411,17 @@ fn blend_px(cv: &mut Canvas, x: i32, y: i32, w: i32, h: i32, c: Color) {
         return;
     }
     let p = c.premultiply().to_color_u8();
+    // A clear color changes nothing: a menu's backdrop is one, as large as the screen.
+    if p.alpha() == 0 {
+        return;
+    }
     let src = [p.red(), p.green(), p.blue(), p.alpha()];
     let inv = 255 - p.alpha() as u16;
     let stride = rw as usize * 4;
     let data = cv.data_mut();
     // 16 bytes (4 pixels) per step, in 16-bit lanes: the compiler turns this into
-    // SSE2 multiplies (pmullw), which every x86-64 CPU has.
+    // SSE2 multiplies (pmullw), which every x86-64 CPU has. One short loop for each step
+    // over copies: written as one over the line itself, half of it stayed byte by byte.
     let mut src16 = [0u8; 16];
     for (i, b) in src16.iter_mut().enumerate() {
         *b = src[i & 3];
@@ -427,15 +432,21 @@ fn blend_px(cv: &mut Canvas, x: i32, y: i32, w: i32, h: i32, c: Color) {
             fill_px(line, src);
             continue;
         }
-        let mut chunks = line.chunks_exact_mut(16);
-        for c in &mut chunks {
-            let c: &mut [u8; 16] = c.try_into().unwrap();
-            for j in 0..16 {
-                let t = c[j] as u16 * inv + 128;
-                c[j] = src16[j].wrapping_add(((t + (t >> 8)) >> 8) as u8);
+        let (chunks, rest) = line.as_chunks_mut::<16>();
+        for c in chunks {
+            let mut t = [0u16; 16];
+            for (t, b) in t.iter_mut().zip(c.iter()) {
+                *t = *b as u16 * inv + 128;
+            }
+            for t in &mut t {
+                *t = (*t + (*t >> 8)) >> 8;
+            }
+            // No `array::map` here: it stays a call.
+            for ((b, t), s) in c.iter_mut().zip(t.iter()).zip(src16.iter()) {
+                *b = (*t as u8).wrapping_add(*s);
             }
         }
-        for (j, b) in chunks.into_remainder().iter_mut().enumerate() {
+        for (j, b) in rest.iter_mut().enumerate() {
             let t = *b as u16 * inv + 128;
             *b = src[j & 3].wrapping_add(((t + (t >> 8)) >> 8) as u8);
         }
@@ -990,6 +1001,24 @@ mod tests {
             b.fill_rect(Rect::from_xywh(0.0, 0.0, 4.0, 4.0).unwrap(), &paint(c), Transform::identity(), None);
             for (x, y) in a.data().iter().zip(b.data()) {
                 assert!((*x as i32 - *y as i32).abs() <= 1, "{:?} vs {:?}", &a.data()[..4], &b.data()[..4]);
+            }
+        }
+    }
+
+    /// A color over whole pixels: each byte as the formula has it, also at the end of a row
+    /// that is no multiple of the step, and nothing at all for a clear one.
+    #[test]
+    fn a_color_is_laid_byte_by_byte_the_same() {
+        let ground: Vec<u8> = (0..11 * 3).flat_map(|i| [(i * 7) as u8, (i * 5) as u8, i as u8, 255]).collect();
+        for a in [0u8, 1, 40, 128, 254, 255] {
+            let mut pm = Pixmap::from_vec(ground.clone(), resvg::tiny_skia::IntSize::from_wh(11, 3).unwrap()).unwrap();
+            let c = Color::from_rgba8(200, 90, 30, a);
+            blend_px(&mut Canvas::new(pm.as_mut(), 0, 0, 11, 3), 0, 0, 11, 3, c);
+            let p = c.premultiply().to_color_u8();
+            let s = [p.red(), p.green(), p.blue(), p.alpha()];
+            for (i, (now, was)) in pm.data().iter().zip(&ground).enumerate() {
+                let t = *was as u32 * (255 - a as u32) + 128;
+                assert_eq!(*now as u32, s[i & 3] as u32 + ((t + (t >> 8)) >> 8), "byte {i} at {a}");
             }
         }
     }

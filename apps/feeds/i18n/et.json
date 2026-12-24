@@ -172,5 +172,14 @@
   "plugin.feeds.date.year": "{day}. {month} {year}",
   "plugin.feeds.date.full": "{day}. {month} {year}, {time}",
   "plugin.feeds.settings.loadImages": "Näita artiklites pilte",
-  "plugin.feeds.settings.loadImagesHint": "Pildid laaditakse saitidelt, mis näevad siis, et sa loed"
+  "plugin.feeds.settings.loadImagesHint": "Pildid laaditakse saitidelt, mis näevad siis, et sa loed",
+  "lite.feeds.foryou": "Sulle",
+  "lite.feeds.sources": "Allikad",
+  "lite.feeds.saved": "Salvestatud",
+  "lite.feeds.back": "Tagasi",
+  "lite.feeds.topics": "Teemad",
+  "lite.feeds.age.minutes": "{n} min",
+  "lite.feeds.age.hours": "{n} t",
+  "lite.feeds.age.yesterday": "eile",
+  "lite.feeds.age.days": "{n} p"
 }

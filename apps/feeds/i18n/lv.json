@@ -172,5 +172,14 @@
   "plugin.feeds.date.year": "{year}. gada {day}. {month}",
   "plugin.feeds.date.full": "{year}. gada {day}. {month}, {time}",
   "plugin.feeds.settings.loadImages": "Rādīt attēlus rakstos",
-  "plugin.feeds.settings.loadImagesHint": "Attēli tiek ielādēti no vietnēm, kas tā redz, ka jūs lasāt"
+  "plugin.feeds.settings.loadImagesHint": "Attēli tiek ielādēti no vietnēm, kas tā redz, ka jūs lasāt",
+  "lite.feeds.foryou": "Jums",
+  "lite.feeds.sources": "Avoti",
+  "lite.feeds.saved": "Saglabātie",
+  "lite.feeds.back": "Atpakaļ",
+  "lite.feeds.topics": "Tēmas",
+  "lite.feeds.age.minutes": "{n} min",
+  "lite.feeds.age.hours": "{n} h",
+  "lite.feeds.age.yesterday": "vakar",
+  "lite.feeds.age.days": "{n} d."
 }

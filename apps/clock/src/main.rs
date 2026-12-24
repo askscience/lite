@@ -1,10 +1,10 @@
 //! lite-clock: alarms, timers, stopwatch and world clock.
 //!
 //! Ported from LiteAura's Clock plugin: the same data and rules (the crate
-//! lite-clock-core, detached from the plugin, on a SQLite file), the same views
-//! and the same translations (`i18n/`, read with `lite_ui::i18n`). Four tabs in
-//! the header: Alarms, Timers, Stopwatch and World. Editors open as a page over
-//! the tab, with a back button.
+//! lite-clock-core, detached from the plugin, on a SQLite file) and the same
+//! translations (`i18n/`, read with `lite_ui::i18n`). Three pages in the strip of
+//! the window: Alarms and World under the time (`face`), Timer under the stopwatch.
+//! Editors open as a page over them, with a back button.
 //!
 //! LiteAura rings from its host; here the app does what the host's scheduler
 //! did while it runs: it calls `store::process_due` when the next alarm, snooze
@@ -25,8 +25,9 @@
 
 mod alarms;
 mod editor;
-mod mcp;
+mod face;
 mod icons;
+mod mcp;
 mod model;
 mod sound;
 mod stopwatch;
@@ -42,16 +43,21 @@ use lite_compat::db::Db;
 use lite_compat::errors::AppError;
 use lite_ui::anim::Fades;
 use lite_ui::app::{self, App, Cx, Id, Pointer, WindowSpec, BTN_LEFT};
-use lite_ui::canvas::{fill_rect, fill_rrect};
+use lite_ui::backdrop::Backdrops;
+use lite_ui::button::{Button, ButtonKind};
+use lite_ui::canvas::fill_rrect;
+use lite_ui::chrome::{self, MenuEntry};
 use lite_ui::color::fade;
+use lite_ui::compact::Action;
 use lite_ui::geom::inflate;
+use lite_ui::head::Head;
 use lite_ui::icons::IconFn;
 use lite_ui::menu::{Click, ContextMenu};
-use lite_ui::pinned::{Pinned, TagGroup};
+use lite_ui::pinned::{Pinned, TagEvent, TagGroup, Took};
 use lite_ui::scroll::Scroll;
-use lite_ui::button::{self, Button, ButtonKind};
-use lite_ui::chrome::{self, MenuEntry};
-use lite_ui::{dialog, editorial, feedback, i18n, inside, keys, tabs, Canvas, Key, Text, Weight, R};
+use lite_ui::tint::Tint;
+use lite_ui::top::{self, Fill, Mini, Top};
+use lite_ui::{dialog, editorial, feedback, field, i18n, inside, keys, media, parts, Canvas, Key, Text, R};
 
 const APP: &str = "lite-clock";
 /// Text size of the Clock's buttons.
@@ -64,10 +70,12 @@ fn text_button(label: &str, icon: Option<IconFn>, kind: ButtonKind) -> Button<'_
 
 /// The one user of a Lite desktop, where LiteAura's code takes a user id.
 const USER: &str = "local";
-const HEADER: f32 = 52.0;
-/// Where the header's own content starts: the window controls come first.
-const LEFT: f32 = lite_ui::chrome::INSET;
-const PAD: f32 = 14.0;
+/// The app's own tint, until there is a picture.
+const OWN: Tint = Tint::new(240.0, 0.07);
+/// Where a page with no head begins, and the heading of an editor.
+const PAGE_TOP: f32 = 76.0;
+/// A tile with a time and a line under it.
+const TILE_H: f32 = 102.0;
 const RING_H: f32 = 58.0;
 
 /// Everything that can be pressed or hovered. Indexes point into the lists of
@@ -76,12 +84,14 @@ const RING_H: f32 = 58.0;
 pub enum Hit {
     Tab(u8),
     Add,
+    Tags,
     Back,
+    More,
+    MoreRow(u8),
     RingSnooze(u16),
     RingStop(u16),
     Alarm(u16),
     AlarmSwitch(u16),
-    AlarmEdit(u16),
     TimerToggle(u16),
     TimerExtend(u16),
     TimerRestart(u16),
@@ -106,16 +116,19 @@ pub enum Hit {
     SoundMenu,
     SnoozeMenu,
     Search,
+    SearchClear,
     Result(u16),
     DialogCancel,
     DialogOk,
 }
 
-/// The tabs, in order.
+/// The pages, by the number they are saved with (2 was the stopwatch, now over the
+/// timers).
 pub const ALARMS: usize = 0;
 pub const TIMERS: usize = 1;
-pub const STOPWATCH: usize = 2;
 pub const WORLD: usize = 3;
+/// In the order of the strip.
+const TABS: [usize; 3] = [ALARMS, TIMERS, WORLD];
 
 /// An editor shown over the tabs.
 pub enum Page {
@@ -159,6 +172,13 @@ pub struct Clock {
     pub menu: Option<(ContextMenu, bool)>,
     pub cities: Vec<world::CityItem>,
     pub sw: stopwatch::SwView,
+    /// The top of the window and the head under it.
+    pub top: Top<Hit>,
+    pub head: Head,
+    pub face: face::Face,
+    pub backs: Option<Backdrops>,
+    /// Whether the top was a bar at the last layout or scroll.
+    barred: bool,
     pub empty: feedback::Empty,
     pub empty_r: Option<R>,
     pub scroll: [Scroll; 4],
@@ -168,7 +188,6 @@ pub struct Clock {
     pub fx: Fades<Hit>,
     fx_running: bool,
     pointer: (f32, f32),
-    tab_labels: bool,
     /// When the next alarm, snooze, timer or ring timeout is due (epoch ms).
     next_due: Option<i64>,
     /// The minute the minute-dependent text was made for.
@@ -219,8 +238,7 @@ pub fn notify_widgets() {
 fn tab_of(msg: &str) -> Option<usize> {
     match msg.strip_prefix("show")?.trim() {
         "alarms" => Some(ALARMS),
-        "timers" => Some(TIMERS),
-        "stopwatch" => Some(STOPWATCH),
+        "timers" | "stopwatch" => Some(TIMERS),
         "world" => Some(WORLD),
         _ => None,
     }
@@ -238,7 +256,11 @@ fn load_state() -> (usize, model::Stopwatch) {
     let mut sw = model::Stopwatch::default();
     for line in s.lines() {
         if let Some(v) = line.strip_prefix("tab ") {
-            tab = v.trim().parse().unwrap_or(ALARMS).min(WORLD);
+            tab = match v.trim().parse() {
+                Ok(2) => TIMERS,
+                Ok(n) if TABS.contains(&n) => n,
+                _ => ALARMS,
+            };
         } else if let Some(v) = line.strip_prefix("stopwatch ") {
             sw = model::Stopwatch::parse(v);
         }
@@ -254,13 +276,32 @@ impl Clock {
         }
     }
 
+    /// The page, all of the window: its top floats over it.
     pub fn body(&self) -> R {
-        (0.0, HEADER, self.w, (self.h - HEADER).max(0.0))
+        (0.0, 0.0, self.w, self.h)
+    }
+
+    /// The room at the sides of the page.
+    pub fn pad(&self) -> f32 {
+        parts::page_pad(self.w)
+    }
+
+    /// Tile `i` of a page's two columns (one in a narrow window), the first at `y`.
+    pub fn cell(&self, i: usize, y: f32) -> R {
+        let (pad, gap) = (self.pad(), parts::TILE_GAP);
+        let cols = if self.w <= chrome::NARROW { 1 } else { 2 };
+        let w = (self.w - 2.0 * pad - gap * (cols - 1) as f32) / cols as f32;
+        (pad + (i % cols) as f32 * (w + gap), y + (i / cols) as f32 * (TILE_H + gap), w, TILE_H)
+    }
+
+    /// The bottom of `n` tiles that begin at `y`.
+    pub fn cells_end(&self, n: usize, y: f32) -> f32 {
+        if n == 0 { y } else { self.cell(n - 1, y).1 + TILE_H }
     }
 
     /// The width of form content, centered in wide windows.
     pub fn column(&self) -> (f32, f32) {
-        let w = (self.w - 2.0 * PAD).min(480.0);
+        let w = (self.w - 2.0 * self.pad()).min(480.0);
         (((self.w - w) / 2.0).round(), w)
     }
 
@@ -348,9 +389,10 @@ impl Clock {
         let now = store::now_ms();
         self.minute = now / 60_000;
         for a in &mut self.alarms {
-            a.sub = alarms::alarm_sub(&a.a, now);
+            a.sub = alarms::alarm_sub(&a.a);
         }
         self.refresh_cities();
+        self.refresh_face();
     }
 
     // ---------- Layout ----------
@@ -358,39 +400,46 @@ impl Clock {
     /// Places everything for the size, the tab or page and the data; hit areas
     /// are made here, painting only reads them.
     pub fn layout(&mut self) {
+        if self.w <= 0.0 {
+            return;
+        }
         self.hits.clear();
         self.empty_r = None;
-        let on = self.page.is_none() && self.tab == TIMERS;
-        self.tags.button = if on { (self.w - PAD - 28.0 - 36.0, HEADER / 2.0 - 17.0, 34.0, 34.0) } else { R::default() };
-        if !on {
+        // The presets' button is the top's own.
+        self.tags.button = R::default();
+        if self.page.is_some() || self.tab != TIMERS {
             self.tags.place(&self.text, R::default());
         }
-        self.layout_header();
-        let top = HEADER + 10.0;
+        let pages = pages();
+        let fill = self.fill(&pages);
+        self.top.layout(&self.text, self.w, &fill);
         let bottom = match self.page.take() {
             Some(mut p) => {
-                let top = self.layout_rings(top);
+                let titled = !matches!(p, Page::City(_));
+                let top = self.layout_rings(if titled { PAGE_TOP + 44.0 } else { PAGE_TOP });
                 let b = match &mut p {
                     Page::Alarm(f) => self.layout_alarm_form(f, top),
                     Page::Timer(f) => self.layout_timer_form(f, top),
-                    Page::City(c) => self.layout_city(c, top - 6.0),
+                    Page::City(c) => self.layout_city(c, top),
                 };
                 self.page = Some(p);
                 b
             }
             None => {
-                let y = self.layout_rings(top);
+                self.layout_head();
+                let y = self.layout_rings(self.head.h + 6.0);
                 match self.tab {
                     ALARMS => self.layout_alarms(y),
                     TIMERS => self.layout_timers(y),
-                    STOPWATCH => self.layout_stopwatch(y),
                     _ => self.layout_world(y),
                 }
             }
         };
-        let view = self.h - HEADER;
-        let content = bottom + 18.0 - HEADER;
-        self.scroller().layout(content, view);
+        // The top lies over the page.
+        self.hits.extend(self.top.hits().map(|(r, h)| (r, h.unwrap_or(Hit::More), false)));
+        let view = self.h;
+        self.scroller().layout(bottom + 30.0, view);
+        self.barred = self.bar();
         if let Some((c, _)) = &mut self.confirm {
             c.layout(&self.text, self.w, self.h);
         }
@@ -399,48 +448,50 @@ impl Clock {
         }
     }
 
-    fn tabs(&self) -> [tabs::Tab<'static>; 4] {
-        [
-            tabs::Tab { label: i18n::t("plugin.clock.view.alarms"), icon: icons::alarm },
-            tabs::Tab { label: i18n::t("plugin.clock.view.timers"), icon: icons::timer },
-            tabs::Tab { label: i18n::t("plugin.clock.view.stopwatch"), icon: icons::stopwatch },
-            tabs::Tab { label: i18n::t("plugin.clock.view.world"), icon: icons::globe },
-        ]
-    }
-
-    fn tabs_rect(&self) -> R {
-        (LEFT, 10.0, (self.w - LEFT - PAD - 44.0 - 36.0).max(120.0), 32.0)
-    }
-
-    fn layout_header(&mut self) {
-        let cy = HEADER / 2.0;
-        // The last slot on the right (the window controls are on the left).
-        let end = (self.w - PAD - 28.0, cy - 16.0, 32.0, 32.0);
-        if self.page.is_some() {
-            self.hits.push(((LEFT - 6.0, cy - 16.0, 32.0, 32.0), Hit::Back, false));
-            if matches!(&self.page, Some(Page::Alarm(f)) if f.editing.is_some()) {
-                self.hits.push((end, Hit::Delete, false));
+    /// What the top of the window has now.
+    fn fill<'a>(&self, pages: &'a [(Hit, &'static str, &'static str); 3]) -> Fill<'a, Hit> {
+        let mut fill = Fill { pages, page: TABS.iter().position(|t| *t == self.tab).unwrap_or(0), ..Fill::default() };
+        match &self.page {
+            Some(p) => {
+                fill.back = Some((Hit::Back, i18n::t("plugin.clock.action.cancel")));
+                if matches!(p, Page::City(_)) {
+                    fill.search = Some((Hit::Search, i18n::t("plugin.clock.world.searchPlaceholder")));
+                    fill.searching = true;
+                }
             }
-            return;
+            None => {
+                if self.tab == TIMERS {
+                    fill.actions.push(Action::named(Hit::Tags, "ui/filter", i18n::t("plugin.clock.timers.presets")).active(self.tags.is_open()));
+                }
+                fill.actions.push(Action::named(Hit::Add, "ui/plus", i18n::t(self.add_key())));
+            }
         }
-        let tr = self.tabs_rect();
-        let tabs = self.tabs();
-        // The shared rule for a tab strip with icons: icons only in a compact
-        // window, else the labels when they fit.
-        self.tab_labels = tabs::labels_shown(&self.text, tr, &tabs, lite_ui::compact::is_compact(self.w));
-        for i in 0..4 {
-            self.hits.push((tabs::rect(tr, 4, i), Hit::Tab(i as u8), false));
+        fill
+    }
+
+    /// What a new one is called on the page.
+    fn add_key(&self) -> &'static str {
+        match self.tab {
+            ALARMS => "plugin.clock.action.newAlarm",
+            TIMERS => "plugin.clock.action.newTimer",
+            _ => "plugin.clock.action.addCity",
         }
-        if self.tab != STOPWATCH {
-            self.hits.push((end, Hit::Add, false));
+    }
+
+    /// Whether the page is scrolled so far that the top is a bar.
+    fn bar(&self) -> bool {
+        match self.page {
+            // An editor has no head: its fields go under the top at once.
+            Some(_) => self.offset() > 14.0,
+            None => top::scrolled(self.offset()),
         }
     }
 
     /// The rings, on top of every view.
     fn layout_rings(&mut self, y: f32) -> f32 {
         let mut y = y;
-        let x = PAD;
-        let w = self.w - 2.0 * PAD;
+        let x = self.pad();
+        let w = self.w - 2.0 * x;
         for (i, item) in self.rings.iter_mut().enumerate() {
             item.r = (x, y, w, RING_H);
             let stop_w = text_button(i18n::t("plugin.clock.ring.stop"), Some(lite_ui::icons::stop), ButtonKind::Primary).width(&self.text);
@@ -455,26 +506,29 @@ impl Clock {
             if let Some(r) = item.snooze_r {
                 self.hits.push((r, Hit::RingSnooze(i as u16), true));
             }
-            y += RING_H + 8.0;
-        }
-        if !self.rings.is_empty() {
-            y += 4.0;
+            y += RING_H + parts::TILE_GAP;
         }
         y
     }
 
     // ---------- Painting ----------
 
-    /// The body is painted first and the header over it: what scrolls up under
-    /// the header is covered, with no clipping layer to allocate.
+    /// The page is painted first and the top over it.
     fn paint_all(&mut self, cv: &mut Canvas) {
         let th = lite_ui::theme::current();
-        let panel = th.color("palette.panel");
-        lite_ui::glass::fill_window(cv, panel);
-        let body = self.body();
+        lite_ui::glass::fill_window(cv, th.color("palette.panel"));
         let off = self.offset();
         match self.page.take() {
             Some(p) => {
+                lite_ui::head::tone_down(cv, (0.0, -off, self.w, 330.0));
+                let title = match &p {
+                    Page::Alarm(f) if f.editing.is_some() => i18n::t("plugin.clock.editor.editAlarm"),
+                    Page::Alarm(_) => i18n::t("plugin.clock.action.newAlarm"),
+                    Page::Timer(_) => i18n::t("plugin.clock.action.newTimer"),
+                    Page::City(_) => "",
+                };
+                let (x, w) = self.column();
+                media::heading(cv, &mut self.text, x, PAGE_TOP + 20.0 - off, title, w);
                 self.paint_rings(cv, off);
                 match &p {
                     Page::Alarm(f) => self.paint_alarm_form(cv, f, off),
@@ -484,24 +538,23 @@ impl Clock {
                 self.page = Some(p);
             }
             None => {
+                self.paint_head(cv, off);
                 self.paint_rings(cv, off);
                 match self.tab {
                     ALARMS => self.paint_alarms(cv, off),
                     TIMERS => self.paint_timers(cv, off),
-                    STOPWATCH => self.paint_stopwatch(cv, off),
                     _ => self.paint_world(cv, off),
                 }
             }
         }
-        if cv.visible(0.0, 0.0, self.w, HEADER) {
-            fill_rect(cv, 0.0, 0.0, self.w, HEADER, panel);
-            self.paint_header(cv);
-        }
+        let y = if self.barred { top::H } else { 0.0 };
+        let bar = (0.0, y, self.w, self.h - y);
         if self.page.is_some() {
-            self.page_scroll.paint_bar(cv, body);
+            self.page_scroll.paint_bar(cv, bar);
         } else {
-            self.scroll[self.tab].paint_bar(cv, body);
+            self.scroll[self.tab].paint_bar(cv, bar);
         }
+        self.paint_top(cv);
         if let Some((m, _)) = &self.menu {
             m.paint(cv, &mut self.text);
         }
@@ -513,42 +566,18 @@ impl Clock {
         }
     }
 
-    fn paint_header(&mut self, cv: &mut Canvas) {
-        if !cv.visible(0.0, 0.0, self.w, HEADER) {
-            return;
-        }
-        let th = lite_ui::theme::current();
-        let cy = HEADER / 2.0;
-        let fg = th.color("palette.text");
-        let end_x = self.w - PAD - 12.0;
-        if let Some(page) = &self.page {
-            button::tool_button(cv, LEFT + 10.0, cy, 32.0, lite_ui::icons::back, fg, self.fx.get(Hit::Back));
-            let editing = matches!(page, Page::Alarm(f) if f.editing.is_some());
-            match page {
-                Page::City(c) => c.field.paint(cv, &mut self.text, c.field_r, 14.0, i18n::t("plugin.clock.world.searchPlaceholder")),
-                _ => {
-                    let title = match page {
-                        Page::Alarm(_) if editing => i18n::t("plugin.clock.editor.editAlarm"),
-                        Page::Alarm(_) => i18n::t("plugin.clock.action.newAlarm"),
-                        _ => i18n::t("plugin.clock.action.newTimer"),
-                    };
-                    let max = self.w - LEFT - PAD - 80.0;
-                    self.text.draw_fit(cv, title, LEFT + 36.0, cy + 5.5, 16.0, Weight::Medium, fg, max);
-                }
-            }
-            if editing {
-                button::tool_button(cv, end_x, cy, 32.0, icons::trash, th.color("palette.danger"), self.fx.get(Hit::Delete));
-            }
-            return;
-        }
-        let tabs = self.tabs();
-        let tr = self.tabs_rect();
+    fn paint_top(&mut self, cv: &mut Canvas) {
+        let pages = pages();
+        let fill = self.fill(&pages);
         let fx = &self.fx;
-        tabs::paint(cv, &mut self.text, tr, &tabs, self.tab, self.tab_labels, |i| fx.get(Hit::Tab(i as u8)));
-        if self.tab != STOPWATCH {
-            button::round_button(cv, end_x, cy, 32.0, lite_ui::icons::plus, self.fx.get(Hit::Add));
+        if cv.visible(0.0, 0.0, self.w, top::H) {
+            let mini = self.page.is_none().then_some(Mini { picture: None, title: &self.face.time });
+            self.top.paint(cv, &mut self.text, &fill, mini, self.barred, |h| fx.get(h), fx.get(Hit::More));
+            if let (Some(r), Some(Page::City(c))) = (self.top.field, &self.page) {
+                field::search_bar(cv, &mut self.text, r, &c.field, i18n::t("plugin.clock.world.searchPlaceholder"), fx.get(Hit::Search), fx.get(Hit::SearchClear));
+            }
         }
-        self.tags.paint_button(cv);
+        self.top.paint_menu(cv, &mut self.text, &fill, |i| fx.get(Hit::MoreRow(i as u8)));
     }
 
     fn paint_rings(&mut self, cv: &mut Canvas, off: f32) {
@@ -559,7 +588,8 @@ impl Clock {
             if !cv.visible(r.0, r.1, r.2, r.3) {
                 continue;
             }
-            fill_rrect(cv, r.0, r.1, r.2, r.3, th.num("style.control_radius") + 2.0, fade(accent, 0.16));
+            parts::tile(cv, r);
+            fill_rrect(cv, r.0, r.1, r.2, r.3, th.round(16.0), fade(accent, 0.16));
             let cy = r.1 + r.3 / 2.0;
             let icon: IconFn = if item.ring.kind == "timer" { icons::timer } else { icons::alarm };
             icon(cv, r.0 + 22.0, cy, 20.0, accent);
@@ -601,12 +631,16 @@ impl Clock {
                 None
             };
         }
+        if self.top.bar.menu_open() {
+            return self.top.bar.menu_rows().find(|(r, _)| inside(*r, x, y)).map(|(_, i)| Hit::MoreRow(i as u8));
+        }
         let off = self.offset();
-        let body = self.body();
+        // What went up under the bar is not there to press.
+        let covered = self.barred && y < top::H;
         self.hits
             .iter()
             .rev()
-            .find(|(r, _, scrolled)| if *scrolled { inside(body, x, y) && inside(*r, x, y + off) } else { inside(*r, x, y) })
+            .find(|(r, _, scrolled)| if *scrolled { !covered && inside(*r, x, y + off) } else { inside(*r, x, y) })
             .map(|h| h.1)
     }
 
@@ -619,8 +653,43 @@ impl Clock {
                 _ => None,
             };
         }
+        if let Hit::MoreRow(i) = hit {
+            return self.top.bar.menu_rows().find(|(_, k)| *k == i as usize).map(|(r, _)| r);
+        }
         let off = self.offset();
         self.hits.iter().find(|h| h.1 == hit).map(|&(r, _, s)| if s { up(r, off) } else { r })
+    }
+
+    /// Repaints the page after a scroll.
+    fn scrolled(&mut self, cx: &mut Cx<Self>) {
+        self.barred = self.bar();
+        cx.mark_area(self.id, self.body());
+    }
+
+    /// Gives the window the tint of its picture.
+    fn retint(&mut self, cx: &mut Cx<Self>) {
+        cx.set_tint(self.id, Some(self.backs.as_ref().and_then(|b| b.tint(0)).unwrap_or(OWN)));
+    }
+
+    /// `debug ...` for the screenshot tests.
+    fn debug(&mut self, cx: &mut Cx<Self>, d: &str) {
+        let (verb, arg) = d.split_once(' ').unwrap_or((d, ""));
+        match verb {
+            "hits" => lite_ui::hitmap::print(APP, self.w, self.h, |x, y| self.hit_at(x, y)),
+            "add" => self.add(cx),
+            "scroll" => {
+                if self.scroller().by(arg.parse().unwrap_or(400.0)) {
+                    self.scrolled(cx);
+                }
+            }
+            "click" => {
+                let mut at = arg.split_whitespace().filter_map(|v| v.parse::<f32>().ok());
+                let (Some(x), Some(y)) = (at.next(), at.next()) else { return };
+                self.pointer(cx, self.id, Pointer::Motion { x, y });
+                self.pointer(cx, self.id, Pointer::Press { button: BTN_LEFT, x, y });
+            }
+            _ => {}
+        }
     }
 
     /// Everything moved: lay out again and repaint the window.
@@ -643,8 +712,7 @@ impl Clock {
         match self.tab {
             ALARMS => self.open_alarm(None),
             TIMERS => self.open_timer(),
-            WORLD => self.open_city(),
-            _ => return,
+            _ => self.open_city(),
         }
         self.page_scroll.reset();
         self.relayout(cx);
@@ -664,6 +732,20 @@ impl Clock {
         match hit {
             Hit::Tab(i) => self.show_tab(cx, i as usize),
             Hit::Add => self.add(cx),
+            Hit::Tags => _ = self.tags_did(cx, Took { used: true, event: Some(TagEvent::Open), mark: None }),
+            Hit::More | Hit::MoreRow(_) => {
+                let pages = pages();
+                let fill = self.fill(&pages);
+                let chosen = match hit {
+                    Hit::MoreRow(i) => self.top.menu_action(&fill, i as usize),
+                    _ => None,
+                };
+                self.top.toggle_menu(&self.text, &fill, (self.w, self.h));
+                cx.mark(self.id);
+                if let Some(h) = chosen {
+                    self.press(cx, h);
+                }
+            }
             Hit::Back => {
                 self.page = None;
                 self.relayout(cx);
@@ -684,7 +766,7 @@ impl Clock {
                     self.change(cx, |db| store::delete_alarm(db, USER, &id));
                 }
             }
-            Hit::Alarm(_) | Hit::AlarmSwitch(_) | Hit::AlarmEdit(_) => self.press_alarms(cx, hit),
+            Hit::Alarm(_) | Hit::AlarmSwitch(_) => self.press_alarms(cx, hit),
             Hit::TimerToggle(_) | Hit::TimerExtend(_) | Hit::TimerRestart(_) | Hit::TimerDelete(_) => self.press_timers(cx, hit),
             Hit::SwMain | Hit::SwSecondary => self.press_stopwatch(cx, hit),
             Hit::CityUp(_) | Hit::CityRemove(_) => self.press_world(cx, hit),
@@ -704,15 +786,18 @@ impl Clock {
         self.page = None;
         self.confirm = None;
         self.fx.reset();
-        // The glyph caches go with the window.
+        // The glyph caches and the picture go with the window.
         self.text = Text::new();
+        self.backs = None;
     }
 
     fn open_window(&mut self, cx: &mut Cx<Self>) {
         if !self.shown {
             self.id = cx.open_window(window_spec());
-            cx.set_window_controls(self.id, Some(HEADER / 2.0));
+            cx.set_window_controls(self.id, Some(top::CY));
             self.shown = true;
+            self.backs = Backdrops::new().ok();
+            self.retint(cx);
             self.reload();
         }
     }
@@ -740,7 +825,7 @@ impl Clock {
                 next = next.min(at(t));
             }
         }
-        if self.page.is_none() && self.tab == STOPWATCH {
+        if self.page.is_none() && self.tab == TIMERS {
             if let Some(t) = self.stopwatch_wake() {
                 next = next.min(at(t));
             }
@@ -752,8 +837,17 @@ impl Clock {
     }
 }
 
+/// The pages, for the strip of the window's top.
+fn pages() -> [(Hit, &'static str, &'static str); 3] {
+    [
+        (Hit::Tab(ALARMS as u8), i18n::t("plugin.clock.view.alarms"), "ui/bell"),
+        (Hit::Tab(TIMERS as u8), i18n::t("plugin.clock.view.timers"), "ui/history"),
+        (Hit::Tab(WORLD as u8), i18n::t("plugin.clock.view.world"), "ui/globe"),
+    ]
+}
+
 fn window_spec() -> WindowSpec {
-    WindowSpec { app_id: APP, title: i18n::t("plugin.clock.app").to_string(), size: (440, 560), min_size: (340, 420) }
+    WindowSpec { app_id: APP, title: i18n::t("plugin.clock.app").to_string(), size: (980, 640), min_size: (340, 420) }
 }
 
 fn ring_item(ring: Ring) -> RingItem {
@@ -779,15 +873,9 @@ impl Clock {
     /// What the top bar's window menu offers: the views, then the view's Add.
     fn menu_list(&self) -> Vec<(Hit, MenuEntry)> {
         let shown = if self.page.is_none() { self.tab } else { usize::MAX };
-        let mut v = chrome::from_tabs(&self.tabs(), shown, |i| Hit::Tab(i as u8));
-        let add = match self.tab {
-            ALARMS => Some("plugin.clock.action.newAlarm"),
-            TIMERS => Some("plugin.clock.action.newTimer"),
-            STOPWATCH => None,
-            _ => Some("plugin.clock.action.addCity"),
-        };
-        if let Some(k) = add.filter(|_| self.page.is_none()) {
-            v.push((Hit::Add, MenuEntry::action(0, i18n::t(k), Some("ui/plus"))));
+        let mut v: Vec<(Hit, MenuEntry)> = pages().into_iter().zip(TABS).map(|((h, name, icon), t)| (h, MenuEntry::section(0, name, Some(icon), t == shown))).collect();
+        if self.page.is_none() {
+            v.push((Hit::Add, MenuEntry::action(0, i18n::t(self.add_key()), Some("ui/plus"))));
         }
         use chrome::{Spot, Title};
         chrome::arrange(v, |h| if *h == Hit::Add { Spot::new(Title::File).keys("N") } else { Spot::new(Title::View) })
@@ -830,6 +918,8 @@ impl App for Clock {
             if let Some(tab) = tab_of(msg) {
                 self.show_tab(cx, tab);
             }
+        } else if let Some(d) = msg.strip_prefix("debug ") {
+            self.debug(cx, d);
         } else if msg == "pins" {
             self.tags.reload();
             self.tags.know(&self.preset_groups);
@@ -849,6 +939,7 @@ impl App for Clock {
         self.w = w as f32;
         self.h = h as f32;
         self.menu = None;
+        self.top.bar.close_menu();
         self.layout();
         self.tags.resize((self.w, self.h));
     }
@@ -904,7 +995,11 @@ impl App for Clock {
                     cx.mark(id);
                 }
                 // The header stands for a title bar: dragging it moves the window.
-                None if y < HEADER => cx.begin_move(id),
+                None if self.top.bar.menu_open() => {
+                    self.top.bar.close_menu();
+                    cx.mark(id);
+                }
+                None if y < top::H => cx.begin_move(id),
                 None => self.blur(cx),
             },
             Pointer::Scroll { dy } => {
@@ -916,8 +1011,8 @@ impl App for Clock {
                     self.spin_wheel(cx, i, dy);
                     return;
                 }
-                if inside(self.body(), x, y) && self.scroller().by(dy) {
-                    cx.mark_area(id, self.body());
+                if self.scroller().by(dy) {
+                    self.scrolled(cx);
                 }
             }
             _ => {}
@@ -930,6 +1025,10 @@ impl App for Clock {
             return;
         }
         if self.menu.take().is_some() {
+            cx.mark(self.id);
+            return;
+        }
+        if self.top.bar.close_menu().is_some() {
             cx.mark(self.id);
             return;
         }
@@ -949,12 +1048,14 @@ impl App for Clock {
             return;
         }
         match k.code {
-            keys::code::LEFT => self.show_tab(cx, (self.tab + 3) % 4),
-            keys::code::RIGHT => self.show_tab(cx, (self.tab + 1) % 4),
+            keys::code::LEFT | keys::code::RIGHT => {
+                let at = TABS.iter().position(|t| *t == self.tab).unwrap_or(0);
+                self.show_tab(cx, TABS[(at + if k.code == keys::code::LEFT { 2 } else { 1 }) % 3]);
+            }
             _ => match (k.ch, self.tab) {
                 (Some('n' | 'N' | '+'), _) => self.add(cx),
-                (Some(' '), STOPWATCH) => self.press(cx, Hit::SwMain),
-                (Some('l' | 'L'), STOPWATCH) if self.sw.sw.running() => self.press(cx, Hit::SwSecondary),
+                (Some(' '), TIMERS) => self.press(cx, Hit::SwMain),
+                (Some('l' | 'L'), TIMERS) if self.sw.sw.running() => self.press(cx, Hit::SwSecondary),
                 _ => {}
             },
         }
@@ -970,8 +1071,10 @@ impl App for Clock {
             cx.mark(self.id);
         } else if now_ms / 60_000 != self.minute {
             self.refresh_minute();
-            if self.page.is_none() && matches!(self.tab, ALARMS | WORLD) {
-                cx.mark_area(self.id, self.body());
+            if self.page.is_none() {
+                self.layout();
+                // The timers have their own: only the bar tells the time there.
+                cx.mark_area(self.id, if self.tab == TIMERS { self.top.area() } else { self.body() });
             }
         }
         if !self.shown {
@@ -983,10 +1086,9 @@ impl App for Clock {
         }
         self.new_ring = false;
         if self.page.is_none() {
-            match self.tab {
-                TIMERS => self.tick_timers(cx, now_ms),
-                STOPWATCH => self.tick_stopwatch(cx, now_ms),
-                _ => {}
+            if self.tab == TIMERS {
+                self.tick_timers(cx, now_ms);
+                self.tick_stopwatch(cx, now_ms);
             }
         }
         if self.toast.expire(now) {
@@ -1000,7 +1102,7 @@ impl App for Clock {
         self.ringer.poll(now);
         self.mark_fades(cx);
         if self.scroller().running() {
-            cx.mark_area(self.id, self.body());
+            self.scrolled(cx);
         }
         self.plan_wake(now, now_ms);
     }
@@ -1011,6 +1113,22 @@ impl App for Clock {
 
     fn wake_in(&self) -> Option<Duration> {
         self.wake.map(|w| w.saturating_duration_since(Instant::now()))
+    }
+
+    fn fds(&self) -> Vec<std::os::fd::BorrowedFd<'_>> {
+        self.backs.iter().map(Backdrops::fd).collect()
+    }
+
+    fn fd_ready(&mut self, cx: &mut Cx<Self>, _index: usize) {
+        if self.backs.as_mut().is_some_and(Backdrops::take) {
+            self.retint(cx);
+            cx.mark(self.id);
+        }
+    }
+
+    fn theme_changed(&mut self, cx: &mut Cx<Self>) {
+        self.refresh_face();
+        self.relayout(cx);
     }
 }
 
@@ -1046,14 +1164,15 @@ fn main() {
     app::run(APP, |cx: &mut Cx<Clock>| {
         // No window yet: an id no surface has; `open_window` makes the real one.
         let id = if background { Id::MAX } else { cx.open_window(window_spec()) };
-        cx.set_window_controls(id, Some(HEADER / 2.0));
+        cx.set_window_controls(id, Some(top::CY));
+        cx.set_tint(id, Some(OWN));
         let mut tags = Pinned::new(APP, false);
         tags.icon = icons::timer;
         tags.extras = vec![("preset:", 10, i18n::t("plugin.clock.action.delete"), "ui/trash")];
         let mut c = Clock {
             id,
-            w: 440.0,
-            h: 560.0,
+            w: 980.0,
+            h: 640.0,
             text: Text::new(),
             db,
             tab,
@@ -1070,6 +1189,11 @@ fn main() {
             menu: None,
             cities: Vec::new(),
             sw: stopwatch::SwView::new(sw),
+            top: Top::default(),
+            head: Head::default(),
+            face: face::Face::default(),
+            backs: if background { None } else { Backdrops::new().ok() },
+            barred: false,
             empty: feedback::Empty::default(),
             empty_r: None,
             scroll: Default::default(),
@@ -1078,7 +1202,6 @@ fn main() {
             fx: Fades::default(),
             fx_running: false,
             pointer: (0.0, 0.0),
-            tab_labels: true,
             next_due: None,
             minute: 0,
             wake: None,

@@ -190,5 +190,9 @@
   "plugin.videos.youtube.ready": "Afspelen via YouTube is klaar",
   "plugin.videos.youtube.toolFailed": "Het YouTube-hulpmiddel kon niet worden opgehaald",
   "plugin.videos.youtube.toolVersion": "yt-dlp {v}",
-  "plugin.videos.youtube.working": "yt-dlp ophalen…"
+  "plugin.videos.youtube.working": "yt-dlp ophalen…",
+  "lite.videos.left": "Nog {n} min",
+  "lite.videos.added": "Onlangs toegevoegd",
+  "lite.videos.resume": "Hervatten",
+  "lite.videos.topics": "Onderwerpen"
 }

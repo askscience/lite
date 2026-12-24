@@ -292,5 +292,17 @@
   "plugin.reader.widget.continue": "Pokračovať v čítaní",
   "plugin.reader.widget.empty": "Žiadna rozčítaná kniha",
   "plugin.reader.widget.openLibrary": "Otvoriť knižnicu",
-  "plugin.reader.widget.unavailable": "Čítačka nie je k dispozícii"
+  "plugin.reader.widget.unavailable": "Čítačka nie je k dispozícii",
+  "lite.reader.library": "Knižnica",
+  "lite.reader.store": "Obchod",
+  "lite.reader.now": "Práve čítate",
+  "lite.reader.yours": "Vaša knižnica",
+  "lite.reader.continue": "Pokračovať",
+  "lite.reader.new": "Nová",
+  "lite.reader.chapterOf": "kapitola {n} z {total}",
+  "lite.reader.minutes": "asi {count} min",
+  "lite.reader.hours.one": "asi {count} hodina",
+  "lite.reader.hours.few": "asi {count} hodiny",
+  "lite.reader.hours.other": "asi {count} hodín",
+  "lite.reader.back": "Späť"
 }

@@ -288,5 +288,17 @@
   "plugin.reader.widget.continue": "Turpināt lasīt",
   "plugin.reader.widget.empty": "Nav iesāktas grāmatas",
   "plugin.reader.widget.openLibrary": "Atvērt bibliotēku",
-  "plugin.reader.widget.unavailable": "Lasītājs nav pieejams"
+  "plugin.reader.widget.unavailable": "Lasītājs nav pieejams",
+  "lite.reader.library": "Bibliotēka",
+  "lite.reader.store": "Veikals",
+  "lite.reader.now": "Jūs lasāt",
+  "lite.reader.yours": "Jūsu bibliotēka",
+  "lite.reader.continue": "Turpināt",
+  "lite.reader.new": "Jauna",
+  "lite.reader.chapterOf": "{n}. nodaļa no {total}",
+  "lite.reader.minutes": "apmēram {count} min",
+  "lite.reader.hours.zero": "apmēram {count} stundas",
+  "lite.reader.hours.one": "apmēram {count} stunda",
+  "lite.reader.hours.other": "apmēram {count} stundas",
+  "lite.reader.back": "Atpakaļ"
 }

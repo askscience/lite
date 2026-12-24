@@ -284,5 +284,16 @@
   "plugin.reader.widget.empty": "No book in progress",
   "plugin.reader.widget.openLibrary": "Open the library",
   "plugin.reader.widget.unavailable": "Reader not available",
-  "plugin.reader.prompt.cancel": "Cancel"
+  "plugin.reader.prompt.cancel": "Cancel",
+  "lite.reader.library": "Library",
+  "lite.reader.store": "Store",
+  "lite.reader.now": "You are reading",
+  "lite.reader.yours": "Your library",
+  "lite.reader.continue": "Continue",
+  "lite.reader.new": "New",
+  "lite.reader.chapterOf": "chapter {n} of {total}",
+  "lite.reader.minutes": "about {count} minutes",
+  "lite.reader.hours.one": "about {count} hour",
+  "lite.reader.hours.other": "about {count} hours",
+  "lite.reader.back": "Back"
 }

@@ -1,4 +1,4 @@
-//! The subscriptions rail: the smart views with their counts, then under
+//! The column of Sources: the smart views with their counts, then under
 //! SUBSCRIPTIONS the folders (a chevron folds them) with their feeds, and the
 //! feeds without a folder, each with its icon (a letter until the icon is
 //! there) and its unread count.
@@ -7,14 +7,14 @@ use std::rc::Rc;
 
 use lite_ui::canvas::{clipped, fill_rrect};
 use lite_ui::tiny_skia::{Color, FilterQuality, Pixmap, PixmapPaint, Transform};
-use lite_ui::{theme, Canvas, Text, Weight, R};
+use lite_ui::{parts, theme, Canvas, Text, Weight, R};
 
 use crate::images::{Fit, Req};
 use crate::model::{self, Scope, VIEWS};
 use crate::{icons, t, Feeds, Hit};
 
-pub const ROW_H: f32 = 34.0;
-const GAP: f32 = 1.0;
+pub const ROW_H: f32 = 36.0;
+const GAP: f32 = 2.0;
 const HEAD_H: f32 = 24.0;
 /// Each folder level moves a row right by this.
 const INDENT: f32 = 16.0;
@@ -78,7 +78,7 @@ pub fn feed_icon(cv: &mut Canvas, text: &mut Text, x: f32, y: f32, s: f32, pm: O
         Some(pm) => draw_picture(cv, pm, (x, y, s, s)),
         None => {
             let th = theme::current();
-            fill_rrect(cv, x, y, s, s, 5.0 * s / 18.0, th.color("control.search"));
+            fill_rrect(cv, x, y, s, s, 5.0 * s / 18.0, th.color("palette.soft"));
             text.draw_center(cv, letter, x + s / 2.0, (y + s / 2.0 + s * 0.58 * 0.36).round(), (s * 0.58).round(), Weight::Medium, th.color("palette.muted"));
         }
     }
@@ -87,13 +87,13 @@ pub fn feed_icon(cv: &mut Canvas, text: &mut Text, x: f32, y: f32, s: f32, pm: O
 #[allow(clippy::too_many_arguments)]
 fn paint_row(cv: &mut Canvas, text: &mut Text, r: R, depth: u8, glyph: Glyph, label: &str, count: i64, active: bool, bold: bool, hover: f32, failing: bool) {
     let th = theme::current();
-    lite_ui::data::nav_ground(cv, r, active, hover);
-    let (fg, muted) = (th.color("palette.text"), th.color("palette.muted"));
+    lite_ui::data::row_ground(cv, r, active, hover);
+    let (fg, muted) = (if active { th.accent_ink() } else { th.color("palette.text") }, th.color("palette.muted"));
     let cy = r.1 + r.3 / 2.0;
     let gx = r.0 + 10.0 + depth as f32 * INDENT;
     match glyph {
         Glyph::Icon(name) => {
-            lite_ui::icon::draw(cv, name, gx + 8.0, cy, 16.0, muted);
+            lite_ui::icon::draw(cv, name, gx + 8.0, cy, 17.0, if active { fg } else { muted });
         }
         Glyph::Chevron(open) => {
             if open {
@@ -108,14 +108,14 @@ fn paint_row(cv: &mut Canvas, text: &mut Text, r: R, depth: u8, glyph: Glyph, la
     let mut right = r.0 + r.2 - 10.0;
     if count > 0 {
         let s = count.to_string();
-        right = text.draw_right(cv, &s, right, (cy + 11.0 * 0.36).round(), 11.0, Weight::Mono, muted) - 8.0;
+        right = text.draw_right(cv, &s, right, (cy + parts::SMALL * 0.36).round(), parts::SMALL, Weight::Regular, muted) - 8.0;
     }
     if failing {
         icons::warning(cv, right - 6.5, cy, 13.0, warn_color(muted));
         right -= 13.0 + 6.0;
     }
     let weight = if active || bold { Weight::Medium } else { Weight::Regular };
-    text.draw_fit(cv, label, lx, (cy + 13.5 * 0.36).round(), 13.5, weight, fg, (right - lx).max(0.0));
+    text.draw_fit(cv, label, lx, (cy + 14.0 * 0.36).round(), 14.0, weight, fg, (right - lx).max(0.0));
 }
 
 /// LiteAura's `--warning`, else the muted color: the danger color, softened.
@@ -131,10 +131,14 @@ impl Feeds {
 
     pub fn layout_side(&mut self) {
         let mut rows = Vec::new();
-        let mut y = 8.0;
+        let mut y = 0.0;
         let podcasts = self.feeds.iter().any(|f| f.kind == "podcast");
         for (i, v) in VIEWS.iter().enumerate() {
             let n = self.view_count(i);
+            // Its own page.
+            if v.id == "starred" {
+                continue;
+            }
             if (v.id == "queue" || v.id == "downloads") && n == 0 {
                 continue;
             }
@@ -171,19 +175,20 @@ impl Feeds {
     fn side_visible(&self) -> Vec<(usize, R)> {
         let a = self.lay.side;
         let off = self.side_scroll.offset();
+        let inset = parts::SIDE_PAD;
         let mut out = Vec::new();
         for (i, row) in self.side.rows.iter().enumerate().skip(self.side.first_at(off)) {
             let y = a.1 + row.y - off;
             if y > a.1 + a.3 {
                 break;
             }
-            out.push((i, (a.0 + 8.0, y, a.2 - 16.0, row.h)));
+            out.push((i, (a.0 + inset, y, a.2 - 2.0 * inset, row.h)));
         }
         out
     }
 
     pub fn side_images(&self, reqs: &mut Vec<Req>) {
-        if !self.panes.shows(crate::Pane::Side) {
+        if !self.lay.rail {
             return;
         }
         for (i, _) in self.side_visible() {
@@ -198,6 +203,9 @@ impl Feeds {
 
     pub fn paint_side(&mut self, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
         let a = self.lay.side;
+        if self.lay.ground.2 > 0.0 {
+            parts::side_ground(cv, self.lay.ground);
+        }
         let vis = self.side_visible();
         for &(i, r) in &vis {
             let top = r.1.max(a.1);
@@ -234,7 +242,7 @@ impl Feeds {
                         paint_row(cv, text, r, 0, Glyph::Icon(view.icon), t(model::view_label(view.id)), view_counts[v], active, false, hover, false);
                     }
                     SideKind::Heading => {
-                        text.draw(cv, &t("plugin.feeds.subscriptions").to_uppercase(), r.0 + 10.0, (r.1 + 6.0 + 10.5).round(), 10.5, Weight::Mono, muted);
+                        text.draw(cv, t("plugin.feeds.subscriptions"), r.0 + 10.0, (r.1 + 15.0).round(), parts::SMALL, Weight::Medium, muted);
                     }
                     SideKind::Folder(g) => {
                         let g = &groups[g];

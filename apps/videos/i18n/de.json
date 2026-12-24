@@ -190,5 +190,9 @@
   "plugin.videos.youtube.ready": "YouTube-Wiedergabe ist bereit",
   "plugin.videos.youtube.toolFailed": "Das YouTube-Werkzeug konnte nicht geladen werden",
   "plugin.videos.youtube.toolVersion": "yt-dlp {v}",
-  "plugin.videos.youtube.working": "yt-dlp wird geladen…"
+  "plugin.videos.youtube.working": "yt-dlp wird geladen…",
+  "lite.videos.left": "Noch {n} Min.",
+  "lite.videos.added": "Zuletzt hinzugefügt",
+  "lite.videos.resume": "Fortsetzen",
+  "lite.videos.topics": "Themen"
 }

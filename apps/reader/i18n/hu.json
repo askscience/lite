@@ -284,5 +284,16 @@
   "plugin.reader.widget.continue": "Olvasás folytatása",
   "plugin.reader.widget.empty": "Nincs elkezdett könyv",
   "plugin.reader.widget.openLibrary": "Könyvtár megnyitása",
-  "plugin.reader.widget.unavailable": "Az olvasó nem érhető el"
+  "plugin.reader.widget.unavailable": "Az olvasó nem érhető el",
+  "lite.reader.library": "Könyvtár",
+  "lite.reader.store": "Bolt",
+  "lite.reader.now": "Most olvasod",
+  "lite.reader.yours": "A könyvtárad",
+  "lite.reader.continue": "Folytatás",
+  "lite.reader.new": "Új",
+  "lite.reader.chapterOf": "{n}. fejezet, összesen {total}",
+  "lite.reader.minutes": "kb. {count} perc",
+  "lite.reader.hours.one": "kb. {count} óra",
+  "lite.reader.hours.other": "kb. {count} óra",
+  "lite.reader.back": "Vissza"
 }

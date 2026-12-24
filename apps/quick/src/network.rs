@@ -51,8 +51,13 @@ fn join<const N: usize>(bits: [Option<String>; N]) -> String {
     bits.into_iter().flatten().filter(|b| !b.is_empty()).collect::<Vec<_>>().join(" · ")
 }
 
+/// Why nothing answers for the network.
+fn unavailable(s: &Status) -> String {
+    if s.reason.is_empty() { i18n::t("net.nmUnavailable").into() } else { s.reason.clone() }
+}
+
 fn manager() -> Result<Box<dyn wifi::Manager>, String> {
-    wifi::open().map_err(|s| s.reason)
+    wifi::open().map_err(|s| unavailable(&s))
 }
 
 impl NetworkMenu {
@@ -92,7 +97,7 @@ impl NetworkMenu {
         } else if let Some(w) = wired {
             join([Some(connected), Some(w.name.clone()), w.speed.map(|v| format!("{v} Mb/s"))])
         } else if !s.available {
-            if s.reason.is_empty() { i18n::t("net.nmUnavailable").into() } else { s.reason.clone() }
+            unavailable(s)
         } else if !s.present {
             i18n::t("net.noWifiHardware").into()
         } else if !s.hardware_enabled {

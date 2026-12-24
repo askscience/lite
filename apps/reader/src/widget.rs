@@ -161,7 +161,7 @@ fn fill(img: &DynamicImage, w: u32, h: u32, r: f32) -> Option<Pixmap> {
 
 /// The placeholder cover: LiteAura's `linear-gradient(160deg, hsl(hue 42%
 /// 46%), hsl(hue + 35 48% 28%))`, corners rounded.
-fn placeholder(hue: f32, w: u32, h: u32, r: f32) -> Option<Pixmap> {
+pub fn placeholder(hue: f32, w: u32, h: u32, r: f32) -> Option<Pixmap> {
     let mut pm = Pixmap::new(w.max(1), h.max(1))?;
     let (a, b) = (hsl(hue, 0.42, 0.46), hsl(hue + 35.0, 0.48, 0.28));
     // 160deg points down and a little left: the gradient line's direction.

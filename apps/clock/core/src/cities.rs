@@ -413,6 +413,24 @@ pub fn sun_elevation(lat: f64, lon: f64, when: DateTime<Utc>) -> f64 {
     90.0 - cos_zenith.clamp(-1.0, 1.0).acos().to_degrees()
 }
 
+/// The next sunrise or sunset at a place after `when`, looked for over a day, to the
+/// minute: `true` is a sunrise. `None` where the sun does neither (polar day and night).
+pub fn next_sun(lat: f64, lon: f64, when: DateTime<Utc>) -> Option<(bool, DateTime<Utc>)> {
+    let up = |min: i64| sun_elevation(lat, lon, when + chrono::Duration::minutes(min)) > -0.833;
+    let now = up(0);
+    let hit = (1..=24 * 6).map(|n| n * 10).find(|&m| up(m) != now)?;
+    let min = (hit - 9..=hit).find(|&m| up(m) != now)?;
+    Some((!now, when + chrono::Duration::minutes(min)))
+}
+
+/// The city that stands for a time zone where the user has none of their own there: the
+/// first one of the list with it.
+pub fn of_zone(tz: &str) -> Option<Place> {
+    let city = tz.rsplit('/').next()?.replace('_', " ");
+    let found = search(&city, 8);
+    found.iter().find(|p| p.tz == tz && p.lat.is_some()).cloned()
+}
+
 /// Day or night at a place: by the sun when its coordinates are known,
 /// otherwise by the local hour (07:00 to 19:00 is day).
 pub fn is_day(lat: Option<f64>, lon: Option<f64>, when: DateTime<Utc>, local_hour: u32) -> bool {
@@ -449,6 +467,22 @@ pub fn place_json(p: &Place, now: DateTime<Utc>) -> Value {
 mod tests {
     use super::*;
     use chrono::TimeZone;
+
+    #[test]
+    fn the_next_sunset_and_sunrise() {
+        let rome = of_zone("Europe/Rome").unwrap();
+        assert_eq!(rome.name, "Rome");
+        let (lat, lon) = (rome.lat.unwrap(), rome.lon.unwrap());
+        let noon = Utc.with_ymd_and_hms(2026, 12, 23, 11, 0, 0).unwrap();
+        let (rises, at) = next_sun(lat, lon, noon).unwrap();
+        assert!(!rises);
+        // 16:42 there, give or take the model's few minutes.
+        let off = at - Utc.with_ymd_and_hms(2026, 12, 23, 15, 42, 0).unwrap();
+        assert!(off.num_minutes().abs() <= 4, "{at}");
+        assert!(next_sun(lat, lon, at).unwrap().0);
+        // The sun does not rise in Tromso in December.
+        assert_eq!(next_sun(69.65, 18.96, noon), None);
+    }
 
     #[test]
     fn every_zone_in_the_list_is_known() {

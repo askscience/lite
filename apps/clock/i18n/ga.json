@@ -119,5 +119,11 @@
   "plugin.clock.widget.paused": "Ar sos",
   "plugin.clock.widget.empty": "Gan aláraim ná amadóirí",
   "plugin.clock.widget.unavailable": "Níl an Clog ar fáil",
-  "plugin.clock.editor.weekdays": "Luan,Máirt,Céad,Déar,Aoine,Sath,Domh"
+  "plugin.clock.editor.weekdays": "Luan,Máirt,Céad,Déar,Aoine,Sath,Domh",
+  "lite.clock.date": "{weekday} {day} {month}",
+  "lite.clock.weekdays": "Dé Luain,Dé Máirt,Dé Céadaoin,Déardaoin,Dé hAoine,Dé Sathairn,Dé Domhnaigh",
+  "lite.clock.months": "Eanáir,Feabhra,Márta,Aibreán,Bealtaine,Meitheamh,Iúil,Lúnasa,Meán Fómhair,Deireadh Fómhair,Samhain,Nollaig",
+  "lite.clock.sunrise": "Éirí na gréine ag {time}",
+  "lite.clock.sunset": "Luí na gréine ag {time}",
+  "lite.clock.next": "an chéad aláram eile {when}"
 }

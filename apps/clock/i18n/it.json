@@ -119,5 +119,11 @@
   "plugin.clock.widget.paused": "In pausa",
   "plugin.clock.widget.empty": "Nessuna sveglia o timer",
   "plugin.clock.widget.unavailable": "Orologio non disponibile",
-  "plugin.clock.editor.weekdays": "lun,mar,mer,gio,ven,sab,dom"
+  "plugin.clock.editor.weekdays": "lun,mar,mer,gio,ven,sab,dom",
+  "lite.clock.date": "{weekday} {day} {month}",
+  "lite.clock.weekdays": "lunedì,martedì,mercoledì,giovedì,venerdì,sabato,domenica",
+  "lite.clock.months": "gennaio,febbraio,marzo,aprile,maggio,giugno,luglio,agosto,settembre,ottobre,novembre,dicembre",
+  "lite.clock.sunrise": "Alba alle {time}",
+  "lite.clock.sunset": "Tramonto alle {time}",
+  "lite.clock.next": "prossima sveglia {when}"
 }

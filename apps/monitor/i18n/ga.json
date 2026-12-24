@@ -105,5 +105,12 @@
   "plugin.monitor.widget.disk": "Diosca",
   "plugin.monitor.widget.battery": "Ceallra",
   "plugin.monitor.widget.gpu": "GPU",
-  "lite.monitor.cancel": "Cealaigh"
+  "lite.monitor.cancel": "Cealaigh",
+  "lite.monitor.cores": "{n} croí",
+  "lite.monitor.load": "ualach {n}",
+  "lite.monitor.running": "Ag rith le {time}",
+  "lite.monitor.details": "Sonraí",
+  "lite.monitor.more": "Tuilleadh",
+  "lite.monitor.back": "Ar ais",
+  "lite.monitor.sort": "Sórtáil de réir"
 }

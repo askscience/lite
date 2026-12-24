@@ -3,10 +3,11 @@
 //!
 //! The same core (lite-reader-core: the book formats, the library store, the
 //! PDF reflow, Discover), the same translations (`i18n/`) and the same window,
-//! drawn with lite-ui: the library (a cover grid with the plugin's filters,
-//! search, sort, import and the book menu), and the reading view (the bar with
-//! contents, search, bookmark, highlights, appearance and the assistant, the
-//! pages in one or two columns or one scrolling column, the footer with the
+//! drawn with lite-ui: the library (the book being read in the head, the others
+//! as cards, with filters, search, sort, import and the book menu), the Store
+//! ([`shop`]: free books from the sources the user chooses) and the reading view
+//! (the top with contents, search, bookmark, highlights, appearance, reading
+//! aloud and the assistant, the pages in one or two columns or one scrolling column, the footer with the
 //! chapter, the page and a seekable progress line, the side panel with
 //! contents, bookmarks, highlights and search).
 //!
@@ -31,6 +32,7 @@ mod jobs;
 mod mcp;
 mod pictures;
 mod reading;
+mod shop;
 mod typeset;
 mod view;
 mod widget;
@@ -46,16 +48,18 @@ use lite_reader_core::store::{self, BookRow, ListQuery, Position};
 use lite_ui::anim::Fades;
 use lite_ui::app::{self, App, Cx, Id, Pointer, WindowSpec};
 use lite_ui::clipboard::Clipboard;
-use lite_ui::compact::Toolbar;
-use lite_ui::dialog::{Confirm, Prompt};
+use lite_ui::backdrop::Backdrops;
+use lite_ui::dialog::{Confirm, Form, Prompt};
 use lite_ui::feedback::{Empty, Toast};
 use lite_ui::field::TextField;
 use lite_ui::filechooser::{Event as ChooserEvent, FileChooser, Filter, Options};
 use lite_ui::geom::inflate;
+use lite_ui::head::Head;
 use lite_ui::menu::ContextMenu;
 use lite_ui::panes::PaneStack;
 use lite_ui::scroll::Scroll;
-use lite_ui::{i18n, Canvas, Key, Text};
+use lite_ui::top::{self, Top};
+use lite_ui::{i18n, Canvas, Key, Text, Tint};
 
 use data::{Settings, USER};
 use reading::Open;
@@ -63,6 +67,8 @@ use typeset::{Answer as TAnswer, Job as TJob};
 use worker::Worker;
 
 pub const APP: &str = "lite-reader";
+/// The voice daemon, which reads aloud.
+const VOICE: &str = "lite-voice";
 /// The place is saved this long after the page settles (LiteAura: 800 ms).
 const SAVE_DELAY: Duration = Duration::from_millis(800);
 pub const FIND_DELAY: Duration = Duration::from_millis(300);
@@ -81,6 +87,11 @@ pub fn trim_heap() {
     }
 }
 
+/// The window's own color, where no cover gives one.
+const OWN: Tint = Tint::new(45.0, 0.06);
+/// Characters read aloud at a time: the voice starts soon and stops soon.
+const PASSAGE: usize = 260;
+
 fn timing() -> bool {
     std::env::var_os("LITE_READER_TIMING").is_some()
 }
@@ -88,6 +99,29 @@ fn timing() -> bool {
 /// Starts a program on its own (it outlives the window).
 pub fn spawn_detached(prog: &str, arg: &Path) {
     let _ = std::process::Command::new("sh").arg("-c").arg(r#"setsid "$0" "$1" >/dev/null 2>&1 &"#).arg(prog).arg(arg).status();
+}
+
+/// The window's pages.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Page {
+    Library,
+    Store,
+}
+
+/// The book is read aloud by the voice daemon, a passage at a time.
+#[derive(Default)]
+pub struct Aloud {
+    /// Where the next passage begins.
+    at: u32,
+    /// A passage is being spoken; else it waits for its chapter to be laid out.
+    speaking: bool,
+}
+
+impl Aloud {
+    /// From the page the book opens at.
+    pub fn later() -> Aloud {
+        Aloud { at: u32::MAX, speaking: false }
+    }
 }
 
 /// The bar's actions.
@@ -103,6 +137,8 @@ pub enum Act {
     Appearance,
     Assistant,
     Original,
+    Aloud,
+    AddCatalog,
 }
 
 /// The side panel's tabs (LiteAura's order).
@@ -137,7 +173,18 @@ pub enum Hit {
     More,
     MoreRow(u8),
     Back,
-    Filter(u8),
+    Go(Page),
+    /// The search button of the top.
+    Find,
+    HeadAct(u8),
+    /// The head of the library, beside its actions.
+    HeadArea,
+    /// The filters and the order (the lists, in the Store).
+    View,
+    ShopSource(u8),
+    ShopNav(u16),
+    ShopItem(u32),
+    ShopMore,
     LibSearch,
     LibSearchClear,
     Card(usize),
@@ -177,6 +224,7 @@ pub struct Footnote {
 
 pub enum Ask {
     Remove { id: String, file: bool },
+    Catalog(String),
     /// A PDF not reflowed yet: reflow it, or open it in the PDF app.
     Reflow(Box<BookRow>),
 }
@@ -189,12 +237,19 @@ pub enum PromptFor {
 pub enum Dialog {
     Confirm(Confirm, Ask),
     Prompt(Prompt, PromptFor),
+    /// A catalogue to add to the Store.
+    Catalog(Box<Form>),
 }
 
 pub enum MenuFor {
     Card(String),
+    /// Filters, order and the rescan.
+    View,
     Sort,
     Assistant,
+    ShopView,
+    ShopItem(usize),
+    Catalog(String, String),
     AskSel(String),
     Highlight(String),
 }
@@ -218,6 +273,10 @@ pub mod cmd {
     pub const COPY: u32 = 41;
     pub const DELETE_HL: u32 = 42;
     pub const COLOR: u32 = 50;
+    pub const FILTER: u32 = 60;
+    pub const RESCAN: u32 = 70;
+    pub const LANGUAGES: u32 = 71;
+    pub const LIST: u32 = 100;
 }
 
 /// LiteAura's sort keys, in its order.
@@ -251,8 +310,11 @@ pub struct Reader {
     pub typeset: Worker<TJob, TAnswer>,
     pub pictures: pictures::Pictures,
     pub gen: u64,
+    pub page: Page,
     // The library.
     pub books: Vec<BookRow>,
+    /// The book of the head, in `books`.
+    pub hero: Option<usize>,
     pub has_papers: bool,
     pub filter: usize,
     pub sort: usize,
@@ -261,8 +323,12 @@ pub struct Reader {
     pub lib_scroll: Scroll,
     pub scanning: bool,
     pub importing: bool,
+    pub shop: shop::Shop,
     // The book.
     pub open: Option<Open>,
+    pub aloud: Option<Aloud>,
+    /// The color of the open book's cover.
+    pub book_tint: Option<Tint>,
     /// A PDF being reflowed: its row, pages done and in all, since when.
     pub reflowing: Option<(BookRow, usize, usize, Instant)>,
     pub panel: Option<Tab>,
@@ -273,7 +339,12 @@ pub struct Reader {
     pub appearance: bool,
     pub footnote: Option<Footnote>,
     // Chrome.
-    pub bar: Toolbar<Act>,
+    pub top: Top<Hit>,
+    pub head: Head,
+    pub backs: Option<Backdrops>,
+    /// The cover the head shows: another one takes its place whole.
+    pub head_shown: String,
+    pub was_barred: bool,
     pub lay: view::Lay,
     pub fx: Fades<Hit>,
     pub menu: Option<(ContextMenu, MenuFor)>,
@@ -298,10 +369,6 @@ pub struct Reader {
 
 impl Reader {
     fn new(id: Id, db: Db, started: Instant) -> Reader {
-        let mut bar = Toolbar::new(lite_ui::compact::Align::End);
-        bar.gap = 2.0;
-        bar.icon_w = 34.0;
-        bar.icon_size = 18.0;
         let settings = Settings::load(&db);
         Reader {
             id,
@@ -314,7 +381,9 @@ impl Reader {
             typeset: Worker::spawn("reader-typeset", typeset::State::new, typeset::work),
             pictures: pictures::Pictures::new(),
             gen: 0,
+            page: Page::Library,
             books: Vec::new(),
+            hero: None,
             has_papers: false,
             filter: 0,
             sort: 0,
@@ -323,7 +392,10 @@ impl Reader {
             lib_scroll: Scroll::default(),
             scanning: false,
             importing: false,
+            shop: shop::Shop::new(),
             open: None,
+            aloud: None,
+            book_tint: None,
             reflowing: None,
             panel: None,
             panel_scroll: Scroll::default(),
@@ -332,7 +404,11 @@ impl Reader {
             nav: PaneStack::new(&[Pane::Book, Pane::Panel]),
             appearance: false,
             footnote: None,
-            bar,
+            top: Top::default(),
+            head: Head::default(),
+            backs: Backdrops::new().ok(),
+            head_shown: String::new(),
+            was_barred: false,
             lay: view::Lay::default(),
             fx: Fades::default(),
             menu: None,
@@ -369,7 +445,12 @@ impl Reader {
     pub fn load_library(&mut self, cx: &mut Cx<Self>) {
         let q = ListQuery { q: Some(self.query.text().to_string()).filter(|s| !s.trim().is_empty()), sort: Some(SORTS[self.sort].0.to_string()), filter: Some(FILTERS[self.filter].to_string()), limit: None };
         match store::list(&self.db, USER, &q) {
-            Ok(rows) => self.books = rows,
+            Ok(rows) => {
+                // The head has the book being read, or the one opened last.
+                let plain = self.filter == 0 && self.query.is_empty();
+                self.hero = plain.then(|| view::hero_of(&rows)).flatten();
+                self.books = rows;
+            }
             Err(e) => {
                 eprintln!("{APP}: library: {e}");
                 self.toast(cx, t("plugin.reader.toast.loadFailed").to_string(), true);
@@ -379,6 +460,144 @@ impl Reader {
         if self.open.is_none() {
             self.relayout(cx);
         }
+    }
+
+    /// Shows one of the window's pages.
+    pub fn show_page(&mut self, cx: &mut Cx<Self>, page: Page) {
+        self.query.focused = false;
+        self.shop.query.focused = false;
+        if self.page != page {
+            self.page = page;
+            if page == Page::Store {
+                self.open_shop();
+            }
+        }
+        self.close_popups();
+        self.load_library(cx);
+    }
+
+    /// The search field of the page.
+    pub fn page_field(&mut self) -> &mut TextField {
+        if self.page == Page::Store { &mut self.shop.query } else { &mut self.query }
+    }
+
+    /// Gives the window the color of what it shows.
+    pub fn retint(&mut self, cx: &mut Cx<Self>) {
+        let tint = if self.open.is_some() {
+            self.book_tint
+        } else if self.page == Page::Library {
+            let shown = self.hero.and_then(|i| self.books.get(i)).filter(|b| b.has_cover).map(|b| format!("{}:{}", b.id, b.mtime)).unwrap_or_default();
+            if shown != self.head_shown {
+                self.head_shown = shown;
+                if let Some(b) = &mut self.backs {
+                    b.forget(0);
+                }
+            }
+            self.backs.as_ref().filter(|_| !self.head_shown.is_empty()).and_then(|b| b.tint(0))
+        } else {
+            None
+        };
+        cx.set_tint(self.id, Some(tint.unwrap_or(OWN)));
+    }
+
+    /// The open book's color, as soon as its cover is here.
+    fn tint_book(&mut self, cx: &mut Cx<Self>) {
+        if self.book_tint.is_some() {
+            return;
+        }
+        let Some(b) = self.open.as_ref().map(|o| o.row.clone()).filter(|b| b.has_cover) else { return };
+        let key = view::mini_key(&b);
+        if let Some(pm) = self.pictures.cover(&key, Path::new(&b.path)) {
+            self.book_tint = Some(Tint::of_picture(&pm));
+            self.retint(cx);
+            cx.mark(self.id);
+        }
+    }
+
+    // ---------- Reading aloud ----------
+
+    /// Starts or stops reading aloud from the page on screen.
+    pub fn toggle_aloud(&mut self, cx: &mut Cx<Self>) {
+        if self.aloud.is_some() {
+            self.stop_aloud();
+        } else {
+            let installed = std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(VOICE).is_file()));
+            if !installed {
+                return self.toast(cx, t("plugin.reader.tts.unavailable").to_string(), true);
+            }
+            self.aloud = Some(Aloud { at: self.open.as_ref().map_or(0, |o| o.offset), speaking: false });
+            self.speak(cx);
+        }
+        cx.mark_area(self.id, self.top.area());
+    }
+
+    pub fn stop_aloud(&mut self) {
+        if self.aloud.take().is_some_and(|a| a.speaking) {
+            lite_core::bus::send(VOICE, "stop");
+        }
+    }
+
+    /// Hands the next passage to the voice; the page follows it.
+    fn speak(&mut self, cx: &mut Cx<Self>) {
+        let g = self.lay.page;
+        let (Some(a), Some(o)) = (&mut self.aloud, &mut self.open) else { return };
+        a.speaking = false;
+        // Pages with nothing to say (a picture) are passed over; their chapter may not be
+        // laid out yet, and then its coming goes on from here.
+        while let Some(l) = o.cur().cloned() {
+            if a.at >= l.chapter.len {
+                if o.chapter + 1 >= o.chapters() {
+                    self.aloud = None;
+                    cx.mark(self.id);
+                    return;
+                }
+                a.at = 0;
+                let next = o.chapter + 1;
+                o.go(&g, next, 0);
+                o.save_due = Some(Instant::now() + SAVE_DELAY);
+                self.want();
+                self.mark_book(cx);
+                return self.speak_when_laid(cx);
+            }
+            if g.paged && (a.at < l.page_offset(o.page) || l.page_of(a.at) >= o.page + g.cols.max(1)) || !g.paged && l.layout.line_of(a.at).is_some_and(|i| l.layout.lines[i].y > o.scroll + g.area.3 * 0.7) {
+                let ch = o.chapter;
+                o.go(&g, ch, a.at);
+                o.save_due = Some(Instant::now() + SAVE_DELAY);
+                cx.mark(self.id);
+            }
+            let page_end = if g.paged { l.pages.get(o.page + g.cols.max(1)).map(|_| l.page_offset(o.page + g.cols.max(1))) } else { None };
+            let (text, next) = reading::passage(&l.layout, a.at, page_end.unwrap_or(l.chapter.len).max(a.at + 1), PASSAGE);
+            a.at = next;
+            if text.trim().is_empty() {
+                continue;
+            }
+            a.speaking = true;
+            lite_core::bus::send_or_start(VOICE, &format!("speak {APP} {}", text.trim()));
+            return;
+        }
+    }
+
+    /// The next chapter is often laid out already.
+    fn speak_when_laid(&mut self, cx: &mut Cx<Self>) {
+        if self.open.as_ref().is_some_and(|o| o.cur().is_some()) {
+            self.speak(cx);
+        }
+    }
+
+    /// A `voice ...` message of the daemon.
+    fn voice(&mut self, cx: &mut Cx<Self>, msg: &str) {
+        if self.aloud.is_none() {
+            return;
+        }
+        if msg == "spoken" {
+            self.speak(cx);
+        } else if let Some(e) = msg.strip_prefix("error ") {
+            self.aloud = None;
+            if !e.starts_with("cancelled") {
+                self.toast(cx, t("plugin.reader.tts.failed").to_string(), true);
+            }
+        }
+        cx.mark_area(self.id, self.top.area());
     }
 
     pub fn rescan(&mut self, force: bool) {
@@ -456,6 +675,8 @@ impl Reader {
         let title = view::row_title(&o.row);
         cx.set_title(self.id, &title);
         self.open = Some(o);
+        self.book_tint = None;
+        self.tint_book(cx);
         self.panel = None;
         self.nav.reset();
         self.find.set("");
@@ -474,6 +695,7 @@ impl Reader {
 
     /// Back to the library: the place is saved, the book's memory goes.
     pub fn close_book(&mut self, cx: &mut Cx<Self>, show_library: bool) {
+        self.stop_aloud();
         if self.open.is_some() {
             self.save_place(true);
             self.open = None;
@@ -495,7 +717,7 @@ impl Reader {
         self.appearance = false;
         self.footnote = None;
         self.menu = None;
-        self.bar.close_menu();
+        self.top.bar.close_menu();
         self.fx.reset();
     }
 
@@ -562,6 +784,8 @@ impl Reader {
     /// The place moved: repaint the book, keep the neighbours laid out, save soon.
     pub fn moved(&mut self, cx: &mut Cx<Self>) {
         self.footnote = None;
+        // Another page than the one read aloud: the user went on alone.
+        self.stop_aloud();
         if let Some(o) = self.open.as_mut() {
             o.save_due = Some(Instant::now() + SAVE_DELAY);
         }
@@ -799,6 +1023,12 @@ impl Reader {
                                 }
                                 self.relayout_panel();
                                 self.mark_book(cx);
+                                if let Some(a) = self.aloud.as_mut().filter(|a| !a.speaking) {
+                                    if a.at == u32::MAX {
+                                        a.at = self.open.as_ref().map_or(0, |o| o.offset);
+                                    }
+                                    self.speak(cx);
+                                }
                             }
                         }
                         Err(e) => {
@@ -972,6 +1202,11 @@ impl Reader {
             } else {
                 self.load_library(cx);
             }
+        } else if let Some(v) = msg.strip_prefix("voice ") {
+            self.voice(cx, v);
+        } else if msg == "store" || msg == "library" {
+            self.close_book(cx, false);
+            self.show_page(cx, if msg == "store" { Page::Store } else { Page::Library });
         } else if let Some(d) = msg.strip_prefix("debug ") {
             input::debug(self, cx, d);
         } else {
@@ -981,7 +1216,7 @@ impl Reader {
 
     /// Something is loading that the user waits for (a spinner turns).
     pub fn waiting(&self) -> bool {
-        self.reflowing.is_some() || self.open.as_ref().is_some_and(|o| o.error.is_none() && o.cur().is_none())
+        self.reflowing.is_some() || self.in_shop() && self.shop.waiting() || self.open.as_ref().is_some_and(|o| o.error.is_none() && o.cur().is_none())
     }
 }
 
@@ -996,6 +1231,7 @@ pub fn parse_location(s: &str) -> Option<(usize, u32)> {
 /// What a row of the top bar's window menu does.
 #[derive(Clone, Copy)]
 enum MenuKey {
+    Go(Page),
     Filter(u8),
     Sort(u8),
     Act(Act),
@@ -1005,27 +1241,28 @@ impl Reader {
     /// The top bar's window menu: the library's filters, or the book's
     /// actions; then the bar's actions.
     fn menu_list(&self) -> Vec<(MenuKey, lite_ui::chrome::MenuEntry)> {
-        let mut v = if self.open.is_none() {
-            lite_ui::chrome::from_tabs(&view::filter_tabs(self), self.filter, |i| MenuKey::Filter(i as u8))
-        } else {
-            Vec::new()
-        };
         use lite_ui::chrome::{MenuEntry, Spot, Title};
+        let mut v: Vec<(MenuKey, MenuEntry)> = Vec::new();
         if self.open.is_none() {
+            v.extend(view::pages().into_iter().map(|(p, name, icon)| (MenuKey::Go(p), MenuEntry::section(0, name, Some(icon), self.page == p))));
+        }
+        if self.open.is_none() && self.page == Page::Library {
+            v.extend(view::filters(self).into_iter().map(|(i, name)| (MenuKey::Filter(i as u8), MenuEntry::action(0, name, None).on(i == self.filter))));
             v.extend(SORTS.iter().enumerate().map(|(i, (_, k))| (MenuKey::Sort(i as u8), MenuEntry::action(0, t(k), None).on(i == self.sort))));
         }
-        // The bar's Sort opens the same choices.
-        v.extend(lite_ui::chrome::from_actions(&view::actions(self)).into_iter().filter(|(a, _)| *a != Act::Sort).map(|(a, e)| (MenuKey::Act(a), e)));
+        v.extend(lite_ui::chrome::from_actions(&view::actions(self)).into_iter().map(|(a, e)| (MenuKey::Act(a), e)));
         lite_ui::chrome::arrange(v, |k| match k {
+            MenuKey::Go(_) => Spot::new(Title::View),
+            MenuKey::Filter(0) => Spot::new(Title::View).line(),
             MenuKey::Filter(_) => Spot::new(Title::View),
             MenuKey::Sort(0) => Spot::new(Title::View).line(),
             MenuKey::Sort(_) => Spot::new(Title::View),
             MenuKey::Act(a) => match a {
                 Act::Import => Spot::new(Title::File).keys("Ctrl+O"),
-                Act::Rescan | Act::Original => Spot::new(Title::File),
+                Act::Rescan | Act::Original | Act::AddCatalog => Spot::new(Title::File),
                 Act::Search => Spot::new(Title::Edit).keys("Ctrl+F"),
                 Act::Bookmark => Spot::new(Title::Edit).keys("Ctrl+D"),
-                Act::Assistant => Spot::new(Title::Tools),
+                Act::Assistant | Act::Aloud => Spot::new(Title::Tools),
                 Act::Contents | Act::Highlights | Act::Appearance | Act::Sort => Spot::new(Title::View),
             },
         })
@@ -1039,6 +1276,7 @@ impl App for Reader {
 
     fn window_menu_run(&mut self, cx: &mut Cx<Self>, _id: Id, action: u32) {
         match lite_ui::chrome::pick(self.menu_list(), action) {
+            Some(MenuKey::Go(p)) => self.show_page(cx, p),
             Some(MenuKey::Filter(i)) => {
                 self.filter = i as usize;
                 self.lib_scroll.reset();
@@ -1079,6 +1317,7 @@ impl App for Reader {
         match &mut self.dialog {
             Some(Dialog::Confirm(c, _)) => c.layout(&self.text, self.w, self.h),
             Some(Dialog::Prompt(p, _)) => p.layout(&self.text, self.w, self.h),
+            Some(Dialog::Catalog(f)) => f.layout(&self.text, self.w, self.h),
             None => {}
         }
         self.close_popups();
@@ -1090,6 +1329,7 @@ impl App for Reader {
     }
 
     fn close_requested(&mut self, cx: &mut Cx<Self>, _id: Id) {
+        self.stop_aloud();
         self.save_place(true);
         // The last save goes before the process ends.
         let t = Instant::now();
@@ -1133,8 +1373,8 @@ impl App for Reader {
                 cx.mark_area(self.id, inflate(r, 2.0));
             }
         }
-        if self.lib_scroll.running() {
-            cx.mark_area(self.id, self.lay.body);
+        if self.open.is_none() && (self.lib_scroll.running() || self.shop.scroll.running()) {
+            self.scrolled(cx);
         }
         if self.panel_scroll.running() {
             cx.mark_area(self.id, self.lay.panel);
@@ -1175,6 +1415,7 @@ impl App for Reader {
     fn animating(&self, _id: Id) -> bool {
         self.fx.current().is_some()
             || self.lib_scroll.running()
+            || self.shop.scroll.running()
             || self.panel_scroll.running()
             || self.nav.running()
             || self.chooser.as_ref().is_some_and(|fc| fc.animating())
@@ -1189,7 +1430,8 @@ impl App for Reader {
     }
 
     fn fds(&self) -> Vec<std::os::fd::BorrowedFd<'_>> {
-        let mut v = vec![self.typeset.fd(), self.jobs.fd(), self.pictures.fd()];
+        let mut v = vec![self.typeset.fd(), self.jobs.fd(), self.pictures.fd(), self.shop.jobs.fd(), self.shop.covers.fd()];
+        v.extend(self.backs.iter().map(Backdrops::fd));
         if let Some(c) = &self.clip {
             v.push(c.fd());
             v.extend(c.paste_fd());
@@ -1198,19 +1440,39 @@ impl App for Reader {
     }
 
     fn fd_ready(&mut self, cx: &mut Cx<Self>, index: usize) {
+        // The heads' pictures stand between the workers and the clipboard.
+        let index = match (index, self.backs.is_some()) {
+            (5, true) => {
+                if self.backs.as_mut().is_some_and(Backdrops::take) {
+                    self.retint(cx);
+                    cx.mark(self.id);
+                }
+                return;
+            }
+            (i, true) if i > 5 => i - 1,
+            (i, _) => i,
+        };
         match index {
             0 => self.typeset_answers(cx),
             1 => self.job_answers(cx),
             2 => {
                 if self.pictures.take() {
                     if self.open.is_some() {
+                        self.tint_book(cx);
+                        cx.mark_area(self.id, self.lay.header);
                         cx.mark_area(self.id, self.lay.page.area);
                     } else {
                         cx.mark_area(self.id, self.lay.body);
                     }
                 }
             }
-            3 => {
+            3 => self.shop_answers(cx),
+            4 => {
+                if self.shop.take_covers() && self.in_shop() {
+                    cx.mark(self.id);
+                }
+            }
+            5 => {
                 if let Some(c) = self.clip.as_mut() {
                     c.dispatch();
                 }
@@ -1241,11 +1503,11 @@ fn main() {
         return widget::run();
     }
     // `lite-reader [file …]`, or a message (`open <id> [chapter:offset]`, `show`,
-    // `debug …`): a running window gets it; otherwise this one starts with it.
+    // `store`, `debug …`): a running window gets it; otherwise this one starts with it.
     let cwd = std::env::current_dir().unwrap_or_default();
     let mut cmds: Vec<String> = Vec::new();
     for a in &args {
-        let known = ["open ", "debug ", "path "].iter().any(|p| a.starts_with(p)) || a == "show" || a == "refresh";
+        let known = ["open ", "debug ", "path "].iter().any(|p| a.starts_with(p)) || ["show", "refresh", "store", "library"].contains(&a.as_str());
         if known {
             cmds.push(a.clone());
         } else {
@@ -1265,8 +1527,8 @@ fn main() {
         std::process::exit(1);
     });
     app::run(APP, |cx: &mut Cx<Reader>| {
-        let id = cx.open_window(WindowSpec { app_id: APP, title: t("plugin.reader.appName").to_string(), size: (960, 680), min_size: (320, 360) });
-        cx.set_window_controls(id, Some(view::HEADER / 2.0));
+        let id = cx.open_window(WindowSpec { app_id: APP, title: t("plugin.reader.appName").to_string(), size: (980, 640), min_size: (320, 360) });
+        cx.set_window_controls(id, Some(top::CY));
         let mut me = Reader::new(id, db, started);
         me.clip = Clipboard::connect();
         me.load_library(cx);

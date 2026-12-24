@@ -190,5 +190,9 @@
   "plugin.videos.youtube.ready": "YouTube'i esitus on valmis",
   "plugin.videos.youtube.toolFailed": "YouTube'i tööriista ei õnnestunud hankida",
   "plugin.videos.youtube.toolVersion": "yt-dlp {v}",
-  "plugin.videos.youtube.working": "yt-dlp laadimine…"
+  "plugin.videos.youtube.working": "yt-dlp laadimine…",
+  "lite.videos.left": "Jäänud {n} min",
+  "lite.videos.added": "Hiljuti lisatud",
+  "lite.videos.resume": "Jätka",
+  "lite.videos.topics": "Teemad"
 }

@@ -108,36 +108,97 @@ pub fn blend_scaled(cv: &mut Canvas, pm: PixmapRef, r: R, opacity: f32) {
     let (fx, fy) = (pw as f32 / w, ph as f32 / h);
     let (x0, x1) = ((left.floor() as i32).max(0), ((left + w).ceil() as i32).min(cv.raw_width() as i32));
     let (y0, y1) = ((top.floor() as i32).max(0), ((top + h).ceil() as i32).min(cv.raw_height() as i32));
+    if x0 >= x1 {
+        return;
+    }
     // The pixel before a place, and the weight of the one after it (0 to 256).
     let at = |v: f32| {
-        let v = (v + 0.5).max(0.0);
-        (v as i32 - 1, (v.fract() * 256.0) as u32)
+        let v = v + 0.5;
+        if v <= 0.0 { (-1, 0) } else { (v as i32 - 1, ((v - v as i32 as f32) * 256.0) as u32) }
     };
     let stride = cv.raw_width() as usize * 4;
     let src = pm.data();
-    // Nothing is around the picture: its edges stay smooth.
-    let texel = |x: i32, y: i32, c: usize| if x < 0 || y < 0 || x >= pw || y >= ph { 0 } else { src[((y * pw + x) * 4) as usize + c] as u32 };
     let data = cv.data_mut();
+    // Nothing is around the picture: its edges stay smooth.
+    let row = |j: i32| if j < 0 || j >= ph { &[][..] } else { &src[(j * pw * 4) as usize..][..pw as usize * 4] };
     for y in y0..y1 {
         let (j, wy) = at((y as f32 + 0.5 - top) * fy);
-        for x in x0..x1 {
-            let (i, wx) = at((x as f32 + 0.5 - left) * fx);
-            let mix = |c: usize| {
-                let a = texel(i, j, c) * (256 - wx) + texel(i + 1, j, c) * wx;
-                let b = texel(i, j + 1, c) * (256 - wx) + texel(i + 1, j + 1, c) * wx;
-                (((a * (256 - wy) + b * wy) >> 16) * k) >> 8
-            };
-            let a = mix(3);
-            if a == 0 {
+        let (up, down) = (row(j), row(j + 1));
+        let line = &mut data[y as usize * stride + x0 as usize * 4..][..(x1 - x0) as usize * 4];
+        let mut u = (x0 as f32 + 0.5 - left) * fx;
+        for d in line.as_chunks_mut::<4>().0 {
+            let (i, wx) = at(u);
+            u += fx;
+            let (a, b, c, e) = (texel(up, i), texel(up, i + 1), texel(down, i), texel(down, i + 1));
+            if a | b | c | e == 0 {
                 continue;
             }
-            let d = &mut data[y as usize * stride + x as usize * 4..][..4];
-            for (c, d) in d.iter_mut().enumerate() {
-                let v = if c == 3 { a } else { mix(c) };
-                *d = (v + (*d as u32 * (255 - a) + 127) / 255).min(255) as u8;
+            let low = mix_pair(mix_pair(a & PAIR, b & PAIR, wx), mix_pair(c & PAIR, e & PAIR, wx), wy);
+            let high = mix_pair(mix_pair((a >> 8) & PAIR, (b >> 8) & PAIR, wx), mix_pair((c >> 8) & PAIR, (e >> 8) & PAIR, wx), wy);
+            lay(d, low, high, k);
+        }
+    }
+}
+
+/// Lays `pm`, made at the device size, on whole pixels at an opacity: its corner goes to the
+/// pixel nearest to logical (`x`, `y`). For what comes and goes as one picture.
+pub fn blend_faded(cv: &mut Canvas, pm: PixmapRef, x: f32, y: f32, opacity: f32) {
+    let k = (opacity.clamp(0.0, 1.0) * 256.0) as u32;
+    let (ox, oy) = cv.origin();
+    let (x, y) = (cv.dev(x) - ox, cv.dev(y) - oy);
+    let (pw, ph) = (pm.width() as i32, pm.height() as i32);
+    let (w, h) = (cv.raw_width() as i32, cv.raw_height() as i32);
+    let (x0, x1) = (x.max(0), (x + pw).min(w));
+    if x0 >= x1 || k == 0 {
+        return;
+    }
+    let n = (x1 - x0) as usize * 4;
+    let (src, data) = (pm.data(), cv.data_mut());
+    for to in y.max(0)..(y + ph).min(h) {
+        let from = (((to - y) * pw + x0 - x) * 4) as usize;
+        let at = ((to * w + x0) * 4) as usize;
+        for (d, s) in data[at..at + n].as_chunks_mut::<4>().0.iter_mut().zip(src[from..from + n].as_chunks::<4>().0) {
+            let s = u32::from_le_bytes(*s);
+            if s != 0 {
+                lay(d, s & PAIR, (s >> 8) & PAIR, k);
             }
         }
     }
+}
+
+/// The pixel `i` of a row; nothing is outside of it.
+#[inline(always)]
+fn texel(row: &[u8], i: i32) -> u32 {
+    let row = row.as_chunks::<4>().0;
+    if (i as u32 as usize) < row.len() { u32::from_le_bytes(row[i as u32 as usize]) } else { 0 }
+}
+
+/// Lays one pixel, red with blue and green with alpha, at `k` of 256 over `d`.
+#[inline(always)]
+fn lay(d: &mut [u8; 4], mut low: u32, mut high: u32, k: u32) {
+    if k < 256 {
+        low = ((low * k) >> 8) & PAIR;
+        high = ((high * k) >> 8) & PAIR;
+    }
+    // 256 for a clear pixel, 0 for a whole one: a whole ground stays whole.
+    let keep = 256 - (high >> 16) - (high >> 23);
+    let under = u32::from_le_bytes(*d);
+    low += (((under & PAIR) * keep + HALF) >> 8) & PAIR;
+    high += ((((under >> 8) & PAIR) * keep + HALF) >> 8) & PAIR;
+    *d = (low | (high << 8)).to_le_bytes();
+}
+
+/// Two bytes of a pixel in one word, with room for a product beside each.
+const PAIR: u32 = 0x00ff_00ff;
+
+/// A half in both.
+const HALF: u32 = 0x0080_0080;
+
+/// From `a` to `b` by `w` of 256, both bytes of the pair with one product: what the words
+/// lose on the way they have again in the sum.
+#[inline(always)]
+fn mix_pair(a: u32, b: u32, w: u32) -> u32 {
+    ((a << 8).wrapping_add(b.wrapping_sub(a).wrapping_mul(w)) >> 8) & PAIR
 }
 
 /// Reads a drawing; the fonts of the system are looked up only for one with text.
@@ -216,6 +277,21 @@ mod tests {
         let pm = lay((5.0, 5.0, 12.0, 12.0), 0.5, 2.0);
         assert_eq!((a(&pm, 9, 20), a(&pm, 34, 20)), (0, 0));
         assert!((125..130).contains(&a(&pm, 20, 20)), "{}", a(&pm, 20, 20));
+        // On a whole ground every pixel stays whole, whatever the picture lets through.
+        let mut pm = Pixmap::new(40, 40).unwrap();
+        pm.data_mut().fill(255);
+        let mut soft = Pixmap::new(16, 16).unwrap();
+        for (i, p) in soft.data_mut().chunks_exact_mut(4).enumerate() {
+            p.copy_from_slice(&[i as u8 / 2, 0, i as u8, i as u8]);
+        }
+        blend_scaled(&mut Canvas::new(pm.as_mut(), 0, 0, 40, 40), soft.as_ref(), (3.3, 4.6, 17.0, 17.0), 0.78);
+        assert!(pm.data().chunks_exact(4).all(|p| p[3] == 255 && p[2] == 255));
+        // The same as one picture on whole pixels: here a quarter is left of the ground.
+        let mut pm = Pixmap::new(40, 40).unwrap();
+        pm.data_mut().fill(100);
+        blend_faded(&mut Canvas::new(pm.as_mut(), 0, 0, 40, 40), icon.as_ref(), 34.6, -3.0, 0.75);
+        assert_eq!((a(&pm, 34, 3), a(&pm, 35, 7)), (100, 100));
+        assert!((214..218).contains(&a(&pm, 35, 3)) && (214..218).contains(&a(&pm, 39, 6)), "{}", a(&pm, 35, 3));
         // Partly outside is no error.
         lay((-5.0, 35.0, 12.0, 12.0), 1.0, 1.0);
     }

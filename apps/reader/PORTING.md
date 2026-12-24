@@ -149,5 +149,6 @@ under the same keys. 167 keys are used by the old web interface.
   flat text) and the progress is `bookProgress` (chapters weighted by their
   length), so the store, the MCP tools and the window agree with LiteAura on
   every place.
-- Discover (the page with Gutenberg, Standard Ebooks, catalogues and arXiv)
-  is not in the window; the MCP tools use the same core.
+- Discover is the window's Store (`src/shop.rs`), on the same core as the MCP
+  tools; following arXiv categories is in the tools only.
+- Reading aloud is in the window, through lite-voice (`Reader::speak`).

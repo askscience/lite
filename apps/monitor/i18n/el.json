@@ -105,5 +105,12 @@
   "plugin.monitor.widget.disk": "Δίσκος",
   "plugin.monitor.widget.battery": "Μπαταρία",
   "plugin.monitor.widget.gpu": "GPU",
-  "lite.monitor.cancel": "Άκυρο"
+  "lite.monitor.cancel": "Άκυρο",
+  "lite.monitor.cores": "{n} πυρήνες",
+  "lite.monitor.load": "φόρτος {n}",
+  "lite.monitor.running": "Εκτελείται εδώ και {time}",
+  "lite.monitor.details": "Λεπτομέρειες",
+  "lite.monitor.more": "Περισσότερα",
+  "lite.monitor.back": "Πίσω",
+  "lite.monitor.sort": "Ταξινόμηση κατά"
 }

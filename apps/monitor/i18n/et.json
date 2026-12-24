@@ -105,5 +105,12 @@
   "plugin.monitor.widget.disk": "Ketas",
   "plugin.monitor.widget.battery": "Aku",
   "plugin.monitor.widget.gpu": "GPU",
-  "lite.monitor.cancel": "Loobu"
+  "lite.monitor.cancel": "Loobu",
+  "lite.monitor.cores": "{n} tuuma",
+  "lite.monitor.load": "koormus {n}",
+  "lite.monitor.running": "Töötanud {time}",
+  "lite.monitor.details": "Üksikasjad",
+  "lite.monitor.more": "Veel",
+  "lite.monitor.back": "Tagasi",
+  "lite.monitor.sort": "Sortimisalus"
 }

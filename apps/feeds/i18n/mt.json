@@ -172,5 +172,14 @@
   "plugin.feeds.date.year": "{day} {month} {year}",
   "plugin.feeds.date.full": "{day} {month} {year}, {time}",
   "plugin.feeds.settings.loadImages": "Uri l-istampi fl-artikli",
-  "plugin.feeds.settings.loadImagesHint": "L-istampi jitniżżlu mis-siti, li hekk jaraw li qed taqra"
+  "plugin.feeds.settings.loadImagesHint": "L-istampi jitniżżlu mis-siti, li hekk jaraw li qed taqra",
+  "lite.feeds.foryou": "Għalik",
+  "lite.feeds.sources": "Sorsi",
+  "lite.feeds.saved": "Salvati",
+  "lite.feeds.back": "Lura",
+  "lite.feeds.topics": "Suġġetti",
+  "lite.feeds.age.minutes": "{n} min",
+  "lite.feeds.age.hours": "{n} s",
+  "lite.feeds.age.yesterday": "ilbieraħ",
+  "lite.feeds.age.days": "{n} j"
 }

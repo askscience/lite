@@ -113,8 +113,6 @@
   "plugin.videos.meta.category": "Медиа",
   "plugin.videos.meta.description": "Видео: ваши собственные видео и бесплатный легальный стриминг в одном плеере",
   "plugin.videos.meta.episode": "Серия {n}",
-  "plugin.videos.meta.episodes.few": "{n} серии",
-  "plugin.videos.meta.episodes.many": "{n} серий",
   "plugin.videos.meta.episodes.one": "{n} серия",
   "plugin.videos.meta.episodes.other": "{n} серии",
   "plugin.videos.meta.season": "Сезон {n}",
@@ -122,8 +120,6 @@
   "plugin.videos.meta.specials": "Дополнительно",
   "plugin.videos.meta.summary": "Видео: локальная видеотека и бесплатный легальный стриминг",
   "plugin.videos.meta.upNext": "Далее",
-  "plugin.videos.meta.videos.few": "{n} видео",
-  "plugin.videos.meta.videos.many": "{n} видео",
   "plugin.videos.meta.videos.one": "{n} видео",
   "plugin.videos.meta.videos.other": "{n} видео",
   "plugin.videos.meta.watched": "Просмотрено",
@@ -194,5 +190,13 @@
   "plugin.videos.youtube.ready": "Воспроизведение с YouTube готово",
   "plugin.videos.youtube.toolFailed": "Не удалось получить инструмент для YouTube",
   "plugin.videos.youtube.toolVersion": "yt-dlp {v}",
-  "plugin.videos.youtube.working": "Загрузка yt-dlp…"
+  "plugin.videos.youtube.working": "Загрузка yt-dlp…",
+  "lite.videos.left": "Осталось {n} мин",
+  "lite.videos.added": "Недавно добавленные",
+  "lite.videos.resume": "Продолжить",
+  "plugin.videos.meta.episodes.few": "{n} серии",
+  "plugin.videos.meta.episodes.many": "{n} серий",
+  "plugin.videos.meta.videos.few": "{n} видео",
+  "plugin.videos.meta.videos.many": "{n} видео",
+  "lite.videos.topics": "Темы"
 }

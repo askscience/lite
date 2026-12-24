@@ -105,5 +105,12 @@
   "plugin.monitor.widget.disk": "Диск",
   "plugin.monitor.widget.battery": "Батарея",
   "plugin.monitor.widget.gpu": "ГП",
-  "lite.monitor.cancel": "Скасувати"
+  "lite.monitor.cancel": "Скасувати",
+  "lite.monitor.cores": "Ядра: {n}",
+  "lite.monitor.load": "навантаження {n}",
+  "lite.monitor.running": "Працює {time}",
+  "lite.monitor.details": "Деталі",
+  "lite.monitor.more": "Ще",
+  "lite.monitor.back": "Назад",
+  "lite.monitor.sort": "Сортувати за"
 }

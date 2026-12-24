@@ -982,7 +982,9 @@ pub trait App: Sized + 'static {
 
 /// The Wayland state of a running app: the app and its context.
 pub struct Runtime<A: App> {
-    pub app: Option<A>,
+    /// Boxed: it is taken out for every call ([`Runtime::with`]), and an app is some
+    /// kilobytes of fields that would be copied out and back each time.
+    pub app: Option<Box<A>>,
     pub cx: Cx<A>,
 }
 
@@ -1420,7 +1422,7 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
     if rt.cx.has_output() {
         let _ = queue.roundtrip(&mut rt);
     }
-    rt.app = Some(init(&mut rt.cx));
+    rt.app = Some(Box::new(init(&mut rt.cx)));
     if rt.app.as_ref().is_some_and(|a| a.locks_session()) && !rt.cx.lock_session(&globals) {
         rt.with(|app, cx| app.session_lock(cx, crate::lock::LockEvent::Refused));
     }

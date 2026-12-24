@@ -655,9 +655,12 @@ The news and podcast reader, ported from LiteAura's Feeds plugin
 (`lite-feeds-core`: RSS, Atom and JSON parsing, feed discovery, conditional
 fetches, full-text extraction, OPML, the SQLite store) and translations.
 
-- Side (views, folders, feeds with unread counts), article list, reader; at
-  700 px and under the three are a pane stack.
-- The reader draws the article with `lite_ui::richtext`: headings, lists,
+- Three pages: For you (what is not read, or the newest when all is), Sources
+  (a column with views, folders and feeds and their unread counts, and the
+  articles of the chosen one; at 640 px and under the column is a page before
+  them) and Saved. The first article stands in the head with its picture, the
+  others are rows; an article opens as a page of its own.
+- The article is drawn with `lite_ui::richtext`: headings, lists,
   quotes, code, links, pictures decoded in a worker and cached on disk.
 - Add a feed by address or site, feed settings, folders, mark read and starred,
   search, OPML import and export with the file chooser. Folders, feeds and saved
@@ -892,14 +895,22 @@ reflow through PdfCraft, the library scan, search, the SQLite store, free
 book discovery) and translations. Chapters become `lite_ui::richtext`
 documents with the book's styles.
 
-- Library with covers (decoded in a worker, cached on disk), filters, search,
-  sort, import with the file chooser, card menu.
+- Library: the book being read in the head (its cover, chapter, what is left to
+  read; Continue, Contents, Read aloud) and the others as cards with their covers
+  (decoded in a worker, cached on disk). Filters, order and the rescan are behind
+  the button beside the title; search, import with the file chooser, card menu.
+- Store: free books from Project Gutenberg, Standard Ebooks, arXiv and the OPDS
+  catalogues the user adds. It opens on the sources, none chosen: nothing goes to
+  the network before one is. A press on a book downloads it into `~/Books` and
+  opens it.
 - Paginated (one or two columns) or scrolling reading; themes (auto, light,
   sepia, dark), font, size, line spacing, margins, justified text, publisher
   styles; contents, bookmarks, highlights with notes and export, search in
   the book, footnotes in a card, links, pictures.
 - Only the current chapter and its neighbours are laid out, on a worker
   thread; a page turn paints in about 2 ms on the laptop.
+- Reading aloud from the page shown, through [lite-voice](#lite-voice), a passage
+  at a time; the pages turn with it, and turning one by hand ends it.
 - At 700 px and under the panel covers the book (pane stack).
 
 ```sh
@@ -908,8 +919,8 @@ lite-reader --widgets     # the Reading widget
 lite-reader --mcp         # the MCP server: reader_library, reader_open, reader_read, ...
 ```
 
-- Messages: `show`, `open <id> [chapter:offset]`, `open <path>`,
-  `path <file>`, `refresh`, `debug …` (tests).
+- Messages: `show`, `library`, `store`, `open <id> [chapter:offset]`, `open <path>`,
+  `path <file>`, `refresh`, `voice …` (from lite-voice), `debug …` (tests).
 
 Files: `~/.local/share/lite/reader/reader.db` (books, places, bookmarks,
 highlights, settings), `~/.cache/lite/reader` (covers, chapter lengths,
@@ -965,12 +976,13 @@ PeerTube, Wikimedia Commons, NASA, TED and video podcasts, the SQLite
 store) and translations. Playback is Lite's own: ffmpeg decodes, the frames
 go to a subsurface, the sound to lite-audio ([video.md](video.md)).
 
-- Home (hero, shelves: Continue watching, YouTube topics, your shows,
-  classic films, podcasts, space, TED), Library (overview, continue,
-  shows, films, folders, recent, favourites), Discover (seven sources and
-  their views), Lists, search over YouTube and the library; show, folder,
-  list and topic pages; card menus (Watch later, add to a list,
-  favourite, open the show).
+- Three pages: Home (the video to go on with in the head, then Resume,
+  Recently added and the shelves of the online source and your shows),
+  Library (a column with overview, continue, shows, films, folders, recent,
+  favourites and Lists) and the online source, called by its name (YouTube
+  and six others, with their views and topics); search over the page shown;
+  show, folder, list, topic and video pages with their picture in the head;
+  card menus (Watch later, add to a list, favourite, open the show).
 - The player: header with the title, picture, progress, back and forward
   10 s, previous and next, volume, subtitles (beside the file, inside it,
   YouTube and Discover captions), speed, full screen (the bar and the
@@ -979,8 +991,8 @@ go to a subsurface, the sound to lite-audio ([video.md](video.md)).
   Down, F, M, C, Shift+N and Shift+P, Escape.
 - Resume where you stopped, watched marks, counted plays; the Continue
   watching widget.
-- Compact (700 px and under): the side rail folds to icons, the toolbar
-  drops its labels.
+- Narrow (640 px and under): the library's column is a line of chips, the
+  pages in the top keep the name of the open one.
 
 ```sh
 lite-videos [FILE...]     # the window (plays the files given)

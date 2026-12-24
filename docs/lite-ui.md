@@ -677,7 +677,7 @@ head's top.
 | Tiles | `parts::tile`, `tile_title` (`TILE_X`, `TILE_Y`, `TILE_TITLED`, `TILE_GAP`); `card::card` is the same ground |
 | Event cards | `parts::event`, `EVENT_H`; on a time grid `parts::event_block`, as small as its time |
 | Title of a page with no head | `parts::PageTitle`: large, a muted word after it, round buttons at the end of its line; under it `head::tone_down` for the page's tone |
-| Figures | `parts::ring` (figure and name inside), `meter_row`, `pairs` (names and values), `chart::area` (a graph that fills a rectangle, coming out of nothing at its left if asked) |
+| Figures | `parts::ring` (figure and name inside; `ring_toned` when it is nearly full), `meter_row`, `pairs` (names and values, a row each), `pairs_line` (side by side), `chart::cores` (standing meters), `chart::area` (a graph that fills a rectangle, coming out of nothing at its left if asked) |
 | Key button, 54 and 42 px | `IconButton::new(icon).key()` in a rectangle of `button::KEY` or `KEY_SMALL`; one per page |
 | Round soft button, 42 px | `IconButton::new(icon).soft()`, `button::ROUND` |
 | Icon button, 34 px | `IconButton::new(icon)`, `button::ICON` |

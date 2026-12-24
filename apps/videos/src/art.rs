@@ -6,7 +6,7 @@
 //! on every paint that misses, so a fast scroll never queues covers already
 //! gone). One worker thread, started on demand and gone after half a minute
 //! with nothing to do, decodes each source no larger than needed (a JPEG
-//! straight at a reduced DCT scale), keeps a copy at most 320 px wide on disk
+//! straight at a reduced DCT scale), keeps a copy at most 480 px wide on disk
 //! in `~/.cache/liteaura-videos/thumbs` (the core's thumbnail folder) (so the next start decodes a 20 kB file,
 //! not a 2 MB embedded scan) and answers with a premultiplied pixmap of the
 //! exact size drawn, through a channel and a byte on a socket the window
@@ -27,13 +27,15 @@ use lite_videos_core::paths;
 use lite_ui::tiny_skia::{IntSize, Pixmap};
 
 /// Widest copy kept on disk.
-const DISK_MAX: u32 = 320;
+const DISK_MAX: u32 = 480;
 /// And of the copy for a widget's large picture.
 const LARGE: u32 = 800;
 /// Pixels a source may have before decoding is refused.
 const MAX_PIXELS: u64 = 40_000_000;
 /// Bytes a network picture may have.
 const MAX_BYTES: usize = 6 * 1024 * 1024;
+/// And of a picture for the head of a page.
+const WHOLE: u32 = 1200;
 /// Memory the window keeps pixmaps in.
 const BUDGET: usize = 6 * 1024 * 1024;
 /// The disk cache is trimmed to this size (oldest first) when the worker starts.
@@ -239,17 +241,17 @@ fn source(dir: &Path, src: &str) -> Option<DynamicImage> {
 
 /// [`source`] with a copy at most `max` wide.
 fn source_at(dir: &Path, src: &str, max: u32) -> Option<DynamicImage> {
-    let name = if max == DISK_MAX { format!("{:016x}", fnv(src)) } else { format!("{:016x}-{max}", fnv(src)) };
+    let name = format!("{:016x}-{max}", fnv(src));
     if let Some(img) = std::fs::read(dir.join(&name)).ok().and_then(|b| image::load_from_memory(&b).ok()) {
         return Some(img);
     }
-    let img = decode(&original(src)?, max)?;
+    let img = decode(&original(src, max)?, max)?;
     store(dir, &name, &img);
     Some(img)
 }
 
 /// The bytes of a picture: a file's, a video's frame, or fetched.
-fn original(src: &str) -> Option<Vec<u8>> {
+fn original(src: &str, max: u32) -> Option<Vec<u8>> {
     if src.starts_with("http://") || src.starts_with("https://") {
         let resp = lite_audio::http::get(src, 0, false).ok()?;
         if resp.status >= 400 {
@@ -261,7 +263,7 @@ fn original(src: &str) -> Option<Vec<u8>> {
         }
         resp.bytes(MAX_BYTES).ok()
     } else if let Some(video) = src.strip_prefix("video:") {
-        frame_of(Path::new(video))
+        frame_of(Path::new(video), max)
     } else if src.starts_with('/') {
         std::fs::read(src).ok()
     } else {
@@ -276,6 +278,13 @@ pub fn picture(src: &str, w: u32, h: u32) -> Option<Pixmap> {
     let dir = paths::thumbs_dir(&crate::home_dir()).join("art");
     let large = w.max(h * 16 / 9) > DISK_MAX * 5 / 4;
     cover(&source_at(&dir, src, if large { LARGE } else { DISK_MAX })?, w, h, 0.0)
+}
+
+/// The whole picture `src`, for the head of a page. Runs on the heads' own worker.
+pub fn whole(src: &str) -> Option<Pixmap> {
+    crate::low_priority();
+    let dir = paths::thumbs_dir(&crate::home_dir()).join("art");
+    premultiplied(source_at(&dir, src, WHOLE)?.to_rgba8(), 0.0)
 }
 
 /// Decodes `bytes` no wider than `max` px (a JPEG at a reduced DCT scale).
@@ -347,10 +356,10 @@ fn make(dir: &Path, key: &Key) -> Option<Pixmap> {
     cover(&img, key.1, key.2, key.3 as f32)
 }
 
-/// A JPEG frame of a video file, 480 px wide: a tenth of the way in (at
+/// A JPEG frame of a video file, at most `max` px wide: a tenth of the way in (at
 /// most a minute), past black openings. ffmpeg seeks to a key frame first,
 /// so this decodes a few frames only.
-fn frame_of(video: &Path) -> Option<Vec<u8>> {
+fn frame_of(video: &Path, max: u32) -> Option<Vec<u8>> {
     let dur = std::process::Command::new("ffprobe")
         .args(["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", "--"])
         .arg(video)
@@ -364,7 +373,7 @@ fn frame_of(video: &Path) -> Option<Vec<u8>> {
     let out = std::process::Command::new("ffmpeg")
         .args(["-nostdin", "-hide_banner", "-loglevel", "error", "-ss", &format!("{at:.2}"), "-i"])
         .arg(video)
-        .args(["-frames:v", "1", "-vf", "scale=480:-2", "-f", "image2", "-c:v", "mjpeg", "-q:v", "5", "pipe:1"])
+        .args(["-frames:v", "1", "-vf", &format!("scale='min({max},iw)':-2"), "-f", "image2", "-c:v", "mjpeg", "-q:v", "5", "pipe:1"])
         .stdin(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .output()
