@@ -78,8 +78,13 @@ pub struct BluetoothMenu {
     dialog: Option<(Confirm, Device)>,
 }
 
+/// Why BlueZ does not answer.
+fn unavailable(s: &Status) -> String {
+    if s.reason.is_empty() { i18n::t("bt.bluezUnavailable").to_string() } else { s.reason.clone() }
+}
+
 fn open_bluez() -> Result<Bluez, String> {
-    Bluez::open().map_err(|s| if s.reason.is_empty() { i18n::t("bt.noHardware").to_string() } else { s.reason })
+    Bluez::open().map_err(|s| if s.available { i18n::t("bt.noHardware").to_string() } else { unavailable(&s) })
 }
 
 /// The devices the machine knows, the connected ones first, and the others nearby.
@@ -106,7 +111,7 @@ fn device(s: &Status, busy: bool) -> Figure {
         _ => i18n::tf("bt.connectedCount", &[("count", &linked.len().to_string())]),
     };
     let sub = if !s.available {
-        if s.reason.is_empty() { i18n::t("bt.bluezUnavailable").to_string() } else { s.reason.clone() }
+        unavailable(s)
     } else if !s.present {
         i18n::t("bt.noHardware").to_string()
     } else if !s.powered {
