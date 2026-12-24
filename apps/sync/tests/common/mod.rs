@@ -20,6 +20,8 @@ pub struct Pc {
     pub dir: tempfile::TempDir,
     pub name: &'static str,
     pub relay: Option<String>,
+    /// No call on the local network gets through.
+    pub quiet: bool,
     tx: Option<mpsc::UnboundedSender<String>>,
     pub run: Option<JoinHandle<()>>,
     /// How often the apps were told to read their settings again.
@@ -33,11 +35,15 @@ pub struct Pc {
 
 impl Pc {
     pub fn new(name: &'static str, relay: Option<&str>) -> Pc {
+        Pc::on(name, relay, false)
+    }
+
+    pub fn on(name: &'static str, relay: Option<&str>, quiet: bool) -> Pc {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(dir.path().join("lite/themes")).unwrap();
         let cfg = Config { on: true, name: name.into(), net: if relay.is_some() { Net::Own } else { Net::Local }, relay: relay.unwrap_or_default().into(), ..Config::default() };
         std::fs::write(dir.path().join("lite/sync.json"), cfg.text()).unwrap();
-        let mut p = Pc { dir, name, relay: relay.map(Into::into), tx: None, run: None, told: Rc::default(), browser: Rc::default(), said: Rc::default(), passing: Rc::new(RefCell::new("[]".into())) };
+        let mut p = Pc { dir, name, relay: relay.map(Into::into), quiet, tx: None, run: None, told: Rc::default(), browser: Rc::default(), said: Rc::default(), passing: Rc::new(RefCell::new("[]".into())) };
         p.start();
         p
     }
@@ -54,6 +60,7 @@ impl Pc {
             loopback: true,
             certificates: self.relay.as_ref().map(|_| iroh::tls::CaTlsConfig::insecure_skip_verify()),
             relay_only: self.relay.is_some(),
+            quiet: self.quiet,
             minute: Duration::from_millis(400),
             changed: Box::new(move |t| {
                 if t.settings {

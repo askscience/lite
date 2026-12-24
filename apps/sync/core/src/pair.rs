@@ -97,14 +97,19 @@ impl Default for Code {
 pub struct Link {
     pub code: Code,
     pub addrs: Vec<std::net::SocketAddr>,
+    /// Of a server: where it is on the internet (`name:port` or `ip:port`), written with a
+    /// `!` before it. Who enters such a link means to go there, whatever is chosen for the
+    /// computers.
+    pub public: Vec<String>,
 }
 
 const SCHEME: &str = "lite-sync:";
 const ADDRS: usize = 8;
+const PUBLIC: usize = 4;
 
 impl Link {
     pub fn text(&self) -> String {
-        let a: Vec<String> = self.addrs.iter().take(ADDRS).map(|a| a.to_string()).collect();
+        let a: Vec<String> = self.addrs.iter().take(ADDRS).map(|a| a.to_string()).chain(self.public.iter().take(PUBLIC).map(|p| format!("!{p}"))).collect();
         format!("{SCHEME}{}{}{}", self.code.shown(), if a.is_empty() { "" } else { "?" }, a.join(","))
     }
 
@@ -112,10 +117,15 @@ impl Link {
     pub fn read(s: &str) -> Option<Link> {
         let s = s.trim();
         let Some(rest) = s.get(..SCHEME.len()).filter(|p| p.eq_ignore_ascii_case(SCHEME)).map(|_| &s[SCHEME.len()..]) else {
-            return Some(Link { code: Code::read(s)?, addrs: Vec::new() });
+            return Some(Link { code: Code::read(s)?, addrs: Vec::new(), public: Vec::new() });
         };
         let (code, addrs) = rest.split_once('?').unwrap_or((rest, ""));
-        Some(Link { code: Code::read(code)?, addrs: addrs.split(',').filter_map(|a| a.parse().ok()).take(ADDRS).collect() })
+        let named = |p: &&str| p.len() <= 260 && p.contains(':') && p.bytes().all(|b| b.is_ascii_alphanumeric() || b"-.:[]".contains(&b));
+        Some(Link {
+            code: Code::read(code)?,
+            addrs: addrs.split(',').filter_map(|a| a.parse().ok()).take(ADDRS).collect(),
+            public: addrs.split(',').filter_map(|a| a.strip_prefix('!')).filter(named).take(PUBLIC).map(String::from).collect(),
+        })
     }
 }
 
@@ -292,10 +302,11 @@ mod tests {
         for bad in ["", "1234", "0000-0000-000U", "0000-0000-00000", "0000-0000-000é"] {
             assert!(Code::read(bad).is_none(), "{bad}");
         }
-        let l = Link { code: c.clone(), addrs: vec!["192.168.1.2:4000".parse().unwrap(), "[fd00::1]:4000".parse().unwrap()] };
+        let l = Link { code: c.clone(), addrs: vec!["192.168.1.2:4000".parse().unwrap(), "[fd00::1]:4000".parse().unwrap()], public: vec!["sync.example.org:7685".into(), "[2001:db8::1]:2".into()] };
         assert!(Link::read(&l.text()).unwrap() == l);
         assert!(Link::read(&c.shown()).unwrap().addrs.is_empty());
         assert!(Link::read("LITE-SYNC:0000-0000-0000?x,y").unwrap().addrs.is_empty());
+        assert!(Link::read("lite-sync:0000-0000-0000?!a b:1,!x,!é:1").unwrap().public.is_empty());
         assert!(Link::read("lite-sync:é").is_none() && Link::read("ééééééééé").is_none());
     }
 

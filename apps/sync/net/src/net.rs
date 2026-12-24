@@ -14,12 +14,12 @@ use std::time::Duration;
 
 use iroh::endpoint::{presets, AfterHandshakeOutcome, BindOpts, Connection, ConnectionError, EndpointHooks, NetReportConfig, PortmapperConfig, RecvStream, SendStream};
 use iroh::tls::CaTlsConfig;
-use iroh::{Endpoint, EndpointAddr, PublicKey, RelayMode, RelayUrl, SecretKey};
+use iroh::{Endpoint, EndpointAddr, PublicKey, RelayMode, RelayUrl, SecretKey, TransportAddr};
 use lite_sync_core::config::Net;
 use lite_sync_core::crypto::{decode, encode, random, Refused};
 use lite_sync_core::id::Id;
 use lite_sync_core::group::Op;
-use lite_sync_core::pair::{self, Card, Host, Keys, Knock, Meeting, Say, Welcome};
+use lite_sync_core::pair::{self, Card, Host, Keys, Knock, Link, Meeting, Say, Welcome};
 use lite_sync_core::status::Trouble;
 use lite_sync_core::store::{Store, Taken, BLOBS_MAX, HELLO_MAX, OFFER_MAX, SEALED_MAX, TOTAL_MAX};
 use tokio::sync::{mpsc, watch};
@@ -61,6 +61,8 @@ pub struct Way {
     pub certificates: Option<CaTlsConfig>,
     /// For tests: as if the two were on networks that do not reach each other.
     pub relay_only: bool,
+    /// For tests: as if no call on the local network got through.
+    pub quiet: bool,
 }
 
 impl Way {
@@ -558,9 +560,9 @@ pub async fn show(ep: &Endpoint, keys: Rc<Keys>, store: &Rc<RefCell<Store>>, nam
 }
 
 /// Goes to the computer that shows a code.
-pub async fn join(ep: &Endpoint, keys: &Keys, known: &[SocketAddr], way: &Way, store: &Rc<RefCell<Store>>, name: &str, mut person: Person, lan: Option<&Lan>) -> Result<String, Trouble> {
+pub async fn join(ep: &Endpoint, keys: &Keys, link: &Link, way: &Way, store: &Rc<RefCell<Store>>, name: &str, mut person: Person, lan: Option<&Lan>) -> Result<String, Trouble> {
     let there = Id(*SecretKey::from_bytes(&keys.endpoint).public().as_bytes());
-    let conn = find(ep, keys, &there, known, way, lan).await.ok_or(Trouble::Unfound)?;
+    let conn = find(ep, keys, &there, link, way, lan).await.ok_or(Trouble::Unfound)?;
     let run = async {
         let bind = exported(&conn)?;
         let (mut tx, mut rx) = conn.open_bi().await.map_err(|_| Fault::Lost)?;
@@ -606,10 +608,29 @@ pub async fn join(ep: &Endpoint, keys: &Keys, known: &[SocketAddr], way: &Way, s
         let theirs: Id = decode(&recv(&mut rx, 64).await?).map_err(Fault::Refused)?;
         pair::check_drawn(&meeting, &theirs).map_err(Fault::Refused)?;
         let number = pair::number(&meeting, &mine, &theirs);
-        agree(&conn, &mut tx, &mut rx, store, meeting, Host::Given, number, &mut person).await
+        let server = meeting.server.then_some(meeting.other.id);
+        // It listens for its computers where it showed the code.
+        let at = came_from(&conn);
+        let done = agree(&conn, &mut tx, &mut rx, store, meeting, Host::Given, number, &mut person).await?;
+        if let (Some(id), Ok(_)) = (server, &done) {
+            let at: Vec<String> = at.iter().map(|a| a.to_string()).collect();
+            store.borrow_mut().place(id, &at, &link.public, now());
+        }
+        Ok(done)
     };
     let done = run.await;
     finish(&conn, done)
+}
+
+/// The address the other end is at, when nothing is in between.
+fn came_from(conn: &Connection) -> Option<SocketAddr> {
+    let paths = conn.paths();
+    let mut direct = paths.iter().filter_map(|p| match p.remote_addr() {
+        TransportAddr::Ip(a) => Some((p.is_selected(), *a)),
+        _ => None,
+    });
+    let first = direct.next()?;
+    Some(if first.0 { first } else { direct.find(|d| d.0).unwrap_or(first) }.1)
 }
 
 pub(crate) fn finish(conn: &Connection, done: Result<Result<String, Trouble>, Fault>) -> Result<String, Trouble> {
@@ -628,9 +649,9 @@ pub(crate) fn finish(conn: &Connection, done: Result<Result<String, Trouble>, Fa
     done
 }
 
-pub(crate) async fn find(ep: &Endpoint, keys: &Keys, there: &Id, known: &[SocketAddr], way: &Way, lan: Option<&Lan>) -> Option<Connection> {
+pub(crate) async fn find(ep: &Endpoint, keys: &Keys, there: &Id, link: &Link, way: &Way, lan: Option<&Lan>) -> Option<Connection> {
     let end = Instant::now() + Duration::from_secs(30);
-    let mut at: BTreeSet<SocketAddr> = known.iter().copied().collect();
+    let mut at: BTreeSet<SocketAddr> = link.addrs.iter().copied().collect();
     while Instant::now() < end {
         if let Some(l) = lan {
             l.call(&keys.beacon, Call::new(*there, port_of(ep), true)).await;
@@ -647,7 +668,7 @@ pub(crate) async fn find(ep: &Endpoint, keys: &Keys, there: &Id, known: &[Socket
             }
         }
         let known: Vec<SocketAddr> = at.iter().copied().collect();
-        match route(ep, way, there, &known, "") {
+        match route_to_server(ep, way, there, &known, &link.public, "").await {
             Some(to) => {
                 if let Ok(Ok(c)) = timeout(Duration::from_secs(8), ep.connect(to, PAIR)).await {
                     return Some(c);

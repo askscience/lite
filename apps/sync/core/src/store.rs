@@ -366,6 +366,15 @@ impl Store {
         Ok(encode(&(self.state.group.id, self.state.group.ops())))
     }
 
+    /// Where a server was found, until it says so itself: without a word of it nobody would
+    /// find it where calls do not get through, over a VPN or the internet.
+    pub fn place(&mut self, server: Id, addrs: &[String], public: &[String], now: u64) {
+        if self.state.group.is_server(&server) && self.about(&server).addrs.is_empty() {
+            self.say(server, &[("addrs", &addrs.join(",")), ("public", &public.join(","))], now);
+            self.keep();
+        }
+    }
+
     /// Puts down what the group is to know of a member that does not speak for itself.
     fn say(&mut self, id: Id, what: &[(&str, &str)], now: u64) -> bool {
         let me = self.id();

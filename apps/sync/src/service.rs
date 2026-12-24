@@ -54,6 +54,8 @@ pub struct Options {
     /// For tests with a relay of their own ([`Way::certificates`]).
     pub certificates: Option<iroh::tls::CaTlsConfig>,
     pub relay_only: bool,
+    /// For tests: no call on the local network gets through ([`Way::quiet`]).
+    pub quiet: bool,
     /// How often it looks around; a computer that was away is tried again every tenth
     /// time. A minute, but for tests.
     pub minute: Duration,
@@ -267,7 +269,7 @@ pub async fn run(o: Options, mut msgs: mpsc::UnboundedReceiver<String>) -> std::
 
 impl Service {
     fn way(&self) -> Way {
-        Way { net: self.cfg.net, relay: self.cfg.relay.clone(), loopback: self.o.loopback, certificates: self.o.certificates.clone(), relay_only: self.o.relay_only, ..Way::default() }
+        Way { net: self.cfg.net, relay: self.cfg.relay.clone(), loopback: self.o.loopback, certificates: self.o.certificates.clone(), relay_only: self.o.relay_only, quiet: self.o.quiet, ..Way::default() }
     }
 
     fn save_config(&self) {
@@ -329,7 +331,7 @@ impl Service {
         if net::port_of(&ep) != port {
             let _ = items::write(&port_file, net::port_of(&ep).to_string().as_bytes(), 0o600);
         }
-        let lan = if way.relay_only { None } else { Lan::open(way.loopback).map(Rc::new).map_err(|e| eprintln!("lite-sync: no calls on the local network: {e}")).ok() };
+        let lan = if way.relay_only || way.quiet { None } else { Lan::open(way.loopback).map(Rc::new).map_err(|e| eprintln!("lite-sync: no calls on the local network: {e}")).ok() };
         let mut tasks = Vec::new();
         let (tx, e) = (self.tx.clone(), ep.clone());
         tasks.push(spawn_local(async move {
@@ -1000,7 +1002,7 @@ impl Service {
             self.start_anew().await;
         }
         let shows = link.is_none();
-        let link = link.unwrap_or_else(|| Link { code: Code::new(), addrs: Vec::new() });
+        let link = link.unwrap_or_else(|| Link { code: Code::new(), addrs: Vec::new(), public: Vec::new() });
         self.pairing = if shows { Pairing::Code { code: link.code.shown(), link: link.text(), until: now() + CODE_LIVES * 1000 } } else { Pairing::Joining };
         let (answer, said) = watch::channel(None);
         self.answer = Some(answer);
@@ -1308,7 +1310,7 @@ async fn get_back(paper: &Paper, line: &str, way: &Way, store: &Rc<RefCell<Store
             }
         }
     }
-    if let (true, Ok(lan)) = (servers.is_empty(), Lan::open(way.loopback)) {
+    if let (true, Ok(lan)) = (servers.is_empty() && !way.quiet, Lan::open(way.loopback)) {
         servers = shop::look_for(&lan, &who.id(), net::port_of(&ep)).await;
     }
     let done = shop::recover(&ep, way, paper, &servers, store).await;
@@ -1321,7 +1323,7 @@ async fn pair_up(shows: bool, link: Link, way: Way, store: Rc<RefCell<Store>>, n
     let code = link.code.clone();
     // Slow on purpose: not on the thread that answers the others.
     let keys = tokio::task::spawn_blocking(move || code.keys()).await.map_err(|_| Trouble::Lost)?;
-    let lan = if way.relay_only { None } else { Lan::open(way.loopback).ok() };
+    let lan = if way.relay_only || way.quiet { None } else { Lan::open(way.loopback).ok() };
     let seed = if shows { *keys.endpoint } else { random() };
     let ep = net::bind(&seed, 0, if shows { &[net::PAIR] } else { &[] }, &way, None).await.map_err(|e| {
         eprintln!("lite-sync: no network: {e}");
@@ -1332,11 +1334,11 @@ async fn pair_up(shows: bool, link: Link, way: Way, store: Rc<RefCell<Store>>, n
         let _ = timeout(Duration::from_secs(4), ep.online()).await;
     }
     let done = if shows {
-        let link = Link { addrs: net::addrs(&ep, &way), code: link.code };
+        let link = Link { addrs: net::addrs(&ep, &way), ..link };
         let _ = tx.send(Ev::Code(turn, link.text()));
         net::show(&ep, Rc::new(keys), &store, &name, person, lan.as_ref(), Duration::from_secs(CODE_LIVES)).await
     } else {
-        net::join(&ep, &keys, &link.addrs, &way, &store, &name, person, lan.as_ref()).await
+        net::join(&ep, &keys, &link, &way, &store, &name, person, lan.as_ref()).await
     };
     let _ = timeout(Duration::from_secs(3), ep.close()).await;
     done

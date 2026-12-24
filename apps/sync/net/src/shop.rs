@@ -23,7 +23,7 @@ use lite_sync_core::store::{Store, Taken, BLOBS_MAX, HELLO_MAX, SEALED_MAX, TOTA
 use tokio::time::{timeout, Instant};
 
 use crate::lan::{self, Call, Lan};
-use crate::net::{both_say_yes, code, closed_with, finish, guest, id_of, port_of, recv, route_to_server, send, Fault, Guest, Person, Question, Way, KNOCK_MAX};
+use crate::net::{both_say_yes, code, closed_with, finish, guest, id_of, port_of, recv, route, route_to_server, send, Fault, Guest, Person, Question, Way, KNOCK_MAX};
 use crate::now;
 
 pub const STORE: &[u8] = b"lite/store/1";
@@ -355,6 +355,11 @@ pub async fn recover(ep: &Endpoint, way: &Way, paper: &Paper, servers: &[(Id, So
             send(&mut tx, &[]).await?;
             let _: Done = decode(&recv(&mut rx, 64).await?).map_err(Fault::Refused)?;
             store.borrow_mut().adopt(group);
+            // (Where only a word of its owner leads, it is one of its public addresses.)
+            let near = route(ep, way, server, &[*at], "").is_some_and(|a| a.ip_addrs().next().is_some());
+            let there = [at.to_string()];
+            let public: &[String] = if near { &[] } else { &there };
+            store.borrow_mut().place(*server, &there, public, now());
             Ok(())
         };
         let done = timeout(Duration::from_secs(30), work).await.unwrap_or(Err(Fault::Lost));

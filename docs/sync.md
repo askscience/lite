@@ -179,6 +179,9 @@ A **server** is let in by a statement of another kind. It is a member that is no
   says that it is one. A server cannot pass itself off as a computer to get the key, nor
   a computer as a server;
 - it works for one group, and lets in only that group's computers;
+- the line a server shows for pairing may name a public address, marked as such. A
+  computer goes there when a person pastes it; it ignores any other address that is not on
+  its own networks;
 - a computer believes no "you are out" of a server's own. Only the group's signed
   statements count, which the server may carry. When a server just refuses, Settings says
   that it does not work for this group any more, and nothing here changes;

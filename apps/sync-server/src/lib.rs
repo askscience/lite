@@ -287,9 +287,7 @@ impl Server {
         let slow = code.clone();
         let keys = tokio::task::spawn_blocking(move || slow.keys()).await.map_err(|_| Trouble::Lost)?;
         let ep = self.bind(&keys.endpoint, net::PAIR, None).await.map_err(broken)?;
-        let mut addrs = net::addrs(&ep, &self.way());
-        addrs.extend(self.o.config.public.iter().filter_map(|p| p.parse::<SocketAddr>().ok()));
-        let link = Link { code: code.clone(), addrs };
+        let link = Link { code: code.clone(), addrs: net::addrs(&ep, &self.way()), public: self.o.config.public.clone() };
         let lan = Lan::open(self.o.loopback).ok();
         let (ask, mut asked) = mpsc::unbounded_channel();
         let (answer, said) = watch::channel(None);

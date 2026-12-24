@@ -114,7 +114,7 @@ impl Attic {
         let mut line = self.ask("pair").await;
         let Tell::Code { code, link, .. } = line.next().await else { panic!() };
         assert!(link.contains('?'), "{link}");
-        p.say(&format!("join {code}"));
+        p.say(&format!("join {}", if p.quiet { link } else { code }));
         let Tell::Ask { name, number } = line.next().await else { panic!() };
         assert_eq!(name, p.name);
         p.until("the number", |p| matches!(p.status().pairing, Pairing::Compare { .. })).await;
@@ -194,6 +194,27 @@ fn a_change_reaches_a_computer_that_was_off_through_the_server() {
 }
 
 #[test]
+fn a_server_is_found_where_no_call_gets_through() {
+    test(async {
+        let (a, mut s) = (Pc::on("A", None, true), Attic::new(ROOM));
+        a.say("item settings 1");
+        a.put("settings.conf", "gap=4\n");
+        s.hire(&a).await;
+        a.say("paper");
+        a.until("a code", |a| !a.status().paper.code.is_empty()).await;
+        let code = a.status().paper.code;
+        s.works_for(2).await;
+        // The same with the line that `status` prints.
+        let (id, port) = (s.status().await.id, s.port);
+        let c = Pc::on("C", None, true);
+        c.say("item settings 1");
+        c.say(&format!("recover {code} lite-sync-server:{id}?127.0.0.1:{port}"));
+        c.until("the settings", |c| c.text("settings.conf").contains("gap=4") && c.status().servers.iter().any(|s| s.state == State::Synced)).await;
+        s.stop().await;
+    });
+}
+
+#[test]
 fn after_a_new_start_it_goes_on() {
     test(async {
         let (a, mut s) = (sharing("A"), Attic::new(ROOM));
@@ -206,9 +227,16 @@ fn after_a_new_start_it_goes_on() {
         a.until("met again", |a| a.status().servers[0].last > before && a.status().servers[0].state == State::Synced).await;
         assert_eq!(s.status().await.computers, 1);
         // Files for its own user only.
-        for e in std::fs::read_dir(s.data()).unwrap().flatten() {
-            let mode = std::os::unix::fs::PermissionsExt::mode(&e.metadata().unwrap().permissions());
-            assert_eq!(mode & 0o077, 0, "{:?}", e.path());
+        let mode = |p: &Path| std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(p).unwrap().permissions()) & 0o777;
+        assert_eq!(mode(&s.data()), 0o700);
+        let mut dirs = vec![s.data()];
+        while let Some(d) = dirs.pop() {
+            for e in std::fs::read_dir(d).unwrap().flatten() {
+                match e.file_type().unwrap().is_dir() {
+                    true => dirs.push(e.path()),
+                    false => assert_eq!(mode(&e.path()), 0o600, "{:?}", e.path()),
+                }
+            }
         }
     });
 }
@@ -280,11 +308,11 @@ fn a_removed_server_forgets_everything() {
         s.works_for(0).await;
         let st = s.status().await;
         assert_eq!((st.documents, st.copies, st.used), (0, 0, 0));
-        assert_ne!(st.id, id, "a new identity");
         assert!(!s.on_the_network());
         // The two go on as before, and the server can be taken on again.
         assert!(a.status().computers.len() == 1 && b.status().computers.len() == 1);
         s.hire(&b).await;
+        assert_ne!(s.status().await.id, id, "a new identity: the old one is out for good");
     });
 }
 
@@ -365,7 +393,7 @@ fn a_recovery_code_brings_the_group_back_when_all_computers_are_lost() {
         c.say(&format!("recover {}", code.to_lowercase()));
         c.until("back", |c| c.status().pairing == Pairing::Recovered).await;
         c.until("the settings", |c| c.text("settings.conf").contains("gap=6")).await;
-        assert!(c.status().servers.iter().any(|s| s.name == "Attic"));
+        c.until("its server", |c| c.status().servers.iter().any(|s| s.name == "Attic" && s.state == State::Synced)).await;
     });
 }
 
