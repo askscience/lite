@@ -13,7 +13,7 @@ use lite_core::bus;
 use lite_sys::mixer::{Mixer, Target};
 use lite_ui::app::{Anchor, App, Cx, Id, KeyboardInteractivity, Layer, LayerSpec};
 use lite_ui::theme::line;
-use lite_ui::{feedback, hudmenu, icon, Canvas, Text, Weight};
+use lite_ui::{feedback, glass, icon, Canvas, Text, Weight};
 
 const NAME: &str = "lite-quick-osd";
 const W: f32 = 240.0;
@@ -167,7 +167,7 @@ impl Osd {
     pub fn paint(&self, cv: &mut Canvas, text: &mut Text) {
         let Some(s) = &self.shown else { return };
         let r = (EDGE, EDGE, cv.width() as f32 - 2.0 * EDGE, cv.height() as f32 - 2.0 * EDGE);
-        hudmenu::popup(cv, r, c("panel.card"));
+        glass::card(cv, glass::Kind::Menu, r, 16.0, c("panel.card"));
         let cy = r.1 + r.3 / 2.0;
         icon::draw(cv, s.icon, r.0 + 26.0, cy, 20.0, if s.off { c("palette.muted") } else { fg() });
         let num = format!("{}%", s.percent);

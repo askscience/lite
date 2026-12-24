@@ -9,6 +9,10 @@
 //!
 //! It also answers the sound and light keys ([`osd`]).
 //!
+//! Each menu says what it shows as a list of lite-ui's [`hudmenu::Part`]s; the host lays
+//! them out, and paints only what changed since. They stand in the tone of the window in
+//! use ([`Overlay::take_tone`]).
+//!
 //! The menus' state is read when one opens and watched only while it is open;
 //! worker threads (a scan, a connection) wake the host with `refresh <menu>`.
 
@@ -27,16 +31,17 @@ use lite_core::bus;
 use lite_core::overlay::Overlay;
 use lite_ui::anim::Fades;
 use lite_ui::app::{self, App, Cx, Id, Pointer, BTN_LEFT};
+use lite_ui::hudmenu::{Fresh, Sheet};
 use lite_ui::feedback::{spinner_angle, Toast};
-use lite_ui::{hudmenu, i18n, inside, keys, Canvas, Key, Text, R};
+use lite_ui::{hudmenu, i18n, inside, keys, Canvas, Key, Text};
 
-use menu::{hit, Menu, Out, Paint};
+use menu::{Menu, Out, Paint};
 
 const KINDS: [&str; 6] = ["calendar", "weather", "network", "bluetooth", "sound", "battery"];
 const SOUND: usize = 4;
 
-/// The gap between the bar and a popup, and the screen edge margin.
-const MARGIN: f32 = 6.0;
+/// The gap between the bar and a popup.
+const TOP: f32 = 6.0;
 
 fn kind_index(name: &str) -> Option<usize> {
     KINDS.iter().position(|k| *k == name)
@@ -66,10 +71,17 @@ struct Quick {
     menus: Vec<Box<dyn Menu>>,
     kind: usize,
     anchor: Option<(f32, f32)>,
-    popup: Option<R>,
+    /// The open menu, laid out.
+    sheet: Sheet,
+    /// The size of the surface, once it is known.
+    win: (f32, f32),
+    /// It was painted with a dialog over it.
+    dialog: bool,
+    scrolling: bool,
     fx: Fades<u32>,
     fx_running: bool,
-    pressed: bool,
+    /// What the pointer holds: a slider, or something else.
+    pressed: Option<u32>,
     toast: Toast,
     started: Instant,
     osd: osd::Osd,
@@ -86,6 +98,43 @@ impl Quick {
         }
     }
 
+    /// Lays out what the open menu shows now.
+    fn lay_out(&mut self) -> Fresh {
+        let (w, h) = self.win;
+        if w <= 0.0 {
+            return Fresh::Same;
+        }
+        let parts = self.menus[self.kind].parts();
+        let fresh = self.sheet.show(&self.text, parts, hudmenu::WIDTH.min(w - 2.0 * hudmenu::EDGE), h - TOP - hudmenu::EDGE);
+        if fresh == Fresh::All {
+            let size = self.sheet.size();
+            let anchor = self.anchor.unwrap_or((w - hudmenu::EDGE - size.0, size.0));
+            self.sheet.place(&self.text, hudmenu::place(anchor, size, w, TOP, false, hudmenu::EDGE));
+        }
+        fresh
+    }
+
+    /// The open menu's state may have changed: paints what did.
+    fn update(&mut self, cx: &mut Cx<Self>) {
+        let Some(id) = self.ov.id.filter(|_| self.ov.is_open()) else { return };
+        let before = self.sheet.rect();
+        let dialog = self.menus[self.kind].has_dialog();
+        // A dialog changes with every key, and covers it all.
+        if dialog || self.dialog {
+            self.lay_out();
+            return cx.mark(id);
+        }
+        match self.lay_out() {
+            Fresh::Same => {}
+            Fresh::Areas(list) => list.into_iter().for_each(|r| cx.mark_area(id, r)),
+            Fresh::All => {
+                for r in [before, self.sheet.rect()] {
+                    cx.mark_area(id, hudmenu::covers(r));
+                }
+            }
+        }
+    }
+
     fn open(&mut self, cx: &mut Cx<Self>, kind: usize, anchor: Option<(f32, f32)>) {
         if self.ov.is_open() && kind == self.kind {
             return;
@@ -99,9 +148,15 @@ impl Quick {
         }
         self.fx.reset();
         self.toast.hide();
-        self.pressed = false;
+        self.pressed = None;
         self.menu().open();
+        let shown = self.ov.is_open();
         self.ov.open(cx);
+        if !shown {
+            self.ov.take_tone(cx);
+        }
+        self.sheet.reset();
+        self.lay_out();
         // After the overlay's own `opened lite-quick`: which bar button to light.
         bus::send(bus::BAR, &format!("opened {}:{}", bus::QUICK, KINDS[kind]));
         self.repaint(cx);
@@ -110,7 +165,7 @@ impl Quick {
     fn close(&mut self, cx: &mut Cx<Self>) {
         if self.ov.is_open() {
             self.menu().close();
-            self.pressed = false;
+            self.pressed = None;
             self.ov.close(cx);
         }
     }
@@ -118,10 +173,11 @@ impl Quick {
     fn apply(&mut self, cx: &mut Cx<Self>, out: Out) {
         match out {
             Out::None => {}
-            Out::Repaint => self.repaint(cx),
+            Out::Repaint => self.update(cx),
             Out::Close => self.close(cx),
             Out::Toast(msg, error) => {
                 self.toast.show(msg, error);
+                self.lay_out();
                 self.repaint(cx);
             }
         }
@@ -133,33 +189,37 @@ impl Quick {
             let out = self.menus[k].press_dialog(&self.text, x, y);
             return self.apply(cx, out);
         }
-        if !self.popup.is_some_and(|r| inside(r, x, y)) {
+        if !inside(self.sheet.rect(), x, y) {
             return self.close(cx);
         }
-        let Some(id) = hit(self.menus[k].zones(), x, y) else { return };
-        self.pressed = true;
-        let out = self.menus[k].press(id, x, y);
+        let Some(id) = self.sheet.hit(x, y) else { return };
+        self.pressed = Some(id);
+        let out = self.menus[k].press(id, self.sheet.along(id, x));
         self.apply(cx, out);
     }
 
     fn paint_menu(&mut self, cv: &mut Canvas) {
-        let (w, h) = (cv.width() as f32, cv.height() as f32);
-        let menu = self.menus[self.kind].as_mut();
-        let size = (menu.width(), menu.height(&self.text, h - 2.0 * MARGIN));
-        let anchor = self.anchor.unwrap_or((w - MARGIN - size.0, size.0));
-        let r = hudmenu::place(anchor, size, w, MARGIN, menu.right_aligned(), MARGIN);
-        self.popup = Some(r);
+        let win = (cv.width() as f32, cv.height() as f32);
+        if self.win != win {
+            self.win = win;
+            self.sheet.reset();
+            self.lay_out();
+        }
+        let menu = &mut self.menus[self.kind];
         let fx = &self.fx;
         let hover = |id: u32| fx.get(id);
-        let mut p = Paint { text: &mut self.text, hover: &hover, spin: spinner_angle(self.started.elapsed()), win: (w, h) };
-        menu.paint(cv, &mut p, r);
+        self.sheet.paint(cv, &mut self.text, &hover, spinner_angle(self.started.elapsed()), |cv, text, id, r| menu.own(cv, text, id, r, &hover));
         if self.toast.shown() {
-            let t = self.toast.place(p.text, w, h);
-            self.toast.rect = Some(((r.0 + (r.2 - t.2) / 2.0).round(), r.1 + r.3 + 8.0, t.2, t.3));
-            self.toast.paint(cv, p.text);
+            let r = self.sheet.rect();
+            let t = self.toast.place(&self.text, win.0, win.1);
+            // Under the menu, or over its end when that is at the end of the screen.
+            let y = (r.1 + r.3 + 8.0).min(win.1 - t.3 - hudmenu::EDGE);
+            self.toast.rect = Some(((r.0 + (r.2 - t.2) / 2.0).round().max(hudmenu::EDGE), y, t.2, t.3));
+            self.toast.paint(cv, &mut self.text);
         }
-        if menu.has_dialog() {
-            menu.paint_dialog(cv, &mut p);
+        self.dialog = menu.has_dialog();
+        if self.dialog {
+            menu.paint_dialog(cv, &mut Paint { text: &mut self.text, win });
         }
     }
 }
@@ -180,25 +240,29 @@ impl App for Quick {
         }
         match ev {
             Pointer::Enter { x, y } | Pointer::Motion { x, y } => {
-                if self.pressed {
-                    let out = self.menu().drag(x);
-                    return self.apply(cx, out);
+                if let Some(id) = self.pressed {
+                    if let Some(at) = self.sheet.along(id, x) {
+                        let out = self.menu().drag(at);
+                        self.apply(cx, out);
+                    }
+                    return;
                 }
-                let k = self.kind;
-                let h = if self.menus[k].has_dialog() { None } else { hit(self.menus[k].zones(), x, y) };
+                let h = if self.menu().has_dialog() { None } else { self.sheet.hit(x, y) };
                 if self.fx.current() != h {
                     self.fx.hover(h);
-                    self.repaint(cx);
                 }
             }
             Pointer::Leave => {
                 self.fx.hover(None);
             }
             Pointer::Press { button: BTN_LEFT, x, y } => self.press(cx, x, y),
-            Pointer::Release { button: BTN_LEFT, x, .. } if self.pressed => {
-                self.pressed = false;
-                let out = self.menu().release(x);
+            Pointer::Release { button: BTN_LEFT, x, .. } => {
+                let Some(at) = self.pressed.take().and_then(|id| self.sheet.along(id, x)) else { return };
+                let out = self.menu().release(at);
                 self.apply(cx, out);
+            }
+            Pointer::Scroll { dy } if !self.menu().has_dialog() => {
+                self.scrolling |= self.sheet.scroll(dy);
             }
             _ => {}
         }
@@ -221,16 +285,21 @@ impl App for Quick {
     }
 
     fn message(&mut self, cx: &mut Cx<Self>, msg: &str) {
-        if self.osd.message(cx, msg) {
+        if self.ov.message(cx, msg) || self.osd.message(cx, msg) {
             return;
         }
         if let Some(kind) = msg.strip_prefix("refresh ") {
             let Some(k) = kind_index(kind.trim()) else { return };
             if k == self.kind && self.ov.is_open() && self.menus[k].refresh() {
-                for (m, e) in self.menus[k].toasts() {
+                let toasts = self.menus[k].toasts();
+                let new = !toasts.is_empty();
+                for (m, e) in toasts {
                     self.toast.show(m, e);
                 }
-                self.repaint(cx);
+                self.update(cx);
+                if new {
+                    self.repaint(cx);
+                }
             }
             return;
         }
@@ -247,15 +316,42 @@ impl App for Quick {
     fn tick(&mut self, cx: &mut Cx<Self>) {
         self.ov.tick(cx);
         self.osd.tick(cx);
-        self.fx_running = !self.fx.running().is_empty();
-        let animating = self.ov.is_open() && self.menus[self.kind].animating();
-        if self.fx_running || animating || self.toast.expire(Instant::now()) {
+        let moving = self.fx.running();
+        self.fx_running = !moving.is_empty();
+        if self.toast.expire(Instant::now()) {
             self.repaint(cx);
+        }
+        let Some(id) = self.ov.id.filter(|_| self.ov.is_open()) else { return };
+        // The clock's seconds.
+        if self.menus[self.kind].wake_in().is_some() {
+            self.update(cx);
+        }
+        if self.ov.cpu_fade() {
+            return;
+        }
+        for k in moving {
+            if let Some(r) = self.sheet.zone(k) {
+                cx.mark_area(id, r);
+            }
+        }
+        if self.scrolling {
+            self.scrolling = self.sheet.moving();
+            cx.mark_area(id, self.sheet.moved(&self.text));
+        }
+        if self.menus[self.kind].animating() {
+            self.sheet.turning().into_iter().for_each(|r| cx.mark_area(id, r));
         }
     }
 
     fn animating(&self, id: Id) -> bool {
-        self.ov.is(id) && (self.ov.animating() || self.fx_running || (self.ov.is_open() && self.menus[self.kind].animating()))
+        self.ov.is(id) && (self.ov.animating() || self.fx_running || self.scrolling || (self.ov.is_open() && self.menus[self.kind].animating()))
+    }
+
+    fn theme_changed(&mut self, cx: &mut Cx<Self>) {
+        // Larger text needs more room.
+        self.sheet.reset();
+        self.lay_out();
+        cx.mark_all();
     }
 
     fn wake_in(&self) -> Option<Duration> {
@@ -276,7 +372,7 @@ impl App for Quick {
 
     fn fd_ready(&mut self, cx: &mut Cx<Self>, _index: usize) {
         if self.menu().fd_ready() {
-            self.repaint(cx);
+            self.update(cx);
         }
     }
 }
@@ -311,10 +407,13 @@ fn main() {
             ],
             kind: SOUND,
             anchor: None,
-            popup: None,
+            sheet: Sheet::default(),
+            win: (0.0, 0.0),
+            dialog: false,
+            scrolling: false,
             fx: Fades::default(),
             fx_running: false,
-            pressed: false,
+            pressed: None,
             toast: Toast::default(),
             started: Instant::now(),
             osd: Default::default(),

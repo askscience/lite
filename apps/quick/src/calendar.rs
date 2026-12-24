@@ -1,24 +1,27 @@
-//! The clock menu (LiteAura's `clockMenu.js`): the month as a grid with today
-//! marked and a dot on days with events, the time now under the month, the
-//! chosen day's events and a button to open Calendar.
+//! The clock menu (LiteAura's `clockMenu.js`): the time as the figure, the day, the zone
+//! and the next alarm under it, the month as a grid with today marked and a dot on the
+//! days with events, the chosen day's events and a way to Calendar.
 //!
 //! Events come from lite-calendar's own store through its MCP server
 //! (`lite-calendar --mcp`, `calendar_list` for the month), asked on a thread when
 //! the menu opens or the month changes: nothing runs while it is closed.
 
 use std::collections::BTreeMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use chrono::{Datelike, Local, NaiveDate, Timelike};
-use lite_core::{bus, theme};
-use lite_ui::button::{button, ButtonKind};
-use lite_ui::hudmenu;
+use lite_core::bus;
+use lite_ui::button::IconButton;
+use lite_ui::canvas::fill_rrect;
+use lite_ui::color::{fade, oklch};
+use lite_ui::hudmenu::{Figure, Part};
 use lite_ui::keys::{code, Key};
-use lite_ui::{i18n, widgets, Canvas, Text, Weight, R};
+use lite_ui::{access, i18n, parts, text, theme, Canvas, Text, Weight, R};
 use serde_json::Value;
 
-use crate::menu::{ping, Menu, Out, Paint};
+use crate::menu::{ping, Menu, Out};
 use crate::weather::WEEKDAY_KEYS;
 
 const MONTH_KEYS: [&str; 12] = [
@@ -40,29 +43,36 @@ const PREV: u32 = 1;
 const NEXT: u32 = 2;
 const OPEN: u32 = 3;
 const DAY: u32 = 100;
+/// What it paints itself: the month, and the events of the day from [`EVENT`] on.
+const MONTH: u32 = 1000;
+const EVENT: u32 = 1001;
 
+/// The month: the space over its name, the name between the arrows, the letters of the
+/// days, the days and what is between them.
+const OVER: f32 = 14.0;
 const HEAD_H: f32 = 34.0;
-const TIME_H: f32 = 22.0;
-/// The next alarm's line, when there is one.
-const ALARM_H: f32 = 20.0;
-const WEEKDAYS_H: f32 = 18.0;
-const CELL_H: f32 = 30.0;
-const EVENT_H: f32 = 19.0;
-/// The events' time column ("09:30–10:00").
-const TIME_W: f32 = 80.0;
-const ACTIONS_H: f32 = 41.0;
-/// Events listed for a day; more end in "…".
-const MAX_EVENTS: usize = 6;
+const LETTERS_Y: f32 = OVER + HEAD_H + 6.0;
+const LETTERS_H: f32 = 25.4;
+const GAP: f32 = 4.0;
+const GRID_Y: f32 = LETTERS_Y + LETTERS_H + GAP;
+/// The width between a menu's insets, and a day's width and height.
+const W: f32 = lite_ui::hudmenu::WIDTH - 2.0 * (lite_ui::hudmenu::PAD + lite_ui::hudmenu::INSET);
+const CELL: (f32, f32) = ((W - 6.0 * GAP) / 7.0, (W - 6.0 * GAP) / 7.0 / 1.15);
+/// Between two events.
+const EVENT_GAP: f32 = 8.0;
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Hash)]
 pub struct Event {
     pub title: String,
     pub start_time: String,
     pub end_time: String,
     pub all_day: bool,
+    pub location: String,
+    /// The hue of its calendar's color, `None` when it has none.
+    pub hue: Option<i32>,
 }
 
-/// The time column (LiteAura's `formatEventTime`).
+/// When it is (LiteAura's `formatEventTime`).
 fn event_time(e: &Event) -> String {
     if e.all_day {
         i18n::t("clock.allDay").to_string()
@@ -71,8 +81,20 @@ fn event_time(e: &Event) -> String {
     } else if !e.start_time.is_empty() {
         e.start_time.clone()
     } else {
-        "—".into()
+        String::new()
     }
+}
+
+/// The line under an event: when and where.
+fn event_line(e: &Event) -> String {
+    [event_time(e), e.location.clone()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ")
+}
+
+/// The hue of "#rrggbb".
+fn hue(color: &str) -> Option<i32> {
+    let v = u32::from_str_radix(color.strip_prefix('#').filter(|c| c.len() == 6)?, 16).ok()?;
+    let (_, chroma, h) = lite_ui::color::to_oklch(lite_ui::color::rgba((v >> 16) as u8, (v >> 8) as u8, v as u8, 1.0));
+    (chroma > 0.02).then_some(h.round() as i32)
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -96,6 +118,8 @@ pub fn group(events: &[Value]) -> BTreeMap<String, Vec<Event>> {
             start_time: v["start_time"].as_str().unwrap_or("").to_string(),
             end_time: v["end_time"].as_str().unwrap_or("").to_string(),
             all_day: v["all_day"].as_bool().unwrap_or(false),
+            location: v["location"].as_str().unwrap_or("").trim().to_string(),
+            hue: v["color"].as_str().and_then(hue),
         };
         let mut d = start;
         for _ in 0..62 {
@@ -173,10 +197,42 @@ pub struct CalendarMenu {
     month: u32,
     selected: Option<NaiveDate>,
     state: Arc<Mutex<(String, Month)>>,
-    zones: Vec<(R, u32)>,
     week_start: u32,
     zone: Option<String>,
     alarm: Option<String>,
+    /// As last laid out: the days with events (a bit each), and those of the chosen one.
+    dots: u32,
+    events: Vec<Event>,
+}
+
+/// The name of a day of the week, and of a month as it stands after a day.
+pub fn weekday_name(d: usize) -> &'static str {
+    i18n::t("lite.quick.longDays").split(',').nth(d).unwrap_or("")
+}
+
+fn month_name(m0: u32) -> &'static str {
+    i18n::t("lite.quick.longMonths").split(',').nth(m0 as usize).unwrap_or("")
+}
+
+/// "Wednesday, December 23", as the language says it.
+fn long_date(d: NaiveDate) -> String {
+    i18n::tf("lite.quick.longDate", &[("weekday", weekday_name(d.weekday().num_days_from_sunday() as usize)), ("day", &d.day().to_string()), ("month", month_name(d.month0()))])
+}
+
+/// With a capital first letter, for a heading.
+pub fn capital(s: &str) -> String {
+    let mut c = s.chars();
+    c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
+}
+
+/// Where day number `i` of the grid is in the month.
+fn cell(i: usize) -> R {
+    ((i % 7) as f32 * (CELL.0 + GAP), GRID_Y + (i / 7) as f32 * (CELL.1 + GAP), CELL.0, CELL.1)
+}
+
+/// The arrows beside the name of the month.
+fn arrow(i: usize) -> R {
+    (W - (2 - i) as f32 * HEAD_H, OVER, HEAD_H, HEAD_H)
 }
 
 /// "Next alarm · Tomorrow 07:30 · Work".
@@ -203,22 +259,16 @@ impl CalendarMenu {
             month: today.month(),
             selected: Some(today),
             state: Arc::new(Mutex::new((String::new(), Month::Loading))),
-            zones: Vec::new(),
             week_start: week_start(),
             zone: None,
             alarm: None,
+            dots: 0,
+            events: Vec::new(),
         }
     }
 
     fn month_key(&self) -> String {
         format!("{:04}-{:02}", self.year, self.month)
-    }
-
-    fn month_state(&self) -> Month {
-        match self.state.lock() {
-            Ok(g) if g.0 == self.month_key() => g.1.clone(),
-            _ => Month::Loading,
-        }
     }
 
     fn load(&mut self) {
@@ -247,163 +297,137 @@ impl CalendarMenu {
         self.load();
     }
 
-    fn rows(&self) -> usize {
-        cells(self.year, self.month, self.week_start).len() / 7
+    fn cells(&self) -> Vec<Option<u32>> {
+        cells(self.year, self.month, self.week_start)
     }
 
-    fn detail_h(&self) -> f32 {
-        let lines = match self.month_state() {
+    /// Takes what is known of the month: the days with events and those of the chosen
+    /// one. What to say instead of them, when there is something.
+    fn take_events(&mut self) -> Vec<&'static str> {
+        self.dots = 0;
+        self.events.clear();
+        let key = self.month_key();
+        let Ok(g) = self.state.lock() else { return Vec::new() };
+        match &g.1 {
+            _ if g.0 != key => vec![i18n::t("clock.loadingEvents")],
+            Month::Loading => vec![i18n::t("clock.loadingEvents")],
+            Month::Error => vec![i18n::t("clock.loadEventsFailed")],
+            Month::Missing => vec![i18n::t("lite.quick.calendarMissing"), i18n::t("lite.quick.calendarMissingBody")],
             Month::Ready(map) => {
-                let n = self.selected.and_then(|d| map.get(&d.format("%Y-%m-%d").to_string())).map(|l| l.len()).unwrap_or(0);
-                if n == 0 {
-                    1.0
-                } else {
-                    n.min(MAX_EVENTS + 1) as f32
+                // An event that began before the month is under its own days too.
+                for d in map.keys().filter_map(|k| k.strip_prefix(&key)?.strip_prefix('-')?.parse::<u32>().ok()) {
+                    self.dots |= 1 << d.min(31);
+                }
+                let Some(day) = self.selected else { return Vec::new() };
+                match map.get(&day.format("%Y-%m-%d").to_string()) {
+                    Some(list) => {
+                        self.events.clone_from(list);
+                        Vec::new()
+                    }
+                    None => vec![i18n::t("clock.noEvents")],
                 }
             }
-            Month::Missing => 2.0,
-            _ => 1.0,
-        };
-        8.0 + 18.0 + lines * EVENT_H + 6.0
+        }
+    }
+
+    fn paint_month(&self, cv: &mut Canvas, text: &mut Text, r: R, hover: &dyn Fn(u32) -> f32) {
+        let th = theme::current();
+        let (fg, muted, accent) = (th.color("palette.text"), th.color("palette.muted"), th.color("palette.accent"));
+        let at = |z: R| (r.0 + z.0, r.1 + z.1, z.2, z.3);
+        for (i, (icon, id)) in [("ui/chevron-left", PREV), ("ui/chevron-right", NEXT)].into_iter().enumerate() {
+            let b = at(arrow(i));
+            access::add(cv, b, || access::Info::button(i18n::t(if id == PREV { "clock.prevMonth" } else { "clock.nextMonth" })));
+            let _q = access::quiet(cv);
+            IconButton::new(icon).size(20.0).paint(cv, b, hover(id));
+        }
+        let name = i18n::tf("lite.quick.monthYear", &[("month", i18n::t(MONTH_KEYS[(self.month - 1) as usize])), ("year", &self.year.to_string())]);
+        text.draw_fit(cv, &capital(&name), r.0, text::baseline(r.1 + OVER, HEAD_H, 16.0), 16.0, Weight::Bold, fg, r.2 - 2.0 * HEAD_H - 8.0);
+        for i in 0..7 {
+            let day = i18n::t(WEEKDAY_KEYS[(i + self.week_start as usize) % 7]);
+            let letter: String = day.chars().take(1).flat_map(char::to_uppercase).collect();
+            let c = at(cell(i));
+            text.draw_center(cv, &letter, c.0 + c.2 / 2.0, text::baseline(r.1 + LETTERS_Y, LETTERS_H, 12.0), 12.0, Weight::Regular, muted);
+        }
+        let today = Local::now().date_naive();
+        for (i, day) in self.cells().into_iter().enumerate() {
+            let Some(date) = day.and_then(|d| NaiveDate::from_ymd_opt(self.year, self.month, d)) else { continue };
+            let (d, c) = (date.day(), at(cell(i)));
+            let label = d.to_string();
+            let chosen = self.selected == Some(date);
+            access::add(cv, c, || access::Info::button(&label).on(chosen));
+            let round = th.round(50.0).min(c.3 / 2.0);
+            let h = hover(DAY + d);
+            let is_today = date == today;
+            if is_today {
+                fill_rrect(cv, c.0, c.1, c.2, c.3, round, th.color("palette.key"));
+            } else if chosen {
+                fill_rrect(cv, c.0, c.1, c.2, c.3, round, th.color("palette.soft2"));
+            } else if h > 0.004 {
+                fill_rrect(cv, c.0, c.1, c.2, c.3, round, fade(th.color("palette.soft"), h));
+            }
+            let (ink, weight) = if is_today { (th.color("palette.on_key"), Weight::Bold) } else { (fg, Weight::Regular) };
+            text.draw_center(cv, &label, c.0 + c.2 / 2.0, text::baseline(c.1, c.3, 14.0), 14.0, weight, ink);
+            if self.dots & (1 << d) != 0 {
+                let ink = if is_today { ink } else { accent };
+                fill_rrect(cv, c.0 + c.2 / 2.0 - 2.5, c.1 + c.3 - 7.0 - 5.0, 5.0, 5.0, 2.5, ink);
+            }
+        }
     }
 }
 
 impl Menu for CalendarMenu {
-    fn width(&self) -> f32 {
-        hudmenu::WIDTH
-    }
-
-    fn right_aligned(&self) -> bool {
-        false
-    }
-
-    fn height(&mut self, _text: &Text, max: f32) -> f32 {
-        let grid = self.rows() as f32 * (CELL_H + 1.0) + 6.0;
-        let alarm = if self.alarm.is_some() { ALARM_H } else { 0.0 };
-        (HEAD_H + TIME_H + alarm + WEEKDAYS_H + grid + self.detail_h() + ACTIONS_H).min(max)
-    }
-
-    fn paint(&mut self, cv: &mut Canvas, p: &mut Paint, r: R) {
-        self.zones.clear();
-        hudmenu::popup(cv, r, theme::c("panel.card"));
-        let (fg, dim, accent) = (theme::fg(), theme::dim(), theme::accent());
+    fn parts(&mut self) -> Vec<Part> {
         let now = Local::now();
         let today = now.date_naive();
-        let mut y = r.1;
-
-        // The month between its arrows.
-        let prev = (r.0 + 8.0, y + 6.0, 28.0, 28.0);
-        let next = (r.0 + r.2 - 36.0, y + 6.0, 28.0, 28.0);
-        hudmenu::icon_button(cv, prev, "ui/chevron-left", (p.hover)(PREV), false);
-        hudmenu::icon_button(cv, next, "ui/chevron-right", (p.hover)(NEXT), false);
-        self.zones.push((prev, PREV));
-        self.zones.push((next, NEXT));
-        let month = i18n::tf("lite.quick.monthYear", &[("month", i18n::t(MONTH_KEYS[(self.month - 1) as usize])), ("year", &self.year.to_string())]);
-        p.text.draw_center(cv, &month, r.0 + r.2 / 2.0, y + 25.0, 12.5, Weight::Medium, fg);
-        y += HEAD_H;
-
-        // The time now, and the zone.
-        let time = format!("{:02}:{:02}:{:02}", now.hour(), now.minute(), now.second());
-        let line = match &self.zone {
-            Some(z) => format!("{time} · {z}"),
-            None => time,
-        };
-        p.text.draw_center(cv, &line, r.0 + r.2 / 2.0, y + 11.0, 10.5, Weight::Mono, dim);
-        y += TIME_H;
+        let mut sub = long_date(today);
+        if let Some(z) = &self.zone {
+            sub = format!("{sub} · {z}");
+        }
         if let Some(a) = &self.alarm {
-            let a = p.text.fit(a, 11.0, Weight::Regular, r.2 - 24.0);
-            p.text.draw_center(cv, &a, r.0 + r.2 / 2.0, y + 9.0, 11.0, Weight::Regular, fg);
-            y += ALARM_H;
+            sub = format!("{sub}\n{a}");
         }
+        let mut v = vec![Part::Figure(Figure { value: format!("{:02}:{:02}", now.hour(), now.minute()), unit: format!(":{:02}", now.second()), sub, ..Figure::default() })];
+        let notes = self.take_events();
 
-        // Weekday names.
-        let (gx, gw) = (r.0 + 8.0, r.2 - 16.0);
-        let cw = gw / 7.0;
-        for i in 0..7 {
-            let name = i18n::t(WEEKDAY_KEYS[(i + self.week_start as usize) % 7]).to_uppercase();
-            p.text.draw_center(cv, &name, gx + cw * (i as f32 + 0.5), y + 12.0, 9.5, Weight::Medium, dim);
-        }
-        y += WEEKDAYS_H;
+        let cells = self.cells();
+        let mut zones = vec![(arrow(0), PREV), (arrow(1), NEXT)];
+        zones.extend(cells.iter().enumerate().filter_map(|(i, d)| Some((cell(i), DAY + (*d)?))));
+        let h = GRID_Y + (cells.len() / 7) as f32 * (CELL.1 + GAP) - GAP;
+        // Painted again when what it shows is another.
+        let mut state = DefaultHasher::new();
+        (self.year, self.month, self.selected, today, self.dots, self.week_start).hash(&mut state);
+        v.push(Part::Own { id: MONTH, h, state: state.finish(), zones });
 
-        // The days.
-        let state = self.month_state();
-        let events = match &state {
-            Month::Ready(m) => Some(m),
-            _ => None,
-        };
-        for (i, c) in cells(self.year, self.month, self.week_start).into_iter().enumerate() {
-            let Some(day) = c else { continue };
-            let Some(date) = NaiveDate::from_ymd_opt(self.year, self.month, day) else { continue };
-            let cell = (gx + cw * (i % 7) as f32, y + (i / 7) as f32 * (CELL_H + 1.0), cw - 1.0, CELL_H);
-            let id = DAY + day;
-            if self.selected == Some(date) {
-                lite_ui::canvas::fill_rrect(cv, cell.0, cell.1, cell.2, cell.3, 8.0, lite_ui::color::fade(fg, 0.10));
-            }
-            widgets::highlight(cv, cell, 8.0, 0.08, (p.hover)(id));
-            let is_today = date == today;
-            let (ink, weight) = if is_today { (accent, Weight::Medium) } else { (fg, Weight::Regular) };
-            p.text.draw_center(cv, &day.to_string(), cell.0 + cell.2 / 2.0, cell.1 + 19.0, 11.5, weight, ink);
-            if events.is_some_and(|m| m.contains_key(&date.format("%Y-%m-%d").to_string())) {
-                lite_ui::canvas::fill_rrect(cv, cell.0 + cell.2 / 2.0 - 2.0, cell.1 + cell.3 - 6.0, 4.0, 4.0, 2.0, accent);
-            }
-            self.zones.push((cell, id));
-        }
-        y += self.rows() as f32 * (CELL_H + 1.0) + 6.0;
-
-        // The chosen day.
-        hudmenu::hairline(cv, r.0, y, r.2);
-        let (dx, dw) = (r.0 + 10.0, r.2 - 20.0);
-        let mut ey = y + 8.0;
         if let Some(d) = self.selected {
-            let head = format!("{} {} {}", i18n::t(WEEKDAY_KEYS[d.weekday().num_days_from_sunday() as usize]), d.day(), i18n::t(MONTH_KEYS[d.month0() as usize]));
-            p.text.draw_fit(cv, &head.to_uppercase(), dx, ey + 11.0, 10.5, Weight::Medium, dim, dw);
+            let heading = if d == today { i18n::t("weather.today").to_string() } else { capital(&long_date(d)) };
+            v.push(Part::Heading(heading, Vec::new()));
         }
-        ey += 18.0;
-        let quiet = |p: &mut Paint, cv: &mut Canvas, s: &str, y: f32| {
-            p.text.draw_fit(cv, s, dx, y + 13.0, 11.5, Weight::Regular, dim, dw);
+        v.extend(notes.into_iter().map(|n| Part::Note(n.into())));
+        let last = self.events.len().saturating_sub(1);
+        for (i, e) in self.events.iter().enumerate() {
+            let mut state = DefaultHasher::new();
+            e.hash(&mut state);
+            let h = parts::EVENT_H + if i < last { EVENT_GAP } else { 0.0 };
+            v.push(Part::Own { id: EVENT + i as u32, h, state: state.finish(), zones: Vec::new() });
+        }
+        v.push(Part::Link(OPEN, i18n::t("clock.openCalendar").into()));
+        v
+    }
+
+    fn own(&self, cv: &mut Canvas, text: &mut Text, id: u32, r: R, hover: &dyn Fn(u32) -> f32) {
+        if id == MONTH {
+            return self.paint_month(cv, text, r, hover);
+        }
+        let Some(e) = self.events.get((id - EVENT) as usize) else { return };
+        let color = match e.hue {
+            Some(h) => oklch(0.6, 0.13, h as f32),
+            None => theme::current().color("palette.accent"),
         };
-        match &state {
-            Month::Loading => quiet(p, cv, i18n::t("clock.loadingEvents"), ey),
-            Month::Error => quiet(p, cv, i18n::t("clock.loadEventsFailed"), ey),
-            Month::Missing => {
-                p.text.draw_fit(cv, i18n::t("lite.quick.calendarMissing"), dx, ey + 13.0, 11.5, Weight::Medium, fg, dw);
-                quiet(p, cv, i18n::t("lite.quick.calendarMissingBody"), ey + EVENT_H);
-            }
-            Month::Ready(map) => {
-                let list = self.selected.and_then(|d| map.get(&d.format("%Y-%m-%d").to_string()));
-                match list {
-                    None => quiet(p, cv, i18n::t("clock.noEvents"), ey),
-                    Some(list) => {
-                        for (i, e) in list.iter().enumerate() {
-                            let row_y = ey + i as f32 * EVENT_H;
-                            if i == MAX_EVENTS {
-                                quiet(p, cv, "…", row_y);
-                                break;
-                            }
-                            p.text.draw_fit(cv, &event_time(e), dx, row_y + 13.0, 11.5, Weight::Regular, dim, TIME_W);
-                            let title = if e.title.is_empty() { i18n::t("clock.untitled") } else { &e.title };
-                            p.text.draw_fit(cv, title, dx + TIME_W + 8.0, row_y + 13.0, 11.5, Weight::Regular, fg, dw - TIME_W - 8.0);
-                        }
-                    }
-                }
-            }
-        }
-
-        // Open Calendar.
-        let ay = r.1 + r.3 - ACTIONS_H;
-        hudmenu::hairline(cv, r.0, ay, r.2);
-        let label = i18n::t("clock.openCalendar");
-        let bw = (p.text.width(label, 13.0, Weight::Medium) + 36.0).min(r.2 - 16.0);
-        let b = (r.0 + r.2 - 8.0 - bw, ay + 6.0, bw, 28.0);
-        button(cv, p.text, b, label, ButtonKind::Ghost, (p.hover)(OPEN));
-        self.zones.push((b, OPEN));
+        let title = if e.title.is_empty() { i18n::t("clock.untitled") } else { &e.title };
+        parts::event(cv, text, (r.0, r.1, r.2, parts::EVENT_H), color, title, &event_line(e), 0.0);
     }
 
-    fn zones(&self) -> &[(R, u32)] {
-        &self.zones
-    }
-
-    fn press(&mut self, id: u32, _x: f32, _y: f32) -> Out {
+    fn press(&mut self, id: u32, _at: Option<f32>) -> Out {
         match id {
             PREV => self.step(-1),
             NEXT => self.step(1),
@@ -411,7 +435,7 @@ impl Menu for CalendarMenu {
                 bus::send_or_start("lite-calendar", "show");
                 return Out::Close;
             }
-            d if d > DAY => self.selected = NaiveDate::from_ymd_opt(self.year, self.month, d - DAY),
+            d if d > DAY && d < MONTH => self.selected = NaiveDate::from_ymd_opt(self.year, self.month, d - DAY),
             _ => return Out::None,
         }
         Out::Repaint
@@ -446,7 +470,7 @@ impl Menu for CalendarMenu {
     }
 
     fn wake_in(&self) -> Option<Duration> {
-        // The seconds of the time line.
+        // The seconds of the figure.
         let ms = Local::now().timestamp_subsec_millis() as u64;
         Some(Duration::from_millis(1000 - ms.min(999)))
     }
@@ -494,5 +518,50 @@ mod tests {
         assert!(m["2026-12-24"][0].all_day);
         assert_eq!(event_time(&m["2026-12-21"][1]), "10:00–11:00");
         assert_eq!(event_time(&m["2026-12-21"][0]), "09:00");
+        assert_eq!(event_line(&Event { location: "Room 4".into(), ..m["2026-12-21"][0].clone() }), "09:00 · Room 4");
+        assert_eq!(event_line(&Event::default()), "");
+    }
+
+    #[test]
+    fn days_are_named_as_the_language_does() {
+        i18n::load_str(include_str!("../i18n/en.json"), None);
+        assert_eq!(long_date(NaiveDate::from_ymd_opt(2026, 12, 23).unwrap()), "Wednesday, December 23");
+        assert_eq!((capital("mercoledì"), capital("")), ("Mercoledì".to_string(), String::new()));
+        // Every language has seven days and twelve months.
+        for f in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/i18n")).unwrap() {
+            let f = f.unwrap().path();
+            let v: Value = serde_json::from_str(&std::fs::read_to_string(&f).unwrap()).unwrap();
+            for (key, n) in [("lite.quick.longDays", 7), ("lite.quick.longMonths", 12)] {
+                let names: Vec<&str> = v[key].as_str().unwrap_or("").split(',').filter(|s| !s.trim().is_empty()).collect();
+                assert_eq!(names.len(), n, "{key} in {f:?}");
+            }
+            let line = v["lite.quick.longDate"].as_str().unwrap_or("");
+            assert!(["{weekday}", "{day}", "{month}"].iter().all(|p| line.contains(p)), "{f:?}");
+        }
+    }
+
+    #[test]
+    fn the_month_marks_its_days_and_lists_the_chosen_one() {
+        let mut m = CalendarMenu::new();
+        (m.year, m.month, m.selected) = (2026, 12, NaiveDate::from_ymd_opt(2026, 12, 4));
+        let e = |t: &str| Event { title: t.into(), ..Event::default() };
+        let map = BTreeMap::from([("2026-12-04".to_string(), vec![e("A"), e("B")]), ("2026-11-30".to_string(), vec![e("Old")])]);
+        *m.state.lock().unwrap() = ("2026-12".into(), Month::Ready(map));
+        assert!(m.take_events().is_empty());
+        assert_eq!((m.dots, m.events.len()), (1 << 4, 2));
+        // Another day, with nothing: only the figure's seconds and the day change.
+        assert!(matches!(m.press(DAY + 5, None), Out::Repaint));
+        assert_eq!(m.take_events().len(), 1);
+        assert!(m.events.is_empty());
+        let grid = m.parts().into_iter().find_map(|p| if let Part::Own { id: MONTH, h, zones, .. } = p { Some((h, zones)) } else { None }).unwrap();
+        assert_eq!(grid.1.len(), 2 + 31);
+        assert!(grid.1.iter().all(|(z, _)| z.0 >= 0.0 && z.0 + z.2 <= W + 0.01 && z.1 + z.3 <= grid.0 + 0.01));
+    }
+
+    #[test]
+    fn colors_give_their_hue() {
+        assert_eq!(hue("#808080"), None);
+        assert!((200..280).contains(&hue("#3b82f6").unwrap()));
+        assert_eq!(hue("blue"), None);
     }
 }
