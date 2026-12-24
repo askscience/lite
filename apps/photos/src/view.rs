@@ -815,7 +815,7 @@ fn paint_cards(p: &mut Photos, cv: &mut Canvas, want: &mut Vec<(i64, u32)>) {
             }
         }
         let sub = items(n.max(0) as usize);
-        media::Card { art: art.as_deref(), icon: fallback, title: name, sub: &sub, shape: Shape::Square, current: false, progress: 0.0, play: None, lifts: true, long: false, hover: p.fx.get(h) }.paint(cv, &mut p.text, r);
+        media::Card { art: art.as_deref(), icon: fallback, title: name, sub: &sub, shape: Shape::Square, lifts: true, hover: p.fx.get(h), ..Default::default() }.paint(cv, &mut p.text, r);
     }
 }
 
