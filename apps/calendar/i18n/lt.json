@@ -195,5 +195,14 @@
   "plugin.calendar.widget.nothingToday": "Šiandien nieko",
   "plugin.calendar.widget.nothingSoon": "Artimiausiomis dienomis nieko",
   "plugin.calendar.widget.unavailable": "Kalendorius nepasiekiamas",
-  "plugin.calendar.toast.exported": "Išsaugota {path}"
+  "plugin.calendar.toast.exported": "Išsaugota {path}",
+  "lite.calendar.weekday.sunday": "sekmadienis",
+  "lite.calendar.weekday.monday": "pirmadienis",
+  "lite.calendar.weekday.tuesday": "antradienis",
+  "lite.calendar.weekday.wednesday": "trečiadienis",
+  "lite.calendar.weekday.thursday": "ketvirtadienis",
+  "lite.calendar.weekday.friday": "penktadienis",
+  "lite.calendar.weekday.saturday": "šeštadienis",
+  "lite.calendar.search": "Ieškoti",
+  "common.back": "Atgal"
 }

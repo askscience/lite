@@ -195,5 +195,14 @@
   "plugin.calendar.widget.nothingToday": "Intet i dag",
   "plugin.calendar.widget.nothingSoon": "Intet de næste dage",
   "plugin.calendar.widget.unavailable": "Kalenderen er ikke tilgængelig",
-  "plugin.calendar.toast.exported": "Gemt i {path}"
+  "plugin.calendar.toast.exported": "Gemt i {path}",
+  "lite.calendar.weekday.sunday": "søndag",
+  "lite.calendar.weekday.monday": "mandag",
+  "lite.calendar.weekday.tuesday": "tirsdag",
+  "lite.calendar.weekday.wednesday": "onsdag",
+  "lite.calendar.weekday.thursday": "torsdag",
+  "lite.calendar.weekday.friday": "fredag",
+  "lite.calendar.weekday.saturday": "lørdag",
+  "lite.calendar.search": "Søg",
+  "common.back": "Tilbage"
 }

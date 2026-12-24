@@ -195,5 +195,14 @@
   "plugin.calendar.widget.nothingToday": "Нищо днес",
   "plugin.calendar.widget.nothingSoon": "Нищо през следващите дни",
   "plugin.calendar.widget.unavailable": "Календарът не е достъпен",
-  "plugin.calendar.toast.exported": "Запазено в {path}"
+  "plugin.calendar.toast.exported": "Запазено в {path}",
+  "lite.calendar.weekday.sunday": "неделя",
+  "lite.calendar.weekday.monday": "понеделник",
+  "lite.calendar.weekday.tuesday": "вторник",
+  "lite.calendar.weekday.wednesday": "сряда",
+  "lite.calendar.weekday.thursday": "четвъртък",
+  "lite.calendar.weekday.friday": "петък",
+  "lite.calendar.weekday.saturday": "събота",
+  "lite.calendar.search": "Търсене",
+  "common.back": "Назад"
 }

@@ -195,5 +195,14 @@
   "plugin.calendar.widget.nothingToday": "Niets vandaag",
   "plugin.calendar.widget.nothingSoon": "Niets de komende dagen",
   "plugin.calendar.widget.unavailable": "Agenda niet beschikbaar",
-  "plugin.calendar.toast.exported": "Opgeslagen in {path}"
+  "plugin.calendar.toast.exported": "Opgeslagen in {path}",
+  "lite.calendar.weekday.sunday": "zondag",
+  "lite.calendar.weekday.monday": "maandag",
+  "lite.calendar.weekday.tuesday": "dinsdag",
+  "lite.calendar.weekday.wednesday": "woensdag",
+  "lite.calendar.weekday.thursday": "donderdag",
+  "lite.calendar.weekday.friday": "vrijdag",
+  "lite.calendar.weekday.saturday": "zaterdag",
+  "lite.calendar.search": "Zoeken",
+  "common.back": "Terug"
 }

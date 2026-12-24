@@ -49,12 +49,12 @@ const B_DELETE: u8 = 2;
 const B_EXPORT: u8 = 3;
 const B_ADD_CUSTOM: u8 = 4;
 
-const CONTROL_H: f32 = 36.0;
+const CONTROL_H: f32 = 40.0;
 const GAP: f32 = 16.0;
 const BOX_GAP: f32 = 14.0;
 const TEXT: f32 = 13.5;
 const NUMBER_W: f32 = 84.0;
-const ACTIONS_H: f32 = 34.0;
+const ACTIONS_H: f32 = lite_ui::button::PILL_H;
 
 fn time_char(c: char) -> bool {
     c.is_ascii_digit() || c == ':'
@@ -419,7 +419,7 @@ impl Editor {
         let unit_w = (w - NUMBER_W - 8.0 - 32.0 - 8.0).min(220.0);
         l.fields.push((F_AMOUNT, (0.0, y, NUMBER_W, CONTROL_H)));
         l.selects.push((S_UNIT, (NUMBER_W + 8.0, y, unit_w, CONTROL_H)));
-        l.add_custom = (NUMBER_W + 8.0 + unit_w + 8.0, y + 2.0, 32.0, 32.0);
+        l.add_custom = (NUMBER_W + 8.0 + unit_w + 8.0, y + 4.0, 32.0, 32.0);
         y += CONTROL_H + GAP;
         label(&mut l, &mut y, 0.0, "plugin.calendar.dialog.locationField");
         l.fields.push((F_LOCATION, (0.0, y, w, CONTROL_H)));

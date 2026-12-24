@@ -1,112 +1,112 @@
-//! The views under the bar: the month grid with the day's events, the week and
-//! day time grid, the agenda; dragging events; the small dialogs (scope of a
-//! change to a recurring event, the calendar an import goes to).
+//! The pages: the month with the coming days beside it, the week and day time grid, the
+//! agenda, what a search found; dragging events; the small dialogs (scope of a change to
+//! a recurring event, the calendar an import goes to).
 //!
 //! Everything is laid out once per data or size change (texts measured, cut
 //! and placed in `layout_*`) and painted from those layouts.
 
 use chrono::{Datelike, Local, NaiveDate, Timelike};
 
-use lite_calendar_core::store;
+use lite_ui::access::{self, Info};
 use lite_ui::app::Cx;
-use lite_ui::button::{self, Button, ButtonKind};
-use lite_ui::canvas::{fill_circle, fill_rect, fill_rrect, shadow};
+use lite_ui::button::{Button, ButtonKind, IconButton, PILL_H};
+use lite_ui::canvas::{clipped, fill_circle, fill_rect, fill_rrect, shadow};
 use lite_ui::color::{fade, mix};
-use lite_ui::data;
-use lite_ui::editorial;
 use lite_ui::feedback::Empty;
 use lite_ui::field;
+use lite_ui::head;
+use lite_ui::media;
 use lite_ui::menu::Select;
 use lite_ui::overlay::Modal;
-use lite_ui::tiny_skia::Color;
+use lite_ui::parts;
+use lite_ui::text::baseline;
+use lite_ui::tint;
 use lite_ui::{i18n, inside, theme, widgets, Canvas, Text, Weight, R};
 
 use crate::model::{self, Bar, Item, Segment};
-use crate::{icons, Cal, Drag, Hit, LHit, PickCal, ScopeAsk, View, DRAG_THRESHOLD, HEADER};
+use crate::{icons, Cal, Drag, Hit, LHit, PickCal, ScopeAsk, View, DRAG_THRESHOLD, PAD, TITLE_TOP};
+use lite_calendar_core::store;
 
-/// The large month title's band and the weekday row.
-const HERO_H: f32 = 70.0;
-const WEEKDAYS_H: f32 = 30.0;
-const CELL_MIN: f32 = 84.0;
-const CELL_MIN_NARROW: f32 = 52.0;
-const NUM_H: f32 = 22.0;
-const CHIP_LINE: f32 = 15.0;
-const CHIP_GAP: f32 = 3.0;
-const CHIPS_MAX: usize = 3;
-/// Events collapse to their dots at this width and under.
-const DOTS_MAX: f32 = 560.0;
+/// Under the title of a page.
+const TITLE_GAP: f32 = 18.0;
+/// The names over the month and the space between its days.
+const NAMES_H: f32 = 25.4;
+const DAY_GAP: f32 = 4.0;
+/// A day is this much wider than tall.
+const DAY_SHAPE: f32 = 1.25;
+const DAY_R: f32 = 12.0;
+const MONTH_FOOT: f32 = 24.0;
+/// The month's share of the window beside the coming days.
+const MONTH_SHARE: f32 = 1.25 / 2.25;
+const SIDE_PAD: f32 = 16.0;
+/// How far a page's tone goes down where it has no picture.
+const TONE_H: f32 = 340.0;
 
-const ROW_H: f32 = 52.0;
-const PAD_X: f32 = 18.0;
+/// A day's heading, the space under it and over the next one, and between two events.
+const HEADING_H: f32 = 27.55;
+const HEADING_GAP: f32 = 12.0;
+const NEXT_GAP: f32 = 18.0;
+const EVENT_GAP: f32 = 8.0;
+const NOTE_H: f32 = 20.3;
 const TOOL: f32 = 32.0;
 
 pub const HOUR: f32 = 44.0;
-const LANE_H: f32 = 20.0;
-const STRIP_MAX: f32 = 92.0;
+const LANE_H: f32 = 22.0;
+const STRIP_MAX: f32 = 100.0;
+/// Narrow columns under this width.
+const SMALL_GRID: f32 = 560.0;
 
-/// A day of the month grid.
+/// A day of the month.
 #[derive(Default)]
 pub struct Cell {
     pub date: NaiveDate,
     pub r: R,
     pub other: bool,
     pub num: String,
-    /// Indexes into the items, at most three.
-    pub chips: Vec<usize>,
-    pub more: String,
+    /// Something is on that day.
+    pub busy: bool,
 }
 
 #[derive(Default)]
 pub struct MonthLay {
-    pub hero_h: f32,
-    title: String,
-    meta: String,
-    labels: Vec<String>,
+    names: Vec<String>,
     pub cells: Vec<Cell>,
-    dots: bool,
-    pad: f32,
-    /// Where the day's events start (wide) and the whole height, in the content.
-    detail_top: f32,
+    names_y: f32,
     content_h: f32,
 }
 
-/// A row of the day's events or of the agenda.
+/// An event in a list.
 pub struct Row {
     pub item: usize,
     /// Top in the list's content.
     pub y: f32,
-    time: String,
-    sub: String,
+    small: String,
     tools: bool,
 }
 
-/// An agenda day heading.
-struct Head {
-    y: f32,
-    label: String,
-    meta: String,
-}
-
-/// The day's events (month view) or the agenda.
+/// The coming days, the agenda or what was found: events under their days.
 #[derive(Default)]
 pub struct ListLay {
     pub rows: Vec<Row>,
-    heads: Vec<Head>,
-    title: String,
+    heads: Vec<(f32, String)>,
+    /// "No events" under a day that has none.
+    note_y: Option<f32>,
     empty: Empty,
     /// Where the empty state goes, in the content.
     empty_y: Option<f32>,
     /// The agenda's "Show more days" button, in the content.
     more_y: Option<f32>,
-    lead: f32,
-    meta: bool,
     pub h: f32,
 }
 
 #[derive(Default)]
 pub struct GridLay {
+    /// Where the day heads start.
+    top: f32,
     pub days: Vec<NaiveDate>,
     gutter: f32,
+    /// The right edge of the days.
+    pad: f32,
     col_w: f32,
     head_h: f32,
     strip_h: f32,
@@ -115,15 +115,12 @@ pub struct GridLay {
     hours: Vec<String>,
     bars: Vec<Bar>,
     segs: Vec<Segment>,
-    seg_time: Vec<String>,
-    narrow_heads: bool,
-    /// "ALL DAY", on two lines when the gutter is too narrow for one.
-    all_day: (String, String),
+    seg_small: Vec<String>,
 }
 
 impl GridLay {
     fn hours_top(&self) -> f32 {
-        HEADER + self.head_h + self.strip_h
+        self.top + self.head_h + self.strip_h
     }
 
     fn col_x(&self, i: usize) -> f32 {
@@ -135,410 +132,329 @@ impl GridLay {
     }
 }
 
-fn line_color() -> Color {
-    theme::current().color("control.separator")
+/// Width of the month's page in a window `w` wide with the coming days beside it.
+pub fn month_w(w: f32) -> f32 {
+    (w * MONTH_SHARE).round()
 }
 
 // ---------- Month ----------
 
 pub fn layout_month(c: &mut Cal) {
-    let body = c.body();
-    let w = body.2;
-    let stacked = c.panes.is_stacked();
+    let w = c.main_w();
     let d = c.selected;
     let grid = model::month_grid(d.year(), d.month(), c.ws);
-    let weeks = (grid.len() / 7).max(1);
     let m = &mut c.month;
-    m.hero_h = HERO_H;
-    m.title = model::month_name(d.month()).to_string();
-    m.meta = d.year().to_string();
-    m.labels = model::weekday_order(c.ws).iter().map(|&i| model::weekday_name(i).to_uppercase()).collect();
-    m.dots = w <= DOTS_MAX;
-    m.pad = if stacked { 4.0 } else { 8.0 };
-    let min_row = if stacked { CELL_MIN_NARROW } else { CELL_MIN };
-    let top = HERO_H + WEEKDAYS_H;
-    let fill = ((body.3 - top) / weeks as f32).floor();
-    let base = min_row.max(fill);
-    let col_w = w / 7.0;
+    m.names = model::weekday_order(c.ws).iter().map(|&i| model::mid_sentence(model::weekday_name(i))).collect();
+    m.names_y = c.title.h + TITLE_TOP + TITLE_GAP;
+    let col = (w - 2.0 * PAD - 6.0 * DAY_GAP) / 7.0;
+    let row = col / DAY_SHAPE;
+    let top = m.names_y + theme::line(NAMES_H) + DAY_GAP;
     m.cells.clear();
-    let mut y = top;
     let mut on_day = std::mem::take(&mut c.scratch);
-    for week in 0..weeks {
-        // A row grows to its busiest day (LiteAura's `minmax(84px, 1fr)`).
-        let mut need = 0.0_f32;
-        let first = m.cells.len();
-        for col in 0..7 {
-            let date = grid[week * 7 + col];
-            model::items_on(&c.items, date, &mut on_day);
-            let shown = on_day.len().min(CHIPS_MAX);
-            let more = on_day.len() - shown;
-            let chips_h = if m.dots {
-                if shown > 0 {
-                    4.0 + 5.0
-                } else {
-                    0.0
-                }
-            } else {
-                let lines = shown + (more > 0) as usize;
-                lines as f32 * lite_ui::theme::line(CHIP_LINE) + lines.saturating_sub(1) as f32 * CHIP_GAP + if lines > 0 { 6.0 } else { 0.0 }
-            };
-            need = need.max(2.0 * m.pad + NUM_H + chips_h);
-            let x0 = (col as f32 * col_w).round();
-            let x1 = ((col + 1) as f32 * col_w).round();
-            m.cells.push(Cell {
-                date,
-                r: (x0, y, x1 - x0, 0.0),
-                other: date.month() != d.month(),
-                num: date.day().to_string(),
-                chips: on_day[..shown].to_vec(),
-                more: if more > 0 && !m.dots { format!("+{more}") } else { String::new() },
-            });
-        }
-        let row_h = base.max(need.ceil());
-        for cell in &mut m.cells[first..] {
-            cell.r.3 = row_h;
-        }
-        y += row_h;
-    }
-    m.detail_top = y;
-    m.content_h = y;
-    layout_detail(c, &mut on_day);
-    if !stacked {
-        c.month.content_h = c.month.detail_top + c.detail.h;
+    for (i, date) in grid.into_iter().enumerate() {
+        model::items_on(&c.items, date, &mut on_day);
+        let (x, y) = (PAD + (i % 7) as f32 * (col + DAY_GAP), top + (i / 7) as f32 * (row + DAY_GAP));
+        let r = (x.round(), y.round(), (x + col).round() - x.round(), (y + row).round() - y.round());
+        m.cells.push(Cell { date, r, other: date.month() != d.month(), num: date.day().to_string(), busy: !on_day.is_empty() });
     }
     c.scratch = on_day;
-    c.scroll.layout(c.month.content_h, body.3);
-    c.detail_scroll.layout(c.detail.h, body.3);
+    let weeks = (m.cells.len() / 7) as f32;
+    m.content_h = top + weeks * (row + DAY_GAP) - DAY_GAP + MONTH_FOOT;
+    c.scroll.layout(m.content_h, c.h);
+    // The coming days, from the chosen one.
+    let to = model::add_days(d, crate::SIDE_DAYS);
+    let mut groups = model::agenda_days(&c.items, d, to);
+    if !groups.is_empty() && groups[0].0 != d {
+        groups.insert(0, (d, Vec::new()));
+    }
+    let lw = c.side_list().2;
+    layout_list(&mut c.detail, &c.text, &c.items, &c.calendars, groups, c.today, lw);
+    c.detail_scroll.layout(c.detail.h, c.side_list().3);
 }
 
-/// The selected day's events. Wide, they follow the grid in its scroll (a head
-/// with the date first); narrow, they are a pane whose head is the bar.
-fn layout_detail(c: &mut Cal, on_day: &mut Vec<usize>) {
-    let w = c.w;
-    let stacked = c.panes.is_stacked();
-    let day = c.selected;
-    model::items_on(&c.items, day, on_day);
-    let l = &mut c.detail;
-    l.title = model::day_label(day, true);
-    l.heads.clear();
+/// Lays events out under their days; [`ListLay::h`] is the height.
+fn layout_list(l: &mut ListLay, text: &Text, items: &[Item], cals: &[store::Calendar], groups: Vec<(NaiveDate, Vec<usize>)>, today: NaiveDate, w: f32) {
     l.rows.clear();
-    l.lead = if w <= DOTS_MAX { 76.0 } else { 104.0 };
-    l.meta = w > DOTS_MAX;
-    l.more_y = None;
-    let mut y = if stacked { 0.0 } else { 22.0 + 24.0 + 10.0 };
-    for &i in on_day.iter() {
-        l.rows.push(row_for(&c.items[i], i, day, y, &c.calendars));
-        y += ROW_H;
+    l.heads.clear();
+    (l.empty_y, l.more_y, l.note_y) = (None, None, None);
+    let mut y = 0.0;
+    for (n, (day, list)) in groups.iter().enumerate() {
+        if n > 0 {
+            y += NEXT_GAP;
+        }
+        l.heads.push((y, model::day_heading(*day, today)));
+        y += theme::line(HEADING_H) + HEADING_GAP;
+        if list.is_empty() {
+            l.note_y = Some(y - 4.0);
+            y += theme::line(NOTE_H) - 4.0;
+        }
+        for (k, &i) in list.iter().enumerate() {
+            if k > 0 {
+                y += EVENT_GAP;
+            }
+            l.rows.push(row_for(&items[i], i, *day, y, cals));
+            y += theme::line(parts::EVENT_H);
+        }
     }
-    fit_lead(l, &c.text);
-    l.empty_y = None;
-    if on_day.is_empty() {
-        let body = i18n::t("plugin.calendar.empty.noEventsBody");
-        let eh = l.empty.layout(&c.text, body, w);
-        l.empty_y = Some(y + 28.0);
-        y += 28.0 + eh + 24.0;
+    if groups.is_empty() {
+        l.empty_y = Some(y + 24.0);
+        y += 24.0 + l.empty.layout(text, i18n::t("plugin.calendar.empty.noEventsBody"), w);
     }
-    l.h = y + 12.0;
+    l.h = y + SIDE_PAD;
 }
 
 fn row_for(it: &Item, i: usize, day: NaiveDate, y: f32, cals: &[store::Calendar]) -> Row {
-    let desc = it.description.lines().next().unwrap_or("").trim();
-    let rec = if it.recurring { model::recurrence_text(&it.rrule) } else { String::new() };
-    let sub = match (desc.is_empty(), rec.is_empty()) {
-        (false, false) => format!("{desc} · {rec}"),
-        (false, true) => desc.to_string(),
-        (true, false) => rec,
-        (true, true) => String::new(),
-    };
+    let mut small = model::fmt_time(it, day);
+    let about = it.description.lines().next().unwrap_or("").trim();
+    let rule = if it.recurring { model::recurrence_text(&it.rrule) } else { String::new() };
+    for part in [it.location.trim(), about, rule.as_str()] {
+        if !part.is_empty() {
+            small.push_str(" · ");
+            small.push_str(part);
+        }
+    }
     let read_only = cals.iter().find(|c| c.id == it.calendar_id).is_some_and(|c| c.read_only);
-    Row { item: i, y, time: model::fmt_time(it, day).to_uppercase(), sub, tools: !read_only }
+    Row { item: i, y, small, tools: !read_only }
+}
+
+/// Previous and next beside a page's title, `dy` from their place.
+pub fn paint_title(c: &mut Cal, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>, dy: f32) {
+    c.title.paint(cv, &mut c.text, dy);
+    for (r, (hit, icon, name)) in c.title.buttons(dy).zip([(Hit::Prev, "ui/chevron-left", "plugin.calendar.toolbar.previous"), (Hit::Next, "ui/chevron-right", "plugin.calendar.toolbar.next")]) {
+        hits.push((r, hit));
+        access::add(cv, r, || Info::button(i18n::t(name)));
+        let _q = access::quiet(cv);
+        IconButton::new(icon).soft().paint(cv, r, c.fx.get(hit));
+    }
+}
+
+/// The page's tone, going over to the page under its title.
+fn ground(c: &Cal, cv: &mut Canvas, w: f32, h: f32, dy: f32) {
+    if dy + h > 0.0 && cv.visible(0.0, dy, w, h) {
+        head::tone_down(cv, (0.0, dy, w, h.min(c.h - dy)));
+    }
 }
 
 pub fn paint_month(c: &mut Cal, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
-    let body = c.body();
+    let w = c.main_w();
+    let dy = -c.scroll.offset().round();
+    ground(c, cv, w, c.month.content_h, dy);
+    paint_title(c, cv, hits, dy);
     let th = theme::current();
-    let off = (c.scroll.offset()).round();
-    let top = body.1 - off;
-    let w = body.2;
+    let (ink, muted, accent) = (th.color("palette.text"), th.color("palette.muted"), th.color("palette.accent"));
+    let (key, on_key) = (th.color("palette.key"), th.color("palette.on_key"));
     let m = &c.month;
-    let muted = th.color("palette.muted");
-    let line = line_color();
-    // The large title.
-    if cv.visible(0.0, top, w, HERO_H) {
-        editorial::large_title(cv, &mut c.text, 18.0, top + 14.0 + 36.0, w - 36.0, &m.title, &m.meta);
+    for (name, cell) in m.names.iter().zip(&m.cells) {
+        let at = baseline(m.names_y + dy, theme::line(NAMES_H), 12.0);
+        let name = c.text.fit(name, 12.0, Weight::Regular, cell.r.2);
+        c.text.draw_center(cv, &name, cell.r.0 + cell.r.2 / 2.0, at, 12.0, Weight::Regular, muted);
     }
-    // The weekday row.
-    let wy = top + HERO_H;
-    if cv.visible(0.0, wy, w, WEEKDAYS_H) {
-        fill_rect(cv, 0.0, wy, w, 1.0, line);
-        fill_rect(cv, 0.0, wy + WEEKDAYS_H - 1.0, w, 1.0, line);
-        let col_w = w / 7.0;
-        for (i, l) in m.labels.iter().enumerate() {
-            c.text.draw_fit(cv, l, (i as f32 * col_w + 10.0).round(), (wy + 19.0).round(), 10.5, Weight::Mono, muted, col_w - 14.0);
-        }
-    }
-    let ink = th.color("palette.text");
-    let on_ink = th.color("palette.panel");
-    let selected_fill = data::selected_fill();
     let drop = c.drag.as_ref().filter(|d| d.active).and_then(|d| d.over);
-    let accent = th.color("palette.accent");
-    for (ci, cell) in m.cells.iter().enumerate() {
-        let r = (cell.r.0, cell.r.1 - off + body.1, cell.r.2, cell.r.3);
-        if r.1 + r.3 < body.1 || r.1 > body.1 + body.3 {
+    let radius = th.round(DAY_R);
+    for (i, cell) in m.cells.iter().enumerate() {
+        let r = (cell.r.0, cell.r.1 + dy, cell.r.2, cell.r.3);
+        if r.1 + r.3 < 0.0 || r.1 > c.h {
             continue;
         }
-        hits.push((r, Hit::Cell(ci as u16)));
-        let pad = m.pad;
-        let chip_top = r.1 + pad + NUM_H + 6.0;
-        if !m.dots {
-            for k in 0..cell.chips.len() {
-                let cy = chip_top + k as f32 * (lite_ui::theme::line(CHIP_LINE) + CHIP_GAP);
-                hits.push(((r.0 + pad - 2.0, cy - 1.0, r.2 - 2.0 * pad + 4.0, lite_ui::theme::line(CHIP_LINE) + 2.0), Hit::Chip(ci as u16, k as u8)));
-            }
-        }
+        let hit = Hit::Cell(i as u16);
+        hits.push((r, hit));
         if !cv.visible(r.0, r.1, r.2, r.3) {
             continue;
         }
-        if cell.date == c.selected {
-            fill_rect(cv, r.0, r.1, r.2, r.3, selected_fill);
-        } else if !cell.other {
-            widgets::highlight(cv, r, 0.0, 0.06, c.fx.get(Hit::Cell(ci as u16)));
-        }
-        if drop == Some(ci) {
-            fill_rect(cv, r.0, r.1, r.2, r.3, fade(accent, 0.14));
-        }
-        // The hairlines between cells.
-        if (ci + 1) % 7 != 0 {
-            fill_rect(cv, r.0 + r.2 - 1.0, r.1, 1.0, r.3, line);
-        }
-        fill_rect(cv, r.0, r.1 + r.3 - 1.0, r.2, 1.0, line);
-        let dim = if cell.other { 0.45 } else { 1.0 };
-        let nw = (c.text.width(&cell.num, 11.5, Weight::Mono) + 12.0).max(24.0);
-        let nx = r.0 + pad - 4.0;
-        let ny = r.1 + pad - 2.0;
-        let num_color = if cell.date == c.today {
-            fill_rrect(cv, nx, ny, nw, NUM_H, NUM_H / 2.0, ink);
-            on_ink
+        let today = cell.date == c.today;
+        access::add(cv, r, || Info::button(&model::day_label(cell.date, false)).on(cell.date == c.selected));
+        if today {
+            fill_rrect(cv, r.0, r.1, r.2, r.3, radius, key);
+        } else if cell.date == c.selected {
+            fill_rrect(cv, r.0, r.1, r.2, r.3, radius, th.color("palette.soft2"));
         } else {
-            fade(th.color("palette.text"), 0.72 * dim)
-        };
-        c.text.draw_center(cv, &cell.num, nx + nw / 2.0, (ny + NUM_H / 2.0 + 4.0).round(), 11.5, Weight::Mono, num_color);
-        let chip_dim = if cell.other { 0.6 } else { 1.0 };
-        if m.dots {
-            let mut x = r.0 + pad + 2.5;
-            let y = chip_top - 6.0 + 4.0 + 2.5;
-            for &i in &cell.chips {
-                fill_circle(cv, x, y, 2.5, fade(c.items[i].color, chip_dim));
-                x += 9.0;
+            let hv = c.fx.get(hit);
+            if hv > 0.0 {
+                fill_rrect(cv, r.0, r.1, r.2, r.3, radius, fade(th.color("palette.soft"), hv));
             }
-            continue;
         }
-        for (k, &i) in cell.chips.iter().enumerate() {
-            let it = &c.items[i];
-            let cy = chip_top + k as f32 * (lite_ui::theme::line(CHIP_LINE) + CHIP_GAP);
-            if it.multi_day() {
-                // A span: tinted from edge to edge between its days.
-                let first = cell.date == it.date;
-                let last = cell.date == it.end_date;
-                let x0 = if first { r.0 + pad - 4.0 } else { r.0 };
-                let x1 = if last { r.0 + r.2 - pad + 4.0 } else { r.0 + r.2 };
-                let rad = if first && last { 4.0 } else { 0.0 };
-                fill_rrect(cv, x0, cy - 1.0, x1 - x0, lite_ui::theme::line(CHIP_LINE) + 1.0, rad, fade(it.color, 0.16 * chip_dim));
-            }
-            let hv = c.fx.get(Hit::Chip(ci as u16, k as u8));
-            fill_circle(cv, r.0 + pad + 2.5, cy + lite_ui::theme::line(CHIP_LINE) / 2.0, 2.5, fade(it.color, chip_dim));
-            let col = fade(mix(th.color("palette.text"), muted, 0.25 - 0.25 * hv), chip_dim);
-            c.text.draw_fit(cv, &it.title, r.0 + pad + 11.0, (cy + 11.0).round(), 11.5, Weight::Regular, col, r.2 - 2.0 * pad - 11.0);
+        if drop == Some(i) {
+            fill_rrect(cv, r.0, r.1, r.2, r.3, radius, fade(accent, 0.3));
         }
-        if !cell.more.is_empty() {
-            let cy = chip_top + cell.chips.len() as f32 * (lite_ui::theme::line(CHIP_LINE) + CHIP_GAP);
-            c.text.draw(cv, &cell.more, r.0 + pad, (cy + 10.5).round(), 10.0, Weight::Mono, fade(muted, chip_dim));
+        let dim = if cell.other { 0.35 } else { 1.0 };
+        let (col, weight) = if today { (on_key, Weight::Bold) } else { (fade(ink, dim), Weight::Regular) };
+        c.text.draw_center(cv, &cell.num, r.0 + r.2 / 2.0, baseline(r.1, r.3, 14.0), 14.0, weight, col);
+        if cell.busy {
+            fill_circle(cv, r.0 + r.2 / 2.0, r.1 + r.3 - 9.5, 2.5, if today { on_key } else { fade(accent, dim) });
         }
-    }
-    if !c.panes.is_stacked() {
-        let dy = top + m.detail_top;
-        paint_list(c, cv, hits, List::Detail, dy);
     }
 }
 
-/// The day's events as the narrow window's pane.
-pub fn paint_detail_pane(c: &mut Cal, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
-    let body = c.body();
-    let top = body.1 - c.detail_scroll.offset().round();
-    paint_list(c, cv, hits, List::Detail, top);
+/// The coming days: beside the month, or (narrow) a page of their own over it.
+pub fn paint_side(c: &mut Cal, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
+    if c.panes.is_stacked() {
+        ground(c, cv, c.w, TONE_H, 0.0);
+    } else {
+        let x = c.main_w();
+        parts::side_ground(cv, (x, 0.0, c.w - x, c.h));
+    }
+    let area = c.side_list();
+    let top = area.1 - c.detail_scroll.offset().round();
+    let view = (area.0, lite_ui::top::H, area.2, c.h - lite_ui::top::H);
+    list_hits(c, hits, List::Side, top, view);
+    if c.detail_scroll.scrolls() {
+        clipped(cv, (area.0 - SIDE_PAD, view.1, area.2 + 2.0 * SIDE_PAD, view.3), |cv| paint_list(c, cv, List::Side, area, top));
+        c.detail_scroll.paint_bar(cv, (area.0, view.1, area.2 + SIDE_PAD, view.3));
+    } else {
+        paint_list(c, cv, List::Side, area, top);
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum List {
-    Detail,
-    Agenda,
+    Side,
+    Page,
 }
 
-/// Paints the day's events or the agenda whose content starts at `top`.
-fn paint_list(c: &mut Cal, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>, which: List, top: f32) {
-    let body = c.body();
-    let w = body.2;
-    let th = theme::current();
-    let fg = th.color("palette.text");
-    let muted = th.color("palette.muted");
-    let line = line_color();
-    let l = if which == List::Detail { &c.detail } else { &c.agenda };
-    let stacked_detail = which == List::Detail && c.panes.is_stacked();
-    if which == List::Detail && !stacked_detail && cv.visible(0.0, top, w, 56.0) {
-        c.text.draw_fit(cv, &l.title, PAD_X, (top + 22.0 + 18.0).round(), 20.0, Weight::Medium, fg, w - 2.0 * PAD_X);
-        fill_rect(cv, 0.0, top + 55.0, w, 1.0, line);
+impl List {
+    fn of(self, c: &Cal) -> &ListLay {
+        if self == List::Side { &c.detail } else { &c.agenda }
     }
-    for h in &l.heads {
-        let y = top + h.y;
-        if !cv.visible(0.0, y, w, 46.0) {
-            continue;
+}
+
+/// An event's place on the screen and that of its Delete button.
+fn row_rects(row: &Row, area: R, top: f32) -> (R, R) {
+    let r = (area.0, top + row.y, area.2, theme::line(parts::EVENT_H));
+    (r, (r.0 + r.2 - 12.0 - TOOL, r.1 + (r.3 - TOOL) / 2.0, TOOL, TOOL))
+}
+
+/// Where a list can be pressed, inside `view`.
+fn list_hits(c: &Cal, hits: &mut Vec<(R, Hit)>, which: List, top: f32, view: R) {
+    let area = if which == List::Side { c.side_list() } else { c.page_list() };
+    let l = which.of(c);
+    let mut push = |r: R, h: Hit| {
+        let (y0, y1) = (r.1.max(view.1), (r.1 + r.3).min(view.1 + view.3));
+        if y1 > y0 {
+            hits.push(((r.0, y0, r.2, y1 - y0), h));
         }
-        let pad = if w <= DOTS_MAX { 14.0 } else { PAD_X };
-        let base = (y + 18.0 + 15.0).round();
-        let end = c.text.draw_fit(cv, &h.label, pad, base, 17.0, Weight::Medium, fg, w - 2.0 * pad);
-        c.text.draw_fit(cv, &h.meta, end + 12.0, base, 10.5, Weight::Mono, muted, (w - pad - end - 12.0).max(0.0));
-        fill_rect(cv, 0.0, y + 45.0, w, 1.0, line);
+    };
+    for (n, row) in l.rows.iter().enumerate() {
+        let (r, del) = row_rects(row, area, top);
+        push(r, Hit::Row(n as u16));
+        if row.tools {
+            push(del, Hit::RowDelete(n as u16));
+        }
+    }
+    if let Some(my) = l.more_y {
+        push(more_rect(area, top + my), Hit::AgendaMore);
+    }
+}
+
+fn more_rect(area: R, y: f32) -> R {
+    (area.0 + area.2 / 2.0 - 21.0, y, 42.0, 42.0)
+}
+
+/// Paints a list whose content starts at `top`, in the columns of `area`.
+fn paint_list(c: &mut Cal, cv: &mut Canvas, which: List, area: R, top: f32) {
+    let muted = theme::current().color("palette.muted");
+    let danger = theme::current().color("palette.danger");
+    let l = if which == List::Side { &c.detail } else { &c.agenda };
+    for (y, label) in &l.heads {
+        let h = theme::line(HEADING_H);
+        if cv.visible(area.0, top + y, area.2, h) {
+            media::heading(cv, &mut c.text, area.0, baseline(top + y, h, media::HEADING), label, area.2);
+        }
+    }
+    if let Some(y) = l.note_y {
+        c.text.draw_fit(cv, i18n::t("plugin.calendar.empty.noEvents"), area.0, baseline(top + y, theme::line(NOTE_H), 14.0), 14.0, Weight::Regular, muted, area.2);
     }
     for (n, row) in l.rows.iter().enumerate() {
-        let r = (0.0, top + row.y, w, ROW_H);
-        if r.1 + r.3 < HEADER || r.1 > body.1 + body.3 {
-            continue;
-        }
-        let n = n as u16;
-        hits.push((r, Hit::Row(n)));
-        let tools_x = w - PAD_X - if row.tools { 2.0 * TOOL + 6.0 } else { 0.0 };
-        if row.tools {
-            hits.push(((tools_x, r.1 + 10.0, TOOL, TOOL), Hit::RowEdit(n)));
-            hits.push(((tools_x + TOOL + 6.0, r.1 + 10.0, TOOL, TOOL), Hit::RowDelete(n)));
-        }
+        let (r, del) = row_rects(row, area, top);
         if !cv.visible(r.0, r.1, r.2, r.3) {
             continue;
         }
         let it = &c.items[row.item];
-        data::row_hover(cv, (4.0, r.1 + 2.0, w - 8.0, ROW_H - 4.0), c.fx.get(Hit::Row(n)));
-        // The calendar's colour, as LiteAura's inset bar.
-        fill_rect(cv, 0.0, r.1, 3.0, ROW_H - 1.0, it.color);
-        c.text.draw_fit(cv, &row.time, PAD_X, (r.1 + ROW_H / 2.0 + 4.0).round(), 11.0, Weight::Mono, muted, l.lead - 8.0);
-        let mut x = PAD_X + l.lead;
-        if it.recurring {
-            icons::repeat(cv, x + 6.0, r.1 + ROW_H / 2.0 - if row.sub.is_empty() { 0.0 } else { 8.0 }, 12.0, fade(fg, 0.7));
-            x += 16.0;
+        let n = n as u16;
+        let over = c.fx.get(Hit::RowDelete(n));
+        let hv = c.fx.get(Hit::Row(n)).max(over);
+        // The button shows with the pointer on the event.
+        parts::event(cv, &mut c.text, r, it.color, &it.title, &row.small, hv);
+        if row.tools && hv > 0.0 {
+            let ink = fade(mix(muted, danger, over), hv);
+            access::add(cv, del, || Info::button(i18n::t("plugin.calendar.detail.delete")));
+            let _q = access::quiet(cv);
+            fill_circle(cv, del.0 + TOOL / 2.0, del.1 + TOOL / 2.0, TOOL / 2.0, fade(theme::current().color("palette.tone"), hv));
+            IconButton::new("ui/trash").size(18.0).color(ink).paint(cv, del, over);
         }
-        let meta_w = if l.meta && !it.location.is_empty() { (c.text.width(&it.location, 12.0, Weight::Regular) + 12.0).min(w * 0.32) } else { 0.0 };
-        let max = (tools_x - 8.0 - meta_w - x).max(0.0);
-        editorial::two_lines(cv, &mut c.text, x, r.1, ROW_H, &it.title, &row.sub, fg, max);
-        if meta_w > 0.0 {
-            c.text.draw_fit(cv, &it.location, tools_x - 8.0 - meta_w + 12.0, (r.1 + ROW_H / 2.0 + 4.0).round(), 12.0, Weight::Regular, muted, meta_w - 12.0);
-        }
-        if row.tools {
-            let cy = r.1 + ROW_H / 2.0;
-            button::tool_button(cv, tools_x + TOOL / 2.0, cy, TOOL, icons::pencil, muted, c.fx.get(Hit::RowEdit(n)));
-            let dh = c.fx.get(Hit::RowDelete(n));
-            button::tool_button(cv, tools_x + TOOL * 1.5 + 6.0, cy, TOOL, icons::trash, mix(muted, th.color("palette.danger"), dh), dh);
-        }
-        fill_rect(cv, PAD_X, r.1 + ROW_H - 1.0, w - 2.0 * PAD_X, 1.0, line);
     }
     if let Some(ey) = l.empty_y {
-        let (title, body_text) = if which == List::Agenda {
-            ("plugin.calendar.empty.noUpcoming", "plugin.calendar.empty.noEventsBody")
-        } else {
-            ("plugin.calendar.empty.noEvents", "plugin.calendar.empty.noEventsBody")
-        };
-        l.empty.paint(cv, &mut c.text, (0.0, top + ey, w, 120.0), icons::calendar, i18n::t(title), i18n::t(body_text));
+        let title = if which == List::Page && !c.finding() { "plugin.calendar.empty.noUpcoming" } else { "plugin.calendar.empty.noEvents" };
+        l.empty.paint(cv, &mut c.text, (area.0, top + ey, area.2, 220.0), icons::calendar, i18n::t(title), i18n::t("plugin.calendar.empty.noEventsBody"));
     }
     if let Some(my) = l.more_y {
-        let cy = top + my + 28.0;
-        let r = (w / 2.0 - 18.0, cy - 18.0, 36.0, 36.0);
-        hits.push((r, Hit::AgendaMore));
-        button::tool_button(cv, w / 2.0, cy, 36.0, icons::chevron_down, muted, c.fx.get(Hit::AgendaMore));
+        let r = more_rect(area, top + my);
+        access::add(cv, r, || Info::button(i18n::t("plugin.calendar.agenda.more")));
+        let _q = access::quiet(cv);
+        IconButton::new("ui/chevron-down").soft().paint(cv, r, c.fx.get(Hit::AgendaMore));
     }
 }
 
-// ---------- Agenda ----------
-
-/// Narrow, the time column takes the width of its longest time (LiteAura's
-/// lead is as wide as its text); wide, it stays a fixed column.
-fn fit_lead(l: &mut ListLay, text: &Text) {
-    if l.meta {
-        return;
-    }
-    let widest = l.rows.iter().map(|r| text.width(&r.time, 11.0, Weight::Mono)).fold(0.0, f32::max);
-    l.lead = (widest + 16.0).clamp(48.0, 104.0).ceil();
-}
+// ---------- Agenda and search ----------
 
 pub fn layout_agenda(c: &mut Cal) {
-    let body = c.body();
-    let w = body.2;
-    let (from, to) = (c.selected, model::add_days(c.selected, c.agenda_days - 1));
-    let groups = model::agenda_days(&c.items, from, to);
-    let today = c.today;
-    let tomorrow = model::add_days(today, 1);
-    let l = &mut c.agenda;
-    l.rows.clear();
-    l.heads.clear();
-    l.lead = if w <= DOTS_MAX { 76.0 } else { 104.0 };
-    l.meta = w > DOTS_MAX;
-    let mut y = 0.0;
-    for (day, list) in &groups {
-        let label = if *day == today {
-            i18n::t("plugin.calendar.toolbar.today").to_string()
-        } else if *day == tomorrow {
-            i18n::t("plugin.calendar.agenda.tomorrow").to_string()
-        } else {
-            model::day_label(*day, false)
-        };
-        let first = if *day == today || *day == tomorrow { model::day_label(*day, false) } else { day.year().to_string() };
-        let count = i18n::tp("plugin.calendar.count.events", list.len() as i64, &[]);
-        l.heads.push(Head { y, label, meta: format!("{first} · {count}").to_uppercase() });
-        y += 46.0;
-        for &i in list {
-            l.rows.push(row_for(&c.items[i], i, *day, y, &c.calendars));
-            y += ROW_H;
+    let groups = if c.finding() {
+        let mut days: Vec<(NaiveDate, Vec<usize>)> = Vec::new();
+        for (i, it) in c.items.iter().enumerate() {
+            match days.last_mut().filter(|d| d.0 == it.date) {
+                Some(d) => d.1.push(i),
+                None => days.push((it.date, vec![i])),
+            }
         }
+        days
+    } else {
+        model::agenda_days(&c.items, c.selected, model::add_days(c.selected, c.agenda_days - 1))
+    };
+    let w = c.page_list().2;
+    let finding = c.finding();
+    layout_list(&mut c.agenda, &c.text, &c.items, &c.calendars, groups, c.today, w);
+    let l = &mut c.agenda;
+    if !finding {
+        l.more_y = Some(l.h + 4.0);
+        l.h += 4.0 + 42.0;
     }
-    l.empty_y = None;
-    if groups.is_empty() {
-        let eh = l.empty.layout(&c.text, i18n::t("plugin.calendar.empty.noEventsBody"), w);
-        l.empty_y = Some(y + 40.0);
-        y += 40.0 + eh + 12.0;
-    }
-    fit_lead(l, &c.text);
-    l.more_y = Some(y + 12.0);
-    y += 12.0 + 56.0 + 12.0;
-    l.h = y;
-    c.scroll.layout(y, body.3);
+    let h = c.page_list().1 + c.agenda.h + MONTH_FOOT;
+    c.scroll.layout(h, c.h);
 }
 
 pub fn paint_agenda(c: &mut Cal, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
-    let top = HEADER - c.scroll.offset().round();
-    paint_list(c, cv, hits, List::Agenda, top);
+    let dy = -c.scroll.offset().round();
+    ground(c, cv, c.w, TONE_H, dy);
+    paint_title(c, cv, hits, dy);
+    let area = c.page_list();
+    list_hits(c, hits, List::Page, area.1 + dy, (0.0, 0.0, c.w, c.h));
+    paint_list(c, cv, List::Page, area, area.1 + dy);
+    c.scroll.paint_bar(cv, (0.0, lite_ui::top::H, c.w, c.h - lite_ui::top::H));
 }
 
 // ---------- Week and day ----------
 
 pub fn layout_grid(c: &mut Cal) {
-    let body = c.body();
-    let w = body.2;
+    let w = c.w;
     let (from, n) = if c.view == View::Day { (c.selected, 1) } else { c.week_span() };
+    let small = w <= SMALL_GRID;
+    let all_day = i18n::t("plugin.calendar.event.allDay");
     let g = &mut c.grid;
+    g.top = c.title.h + TITLE_TOP + if small { 10.0 } else { TITLE_GAP };
     g.days = (0..n).map(|i| model::add_days(from, i)).collect();
-    g.gutter = if w <= DOTS_MAX { 40.0 } else { 52.0 };
-    g.col_w = ((w - g.gutter) / n as f32).max(1.0);
-    g.narrow_heads = w <= DOTS_MAX;
-    g.head_h = if g.narrow_heads { 44.0 } else { 32.0 };
-    g.wd = g.days.iter().map(|d| model::weekday_name(model::weekday0(*d)).to_uppercase()).collect();
+    // The hours, and "All day" over them in as much room as it needs, within reason.
+    g.gutter = if small { 52.0 } else { (PAD + c.text.width(all_day, 12.0, Weight::Regular) + 12.0).clamp(76.0, 130.0) }.round();
+    g.pad = if small { 8.0 } else { PAD - 12.0 };
+    g.col_w = ((w - g.gutter - g.pad) / n as f32).max(1.0);
+    // One day's name is in the title already.
+    g.head_h = if n == 1 { 0.0 } else { theme::line(17.4) + 34.0 };
+    g.wd = g.days.iter().map(|d| model::mid_sentence(model::weekday_name(model::weekday0(*d)))).collect();
     g.nums = g.days.iter().map(|d| d.day().to_string()).collect();
-    let label = i18n::t("plugin.calendar.event.allDay").to_uppercase();
-    g.all_day = match label.split_once(' ') {
-        Some((a, b)) if c.text.width(&label, 9.5, Weight::Mono) > g.gutter - 8.0 => (a.to_string(), b.to_string()),
-        _ => (label, String::new()),
-    };
     if g.hours.is_empty() {
         g.hours = (1..24).map(|h| format!("{h:02}:00")).collect();
     }
     g.bars = model::strip_bars(&c.items, &g.days);
     let lanes = g.bars.iter().map(|b| b.lane + 1).max().unwrap_or(1);
-    g.strip_h = (6.0 + lanes as f32 * (LANE_H + 2.0)).clamp(if g.all_day.1.is_empty() { 26.0 } else { 30.0 }, STRIP_MAX);
+    g.strip_h = (8.0 + lanes as f32 * (LANE_H + 3.0)).clamp(33.0, STRIP_MAX);
     let mut segs = model::timed_segments(&c.items, &g.days);
     // Columns per day.
     segs.sort_by_key(|s| s.day);
@@ -549,187 +465,168 @@ pub fn layout_grid(c: &mut Cal) {
         model::layout_columns(&mut segs[i..j]);
         i = j;
     }
-    g.seg_time = segs.iter().map(|s| model::fmt_time(&c.items[s.item], g.days[s.day])).collect();
+    g.seg_small = segs
+        .iter()
+        .map(|s| {
+            let it = &c.items[s.item];
+            let time = model::fmt_time(it, g.days[s.day]);
+            if it.location.is_empty() { time } else { format!("{time} · {}", it.location) }
+        })
+        .collect();
     g.segs = segs;
-    let view = body.3 - g.head_h - g.strip_h;
-    c.grid_scroll.layout(24.0 * HOUR, view.max(0.0));
+    let view = c.h - g.hours_top();
+    c.grid_scroll.layout(24.0 * HOUR + 12.0, view.max(0.0));
     if !c.grid_scrolled {
         c.grid_scrolled = true;
         c.grid_scroll.jump(7.0 * HOUR - 8.0);
     }
 }
 
+/// The hours of the time grid, where they scroll.
+pub fn hours_area(c: &Cal) -> R {
+    let top = c.grid.hours_top();
+    (0.0, top, c.w, (c.h - top).max(0.0))
+}
+
 /// The rectangle of a time grid segment on the screen.
 fn seg_rect(g: &GridLay, s: &Segment, off: f32) -> R {
     let top = g.hours_top() - off;
     let x = g.col_x(s.day);
-    let cw = g.col_w / s.cols as f32;
+    let cw = (g.col_w - 4.0) / s.cols as f32;
     let y = top + s.start as f32 / 60.0 * HOUR;
     let h = ((s.end - s.start) as f32 / 60.0 * HOUR - 2.0).max(18.0);
-    (x + s.col as f32 * cw + 1.0, y, cw - 3.0, h)
-}
-
-fn paint_block(cv: &mut Canvas, text: &mut Text, r: R, it: &Item, time: &str, hover: f32, lifted: bool) {
-    let th = theme::current();
-    let bg = th.color("palette.panel");
-    if lifted {
-        shadow(cv, r.0, r.1, r.2, r.3, 6.0, 4, 0.2, 4.0);
-    }
-    fill_rrect(cv, r.0, r.1, r.2, r.3, 6.0, mix(bg, it.color, 0.22 + 0.10 * hover));
-    fill_rrect(cv, r.0, r.1, 3.0, r.3, 1.5, it.color);
-    let fg = th.color("palette.text");
-    let sub = mix(fg, th.color("palette.muted"), 0.5);
-    let x = r.0 + 7.0;
-    let max = (r.2 - 10.0).max(0.0);
-    let short = r.3 < 45.0 / 60.0 * HOUR;
-    if short {
-        let base = (r.1 + r.3.min(20.0) / 2.0 + 4.5).round();
-        let end = text.draw_fit(cv, &it.title, x, base, 12.0, Weight::Medium, fg, max);
-        if end + 6.0 < r.0 + r.2 - 4.0 {
-            text.draw_fit(cv, time, end + 6.0, base, 10.0, Weight::Mono, sub, r.0 + r.2 - end - 10.0);
-        }
-        return;
-    }
-    text.draw_fit(cv, &it.title, x, (r.1 + 15.0).round(), 12.0, Weight::Medium, fg, max);
-    text.draw_fit(cv, time, x, (r.1 + 28.0).round(), 10.0, Weight::Mono, sub, max);
-    if !it.location.is_empty() && r.3 > 44.0 {
-        text.draw_fit(cv, &it.location, x, (r.1 + 40.0).round(), 10.0, Weight::Mono, sub, max);
-    }
+    (x + 2.0 + s.col as f32 * cw, y, cw - 2.0, h)
 }
 
 pub fn paint_grid(c: &mut Cal, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
-    let body = c.body();
-    let w = body.2;
-    let th = theme::current();
-    let line = line_color();
-    let muted = th.color("palette.muted");
-    let fg = th.color("palette.text");
+    ground(c, cv, c.w, TONE_H, 0.0);
+    paint_title(c, cv, hits, 0.0);
+    let area = hours_area(c);
     let off = c.grid_scroll.offset().round();
+    let foot = area.1 + area.3;
+    // Where it can be pressed: the hours, then the events over them.
     let g = &c.grid;
-    let top = g.hours_top();
-    let grid_top = top - off;
-    let n = g.days.len();
-    // Hours: columns, lines, events.
-    for (i, day) in g.days.iter().enumerate() {
-        let x = g.col_x(i);
-        hits.push(((x, top, g.col_w, body.1 + body.3 - top), Hit::Col(i as u8)));
-        if *day == c.today && cv.visible(x, top, g.col_w, body.3) {
-            fill_rect(cv, x, top, g.col_w, body.1 + body.3 - top, fade(th.color("palette.accent"), 0.04));
+    for i in 0..g.days.len() {
+        hits.push(((g.col_x(i), area.1, g.col_w, area.3), Hit::Col(i as u8)));
+    }
+    for (k, s) in g.segs.iter().enumerate() {
+        let r = seg_rect(g, s, off);
+        let cut = |r: R| {
+            let (y0, y1) = (r.1.max(area.1), (r.1 + r.3).min(foot));
+            (y1 > y0).then_some((r.0, y0, r.2, y1 - y0))
+        };
+        let Some(seen) = cut(r) else { continue };
+        hits.push((seen, Hit::Seg(k as u16)));
+        let it = &c.items[s.item];
+        if g.days[s.day] == it.end_date && !it.read_only {
+            hits.extend(cut((r.0, r.1 + r.3 - 7.0, r.2, 7.0)).map(|r| (r, Hit::SegEdge(k as u16))));
         }
-        fill_rect(cv, x, top, 1.0, body.1 + body.3 - top, line);
+    }
+    clipped(cv, area, |cv| paint_hours(c, cv, off));
+    c.grid_scroll.paint_bar(cv, area);
+    paint_days(c, cv, hits);
+}
+
+/// The hours that scroll: their lines, the events, the time now.
+fn paint_hours(c: &mut Cal, cv: &mut Canvas, off: f32) {
+    let th = theme::current();
+    let muted = th.color("palette.muted");
+    let line = th.color("palette.soft");
+    let g = &c.grid;
+    let top = g.hours_top() - off;
+    let right = g.col_x(g.days.len());
+    if let Some(i) = g.days.iter().position(|d| *d == c.today).filter(|_| g.days.len() > 1) {
+        fill_rrect(cv, g.col_x(i), top, g.col_w, 24.0 * HOUR, th.round(DAY_R), th.color("palette.soft"));
     }
     for h in 1..24 {
-        let y = (grid_top + h as f32 * HOUR).round();
-        if y < top || y > body.1 + body.3 {
+        let y = (top + h as f32 * HOUR).round();
+        if !cv.visible(0.0, y - 8.0, c.w, 16.0) {
             continue;
         }
-        fill_rect(cv, g.gutter, y, w - g.gutter, 1.0, line);
-        c.text.draw_right(cv, &g.hours[h - 1], g.gutter - 6.0, y + 3.5, 10.0, Weight::Mono, muted);
+        fill_rect(cv, g.gutter, y, right - g.gutter, 1.0, line);
+        c.text.draw_right(cv, &g.hours[h - 1], g.gutter - 10.0, y + 4.0, 12.0, Weight::Regular, muted);
     }
     let dragged = c.drag.as_ref().filter(|d| d.active).map(|d| d.item);
     for (k, s) in g.segs.iter().enumerate() {
         let r = seg_rect(g, s, off);
-        if r.1 + r.3 < top || r.1 > body.1 + body.3 {
-            continue;
-        }
-        let it = &c.items[s.item];
-        hits.push((r, Hit::Seg(k as u16)));
-        let last_day = g.days[s.day] == it.end_date;
-        let read_only = it.read_only;
-        if last_day && !read_only {
-            hits.push(((r.0, r.1 + r.3 - 7.0, r.2, 7.0), Hit::SegEdge(k as u16)));
-        }
         if !cv.visible(r.0, r.1, r.2, r.3) {
             continue;
         }
+        let it = &c.items[s.item];
         let hv = c.fx.get(Hit::Seg(k as u16)).max(c.fx.get(Hit::SegEdge(k as u16)));
         if dragged == Some(s.item) {
-            fill_rrect(cv, r.0, r.1, r.2, r.3, 6.0, fade(it.color, 0.12));
+            fill_rrect(cv, r.0, r.1, r.2, r.3, th.round(9.0), fade(it.color, 0.12));
             continue;
         }
-        paint_block(cv, &mut c.text, r, it, &g.seg_time[k], hv, false);
-        if last_day && !read_only && hv > 0.0 {
-            fill_rrect(cv, r.0 + r.2 / 2.0 - 9.0, r.1 + r.3 - 4.0, 18.0, 2.0, 1.0, fade(it.color, 0.8 * hv));
+        parts::event_block(cv, &mut c.text, r, it.color, &it.title, &g.seg_small[k], hv);
+        if g.days[s.day] == it.end_date && !it.read_only && hv > 0.0 {
+            fill_rrect(cv, r.0 + r.2 / 2.0 - 9.0, r.1 + r.3 - 4.0, 18.0, 2.0, 1.0, fade(tint::wash(it.color).1, hv));
         }
     }
     // The current time.
     if let Some(i) = g.days.iter().position(|d| *d == c.today) {
         let now = Local::now();
-        let y = grid_top + (now.hour() * 60 + now.minute()) as f32 / 60.0 * HOUR;
-        if y >= top && y <= body.1 + body.3 {
-            let red = th.color("palette.danger");
-            let x = g.col_x(i);
-            fill_rect(cv, x, y - 1.0, g.col_w, 2.0, red);
-            fill_circle(cv, x, y, 4.0, red);
-        }
+        let y = top + (now.hour() * 60 + now.minute()) as f32 / 60.0 * HOUR;
+        let red = th.color("palette.danger");
+        let x = g.col_x(i);
+        fill_rect(cv, x, y - 1.0, g.col_w, 2.0, red);
+        fill_circle(cv, x, y, 4.0, red);
     }
-    // The all-day strip, over the hours.
-    let sy = HEADER + g.head_h;
-    let strip = (0.0, sy, w, g.strip_h);
-    hits.push(((g.gutter, sy, w - g.gutter, g.strip_h), Hit::Strip));
-    if cv.visible(strip.0, strip.1, strip.2, strip.3) {
-        fill_rect(cv, 0.0, sy, w, g.strip_h, th.color("palette.panel"));
-        fill_rect(cv, 0.0, sy + g.strip_h - 1.0, w, 1.0, line);
-        c.text.draw_right(cv, &g.all_day.0, g.gutter - 6.0, sy + 6.0 + 8.0, 9.5, Weight::Mono, muted);
-        if !g.all_day.1.is_empty() {
-            c.text.draw_right(cv, &g.all_day.1, g.gutter - 6.0, sy + 6.0 + 19.0, 9.5, Weight::Mono, muted);
-        }
+}
+
+/// What stands over the hours: the days, and the events of whole days.
+fn paint_days(c: &mut Cal, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
+    let th = theme::current();
+    let (ink, muted) = (th.color("palette.text"), th.color("palette.muted"));
+    let g = &c.grid;
+    let sy = g.top + g.head_h;
+    hits.push(((g.gutter, sy, g.col_w * g.days.len() as f32, g.strip_h), Hit::Strip));
+    if cv.visible(0.0, sy, c.w, g.strip_h) {
+        let label = i18n::t("plugin.calendar.event.allDay");
+        let shown = c.text.fit(label, 12.0, Weight::Regular, g.gutter - 14.0);
+        c.text.draw_right(cv, &shown, g.gutter - 10.0, baseline(sy + 4.0, LANE_H, 12.0), 12.0, Weight::Regular, muted);
+        fill_rect(cv, g.gutter, sy + g.strip_h - 1.0, g.col_w * g.days.len() as f32, 1.0, th.color("palette.soft2"));
     }
     for (k, b) in g.bars.iter().enumerate() {
-        let y = sy + 3.0 + b.lane as f32 * (LANE_H + 2.0);
+        let y = sy + 4.0 + b.lane as f32 * (LANE_H + 3.0);
         if y + LANE_H > sy + g.strip_h {
             continue;
         }
         let x0 = g.col_x(b.first) + 2.0;
-        let x1 = g.col_x(b.last + 1) - 2.0;
-        let r = (x0, y, x1 - x0, LANE_H);
+        let r = (x0, y, g.col_x(b.last + 1) - 2.0 - x0, LANE_H);
         hits.push((r, Hit::Bar(k as u16)));
-        if !cv.visible(r.0, r.1, r.2, r.3) {
-            continue;
-        }
         let it = &c.items[b.item];
-        let hv = c.fx.get(Hit::Bar(k as u16));
-        fill_rrect(cv, r.0, r.1, r.2, r.3, 5.0, mix(th.color("palette.panel"), it.color, 0.22 + 0.10 * hv));
-        fill_rrect(cv, r.0, r.1, 3.0, r.3, 1.5, it.color);
-        c.text.draw_fit(cv, &it.title, r.0 + 7.0, r.1 + 14.0, 11.5, Weight::Regular, fg, r.2 - 12.0);
+        parts::event_block(cv, &mut c.text, r, it.color, &it.title, "", c.fx.get(Hit::Bar(k as u16)));
     }
-    // The day heads.
-    let hy = HEADER;
-    if cv.visible(0.0, hy, w, g.head_h) {
-        fill_rect(cv, 0.0, hy, w, g.head_h, th.color("palette.panel"));
-        fill_rect(cv, 0.0, hy + g.head_h - 1.0, w, 1.0, line);
+    if g.head_h < 1.0 {
+        return;
     }
-    let pill = th.color("palette.text");
-    let on_pill = th.color("palette.panel");
-    for i in 0..n {
-        let x = g.col_x(i);
-        let r = (x, hy, g.col_w, g.head_h - 1.0);
-        hits.push((r, Hit::DayHead(i as u8)));
+    let name_h = theme::line(17.4);
+    for (i, day) in g.days.iter().enumerate() {
+        let r = (g.col_x(i) + 2.0, g.top, g.col_w - 4.0, g.head_h - 4.0);
+        let hit = Hit::DayHead(i as u8);
+        hits.push((r, hit));
         if !cv.visible(r.0, r.1, r.2, r.3) {
             continue;
         }
-        let day = g.days[i];
-        if day == c.selected && c.view == View::Week {
-            fill_rect(cv, r.0, r.1, r.2, r.3, data::selected_fill());
+        access::add(cv, r, || Info::button(&model::day_label(*day, false)).on(*day == c.selected));
+        let cx = r.0 + r.2 / 2.0;
+        let name = c.text.fit(&g.wd[i], 12.0, Weight::Regular, r.2);
+        c.text.draw_center(cv, &name, cx, baseline(r.1, name_h, 12.0), 12.0, Weight::Regular, muted);
+        // The number stands as in the month: today on the key's color.
+        let nw = 44.0_f32.min(r.2);
+        let n = (cx - nw / 2.0, r.1 + name_h, nw, 30.0);
+        let radius = th.round(10.0);
+        let today = *day == c.today;
+        if today {
+            fill_rrect(cv, n.0, n.1, n.2, n.3, radius, th.color("palette.key"));
+        } else if *day == c.selected {
+            fill_rrect(cv, n.0, n.1, n.2, n.3, radius, th.color("palette.soft2"));
+        } else {
+            widgets::highlight(cv, n, radius, 0.07, c.fx.get(hit));
         }
-        widgets::highlight(cv, r, 0.0, 0.06, c.fx.get(Hit::DayHead(i as u8)));
-        let nw = (c.text.width(&g.nums[i], 13.0, Weight::Mono) + 12.0).max(24.0);
-        let wdw = c.text.width(&g.wd[i], 10.5, Weight::Mono);
-        let (wx, wy, nx, ny) = if g.narrow_heads {
-            (x + (g.col_w - wdw) / 2.0, hy + 16.0, x + (g.col_w - nw) / 2.0, hy + 20.0)
-        } else {
-            let total = wdw + 6.0 + nw;
-            let x0 = x + (g.col_w - total) / 2.0;
-            (x0, hy + 20.0, x0 + wdw + 6.0, hy + 6.0)
-        };
-        c.text.draw(cv, &g.wd[i], wx.round(), wy.round(), 10.5, Weight::Mono, muted);
-        let numc = if day == c.today {
-            fill_rrect(cv, nx, ny, nw, 19.0, 9.5, pill);
-            on_pill
-        } else {
-            fg
-        };
-        c.text.draw_center(cv, &g.nums[i], nx + nw / 2.0, (ny + 14.0).round(), 13.0, Weight::Mono, numc);
+        let (col, weight) = if today { (th.color("palette.on_key"), Weight::Bold) } else { (ink, Weight::Regular) };
+        c.text.draw_center(cv, &g.nums[i], cx, baseline(n.1, n.3, 14.0), 14.0, weight, col);
     }
 }
 
@@ -746,7 +643,7 @@ pub fn press(c: &mut Cal, cx: &mut Cx<Cal>, hit: Hit, x: f32, y: f32) {
                 c.select(cx, date, true);
             }
         }
-        Hit::Row(i) | Hit::RowEdit(i) => {
+        Hit::Row(i) => {
             if let Some(it) = list_item(c, i) {
                 c.open_edit(&it);
                 c.mark_all(cx);
@@ -796,7 +693,7 @@ pub fn press(c: &mut Cal, cx: &mut Cx<Cal>, hit: Hit, x: f32, y: f32) {
 }
 
 fn list_item(c: &Cal, i: u16) -> Option<Item> {
-    let l = if c.view == View::Agenda { &c.agenda } else { &c.detail };
+    let l = if c.lists() { &c.agenda } else { &c.detail };
     l.rows.get(i as usize).map(|r| c.items[r.item].clone())
 }
 
@@ -809,10 +706,10 @@ fn minutes_at(c: &Cal, y: f32) -> f32 {
 
 pub fn start_drag(c: &mut Cal, h: Hit, x: f32, y: f32) {
     let (item, from, grab) = match h {
-        Hit::Chip(ci, k) => {
-            let Some(cell) = c.month.cells.get(ci as usize) else { return };
-            let Some(&item) = cell.chips.get(k as usize) else { return };
-            (item, cell.date, 0.0)
+        // From the coming days to a day of the month.
+        Hit::Row(k) => {
+            let Some(row) = c.detail.rows.get(k as usize) else { return };
+            (row.item, c.items[row.item].date, 0.0)
         }
         Hit::Seg(k) | Hit::SegEdge(k) => {
             let Some(s) = c.grid.segs.get(k as usize) else { return };
@@ -828,7 +725,7 @@ pub fn drag_to(c: &mut Cal, cx: &mut Cx<Cal>, x: f32, y: f32) {
     let col = c.grid.col_at(x);
     let over = c.month.cells.iter().position(|cell| {
         let off = c.scroll.offset().round();
-        inside((cell.r.0, cell.r.1 - off + HEADER, cell.r.2, cell.r.3), x, y)
+        inside((cell.r.0, cell.r.1 - off, cell.r.2, cell.r.3), x, y)
     });
     let Some(d) = &mut c.drag else { return };
     d.pointer = (x, y);
@@ -841,7 +738,7 @@ pub fn drag_to(c: &mut Cal, cx: &mut Cx<Cal>, x: f32, y: f32) {
         d.active = true;
     }
     d.patch = match d.hit {
-        Hit::Chip(..) => {
+        Hit::Row(_) => {
             d.over = over;
             over.and_then(|o| c.month.cells.get(o)).filter(|cell| cell.date != d.from).map(|cell| model::move_to_day(it, model::add_days(it.date, model::days_between(d.from, cell.date))))
         }
@@ -857,8 +754,7 @@ pub fn end_drag(c: &mut Cal, cx: &mut Cx<Cal>, x: f32, y: f32) {
     let it = c.items[d.item].clone();
     if !d.active {
         match d.hit {
-            // A plain click on a chip is a click on its day.
-            Hit::Chip(ci, _) => press(c, cx, Hit::Cell(ci), x, y),
+            Hit::Row(_) => press(c, cx, d.hit, x, y),
             _ => {
                 c.open_edit(&it);
                 c.mark_all(cx);
@@ -872,21 +768,20 @@ pub fn end_drag(c: &mut Cal, cx: &mut Cx<Cal>, x: f32, y: f32) {
     }
 }
 
-/// What a drag shows: a ghost chip by the pointer (month) or the event at its
+/// What a drag shows: a small event by the pointer (month) or the event at its
 /// new place (time grid).
 pub fn paint_drag(c: &mut Cal, cv: &mut Canvas) {
     let Some(d) = c.drag.as_mut().filter(|d| d.active) else { return };
     let it = &c.items[d.item];
-    let th = theme::current();
+    let tone = theme::current().color("palette.tone");
+    let mut lifted = |cv: &mut Canvas, r: R, small: &str| {
+        let radius = theme::current().round(9.0).min(r.3 / 2.0);
+        shadow(cv, r.0, r.1, r.2, r.3, radius, 4, 0.2, 4.0);
+        fill_rrect(cv, r.0, r.1, r.2, r.3, radius, tone);
+        parts::event_block(cv, &mut c.text, r, it.color, &it.title, small, 0.0);
+    };
     match d.hit {
-        Hit::Chip(..) => {
-            let w = (c.text.width(&it.title, 11.5, Weight::Regular) + 30.0).min(220.0);
-            let r = (d.pointer.0 + 8.0, d.pointer.1 + 8.0, w, 22.0);
-            shadow(cv, r.0, r.1, r.2, r.3, 6.0, 4, 0.2, 4.0);
-            fill_rrect(cv, r.0, r.1, r.2, r.3, 6.0, th.color("palette.panel"));
-            fill_circle(cv, r.0 + 11.0, r.1 + 11.0, 2.5, it.color);
-            c.text.draw_fit(cv, &it.title, r.0 + 19.0, r.1 + 15.0, 11.5, Weight::Regular, th.color("palette.text"), r.2 - 26.0);
-        }
+        Hit::Row(_) => lifted(cv, (d.pointer.0 + 8.0, d.pointer.1 + 8.0, 200.0, 28.0), ""),
         Hit::Seg(_) | Hit::SegEdge(_) => {
             let Some(p) = &d.patch else { return };
             let g = &c.grid;
@@ -900,7 +795,10 @@ pub fn paint_drag(c: &mut Cal, cv: &mut Canvas) {
             use std::fmt::Write;
             d.label.clear();
             let _ = write!(d.label, "{:02}:{:02}–{}", start / 60, start % 60, p.end_time.as_deref().unwrap_or(&it.end_time));
-            paint_block(cv, &mut c.text, r, it, &d.label, 1.0, true);
+            // The hours end where the days begin.
+            let top = g.hours_top();
+            let area = (0.0, top, c.w, (c.h - top).max(0.0));
+            clipped(cv, area, |cv| lifted(cv, r, &d.label));
         }
         _ => {}
     }
@@ -908,7 +806,7 @@ pub fn paint_drag(c: &mut Cal, cv: &mut Canvas) {
 
 // ---------- Small dialogs ----------
 
-const DIALOG_BUTTON_H: f32 = 34.0;
+const DIALOG_BUTTON_H: f32 = PILL_H;
 
 /// Cancel and the main button at the end of a dialog's body: their rectangles.
 fn dialog_buttons(text: &Text, body: R, y: f32, ok: &Button) -> (R, R) {
@@ -929,7 +827,7 @@ fn paint_dialog_buttons(cv: &mut Canvas, text: &mut Text, ok: &Button, ok_r: R, 
 
 /// "Change recurring event": this one, this and following, all.
 pub fn paint_scope(cv: &mut Canvas, text: &mut Text, win: (f32, f32), s: &ScopeAsk, hits: &mut Vec<(R, Hit)>, hover: &dyn Fn(LHit) -> f32) {
-    let content = field::LABEL_H + field::LABEL_GAP + 36.0 + 20.0 + DIALOG_BUTTON_H;
+    let content = field::LABEL_H + field::LABEL_GAP + 40.0 + 20.0 + DIALOG_BUTTON_H;
     let m = Modal::place(win, false, content);
     let deleting = s.patch.is_none();
     let title = i18n::t(if deleting { "plugin.calendar.scope.deleteTitle" } else { "plugin.calendar.scope.title" });
@@ -938,7 +836,7 @@ pub fn paint_scope(cv: &mut Canvas, text: &mut Text, win: (f32, f32), s: &ScopeA
     m.paint(cv, text, win, title, hover(LHit::Close));
     let b = m.body;
     field::label(cv, text, b.0, b.1, b.2, i18n::t("plugin.calendar.scope.label"));
-    let seg_r = (b.0, b.1 + field::LABEL_H + field::LABEL_GAP, b.2, 36.0);
+    let seg_r = (b.0, b.1 + field::LABEL_H + field::LABEL_GAP, b.2, 40.0);
     let labels = [i18n::t("plugin.calendar.scope.this"), i18n::t("plugin.calendar.scope.following"), i18n::t("plugin.calendar.scope.all")];
     let rects = widgets::segmented(cv, text, seg_r, &labels, s.choice, |i| hover(LHit::Choice(i as u8)));
     for (i, r) in rects.into_iter().enumerate() {
@@ -949,25 +847,25 @@ pub fn paint_scope(cv: &mut Canvas, text: &mut Text, win: (f32, f32), s: &ScopeA
     } else {
         Button::new(i18n::t("plugin.calendar.dialog.save"), ButtonKind::Primary).icon(icons::check).size(13.5)
     };
-    let (ok_r, cancel_r) = dialog_buttons(text, b, seg_r.1 + 36.0 + 20.0, &ok);
+    let (ok_r, cancel_r) = dialog_buttons(text, b, seg_r.1 + 40.0 + 20.0, &ok);
     paint_dialog_buttons(cv, text, &ok, ok_r, cancel_r, hits, hover);
 }
 
 /// "Import events": the calendar they go to.
 pub fn paint_pick(cv: &mut Canvas, text: &mut Text, win: (f32, f32), p: &PickCal, cals: &[store::Calendar], hits: &mut Vec<(R, Hit)>, hover: &dyn Fn(LHit) -> f32) {
-    let content = field::LABEL_H + field::LABEL_GAP + 36.0 + 20.0 + DIALOG_BUTTON_H;
+    let content = field::LABEL_H + field::LABEL_GAP + 40.0 + 20.0 + DIALOG_BUTTON_H;
     let m = Modal::place(win, false, content);
     hits.push((m.card, Hit::L(LHit::Card)));
     hits.push((m.close, Hit::L(LHit::Close)));
     m.paint(cv, text, win, i18n::t("plugin.calendar.import.title"), hover(LHit::Close));
     let b = m.body;
     field::label(cv, text, b.0, b.1, b.2, i18n::t("plugin.calendar.dialog.calendarField"));
-    let sel = (b.0, b.1 + field::LABEL_H + field::LABEL_GAP, b.2, 36.0);
+    let sel = (b.0, b.1 + field::LABEL_H + field::LABEL_GAP, b.2, 40.0);
     hits.push((sel, Hit::L(LHit::Select(0))));
     let name = p.ids.get(p.choice).and_then(|id| cals.iter().find(|c| &c.id == id)).map(model::calendar_name).unwrap_or_default();
     Select::new(name).paint(cv, text, sel, hover(LHit::Select(0)));
     let ok = Button::new(i18n::t("plugin.calendar.import.action"), ButtonKind::Primary).icon(icons::upload).size(13.5);
-    let (ok_r, cancel_r) = dialog_buttons(text, b, sel.1 + 36.0 + 20.0, &ok);
+    let (ok_r, cancel_r) = dialog_buttons(text, b, sel.1 + 40.0 + 20.0, &ok);
     paint_dialog_buttons(cv, text, &ok, ok_r, cancel_r, hits, hover);
 }
 
@@ -987,11 +885,11 @@ mod tests {
 
     #[test]
     fn segment_rect_follows_the_hours() {
-        let g = GridLay { gutter: 40.0, col_w: 120.0, head_h: 32.0, strip_h: 26.0, days: vec![NaiveDate::from_ymd_opt(2026, 12, 20).unwrap()], ..Default::default() };
+        let g = GridLay { top: 130.0, gutter: 40.0, col_w: 124.0, head_h: 32.0, strip_h: 26.0, days: vec![NaiveDate::from_ymd_opt(2026, 12, 20).unwrap()], ..Default::default() };
         let s = Segment { item: 0, day: 0, start: 600, end: 660, col: 1, cols: 2 };
         let r = seg_rect(&g, &s, 0.0);
-        assert_eq!(r.1, HEADER + 58.0 + 10.0 * HOUR);
+        assert_eq!(r.1, 130.0 + 58.0 + 10.0 * HOUR);
         assert_eq!(r.3, HOUR - 2.0);
-        assert_eq!(r.0, 40.0 + 60.0 + 1.0);
+        assert_eq!(r.0, 40.0 + 60.0 + 2.0);
     }
 }

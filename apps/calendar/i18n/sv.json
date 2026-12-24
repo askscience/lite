@@ -195,5 +195,14 @@
   "plugin.calendar.widget.nothingToday": "Inget i dag",
   "plugin.calendar.widget.nothingSoon": "Inget de närmaste dagarna",
   "plugin.calendar.widget.unavailable": "Kalendern är inte tillgänglig",
-  "plugin.calendar.toast.exported": "Sparat i {path}"
+  "plugin.calendar.toast.exported": "Sparat i {path}",
+  "lite.calendar.weekday.sunday": "söndag",
+  "lite.calendar.weekday.monday": "måndag",
+  "lite.calendar.weekday.tuesday": "tisdag",
+  "lite.calendar.weekday.wednesday": "onsdag",
+  "lite.calendar.weekday.thursday": "torsdag",
+  "lite.calendar.weekday.friday": "fredag",
+  "lite.calendar.weekday.saturday": "lördag",
+  "lite.calendar.search": "Sök",
+  "common.back": "Tillbaka"
 }

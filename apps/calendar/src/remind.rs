@@ -178,7 +178,7 @@ impl Reminders {
         if let Some(id) = self.surface.take() {
             cx.destroy(id);
         }
-        self.label = i18n::t("plugin.calendar.app").to_uppercase();
+        self.label = i18n::t("plugin.calendar.app").to_string();
         if self.cards.is_empty() {
             self.text = None;
             self.hover = None;
@@ -254,7 +254,7 @@ impl Reminders {
             let r = self.card_rect(i);
             widgets::card(cv, r, th.num("style.radius"), panel);
             icons::calendar(cv, r.0 + 22.0, r.1 + 22.0, 14.0, muted);
-            text.draw(cv, &self.label, r.0 + 36.0, r.1 + 26.0, 10.5, Weight::Mono, muted);
+            text.draw(cv, &self.label, r.0 + 36.0, r.1 + 26.5, 12.5, Weight::Regular, muted);
             let c = self.close_rect(i);
             let hv = if self.hover == Some(Part::Close(i)) { 1.0 } else { 0.0 };
             button::tool_button(cv, c.0 + 14.0, c.1 + 14.0, 28.0, icons::close, muted, hv);

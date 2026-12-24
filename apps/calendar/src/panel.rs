@@ -12,13 +12,15 @@ use lite_calendar_core::caldav::{self, Account};
 use lite_calendar_core::store::{self, Calendar};
 use lite_ui::app::Cx;
 use lite_ui::button::{self, Button, ButtonKind};
-use lite_ui::canvas::{clipped, fill_circle, fill_rect, fill_ring, fill_rrect};
+use lite_ui::canvas::{clipped, fill_circle, fill_ring, fill_rrect};
 use lite_ui::color::{fade, mix};
 use lite_ui::dialog::Confirm;
 use lite_ui::field::{self, FieldEvent, TextField};
 use lite_ui::menu::Select;
 use lite_ui::overlay::Modal;
+use lite_ui::parts;
 use lite_ui::scroll::Scroll;
+use lite_ui::text::baseline;
 use lite_ui::tiny_skia::Color;
 use lite_ui::{i18n, keys, theme, Canvas, Key, Text, Weight, R};
 
@@ -87,7 +89,7 @@ impl Panel {
         let w = Modal::body_width(win.0, true);
         self.rows.clear();
         if self.accounts_label.is_empty() {
-            self.accounts_label = i18n::t("plugin.calendar.accounts.title").to_uppercase();
+            self.accounts_label = i18n::t("plugin.calendar.accounts.title").to_string();
         }
         let mut y = 32.0 + 12.0;
         for (i, c) in cals.iter().enumerate() {
@@ -107,7 +109,7 @@ impl Panel {
             }
             let open = self.palette == Some(i);
             let h = ROW_H + if open { SWATCH + 10.0 } else { 0.0 };
-            self.rows.push(RowLay { y, h, meta: meta.join(" · ").to_uppercase(), error: String::new(), colors: hexes.iter().map(|h| model::parse_color(h)).collect(), hexes });
+            self.rows.push(RowLay { y, h, meta: meta.join(" · "), error: String::new(), colors: hexes.iter().map(|h| model::parse_color(h)).collect(), hexes });
             y += h;
         }
         self.accounts_y = None;
@@ -201,7 +203,6 @@ impl Panel {
         let fg = th.color("palette.text");
         let muted = th.color("palette.muted");
         let danger = th.color("palette.danger");
-        let line = th.color("control.separator");
         let b = m.body;
         let w = b.2;
         let top = self.y(m, 0.0);
@@ -239,12 +240,7 @@ impl Panel {
                 let tx = b.0 + 56.0;
                 let room = x_end - 3.0 * 38.0 - tx;
                 let name = model::calendar_name(c);
-                if row.meta.is_empty() {
-                    text.draw_fit(cv, name, tx, (cy + 5.0).round(), 14.0, Weight::Regular, fg, room);
-                } else {
-                    text.draw_fit(cv, name, tx, (cy - 2.0).round(), 14.0, Weight::Regular, fg, room);
-                    text.draw_fit(cv, &row.meta, tx, (cy + 14.0).round(), 10.5, Weight::Mono, muted, room);
-                }
+                parts::row_text(cv, text, (b.0, y, w, ROW_H), tx, room, name, &row.meta, false);
                 let shift = if c.is_default { 38.0 } else { 0.0 };
                 tool(cv, x_end - 108.0 + shift, icons::pencil, P_FIRST, false);
                 tool(cv, x_end - 70.0 + shift, icons::download, P_SECOND, false);
@@ -268,8 +264,7 @@ impl Panel {
                 icons::network(cv, b.0 + 10.0, cy, 14.0, mix(fg, muted, 0.4));
                 let tx = b.0 + 30.0;
                 let room = x_end - 3.0 * 38.0 - tx;
-                text.draw_fit(cv, &a.name, tx, (cy - 2.0).round(), 14.0, Weight::Regular, fg, room);
-                text.draw_fit(cv, &row.meta, tx, (cy + 14.0).round(), 12.0, Weight::Regular, muted, room);
+                parts::row_text(cv, text, (b.0, y, w, ROW_H), tx, room, &a.name, &row.meta, false);
                 if !row.error.is_empty() {
                     text.draw(cv, &row.error, tx, (cy + 30.0).round(), 12.0, Weight::Regular, danger);
                 }
@@ -277,11 +272,10 @@ impl Panel {
                 tool(cv, x_end - 70.0, icons::pencil, P_SECOND, false);
                 tool(cv, x_end - 32.0, icons::trash, P_DELETE, true);
             }
-            fill_rect(cv, b.0, y + row.h - 1.0, w, 1.0, line);
         }
         if let Some(ay) = self.accounts_y {
             let y = self.y(m, ay);
-            text.draw(cv, &self.accounts_label, b.0, (y + 22.0).round(), 10.5, Weight::Mono, muted);
+            text.draw_fit(cv, &self.accounts_label, b.0, baseline(y, SECTION_H, 15.0), 15.0, Weight::Bold, fg, w);
         }
     }
 }
@@ -342,14 +336,14 @@ impl AccountForm {
 
     pub fn layout(&mut self, win: (f32, f32)) {
         let w = Modal::body_width(win.0, false);
-        let step = field::LABEL_H + field::LABEL_GAP + 36.0 + 16.0;
-        let h = 5.0 * step + 34.0;
+        let step = field::LABEL_H + field::LABEL_GAP + 40.0 + 16.0;
+        let h = 5.0 * step + 40.0;
         let m = Modal::place(win, false, h);
         self.scroll.layout(h, m.body.3);
         for i in 0..5 {
-            self.rects[i] = (0.0, i as f32 * step + field::LABEL_H + field::LABEL_GAP, w, 36.0);
+            self.rects[i] = (0.0, i as f32 * step + field::LABEL_H + field::LABEL_GAP, w, 40.0);
         }
-        self.rects[5] = (0.0, 5.0 * step, w, 34.0);
+        self.rects[5] = (0.0, 5.0 * step, w, 40.0);
         self.modal = Some(m);
     }
 

@@ -195,5 +195,14 @@
   "plugin.calendar.widget.nothingToday": "Dnes nič",
   "plugin.calendar.widget.nothingSoon": "V nasledujúcich dňoch nič",
   "plugin.calendar.widget.unavailable": "Kalendár nie je dostupný",
-  "plugin.calendar.toast.exported": "Uložené do {path}"
+  "plugin.calendar.toast.exported": "Uložené do {path}",
+  "lite.calendar.weekday.sunday": "nedeľa",
+  "lite.calendar.weekday.monday": "pondelok",
+  "lite.calendar.weekday.tuesday": "utorok",
+  "lite.calendar.weekday.wednesday": "streda",
+  "lite.calendar.weekday.thursday": "štvrtok",
+  "lite.calendar.weekday.friday": "piatok",
+  "lite.calendar.weekday.saturday": "sobota",
+  "lite.calendar.search": "Hľadať",
+  "common.back": "Späť"
 }
