@@ -275,6 +275,8 @@ impl Screen {
         let k = self.shake.value();
         let dx = ((k * std::f32::consts::TAU * 3.0).sin() * 9.0 * k).round();
         let f = (p.field.0 + dx, p.field.1, p.field.2, p.field.3);
+        // Its own ground: the theme's words must read on any picture.
+        fill_rrect(cv, f.0, f.1, f.2, f.3, f.3 / 2.0, lite_ui::color::fade(c("palette.panel"), 0.86));
         lite_ui::field::frame(cv, f, f.3 / 2.0, true);
         let go = (f.0 + f.2 - f.3 + 5.0, f.1 + 5.0, f.3 - 10.0, f.3 - 10.0);
         let text = (f.0 + 8.0, f.1, f.2 - f.3 - 8.0, f.3);
