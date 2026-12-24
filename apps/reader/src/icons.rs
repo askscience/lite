@@ -18,19 +18,12 @@ macro_rules! catalog {
 
 catalog! {
     app => "apps/reader",
-    grid => "ui/grid",
-    eye => "ui/eye",
-    check => "ui/check",
-    scientific => "ui/scientific",
-    upload => "ui/upload",
-    refresh => "ui/refresh",
     list => "ui/list",
     search => "ui/search",
     pin => "ui/pin",
     highlight => "ui/highlight",
     type_ => "ui/type",
     assistant => "ui/message-circle",
-    file => "ui/file",
     monitor => "ui/monitor",
     brightness => "ui/brightness",
     sepia => "ui/sepia",
@@ -46,5 +39,4 @@ catalog! {
     copy => "ui/copy",
     download => "ui/download",
     arrow_left => "ui/arrow-left",
-    chevron_down => "ui/chevron-down",
 }

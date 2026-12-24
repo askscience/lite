@@ -288,5 +288,16 @@
   "plugin.reader.widget.continue": "Seguir leyendo",
   "plugin.reader.widget.empty": "Ningún libro empezado",
   "plugin.reader.widget.openLibrary": "Abrir la biblioteca",
-  "plugin.reader.widget.unavailable": "Lector no disponible"
+  "plugin.reader.widget.unavailable": "Lector no disponible",
+  "lite.reader.library": "Biblioteca",
+  "lite.reader.store": "Tienda",
+  "lite.reader.now": "Estás leyendo",
+  "lite.reader.yours": "Tu biblioteca",
+  "lite.reader.continue": "Continuar",
+  "lite.reader.new": "Nuevo",
+  "lite.reader.chapterOf": "capítulo {n} de {total}",
+  "lite.reader.minutes": "unos {count} minutos",
+  "lite.reader.hours.one": "cerca de {count} hora",
+  "lite.reader.hours.other": "unas {count} horas",
+  "lite.reader.back": "Atrás"
 }

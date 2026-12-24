@@ -1,5 +1,5 @@
-//! Layout and painting: the library (filters, search, the bar, the cover
-//! grid), the reading view (the bar, the reflow note, the pages or the
+//! Layout and painting: the top of the window, the library (the book being read
+//! in the head, the others as cards), the reading view ( the reflow note, the pages or the
 //! scrolling column with highlights, search hits and the selection under the
 //! text, the footer), the side panel, then the popovers, menus, dialogs, the
 //! file chooser and the toast. Every part is placed in [`Reader::relayout`];
@@ -7,34 +7,39 @@
 
 use lite_reader_core::store::BookRow;
 use lite_ui::app::Cx;
-use lite_ui::button::{tool_button, Button, ButtonKind};
+use lite_ui::button::{tool_button, Button, ButtonKind, IconButton};
 use lite_ui::canvas::{clipped, fill_circle, fill_rect, fill_rrect, Canvas};
-use lite_ui::color::{fade, rgba};
+use lite_ui::color::rgba;
 use lite_ui::compact::{self, Action};
+use lite_ui::head::{Content, HeadAction, Kind};
 use lite_ui::icons::IconFn;
+use lite_ui::media::{self, Card, Shape};
 use lite_ui::panes::{self, Frame};
 use lite_ui::richtext::{self, Colors};
 use lite_ui::tabs::{self, Tab as UiTab};
-use lite_ui::text::Weight;
-use lite_ui::tiny_skia::{Color, GradientStop, LinearGradient, Paint, PixmapPaint, Point, SpreadMode, Transform};
-use lite_ui::{data as ldata, feedback, field, i18n, inside, theme, widgets, Text, R};
+use lite_ui::text::{baseline, Weight};
+use lite_ui::tiny_skia::{Color, PixmapPaint, Transform};
+use lite_ui::top::{self, Fill, Mini};
+use lite_ui::{chrome, data as ldata, feedback, field, i18n, inside, parts, theme, widgets, R};
 
 use crate::data::{Font, Margins, Settings, Theme};
 use crate::pictures::{CoverKey, ImageKey};
 use crate::reading::{Geo, Open, VPAD};
-use crate::{icons, t, Act, Dialog, Footnote, Hit, Look, Pane, Reader, Tab, COLORS, SORTS, TABS};
+use crate::{icons, pictures, t, Act, Dialog, Footnote, Hit, Look, Page, Pane, Reader, Tab, COLORS, SORTS, TABS};
 
-pub const HEADER: f32 = 48.0;
+/// Where a page without a head has its title, and what the title takes.
+pub const PAGE_TOP: f32 = 76.0;
+pub const TITLE_H: f32 = 42.0;
+/// Under the head, over the title of the shelf.
+const FIRST: f32 = 20.0;
+/// The least width of a cover.
+const COVER: f32 = 140.0;
 const BTN: f32 = 32.0;
 pub const FOOTER: f32 = 44.0;
 const NOTE_H: f32 = 36.0;
 pub const PANEL_W: f32 = 320.0;
 pub const TABS_H: f32 = 48.0;
 const FIND_H: f32 = 48.0;
-const GRID_PAD: f32 = 16.0;
-const GRID_GAP_X: f32 = 16.0;
-const GRID_GAP_Y: f32 = 20.0;
-const META_H: f32 = 66.0;
 const LOOK_W: f32 = 300.0;
 
 /// A row of the side panel.
@@ -55,16 +60,13 @@ pub enum Row {
 pub struct Lay {
     pub compact: bool,
     pub header: R,
-    pub back: R,
-    pub title: R,
-    pub tabs: R,
-    pub labels: bool,
     pub search: R,
     pub body: R,
-    /// The library: the grid's view, the cards (content coordinates), the cover size.
-    pub grid: R,
+    /// The library, from the top of its page: the shelf's title, the button beside it and
+    /// the cards (none for the book in the head).
+    pub shelf_y: Option<f32>,
+    pub view: Option<R>,
     pub cards: Vec<R>,
-    pub cover: (f32, f32),
     pub empty: R,
     /// The reading view.
     pub note: R,
@@ -126,30 +128,35 @@ pub fn mark_color(name: &str) -> Color {
     rgba(rgb[0], rgb[1], rgb[2], a)
 }
 
-/// The library bar's actions.
-pub fn lib_actions(me: &Reader) -> Vec<Action<'static, Act>> {
+/// The strip's pages.
+pub fn pages() -> [(Page, &'static str, &'static str); 2] {
+    [(Page::Library, t("lite.reader.library"), "ui/book"), (Page::Store, t("lite.reader.store"), "ui/plugins")]
+}
+
+/// What the library can do.
+fn lib_actions(me: &Reader) -> Vec<Action<'static, Act>> {
     vec![
-        Action::button(Act::Import, t("plugin.reader.action.import"), ButtonKind::Primary).with_icon(icons::upload as IconFn).keep(),
-        Action::icon(Act::Rescan, icons::refresh, t("plugin.reader.action.rescan")).disabled(me.scanning),
-        Action::button(Act::Sort, t(SORTS[me.sort].1), ButtonKind::Ghost).with_icon(icons::chevron_down as IconFn),
+        Action::named(Act::Import, "ui/plus", t("plugin.reader.action.import")).active(me.importing || me.scanning),
+        Action::named(Act::Rescan, "ui/refresh", t("plugin.reader.action.rescan")).disabled(me.scanning),
     ]
 }
 
-/// The reading bar's actions (LiteAura's order; read aloud is not in Lite).
-pub fn book_actions(me: &Reader) -> Vec<Action<'static, Act>> {
+/// What can be done with the open book.
+fn book_actions(me: &Reader) -> Vec<Action<'static, Act>> {
     let has = me.open.as_ref().is_some_and(|o| o.info.is_some());
     let marked = me.open.as_ref().is_some_and(|o| o.bookmark_here(&me.lay.page).is_some());
     let panel = |tab: Tab| me.panel == Some(tab);
     let mut v = vec![
-        Action::icon(Act::Contents, icons::list, t("plugin.reader.action.contents")).active(panel(Tab::Contents)).disabled(!has),
-        Action::icon(Act::Search, icons::search, t("plugin.reader.action.search")).active(panel(Tab::Search)).disabled(!has),
-        Action::icon(Act::Bookmark, icons::pin, t("plugin.reader.action.bookmark")).active(marked).disabled(!has).keep(),
-        Action::icon(Act::Highlights, icons::highlight, t("plugin.reader.action.highlights")).active(panel(Tab::Highlights)).disabled(!has),
-        Action::icon(Act::Appearance, icons::type_, t("plugin.reader.action.appearance")).active(me.appearance).keep(),
-        Action::icon(Act::Assistant, icons::assistant, t("plugin.reader.action.assistant")).disabled(!has),
+        Action::named(Act::Contents, "ui/list", t("plugin.reader.action.contents")).active(panel(Tab::Contents)).disabled(!has),
+        Action::named(Act::Search, "ui/search", t("plugin.reader.action.search")).active(panel(Tab::Search)).disabled(!has),
+        Action::named(Act::Bookmark, "ui/pin", t("plugin.reader.action.bookmark")).active(marked).disabled(!has).keep(),
+        Action::named(Act::Highlights, "ui/highlight", t("plugin.reader.action.highlights")).active(panel(Tab::Highlights)).disabled(!has),
+        Action::named(Act::Appearance, "ui/type", t("plugin.reader.action.appearance")).active(me.appearance).keep(),
+        Action::named(Act::Aloud, "ui/volume", t("plugin.reader.tts.start")).active(me.aloud.is_some()).disabled(!has),
+        Action::named(Act::Assistant, "ui/message-circle", t("plugin.reader.action.assistant")).disabled(!has),
     ];
     if me.open.as_ref().is_some_and(|o| o.info.as_ref().is_some_and(|i| i.reflowed)) {
-        v.push(Action::icon(Act::Original, icons::file, t("plugin.reader.pdf.original")));
+        v.push(Action::named(Act::Original, "ui/file", t("plugin.reader.pdf.original")));
     }
     v
 }
@@ -157,21 +164,97 @@ pub fn book_actions(me: &Reader) -> Vec<Action<'static, Act>> {
 pub fn actions(me: &Reader) -> Vec<Action<'static, Act>> {
     if me.open.is_some() {
         book_actions(me)
+    } else if me.page == Page::Store {
+        vec![Action::named(Act::AddCatalog, "ui/plus", t("plugin.reader.discover.catalog.add"))]
     } else {
         lib_actions(me)
     }
 }
 
-pub fn filter_tabs(me: &Reader) -> Vec<UiTab<'static>> {
-    let mut v = vec![
-        UiTab { label: t("plugin.reader.filter.all"), icon: icons::grid },
-        UiTab { label: t("plugin.reader.filter.reading"), icon: icons::eye },
-        UiTab { label: t("plugin.reader.filter.finished"), icon: icons::check },
-    ];
-    if me.has_papers {
-        v.push(UiTab { label: t("plugin.reader.filter.papers"), icon: icons::scientific });
+/// What the top of the window has now.
+pub fn fill<'a>(me: &Reader, strip: &'a [(Hit, &'static str, &'static str); 2]) -> Fill<'a, Hit> {
+    let book = me.open.is_some();
+    let mut acts = actions(me);
+    if book {
+        // The search has a place of its own beside the actions.
+        acts.retain(|a| a.id != Act::Search);
+    } else {
+        // The rescan is in the shelf's menu.
+        acts.truncate(1);
     }
-    v
+    let field = if me.page == Page::Store { &me.shop.query } else { &me.query };
+    let find = if book { Some((Hit::Act(Act::Search), t("plugin.reader.action.search"))) } else if me.page == Page::Library || me.shop.searchable() { Some((Hit::Find, t("plugin.reader.search"))) } else { None };
+    Fill {
+        pages: if book { &[] } else { strip },
+        page: me.page as usize,
+        back: (book || me.in_shop() && me.shop.source.is_some()).then(|| (Hit::Back, t("lite.reader.back"))),
+        search: find,
+        searching: !book && find.is_some() && (field.focused || !field.is_empty()),
+        actions: acts.into_iter().map(|a| a.map(Hit::Act)).collect(),
+        ..Fill::default()
+    }
+}
+
+pub fn strip() -> [(Hit, &'static str, &'static str); 2] {
+    pages().map(|(p, name, icon)| (Hit::Go(p), name, icon))
+}
+
+/// The filters there are now: their place in [`crate::FILTERS`] and their names.
+pub fn filters(me: &Reader) -> Vec<(usize, &'static str)> {
+    let names = ["plugin.reader.filter.all", "plugin.reader.filter.reading", "plugin.reader.filter.finished", "plugin.reader.filter.papers"];
+    names.into_iter().take(if me.has_papers { 4 } else { 3 }).map(t).enumerate().collect()
+}
+
+/// The book for the head: the one being read, or the first not finished.
+pub fn hero_of(rows: &[BookRow]) -> Option<usize> {
+    let last = |f: &dyn Fn(&BookRow) -> bool| rows.iter().enumerate().filter(|(_, b)| f(b)).max_by(|a, b| a.1.opened_at.cmp(&b.1.opened_at).then(b.0.cmp(&a.0))).map(|(i, _)| i);
+    last(&|b| b.progress > 0.0 && !b.finished).or_else(|| last(&|b| !b.finished))
+}
+
+/// The small cover in the bar.
+pub fn mini_key(b: &BookRow) -> CoverKey {
+    let k = lite_ui::canvas::paint_scale();
+    CoverKey { id: b.id.clone(), stamp: b.mtime, w: (top::MINI_PX * k).round() as u32, h: (top::MINI_PX * k).round() as u32, r: (top::MINI_R * k).round() as u32 }
+}
+
+/// What is left of a book, for somebody who reads 230 words a minute.
+fn time_left(b: &BookRow) -> Option<String> {
+    let minutes = (b.words as f64 * (1.0 - b.progress) / 230.0).round() as i64;
+    match minutes {
+        ..=0 => None,
+        1..=59 => Some(i18n::tf("lite.reader.minutes", &[("count", &minutes.to_string())])),
+        _ => Some(i18n::tp("lite.reader.hours", (minutes + 30) / 60, &[])),
+    }
+}
+
+/// How far a book is, in a word: Finished, 12%, New.
+fn state_of(b: &BookRow) -> String {
+    if b.finished {
+        t("plugin.reader.finished").to_string()
+    } else if b.progress > 0.0 {
+        format!("{}%", ((b.progress * 100.0).round() as u32).max(1))
+    } else {
+        t("lite.reader.new").to_string()
+    }
+}
+
+/// `n` covers side by side from `y` on, in a page of `room` px from `x`: their places
+/// (none where `there` says no) and where they end.
+pub fn grid_of(x: f32, room: f32, y: f32, n: usize, there: impl Fn(usize) -> bool) -> (Vec<R>, f32) {
+    let (cols, w) = media::grid(room, if room <= chrome::NARROW { media::CARD_MIN_NARROW } else { COVER }, media::GAP);
+    let h = media::card_height_for(w, Shape::Tall);
+    let mut k = 0;
+    let cards = (0..n)
+        .map(|i| {
+            if !there(i) {
+                return R::default();
+            }
+            let r = (media::grid_x(x, room, cols, media::GAP, k % cols), y + (k / cols) as f32 * (h + media::GAP), w, h);
+            k += 1;
+            r
+        })
+        .collect();
+    (cards, y + k.div_ceil(cols) as f32 * (h + media::GAP))
 }
 
 fn panel_tabs() -> [UiTab<'static>; 4] {
@@ -186,9 +269,12 @@ fn panel_tabs() -> [UiTab<'static>; 4] {
 /// Where hit `h` is on screen (to repaint its hover).
 pub fn rect_of(me: &Reader, h: Hit) -> Option<R> {
     match h {
-        Hit::Act(a) => me.bar.rect_of(a),
-        Hit::More => me.bar.more,
-        Hit::Card(_) => Some(me.lay.grid),
+        Hit::Act(_) | Hit::Back | Hit::Go(_) | Hit::Find => me.top.rect_of(h),
+        Hit::More => me.top.bar.more,
+        _ if me.in_shop() && matches!(h, Hit::View | Hit::ShopSource(_) | Hit::ShopNav(_) | Hit::ShopItem(_) | Hit::ShopMore) => me.shop_rect(h),
+        Hit::HeadAct(i) => me.head.actions.get(i as usize).map(|r| on_page(me, *r)),
+        Hit::View => me.lay.view.map(|r| on_page(me, r)),
+        Hit::Card(i) => me.lay.cards.get(i).map(|r| on_page(me, *r)),
         Hit::Row(_) | Hit::RowDelete(_) => Some(me.lay.panel_list),
         Hit::Look(_) => Some(me.lay.look_card),
         Hit::SelColor(_) | Hit::SelNote | Hit::SelCopy | Hit::SelAsk => me.lay.sel_bar,
@@ -197,61 +283,60 @@ pub fn rect_of(me: &Reader, h: Hit) -> Option<R> {
     }
 }
 
+/// A part of the library's page on screen.
+fn on_page(me: &Reader, r: R) -> R {
+    (r.0, r.1 - me.lib_scroll.offset(), r.2, r.3)
+}
+
 impl Reader {
+    /// Whether the top is a bar: over a book always, over a page once it is scrolled.
+    pub fn barred(&self) -> bool {
+        if self.open.is_some() {
+            return true;
+        }
+        let headed = self.page == Page::Library && self.hero.is_some() && self.reflowing.is_none();
+        let off = if self.page == Page::Store { self.shop.scroll.offset() } else { self.lib_scroll.offset() };
+        // A page with no head has its title right under the top.
+        if headed { top::scrolled(off) } else { off > 14.0 }
+    }
+
+    /// Repaints the page after a scroll.
+    pub fn scrolled(&mut self, cx: &mut Cx<Self>) {
+        self.was_barred = self.barred();
+        cx.mark_area(self.id, self.lay.body);
+    }
+
     pub fn relayout(&mut self, cx: &mut Cx<Self>) {
         let (w, h) = (self.w, self.h);
         if w <= 0.0 || h <= 0.0 {
             return;
         }
         let compact = compact::is_compact(w);
+        let strip = strip();
+        let fill = fill(self, &strip);
+        self.top.layout(&self.text, w, &fill);
         let l = &mut self.lay;
         l.compact = compact;
         l.parts.clear();
-        l.header = (0.0, 0.0, w, HEADER);
-        let by = ((HEADER - BTN) / 2.0).round();
-        let acts = actions(self);
-        let l = &mut self.lay;
-        if self.open.is_some() {
-            // After the window controls (lite-ui's chrome).
-            l.back = (lite_ui::chrome::INSET - 4.0, by, BTN, BTN);
-            l.parts.push((l.back, Hit::Back));
-            let title_min = if compact { 60.0 } else { 160.0 };
-            let bar_x = l.back.0 + BTN + 8.0 + title_min;
-            self.bar.layout(&self.text, &acts, (bar_x, by, (w - 8.0 - bar_x).max(BTN), BTN), compact);
-            let bar_left = self.bar.area().map_or(w - 8.0, |r| r.0);
-            let l = &mut self.lay;
-            l.title = (l.back.0 + BTN + 8.0, 0.0, (bar_left - 8.0 - l.back.0 - BTN - 8.0).max(0.0), HEADER);
-            l.tabs = (0.0, 0.0, 0.0, 0.0);
-            l.search = (0.0, 0.0, 0.0, 0.0);
-        } else {
-            let ftabs = filter_tabs(self);
-            let n = ftabs.len();
-            let want = if compact { n as f32 * 40.0 } else { n as f32 * 104.0 };
-            let l = &mut self.lay;
-            l.tabs = (lite_ui::chrome::INSET, by, want.min(w * 0.45), BTN);
-            l.labels = tabs::labels_shown(&self.text, l.tabs, &ftabs, compact);
-            for i in 0..n {
-                l.parts.push((tabs::rect(l.tabs, n, i), Hit::Filter(i as u8)));
-            }
-            let search_min = if compact { 110.0 } else { 180.0 };
-            let bar_x = l.tabs.0 + l.tabs.2 + 8.0 + search_min;
-            self.bar.layout(&self.text, &acts, (bar_x, by, (w - 8.0 - bar_x).max(BTN), BTN), compact);
-            let bar_left = self.bar.area().map_or(w - 8.0, |r| r.0);
-            let l = &mut self.lay;
-            let sx = l.tabs.0 + l.tabs.2 + 8.0;
-            l.search = (sx, by, (bar_left - 8.0 - sx).clamp(60.0, 340.0), BTN);
+        l.header = (0.0, 0.0, w, top::H);
+        l.search = self.top.field.unwrap_or_default();
+        if self.top.field.is_some() {
             l.parts.push((l.search, Hit::LibSearch));
-            if let Some(cl) = field::search_parts(l.search, !self.query.is_empty()).clear {
+            let empty = if self.page == Page::Store { self.shop.query.is_empty() } else { self.query.is_empty() };
+            if let Some(cl) = field::search_parts(l.search, !empty).clear {
                 l.parts.push((cl, Hit::LibSearchClear));
             }
         }
-        let l = &mut self.lay;
-        l.body = (0.0, HEADER, w, (h - HEADER).max(0.0));
+        l.body = if self.open.is_some() { (0.0, top::H, w, (h - top::H).max(0.0)) } else { (0.0, 0.0, w, h) };
         if self.open.is_some() {
             self.layout_book();
+        } else if self.page == Page::Store {
+            self.layout_shop();
         } else {
             self.layout_library();
         }
+        self.was_barred = self.barred();
+        self.retint(cx);
         if self.appearance {
             self.layout_look();
         }
@@ -261,37 +346,70 @@ impl Reader {
         cx.mark(self.id);
     }
 
-    fn layout_library(&mut self) {
-        let l = &mut self.lay;
-        let body = l.body;
-        l.grid = body;
-        l.cards.clear();
-        let min = if l.compact { 108.0 } else { 136.0 };
-        let inner = body.2 - 2.0 * GRID_PAD;
-        let cols = (((inner + GRID_GAP_X) / (min + GRID_GAP_X)).floor() as usize).max(1);
-        let cw = ((inner - (cols - 1) as f32 * GRID_GAP_X) / cols as f32).floor();
-        let ch = (cw * 1.5).round();
-        l.cover = (cw, ch);
-        for i in 0..self.books.len() {
-            let (r, k) = (i / cols, i % cols);
-            l.cards.push((GRID_PAD + k as f32 * (cw + GRID_GAP_X), GRID_PAD + r as f32 * (ch + META_H + GRID_GAP_Y), cw, ch + META_H));
+    /// The head of the library: the book being read, or the next one.
+    fn layout_head(&mut self, w: f32) {
+        let Some(b) = self.hero.and_then(|i| self.books.get(i)) else { return };
+        let begun = b.progress > 0.0;
+        let mut sub = b.authors.join(", ");
+        if begun && b.chapters > 1 {
+            if !sub.is_empty() {
+                sub.push_str(" · ");
+            }
+            sub.push_str(&i18n::tf("lite.reader.chapterOf", &[("n", &(b.pos_chapter + 1).min(b.chapters).to_string()), ("total", &b.chapters.to_string())]));
         }
-        let rows = self.books.len().div_ceil(cols);
-        let content = 2.0 * GRID_PAD + rows as f32 * (ch + META_H + GRID_GAP_Y);
-        self.lib_scroll.layout(content, body.3);
+        let actions = vec![
+            HeadAction::Pill("ui/book", t(if begun { "lite.reader.continue" } else { "plugin.reader.action.open" }).into()),
+            HeadAction::Round("ui/list", t("plugin.reader.action.contents").into(), false),
+            HeadAction::Round("ui/volume", t("plugin.reader.tts.start").into(), false),
+        ];
+        let title = row_title(b);
+        let content = Content {
+            kind: if b.has_cover { Kind::Right } else { Kind::Plain },
+            eyebrow: t(if begun { "lite.reader.now" } else { "lite.reader.new" }),
+            title: &title,
+            sub: &sub,
+            extra: if begun { 16.0 } else { 0.0 },
+            actions,
+            ..Content::default()
+        };
+        self.head.layout(&self.text, w, &content);
+    }
+
+    fn layout_library(&mut self) {
+        let body = self.lay.body;
+        let pad = parts::page_pad(body.2);
+        let room = body.2 - 2.0 * pad;
+        self.lay.cards.clear();
+        self.lay.view = None;
+        self.lay.shelf_y = None;
         if self.books.is_empty() {
             let searching = !self.query.is_empty() || self.filter != 0;
             let bw = body.2.min(460.0);
             let body_text = if searching { t("plugin.reader.empty.noMatchBody") } else { t("plugin.reader.empty.body") };
             let eh = self.empty.layout(&self.text, body_text, bw);
-            let top = (body.1 + (body.3 - eh - 56.0) / 2.0).max(body.1 + 16.0).round();
-            l.empty = ((body.2 - bw) / 2.0, top, bw, eh);
-            if !searching {
-                let b = Button::new(t("plugin.reader.action.import"), ButtonKind::Primary).icon(icons::upload);
-                let w = b.width(&self.text);
-                l.parts.push((((body.2 - w) / 2.0, top + eh + 12.0, w, 36.0), Hit::EmptyImport));
+            let y = ((body.3 - eh - 56.0) / 2.0).max(PAGE_TOP + TITLE_H).round();
+            self.lay.empty = ((body.2 - bw) / 2.0, y, bw, eh);
+            if searching {
+                self.lay.shelf_y = Some(PAGE_TOP);
+                self.lay.view = Some((body.2 - pad - 34.0, PAGE_TOP - 4.0, 34.0, 34.0));
+            } else {
+                let w = Button::new(t("plugin.reader.action.import"), ButtonKind::Primary).named("ui/plus").width(&self.text);
+                self.lay.parts.push((((body.2 - w) / 2.0, y + eh + 16.0, w, lite_ui::button::PILL_H), Hit::EmptyImport));
             }
+            self.lib_scroll.layout(0.0, body.3);
+            return;
         }
+        let mut y = PAGE_TOP;
+        if self.hero.is_some() {
+            self.layout_head(body.2);
+            y = self.head.h + if body.2 <= chrome::NARROW { FIRST - 2.0 } else { FIRST };
+        }
+        self.lay.shelf_y = Some(y);
+        self.lay.view = Some((body.2 - pad - 34.0, y - 4.0, 34.0, 34.0));
+        let hero = self.hero;
+        let (cards, end) = grid_of(pad, room, y + TITLE_H, self.books.len(), |i| Some(i) != hero);
+        self.lay.cards = cards;
+        self.lib_scroll.layout(end - media::GAP + 30.0, body.3);
     }
 
     fn layout_book(&mut self) {
@@ -342,14 +460,16 @@ impl Reader {
         if self.panel.is_some() {
             let l = &mut self.lay;
             let p = l.panel;
-            let lead = if stacked { 8.0 + BTN + 4.0 } else { 12.0 };
+            let lead = 12.0;
             let close_w = if stacked { 0.0 } else { BTN + 4.0 };
             let tabs_r = (p.0 + lead, p.1 + 8.0, (p.2 - lead - 12.0 - close_w).max(60.0), BTN);
             for i in 0..4 {
                 l.parts.push((tabs::rect(tabs_r, 4, i), Hit::PanelTab(i as u8)));
             }
-            let close = if stacked { (p.0 + 8.0, p.1 + 8.0, BTN, BTN) } else { (tabs_r.0 + tabs_r.2 + 4.0, p.1 + 8.0, BTN, BTN) };
-            l.parts.push((close, Hit::PanelClose));
+            // Over the book the top's Back closes it.
+            if !stacked {
+                l.parts.push(((tabs_r.0 + tabs_r.2 + 4.0, p.1 + 8.0, BTN, BTN), Hit::PanelClose));
+            }
             let mut top = p.1 + TABS_H;
             l.find = (0.0, 0.0, 0.0, 0.0);
             if self.panel == Some(Tab::Search) {
@@ -469,7 +589,7 @@ impl Reader {
     }
 
     fn layout_look(&mut self) {
-        let anchor = self.bar.rect_of(Act::Appearance).or(self.bar.more).unwrap_or((self.w - 40.0, 8.0, 32.0, 32.0));
+        let anchor = self.top.rect_of(Hit::Act(Act::Appearance)).or(self.top.bar.more).unwrap_or((self.w - 40.0, 8.0, 32.0, 32.0));
         let w = LOOK_W.min(self.w - 16.0);
         let rows: [f32; 8] = [BTN, BTN, BTN, BTN, BTN, BTN, 40.0, 40.0];
         let h = 12.0 + rows.iter().sum::<f32>() + 7.0 * 8.0 + 12.0;
@@ -591,11 +711,12 @@ pub fn paint(me: &mut Reader, cv: &mut Canvas) {
     let th = theme::current();
     let (w, h) = (me.w, me.h);
     lite_ui::glass::fill_window(cv, th.color("palette.panel"));
-    paint_header(me, cv);
     let body = me.lay.body;
     if me.open.is_none() {
         if me.reflowing.is_some() {
             paint_reflowing(me, cv);
+        } else if me.page == Page::Store {
+            me.paint_shop(cv);
         } else {
             paint_library(me, cv);
         }
@@ -618,6 +739,7 @@ pub fn paint(me: &mut Reader, cv: &mut Canvas) {
             paint_panel(me, cv);
         }
     }
+    paint_top(me, cv);
     // Popovers, menus and dialogs, last.
     if me.appearance {
         paint_look(me, cv);
@@ -625,10 +747,11 @@ pub fn paint(me: &mut Reader, cv: &mut Canvas) {
     if let Some(f) = &me.footnote {
         paint_footnote(me, cv, f.card, f.go);
     }
-    if me.bar.menu_open() {
-        let acts = actions(me);
+    if me.top.bar.menu_open() {
+        let strip = strip();
+        let fill = fill(me, &strip);
         let fx = &me.fx;
-        me.bar.paint_menu(cv, &mut me.text, &acts, |i| fx.get(Hit::MoreRow(i as u8)));
+        me.top.paint_menu(cv, &mut me.text, &fill, |i| fx.get(Hit::MoreRow(i as u8)));
     }
     if let Some((m, _)) = &me.menu {
         m.paint(cv, &mut me.text);
@@ -636,6 +759,7 @@ pub fn paint(me: &mut Reader, cv: &mut Canvas) {
     match &me.dialog {
         Some(Dialog::Confirm(c, _)) => c.paint(cv, &mut me.text, (0.0, 0.0, w, h), [0.0, 0.0]),
         Some(Dialog::Prompt(p, _)) => p.paint(cv, &mut me.text, (0.0, 0.0, w, h), [0.0, 0.0]),
+        Some(Dialog::Catalog(f)) => f.paint(cv, &mut me.text, (0.0, 0.0, w, h), |_| 0.0),
         None => {}
     }
     if let Some(fc) = &mut me.chooser {
@@ -651,156 +775,144 @@ fn pane(me: &mut Reader, cv: &mut Canvas, p: Pane) {
     }
 }
 
-fn paint_header(me: &mut Reader, cv: &mut Canvas) {
+fn paint_top(me: &mut Reader, cv: &mut Canvas) {
     let r = me.lay.header;
     if !cv.visible(r.0, r.1, r.2, r.3) {
         return;
     }
-    let th = theme::current();
-    let fg = th.color("palette.text");
-    if me.open.is_some() {
-        let b = me.lay.back;
-        tool_button(cv, b.0 + b.2 / 2.0, b.1 + b.3 / 2.0, BTN, icons::arrow_left, fg, me.fx.get(Hit::Back));
-        let tr = me.lay.title;
-        let title = me.open.as_ref().map(|o| row_title(&o.row)).unwrap_or_default();
-        let base = (tr.1 + tr.3 / 2.0 + 5.0).round();
-        me.text.draw_fit(cv, &title, tr.0, base, 14.0, Weight::Medium, fg, tr.2);
-    } else {
-        let ftabs = filter_tabs(me);
-        let fx = &me.fx;
-        tabs::paint(cv, &mut me.text, me.lay.tabs, &ftabs, me.filter.min(ftabs.len() - 1), me.lay.labels, |i| fx.get(Hit::Filter(i as u8)));
-        field::search_bar(cv, &mut me.text, me.lay.search, &me.query, t("plugin.reader.search"), fx.get(Hit::LibSearch), fx.get(Hit::LibSearchClear));
-        if me.scanning || me.importing {
-            let tr = me.lay.search;
-            feedback::spinner(cv, tr.0 + tr.2 + 14.0, tr.1 + tr.3 / 2.0, 16.0, feedback::spinner_angle(me.started.elapsed()), th.color("palette.accent"));
-        }
-    }
-    let acts = actions(me);
+    let strip = strip();
+    let fill = fill(me, &strip);
+    let bar = me.barred();
+    let book = match &me.open {
+        Some(o) => Some(o.row.clone()),
+        None if bar && me.page == Page::Library => me.hero.and_then(|i| me.books.get(i)).cloned(),
+        None => None,
+    };
+    let picture = book.as_ref().filter(|b| bar && b.has_cover).and_then(|b| me.pictures.cover(&mini_key(b), std::path::Path::new(&b.path)));
+    let title = match &book {
+        Some(b) => row_title(b),
+        None if me.page == Page::Store => me.shop.title(),
+        None => t("lite.reader.yours").to_string(),
+    };
     let fx = &me.fx;
-    me.bar.paint(cv, &mut me.text, &acts, |a| fx.get(Hit::Act(a)), fx.get(Hit::More));
-    fill_rect(cv, 0.0, HEADER - 1.0, me.w, 1.0, th.color("control.separator"));
+    me.top.paint(cv, &mut me.text, &fill, Some(Mini { picture: picture.as_deref(), title: &title }), bar, |h| fx.get(h), fx.get(Hit::More));
+    if let Some(f) = me.top.field {
+        let (field, hint) = if me.page == Page::Store { (&me.shop.query, if me.shop.source == Some(crate::shop::Source::Arxiv) { "plugin.reader.arxiv.search" } else { "plugin.reader.discover.search" }) } else { (&me.query, "plugin.reader.search") };
+        field::search_bar(cv, &mut me.text, f, field, if f.2 < 90.0 { "" } else { t(hint) }, fx.get(Hit::LibSearch), fx.get(Hit::LibSearchClear));
+    }
 }
 
 // ---------- the library ----------
+
+/// The head: the book's cover, title and place, and its actions.
+fn paint_head(me: &mut Reader, cv: &mut Canvas, off: f32) {
+    let Some(b) = me.hero.and_then(|i| me.books.get(i)) else { return };
+    if off > me.head.h {
+        return;
+    }
+    let spec = me.head.spec(cv.scale());
+    let made = match &mut me.backs {
+        Some(k) if b.has_cover => {
+            let path = std::path::PathBuf::from(&b.path);
+            k.head(0, &format!("{}:{}", b.id, b.mtime), &spec, move || Box::new(move || pictures::whole(&path)))
+        }
+        _ => None,
+    };
+    let fx = &me.fx;
+    me.head.paint(cv, &mut me.text, -off, made.as_deref(), |i| fx.get(Hit::HeadAct(i as u8)));
+    if b.progress > 0.0 {
+        let e = me.head.extra;
+        feedback::progress(cv, (e.0, e.1 - off + 18.0, e.2.min(300.0), 4.0), b.progress as f32, false);
+        if let Some(last) = me.head.actions.last() {
+            let mut note = state_of(b);
+            if let Some(l) = time_left(b) {
+                note.push_str(" · ");
+                note.push_str(&l);
+            }
+            let x = last.0 + last.2 + 14.0;
+            let room = e.0 + e.2 - x;
+            if me.text.width(&note, parts::SMALL, Weight::Regular) <= room {
+                me.text.draw(cv, &note, x, baseline(last.1 - off, last.3, parts::SMALL), parts::SMALL, Weight::Regular, theme::current().color("palette.muted"));
+            }
+        }
+    }
+}
 
 fn paint_library(me: &mut Reader, cv: &mut Canvas) {
     let body = me.lay.body;
     if !cv.visible(body.0, body.1, body.2, body.3) {
         return;
     }
+    let pad = parts::page_pad(body.2);
+    let off = me.lib_scroll.offset();
+    if me.hero.is_some() {
+        paint_head(me, cv, off);
+    } else {
+        lite_ui::head::tone_down(cv, (0.0, -off, body.2, 330.0));
+    }
+    if let Some(y) = me.lay.shelf_y {
+        let title = if me.filter == 0 { t("lite.reader.yours") } else { filters(me).get(me.filter).map_or("", |f| f.1) };
+        media::heading(cv, &mut me.text, pad, baseline(y - off, 27.55, media::HEADING), title, body.2 - 2.0 * pad - 44.0);
+    }
+    if let Some(r) = me.lay.view {
+        IconButton::new("ui/filter").active(me.filter != 0).paint(cv, (r.0, r.1 - off, r.2, r.3), me.fx.get(Hit::View));
+    }
     if me.books.is_empty() {
         let searching = !me.query.is_empty() || me.filter != 0;
         let (title, text) = if searching { (t("plugin.reader.empty.noMatch"), t("plugin.reader.empty.noMatchBody")) } else { (t("plugin.reader.empty.title"), t("plugin.reader.empty.body")) };
         me.empty.paint(cv, &mut me.text, me.lay.empty, icons::app, title, text);
         if let Some((r, hit)) = me.lay.parts.iter().find(|(_, h)| *h == Hit::EmptyImport).copied() {
-            Button::new(t("plugin.reader.action.import"), ButtonKind::Primary).icon(icons::upload).paint(cv, &mut me.text, r, me.fx.get(hit));
+            Button::new(t("plugin.reader.action.import"), ButtonKind::Primary).named("ui/plus").paint(cv, &mut me.text, r, me.fx.get(hit));
         }
         return;
     }
-    let off = me.lib_scroll.offset();
-    let (cw, ch) = me.lay.cover;
-    let th = theme::current();
-    let (fg, muted) = (th.color("palette.text"), th.color("palette.muted"));
+    let k = cv.scale();
+    let by_author = SORTS[me.sort].0 == "author";
     let mut wanted = std::collections::HashSet::new();
+    if let Some(b) = me.hero.and_then(|i| me.books.get(i)) {
+        wanted.insert(mini_key(b));
+    }
     let cards = std::mem::take(&mut me.lay.cards);
-    clipped(cv, body, |cv| {
-        let clip = cv.clip();
-        for (i, card) in cards.iter().enumerate() {
-            let r = (body.0 + card.0, body.1 + card.1 - off, card.2, card.3);
-            if r.1 > clip.1 + clip.3 || r.1 + r.3 < clip.1 {
-                continue;
-            }
-            let Some(b) = me.books.get(i) else { continue };
-            let hover = me.fx.get(Hit::Card(i));
-            let cover = (r.0, (r.1 - 2.0 * hover).round(), cw, ch);
-            lite_ui::canvas::shadow(cv, cover.0, cover.1, cover.2, cover.3, 6.0, 3, 0.10, 3.0);
-            let key = CoverKey { id: b.id.clone(), stamp: b.mtime, w: cw as u32, h: ch as u32 };
-            let pm = if b.has_cover { me.pictures.cover(&key, std::path::Path::new(&b.path)) } else { None };
-            if b.has_cover {
-                wanted.insert(key);
-            }
-            match pm {
-                Some(pm) => cv.draw_pixmap(cover.0 as i32, cover.1 as i32, (*pm).as_ref(), &PixmapPaint::default(), Transform::identity(), None),
-                None => placeholder(cv, &mut me.text, cover, &row_title(b), &b.authors.join(", ")),
-            }
-            let fmt = match b.format.as_str() {
-                "epub" | "" => None,
-                f => Some(f.to_uppercase()),
-            };
-            if let Some(f) = fmt {
-                let fw = me.text.width(&f, 10.0, Weight::Medium) + 10.0;
-                let fr = (cover.0 + cover.2 - 6.0 - fw, cover.1 + 6.0, fw, 16.0);
-                fill_rrect(cv, fr.0, fr.1, fr.2, fr.3, 4.0, rgba(0, 0, 0, 0.55));
-                me.text.draw(cv, &f, fr.0 + 5.0, fr.1 + 12.0, 10.0, Weight::Medium, rgba(255, 255, 255, 1.0));
-            }
-            // Title (two lines), author, progress.
-            let mut lines = Vec::new();
-            let title = row_title(b);
-            me.text.wrap(&title, 13.0, Weight::Medium, r.2, &mut lines);
-            let mut y = r.1 + ch + 8.0 + 13.0;
-            let shown = lines.len().min(2);
-            for (k, &(a, z)) in lines.iter().take(2).enumerate() {
-                let mut s = title.get(a..z).unwrap_or("").trim().to_string();
-                if k == 1 && lines.len() > 2 {
-                    s = me.text.fit(&format!("{s}…"), 13.0, Weight::Medium, r.2);
-                }
-                me.text.draw(cv, &s, r.0, y.round(), 13.0, Weight::Medium, fg);
-                y += 17.0;
-            }
-            y = r.1 + ch + 8.0 + 13.0 + 17.0 * shown.max(1) as f32;
-            let sub = if b.finished { t("plugin.reader.finished").to_string() } else { b.authors.join(", ") };
-            me.text.draw_fit(cv, &sub, r.0, y.round(), 12.0, Weight::Regular, muted, r.2);
-            if b.progress > 0.0 && !b.finished {
-                let pct = format!("{}%", (b.progress * 100.0).round() as u32);
-                let pw = me.text.width(&pct, 11.5, Weight::Regular);
-                feedback::progress(cv, (r.0, y + 7.0, (r.2 - pw - 8.0).max(10.0), 3.0), b.progress as f32, false);
-                me.text.draw_right(cv, &pct, r.0 + r.2, y + 11.0, 11.5, Weight::Regular, muted);
-            }
+    for (i, card) in cards.iter().enumerate() {
+        let r = (card.0, card.1 - off, card.2, card.3);
+        if card.2 <= 0.0 || r.1 > body.3 + 4.0 || r.1 + r.3 < -4.0 {
+            continue;
         }
-    });
+        let Some(b) = me.books.get(i) else { continue };
+        // Every cover on screen is wanted, also when only a part is painted.
+        let key = CoverKey { id: b.id.clone(), stamp: b.mtime, w: (r.2 * k).round() as u32, h: (r.3 * k).round() as u32, r: (Shape::Tall.radius(r.2) * k).round() as u32 };
+        let seen = cv.visible(r.0 - 4.0, r.1 - 4.0, r.2 + 8.0, r.3 + 8.0);
+        let title = row_title(b);
+        let art = if !seen {
+            None
+        } else if b.has_cover {
+            me.pictures.cover(&key, std::path::Path::new(&b.path))
+        } else {
+            me.pictures.blank(&key, &title)
+        };
+        if b.has_cover {
+            wanted.insert(key);
+        }
+        if !seen {
+            continue;
+        }
+        // In the order of the authors their names are what the eye goes by.
+        let sub = if by_author && !b.authors.is_empty() { format!("{} · {}", b.authors.join(", "), state_of(b)) } else { state_of(b) };
+        Card { art: art.as_deref(), icon: "ui/book", title: &title, sub: &sub, shape: Shape::Tall, lifts: true, hover: me.fx.get(Hit::Card(i)), ..Card::default() }.paint(cv, &mut me.text, r);
+        if !matches!(b.format.as_str(), "epub" | "") {
+            media::art_badge(cv, &mut me.text, r, &b.format.to_uppercase(), None);
+        }
+    }
     me.lay.cards = cards;
     me.pictures.keep_covers(&wanted);
-    me.lib_scroll.paint_bar(cv, body);
-}
-
-/// LiteAura's placeholder cover: a gradient from the title's hue, the initials and the title.
-pub fn placeholder(cv: &mut Canvas, text: &mut Text, r: R, title: &str, _authors: &str) {
-    let hue = crate::widget::hue_for(title) as f32;
-    let (a, b) = (crate::widget::hsl(hue, 0.42, 0.46), crate::widget::hsl(hue + 35.0, 0.48, 0.28));
-    let (dx, dy) = (-(20f32.to_radians().sin()), 20f32.to_radians().cos());
-    let half = (r.2 * dx.abs() + r.3 * dy.abs()) / 2.0;
-    let (cx_, cy_) = (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0);
-    let shader = LinearGradient::new(
-        Point::from_xy(cx_ - dx * half, cy_ - dy * half),
-        Point::from_xy(cx_ + dx * half, cy_ + dy * half),
-        vec![GradientStop::new(0.0, a), GradientStop::new(1.0, b)],
-        SpreadMode::Pad,
-        Transform::identity(),
-    );
-    match (shader, lite_ui::canvas::rrect_path(r.0, r.1, r.2, r.3, 6.0)) {
-        (Some(sh), Some(path)) => {
-            let paint = Paint { shader: sh, anti_alias: true, ..Paint::default() };
-            cv.fill_path(&path, &paint, lite_ui::tiny_skia::FillRule::Winding, Transform::identity(), None);
-        }
-        _ => fill_rrect(cv, r.0, r.1, r.2, r.3, 6.0, a),
-    }
-    let white = rgba(255, 255, 255, 1.0);
-    let ini = crate::widget::initials(title);
-    let size = (r.2 * 0.22).clamp(18.0, 30.0).round();
-    text.draw(cv, &ini, r.0 + 10.0, r.1 + 12.0 + size * 0.8, size, Weight::Medium, fade(white, 0.9));
-    let mut lines = Vec::new();
-    text.wrap(title, 12.0, Weight::Medium, r.2 - 20.0, &mut lines);
-    let n = lines.len().min(4);
-    let mut y = r.1 + r.3 - 12.0 - (n as f32 - 1.0) * 15.6;
-    for &(a, z) in lines.iter().take(4) {
-        text.draw(cv, title.get(a..z).unwrap_or("").trim(), r.0 + 10.0, y.round(), 12.0, Weight::Medium, white);
-        y += 15.6;
-    }
+    let y0 = if me.was_barred { top::H } else { 0.0 };
+    me.lib_scroll.paint_bar(cv, (body.0, y0, body.2, body.3 - y0));
 }
 
 fn paint_reflowing(me: &mut Reader, cv: &mut Canvas) {
     let body = me.lay.body;
     let th = theme::current();
+    lite_ui::head::tone_down(cv, (0.0, 0.0, body.2, 330.0));
     let Some((row, done, total, since)) = &me.reflowing else { return };
     let (cx_, cy_) = (body.0 + body.2 / 2.0, body.1 + body.3 / 2.0);
     feedback::spinner(cv, cx_, cy_ - 30.0, 26.0, feedback::spinner_angle(since.elapsed()), th.color("palette.accent"));
@@ -972,9 +1084,7 @@ fn paint_panel(me: &mut Reader, cv: &mut Canvas) {
     let (fg, muted) = (th.color("palette.text"), th.color("palette.muted"));
     fill_rect(cv, p.0, p.1, p.2, p.3, th.color("palette.panel"));
     if !me.nav.is_stacked() {
-        fill_rect(cv, p.0, p.1, 1.0, p.3, th.color("control.separator"));
-    } else {
-        panes::back_button(cv, p.0 + 8.0 + BTN / 2.0, p.1 + 8.0 + BTN / 2.0, me.fx.get(Hit::PanelClose));
+        parts::side_ground(cv, p);
     }
     let Some(tab) = me.panel else { return };
     let ptabs = panel_tabs();

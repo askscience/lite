@@ -853,14 +853,22 @@ reflow through PdfCraft, the library scan, search, the SQLite store, free
 book discovery) and translations. Chapters become `lite_ui::richtext`
 documents with the book's styles.
 
-- Library with covers (decoded in a worker, cached on disk), filters, search,
-  sort, import with the file chooser, card menu.
+- Library: the book being read in the head (its cover, chapter, what is left to
+  read; Continue, Contents, Read aloud) and the others as cards with their covers
+  (decoded in a worker, cached on disk). Filters, order and the rescan are behind
+  the button beside the title; search, import with the file chooser, card menu.
+- Store: free books from Project Gutenberg, Standard Ebooks, arXiv and the OPDS
+  catalogues the user adds. It opens on the sources, none chosen: nothing goes to
+  the network before one is. A press on a book downloads it into `~/Books` and
+  opens it.
 - Paginated (one or two columns) or scrolling reading; themes (auto, light,
   sepia, dark), font, size, line spacing, margins, justified text, publisher
   styles; contents, bookmarks, highlights with notes and export, search in
   the book, footnotes in a card, links, pictures.
 - Only the current chapter and its neighbours are laid out, on a worker
   thread; a page turn paints in about 2 ms on the laptop.
+- Reading aloud from the page shown, through [lite-voice](#lite-voice), a passage
+  at a time; the pages turn with it, and turning one by hand ends it.
 - At 700 px and under the panel covers the book (pane stack).
 
 ```sh
@@ -869,8 +877,8 @@ lite-reader --widgets     # the Reading widget
 lite-reader --mcp         # the MCP server: reader_library, reader_open, reader_read, ...
 ```
 
-- Messages: `show`, `open <id> [chapter:offset]`, `open <path>`,
-  `path <file>`, `refresh`, `debug …` (tests).
+- Messages: `show`, `library`, `store`, `open <id> [chapter:offset]`, `open <path>`,
+  `path <file>`, `refresh`, `voice …` (from lite-voice), `debug …` (tests).
 
 Files: `~/.local/share/lite/reader/reader.db` (books, places, bookmarks,
 highlights, settings), `~/.cache/lite/reader` (covers, chapter lengths,

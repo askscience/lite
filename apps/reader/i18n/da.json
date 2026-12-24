@@ -284,5 +284,16 @@
   "plugin.reader.widget.continue": "Fortsæt læsningen",
   "plugin.reader.widget.empty": "Ingen bog i gang",
   "plugin.reader.widget.openLibrary": "Åbn biblioteket",
-  "plugin.reader.widget.unavailable": "Læseren er ikke tilgængelig"
+  "plugin.reader.widget.unavailable": "Læseren er ikke tilgængelig",
+  "lite.reader.library": "Bibliotek",
+  "lite.reader.store": "Butik",
+  "lite.reader.now": "Du læser",
+  "lite.reader.yours": "Dit bibliotek",
+  "lite.reader.continue": "Fortsæt",
+  "lite.reader.new": "Ny",
+  "lite.reader.chapterOf": "kapitel {n} af {total}",
+  "lite.reader.minutes": "ca. {count} minutter",
+  "lite.reader.hours.one": "ca. {count} time",
+  "lite.reader.hours.other": "ca. {count} timer",
+  "lite.reader.back": "Tilbage"
 }

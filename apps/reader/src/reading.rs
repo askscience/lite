@@ -366,6 +366,41 @@ pub fn offset_at_y(lay: &Layout, y: f32) -> Option<u32> {
     lay.lines[i.min(lay.lines.len())..].iter().find_map(|l| l.span().map(|s| s.0))
 }
 
+/// A passage to read aloud from `a`, before `b`: whole sentences, at least `room`
+/// characters when there are that many. With it, where the next one begins.
+pub fn passage(lay: &Layout, a: u32, b: u32, room: usize) -> (String, u32) {
+    let mut out = String::new();
+    let mut last: Option<(u32, char)> = None;
+    let mut count = 0;
+    let first = lay.line_of(a).unwrap_or(0);
+    for line in &lay.lines[first.min(lay.lines.len())..] {
+        for f in line.frags.iter().filter(|f| f.off != NO_OFF) {
+            if f.off >= b {
+                return (out, b);
+            }
+            for (k, c) in f.text.chars().enumerate() {
+                let o = f.off + k as u32;
+                if o < a || o >= b {
+                    continue;
+                }
+                let gap = last.is_some_and(|(p, _)| o > p + 1) || c.is_whitespace();
+                if gap && count >= room && last.is_some_and(|(_, l)| matches!(l, '.' | '!' | '?' | '…' | '"' | '”' | '»' | '。')) {
+                    return (out, o);
+                }
+                if gap && !out.ends_with(' ') {
+                    out.push(' ');
+                }
+                if !c.is_whitespace() {
+                    out.push(c);
+                    count += 1;
+                    last = Some((o, c));
+                }
+            }
+        }
+    }
+    (out, b)
+}
+
 /// The text of `[a, b)` as the layout holds it (collapsed spaces and line
 /// ends as single spaces).
 pub fn text_between(lay: &Layout, a: u32, b: u32) -> String {

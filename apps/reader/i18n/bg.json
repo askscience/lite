@@ -284,5 +284,16 @@
   "plugin.reader.widget.continue": "Продължи четенето",
   "plugin.reader.widget.empty": "Няма започната книга",
   "plugin.reader.widget.openLibrary": "Отвори библиотеката",
-  "plugin.reader.widget.unavailable": "Четецът не е достъпен"
+  "plugin.reader.widget.unavailable": "Четецът не е достъпен",
+  "lite.reader.library": "Библиотека",
+  "lite.reader.store": "Магазин",
+  "lite.reader.now": "Четете",
+  "lite.reader.yours": "Вашата библиотека",
+  "lite.reader.continue": "Продължи",
+  "lite.reader.new": "Нова",
+  "lite.reader.chapterOf": "глава {n} от {total}",
+  "lite.reader.minutes": "около {count} мин",
+  "lite.reader.hours.one": "около {count} час",
+  "lite.reader.hours.other": "около {count} часа",
+  "lite.reader.back": "Назад"
 }

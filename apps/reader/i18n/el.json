@@ -284,5 +284,16 @@
   "plugin.reader.widget.continue": "Συνέχεια ανάγνωσης",
   "plugin.reader.widget.empty": "Κανένα βιβλίο σε εξέλιξη",
   "plugin.reader.widget.openLibrary": "Άνοιγμα βιβλιοθήκης",
-  "plugin.reader.widget.unavailable": "Ο αναγνώστης δεν είναι διαθέσιμος"
+  "plugin.reader.widget.unavailable": "Ο αναγνώστης δεν είναι διαθέσιμος",
+  "lite.reader.library": "Βιβλιοθήκη",
+  "lite.reader.store": "Κατάστημα",
+  "lite.reader.now": "Διαβάζετε",
+  "lite.reader.yours": "Η βιβλιοθήκη σας",
+  "lite.reader.continue": "Συνέχεια",
+  "lite.reader.new": "Νέο",
+  "lite.reader.chapterOf": "κεφάλαιο {n} από {total}",
+  "lite.reader.minutes": "περίπου {count} λεπτά",
+  "lite.reader.hours.one": "περίπου {count} ώρα",
+  "lite.reader.hours.other": "περίπου {count} ώρες",
+  "lite.reader.back": "Πίσω"
 }

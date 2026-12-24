@@ -292,5 +292,18 @@
   "plugin.reader.widget.continue": "Продовжити читання",
   "plugin.reader.widget.empty": "Немає розпочатої книжки",
   "plugin.reader.widget.openLibrary": "Відкрити бібліотеку",
-  "plugin.reader.widget.unavailable": "Читалка недоступна"
+  "plugin.reader.widget.unavailable": "Читалка недоступна",
+  "lite.reader.library": "Бібліотека",
+  "lite.reader.store": "Магазин",
+  "lite.reader.now": "Ви читаєте",
+  "lite.reader.yours": "Ваша бібліотека",
+  "lite.reader.continue": "Продовжити",
+  "lite.reader.new": "Нова",
+  "lite.reader.chapterOf": "розділ {n} з {total}",
+  "lite.reader.minutes": "близько {count} хв",
+  "lite.reader.hours.one": "близько {count} години",
+  "lite.reader.hours.few": "близько {count} годин",
+  "lite.reader.hours.many": "близько {count} годин",
+  "lite.reader.hours.other": "близько {count} години",
+  "lite.reader.back": "Назад"
 }
