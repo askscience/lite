@@ -60,7 +60,7 @@ pub fn actions<'a>(me: &Pdf, page: &'a str, zoom: &'a str) -> Vec<Action<'a, Act
     actions_of(me, page, zoom, me.lay.compact)
 }
 
-/// The bar's actions; a compact bar's menu has some more.
+/// The bar's actions, the rare ones in its menu; a compact bar's menu has some more.
 pub fn actions_of<'a>(me: &Pdf, page: &'a str, zoom: &'a str, compact: bool) -> Vec<Action<'a, Act>> {
     let has = me.doc.is_some();
     let n = me.view.len();
@@ -83,16 +83,16 @@ pub fn actions_of<'a>(me: &Pdf, page: &'a str, zoom: &'a str, compact: bool) -> 
         tool(Act::Note, icons::comment, "plugin.pdf.toolbar.mode.note", Mode::Note),
         tool(Act::TextBox, icons::text_box, "plugin.pdf.toolbar.mode.text", Mode::Text),
         tool(Act::Draw, icons::draw, "plugin.pdf.toolbar.mode.draw", Mode::Draw),
-        tool(Act::Shape, icons::shape, "plugin.pdf.toolbar.mode.shape", Mode::Shape),
-        tool(Act::Link, icons::link, "plugin.pdf.toolbar.mode.link", Mode::Link),
+        tool(Act::Shape, icons::shape, "plugin.pdf.toolbar.mode.shape", Mode::Shape).in_menu(),
+        tool(Act::Link, icons::link, "plugin.pdf.toolbar.mode.link", Mode::Link).in_menu(),
         Action::icon(Act::Comments, icons::list, t("plugin.pdf.toolbar.comments")).active(comments_shown(me)).disabled(!has).keep(),
         Action::icon(Act::Undo, icons::undo, t("plugin.pdf.toolbar.undo")).disabled(!undo || busy),
         Action::icon(Act::Redo, icons::redo, t("plugin.pdf.toolbar.redo")).disabled(!redo || busy),
         Action::icon(Act::Save, icons::save, t("plugin.pdf.toolbar.save")).disabled(!dirty || busy).keep(),
-        Action::icon(Act::Open, icons::folder_open, t("plugin.pdf.menu.importPdf")),
+        Action::icon(Act::Open, icons::folder_open, t("plugin.pdf.menu.importPdf")).in_menu(),
     ];
     if lite_core::print::available() {
-        v.insert(v.len() - 1, Action::icon(Act::Print, icons::printer, t("plugin.pdf.toolbar.print")).disabled(!has));
+        v.insert(v.len() - 1, Action::icon(Act::Print, icons::printer, t("plugin.pdf.toolbar.print")).disabled(!has).in_menu());
     }
     if compact {
         // The room of one more button: the page tells more than its arrow.

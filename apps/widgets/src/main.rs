@@ -32,7 +32,7 @@ use lite_ui::glass;
 use lite_ui::tiny_skia::Color;
 use lite_ui::scroll::Scroll;
 use lite_ui::theme::line;
-use lite_ui::widgets::{button, card_shell, ButtonKind};
+use lite_ui::widgets::{button, ButtonKind};
 use lite_ui::{i18n, icon, inside, keys, Canvas, Key, Text, Weight, R};
 
 use offers::Offer;
@@ -40,7 +40,7 @@ use offers::Offer;
 const NAME: &str = "lite-widgets";
 const BAR_W: f32 = 340.0;
 const BAR_H: f32 = 56.0;
-/// Space around the list's content, and the side of an app's icon plate.
+/// Space around the list's content, and the room of an app's icon.
 const LIST_PAD: f32 = 12.0;
 const PLATE: f32 = 40.0;
 /// The list's title over its search.
@@ -391,7 +391,7 @@ impl App for Editor {
         }
         // The bar.
         let b = self.bar_rect();
-        if cv.visible(b.0 - 16.0, b.1 - 16.0, b.2 + 32.0, b.3 + 32.0) {
+        if cv.visible(b.0 - 60.0, b.1 - 60.0, b.2 + 120.0, b.3 + 130.0) {
             sheet(cv, b, lite_ui::theme::current().round(22.0));
             let add = i18n::t("lite.widgets.add");
             let done = i18n::t("lite.widgets.done");
@@ -584,9 +584,10 @@ impl App for Editor {
 /// A card over the desktop: glass where there is any, else opaque, so that the real
 /// widgets under the editor are never read through it.
 fn sheet(cv: &mut Canvas, r: R, radius: f32) {
-    if !card_shell(cv, r, radius) {
+    if !cv.visible(r.0 - 60.0, r.1 - 60.0, r.2 + 120.0, r.3 + 130.0) {
         return;
     }
+    lite_ui::hudmenu::shadow(cv, r, radius);
     let mut color = c("panel.card");
     if glass::mode() == glass::Mode::Off {
         // In the tone at the top, as the menus of the bar.
@@ -649,7 +650,8 @@ impl Editor {
         if self.list.rows.is_empty() {
             let msg = i18n::t(if self.list.offers.is_empty() { "lite.widgets.none" } else { "lite.widgets.nothing" });
             let (cx, cy) = (v.0 + v.2 / 2.0, v.1 + (v.3 * 0.4).min(130.0));
-            fill_circle(cv, cx, cy, 30.0, fade(fg(), 0.08));
+            let side = 76.0;
+            fill_rrect(cv, cx - side / 2.0, cy - side / 2.0, side, side, lite_ui::theme::current().round(24.0), c("palette.soft2"));
             icon::draw(cv, if self.list.offers.is_empty() { "ui/grid" } else { "ui/search" }, cx, cy, 26.0, dim());
             let msg = self.text.fit(msg, 14.0, Weight::Medium, v.2 - 32.0);
             self.text.draw_center(cv, &msg, cx, cy + 54.0, 14.0, Weight::Medium, fg());
@@ -667,8 +669,7 @@ impl Editor {
                 data::row_ground(cv, r, list.chosen == Some(k), lit);
                 // The app's identity glyph (LiteAura's widget gallery shows the plugin's).
                 let (px, py) = (r.0 + 9.0, r.1 + 12.0);
-                fill_rrect(cv, px, py, PLATE, PLATE, 10.0, c("palette.soft"));
-                icon::draw(cv, &o.icon, px + PLATE / 2.0, py + PLATE / 2.0, 22.0, fg());
+                icon::draw(cv, &o.icon, px + PLATE / 2.0, py + PLATE / 2.0, 30.0, fg());
                 let (tx, right) = (px + PLATE + 12.0, r.0 + r.2 - 10.0);
                 let mut y = r.1 + 12.0 + line(14.0);
                 text.draw_fit(cv, &o.name, tx, y.round(), 14.0, Weight::Medium, fg(), right - tx);

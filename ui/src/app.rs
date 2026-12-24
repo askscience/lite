@@ -160,6 +160,9 @@ pub struct WindowSpec {
 /// it: their canvas, pointer and sizes all start at the card's corner.
 pub const FRAME: u32 = crate::widgets::CARD_MARGIN as u32;
 
+/// The same around a window with a menu's wide shadow ([`Cx::soft_shadow`]).
+const SOFT_FRAME: u32 = crate::hudmenu::ROOM;
+
 impl WindowRole {
     /// The space around the card, inside the window geometry: [`FRAME`], none in
     /// full screen or tiled (the gaps between tiles are the compositor's). sway (1.10
@@ -171,7 +174,11 @@ impl WindowRole {
         if self.fullscreen || self.tiled {
             0
         } else {
-            window_frame()
+            match window_frame() {
+                0 => 0,
+                _ if self.soft => SOFT_FRAME,
+                m => m,
+            }
         }
     }
 }
@@ -306,6 +313,8 @@ pub struct WindowRole {
     fullscreen: bool,
     /// Tiled by the compositor: the card is the size it gives.
     tiled: bool,
+    /// A dialog of the desktop: the wide soft shadow of a menu instead of a window's.
+    soft: bool,
     /// The axes that cannot change: the window opens at its smallest size there.
     fixed: (bool, bool),
     /// The pointer is pulling an edge, as the compositor last configured it.
@@ -497,6 +506,14 @@ impl<A: App> Cx<A> {
         self.put(id, Win { ui, layer: Some(ls), window: None, lock: None, configured: false, enter: None, frac, tint: None })
     }
 
+    /// Window `id`, just opened, is a dialog of the desktop: it stands on the wide soft
+    /// shadow of a menu.
+    pub fn soft_shadow(&mut self, id: Id) {
+        if let Some(role) = self.win(id).and_then(|w| w.window.as_mut()) {
+            role.soft = true;
+        }
+    }
+
     /// Opens an ordinary window. It is drawn as the theme's card (rounded corners,
     /// shadow); the app paints its inside, painted once the window manager sized it.
     pub fn open_window(&mut self, spec: WindowSpec) -> Id {
@@ -511,7 +528,7 @@ impl<A: App> Cx<A> {
         let m = window_frame();
         top.set_min_size((spec.min_size.0 + 2 * m) as i32, (spec.min_size.1 + 2 * m) as i32);
         wl.commit();
-        let role = WindowRole { xdg, top, pending: (0, 0), bounds: (0, 0), size: spec.size, buf: Vec::new(), fullscreen: false, tiled: false, resizing: false, pulled: false, asking: false, asked: 0, again: false, fixed: (spec.size.0 <= spec.min_size.0, spec.size.1 <= spec.min_size.1), full_changed: false, controls: None, ctl_hover: None, ctl_press: None };
+        let role = WindowRole { xdg, top, pending: (0, 0), bounds: (0, 0), size: spec.size, buf: Vec::new(), fullscreen: false, tiled: false, soft: false, resizing: false, pulled: false, asking: false, asked: 0, again: false, fixed: (spec.size.0 <= spec.min_size.0, spec.size.1 <= spec.min_size.1), full_changed: false, controls: None, ctl_hover: None, ctl_press: None };
         self.put(id, Win { ui, layer: None, window: Some(role), lock: None, configured: false, enter: None, frac, tint: None })
     }
 
@@ -1244,7 +1261,7 @@ impl<A: App> Runtime<A> {
                         w.ui.draw(&shm, &qh, animate, paint);
                     }
                     Some(role) => {
-                        let look = WindowLook { margin: role.margin(), at: crate::glass::window_origin(id), full: role.fullscreen, controls: role.controls, hover: role.ctl_hover };
+                        let look = WindowLook { margin: role.margin(), soft: role.soft, at: crate::glass::window_origin(id), full: role.fullscreen, controls: role.controls, hover: role.ctl_hover };
                         let (size, buf) = (role.size, &mut role.buf);
                         w.ui.draw(&shm, &qh, animate, |cv| paint_card(cv, size, buf, look, &mut paint));
                     }
@@ -1269,6 +1286,8 @@ pub fn paint_window(cv: &mut Canvas, size: (u32, u32), buf: &mut Vec<u8>, paint:
 struct WindowLook {
     /// Space around the card (its shadow).
     margin: u32,
+    /// Its shadow is a menu's.
+    soft: bool,
     /// Where the surface sits on the screen, when known ([`crate::glass`]).
     at: Option<(f32, f32)>,
     full: bool,
@@ -1286,7 +1305,11 @@ fn paint_card(cv: &mut Canvas, size: (u32, u32), buf: &mut Vec<u8>, look: Window
     // card, over the app's paint, below.
     let edge_inside = !look.full && look.margin == 0;
     if !look.full && !edge_inside {
-        crate::widgets::card_shell(cv, (m, m, w, h), radius);
+        if look.soft {
+            crate::hudmenu::shadow(cv, (m, m, w, h), radius);
+        } else {
+            crate::widgets::card_shell(cv, (m, m, w, h), radius);
+        }
     }
     // The card and the damaged part of it, in device pixels.
     let s = cv.scale();
