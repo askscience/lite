@@ -1,0 +1,12 @@
+{
+  "lite.lock.date": "{weekday}, {day}. {month}",
+  "lite.lock.weekdays": "Montag,Dienstag,Mittwoch,Donnerstag,Freitag,Samstag,Sonntag",
+  "lite.lock.months": "Januar,Februar,März,April,Mai,Juni,Juli,August,September,Oktober,November,Dezember",
+  "lite.lock.password": "Passwort",
+  "lock.wrongPassword": "Das Passwort ist nicht richtig",
+  "lite.lock.caps": "Feststelltaste ist aktiv",
+  "lite.login.user": "Benutzername",
+  "lite.login.confirm.restart": "Zum Neustarten erneut klicken",
+  "lite.login.confirm.shutdown": "Zum Ausschalten erneut klicken",
+  "lite.login.failed": "Anmeldung fehlgeschlagen"
+}

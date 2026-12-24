@@ -1,0 +1,12 @@
+{
+  "lite.lock.date": "{weekday}, {day}. {month}",
+  "lite.lock.weekdays": "esmaspäev,teisipäev,kolmapäev,neljapäev,reede,laupäev,pühapäev",
+  "lite.lock.months": "jaanuar,veebruar,märts,aprill,mai,juuni,juuli,august,september,oktoober,november,detsember",
+  "lite.lock.password": "Parool",
+  "lock.wrongPassword": "Parool pole õige",
+  "lite.lock.caps": "Caps Lock on sees",
+  "lite.login.user": "Kasutajanimi",
+  "lite.login.confirm.restart": "Taaskäivitamiseks klõpsake uuesti",
+  "lite.login.confirm.shutdown": "Väljalülitamiseks klõpsake uuesti",
+  "lite.login.failed": "Sisselogimine nurjus"
+}

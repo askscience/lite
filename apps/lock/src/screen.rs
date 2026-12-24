@@ -22,9 +22,9 @@ use lite_ui::app::{self, App, Cx, Id, Pointer, BTN_LEFT};
 use lite_ui::button::IconButton;
 use lite_ui::canvas::{fill_rect, fill_rrect};
 use lite_ui::field::{FieldEvent, TextField};
+use lite_ui::gate::{self, places, Places, EDGE, FIELD_TEXT};
 use lite_ui::i18n::{self, t};
 use lite_ui::lock::LockEvent;
-use lite_ui::text::{Metrics, Spaced, FIGURE_SPACING};
 use lite_ui::theme::{self, line};
 use lite_ui::{data, feedback, glass, icon, inside, keys, widgets, Canvas, Key, Text, Weight, R};
 
@@ -35,12 +35,6 @@ pub const SCREEN: &str = bus::LOCK_SCREEN;
 /// How the process ends ([`end`]); lost to the compositor unless said otherwise.
 static RESULT: AtomicI32 = AtomicI32::new(end::GONE);
 
-const FIELD_W: f32 = 300.0;
-const FIELD_H: f32 = 44.0;
-const FIELD_TEXT: f32 = 15.0;
-const MUSIC_W: f32 = 380.0;
-const MUSIC_H: f32 = 56.0;
-const EDGE: f32 = 24.0;
 /// Wrong passwords before the field makes the user wait, and the longest wait.
 const FREE_TRIES: u32 = 3;
 const MAX_WAIT: u64 = 30;
@@ -51,55 +45,6 @@ enum Hit {
     Go,
     Layout,
     Music(u8),
-}
-
-/// Where everything is on a surface of one size.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Places {
-    clock_size: f32,
-    /// Baselines.
-    clock_y: f32,
-    date_y: f32,
-    clock: R,
-    avatar: (f32, f32),
-    name_y: f32,
-    field: R,
-    message: R,
-    music: R,
-    foot: R,
-}
-
-/// The layout for a `w`×`h` surface: down to a netbook's 600 rows and below, where
-/// the avatar makes room.
-pub fn places(w: f32, h: f32) -> Places {
-    let cx = (w / 2.0).round();
-    let clock_size = (h * 0.17).clamp(44.0, 132.0).round();
-    let clock_y = (h * 0.11 + clock_size * 0.8).round();
-    let date_y = clock_y + (clock_size * 0.28).round() + line(14.0);
-    let foot = (0.0, h - 48.0, w, 48.0);
-    // The form sits between the date and the music.
-    let music = ((cx - MUSIC_W.min(w - 32.0) / 2.0).round(), foot.1 - MUSIC_H - 8.0, MUSIC_W.min(w - 32.0), MUSIC_H);
-    let (top, bottom) = (date_y + 14.0, music.1 - 10.0);
-    // Under the avatar the name, the field, the message.
-    let (name, gap, note) = (line(24.0), line(14.0), line(34.0));
-    let avatar = if bottom - top >= 64.0 + name + gap + FIELD_H + note { 64.0 } else { 0.0 };
-    let form = avatar + name + gap + FIELD_H + note;
-    let y = (top + ((bottom - top - form) * 0.45).max(0.0)).round();
-    let name_y = y + avatar + name;
-    let fw = FIELD_W.min(w - 32.0);
-    let field = ((cx - fw / 2.0).round(), name_y + gap, fw, FIELD_H);
-    Places {
-        clock_size,
-        clock_y,
-        date_y,
-        clock: (0.0, clock_y - clock_size, w, date_y - clock_y + clock_size + 10.0),
-        avatar: (avatar, y + avatar / 2.0),
-        name_y,
-        field,
-        message: (0.0, field.1 + FIELD_H, w, note),
-        music,
-        foot,
-    }
 }
 
 /// How long the field waits after `wrong` wrong passwords in a row.
@@ -256,12 +201,6 @@ impl Screen {
         self.caps.then(|| (t("lite.lock.caps").to_string(), false))
     }
 
-    fn date(&self) -> String {
-        let pick = |k: &str, i: u32| t(k).split(',').nth(i as usize).unwrap_or("").to_string();
-        let (weekday, month) = (pick("lite.lock.weekdays", self.now.weekday().num_days_from_monday()), pick("lite.lock.months", self.now.month0()));
-        i18n::tf("lite.lock.date", &[("weekday", &weekday), ("day", &self.now.day().to_string()), ("month", &month)])
-    }
-
     fn paint_form(&mut self, cv: &mut Canvas, p: &Places, w: f32) {
         let (ink, dim) = (c("lock.text"), c("lock.dim"));
         let cx = w / 2.0;
@@ -379,12 +318,8 @@ impl App for Screen {
         glass::backdrop(cv, (cv.width(), cv.height()), 28.0);
         fill_rect(cv, 0.0, 0.0, w, h, c("lock.shade"));
         let p = places(w, h);
-        let clock = format!("{:02}:{:02}", self.now.hour(), self.now.minute());
-        // Large and light, as the figures of the bar's menus.
-        let cw = Spaced(&self.text, FIGURE_SPACING).width(&clock, p.clock_size, Weight::Light);
-        self.text.draw_spaced(cv, &clock, ((w - cw) / 2.0).round(), p.clock_y, p.clock_size, Weight::Light, FIGURE_SPACING, c("lock.text"));
-        let date = self.date();
-        self.text.draw_center(cv, &date, w / 2.0, p.date_y, 19.0, Weight::Regular, c("lock.dim"));
+        let day = (self.now.weekday().num_days_from_monday(), self.now.day(), self.now.month0());
+        gate::paint_clock(cv, &mut self.text, &p, (self.now.hour(), self.now.minute()), day);
         if self.active != Some(id) {
             return;
         }
@@ -392,7 +327,7 @@ impl App for Screen {
         self.paint_form(cv, &p, w);
         self.paint_foot(cv, p.foot);
         if let Some(tr) = self.track() {
-            self.paint_music(cv, p.music, &tr);
+            self.paint_music(cv, p.extra, &tr);
         }
     }
 
@@ -480,10 +415,10 @@ impl App for Screen {
             let track = media::lite(json);
             if track != self.lite && self.music {
                 self.lite = track;
-                self.mark(cx, |p| p.music);
+                self.mark(cx, |p| p.extra);
             }
         } else if msg == "media" {
-            self.mark(cx, |p| p.music);
+            self.mark(cx, |p| p.extra);
         } else if let Some(n) = msg.strip_prefix("notifications ") {
             if self.unread.is_some() {
                 self.unread = n.split_whitespace().next().and_then(|n| n.parse().ok()).or(self.unread);
@@ -602,23 +537,6 @@ pub fn run(plain: bool) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn nothing_overlaps_from_a_netbook_to_a_large_screen() {
-        for k in [0.8, 1.0, 1.6] {
-            lite_ui::theme::set_text_scale(k);
-            for (w, h) in [(1024.0, 600.0), (800.0, 480.0), (640.0, 480.0), (1536.0, 960.0), (3840.0, 2160.0), (1080.0, 1920.0)] {
-                let p = places(w, h);
-                let at = format!("{w}x{h} text {k}: {p:?}");
-                assert!(p.clock.1 >= 0.0, "{at}");
-                assert!(p.date_y < p.avatar.1 - p.avatar.0 / 2.0, "{at}");
-                assert!(p.name_y > p.avatar.1 + p.avatar.0 / 2.0 && p.name_y < p.field.1, "{at}");
-                assert!(p.message.1 + p.message.3 <= p.music.1, "{at}");
-                assert!(p.music.1 + p.music.3 <= p.foot.1, "{at}");
-            }
-        }
-        lite_ui::theme::set_text_scale(1.0);
-    }
 
     #[test]
     fn wrong_passwords_slow_down() {

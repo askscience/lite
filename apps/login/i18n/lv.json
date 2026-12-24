@@ -1,0 +1,12 @@
+{
+  "lite.lock.date": "{weekday}, {day}. {month}",
+  "lite.lock.weekdays": "pirmdiena,otrdiena,trešdiena,ceturtdiena,piektdiena,sestdiena,svētdiena",
+  "lite.lock.months": "janvāris,februāris,marts,aprīlis,maijs,jūnijs,jūlijs,augusts,septembris,oktobris,novembris,decembris",
+  "lite.lock.password": "Parole",
+  "lock.wrongPassword": "Parole nav pareiza",
+  "lite.lock.caps": "Caps Lock ir ieslēgts",
+  "lite.login.user": "Lietotājvārds",
+  "lite.login.confirm.restart": "Noklikšķiniet vēlreiz, lai restartētu",
+  "lite.login.confirm.shutdown": "Noklikšķiniet vēlreiz, lai izslēgtu",
+  "lite.login.failed": "Neizdevās pierakstīties"
+}

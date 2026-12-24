@@ -15,6 +15,7 @@ Every part of the shell is its own program and its own package:
 | [lite-quick](apps/quick) | Wi-Fi, volume, brightness |
 | [lite-power](apps/power) | lock, suspend, log out, restart, shut down |
 | [lite-lock](apps/lock) | lock screen, idle lock, screens off |
+| [lite-login](apps/login) | login screen (greetd), with the lock screen's look |
 | [lite-overview](apps/overview) | the windows of every workspace |
 | [lite-clipboard](apps/clipboard) | the clipboard's history |
 | [lite-sync](apps/sync) | settings, themes, AI services and the browser the same on your own computers |

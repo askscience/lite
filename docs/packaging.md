@@ -95,6 +95,7 @@ fit on GitHub Pages (1 GB).
 | lite-quick | binary | sway, fonts, lite-icons (alsa-utils, iw) |
 | lite-power | binary | sway, lite-lock, lite-session, fonts, lite-icons |
 | lite-lock | binary, translations | sway, PAM's `unix_chkpwd` (libpam-modules-bin, pam, linux-pam), fonts, lite-icons |
+| lite-login | binary, translations | sway, fonts, lite-icons; suggested by lite-session, needs greetd |
 | lite-overview, lite-clipboard | binary, translations | sway, fonts, lite-icons |
 | lite-sync | the sync service ([sync.md](sync.md)); no window, no texts of its own | fonts, lite-icons |
 | lite-sync-server | a server for lite-sync ([sync-server.md](sync-server.md)): binary, `/etc/lite-sync-server.conf`, a systemd unit (Debian, Fedora) or an OpenRC script (Alpine) | nothing; not in lite-desktop |

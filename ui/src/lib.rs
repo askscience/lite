@@ -49,7 +49,8 @@
 //!   programs (virtual keyboard, input method).
 //! - [`screenmap`]: the screens of a desk drawn small, to drag into place.
 //! - [`idle`]: whether somebody is at the computer.
-//! - [`lock`]: locking the session, one surface for each output.
+//! - [`lock`]: locking the session, one surface for each output; [`gate`]: the look
+//!   the lock and login screens share.
 //! - [`qr`]: a QR code drawn from its modules.
 //! - [`compact`], [`panes`], [`back`]: narrow windows: toolbars whose actions
 //!   drop their labels and fold into a "More" menu, panes shown one at a time
@@ -112,6 +113,7 @@ pub mod filechooser;
 mod fonts;
 pub mod fontsample;
 pub mod formatbar;
+pub mod gate;
 pub mod geom;
 pub mod glyphs;
 pub mod grid;

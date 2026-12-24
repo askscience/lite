@@ -1,0 +1,12 @@
+{
+  "lite.lock.date": "{weekday}, {day} {month}",
+  "lite.lock.weekdays": "luni,marți,miercuri,joi,vineri,sâmbătă,duminică",
+  "lite.lock.months": "ianuarie,februarie,martie,aprilie,mai,iunie,iulie,august,septembrie,octombrie,noiembrie,decembrie",
+  "lite.lock.password": "Parolă",
+  "lock.wrongPassword": "Parola nu este corectă",
+  "lite.lock.caps": "Caps Lock este activat",
+  "lite.login.user": "Nume de utilizator",
+  "lite.login.confirm.restart": "Faceți clic din nou pentru repornire",
+  "lite.login.confirm.shutdown": "Faceți clic din nou pentru oprire",
+  "lite.login.failed": "Autentificarea nu a reușit"
+}

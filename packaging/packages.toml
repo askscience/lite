@@ -84,7 +84,7 @@ depends = ["sway", "dbus", "seat", "doas"]
 # lite-swayfx: blur behind the bar, dock, panels and windows on machines with
 # a GPU; the session starts plain sway without it (docs/session.md).
 recommends = ["lite-lock", "terminal", "polkit", "lite-swayfx", "emoji-font"]
-suggests = ["greeter", "swaylock", "cjk-font"]
+suggests = ["greeter", "swaylock", "cjk-font", "lite-login"]
 
 [package.lite-icons]
 summary = "Lite icon library: the base catalog and the icon sets every Lite app draws from"
@@ -139,6 +139,11 @@ suggests = ["lite-calendar"]
 
 [package.lite-power]
 depends = ["sway", "lite-lock", "lite-session"]
+
+# The login screen, run by greetd through lite-session's lite-greeter
+# (docs/session.md#login-screen).
+[package.lite-login]
+depends = ["sway"]
 
 # The lock screen, the idle lock and turning the screens off (docs/lock.md).
 [package.lite-lock]

@@ -1,0 +1,12 @@
+{
+  "lite.lock.date": "{month} {day}., {weekday}",
+  "lite.lock.weekdays": "hétfő,kedd,szerda,csütörtök,péntek,szombat,vasárnap",
+  "lite.lock.months": "január,február,március,április,május,június,július,augusztus,szeptember,október,november,december",
+  "lite.lock.password": "Jelszó",
+  "lock.wrongPassword": "A jelszó nem megfelelő",
+  "lite.lock.caps": "A Caps Lock be van kapcsolva",
+  "lite.login.user": "Felhasználónév",
+  "lite.login.confirm.restart": "Kattintson újra az újraindításhoz",
+  "lite.login.confirm.shutdown": "Kattintson újra a leállításhoz",
+  "lite.login.failed": "Nem sikerült bejelentkezni"
+}

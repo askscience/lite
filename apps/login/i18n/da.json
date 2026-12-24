@@ -1,0 +1,12 @@
+{
+  "lite.lock.date": "{weekday} {day}. {month}",
+  "lite.lock.weekdays": "mandag,tirsdag,onsdag,torsdag,fredag,lørdag,søndag",
+  "lite.lock.months": "januar,februar,marts,april,maj,juni,juli,august,september,oktober,november,december",
+  "lite.lock.password": "Adgangskode",
+  "lock.wrongPassword": "Adgangskoden er forkert",
+  "lite.lock.caps": "Caps Lock er slået til",
+  "lite.login.user": "Brugernavn",
+  "lite.login.confirm.restart": "Klik igen for at genstarte",
+  "lite.login.confirm.shutdown": "Klik igen for at lukke ned",
+  "lite.login.failed": "Kunne ikke logge ind"
+}

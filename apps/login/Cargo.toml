@@ -1,0 +1,17 @@
+[package]
+name = "lite-login"
+version = "0.1.0"
+edition = "2021"
+description = "Login screen for greetd, with the look of the lock screen: user, password, session, restart and shut down"
+license = "GPL-3.0-only"
+
+[[bin]]
+name = "lite-login"
+path = "src/main.rs"
+
+[dependencies]
+lite-ui = { path = "../../ui", version = "0.1.0" }
+lite-core = { path = "../../core", version = "0.1.0" }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+serde_json = "1"
+libc = "0.2"

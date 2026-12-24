@@ -1,0 +1,12 @@
+{
+  "lite.lock.date": "{weekday}, {month} {day}",
+  "lite.lock.weekdays": "Monday,Tuesday,Wednesday,Thursday,Friday,Saturday,Sunday",
+  "lite.lock.months": "January,February,March,April,May,June,July,August,September,October,November,December",
+  "lite.lock.password": "Password",
+  "lock.wrongPassword": "That password is not right",
+  "lite.lock.caps": "Caps Lock is on",
+  "lite.login.user": "User name",
+  "lite.login.confirm.restart": "Click again to restart",
+  "lite.login.confirm.shutdown": "Click again to shut down",
+  "lite.login.failed": "Could not sign in"
+}

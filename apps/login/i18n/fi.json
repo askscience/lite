@@ -1,0 +1,12 @@
+{
+  "lite.lock.date": "{weekday} {day}. {month}",
+  "lite.lock.weekdays": "maanantai,tiistai,keskiviikko,torstai,perjantai,lauantai,sunnuntai",
+  "lite.lock.months": "tammikuu,helmikuu,maaliskuu,huhtikuu,toukokuu,kesäkuu,heinäkuu,elokuu,syyskuu,lokakuu,marraskuu,joulukuu",
+  "lite.lock.password": "Salasana",
+  "lock.wrongPassword": "Salasana ei ole oikein",
+  "lite.lock.caps": "Caps Lock on päällä",
+  "lite.login.user": "Käyttäjänimi",
+  "lite.login.confirm.restart": "Käynnistä uudelleen napsauttamalla uudestaan",
+  "lite.login.confirm.shutdown": "Sammuta napsauttamalla uudestaan",
+  "lite.login.failed": "Kirjautuminen epäonnistui"
+}

@@ -1,0 +1,12 @@
+{
+  "lite.lock.date": "{weekday} {day}. {month}",
+  "lite.lock.weekdays": "pondelok,utorok,streda,štvrtok,piatok,sobota,nedeľa",
+  "lite.lock.months": "januára,februára,marca,apríla,mája,júna,júla,augusta,septembra,októbra,novembra,decembra",
+  "lite.lock.password": "Heslo",
+  "lock.wrongPassword": "Heslo nie je správne",
+  "lite.lock.caps": "Caps Lock je zapnutý",
+  "lite.login.user": "Meno používateľa",
+  "lite.login.confirm.restart": "Reštartujete ďalším kliknutím",
+  "lite.login.confirm.shutdown": "Vypnete ďalším kliknutím",
+  "lite.login.failed": "Prihlásenie zlyhalo"
+}

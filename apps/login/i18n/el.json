@@ -1,0 +1,12 @@
+{
+  "lite.lock.date": "{weekday} {day} {month}",
+  "lite.lock.weekdays": "Δευτέρα,Τρίτη,Τετάρτη,Πέμπτη,Παρασκευή,Σάββατο,Κυριακή",
+  "lite.lock.months": "Ιανουαρίου,Φεβρουαρίου,Μαρτίου,Απριλίου,Μαΐου,Ιουνίου,Ιουλίου,Αυγούστου,Σεπτεμβρίου,Οκτωβρίου,Νοεμβρίου,Δεκεμβρίου",
+  "lite.lock.password": "Κωδικός",
+  "lock.wrongPassword": "Ο κωδικός πρόσβασης δεν είναι σωστός",
+  "lite.lock.caps": "Το Caps Lock είναι ενεργό",
+  "lite.login.user": "Όνομα χρήστη",
+  "lite.login.confirm.restart": "Κάντε ξανά κλικ για επανεκκίνηση",
+  "lite.login.confirm.shutdown": "Κάντε ξανά κλικ για τερματισμό",
+  "lite.login.failed": "Η σύνδεση απέτυχε"
+}

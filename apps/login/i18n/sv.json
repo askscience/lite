@@ -1,0 +1,12 @@
+{
+  "lite.lock.date": "{weekday} {day} {month}",
+  "lite.lock.weekdays": "måndag,tisdag,onsdag,torsdag,fredag,lördag,söndag",
+  "lite.lock.months": "januari,februari,mars,april,maj,juni,juli,augusti,september,oktober,november,december",
+  "lite.lock.password": "Lösenord",
+  "lock.wrongPassword": "Lösenordet är fel",
+  "lite.lock.caps": "Caps Lock är på",
+  "lite.login.user": "Användarnamn",
+  "lite.login.confirm.restart": "Klicka igen för att starta om",
+  "lite.login.confirm.shutdown": "Klicka igen för att stänga av",
+  "lite.login.failed": "Det gick inte att logga in"
+}

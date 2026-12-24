@@ -259,17 +259,15 @@ on the first click), at the cost of a slower first opening.
 ## Login screen
 
 greetd runs `lite-greeter` as its greeter user (`greetd`; `_greetd` on Debian): a sway with
-`/etc/greetd/sway-greeter.conf` that shows gtkgreet full screen, styled by
-`/etc/greetd/gtkgreet.css` (the Night background from
-`<prefix>/share/lite/wallpaper.png`, a dark card, a blue button).
+`/etc/greetd/sway-greeter.conf` that runs [`lite-login`](../apps/login) (package
+`lite-login`). It looks like the lock screen, and adds the choice of user and
+session, restart and shut down. greetd checks the password and starts the
+session; then the greeter's sway exits and the session takes the same VT.
 
-gtkgreet asks for the user, then the password, and starts the session named in
-`/etc/greetd/environments` (`lite-session`). Then the greeter's sway exits and
-greetd starts the user's session on the same VT.
+Where `lite-login` is missing or fails, gtkgreet is shown instead, when
+installed (styled by `/etc/greetd/gtkgreet.css`; in English only).
 
-The greeter's labels are in English: gtkgreet has no Italian translation.
-
-To change the login background, write a new PNG:
+lite-login shows the Lite wallpaper. To change gtkgreet's background, write a new PNG:
 
 ```sh
 lite-background png /usr/local/share/lite/wallpaper.png 1024 600 1   # Dawn

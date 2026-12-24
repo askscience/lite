@@ -4055,6 +4055,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "lite-login"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "libc",
+ "lite-core",
+ "lite-ui",
+ "serde_json",
+]
+
+[[package]]
 name = "lite-mail"
 version = "0.3.0"
 dependencies = [

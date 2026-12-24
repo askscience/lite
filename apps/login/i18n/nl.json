@@ -1,0 +1,12 @@
+{
+  "lite.lock.date": "{weekday} {day} {month}",
+  "lite.lock.weekdays": "maandag,dinsdag,woensdag,donderdag,vrijdag,zaterdag,zondag",
+  "lite.lock.months": "januari,februari,maart,april,mei,juni,juli,augustus,september,oktober,november,december",
+  "lite.lock.password": "Wachtwoord",
+  "lock.wrongPassword": "Dat wachtwoord klopt niet",
+  "lite.lock.caps": "Caps Lock staat aan",
+  "lite.login.user": "Gebruikersnaam",
+  "lite.login.confirm.restart": "Klik nogmaals om opnieuw te starten",
+  "lite.login.confirm.shutdown": "Klik nogmaals om uit te schakelen",
+  "lite.login.failed": "Aanmelden is mislukt"
+}

@@ -1,0 +1,12 @@
+{
+  "lite.lock.date": "{weekday}, {day}. {month}",
+  "lite.lock.weekdays": "ponedeljek,torek,sreda,četrtek,petek,sobota,nedelja",
+  "lite.lock.months": "januar,februar,marec,april,maj,junij,julij,avgust,september,oktober,november,december",
+  "lite.lock.password": "Geslo",
+  "lock.wrongPassword": "Geslo ni pravilno",
+  "lite.lock.caps": "Caps Lock je vklopljen",
+  "lite.login.user": "Uporabniško ime",
+  "lite.login.confirm.restart": "Za ponovni zagon kliknite še enkrat",
+  "lite.login.confirm.shutdown": "Za izklop kliknite še enkrat",
+  "lite.login.failed": "Prijava ni uspela"
+}

@@ -1,0 +1,12 @@
+{
+  "lite.lock.date": "{weekday} {day} {month}",
+  "lite.lock.weekdays": "Dé Luain,Dé Máirt,Dé Céadaoin,Déardaoin,Dé hAoine,Dé Sathairn,Dé Domhnaigh",
+  "lite.lock.months": "Eanáir,Feabhra,Márta,Aibreán,Bealtaine,Meitheamh,Iúil,Lúnasa,Meán Fómhair,Deireadh Fómhair,Samhain,Nollaig",
+  "lite.lock.password": "Pasfhocal",
+  "lock.wrongPassword": "Níl an pasfhocal sin ceart",
+  "lite.lock.caps": "Tá Caps Lock ar siúl",
+  "lite.login.user": "Ainm úsáideora",
+  "lite.login.confirm.restart": "Cliceáil arís chun atosú",
+  "lite.login.confirm.shutdown": "Cliceáil arís chun múchadh",
+  "lite.login.failed": "Níorbh fhéidir logáil isteach"
+}

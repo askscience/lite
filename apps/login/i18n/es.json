@@ -1,0 +1,12 @@
+{
+  "lite.lock.date": "{weekday}, {day} de {month}",
+  "lite.lock.weekdays": "lunes,martes,miércoles,jueves,viernes,sábado,domingo",
+  "lite.lock.months": "enero,febrero,marzo,abril,mayo,junio,julio,agosto,septiembre,octubre,noviembre,diciembre",
+  "lite.lock.password": "Contraseña",
+  "lock.wrongPassword": "La contraseña no es correcta",
+  "lite.lock.caps": "Bloq Mayús está activado",
+  "lite.login.user": "Nombre de usuario",
+  "lite.login.confirm.restart": "Haz clic otra vez para reiniciar",
+  "lite.login.confirm.shutdown": "Haz clic otra vez para apagar",
+  "lite.login.failed": "No se pudo iniciar sesión"
+}
