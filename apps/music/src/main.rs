@@ -809,7 +809,12 @@ impl Music {
         }
         let shape_changed = self.has_player() != (old.active() || !old.title.is_empty() || !self.queue.items.is_empty());
         let current_changed = old.track_id != self.ps.track_id || old.stationuuid != self.ps.stationuuid || old.kind != self.ps.kind || old.favorite != self.ps.favorite;
-        if shape_changed || self.now_open || self.queue_open || current_changed || old.queue_gen != self.ps.queue_gen {
+        let track_changed = old.track_id != self.ps.track_id || old.kind != self.ps.kind || old.active() != self.ps.active();
+        if track_changed && self.saved.section == Section::Home && self.trail.is_empty() && self.query.is_empty() {
+            model::rehome(self);
+            self.retint(cx);
+        }
+        if shape_changed || self.now_open || self.queue_open || current_changed || track_changed || old.queue_gen != self.ps.queue_gen {
             self.relayout(cx);
         } else {
             // The time may have got longer.

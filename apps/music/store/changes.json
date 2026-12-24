@@ -1,0 +1,12 @@
+{
+  "releases": [
+    {
+      "version": "0.3.0",
+      "date": "2026-12-24",
+      "changes": {
+        "en": ["Home shows the track that is playing, with its picture.", "Larger pictures from Audius and Jamendo."],
+        "it": ["La Home mostra il brano in riproduzione, con la sua immagine.", "Immagini più grandi da Audius e Jamendo."]
+      }
+    }
+  ]
+}

@@ -425,13 +425,33 @@ fn home(m: &mut Music) {
     ask(m, Job::Discover(Source::Audius, Query { lang: lang(), limit: 24, ..Default::default() }));
 }
 
+/// The track the player has on, from the library or Discover (a station is not one).
+fn playing(m: &Music) -> Option<library::Track> {
+    if m.ps.kind != "track" || m.ps.track_id.is_empty() || !m.ps.active() {
+        return None;
+    }
+    library::tracks(&m.db, USER, &library::TrackFilter { ids: Some(m.ps.track_id.clone()), ..Default::default() }).ok()?.into_iter().next()
+}
+
+/// Puts Home's banner and shelves together again from what is already here.
+pub fn rehome(m: &mut Music) {
+    build_home(m);
+    m.hero = 0;
+}
+
 fn build_home(m: &mut Music) {
     let recent = library::recent(&m.db, USER, 60).unwrap_or_default();
     let added = library::albums(&m.db, USER, &AlbumFilter { sort: Some("added".into()), limit: Some(40), ..Default::default() }).unwrap_or(Value::Null);
     let added: Vec<Card> = added.as_array().map(|a| a.iter().map(album_card).collect()).unwrap_or_default();
     let mut blocks = Vec::new();
-    // The banner.
-    if !m.dtracks.is_empty() {
+    // The banner: what is playing, so the window wears its picture; else suggestions.
+    if let Some(tr) = playing(m) {
+        let s = Song::of(&tr);
+        let art = if m.ps.cover.is_empty() { library::cover_url(&tr.cover).unwrap_or_default() } else { m.ps.cover.clone() };
+        let item = HeroItem { kicker: t("plugin.music.notify.nowPlaying").into(), kicker_icon: "ui/music", title: s.title.clone(), meta: if tr.genre.is_empty() { s.artist.clone() } else { format!("{} · {}", s.artist, tr.genre) } };
+        let songs = std::iter::once(s).chain(recent.iter().filter(|r| r.id != tr.id).map(Song::of)).collect();
+        blocks.push(Block::Hero { items: vec![(art, item)], songs });
+    } else if !m.dtracks.is_empty() {
         let items = m
             .dtracks
             .iter()

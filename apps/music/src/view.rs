@@ -223,7 +223,7 @@ fn paint_head(p: &mut Music, cv: &mut Canvas, hits: usize) {
     let made = match (&mut p.backs, art) {
         (Some(b), Some(src)) => {
             let id = src.clone();
-            b.head(0, &id, &spec, move || Box::new(move || covers::whole(&src)))
+            b.head(0, &id, &spec, move || Box::new(move || covers::large(&src).and_then(|l| covers::whole(&l)).or_else(|| covers::whole(&src))))
         }
         _ => None,
     };

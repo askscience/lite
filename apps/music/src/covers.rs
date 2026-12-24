@@ -328,6 +328,21 @@ fn trim_disk(dir: &Path) {
     }
 }
 
+/// The larger picture a service has behind the address of a small one, for the head of a
+/// page, which is far wider than the rows' covers.
+pub fn large(src: &str) -> Option<String> {
+    if !src.starts_with("https://") {
+        return None;
+    }
+    if src.contains("audius") || src.contains("/content/") {
+        return src.contains("/480x480.").then(|| src.replace("/480x480.", "/1000x1000."));
+    }
+    if src.starts_with("https://usercontent.jamendo.com/") {
+        return src.contains("width=300").then(|| src.replace("width=300", "width=600"));
+    }
+    None
+}
+
 /// The whole picture `src` at most [`WHOLE_MAX`] px a side, for the head of a page; one
 /// from the network is kept on disk at that size too. Runs on the heads' own worker.
 pub fn whole(src: &str) -> Option<Pixmap> {
@@ -423,6 +438,14 @@ mod tests {
         assert_eq!(source_of("https://x.org/a.png").as_deref(), Some("https://x.org/a.png"));
         assert_eq!(source_of(""), None);
         assert_eq!(source_of("data:image/png;base64,xx"), None);
+    }
+
+    #[test]
+    fn a_head_asks_for_the_larger_picture() {
+        assert_eq!(large("https://node.audius.co/content/abc/480x480.jpg").as_deref(), Some("https://node.audius.co/content/abc/1000x1000.jpg"));
+        assert_eq!(large("https://usercontent.jamendo.com/?type=album&id=1&width=300").as_deref(), Some("https://usercontent.jamendo.com/?type=album&id=1&width=600"));
+        assert_eq!(large("https://archive.org/services/img/x"), None);
+        assert_eq!(large("/home/a/480x480.jpg"), None);
     }
 
     #[test]
