@@ -163,7 +163,7 @@ impl Widgets {
     fn paint_page(&mut self, cv: &mut Canvas, slot: u64, r: R) {
         recents::sheet(cv, r);
         let (Some(d), Some(pages)) = (self.docs.first(), &mut self.pages) else { return };
-        let spec = Spec { w: r.2, h: r.3, scale: cv.scale(), radius: recents::SHEET_R, fade: Fade::None, look: Look { dark: false, veil: 1.0 } };
+        let spec = Spec { w: r.2, h: r.3, scale: cv.scale(), radius: recents::SHEET_R, fade: Fade::None, look: Look { dark: false, veil: 1.0, grey: None } };
         let (path, draw) = (d.path.clone(), first_page as fn(&std::path::Path) -> Option<Pixmap>);
         let id = format!("{} {:?}", path.display(), crate::doc::mtime(&path));
         match pages.get(slot, &id, &spec, || Box::new(move |w, h| draw(&path).and_then(|pm| backdrop::cover_at(&pm, w, h, 0.0))) as Load) {

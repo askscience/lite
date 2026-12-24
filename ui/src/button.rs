@@ -431,6 +431,9 @@ pub fn play_solid(cv: &mut Canvas, cx: f32, cy: f32, px: f32, color: Color) {
 fn key_shadow(cv: &mut Canvas, th: &theme::Theme, r: R, radius: f32) {
     if th.flag("style.shadows") {
         let c = th.color("control.key_shadow");
+        if th.content_color() <= 0.0 {
+            return crate::canvas::soft_shadow(cv, (r.0, r.1, r.2, r.3, radius), 8.0, 2.0, fade(c, (0.4 * th.num("style.shadow_strength")).min(1.0)));
+        }
         crate::canvas::soft_shadow(cv, (r.0, r.1, r.2, r.3, radius), 16.0, 5.0, fade(c, (0.56 * th.num("style.shadow_strength")).min(1.0)));
     }
 }

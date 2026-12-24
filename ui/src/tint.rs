@@ -16,23 +16,33 @@
 //! none and keeps the theme's page and accent.
 //!
 //! How much of the hue shows is the person's choice, `style.content_color`: `full`,
-//! `soft` or `off`. What they set in a theme of their own (an accent, a page color) is
+//! `soft` or `grey`. What they set in a theme of their own (an accent, a page color) is
 //! never changed ([`crate::theme::Theme::sets`]).
+//!
+//! `grey` is the light choice, for slow machines and for who wants no colors: plain greys
+//! ([`Palette::grey`]), and nothing that costs (gradients, pictures going over to the
+//! page, colors taken from them, blur) is done at all. [`grey`] tells a part of lite-ui
+//! that draws such things.
 
 use resvg::tiny_skia::{Color, Pixmap};
 
 use crate::color::{mix_ok, oklch, to_oklab, to_oklch};
 
 /// The words of `style.content_color`.
-pub const STRENGTHS: &[&str] = &["full", "soft", "off"];
+pub const STRENGTHS: &[&str] = &["full", "soft", "grey"];
 
 /// The share of the chroma a word of [`STRENGTHS`] keeps.
 pub fn strength(word: &str) -> f32 {
     match word {
-        "off" => 0.0,
+        "grey" => 0.0,
         "soft" => 0.45,
         _ => 1.0,
     }
+}
+
+/// Whether the person chose plain greys (`style.content_color`): draw nothing that costs.
+pub fn grey() -> bool {
+    crate::theme::base().content_color() <= 0.0
 }
 
 /// The strongest chroma a page takes, whatever the picture.
@@ -64,6 +74,14 @@ pub struct Palette {
 }
 
 impl Palette {
+    /// Plain greys, with an accent that is replaced by the theme's own.
+    pub fn grey(dark: bool) -> Palette {
+        let g = |v: u8| Color::from_rgba8(v, v, v, 255);
+        let (page, tone, text, muted, key, on_key) =
+            if dark { (g(0x1e), g(0x2a), g(0xff), g(0xb4), g(0xff), g(0x1e)) } else { (g(0xf2), g(0xe4), g(0x1a), g(0x5c), g(0x1e), g(0xff)) };
+        Palette { page, tone, text, muted, accent: text, on_accent: page, key, on_key, dark }
+    }
+
     /// The keys of the theme's palette they stand for.
     pub(crate) fn keys(&self) -> [(&'static str, Color); 11] {
         let under = if self.dark { mix_ok(self.page, Color::BLACK, 0.12) } else { mix_ok(self.page, self.tone, 0.25) };
