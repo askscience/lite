@@ -46,7 +46,7 @@ impl Row {
     pub fn icon(&self) -> &'static str {
         match self.act {
             Act::Setting(..) => "ui/settings",
-            Act::File(_) => "ui/file",
+            Act::File(_) => "ui/doc",
             Act::Folder(_) => "ui/folder",
         }
     }
@@ -204,11 +204,11 @@ impl Finder {
     }
 }
 
-/// `~/Documents`.
+/// The folder of a file as seen from the home: `Documents/Trips`, `~` for the home itself.
 fn short(home: &Path, p: &Path) -> String {
     match p.strip_prefix(home) {
         Ok(r) if r.as_os_str().is_empty() => "~".into(),
-        Ok(r) => format!("~/{}", r.display()),
+        Ok(r) => r.display().to_string(),
         Err(_) => p.display().to_string(),
     }
 }
@@ -298,7 +298,7 @@ mod tests {
         let f = finder(vec![], vec![name("/home/u/a/b/Report.pdf", false), name("/home/u/old_report.txt", false), name("/home/u/a/Reports", true), name("/home/u/subreport", false)]);
         let r: Vec<_> = f.rows("report").into_iter().map(|r| r.title).collect();
         assert_eq!(r, ["Reports", "Report.pdf", "old_report.txt", "subreport"]);
-        assert_eq!(f.rows("REPORT pdf")[0].sub, "~/a/b");
+        assert_eq!(f.rows("REPORT pdf")[0].sub, "a/b");
         assert_eq!(f.rows("reports")[0].icon(), "ui/folder");
         assert!(f.rows("r").is_empty() && f.rows("  ").is_empty() && f.rows("nothing").is_empty());
     }

@@ -734,10 +734,19 @@ pub fn soft_shadow(cv: &mut Canvas, body: (f32, f32, f32, f32, f32), spread: f32
     let shadow_body = (x, y + dy, w, h, r);
     let stride = cw as usize * 4;
     let data = cv.pm.data_mut();
+    // Off the corners the darkness is that of the pixel beside it, along the top and the
+    // bottom, or of the one above, along the sides; and a ground of one color takes it the
+    // same way. What came out there is written again: three pixels of four on a popup.
+    let (mx0, mx1) = ((x + rr + 1.0) * s - ox, (x + w - rr - 1.0) * s - ox);
+    let (my0, my1) = ((y + dy.max(0.0) + rr + 1.0) * s - oy, (y + dy.min(0.0) + h - rr - 1.0) * s - oy);
+    let word = |p: &[u8]| u32::from_ne_bytes([p[0], p[1], p[2], p[3]]);
+    let mut above: Vec<Option<(u32, u32)>> = vec![None; (i1 - i0) as usize];
     for j in j0..j1 {
         let fy = j as f32 + 0.5;
         let py = (fy + oy) / s;
         let row = j as usize * stride;
+        let along = fy > my0 && fy < my1;
+        let mut beside: Option<(u32, u32)> = None;
         let mut i = i0;
         while i < i1 {
             let fx = i as f32 + 0.5;
@@ -747,9 +756,21 @@ pub fn soft_shadow(cv: &mut Canvas, body: (f32, f32, f32, f32, f32), spread: f32
                 i = (end.floor() as i32).max(i + 1);
                 continue;
             }
+            let k = row + i as usize * 4;
+            let before = word(&data[k..k + 4]);
+            let level = fx > mx0 && fx < mx1;
+            let known = if along { &mut above[(i - i0) as usize] } else { &mut beside };
+            if let Some((_, after)) = known.filter(|n| (along || level) && n.0 == before) {
+                data[k..k + 4].copy_from_slice(&after.to_ne_bytes());
+                i += 1;
+                continue;
+            }
             let px = (fx + ox) / s;
             let d = rrect_distance(px, py, shadow_body);
             if d >= spread {
+                if along || level {
+                    *known = Some((before, before));
+                }
                 i += 1;
                 continue;
             }
@@ -758,7 +779,6 @@ pub fn soft_shadow(cv: &mut Canvas, body: (f32, f32, f32, f32, f32), spread: f32
             let inside = (0.5 - rrect_distance(px, py, body) * s).clamp(0.0, 1.0);
             a *= 1.0 - inside;
             if a > 0.5 / 255.0 {
-                let k = row + i as usize * 4;
                 let px = &mut data[k..k + 4];
                 let keep = 1.0 - a;
                 let blend = |d: u8, sc: f32| (d as f32 * keep + sc * a * 255.0 + 0.5).min(255.0) as u8;
@@ -766,6 +786,9 @@ pub fn soft_shadow(cv: &mut Canvas, body: (f32, f32, f32, f32, f32), spread: f32
                 px[1] = blend(px[1], src.1);
                 px[2] = blend(px[2], src.2);
                 px[3] = blend(px[3], 1.0);
+            }
+            if along || level {
+                *known = Some((before, word(&data[k..k + 4])));
             }
             i += 1;
         }
@@ -797,6 +820,37 @@ mod tests {
         set_paint_target(2.0, 3072, 1920);
         set_paint_target(2.0, 300, 200);
         assert_eq!(picture_budget(6 << 20), 3072 * 1920 * 4 * 2);
+    }
+
+    /// What the shadow takes over from the pixel beside or above is what it would have
+    /// computed: every pixel is that of a canvas which shows nothing else.
+    #[test]
+    fn a_shadow_is_the_same_pixel_by_pixel() {
+        let (w, h) = (90u32, 100u32);
+        for (body, spread, dy, scale) in [((20.0, 18.0, 44.0, 50.0, 10.0), 16.0, 5.0, 1.0), ((20.5, 20.3, 40.0, 46.0, 0.0), 12.0, -3.0, 1.0), ((14.0, 12.0, 16.0, 20.0, 4.0), 8.0, 2.0, 1.5)] {
+            let shade = Color::from_rgba8(10, 20, 40, 120);
+            let mut pm = Pixmap::new(w, h).unwrap();
+            // Clear, then two colors in stripes both ways.
+            for (i, p) in pm.data_mut().chunks_exact_mut(4).enumerate() {
+                let (x, y) = (i as u32 % w, i as u32 / w);
+                if x > 25 && (x / 7 + y / 5) % 3 != 0 {
+                    p.copy_from_slice(if y > 70 { &[90, 60, 30, 255] } else { &[20, 30, 10, 90] });
+                }
+            }
+            let base = pm.clone();
+            let size = ((w as f32 / scale) as u32, (h as f32 / scale) as u32);
+            soft_shadow(&mut Canvas::scaled(pm.as_mut(), 0, 0, size.0, size.1, scale), body, spread, dy, shade);
+            assert!(pm.data() != base.data());
+            let mut one = Pixmap::new(1, 1).unwrap();
+            for y in 0..h {
+                for x in 0..w {
+                    let at = ((y * w + x) * 4) as usize;
+                    one.data_mut().copy_from_slice(&base.data()[at..at + 4]);
+                    soft_shadow(&mut Canvas::scaled(one.as_mut(), x, y, size.0, size.1, scale), body, spread, dy, shade);
+                    assert_eq!(one.data(), &pm.data()[at..at + 4], "{x},{y} of {body:?}");
+                }
+            }
+        }
     }
 
     #[test]

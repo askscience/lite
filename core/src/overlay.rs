@@ -124,12 +124,16 @@ impl Overlay {
     }
 
     /// The panel stands in the tone of the window in use, from right after it opened. The
-    /// answers come through [`Overlay::message`].
-    pub fn take_tone<A: App>(&mut self, cx: &mut Cx<A>) {
+    /// answers come through [`Overlay::message`]. `app`: that window's, when who asked for
+    /// the panel said it; else sway is asked, which takes the netbook 9 ms.
+    pub fn take_tone<A: App>(&mut self, cx: &mut Cx<A>, app: Option<&str>) {
+        if app.is_some() || lite_ui::tint::grey() {
+            return self.stand_over(cx, app);
+        }
         self.stand_over(cx, sway::in_use_now().as_deref());
     }
 
-    /// [`Overlay::take_tone`] for who knows the app of that window already.
+    /// The panel stands in the tone of `app`'s window, or in none.
     pub fn stand_over<A: App>(&mut self, cx: &mut Cx<A>, app: Option<&str>) {
         let tint = self.tone.over(app, self.name);
         self.wear(cx, tint);

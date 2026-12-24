@@ -96,7 +96,7 @@ impl Power {
             self.items = possible();
             self.menu = None;
             self.ov.open(cx);
-            self.ov.take_tone(cx);
+            self.ov.take_tone(cx, None);
         }
     }
 

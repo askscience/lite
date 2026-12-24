@@ -108,6 +108,12 @@ impl Sound {
     }
 }
 
+/// The glyph beside a slider: what the device is, or that it is muted. The figure says how
+/// loud it is.
+fn icon(n: &Node, t: Target) -> &'static str {
+    if n.muted { n.icon(t) } else { n.device_icon(t) }
+}
+
 /// The glyph of the Lite app called `label` on the sound server.
 fn glyph(label: &str) -> Option<&'static str> {
     // The menu holds static names: those of the apps that make sound.
@@ -140,7 +146,7 @@ impl Menu for Sound {
         }
         let mute = |n: &Node, id: u32| {
             let name = i18n::t(if n.muted { "plugin.music.action.unmute" } else { "plugin.music.action.mute" }).to_string();
-            Round { id, icon: n.icon(Target::Sink), name, on: n.muted, disabled: false }
+            Round { id, icon: icon(n, Target::Sink), name, on: n.muted, disabled: false }
         };
         let mut v = vec![match sink {
             None => figure(i18n::t("audio.noOutputs"), "", s.server.clone(), true),
@@ -151,7 +157,7 @@ impl Menu for Sound {
         }];
         let slide = |n: &Node, t: Target, ids: (u32, u32)| Slide {
             id: ids.1,
-            icon: n.icon(t),
+            icon: icon(n, t),
             name: i18n::t(if n.muted { "plugin.music.action.unmute" } else { "plugin.music.action.mute" }).to_string(),
             lead: Some(ids.0),
             value: n.volume as f32 / n.max.max(1) as f32,

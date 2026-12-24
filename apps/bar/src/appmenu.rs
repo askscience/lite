@@ -440,6 +440,12 @@ impl WindowMenu {
         true
     }
 
+    /// ` lite-music`: the end of a message that opens a panel, the app of the window in use
+    /// for its tone, ` -` for another toolkit's. Nothing when the bar knows of no window.
+    pub fn over(&self) -> String {
+        self.focus.as_ref().map(|f| format!(" {}", if f.lite() { &f.app_id } else { "-" })).unwrap_or_default()
+    }
+
     /// Reads a message: whether it was the tone of the window. Only its menus stand in it.
     pub fn take_tone<A: App>(&mut self, cx: &mut Cx<A>, msg: &str) -> bool {
         let Some(tint) = self.tone.message(msg) else { return msg.starts_with("tone is ") };

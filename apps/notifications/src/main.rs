@@ -416,7 +416,7 @@ impl Notifications {
 
     // ---------- the center ----------
 
-    fn open_center(&mut self, cx: &mut Cx<Self>, anchor: Option<(f32, f32)>) {
+    fn open_center(&mut self, cx: &mut Cx<Self>, anchor: Option<(f32, f32)>, over: Option<&str>) {
         if anchor.is_some() {
             self.anchor = anchor;
         }
@@ -427,7 +427,7 @@ impl Notifications {
         self.scrolling = false;
         self.fresh = self.hist.entries.iter().filter(|e| !e.read).map(|e| e.id).collect();
         self.ov.open(cx);
-        self.ov.take_tone(cx);
+        self.ov.take_tone(cx, over);
         if self.hist.mark_all_read() {
             self.save();
         }
@@ -626,7 +626,8 @@ impl Notifications {
                 match verb {
                     "close" => self.ov.close(cx),
                     "toggle" if self.ov.is_open() => self.ov.close(cx),
-                    _ => self.open_center(cx, anchor),
+                    // After the button's place: the app of the window in use.
+                    _ => self.open_center(cx, anchor, rest.split_whitespace().nth(2)),
                 }
             }
             "dnd" => {

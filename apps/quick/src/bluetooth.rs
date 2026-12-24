@@ -179,6 +179,17 @@ impl BluetoothMenu {
     }
 }
 
+/// The glyph of a device's row.
+fn icon(d: &Device) -> &'static str {
+    match d.kind.as_str() {
+        "keyboard" => "ui/keyboard",
+        "mouse" => "ui/mouse",
+        "tablet" => "ui/touchpad",
+        "printer" => "ui/printer",
+        _ => d.icon(),
+    }
+}
+
 impl Menu for BluetoothMenu {
     fn parts(&mut self) -> Vec<Part> {
         self.rows.clear();
@@ -211,7 +222,7 @@ impl Menu for BluetoothMenu {
             };
             v.push(Part::Row(Line {
                 id: ROW + id,
-                icon: d.icon(),
+                icon: icon(&d),
                 title: d.name.clone(),
                 value: d.battery.map(|b| format!("{b}%")).unwrap_or_default(),
                 selected: d.connected,

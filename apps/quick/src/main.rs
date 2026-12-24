@@ -50,8 +50,9 @@ fn kind_index(name: &str) -> Option<usize> {
 /// A bar button's x and width.
 type Anchor = Option<(f32, f32)>;
 
-/// `toggle network 900 40` → (verb, menu, the bar button's place).
-pub fn parse(msg: &str) -> Option<(&str, usize, Anchor)> {
+/// `toggle network 900 40 lite-music` → (verb, menu, the bar button's place, the app of
+/// the window in use).
+pub fn parse(msg: &str) -> Option<(&str, usize, Anchor, Option<&str>)> {
     let mut it = msg.split_whitespace();
     let verb = it.next()?;
     let kind = match it.next() {
@@ -62,7 +63,7 @@ pub fn parse(msg: &str) -> Option<(&str, usize, Anchor)> {
         (Some(x), Some(w)) => Some((x, w)),
         _ => None,
     };
-    Some((verb, kind, anchor))
+    Some((verb, kind, anchor, it.next()))
 }
 
 struct Quick {
@@ -135,7 +136,7 @@ impl Quick {
         }
     }
 
-    fn open(&mut self, cx: &mut Cx<Self>, kind: usize, anchor: Option<(f32, f32)>) {
+    fn open(&mut self, cx: &mut Cx<Self>, kind: usize, anchor: Option<(f32, f32)>, over: Option<&str>) {
         if self.ov.is_open() && kind == self.kind {
             return;
         }
@@ -153,7 +154,7 @@ impl Quick {
         let shown = self.ov.is_open();
         self.ov.open(cx);
         if !shown {
-            self.ov.take_tone(cx);
+            self.ov.take_tone(cx, over);
         }
         self.sheet.reset();
         self.lay_out();
@@ -303,12 +304,12 @@ impl App for Quick {
             }
             return;
         }
-        let Some((verb, kind, anchor)) = parse(msg) else { return };
+        let Some((verb, kind, anchor, over)) = parse(msg) else { return };
         match verb {
-            "open" => self.open(cx, kind, anchor),
+            "open" => self.open(cx, kind, anchor, over),
             "close" => self.close(cx),
             "toggle" if self.ov.is_open() && kind == self.kind => self.close(cx),
-            "toggle" => self.open(cx, kind, anchor),
+            "toggle" => self.open(cx, kind, anchor, over),
             _ => {}
         }
     }
@@ -388,7 +389,7 @@ fn main() {
         if bus::send(bus::QUICK, &args) {
             return;
         }
-        start = parse(&args).filter(|(v, _, _)| matches!(*v, "open" | "toggle")).map(|(_, k, a)| (k, a));
+        start = parse(&args).filter(|p| matches!(p.0, "open" | "toggle")).map(|(_, k, a, o)| (k, a, o.map(str::to_string)));
         if start.is_none() {
             return;
         }
@@ -418,8 +419,8 @@ fn main() {
             started: Instant::now(),
             osd: Default::default(),
         };
-        if let Some((kind, anchor)) = start {
-            q.open(cx, kind, anchor);
+        if let Some((kind, anchor, over)) = start {
+            q.open(cx, kind, anchor, over.as_deref());
         }
         q
     });
@@ -431,9 +432,10 @@ mod tests {
 
     #[test]
     fn parses_commands() {
-        assert_eq!(parse("toggle network 900 40"), Some(("toggle", 2, Some((900.0, 40.0)))));
-        assert_eq!(parse("open"), Some(("open", SOUND, None)));
-        assert_eq!(parse("toggle calendar"), Some(("toggle", 0, None)));
+        assert_eq!(parse("toggle network 900 40"), Some(("toggle", 2, Some((900.0, 40.0)), None)));
+        assert_eq!(parse("toggle network 900 40 lite-music"), Some(("toggle", 2, Some((900.0, 40.0)), Some("lite-music"))));
+        assert_eq!(parse("open"), Some(("open", SOUND, None, None)));
+        assert_eq!(parse("toggle calendar"), Some(("toggle", 0, None, None)));
         assert_eq!(parse("toggle nothing"), None);
     }
 }

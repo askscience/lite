@@ -56,7 +56,7 @@ printf reload | socat - UNIX-SENDTO:$XDG_RUNTIME_DIR/lite/lite-dock.sock
 | lite-lock | `reload` | read the settings again (none of its messages locks or unlocks) | lite-settings |
 | lite-lock | `locked`, `unlocked` | the state changed: its daemon times the screens | lite-lock |
 | lite-lock-screen | `player <json>`, `notifications <n>` | the music and the number of notifications on the lock screen | the music player, lite-notifications |
-| lite-quick | `open\|toggle <menu> [x w]`, `close` | show or hide a menu (`calendar`, `weather`, `network`, `bluetooth`, `sound`, `battery`) under the bar button at `x`, `w` wide; a bare `open` or `toggle` is the sound menu | bar |
+| lite-quick | `open\|toggle <menu> [x w [app]]`, `close` | show or hide a menu (`calendar`, `weather`, `network`, `bluetooth`, `sound`, `battery`) under the bar button at `x`, `w` wide, in the tone of the window of `app` (asked of sway when it is not said); a bare `open` or `toggle` is the sound menu | bar |
 | lite-quick | `refresh <menu>` | a worker thread finished (a scan, a connection, the month's events) or a new weather reading came: repaint that menu if it shows | lite-quick's threads, lite-bar |
 | lite-quick | `volume up\|down\|mute`, `mic mute`, `brightness up\|down`, `keyboard up\|down` | the sound and light keys: change it and show the value for a moment | sway keys |
 | lite-power | `open`, `close`, `toggle` | show or hide | bar |
@@ -99,7 +99,7 @@ printf reload | socat - UNIX-SENDTO:$XDG_RUNTIME_DIR/lite/lite-dock.sock
 | lite-store | `search <q>`, `app <id>`, `updates`, `installed`, `reload` | search, show an app (package or AppStream id), show a tab; read the installed packages, updates and catalogue again | `lite-store` on the command line, its MCP server |
 | lite-keyboard | `toggle`, `open`, `close`, `settings`, `reload`, `forget`, `state` | show or hide the keyboard, open its settings window, read `keyboard.json` again, forget the learned words, tell the bar its state | lite-bar, sway keys, the command line |
 | lite-notifications | `notify <json>`, `withdraw <app> <key>` | show a notification (replacing the one with the same `app` and `key`), take one back ([notifications.md](notifications.md#from-lite-apps)) | lite-store `--check-updates`, lite-contacts `--check-birthdays`, lite-mail |
-| lite-notifications | `toggle [x w]`, `open [x w]`, `close`, `dnd on\|off\|toggle`, `hold <pid>\|off`, `clear`, `state`, `check <name>` | the center under the bell at `x` (width `w`), do not disturb, no banners while that process records the screen (lite-capture sends it; urgent ones still show), clear the history, send the bar its state, run a periodic check now | lite-bar, the command line |
+| lite-notifications | `toggle [x w [app]]`, `open [x w [app]]`, `close`, `dnd on\|off\|toggle`, `hold <pid>\|off`, `clear`, `state`, `check <name>` | the center under the bell at `x` (width `w`) in the tone of the window of `app`, do not disturb, no banners while that process records the screen (lite-capture sends it; urgent ones still show), clear the history, send the bar its state, run a periodic check now | lite-bar, the command line |
 | any lite-ui window app | `app-menu ask\|watch <reply-to>`, `app-menu unwatch`, `app-menu run <n>` | send the focused window's menus to `<reply-to>` (`watch`: again whenever they change); run row `n` ([Window menus](#window-menus)) | lite-bar |
 | any lite-ui window app | `tone ask\|watch <reply-to>`, `tone unwatch <reply-to>` | send the tone of the window to `<reply-to>` (`watch`: again whenever it changes) ([The tone of a window](#the-tone-of-a-window)) | lite-dock (`watch`), lite-launcher and the bar's menus (`ask`) |
 | `<app>-widgets` | `reload`, `refresh` | layout or data changed | lite-widgets, the app |
@@ -282,7 +282,7 @@ same messages, and gets `tiled on|off` from the bar, for Qt does not tell it.
 **A click on a chip of the bar (here the network chip at x 868, 30 wide)**
 
 ```
-lite-bar ──toggle network 868 30──► lite-quick   (started as "lite-quick toggle network 868 30" if not running)
+lite-bar ──toggle network 868 30 lite-music──► lite-quick   (started with the same words if not running)
 lite-quick ──close──► lite-launcher, lite-power, lite-settings
 lite-quick ──opened lite-quick──► lite-bar
 lite-quick ──opened lite-quick:network──► lite-bar     (lights that chip)

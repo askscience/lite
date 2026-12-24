@@ -39,7 +39,7 @@ const TONE: f32 = 420.0;
 /// Between the letters of the search, in its size.
 const SPACING: f32 = -0.035;
 const LABEL: f32 = 13.0;
-/// The chosen icon grows this much and goes up this far.
+/// The icon under the pointer grows this much and goes up this far.
 const GROWN: f32 = 1.07;
 const LIFT: f32 = 2.0;
 /// The keys of the fades: the tiles from 0 on, and the round button.
@@ -62,6 +62,8 @@ struct View {
     /// Counts through the apps shown, then the rows. Nothing before something is typed
     /// or pointed at.
     chosen: Option<usize>,
+    /// The pointer chose it: its icon rises.
+    pointed: bool,
     /// The size of the surface, once it is known, and the places in it.
     size: (f32, f32),
     look: Look,
@@ -93,6 +95,7 @@ impl View {
             names: Vec::new(),
             rows: Vec::new(),
             chosen: None,
+            pointed: false,
             size: (0.0, 0.0),
             look: Look::of(1024.0, 600.0, 0.0),
             grid: Grid::default(),
@@ -255,10 +258,11 @@ impl View {
             fill_rrect(cv, r.0, r.1, r.2, r.3, th.round(18.0), fade(th.color("palette.soft"), lit));
         }
         let ink = mix(plain, accent, lit);
-        let (cx, cy) = (r.0 + r.2 / 2.0, r.1 + look.over + look.icon / 2.0 - LIFT * lit);
+        let up = if self.pointed { lit } else { 0.0 };
+        let (cx, cy) = (r.0 + r.2 / 2.0, r.1 + look.over + look.icon / 2.0 - LIFT * up);
         // In steps of a pixel of the screen, each made once.
         let k = cv.scale();
-        let size = (look.icon * (1.0 + (GROWN - 1.0) * lit) * k).round() / k;
+        let size = (look.icon * (1.0 + (GROWN - 1.0) * up) * k).round() / k;
         let glyph = app.lite_icon.as_deref().filter(|name| icon::exists(name));
         if !glyph.is_some_and(|name| icon::draw(cv, name, cx, cy, size, ink)) {
             // Another program's picture, made for one size.
@@ -350,9 +354,10 @@ impl Launcher {
         self.v.rows = self.finder.as_ref().map(|f| f.rows(&self.v.query)).unwrap_or_default();
     }
 
-    /// Chooses tile `n`: the light goes over to it.
-    fn choose(&mut self, n: Option<usize>) {
+    /// Chooses tile `n`, with the pointer or the keys: the light goes over to it.
+    fn choose(&mut self, n: Option<usize>, pointed: bool) {
         self.v.chosen = n;
+        self.v.pointed = pointed;
         self.v.fx.hover(n);
     }
 
@@ -371,8 +376,8 @@ impl Launcher {
         if list == self.v.list && rows == self.v.rows && was == (self.v.chosen, self.v.grid.headings.len(), 0.0) {
             return;
         }
-        self.v.fx.reset();
-        self.v.fx.hover(self.v.chosen);
+        self.v.pointed = false;
+        self.v.fx.light(self.v.chosen);
         self.mark_content(cx, 0.0, end);
     }
 
@@ -404,10 +409,10 @@ impl App for Launcher {
                     self.v.fx.hover(Some(BUTTON));
                 }
                 // What is chosen stays while something is typed: Enter opens it.
-                None if self.v.query.is_empty() => self.choose(None),
-                None if self.v.fx.current() == Some(BUTTON) => self.choose(self.v.chosen),
+                None if self.v.query.is_empty() => self.choose(None, true),
+                None if self.v.fx.current() == Some(BUTTON) => self.choose(self.v.chosen, true),
                 None => {}
-                n if n != self.v.chosen || self.v.fx.current() != n => self.choose(n),
+                n if n != self.v.chosen || self.v.fx.current() != n => self.choose(n, true),
                 _ => {}
             },
             Pointer::Press { button: b @ (BTN_LEFT | BTN_MIDDLE), x, y } => match self.v.tile_at(x, y) {
@@ -467,7 +472,7 @@ impl App for Launcher {
         // The first arrow chooses the first app.
         let to = self.v.chosen.map_or(0, |at| grid::step(&self.v.grid.tiles, at, way));
         if self.v.chosen != Some(to) {
-            self.choose(Some(to));
+            self.choose(Some(to), false);
             let (t, top) = (self.v.grid.tiles[to], self.v.grid.view.1);
             // With its heading, when it is in the first line under one.
             self.v.scrolling |= self.v.scroll.reveal_page(t.1 - top - 32.0, t.1 + t.3 - top + 6.0);
@@ -518,7 +523,7 @@ impl App for Launcher {
             if rows != self.v.rows {
                 self.v.lay_out();
                 if self.v.chosen.is_none() && !self.v.query.trim().is_empty() && !self.v.grid.tiles.is_empty() {
-                    self.choose(Some(0));
+                    self.choose(Some(0), false);
                 }
                 let off = self.v.scroll.offset();
                 self.mark_content(cx, from - off - 30.0, end);
