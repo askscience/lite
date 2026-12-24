@@ -284,5 +284,16 @@
   "plugin.reader.widget.continue": "Reprendre la lecture",
   "plugin.reader.widget.empty": "Aucun livre en cours",
   "plugin.reader.widget.openLibrary": "Ouvrir la bibliothèque",
-  "plugin.reader.widget.unavailable": "Lecteur indisponible"
+  "plugin.reader.widget.unavailable": "Lecteur indisponible",
+  "lite.reader.library": "Bibliothèque",
+  "lite.reader.store": "Boutique",
+  "lite.reader.now": "Vous lisez",
+  "lite.reader.yours": "Votre bibliothèque",
+  "lite.reader.continue": "Continuer",
+  "lite.reader.new": "Nouveau",
+  "lite.reader.chapterOf": "chapitre {n} sur {total}",
+  "lite.reader.minutes": "environ {count} minutes",
+  "lite.reader.hours.one": "environ {count} heure",
+  "lite.reader.hours.other": "environ {count} heures",
+  "lite.reader.back": "Retour"
 }

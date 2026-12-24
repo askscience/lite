@@ -115,7 +115,6 @@
   "plugin.videos.meta.episode": "{n}. sērija",
   "plugin.videos.meta.episodes.one": "{n} sērija",
   "plugin.videos.meta.episodes.other": "{n} sērijas",
-  "plugin.videos.meta.episodes.zero": "{n} sēriju",
   "plugin.videos.meta.season": "{n}. sezona",
   "plugin.videos.meta.seasons": "Sezonas",
   "plugin.videos.meta.specials": "Papildmateriāli",
@@ -123,7 +122,6 @@
   "plugin.videos.meta.upNext": "Tālāk",
   "plugin.videos.meta.videos.one": "{n} video",
   "plugin.videos.meta.videos.other": "{n} video",
-  "plugin.videos.meta.videos.zero": "{n} video",
   "plugin.videos.meta.watched": "Skatīts",
   "plugin.videos.meta.watchedOf": "Skatīti {n} no {total}",
   "plugin.videos.player.captions": "Subtitri nedzirdīgajiem",
@@ -192,5 +190,11 @@
   "plugin.videos.youtube.ready": "YouTube atskaņošana ir gatava",
   "plugin.videos.youtube.toolFailed": "Neizdevās iegūt YouTube rīku",
   "plugin.videos.youtube.toolVersion": "yt-dlp {v}",
-  "plugin.videos.youtube.working": "Iegūst yt-dlp…"
+  "plugin.videos.youtube.working": "Iegūst yt-dlp…",
+  "lite.videos.left": "Atlikušas {n} min",
+  "lite.videos.added": "Nesen pievienotie",
+  "lite.videos.resume": "Turpināt",
+  "plugin.videos.meta.episodes.zero": "{n} sēriju",
+  "plugin.videos.meta.videos.zero": "{n} video",
+  "lite.videos.topics": "Tēmas"
 }

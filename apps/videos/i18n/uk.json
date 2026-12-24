@@ -113,8 +113,6 @@
   "plugin.videos.meta.category": "Медіа",
   "plugin.videos.meta.description": "Відео: ваші власні відео та безкоштовний легальний стримінг в одному програвачі",
   "plugin.videos.meta.episode": "Серія {n}",
-  "plugin.videos.meta.episodes.few": "{n} серії",
-  "plugin.videos.meta.episodes.many": "{n} серій",
   "plugin.videos.meta.episodes.one": "{n} серія",
   "plugin.videos.meta.episodes.other": "{n} серії",
   "plugin.videos.meta.season": "Сезон {n}",
@@ -122,8 +120,6 @@
   "plugin.videos.meta.specials": "Додатково",
   "plugin.videos.meta.summary": "Відео: локальна відеотека та безкоштовний легальний стримінг",
   "plugin.videos.meta.upNext": "Далі",
-  "plugin.videos.meta.videos.few": "{n} відео",
-  "plugin.videos.meta.videos.many": "{n} відео",
   "plugin.videos.meta.videos.one": "{n} відео",
   "plugin.videos.meta.videos.other": "{n} відео",
   "plugin.videos.meta.watched": "Переглянуто",
@@ -194,5 +190,13 @@
   "plugin.videos.youtube.ready": "Відтворення з YouTube готове",
   "plugin.videos.youtube.toolFailed": "Не вдалося отримати інструмент для YouTube",
   "plugin.videos.youtube.toolVersion": "yt-dlp {v}",
-  "plugin.videos.youtube.working": "Завантаження yt-dlp…"
+  "plugin.videos.youtube.working": "Завантаження yt-dlp…",
+  "lite.videos.left": "Залишилося {n} хв",
+  "lite.videos.added": "Нещодавно додані",
+  "lite.videos.resume": "Продовжити",
+  "plugin.videos.meta.episodes.few": "{n} серії",
+  "plugin.videos.meta.episodes.many": "{n} серій",
+  "plugin.videos.meta.videos.few": "{n} відео",
+  "plugin.videos.meta.videos.many": "{n} відео",
+  "lite.videos.topics": "Теми"
 }

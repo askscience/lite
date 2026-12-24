@@ -113,7 +113,6 @@
   "plugin.videos.meta.category": "Médias",
   "plugin.videos.meta.description": "Vidéos : vos propres vidéos et du streaming gratuit et légal dans un seul lecteur",
   "plugin.videos.meta.episode": "Épisode {n}",
-  "plugin.videos.meta.episodes.many": "{n} d’épisodes",
   "plugin.videos.meta.episodes.one": "{n} épisode",
   "plugin.videos.meta.episodes.other": "{n} épisodes",
   "plugin.videos.meta.season": "Saison {n}",
@@ -121,7 +120,6 @@
   "plugin.videos.meta.specials": "Bonus",
   "plugin.videos.meta.summary": "Vidéos : bibliothèque vidéo locale et streaming gratuit et légal",
   "plugin.videos.meta.upNext": "À suivre",
-  "plugin.videos.meta.videos.many": "{n} de vidéos",
   "plugin.videos.meta.videos.one": "{n} vidéo",
   "plugin.videos.meta.videos.other": "{n} vidéos",
   "plugin.videos.meta.watched": "Vu",
@@ -192,5 +190,11 @@
   "plugin.videos.youtube.ready": "La lecture YouTube est prête",
   "plugin.videos.youtube.toolFailed": "Impossible d’obtenir l’outil YouTube",
   "plugin.videos.youtube.toolVersion": "yt-dlp {v}",
-  "plugin.videos.youtube.working": "Téléchargement de yt-dlp…"
+  "plugin.videos.youtube.working": "Téléchargement de yt-dlp…",
+  "lite.videos.left": "Reste {n} min",
+  "lite.videos.added": "Ajoutés récemment",
+  "lite.videos.resume": "Reprendre",
+  "plugin.videos.meta.episodes.many": "{n} d’épisodes",
+  "plugin.videos.meta.videos.many": "{n} de vidéos",
+  "lite.videos.topics": "Sujets"
 }

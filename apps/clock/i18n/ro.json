@@ -119,5 +119,11 @@
   "plugin.clock.widget.paused": "În pauză",
   "plugin.clock.widget.empty": "Nicio alarmă sau cronometru",
   "plugin.clock.widget.unavailable": "Ceasul nu este disponibil",
-  "plugin.clock.editor.weekdays": "Lu,Ma,Mi,Jo,Vi,Sb,Du"
+  "plugin.clock.editor.weekdays": "Lu,Ma,Mi,Jo,Vi,Sb,Du",
+  "lite.clock.date": "{weekday}, {day} {month}",
+  "lite.clock.weekdays": "luni,marți,miercuri,joi,vineri,sâmbătă,duminică",
+  "lite.clock.months": "ianuarie,februarie,martie,aprilie,mai,iunie,iulie,august,septembrie,octombrie,noiembrie,decembrie",
+  "lite.clock.sunrise": "Răsărit la {time}",
+  "lite.clock.sunset": "Apus la {time}",
+  "lite.clock.next": "următoarea alarmă {when}"
 }

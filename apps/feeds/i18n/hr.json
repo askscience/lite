@@ -172,5 +172,14 @@
   "plugin.feeds.date.year": "{day}. {month} {year}.",
   "plugin.feeds.date.full": "{day}. {month} {year}. u {time}",
   "plugin.feeds.settings.loadImages": "Prikaži slike u člancima",
-  "plugin.feeds.settings.loadImagesHint": "Slike se učitavaju s web-mjesta, koja tako vide da čitate"
+  "plugin.feeds.settings.loadImagesHint": "Slike se učitavaju s web-mjesta, koja tako vide da čitate",
+  "lite.feeds.foryou": "Za vas",
+  "lite.feeds.sources": "Izvori",
+  "lite.feeds.saved": "Spremljeno",
+  "lite.feeds.back": "Natrag",
+  "lite.feeds.topics": "Teme",
+  "lite.feeds.age.minutes": "{n} min",
+  "lite.feeds.age.hours": "{n} h",
+  "lite.feeds.age.yesterday": "jučer",
+  "lite.feeds.age.days": "{n} d"
 }

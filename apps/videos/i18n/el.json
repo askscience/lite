@@ -190,5 +190,9 @@
   "plugin.videos.youtube.ready": "Η αναπαραγωγή από το YouTube είναι έτοιμη",
   "plugin.videos.youtube.toolFailed": "Δεν ήταν δυνατή η λήψη του εργαλείου για το YouTube",
   "plugin.videos.youtube.toolVersion": "yt-dlp {v}",
-  "plugin.videos.youtube.working": "Λήψη του yt-dlp…"
+  "plugin.videos.youtube.working": "Λήψη του yt-dlp…",
+  "lite.videos.left": "Απομένουν {n} λεπ.",
+  "lite.videos.added": "Προστέθηκαν πρόσφατα",
+  "lite.videos.resume": "Συνέχιση",
+  "lite.videos.topics": "Θέματα"
 }

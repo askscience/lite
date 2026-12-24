@@ -119,5 +119,11 @@
   "plugin.clock.widget.paused": "Pausad",
   "plugin.clock.widget.empty": "Inga alarm eller timers",
   "plugin.clock.widget.unavailable": "Klockan är inte tillgänglig",
-  "plugin.clock.editor.weekdays": "mån,tis,ons,tor,fre,lör,sön"
+  "plugin.clock.editor.weekdays": "mån,tis,ons,tor,fre,lör,sön",
+  "lite.clock.date": "{weekday} {day} {month}",
+  "lite.clock.weekdays": "måndag,tisdag,onsdag,torsdag,fredag,lördag,söndag",
+  "lite.clock.months": "januari,februari,mars,april,maj,juni,juli,augusti,september,oktober,november,december",
+  "lite.clock.sunrise": "Soluppgång kl. {time}",
+  "lite.clock.sunset": "Solnedgång kl. {time}",
+  "lite.clock.next": "nästa alarm {when}"
 }

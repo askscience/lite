@@ -284,5 +284,16 @@
   "plugin.reader.widget.continue": "Jätka lugemist",
   "plugin.reader.widget.empty": "Pooleliolevat raamatut pole",
   "plugin.reader.widget.openLibrary": "Ava raamatukogu",
-  "plugin.reader.widget.unavailable": "Lugeja pole saadaval"
+  "plugin.reader.widget.unavailable": "Lugeja pole saadaval",
+  "lite.reader.library": "Raamatukogu",
+  "lite.reader.store": "Pood",
+  "lite.reader.now": "Sa loed",
+  "lite.reader.yours": "Sinu raamatukogu",
+  "lite.reader.continue": "Jätka",
+  "lite.reader.new": "Uus",
+  "lite.reader.chapterOf": "peatükk {n}/{total}",
+  "lite.reader.minutes": "umbes {count} minutit",
+  "lite.reader.hours.one": "umbes {count} tund",
+  "lite.reader.hours.other": "umbes {count} tundi",
+  "lite.reader.back": "Tagasi"
 }

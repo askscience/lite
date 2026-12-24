@@ -119,5 +119,11 @@
   "plugin.clock.widget.paused": "Imwaqqaf",
   "plugin.clock.widget.empty": "L-ebda allarm jew tajmer",
   "plugin.clock.widget.unavailable": "L-Arloġġ mhux disponibbli",
-  "plugin.clock.editor.weekdays": "Tne,Tli,Erb,Ħam,Ġim,Sib,Ħad"
+  "plugin.clock.editor.weekdays": "Tne,Tli,Erb,Ħam,Ġim,Sib,Ħad",
+  "lite.clock.date": "{weekday}, {day} ta’ {month}",
+  "lite.clock.weekdays": "it-Tnejn,it-Tlieta,l-Erbgħa,il-Ħamis,il-Ġimgħa,is-Sibt,il-Ħadd",
+  "lite.clock.months": "Jannar,Frar,Marzu,April,Mejju,Ġunju,Lulju,Awwissu,Settembru,Ottubru,Novembru,Diċembru",
+  "lite.clock.sunrise": "Tlugħ ix-xemx fi {time}",
+  "lite.clock.sunset": "Inżul ix-xemx fi {time}",
+  "lite.clock.next": "l-allarm li jmiss {when}"
 }

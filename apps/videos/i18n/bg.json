@@ -190,5 +190,9 @@
   "plugin.videos.youtube.ready": "Възпроизвеждането от YouTube е готово",
   "plugin.videos.youtube.toolFailed": "Инструментът за YouTube не можа да бъде изтеглен",
   "plugin.videos.youtube.toolVersion": "yt-dlp {v}",
-  "plugin.videos.youtube.working": "Изтегляне на yt-dlp…"
+  "plugin.videos.youtube.working": "Изтегляне на yt-dlp…",
+  "lite.videos.left": "Остават {n} мин",
+  "lite.videos.added": "Наскоро добавени",
+  "lite.videos.resume": "Продължи",
+  "lite.videos.topics": "Теми"
 }

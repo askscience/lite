@@ -2,9 +2,9 @@
 //! player (LiteAura's Videos plugin with its YouTube part inside).
 //!
 //! One binary, three roles:
-//! - the window (no argument, or files to play): Home (chips, a banner,
-//!   shelves), Library, Discover and Lists, and the player page, which
-//!   plays in the window (`player.rs`, lite-video);
+//! - the window (no argument, or files to play): Home (what to go on with in
+//!   the head, shelves), the Library with its lists, the source chosen among
+//!   the free ones and YouTube, and the player page, which plays in the window (`player.rs`, lite-video);
 //! - `--widgets`: the Continue watching widget;
 //! - `--mcp`: the MCP server.
 //!
@@ -29,19 +29,21 @@ use std::time::{Duration, Instant};
 
 use lite_compat::Db;
 use lite_ui::anim::Fades;
+use lite_ui::backdrop::Backdrops;
 use lite_ui::app::{self, App, Cx, Id, Pointer, WindowSpec};
 use lite_ui::chipstrip::ChipStrip;
 use lite_ui::pinned::Pinned;
-use lite_ui::compact::{Align, Toolbar};
 use lite_ui::dialog::{Confirm, Prompt};
 use lite_ui::feedback::Toast;
 use lite_ui::field::TextField;
 use lite_ui::filechooser::FileChooser;
 use lite_ui::geom::inflate;
+use lite_ui::head::Head;
 use lite_ui::menu::ContextMenu;
 use lite_ui::overlay::Modal;
 use lite_ui::scroll::Scroll;
 use lite_ui::sidecolumn::SideColumn;
+use lite_ui::top::{self, Top};
 use lite_ui::{i18n, Canvas, Key, Text, R};
 use lite_videos_core::discover::youtube::VideoResult;
 use lite_videos_core::discover::youtube_suggest as suggest;
@@ -58,10 +60,6 @@ use player::{PHit, Player};
 pub const USER: &str = "local";
 pub const APP: &str = "lite-videos";
 
-pub const BAR: f32 = 50.0;
-pub const RAIL_OPEN: f32 = 190.0;
-pub const RAIL_ICONS: f32 = 56.0;
-pub const PAD: f32 = 14.0;
 pub const SEARCH_DELAY: Duration = Duration::from_millis(350);
 /// The progress bar moves at most this often.
 pub const PROGRESS_EVERY: Duration = Duration::from_millis(250);
@@ -132,16 +130,17 @@ pub fn open_link(url: &str) {
 pub enum Section {
     #[default]
     Home,
+    #[serde(alias = "lists")]
     Library,
+    /// YouTube and the free sources, one at a time.
     Discover,
-    Lists,
 }
 
-pub const SECTIONS: [(Section, &str, &str); 4] = [
+/// The pages of the window's strip. The third is called after the source it shows.
+pub const SECTIONS: [(Section, &str, &str); 3] = [
     (Section::Home, "ui/home", "plugin.videos.section.home"),
     (Section::Library, "ui/video", "plugin.videos.section.library"),
     (Section::Discover, "ui/compass", "plugin.videos.section.discover"),
-    (Section::Lists, "ui/list-ordered", "plugin.videos.section.lists"),
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize, Default)]
@@ -155,10 +154,11 @@ pub enum LibView {
     Folders,
     Recent,
     Favorites,
+    Lists,
 }
 
 /// The library's rail (LiteAura's `LIB_VIEWS`).
-pub const LIB_VIEWS: [(LibView, &str, &str); 7] = [
+pub const LIB_VIEWS: [(LibView, &str, &str); 8] = [
     (LibView::Overview, "ui/grid", "plugin.videos.view.overview"),
     (LibView::Continue, "ui/history", "plugin.videos.view.continue"),
     (LibView::Shows, "ui/layers", "plugin.videos.view.shows"),
@@ -166,6 +166,7 @@ pub const LIB_VIEWS: [(LibView, &str, &str); 7] = [
     (LibView::Folders, "ui/folder", "plugin.videos.view.folders"),
     (LibView::Recent, "ui/rotate-left", "plugin.videos.view.recent"),
     (LibView::Favorites, "ui/star", "plugin.videos.view.favorites"),
+    (LibView::Lists, "ui/list-ordered", "plugin.videos.section.lists"),
 ];
 
 /// A page opened from a card or a row (Back leaves it).
@@ -174,6 +175,8 @@ pub enum Detail {
     Show(String),
     Folder(String),
     List { id: String, name: String },
+    /// One video: all there is to know and to do.
+    Video(String),
     /// A YouTube topic of the home's chips.
     Topic(String),
 }
@@ -187,7 +190,7 @@ pub struct DiscoverState {
 
 impl Default for DiscoverState {
     fn default() -> Self {
-        DiscoverState { source: "archive".into(), view: "films".into() }
+        DiscoverState { source: "youtube".into(), view: String::new() }
     }
 }
 
@@ -197,6 +200,8 @@ impl Default for DiscoverState {
 pub struct Saved {
     pub section: Section,
     pub lib: LibView,
+    /// Under a new name since the page opens on YouTube.
+    #[serde(rename = "web")]
     pub discover: DiscoverState,
     /// 0 to 1.
     pub volume: f32,
@@ -237,9 +242,10 @@ pub enum Act {
     RemoveFromList,
     OpenShow,
     SourcePage,
+    Tags,
 }
 
-pub const ACTS: [Act; 18] = [
+pub const ACTS: [Act; 19] = [
     Act::Rescan,
     Act::Settings,
     Act::OpenFiles,
@@ -258,6 +264,7 @@ pub const ACTS: [Act; 18] = [
     Act::RemoveFromList,
     Act::OpenShow,
     Act::SourcePage,
+    Act::Tags,
 ];
 
 impl Act {
@@ -281,6 +288,7 @@ impl Act {
             Act::RemoveFromList => "plugin.videos.lists.remove",
             Act::OpenShow => "plugin.videos.action.openShow",
             Act::SourcePage => "plugin.videos.discover.details",
+            Act::Tags => "lite.videos.topics",
         })
     }
 
@@ -288,7 +296,7 @@ impl Act {
         match self {
             Act::Rescan => "ui/refresh",
             Act::Settings => "ui/settings",
-            Act::OpenFiles => "ui/folder",
+            Act::OpenFiles => "ui/folder-open",
             Act::PlayAll | Act::Play => "ui/play",
             Act::PlayFromStart => "ui/rotate-left",
             Act::NewList | Act::AddToList | Act::Later => "ui/plus",
@@ -298,6 +306,7 @@ impl Act {
             Act::Favorite | Act::Unfavorite => "ui/star",
             Act::OpenShow => "ui/layers",
             Act::SourcePage => "ui/link",
+            Act::Tags => "ui/filter",
         }
     }
 
@@ -318,7 +327,11 @@ pub enum Hit {
     Chip(u16, u16),
     /// A chip row (a press there may start a sideways drag).
     Strip(u16),
+    /// The library's views in one line (a narrow window).
+    ViewStrip,
     Card(u16, u32),
+    /// The play button of a card that a press opens.
+    CardPlay(u16, u32),
     ShelfPrev(u16),
     ShelfNext(u16),
     HeroAct(u16, u8),
@@ -394,25 +407,19 @@ pub enum MenuFor {
 #[derive(Default, Debug)]
 pub struct Lay {
     pub compact: bool,
-    pub bar: R,
-    pub sections: Vec<R>,
     pub search: R,
-    /// Where the line of tags is in the page.
+    /// Where the line of tags is in the page, and the line of the library's views.
     pub tags_y: f32,
+    pub views_y: f32,
     pub rail: R,
     pub views: Vec<R>,
     pub status: R,
-    pub back: Option<R>,
     pub body: R,
     /// Each block's top and height, in content coordinates.
     pub blocks: Vec<(f32, f32)>,
     /// Chips and buttons of the blocks that have them (content coordinates).
     pub parts: Vec<Vec<R>>,
     pub content_h: f32,
-    pub cols: usize,
-    pub card_w: f32,
-    pub shelf_cols: usize,
-    pub shelf_w: f32,
 }
 
 pub struct Videos {
@@ -443,7 +450,15 @@ pub struct Videos {
     pub scroll: Scroll,
     /// The library's rail.
     pub side: SideColumn,
-    pub top_bar: Toolbar<Act>,
+    pub top: Top<Hit>,
+    /// The head of the page and its picture, which gives the window its tint.
+    pub head: Head,
+    pub backs: Option<Backdrops>,
+    pub head_shown: String,
+    /// The top was a bar at the last paint.
+    pub barred: bool,
+    /// The library's views in one line (a narrow window).
+    pub views: ChipStrip,
     pub covers: Option<art::Covers>,
     pub wanted: u64,
     pub net: Option<net::Net>,
@@ -505,7 +520,12 @@ impl Videos {
             lay: Lay::default(),
             scroll: Scroll::default(),
             side: SideColumn::default(),
-            top_bar: Toolbar::new(Align::End),
+            top: Top::default(),
+            head: Head::default(),
+            backs: Backdrops::new().ok(),
+            head_shown: String::new(),
+            barred: false,
+            views: ChipStrip::default(),
             covers: art::Covers::new(),
             wanted: 0,
             net: None,
@@ -556,8 +576,12 @@ impl Videos {
         cx.window_margin(self.id)
     }
 
-    /// Repaints the scan's progress; the whole rail when that takes or gives back room.
+    /// Repaints the scan's progress; more when that takes or gives back room.
     pub fn mark_scan(&mut self, cx: &mut Cx<Self>) {
+        if view::views_line(self) {
+            // It has a line of the page.
+            return if (self.lay.status.3 > 0.0) == self.scan.running { cx.mark_area(self.id, self.lay.body) } else { self.relayout(cx) };
+        }
         let was = self.side.area();
         view::layout_rail(self);
         cx.mark_area(self.id, if self.side.area() == was { self.lay.status } else { self.lay.rail });
@@ -566,8 +590,41 @@ impl Videos {
     pub fn relayout(&mut self, cx: &mut Cx<Self>) {
         let full = cx.is_fullscreen(self.id);
         view::layout(self, full);
+        self.barred = view::barred(self);
+        self.retint(cx);
         self.place_video(cx);
         cx.mark(self.id);
+    }
+
+    /// Gives the window the tint of what it shows.
+    pub fn retint(&mut self, cx: &mut Cx<Self>) {
+        let art = view::head_art(self);
+        if art != self.head_shown {
+            // Another page: its picture, not the last one while that is on its way.
+            self.head_shown = art.to_string();
+            if let Some(b) = &mut self.backs {
+                b.forget(0);
+            }
+        }
+        cx.set_tint(self.id, Some(view::tint(self)));
+    }
+
+    /// Repaints the page after a scroll; all of the window when its head became a bar.
+    pub fn mark_page(&mut self, cx: &mut Cx<Self>) {
+        let bar = view::barred(self);
+        if std::mem::replace(&mut self.barred, bar) == bar {
+            cx.mark_area(self.id, self.lay.body);
+        } else {
+            cx.mark(self.id);
+        }
+    }
+
+    /// The picture of the head is there: the window takes its tint.
+    fn head_ready(&mut self, cx: &mut Cx<Self>) {
+        if self.backs.as_mut().is_some_and(Backdrops::take) {
+            self.retint(cx);
+            cx.mark(self.id);
+        }
     }
 
     /// Puts the picture and the overlay where the layout says; the window
@@ -614,12 +671,8 @@ impl Videos {
 
     pub fn open_detail(&mut self, cx: &mut Cx<Self>, d: Detail) {
         match d {
-            Detail::Show(_) | Detail::Folder(_) if self.saved.section != Section::Library => {
+            Detail::Show(_) | Detail::Folder(_) | Detail::List { .. } if self.saved.section != Section::Library => {
                 self.saved.section = Section::Library;
-                self.trail.clear();
-            }
-            Detail::List { .. } if self.saved.section != Section::Lists => {
-                self.saved.section = Section::Lists;
                 self.trail.clear();
             }
             _ => {}
@@ -711,7 +764,7 @@ impl Videos {
         if cx.is_fullscreen(self.id) {
             cx.set_fullscreen(self.id, false);
         }
-        cx.set_window_controls(self.id, Some(BAR / 2.0));
+        cx.set_window_controls(self.id, Some(top::CY));
         self.fx.reset();
         self.save_state();
         notify_widgets();
@@ -924,8 +977,9 @@ fn main() {
     });
     let home = home_dir();
     app::run(APP, move |cx: &mut Cx<Videos>| {
-        let id = cx.open_window(WindowSpec { app_id: APP, title: t("plugin.videos.title").to_string(), size: (1000, 640), min_size: (320, 360) });
-        cx.set_window_controls(id, Some(BAR / 2.0));
+        let id = cx.open_window(WindowSpec { app_id: APP, title: t("plugin.videos.title").to_string(), size: (980, 640), min_size: (320, 360) });
+        cx.set_window_controls(id, Some(top::CY));
+        cx.set_tint(id, Some(view::OWN));
         let mut me = Videos::new(id, home.clone(), db, db_path());
         me.net = net::Net::new(me.db_path.clone(), home.clone());
         model::load(&mut me);
@@ -959,11 +1013,12 @@ enum MenuKey {
 impl Videos {
     fn menu_list(&self) -> Vec<(MenuKey, lite_ui::chrome::MenuEntry)> {
         use lite_ui::chrome::{MenuEntry, Spot, Title};
-        let mut v: Vec<(MenuKey, MenuEntry)> = SECTIONS
-            .iter()
-            .map(|(s, icon, key)| (MenuKey::Section(*s), MenuEntry::section(0, t(key), Some(icon), self.saved.section == *s)))
+        let mut v: Vec<(MenuKey, MenuEntry)> = view::pages(self)
+            .into_iter()
+            .zip(SECTIONS)
+            .map(|((_, name, icon), (s, ..))| (MenuKey::Section(s), MenuEntry::section(0, name, Some(icon), self.saved.section == s)))
             .collect();
-        for (a, mut e) in lite_ui::chrome::from_actions(&view::top_actions(self)) {
+        for (a, mut e) in lite_ui::chrome::from_actions(&view::menu_actions(self)) {
             e.icon = Some(a.icon().to_string());
             v.push((MenuKey::Act(a), e));
         }
@@ -982,6 +1037,7 @@ impl Videos {
             MenuKey::Section(_) => Spot::new(Title::Go),
             MenuKey::Act(Act::Settings) => Spot::new(Title::App),
             MenuKey::Act(Act::OpenFiles) => Spot::new(Title::File).keys("Ctrl+O"),
+            MenuKey::Act(Act::Tags) => Spot::new(Title::View),
             MenuKey::Act(_) => Spot::new(Title::File),
             MenuKey::Player(' ', _) => Spot::new(Title::Playback).keys("Space"),
             MenuKey::Player('j', _) => Spot::new(Title::Playback).keys("←"),
@@ -1040,7 +1096,7 @@ impl App for Videos {
         }
         // In full screen the window controls go (the picture takes it all).
         let full = cx.is_fullscreen(id);
-        let controls = if full { None } else { Some(if self.playing_page() { player::HEADER / 2.0 } else { BAR / 2.0 }) };
+        let controls = if full { None } else { Some(if self.playing_page() { player::HEADER / 2.0 } else { top::CY }) };
         cx.set_window_controls(id, controls);
         if let Some(fc) = &mut self.chooser {
             fc.layout(&self.text, self.w, self.h);
@@ -1138,7 +1194,10 @@ impl App for Videos {
             cx.mark_area(self.id, self.side.area());
         }
         if self.scroll.running() {
-            cx.mark_area(self.id, self.lay.body);
+            self.mark_page(cx);
+        }
+        if self.views.running() {
+            cx.mark_area(self.id, view::views_view(self));
         }
         for b in 0..self.strips.len() {
             if self.strips[b].running() {
@@ -1152,7 +1211,7 @@ impl App for Videos {
     }
 
     fn animating(&self, _id: Id) -> bool {
-        self.fx_running || self.scroll.running() || self.side.running() || self.tags.animating() || self.strips.iter().any(ChipStrip::running) || self.chooser.as_ref().is_some_and(|fc| fc.animating())
+        self.fx_running || self.scroll.running() || self.side.running() || self.tags.animating() || self.views.running() || self.strips.iter().any(ChipStrip::running) || self.chooser.as_ref().is_some_and(|fc| fc.animating())
     }
 
     fn wake_in(&self) -> Option<Duration> {
@@ -1166,6 +1225,9 @@ impl App for Videos {
         if let Some(c) = &self.covers {
             v.push(c.fd());
         }
+        if let Some(b) = &self.backs {
+            v.push(b.fd());
+        }
         if let Some(n) = &self.net {
             v.push(n.fd());
         }
@@ -1178,6 +1240,12 @@ impl App for Videos {
         if self.covers.is_some() {
             if i == 0 {
                 return self.covers_ready(cx);
+            }
+            i -= 1;
+        }
+        if self.backs.is_some() {
+            if i == 0 {
+                return self.head_ready(cx);
             }
             i -= 1;
         }

@@ -1,9 +1,9 @@
 //! lite-monitor: Monitor, CPU, memory, GPU and processes (LiteAura's `monitor`
 //! plugin).
 //!
-//! Two views on one window bar: Overview (cards with live sparklines) and
-//! Processes (a sortable, searchable list or tree, and a detail pane where a
-//! process can be ended after a confirmation). The core reads `/proc` and `/sys`
+//! Two pages: Overview (the processor's live graph, tiles for the rest of the machine, the
+//! busiest processes) and Processes (a sortable, searchable list or tree, and beside it
+//! the chosen process, which can be ended after a confirmation). The core reads `/proc` and `/sys`
 //! on request: the window reads about once a second for the overview and every
 //! two seconds for the list, only while it is on screen and not paused. "On
 //! screen" is the compositor's word: a reading waits until the frame that showed
@@ -26,39 +26,35 @@ use std::time::{Duration, Instant};
 use lite_monitor_core::kill::{self, Sig};
 use lite_monitor_core::sampler::{Sampler, Scope, Snapshot, BASELINE};
 use lite_ui::anim::Fades;
-use lite_ui::app::{self, App, Cx, Id, Pointer, WindowSpec, BTN_LEFT};
+use lite_ui::app::{self, App, Cx, Id, Pointer, WindowSpec, BTN_LEFT, BTN_RIGHT};
 use lite_ui::back::BackStack;
-use lite_ui::canvas::{clipped, fill_rect};
+use lite_ui::canvas::fill_rect;
 use lite_ui::chart::Series;
-use lite_ui::compact::{self, Action, Align, Toolbar};
-use lite_ui::data::KeyValue;
+use lite_ui::compact::Action;
 use lite_ui::dialog::Confirm;
 use lite_ui::feedback::{self, Empty, Toast};
 use lite_ui::field::{self, FieldEvent, TextField};
 use lite_ui::geom::inflate;
 use lite_ui::keys::{self, Key};
+use lite_ui::menu::{Click, ContextMenu, Entry as MenuRow, Item as MenuItem, Nav};
 use lite_ui::panes::{self, Frame, PaneStack};
 use lite_ui::scroll::Scroll;
-use lite_ui::tabs::{self, Tab};
-use lite_ui::theme::{self, Entry};
-use lite_ui::{chart, i18n, inside, Canvas, Text, Weight, R};
+use lite_ui::tint::Tint;
+use lite_ui::top::{self, Fill, Mini, Top};
+use lite_ui::{chart, chrome, i18n, inside, theme, Canvas, Text, R};
 
-use crate::model::{Locale, Sort};
-use crate::overview::Card;
+use crate::model::{Col, Locale, Sort};
+use crate::overview::{Hover, Kind, Page, Spot};
 
 pub const APP: &str = "lite-monitor";
 
-/// Height of the window bar.
-pub const BAR: f32 = 52.0;
+/// The app's own tint: nothing here has a picture.
+const OWN: Tint = Tint::new(195.0, 0.06);
 const OVERVIEW_EVERY: Duration = Duration::from_millis(1000);
 const PROCESSES_EVERY: Duration = Duration::from_millis(2000);
 /// After ending a process, the list is read again this soon.
 const AFTER_KILL: Duration = Duration::from_millis(400);
-const SEARCH_MAX: f32 = 420.0;
 const KEY_F5: u32 = 63;
-
-/// The app's own theme keys: the overview cards' plate and edge.
-static KEYS: &[Entry] = &[Entry::color("monitor.card", "@text/4%"), Entry::color("monitor.card_edge", "@text/9%")];
 
 /// The histories the overview draws, one [`Series`] each.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -101,13 +97,16 @@ pub enum Hit {
     Row(u32),
     Back,
     End,
-    Force,
-    /// The sensors button of card n.
-    Sensors(u8),
-    /// Process line k of card n.
+    /// What else can be done with the chosen process.
+    ProcMore,
+    /// Tile n, and the arrow or button that opens its details.
+    Tile(u8),
+    Open(u8),
+    /// Process k of section n of the overview.
     Line(u8, u8),
-    /// Chart k of card n (hover readout only).
-    Spark(u8, u8),
+    /// A graph: item k of tile n, or the head's (hover readout only).
+    Graph(u8, u8),
+    HeadGraph,
     DlgCancel,
     DlgOk,
     /// Anything under a dialog.
@@ -115,13 +114,24 @@ pub enum Hit {
 }
 
 impl Hit {
-    /// Parts of the window bar and the popups over everything (not cut to the body).
+    /// Parts of the window's top and what is over everything (never scrolled).
     fn on_top(self) -> bool {
-        matches!(
-            self,
-            Hit::Tab(_) | Hit::Search | Hit::SearchClear | Hit::Tree | Hit::Refresh | Hit::Pause | Hit::More | Hit::MoreRow(_) | Hit::DlgOk | Hit::DlgCancel
-        )
+        matches!(self, Hit::Tab(_) | Hit::Search | Hit::SearchClear | Hit::Tree | Hit::Refresh | Hit::Pause | Hit::More | Hit::MoreRow(_) | Hit::Back | Hit::DlgOk | Hit::DlgCancel)
     }
+
+    /// Shows a readout, not a hover.
+    fn graph(self) -> bool {
+        matches!(self, Hit::Graph(..) | Hit::HeadGraph)
+    }
+}
+
+/// What the open menu is about.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum MenuFor {
+    /// The chosen process.
+    Process,
+    /// The order of the list (a right click on its column heads).
+    Sort,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -162,37 +172,35 @@ pub struct Monitor {
     waiting: bool,
     started: Instant,
     // Overview
-    pub cards: Vec<Card>,
-    pub ov_h: f32,
+    pub page: Page,
     pub ov_scroll: Scroll,
     pub series: [Series; SERIES],
-    pub all_sensors: bool,
-    /// The readout: card, chart, sample.
-    pub spark: Option<(usize, usize, usize)>,
+    /// The tiles whose details show.
+    pub open: Vec<Kind>,
+    /// The readout of the sample under the pointer.
+    pub spot: Option<Spot>,
+    /// Whether the top was a bar at the last repaint of a scroll.
+    barred: bool,
     // Processes
     pub rows: Vec<model::Row>,
     pub list_scroll: Scroll,
     pub detail_scroll: Scroll,
     pub selected: Option<(i32, u64)>,
     pub panes: PaneStack<Pane>,
-    pub kv: KeyValue,
+    /// The CPU of every process over the last readings, and of the chosen one.
+    pub trails: model::Trails,
+    pub trail: Series,
     pub lay: list::Lay,
     pub empty: Empty,
     // Chrome
-    tabs_r: R,
-    tab_labels: bool,
-    search_r: Option<R>,
-    bar: Toolbar<Hit>,
+    top: Top<Hit>,
+    menu: Option<(ContextMenu, MenuFor)>,
     pub fx: Fades<Hit>,
     fx_running: bool,
     pointer: (f32, f32),
     pub back: BackStack<Layer>,
     pub ask: Option<Ask>,
     toast: Toast,
-}
-
-pub fn baseline(r: R, size: f32) -> f32 {
-    (r.1 + r.3 / 2.0 + size * 0.36).round()
 }
 
 /// The preferences file: the view, the sort and the tree choice (LiteAura kept
@@ -234,12 +242,9 @@ impl Monitor {
         let _ = lite_core::paths::write_atomic(&path, data.as_bytes());
     }
 
-    pub fn compact(&self) -> bool {
-        compact::is_compact(self.w)
-    }
-
+    /// The page, all of the window: its top floats over it.
     pub fn body(&self) -> R {
-        (0.0, BAR, self.w, (self.h - BAR).max(0.0))
+        (0.0, 0.0, self.w, self.h)
     }
 
     fn interval(&self) -> Duration {
@@ -256,61 +261,37 @@ impl Monitor {
         }
     }
 
-    fn tabs(&self) -> [Tab<'static>; 2] {
-        [
-            Tab { label: i18n::t("plugin.monitor.overview"), icon: icons::monitor },
-            Tab { label: i18n::t("plugin.monitor.processes"), icon: icons::list },
-        ]
-    }
-
-    fn actions(&self) -> Vec<Action<'static, Hit>> {
-        let mut acts = Vec::with_capacity(3);
-        if self.view == View::Processes {
-            acts.push(Action::icon(Hit::Tree, icons::layers, i18n::t("plugin.monitor.tree")).active(self.tree));
+    /// What the top of the window has.
+    fn fill<'a>(&self, pages: &'a [(Hit, &'static str, &'static str); 2]) -> Fill<'a, Hit> {
+        let list = self.view == View::Processes;
+        // Narrow, the chosen process is a page of its own.
+        let one = list && self.panes.is_stacked() && self.panes.top() == Pane::Detail;
+        let mut actions = Vec::with_capacity(3);
+        if list && !one {
+            actions.push(Action::named(Hit::Tree, "ui/tree", i18n::t("plugin.monitor.tree")).active(self.tree));
         }
-        acts.push(Action::icon(Hit::Refresh, icons::refresh, i18n::t("plugin.monitor.refresh")));
-        let (icon, label): (lite_ui::icons::IconFn, _) =
-            if self.paused { (icons::play, i18n::t("plugin.monitor.resume")) } else { (icons::pause, i18n::t("plugin.monitor.pause")) };
-        acts.push(Action::icon(Hit::Pause, icon, label).keep().active(self.paused));
-        acts
+        let (icon, label) = if self.paused { ("ui/play", "plugin.monitor.resume") } else { ("ui/pause", "plugin.monitor.pause") };
+        actions.push(Action::named(Hit::Pause, icon, i18n::t(label)).active(self.paused));
+        actions.push(Action::named(Hit::Refresh, "ui/refresh", i18n::t("plugin.monitor.refresh")));
+        Fill {
+            pages,
+            page: list as usize,
+            back: one.then(|| (Hit::Back, i18n::t("lite.monitor.back"))),
+            search: (list && !one).then(|| (Hit::Search, i18n::t("plugin.monitor.search"))),
+            searching: list && !one && (self.search.focused || !self.search.is_empty()),
+            actions,
+            ..Fill::default()
+        }
     }
 
-    /// Lays out the window bar and the view.
+    /// Lays out the top of the window and the view.
     fn layout(&mut self) {
         if self.w <= 0.0 {
             return;
         }
-        let compact = self.compact();
-        let tabs = self.tabs();
-        // Segments as wide as the longest label, or icons alone.
-        let label_w = tabs.iter().map(|t| self.text.width(t.label, 13.0, Weight::Medium)).fold(0.0, f32::max);
-        let seg = if compact { 44.0 } else { (label_w + 16.0 + 6.0 + 28.0).ceil() };
-        let ty = ((BAR - 34.0) / 2.0).round();
-        // The window controls come first (lite-ui's chrome).
-        self.tabs_r = (lite_ui::chrome::INSET, ty, seg * 2.0, 34.0);
-        self.tab_labels = tabs::labels_shown(&self.text, self.tabs_r, &tabs, compact);
-        let left = self.tabs_r.0 + self.tabs_r.2 + 12.0;
-        let right = self.w - 12.0;
-        let acts = self.actions();
-        (self.bar.gap, self.bar.icon_w, self.bar.icon_size) = (2.0, 32.0, 18.0);
-        let full = acts.len() as f32 * 32.0 + (acts.len() - 1) as f32 * 2.0;
-        let by = ((BAR - 32.0) / 2.0).round();
-        self.search_r = None;
-        if self.view == View::Processes {
-            let room = (right - left).max(0.0);
-            // Narrow, the actions keep Pause and the More button; the search takes the rest.
-            let bar_w = if compact { full.min(2.0 * 32.0 + 2.0) } else { full };
-            let sw = (room - bar_w - 8.0).clamp(100.0_f32.min(room), SEARCH_MAX);
-            let bar_room = (room - sw - 8.0).max(0.0);
-            self.bar.layout(&self.text, &acts, (right - bar_room, by, bar_room, 32.0), compact);
-            let bar_left = self.bar.area().map(|a| a.0).unwrap_or(right);
-            let sw = sw.min(bar_left - 8.0 - left).max(0.0);
-            if sw >= 60.0 {
-                self.search_r = Some(((bar_left - 8.0 - sw).max(left), ((BAR - field::SEARCH_H) / 2.0).round(), sw, field::SEARCH_H));
-            }
-        } else {
-            self.bar.layout(&self.text, &acts, (left, by, (right - left).max(0.0), 32.0), compact);
-        }
+        let pages = pages();
+        let fill = self.fill(&pages);
+        self.top.layout(&self.text, self.w, &fill);
         match self.view {
             View::Overview => self.layout_overview(),
             View::Processes => self.layout_list(),
@@ -318,9 +299,14 @@ impl Monitor {
     }
 
     fn layout_overview(&mut self) {
-        let (body, compact) = (self.body(), self.compact());
-        self.ov_h = overview::layout(&mut self.cards, &self.text, body.2, compact);
-        self.ov_scroll.layout(self.ov_h, body.3);
+        self.page.layout(&self.text, self.w);
+        self.ov_scroll.layout(self.page.h, self.h);
+        self.barred = self.bar();
+    }
+
+    /// Whether the page is scrolled so far that the top is a bar.
+    fn bar(&self) -> bool {
+        self.view == View::Overview && top::scrolled(self.ov_scroll.offset())
     }
 
     /// A new reading: histories, cards or rows, the detail.
@@ -337,6 +323,9 @@ impl Monitor {
         }
         let first = self.snap.is_none();
         self.snap = Some(snap);
+        if let Some(s) = &self.snap {
+            self.trails.add(&s.processes);
+        }
         if self.view != View::Overview || first {
             self.rebuild();
             self.layout();
@@ -344,23 +333,20 @@ impl Monitor {
             return;
         }
         // Overview: repaint only what changed (on the Atom a full body costs ~35 ms).
-        let old = std::mem::take(&mut self.cards);
-        let old_h = self.ov_h;
+        let old = std::mem::take(&mut self.page);
         self.rebuild();
         self.layout();
-        if self.ov_h != old_h || old.len() != self.cards.len() {
-            cx.mark_area(self.id, self.body());
-            return;
-        }
-        let mut areas = Vec::new();
-        for (c, o) in self.cards.iter().zip(&old) {
-            match c.changed(o, |sid| moved.get(sid as usize).copied().unwrap_or(true)) {
-                Some(rs) => areas.extend(rs),
-                None => areas.push(c.r),
+        match self.page.changed(&old, |sid| moved.get(sid as usize).copied().unwrap_or(true)) {
+            Some(areas) => {
+                for r in areas {
+                    cx.mark_area(self.id, self.ov_to_window(r));
+                }
+                if self.barred {
+                    // The top says how busy the processor is.
+                    cx.mark_area(self.id, self.top.area());
+                }
             }
-        }
-        for r in areas {
-            self.mark_body(cx, self.ov_to_window(r));
+            None => cx.mark_area(self.id, self.body()),
         }
     }
 
@@ -369,21 +355,17 @@ impl Monitor {
         let Some(snap) = self.snap.clone() else { return };
         match self.view {
             View::Overview => {
-                self.cards = overview::build(&snap, self.all_sensors, self.loc);
-                // The readout follows its sample to the new reading (after layout).
+                let open = &self.open;
+                overview::build(&mut self.page, &snap, |k| open.contains(&k), self.loc);
             }
             View::Processes => self.rebuild_rows(),
         }
     }
 
-    /// The readout under the pointer, again (new reading, new layout).
-    fn track_spark(&mut self) {
-        let Some((c, k, _)) = self.spark else { return };
-        let x = self.pointer.0;
-        self.spark = self.cards.get(c).filter(|card| k < card.charts.len()).and_then(|card| {
-            let s = &self.series[card.charts[k].series as usize];
-            chart::nearest(card.chart_rect(k), chart::SLOTS, s.len(), x).map(|j| (c, k, j))
-        });
+    /// The sample of a graph under the pointer.
+    fn spot_at(&self, at: Option<(usize, usize)>) -> Option<Spot> {
+        let (r, sid, ..) = overview::graph(&self.page, at)?;
+        chart::nearest(r, overview::SLOTS, self.series[sid as usize].len(), self.pointer.0).map(|sample| Spot { at, sample })
     }
 
     /// Takes a reading (it is due and the last one has been shown).
@@ -399,7 +381,8 @@ impl Monitor {
                 self.due = now + self.interval();
                 self.want_frame.set(true);
                 self.apply(cx, snap);
-                self.track_spark();
+                // The readout follows its place to the new reading.
+                self.spot = self.spot.and_then(|s| self.spot_at(s.at));
             }
         }
     }
@@ -413,7 +396,7 @@ impl Monitor {
             return;
         }
         self.view = v;
-        self.spark = None;
+        self.spot = None;
         self.close_menu(cx);
         if v == View::Overview {
             self.search.focused = false;
@@ -432,7 +415,7 @@ impl Monitor {
             self.refresh_now();
         }
         self.layout();
-        cx.mark_area(self.id, (0.0, 0.0, self.w, BAR));
+        cx.mark_area(self.id, self.top.area());
     }
 
     fn set_tree(&mut self, cx: &mut Cx<Self>, on: bool) {
@@ -444,10 +427,58 @@ impl Monitor {
     }
 
     fn close_menu(&mut self, cx: &mut Cx<Self>) {
-        if let Some(r) = self.bar.close_menu() {
+        if let Some(r) = self.top.bar.close_menu() {
             cx.mark_area(self.id, inflate(r, 14.0));
         }
+        if let Some((m, _)) = self.menu.take() {
+            cx.mark_area(self.id, m.area());
+        }
         self.back.remove(Layer::Menu);
+    }
+
+    /// Opens a menu under `anchor`, or where the pointer is.
+    fn open_menu(&mut self, cx: &mut Cx<Self>, what: MenuFor, anchor: Option<R>) {
+        self.close_menu(cx);
+        let rows: Vec<MenuRow> = match what {
+            MenuFor::Process => {
+                let mut force = MenuItem::new(0, i18n::t("plugin.monitor.force"), "ui/close");
+                force.danger = true;
+                vec![MenuRow::Item(force)]
+            }
+            MenuFor::Sort => std::iter::once(MenuRow::Heading(i18n::t("lite.monitor.sort").into()))
+                .chain(Col::ALL.iter().enumerate().map(|(i, c)| MenuRow::Item(MenuItem { id: i as u32, label: c.label().into(), checked: self.sort.col == *c, ..MenuItem::default() })))
+                .collect(),
+        };
+        let win = (self.w, self.h);
+        let m = match anchor {
+            Some(r) => ContextMenu::open(&self.text, rows, r, win),
+            None => ContextMenu::at(&self.text, rows, self.pointer.0, self.pointer.1, win),
+        };
+        cx.mark_area(self.id, m.area());
+        self.menu = Some((m, what));
+        self.back.push(Layer::Menu);
+    }
+
+    fn menu_did(&mut self, cx: &mut Cx<Self>, id: u32) {
+        let Some((_, what)) = &self.menu else { return };
+        let what = *what;
+        self.close_menu(cx);
+        match what {
+            MenuFor::Process => self.ask_end(cx, Sig::Kill),
+            MenuFor::Sort => {
+                if let Some(c) = Col::ALL.get(id as usize) {
+                    self.sort_by(cx, *c);
+                }
+            }
+        }
+    }
+
+    fn sort_by(&mut self, cx: &mut Cx<Self>, col: Col) {
+        self.sort = self.sort.press(col);
+        self.save_prefs();
+        self.rebuild_rows();
+        self.layout();
+        cx.mark_area(self.id, self.body());
     }
 
     fn focus_search(&mut self, cx: &mut Cx<Self>, on: bool) {
@@ -460,9 +491,9 @@ impl Monitor {
         } else {
             self.back.remove(Layer::Search);
         }
-        if let Some(r) = self.search_r {
-            cx.mark_area(self.id, inflate(r, 2.0));
-        }
+        // The field takes the button's place, or gives it back.
+        self.layout();
+        cx.mark_area(self.id, self.top.area());
     }
 
     fn search_changed(&mut self, cx: &mut Cx<Self>) {
@@ -470,9 +501,6 @@ impl Monitor {
         self.rebuild_rows();
         self.layout();
         cx.mark_area(self.id, self.body());
-        if let Some(r) = self.search_r {
-            cx.mark_area(self.id, inflate(r, 2.0));
-        }
     }
 
     /// Opens a process in Processes (a line of the overview, a row).
@@ -493,6 +521,7 @@ impl Monitor {
     pub fn pane_back(&mut self, cx: &mut Cx<Self>) {
         if self.panes.back() {
             self.back.remove(Layer::Detail);
+            self.layout();
             cx.mark_area(self.id, self.body());
         }
     }
@@ -549,27 +578,20 @@ impl Monitor {
                 Hit::Modal
             });
         }
-        if self.bar.menu_open() {
-            return self.bar.menu_rows().find(|(r, _)| inside(*r, x, y)).map(|(_, i)| Hit::MoreRow(i as u8));
+        if self.top.bar.menu_open() {
+            return self.top.bar.menu_rows().find(|(r, _)| inside(*r, x, y)).map(|(_, i)| Hit::MoreRow(i as u8));
         }
-        if y < BAR {
-            for i in 0..2 {
-                if inside(tabs::rect(self.tabs_r, 2, i), x, y) {
-                    return Some(Hit::Tab(i as u8));
-                }
+        if y < top::H {
+            if let Some(r) = self.top.field.filter(|r| inside(*r, x, y)) {
+                let clear = field::search_parts(r, !self.search.is_empty()).clear;
+                return Some(if clear.is_some_and(|c| inside(c, x, y)) { Hit::SearchClear } else { Hit::Search });
             }
-            if let Some(r) = self.search_r {
-                if field::search_parts(r, !self.search.is_empty()).clear.is_some_and(|c| inside(c, x, y)) {
-                    return Some(Hit::SearchClear);
-                }
-                if inside(r, x, y) {
-                    return Some(Hit::Search);
-                }
-            }
-            if let Some((_, h)) = self.bar.hits().find(|(r, _)| inside(*r, x, y)) {
+            if let Some((_, h)) = self.top.hits().find(|(r, _)| inside(*r, x, y)) {
                 return Some(h.unwrap_or(Hit::More));
             }
-            return None;
+            if self.view == View::Processes || self.bar() {
+                return None;
+            }
         }
         match self.view {
             View::Overview => self.overview_hit(x, y),
@@ -578,96 +600,99 @@ impl Monitor {
     }
 
     fn overview_hit(&self, x: f32, y: f32) -> Option<Hit> {
-        let body = self.body();
-        if !inside(body, x, y) {
-            return None;
+        let y = y + self.ov_scroll.offset();
+        let p = &self.page;
+        if y < p.head.h {
+            return inside(p.head_graph(), x, y).then_some(Hit::HeadGraph);
         }
-        let (px, py) = (x, y - body.1 + self.ov_scroll.offset());
-        let (n, c) = self.cards.iter().enumerate().find(|(_, c)| inside(c.r, px, py))?;
-        if c.more_rect(&self.text).is_some_and(|r| inside(r, px, py)) {
-            return Some(Hit::Sensors(n as u8));
+        if let Some((n, t)) = p.tiles.iter().enumerate().find(|(_, t)| inside(t.r, x, y)) {
+            let n = n as u8;
+            if t.arrow().or_else(|| t.sensors(&self.text)).is_some_and(|r| inside(r, x, y)) {
+                return Some(Hit::Open(n));
+            }
+            return Some(t.graphs().find(|(_, r)| inside(*r, x, y)).map_or(Hit::Tile(n), |(i, _)| Hit::Graph(n, i as u8)));
         }
-        if let Some(k) = overview::proc_lines(c).position(|(r, _, _)| inside(r, px, py)) {
-            return Some(Hit::Line(n as u8, k as u8));
-        }
-        (0..c.charts.len()).find(|&k| inside(c.chart_rect(k), px, py)).map(|k| Hit::Spark(n as u8, k as u8))
+        let mut rows = p.sections.iter().enumerate().flat_map(|(s, sec)| (0..sec.rows.len()).map(move |k| (s, k)));
+        rows.find(|(s, k)| p.proc_rect(*s, *k).is_some_and(|r| inside(r, x, y))).map(|(s, k)| Hit::Line(s as u8, k as u8))
     }
 
     /// The rectangle to repaint for hit `h` (window coordinates).
     fn rect_of(&self, h: Hit) -> Option<R> {
         let r = match h {
-            Hit::Tab(i) => tabs::rect(self.tabs_r, 2, i as usize),
-            Hit::Search | Hit::SearchClear => self.search_r?,
-            Hit::Tree | Hit::Refresh | Hit::Pause => self.bar.rect_of(h)?,
-            Hit::More => self.bar.more?,
-            Hit::MoreRow(i) => self.bar.menu_rows().find(|(_, k)| *k == i as usize)?.0,
+            Hit::Search | Hit::SearchClear if self.top.field.is_some() => self.top.field?,
+            Hit::Tab(_) | Hit::Search | Hit::SearchClear | Hit::Tree | Hit::Refresh | Hit::Pause | Hit::Back => self.top.rect_of(h)?,
+            Hit::More => self.top.bar.more?,
+            Hit::MoreRow(i) => self.top.bar.menu_rows().find(|(_, k)| *k == i as usize)?.0,
             Hit::DlgOk => self.ask.as_ref()?.dialog.ok_r,
             Hit::DlgCancel => self.ask.as_ref()?.dialog.cancel_r,
-            Hit::Modal | Hit::Spark(..) => return None,
-            Hit::Sensors(n) => {
-                let c = self.cards.get(n as usize)?;
-                self.ov_to_window(c.more_rect(&self.text)?)
+            Hit::Modal | Hit::Graph(..) | Hit::HeadGraph => return None,
+            // The arrow is all of a tile that its hover shows.
+            Hit::Tile(n) => self.ov_to_window(self.page.tiles.get(n as usize)?.arrow()?),
+            Hit::Open(n) => {
+                let t = self.page.tiles.get(n as usize)?;
+                self.ov_to_window(t.arrow().or_else(|| t.sensors(&self.text))?)
             }
-            Hit::Line(n, k) => {
-                let c = self.cards.get(n as usize)?;
-                self.ov_to_window(overview::proc_lines(c).nth(k as usize)?.0)
-            }
-            Hit::Col(_) | Hit::Row(_) | Hit::Back | Hit::End | Hit::Force => self.list_rect_of(h)?,
+            Hit::Line(n, k) => self.ov_to_window(self.page.proc_rect(n as usize, k as usize)?),
+            Hit::Col(_) | Hit::Row(_) | Hit::End | Hit::ProcMore => self.list_rect_of(h)?,
         };
         Some(inflate(r, 2.0))
     }
 
     fn ov_to_window(&self, r: R) -> R {
-        (r.0, r.1 + BAR - self.ov_scroll.offset(), r.2, r.3)
-    }
-
-    /// Marks `r` cut to the body (a part scrolled under the bar stays out).
-    pub fn mark_body(&self, cx: &mut Cx<Self>, r: R) {
-        let top = r.1.max(BAR);
-        if r.1 + r.3 > top {
-            cx.mark_area(self.id, (r.0, top, r.2, r.1 + r.3 - top));
-        }
+        (r.0, r.1 - self.ov_scroll.offset(), r.2, r.3)
     }
 
     pub fn mark_hit(&self, cx: &mut Cx<Self>, h: Hit) {
-        if let Some(r) = self.rect_of(h) {
-            if h.on_top() {
+        if let Some(mut r) = self.rect_of(h) {
+            if !h.on_top() && self.view == View::Processes {
+                // Cut to under the top: rows scroll away there.
+                let y = r.1.max(top::H);
+                r = (r.0, y, r.2, r.1 + r.3 - y);
+            }
+            if r.3 > 0.0 {
                 cx.mark_area(self.id, r);
-            } else {
-                self.mark_body(cx, r);
             }
         }
     }
 
-    fn set_spark(&mut self, cx: &mut Cx<Self>, s: Option<(usize, usize, usize)>) {
-        if self.spark == s {
+    /// Repaints the page after a scroll.
+    fn mark_page(&mut self, cx: &mut Cx<Self>) {
+        self.barred = self.bar();
+        cx.mark_area(self.id, self.body());
+    }
+
+    fn set_spot(&mut self, cx: &mut Cx<Self>, s: Option<Spot>) {
+        if self.spot == s {
             return;
         }
-        for (c, k, _) in [self.spark, s].into_iter().flatten() {
-            if let Some(r) = self.cards.get(c).and_then(|card| overview::tip_area(card, k)) {
-                self.mark_body(cx, self.ov_to_window(r));
+        for s in [self.spot, s].into_iter().flatten() {
+            if let Some(r) = overview::spot_area(&self.page, s.at) {
+                cx.mark_area(self.id, self.ov_to_window(r));
             }
         }
-        self.spark = s;
+        self.spot = s;
     }
 
     fn hover(&mut self, cx: &mut Cx<Self>, x: f32, y: f32) {
         self.pointer = (x, y);
-        let h = self.hit_at(x, y).filter(|h| *h != Hit::Modal);
-        let spark = match h {
-            Some(Hit::Spark(n, k)) => {
-                let (n, k) = (n as usize, k as usize);
-                let card = &self.cards[n];
-                let s = &self.series[card.charts[k].series as usize];
-                let body = self.body();
-                let r = card.chart_rect(k);
-                let _ = body;
-                chart::nearest(r, chart::SLOTS, s.len(), x).map(|j| (n, k, j))
+        if let Some((m, _)) = &mut self.menu {
+            if m.pointer(&self.text, x, y) {
+                let r = m.area();
+                cx.mark_area(self.id, r);
             }
+        }
+        let h = if self.menu.is_some() { None } else { self.hit_at(x, y).filter(|h| *h != Hit::Modal) };
+        let spot = match h {
+            Some(Hit::Graph(n, k)) => self.spot_at(Some((n as usize, k as usize))),
+            Some(Hit::HeadGraph) => self.spot_at(None),
             _ => None,
         };
-        self.set_spark(cx, spark);
-        let h = h.filter(|h| !matches!(h, Hit::Spark(..)));
+        self.set_spot(cx, spot);
+        // Over a graph its tile is still under the pointer.
+        let h = match h {
+            Some(Hit::Graph(n, _)) => Some(Hit::Tile(n)),
+            h => h.filter(|h| !h.graph()),
+        };
         for k in self.fx.hover(h) {
             self.mark_hit(cx, k);
         }
@@ -682,7 +707,7 @@ impl Monitor {
             Hit::Tab(_) => self.set_view(cx, View::Processes),
             Hit::Search => {
                 self.focus_search(cx, true);
-                if let Some(r) = self.search_r {
+                if let Some(r) = self.top.field {
                     let f = field::search_parts(r, !self.search.is_empty()).field;
                     self.search.click(&self.text, f, x, 13.5);
                     cx.mark_area(self.id, inflate(r, 2.0));
@@ -696,44 +721,43 @@ impl Monitor {
             Hit::Refresh => self.refresh_now(),
             Hit::Pause => self.set_paused(cx, !self.paused),
             Hit::More => {
-                let acts = self.actions();
-                if let Some(r) = self.bar.toggle_menu(&self.text, &acts, (self.w, self.h)) {
+                let pages = pages();
+                let fill = self.fill(&pages);
+                if let Some(r) = self.top.toggle_menu(&self.text, &fill, (self.w, self.h)) {
                     cx.mark_area(self.id, inflate(r, 14.0));
                 }
-                if self.bar.menu_open() {
+                if self.top.bar.menu_open() {
                     self.back.push(Layer::Menu);
                 } else {
                     self.back.remove(Layer::Menu);
                 }
             }
             Hit::MoreRow(i) => {
-                let acts = self.actions();
-                let chosen = self.bar.menu_action(&acts, i as usize);
+                let pages = pages();
+                let chosen = self.top.menu_action(&self.fill(&pages), i as usize);
                 self.close_menu(cx);
                 if let Some(a) = chosen {
                     self.press(cx, a, x);
                 }
             }
-            Hit::Sensors(_) => {
-                self.all_sensors = !self.all_sensors;
+            Hit::Open(n) => {
+                let Some(kind) = self.page.tiles.get(n as usize).map(|t| t.kind) else { return };
+                match self.open.iter().position(|k| *k == kind) {
+                    Some(i) => _ = self.open.swap_remove(i),
+                    None => self.open.push(kind),
+                }
+                self.spot = None;
                 self.rebuild();
                 self.layout();
                 cx.mark_area(self.id, self.body());
             }
             Hit::Line(n, k) => {
-                let hit = self.cards.get(n as usize).and_then(|c| overview::proc_lines(c).nth(k as usize)).map(|(_, p, s)| (p, s));
+                let hit = self.page.sections.get(n as usize).and_then(|s| s.rows.get(k as usize)).map(|p| (p.pid, p.start));
                 if let Some((pid, start)) = hit {
                     self.open_process(cx, pid, start);
                 }
             }
-            Hit::Col(i) => {
-                let col = self.lay.cols[i as usize].0;
-                self.sort = self.sort.press(col);
-                self.save_prefs();
-                self.rebuild_rows();
-                self.layout();
-                cx.mark_area(self.id, self.body());
-            }
+            Hit::Col(i) => self.sort_by(cx, self.lay.cols[i as usize].0),
             Hit::Row(i) => {
                 let p = self.rows.get(i as usize).and_then(|r| self.snap.as_ref().map(|s| (s.processes[r.0].pid, s.processes[r.0].start)));
                 if let Some((pid, start)) = p {
@@ -742,10 +766,15 @@ impl Monitor {
             }
             Hit::Back => self.pane_back(cx),
             Hit::End => self.ask_end(cx, Sig::Term),
-            Hit::Force => self.ask_end(cx, Sig::Kill),
+            Hit::ProcMore => {
+                if self.current().is_some_and(|p| p.protected.is_none()) {
+                    let at = self.list_rect_of(Hit::ProcMore);
+                    self.open_menu(cx, MenuFor::Process, at);
+                }
+            }
             Hit::DlgOk => self.answer(cx, true),
             Hit::DlgCancel => self.answer(cx, false),
-            Hit::Spark(..) | Hit::Modal => {}
+            Hit::Tile(_) | Hit::Graph(..) | Hit::HeadGraph | Hit::Modal => {}
         }
     }
 
@@ -757,19 +786,20 @@ impl Monitor {
         }
         let th = theme::current();
         lite_ui::glass::fill_window(cv, th.color("palette.panel"));
-        let body = self.body();
-        if cv.visible(body.0, body.1, body.2, body.3) {
-            match self.view {
-                View::Overview => self.paint_overview(cv),
-                View::Processes => self.paint_processes(cv),
-            }
+        match self.view {
+            View::Overview => self.paint_overview(cv),
+            View::Processes => self.paint_processes(cv),
         }
-        self.paint_bar(cv);
-        // The More menu, the toast and the dialog are over everything.
-        if self.bar.menu_open() {
-            let acts = self.actions();
+        self.paint_top(cv);
+        // The menus, the toast and the dialog are over everything.
+        if self.top.bar.menu_open() {
+            let pages = pages();
+            let fill = self.fill(&pages);
             let fx = &self.fx;
-            self.bar.paint_menu(cv, &mut self.text, &acts, |i| fx.get(Hit::MoreRow(i as u8)));
+            self.top.paint_menu(cv, &mut self.text, &fill, |i| fx.get(Hit::MoreRow(i as u8)));
+        }
+        if let Some((m, _)) = &self.menu {
+            m.paint(cv, &mut self.text);
         }
         self.toast.paint(cv, &mut self.text);
         if let Some(a) = &self.ask {
@@ -778,53 +808,34 @@ impl Monitor {
         }
     }
 
-    fn paint_bar(&mut self, cv: &mut Canvas) {
-        if !cv.visible(0.0, 0.0, self.w, BAR) {
+    fn paint_top(&mut self, cv: &mut Canvas) {
+        if !cv.visible(0.0, 0.0, self.w, top::H) {
             return;
         }
-        let th = theme::current();
-        fill_rect(cv, 0.0, 0.0, self.w, BAR, th.color("palette.panel"));
-        fill_rect(cv, 0.0, BAR - 1.0, self.w, 1.0, th.color("control.separator"));
-        let tabs = self.tabs();
-        let sel = if self.view == View::Overview { 0 } else { 1 };
+        let pages = pages();
+        let fill = self.fill(&pages);
+        let bar = self.bar();
+        let busy = self.snap.as_ref().filter(|_| bar).map(|s| format!("{} {}%", i18n::t("plugin.monitor.col.cpu"), model::number(s.cpu.usage, 0, self.loc)));
         let fx = &self.fx;
-        tabs::paint(cv, &mut self.text, self.tabs_r, &tabs, sel, self.tab_labels, |i| fx.get(Hit::Tab(i as u8)));
-        if let Some(r) = self.search_r {
-            // Cut to the pill: a long placeholder stays out of the buttons beside it.
-            let (text, search) = (&mut self.text, &self.search);
-            clipped(cv, r, |cv| {
-                field::search_bar(cv, text, r, search, i18n::t("plugin.monitor.search"), fx.get(Hit::Search), fx.get(Hit::SearchClear));
-            });
+        self.top.paint(cv, &mut self.text, &fill, busy.as_deref().map(|title| Mini { picture: None, title }), bar, |h| fx.get(h), fx.get(Hit::More));
+        if let Some(r) = self.top.field {
+            field::search_bar(cv, &mut self.text, r, &self.search, i18n::t("plugin.monitor.search"), fx.get(Hit::Search), fx.get(Hit::SearchClear));
         }
-        let acts = self.actions();
-        self.bar.paint(cv, &mut self.text, &acts, |h| fx.get(h), fx.get(Hit::More));
     }
 
     fn paint_overview(&mut self, cv: &mut Canvas) {
-        let body = self.body();
         let off = self.ov_scroll.offset();
-        let th = theme::current();
         if self.snap.is_none() {
+            lite_ui::head::tone_down(cv, (0.0, 0.0, self.w, 330.0));
             let a = feedback::spinner_angle(self.started.elapsed());
-            feedback::spinner(cv, self.w / 2.0, body.1 + 40.0 + 11.0, 22.0, a, th.color("palette.muted"));
+            feedback::spinner(cv, self.w / 2.0, SPINNER_Y, 22.0, a, theme::current().color("palette.muted"));
             return;
         }
-        let lk = overview::Look::read();
-        let (cards, series, text, fx, spark, loc) = (&self.cards, &self.series, &mut self.text, &self.fx, self.spark, self.loc);
-        clipped(cv, body, |cv| {
-            cv.shifted(0.0, body.1 - off, |cv| {
-                for (n, c) in cards.iter().enumerate() {
-                    let cross = spark.filter(|(i, _, _)| *i == n).map(|(_, k, j)| (k, j));
-                    overview::paint(cv, text, c, series, &lk, |k| fx.get(Hit::Line(n as u8, k as u8)), fx.get(Hit::Sensors(n as u8)), cross);
-                }
-                if let Some((n, k, j)) = spark {
-                    if let Some(c) = cards.get(n) {
-                        overview::paint_tip(cv, text, c, series, k, j, loc);
-                    }
-                }
-            });
-        });
-        self.ov_scroll.paint_bar(cv, body);
+        let fx = &self.fx;
+        let hover = Hover { tile: |n| fx.get(Hit::Tile(n)), open: |n| fx.get(Hit::Open(n)), proc: |n, k| fx.get(Hit::Line(n, k)) };
+        overview::paint(cv, &mut self.text, &self.page, -off, &self.series, &hover, self.spot, self.loc);
+        let y = if self.barred { top::H } else { 0.0 };
+        self.ov_scroll.paint_bar(cv, (0.0, y, self.w, self.h - y));
     }
 
     fn tick_marks(&mut self, cx: &mut Cx<Self>) {
@@ -834,7 +845,7 @@ impl Monitor {
             self.mark_hit(cx, h);
         }
         if self.ov_scroll.running() && self.view == View::Overview {
-            cx.mark_area(self.id, self.body());
+            self.mark_page(cx);
         }
         if self.view == View::Processes {
             self.tick_list(cx);
@@ -843,18 +854,68 @@ impl Monitor {
 }
 
 impl Monitor {
-    /// The top bar's window menu: the two views, then the bar's actions.
-    fn menu_list(&self) -> Vec<(Hit, lite_ui::chrome::MenuEntry)> {
-        let shown = if self.view == View::Overview { 0 } else { 1 };
-        let mut v = lite_ui::chrome::from_tabs(&self.tabs(), shown, |i| Hit::Tab(i as u8));
-        v.extend(lite_ui::chrome::from_actions(&self.actions()));
-        use lite_ui::chrome::{Spot, Title};
-        lite_ui::chrome::arrange(v, |h| match h {
-            Hit::Refresh => Spot::new(Title::View).keys("F5").line(),
+    /// The top bar's window menu: the two views, their actions, the order of the list.
+    fn menu_list(&self) -> Vec<(MenuKey, chrome::MenuEntry)> {
+        use lite_ui::chrome::{MenuEntry, Spot, Title};
+        let pages = pages();
+        let mut v: Vec<(MenuKey, MenuEntry)> = pages.iter().enumerate().map(|(i, &(h, name, icon))| (MenuKey::Do(h), MenuEntry::section(0, name, Some(icon), (self.view == View::Processes) == (i == 1)))).collect();
+        v.extend(chrome::from_actions(&self.fill(&pages).actions).into_iter().map(|(h, e)| (MenuKey::Do(h), e)));
+        if self.view == View::Processes {
+            v.extend(Col::ALL.map(|c| (MenuKey::Sort(c), MenuEntry::action(0, &i18n::tf("plugin.monitor.sortBy", &[("col", c.label())]), None).on(self.sort.col == c))));
+        }
+        chrome::arrange(v, |k| match k {
+            MenuKey::Do(Hit::Refresh) => Spot::new(Title::View).keys("F5").line(),
+            MenuKey::Sort(Col::Name) => Spot::new(Title::View).line(),
             _ => Spot::new(Title::View),
         })
     }
+
+    /// `debug ...` for the screenshot tests.
+    fn debug(&mut self, cx: &mut Cx<Self>, d: &str) {
+        let (verb, arg) = d.split_once(' ').unwrap_or((d, ""));
+        match verb {
+            "hits" => lite_ui::hitmap::print(APP, self.w, self.h, |x, y| self.hit_at(x, y)),
+            "view" => self.set_view(cx, if arg == "processes" { View::Processes } else { View::Overview }),
+            "open" => {
+                // By its name, or the first one.
+                let found = self.snap.as_ref().and_then(|s| s.processes.iter().find(|p| p.name == arg).or(s.processes.first()).map(|p| (p.pid, p.start)));
+                if let Some((pid, start)) = found {
+                    self.open_process(cx, pid, start);
+                }
+            }
+            "scroll" => {
+                if self.ov_scroll.by(arg.parse().unwrap_or(400.0)) {
+                    self.mark_page(cx);
+                }
+            }
+            "click" | "rclick" | "move" => {
+                let mut at = arg.split_whitespace().filter_map(|v| v.parse::<f32>().ok());
+                let (Some(x), Some(y)) = (at.next(), at.next()) else { return };
+                self.hover(cx, x, y);
+                if verb != "move" {
+                    let button = if verb == "click" { BTN_LEFT } else { BTN_RIGHT };
+                    self.pointer(cx, self.id, Pointer::Press { button, x, y });
+                }
+            }
+            _ => {}
+        }
+    }
 }
+
+/// What a row of the top bar's window menu does.
+#[derive(Clone, Copy)]
+enum MenuKey {
+    Do(Hit),
+    Sort(Col),
+}
+
+/// The two pages, for the strip of the window's top.
+fn pages() -> [(Hit, &'static str, &'static str); 2] {
+    [(Hit::Tab(0), i18n::t("plugin.monitor.overview"), "ui/speed"), (Hit::Tab(1), i18n::t("plugin.monitor.processes"), "ui/list")]
+}
+
+/// The middle of what turns until the first reading is there.
+const SPINNER_Y: f32 = 160.0;
 
 impl App for Monitor {
     fn window_menu(&self, _id: Id) -> Vec<lite_ui::chrome::MenuEntry> {
@@ -862,10 +923,12 @@ impl App for Monitor {
     }
 
     fn window_menu_run(&mut self, cx: &mut Cx<Self>, _id: Id, action: u32) {
-        if let Some(hit) = lite_ui::chrome::pick(self.menu_list(), action) {
-            self.press(cx, hit, 0.0);
-            cx.mark(self.id);
+        match chrome::pick(self.menu_list(), action) {
+            Some(MenuKey::Do(hit)) => self.press(cx, hit, 0.0),
+            Some(MenuKey::Sort(c)) => self.sort_by(cx, c),
+            None => return,
         }
+        cx.mark(self.id);
     }
 
     fn paint(&mut self, _id: Id, cv: &mut Canvas) {
@@ -891,7 +954,8 @@ impl App for Monitor {
         if let Some(a) = &mut self.ask {
             a.dialog.layout(&self.text, self.w, self.h);
         }
-        self.bar.close_menu();
+        self.top.bar.close_menu();
+        self.menu = None;
         self.back.remove(Layer::Menu);
         self.layout();
     }
@@ -901,6 +965,8 @@ impl App for Monitor {
         if msg == "refresh" || msg == "show" {
             self.refresh_now();
             cx.mark(self.id);
+        } else if let Some(d) = msg.strip_prefix("debug ") {
+            self.debug(cx, d);
         }
     }
 
@@ -913,7 +979,7 @@ impl App for Monitor {
         match ev {
             Pointer::Enter { x, y } | Pointer::Motion { x, y } => self.hover(cx, x, y),
             Pointer::Leave => {
-                self.set_spark(cx, None);
+                self.set_spot(cx, None);
                 for k in self.fx.hover(None) {
                     self.mark_hit(cx, k);
                 }
@@ -924,30 +990,44 @@ impl App for Monitor {
                     cx.mark(id);
                     return;
                 }
-                if self.bar.menu_open() && !self.bar.menu_contains(x, y) {
+                if let Some((m, _)) = &mut self.menu {
+                    match m.click(&self.text, x, y) {
+                        Click::Item(i) => self.menu_did(cx, i),
+                        Click::Inside => {}
+                        Click::Outside => self.close_menu(cx),
+                    }
+                    return;
+                }
+                if self.top.bar.menu_open() && !self.top.bar.menu_contains(x, y) {
                     self.close_menu(cx);
                     return;
                 }
                 match self.hit_at(x, y) {
                     Some(Hit::Modal) => {}
-                    Some(h) => self.press(cx, h, x),
-                    None if y < BAR => {
+                    Some(h) if h != Hit::HeadGraph || y >= top::H => self.press(cx, h, x),
+                    None | Some(Hit::HeadGraph) if y < top::H => {
                         self.focus_search(cx, false);
                         cx.begin_move(id);
                     }
-                    None => self.focus_search(cx, false),
+                    _ => self.focus_search(cx, false),
+                }
+            }
+            // The order of the list has more choices than it has columns.
+            Pointer::Press { button: BTN_RIGHT, x, y } => {
+                if matches!(self.hit_at(x, y), Some(Hit::Col(_))) {
+                    self.open_menu(cx, MenuFor::Sort, None);
                 }
             }
             Pointer::Scroll { dy } => {
-                if self.ask.is_some() || self.bar.menu_open() {
+                if self.ask.is_some() || self.top.bar.menu_open() || self.menu.is_some() {
                     return;
                 }
                 let (x, y) = self.pointer;
                 match self.view {
                     View::Overview => {
-                        if inside(self.body(), x, y) && self.ov_scroll.by(dy) {
-                            self.set_spark(cx, None);
-                            cx.mark_area(id, self.body());
+                        if self.ov_scroll.by(dy) {
+                            self.spot = None;
+                            self.mark_page(cx);
                         }
                     }
                     View::Processes => self.scroll_list(cx, x, y, dy),
@@ -963,6 +1043,17 @@ impl App for Monitor {
                 keys::code::ESC => self.answer(cx, false),
                 keys::code::ENTER => self.answer(cx, true),
                 _ => {}
+            }
+            return;
+        }
+        if let Some((m, _)) = &mut self.menu {
+            match m.key(&self.text, &k) {
+                Nav::Item(i) => self.menu_did(cx, i),
+                Nav::Close => self.close_menu(cx),
+                _ => {
+                    let r = m.area();
+                    cx.mark_area(self.id, r);
+                }
             }
             return;
         }
@@ -984,7 +1075,7 @@ impl App for Monitor {
             match self.search.key(k) {
                 FieldEvent::Changed => return self.search_changed(cx),
                 FieldEvent::Moved => {
-                    if let Some(r) = self.search_r {
+                    if let Some(r) = self.top.field {
                         cx.mark_area(self.id, inflate(r, 2.0));
                     }
                     return;
@@ -999,12 +1090,8 @@ impl App for Monitor {
                 Some(Layer::Menu) => self.close_menu(cx),
                 Some(Layer::Search) => {
                     self.search.focused = false;
-                    if !self.search.is_empty() {
-                        self.search.set("");
-                        self.search_changed(cx);
-                    } else if let Some(r) = self.search_r {
-                        cx.mark_area(self.id, inflate(r, 2.0));
-                    }
+                    self.search.set("");
+                    self.search_changed(cx);
                 }
                 Some(Layer::Detail) => self.pane_back(cx),
                 None => {}
@@ -1025,8 +1112,7 @@ impl App for Monitor {
         }
         if self.snap.is_none() && self.view == View::Overview && !pending && self.w > 0.0 {
             // The spinner turns while the first reading's baseline runs.
-            let body = self.body();
-            cx.mark_area(self.id, (self.w / 2.0 - 14.0, body.1 + 37.0, 28.0, 28.0));
+            cx.mark_area(self.id, (self.w / 2.0 - 14.0, SPINNER_Y - 14.0, 28.0, 28.0));
         }
         if self.toast.expire(now) {
             if let Some(r) = self.toast.rect {
@@ -1096,7 +1182,6 @@ fn main() {
         std::process::exit(mcp::run());
     }
     lite_core::theme::init();
-    theme::register(KEYS);
     i18n::load(APP, include_str!("../i18n/en.json"));
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("--widgets") {
@@ -1110,8 +1195,9 @@ fn main() {
     let (view, sort, tree) = load_prefs();
     app::run(APP, |cx: &mut Cx<Monitor>| {
         let title = i18n::t("plugin.monitor.title").to_string();
-        let id = cx.open_window(WindowSpec { app_id: APP, title, size: (860, 600), min_size: (320, 400) });
-        cx.set_window_controls(id, Some(BAR / 2.0));
+        let id = cx.open_window(WindowSpec { app_id: APP, title, size: (980, 640), min_size: (320, 400) });
+        cx.set_window_controls(id, Some(top::CY));
+        cx.set_tint(id, Some(OWN));
         let mut search = TextField::new("");
         search.max_len = 200;
         Monitor {
@@ -1131,24 +1217,23 @@ fn main() {
             want_frame: Cell::new(false),
             waiting: false,
             started: Instant::now(),
-            cards: Vec::new(),
-            ov_h: 0.0,
+            page: Page::default(),
             ov_scroll: Scroll::default(),
-            series: std::array::from_fn(|_| Series::new(chart::SLOTS)),
-            all_sensors: false,
-            spark: None,
+            series: std::array::from_fn(|_| Series::new(overview::SLOTS)),
+            open: Vec::new(),
+            spot: None,
+            barred: false,
             rows: Vec::new(),
             list_scroll: Scroll::default(),
             detail_scroll: Scroll::default(),
             selected: None,
-            panes: PaneStack::new(&[Pane::List, Pane::Detail]),
-            kv: KeyValue::default(),
+            panes: PaneStack::new(&[Pane::List, Pane::Detail]).max_width(chrome::NARROW),
+            trails: model::Trails::default(),
+            trail: Series::new(model::TRAIL),
             lay: list::Lay::default(),
             empty: Empty::default(),
-            tabs_r: (0.0, 0.0, 0.0, 0.0),
-            tab_labels: true,
-            search_r: None,
-            bar: Toolbar::new(Align::End),
+            top: Top::default(),
+            menu: None,
             fx: Fades::default(),
             fx_running: false,
             pointer: (0.0, 0.0),

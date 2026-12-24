@@ -105,5 +105,12 @@
   "plugin.monitor.widget.disk": "Diska",
   "plugin.monitor.widget.battery": "Batterija",
   "plugin.monitor.widget.gpu": "GPU",
-  "lite.monitor.cancel": "Ikkanċella"
+  "lite.monitor.cancel": "Ikkanċella",
+  "lite.monitor.cores": "{n} cores",
+  "lite.monitor.load": "tagħbija {n}",
+  "lite.monitor.running": "Ilu jaħdem {time}",
+  "lite.monitor.details": "Dettalji",
+  "lite.monitor.more": "Aktar",
+  "lite.monitor.back": "Lura",
+  "lite.monitor.sort": "Issortja skont"
 }

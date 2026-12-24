@@ -172,5 +172,14 @@
   "plugin.feeds.date.year": "{year} m. {month} {day} d.",
   "plugin.feeds.date.full": "{year} m. {month} {day} d. {time}",
   "plugin.feeds.settings.loadImages": "Rodyti paveikslėlius straipsniuose",
-  "plugin.feeds.settings.loadImagesHint": "Paveikslėliai įkeliami iš svetainių, kurios taip mato, kad skaitote"
+  "plugin.feeds.settings.loadImagesHint": "Paveikslėliai įkeliami iš svetainių, kurios taip mato, kad skaitote",
+  "lite.feeds.foryou": "Jums",
+  "lite.feeds.sources": "Šaltiniai",
+  "lite.feeds.saved": "Išsaugoti",
+  "lite.feeds.back": "Atgal",
+  "lite.feeds.topics": "Temos",
+  "lite.feeds.age.minutes": "{n} min.",
+  "lite.feeds.age.hours": "{n} val.",
+  "lite.feeds.age.yesterday": "vakar",
+  "lite.feeds.age.days": "{n} d."
 }

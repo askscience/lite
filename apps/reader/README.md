@@ -20,15 +20,27 @@ FILE.pdf` and `FILE.txt` work: a PDF asks whether to convert it to text
 
 ## The window
 
-- **Library**: covers in a grid (decoded on a worker thread, cached on disk
-  in `~/.cache/lite/reader` at the size shown), a coloured placeholder with
-  initials when a book has none, the format badge, the progress line or
-  Finished. Filters (all, reading, finished, and papers when there are any),
-  search by title and author, sort (recent, title, author, added), Import
-  (file chooser: the file is copied into `~/Books`), Rescan. The card menu:
-  open, mark finished, original PDF (reflowed papers), show in Files, remove
-  from the library, delete the file. The library folders are scanned at start,
-  on Rescan and when the window gets the focus (at most every 5 minutes).
+- **Library**: the book being read is the head of the page: its cover, title,
+  author and chapter, how far it is and the hours left, with Continue, Contents
+  and Read aloud. The other books are cards with their covers (decoded on a
+  worker thread, cached on disk in `~/.cache/lite/reader` at the size shown; a
+  book without one has a colour of its own), with New, the percentage or
+  Finished, and the format when it is not EPUB. The button beside the title has
+  the filters (all, reading, finished, and papers when there are any), the order
+  (recent, title, author, added) and the rescan; search is by title and author,
+  the plus imports (file chooser: the file is copied into `~/Books`). The card
+  menu: open, mark finished, original PDF (reflowed papers), show in Files,
+  remove from the library, delete the file; a right click on the head has it
+  too. The library folders are scanned at start, on a rescan and when the window
+  gets the focus (at most every 5 minutes).
+- **Store**: Project Gutenberg (its lists, in the desktop's language or in all),
+  Standard Ebooks (the newest releases), arXiv (by category) and OPDS catalogues
+  the user adds with the plus (address, and a name and password for those that
+  ask). No source is chosen beforehand, and nothing is asked over the network
+  before one is. A press on a book downloads it into `~/Books` and opens it; the
+  right click also has its page and, for a paper, its BibTeX.
+- **Reading aloud**: from the page shown, by lite-voice, one passage after the
+  other; the pages turn with the voice. A page turned by hand ends it.
 - **Reading**: paginated (one column, two when the page is wide, like
   LiteAura's spread) or scrolling (a 44em column). Click or tap the left 30%
   for the previous page, the right 30% for the next; wheel, arrows, Page

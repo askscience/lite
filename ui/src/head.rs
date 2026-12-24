@@ -267,6 +267,19 @@ impl Head {
         (self.x, top.round(), self.w, self.h)
     }
 
+    /// Changes the large figure without laying the head out again (a clock that runs):
+    /// the area to paint, for a head with its top at `top`. `None`: there is no figure.
+    pub fn set_figure(&mut self, m: &impl Metrics, top: f32, figure: &str) -> Option<R> {
+        let (x, tw) = self.text;
+        let (y, size, shown, _) = self.figure.as_mut()?;
+        let old = m.width(shown, *size, Weight::Light);
+        shown.clear();
+        shown.push_str(figure);
+        let w = old.max(m.width(shown, *size, Weight::Light)).min(tw);
+        // Light figures stand a little out of their line.
+        Some((x - 4.0, top + *y - 4.0, w + 8.0, *size + 8.0))
+    }
+
     /// Paints it with a live graph as its ground ([`Kind::Plain`]): `s` on a scale of
     /// `max`, coming out of the page's tone beside the texts. A new value costs the
     /// head's own area.

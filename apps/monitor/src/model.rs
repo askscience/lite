@@ -102,6 +102,16 @@ pub fn mhz(v: Option<f64>, l: Locale) -> String {
     }
 }
 
+/// A clock in as few digits as it is read with: "3,4 GHz".
+pub fn clock(m: f64, l: Locale) -> String {
+    if m >= 1000.0 { format!("{} GHz", number(m / 1000.0, 1, l)) } else { mhz(Some(m), l) }
+}
+
+/// A temperature where it is clear what it is: "58°".
+pub fn degrees(c: f64, l: Locale) -> String {
+    format!("{}°", number(c, 0, l))
+}
+
 pub fn temp(c: f64, l: Locale) -> String {
     format!("{} °C", number(c, 0, l))
 }
@@ -188,6 +198,58 @@ pub fn protected_text(code: &str) -> &'static str {
 }
 
 // ---------- Processes ----------
+
+/// The letter that stands for a process: Lite's own programs by their second word.
+pub fn letter(name: &str) -> String {
+    lite_ui::parts::letter_of(name.strip_prefix("lite-").unwrap_or(name))
+}
+
+/// How long a process has run, from its start (in clock ticks after boot) and the uptime.
+pub fn age(start: u64, ticks: f64, uptime: f64) -> String {
+    minutes(((uptime - start as f64 / ticks.max(1.0)).max(0.0) / 60.0).floor())
+}
+
+/// Readings of each process's CPU the detail can draw.
+pub const TRAIL: usize = 30;
+
+/// The CPU of every process over the last readings, so that the graph of one that is
+/// opened is there at once. About 150 bytes each.
+#[derive(Default)]
+pub struct Trails {
+    all: HashMap<(i32, u64), Trail>,
+    reading: u32,
+}
+
+struct Trail {
+    cpu: [f32; TRAIL],
+    /// Where the next one goes, and how many there are.
+    at: u8,
+    n: u8,
+    seen: u32,
+}
+
+impl Trails {
+    pub fn add(&mut self, all: &[ProcInfo]) {
+        self.reading = self.reading.wrapping_add(1);
+        for p in all {
+            let t = self.all.entry((p.pid, p.start)).or_insert(Trail { cpu: [0.0; TRAIL], at: 0, n: 0, seen: 0 });
+            t.cpu[t.at as usize] = p.cpu as f32;
+            t.at = (t.at + 1) % TRAIL as u8;
+            t.n = (t.n + 1).min(TRAIL as u8);
+            t.seen = self.reading;
+        }
+        let now = self.reading;
+        self.all.retain(|_, t| t.seen == now);
+    }
+
+    /// The readings of one, oldest first.
+    pub fn of(&self, pid: i32, start: u64) -> impl Iterator<Item = f32> + '_ {
+        self.all.get(&(pid, start)).into_iter().flat_map(|t| {
+            let first = (t.at as usize + TRAIL - t.n as usize) % TRAIL;
+            (0..t.n as usize).map(move |i| t.cpu[(first + i) % TRAIL])
+        })
+    }
+}
 
 /// The columns of the process list, also its sort keys.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -412,6 +474,30 @@ mod tests {
         assert_eq!(temp(54.6, it), "55 °C");
         assert_eq!(minutes(42.0), "42 min");
         assert_eq!(minutes(65.0), "1 h 05");
+    }
+
+    #[test]
+    fn short_figures() {
+        let it = Locale::of("it");
+        assert_eq!(clock(3400.0, it), "3,4 GHz");
+        assert_eq!(clock(650.0, it), "650 MHz");
+        assert_eq!(degrees(57.6, it), "58°");
+        assert_eq!(letter("lite-browser"), "B");
+        assert_eq!(letter("sshd"), "S");
+        assert_eq!(age(6_000, 100.0, 7_320.0), "2 h 01");
+        assert_eq!(age(9_999_999, 100.0, 10.0), "0 min");
+    }
+
+    #[test]
+    fn trails_follow_the_processes_there_are() {
+        let mut t = Trails::default();
+        for i in 0..TRAIL + 5 {
+            t.add(&[p(1, 0, "a", i as f64, 0), p(2, 0, "b", 1.0, 0)]);
+        }
+        let a: Vec<f32> = t.of(1, 1).collect();
+        assert_eq!((a.len(), a[0], a[TRAIL - 1]), (TRAIL, 5.0, (TRAIL + 4) as f32));
+        t.add(&[p(1, 0, "a", 0.0, 0)]);
+        assert_eq!(t.of(2, 1).count(), 0);
     }
 
     #[test]

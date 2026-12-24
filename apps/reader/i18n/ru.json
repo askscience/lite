@@ -292,5 +292,18 @@
   "plugin.reader.widget.continue": "Продолжить чтение",
   "plugin.reader.widget.empty": "Нет начатой книги",
   "plugin.reader.widget.openLibrary": "Открыть библиотеку",
-  "plugin.reader.widget.unavailable": "Читалка недоступна"
+  "plugin.reader.widget.unavailable": "Читалка недоступна",
+  "lite.reader.library": "Библиотека",
+  "lite.reader.store": "Магазин",
+  "lite.reader.now": "Вы читаете",
+  "lite.reader.yours": "Ваша библиотека",
+  "lite.reader.continue": "Продолжить",
+  "lite.reader.new": "Новая",
+  "lite.reader.chapterOf": "глава {n} из {total}",
+  "lite.reader.minutes": "около {count} мин",
+  "lite.reader.hours.one": "около {count} часа",
+  "lite.reader.hours.few": "около {count} часов",
+  "lite.reader.hours.many": "около {count} часов",
+  "lite.reader.hours.other": "около {count} часа",
+  "lite.reader.back": "Назад"
 }
