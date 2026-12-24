@@ -521,8 +521,11 @@ impl Surface {
                 self.paint_area(*d, &mut paint);
             }
             // A page that went further than its pixels (a step nobody marked) is painted whole.
-            for p in panes.iter().filter(|p| motion::went_on(p, &merged, self.s)) {
+            for p in &panes {
                 let s = self.s;
+                if !motion::went_on(p, &merged, s) {
+                    continue;
+                }
                 if let Some(d) = IRect::cover((p.view.0 * s, p.view.1 * s, p.view.2 * s, p.view.3 * s), self.dw, self.dh) {
                     self.paint_area(d, &mut paint);
                     add_area(&mut merged, d);
