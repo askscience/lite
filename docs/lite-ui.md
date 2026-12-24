@@ -22,7 +22,7 @@ a new program can use it without lite-core.
 | `chrome` | a window's controls (LiteAura's `.tile-header-controls`): Close and Full screen at the left of the header, `INSET` (where the app's own header starts), `rect`, `hit`, `paint`; the window menu the top bar shows (`MenuEntry`, `from_actions`, `from_tabs`, `from_menu`, `numbered`, `pick`, the `app-menu` messages) and its strings in 26 languages ([Window controls](#window-controls)) |
 | `menu` | `Select` (the closed control, `lead` room for an icon: its label cut before the chevron, open, hovered, disabled, small) and `Menu`, its drop-down list with the check on the chosen item (also an action menu with icons); `ContextMenu`, a right-click menu with a heading, separators, check marks, disabled rows and submenus; `Menu::open_choices` and `paint_choices` give every item an icon |
 | `assistant` | `Assistant`, the assistant's look everywhere: a field of dots with a wave through it, calm at rest and full at work, its states (`Voice`) and its `Gestures` (tap, double tap, long press with LiteAura's timings) ([assistant](#assistant)) |
-| `tone` | the tone of the window in use, for the dock and the bar: `Follower`, `ask`, `parse`; the runtime answers for every app ([Tone](#tone)) |
+| `tone` | the tone of the window in use, for the dock, the launcher and the menus of the bar: `Follower`, `ask`, `parse`; the runtime answers for every app ([Tone](#tone)) |
 | `datepicker` | `DatePicker`, a month calendar (Monday first, or any `first_weekday`), and `Date`, a small calendar date |
 | `chipstrip` | `ChipStrip`: a row of chips that never wraps; wider than its row it scrolls sideways (wheel, drag past `SLOP` (8 px; a row that fits never drags, so a wobbly click is still a click), `reveal`) and `paint_fades` fades the edge with more (LiteAura's `.music-chips--scroll`); chips act on release unless the row was dragged |
 | `pinned` | tags, categories and topics (`Pinned`): one button that opens a menu with all of them (a card, a sheet in a narrow window; grouped, with a search), each with a pin; the pinned ones and the one in use in a single line of chips; `Pins`, the file they are kept in, and `tool`, the MCP tool that lists and changes them. See [Tags](#pinned) |
@@ -577,7 +577,7 @@ size)` is where a browser puts a line, for a box taken from the design.
 
 ### Tone
 
-What lies beside the window in use (the dock, the top bar) can stand in its tone. An app
+What lies beside the window in use (the dock, the launcher, the menus of the bar) can stand in its tone. An app
 does nothing for it: `cx.set_tint` is all, and the runtime tells who asks, on the app's
 socket ([messages.md](messages.md#the-tone-of-a-window)). The side that asks keeps a
 `tone::Follower`:

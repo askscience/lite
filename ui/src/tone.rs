@@ -1,4 +1,4 @@
-//! The color of the window in use, for what lies beside it (the dock, the top bar).
+//! The color of the window in use, for what lies beside it (the dock, the launcher, the menus of the bar).
 //!
 //! A Lite window wears the hue of what it shows ([`crate::tint`]). Another program of
 //! the shell that wants to stand in the same tone asks the app of the focused window,
