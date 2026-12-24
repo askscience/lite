@@ -87,5 +87,15 @@
   "voice.recognitionFailed": "Speech recognition failed",
   "voice.playbackUnavailable": "Voice playback unavailable",
   "voice.unavailable": "Voice unavailable. You can still tap to type",
-  "common.downloadingModel": "Downloading the {model} model… {percent}%"
+  "common.downloadingModel": "Downloading the {model} model… {percent}%",
+  "lite.chat.search": "Search chats",
+  "lite.chat.attach": "Attach files",
+  "lite.chat.dock": "Keep at the side",
+  "lite.chat.day.today": "Today",
+  "lite.chat.day.yesterday": "Yesterday",
+  "lite.chat.day.week": "This week",
+  "lite.chat.day.earlier": "Earlier",
+  "lite.chat.back": "Back",
+  "lite.chat.delete_chat": "Delete chat",
+  "lite.chat.nothing_found": "Nothing found"
 }

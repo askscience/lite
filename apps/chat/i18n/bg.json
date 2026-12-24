@@ -87,5 +87,15 @@
   "voice.recognitionFailed": "Разпознаването на реч не успя",
   "voice.playbackUnavailable": "Възпроизвеждането на глас е недостъпно",
   "voice.unavailable": "Гласът е недостъпен. Все още можете да докоснете, за да пишете",
-  "common.downloadingModel": "Изтегляне на модела {model}… {percent}%"
+  "common.downloadingModel": "Изтегляне на модела {model}… {percent}%",
+  "lite.chat.search": "Търсене в чатовете",
+  "lite.chat.attach": "Прикачване на файлове",
+  "lite.chat.dock": "Закачване отстрани",
+  "lite.chat.day.today": "Днес",
+  "lite.chat.day.yesterday": "Вчера",
+  "lite.chat.day.week": "Тази седмица",
+  "lite.chat.day.earlier": "По-рано",
+  "lite.chat.back": "Назад",
+  "lite.chat.delete_chat": "Изтрий чата",
+  "lite.chat.nothing_found": "Нищо не е намерено"
 }

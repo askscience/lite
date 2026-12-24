@@ -93,5 +93,15 @@
   "voice.recognitionFailed": "Prepoznavanje govora ni uspelo",
   "voice.playbackUnavailable": "Predvajanje glasu ni na voljo",
   "voice.unavailable": "Glas ni na voljo. Z enim dotikom lahko še vedno tipkate",
-  "common.downloadingModel": "Prenašanje modela {model}… {percent}%"
+  "common.downloadingModel": "Prenašanje modela {model}… {percent}%",
+  "lite.chat.search": "Išči po klepetih",
+  "lite.chat.attach": "Pripni datoteke",
+  "lite.chat.dock": "Pripni ob strani",
+  "lite.chat.day.today": "Danes",
+  "lite.chat.day.yesterday": "Včeraj",
+  "lite.chat.day.week": "Ta teden",
+  "lite.chat.day.earlier": "Prej",
+  "lite.chat.back": "Nazaj",
+  "lite.chat.delete_chat": "Izbriši klepet",
+  "lite.chat.nothing_found": "Nič ni najdeno"
 }

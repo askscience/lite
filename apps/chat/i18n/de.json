@@ -87,5 +87,15 @@
   "voice.recognitionFailed": "Spracherkennung fehlgeschlagen",
   "voice.playbackUnavailable": "Sprachausgabe nicht verfügbar",
   "voice.unavailable": "Sprache nicht verfügbar. Tippen Sie, um stattdessen zu schreiben",
-  "common.downloadingModel": "Das Modell {model} wird heruntergeladen… {percent} %"
+  "common.downloadingModel": "Das Modell {model} wird heruntergeladen… {percent} %",
+  "lite.chat.search": "Chats durchsuchen",
+  "lite.chat.attach": "Dateien anhängen",
+  "lite.chat.dock": "Seitlich andocken",
+  "lite.chat.day.today": "Heute",
+  "lite.chat.day.yesterday": "Gestern",
+  "lite.chat.day.week": "Diese Woche",
+  "lite.chat.day.earlier": "Früher",
+  "lite.chat.back": "Zurück",
+  "lite.chat.delete_chat": "Chat löschen",
+  "lite.chat.nothing_found": "Nichts gefunden"
 }

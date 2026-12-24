@@ -87,5 +87,15 @@
   "voice.recognitionFailed": "Kõnetuvastus ebaõnnestus",
   "voice.playbackUnavailable": "Hääle taasesitus pole saadaval",
   "voice.unavailable": "Hääl pole saadaval. Kirjutamiseks võid siiski üks kord puudutada",
-  "common.downloadingModel": "Mudeli {model} allalaadimine… {percent}%"
+  "common.downloadingModel": "Mudeli {model} allalaadimine… {percent}%",
+  "lite.chat.search": "Otsi vestlustest",
+  "lite.chat.attach": "Lisa faile",
+  "lite.chat.dock": "Hoia küljel",
+  "lite.chat.day.today": "Täna",
+  "lite.chat.day.yesterday": "Eile",
+  "lite.chat.day.week": "Sel nädalal",
+  "lite.chat.day.earlier": "Varem",
+  "lite.chat.back": "Tagasi",
+  "lite.chat.delete_chat": "Kustuta vestlus",
+  "lite.chat.nothing_found": "Midagi ei leitud"
 }

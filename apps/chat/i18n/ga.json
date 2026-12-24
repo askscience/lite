@@ -96,5 +96,15 @@
   "voice.recognitionFailed": "Theip ar aithint cainte",
   "voice.playbackUnavailable": "Níl athsheinm gutha ar fáil",
   "voice.unavailable": "Guth gan fáil. Is féidir leat tapáil uair amháin chun clóscríobh",
-  "common.downloadingModel": "An múnla {model} á íoslódáil… {percent}%"
+  "common.downloadingModel": "An múnla {model} á íoslódáil… {percent}%",
+  "lite.chat.search": "Cuardaigh na comhráite",
+  "lite.chat.attach": "Ceangail comhaid",
+  "lite.chat.dock": "Coinnigh ar an taobh",
+  "lite.chat.day.today": "Inniu",
+  "lite.chat.day.yesterday": "Inné",
+  "lite.chat.day.week": "An tseachtain seo",
+  "lite.chat.day.earlier": "Níos luaithe",
+  "lite.chat.back": "Ar ais",
+  "lite.chat.delete_chat": "Scrios an comhrá",
+  "lite.chat.nothing_found": "Níor aimsíodh aon rud"
 }

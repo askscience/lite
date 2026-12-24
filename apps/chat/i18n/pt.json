@@ -90,5 +90,15 @@
   "voice.recognitionFailed": "Falha no reconhecimento de fala",
   "voice.playbackUnavailable": "Reprodução de voz indisponível",
   "voice.unavailable": "Voz indisponível. Você ainda pode tocar uma vez para digitar",
-  "common.downloadingModel": "Baixando o modelo {model}… {percent}%"
+  "common.downloadingModel": "Baixando o modelo {model}… {percent}%",
+  "lite.chat.search": "Procurar nas conversas",
+  "lite.chat.attach": "Anexar ficheiros",
+  "lite.chat.dock": "Manter ao lado",
+  "lite.chat.day.today": "Hoje",
+  "lite.chat.day.yesterday": "Ontem",
+  "lite.chat.day.week": "Esta semana",
+  "lite.chat.day.earlier": "Antes",
+  "lite.chat.back": "Voltar",
+  "lite.chat.delete_chat": "Excluir conversa",
+  "lite.chat.nothing_found": "Nada encontrado"
 }

@@ -87,5 +87,15 @@
   "voice.recognitionFailed": "A beszédfelismerés nem sikerült",
   "voice.playbackUnavailable": "A hangvisszajátszás nem érhető el",
   "voice.unavailable": "A beszéd nem érhető el. Gépeléshez továbbra is koppintson egyszer",
-  "common.downloadingModel": "{model} modell letöltése… {percent}%"
+  "common.downloadingModel": "{model} modell letöltése… {percent}%",
+  "lite.chat.search": "Keresés a csevegésekben",
+  "lite.chat.attach": "Fájlok csatolása",
+  "lite.chat.dock": "Rögzítés oldalra",
+  "lite.chat.day.today": "Ma",
+  "lite.chat.day.yesterday": "Tegnap",
+  "lite.chat.day.week": "Ezen a héten",
+  "lite.chat.day.earlier": "Korábban",
+  "lite.chat.back": "Vissza",
+  "lite.chat.delete_chat": "Beszélgetés törlése",
+  "lite.chat.nothing_found": "Nincs találat"
 }

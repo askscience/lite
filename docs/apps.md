@@ -487,7 +487,7 @@ lite-theme [open|close|toggle]
 The AI assistant: a chat with any OpenAI-compatible service that acts through
 every Lite app's MCP tools. It is a rounded card like the panels, docked on the
 left edge (a layer surface that keeps its width free of windows) or detached as
-a floating window; dragging its header moves the window. How a turn works
+a window with the list of chats beside the open one; dragging its top moves it. How a turn works
 (tools, approvals, thinking, the context window) is in [chat.md](chat.md).
 
 - Answers stream in and show as Markdown (pulldown-cmark): headings, bold, italic,
@@ -507,21 +507,25 @@ a floating window; dragging its header moves the window. How a turn works
   focused through sway).
 - While it works, a spinner and a status line say what it does (Thinking,
   Writing with the size so far, the app it uses); the model's reasoning goes into
-  a Thinking fold; each tool call shows as a card (app, what it did, the main
-  fields of the result, a button that opens the app). Identical calls in a row
-  fold into one card with ×N.
+  a Thinking fold; what the apps do is one slim line that opens to the steps, and
+  what was made or changed a row that opens its app ([chat.md](chat.md)).
 - Approval, question, plan and choice cards wait for an answer; typing while it
   works steers the next step. Stop (the Send button turns into it, or Escape)
   keeps what was written, marked Stopped.
-- Header: settings, new chat, thinking on or off, history, detach or dock,
-  and close when docked; the detached window has lite-ui's Close and Full
-  screen at the left instead ([lite-ui.md](lite-ui.md#window-controls)) and
-  gives the top bar's menu New chat, History, Thinking and Service. History lists the chats (title, last message, time); a click shows one,
-  Continue opens it, the bin deletes it after a confirmation.
-- Composer: grows to six lines; Enter sends, Shift+Enter starts a new line,
-  Ctrl+V pastes, Ctrl+N starts a new chat, Page Up and Down scroll. Under it the
-  model name opens the service's model list, and a gauge shows how full the
-  model's context window is.
+- The top is the one of every app ([lite-ui.md](lite-ui.md#the-look-of-an-app)):
+  thinking on or off, More (keep at the side, delete), settings and New chat; at
+  the side Close and the button that takes it out into a window stand at its left,
+  history beside the rest. The top bar's menu has New chat, History, Thinking and
+  Settings.
+- The chats, by day, with a search over their titles, last words and apps: beside
+  the open chat in a window, over it at the side and in narrow windows. A click
+  opens one; while the assistant works, the other one is only read, and Continue
+  goes on with it. The bin on a row deletes it after a confirmation.
+- The box one writes in grows to six lines; Enter sends, Shift+Enter starts a new
+  line, Ctrl+V pastes, Ctrl+N starts a new chat, Ctrl+F searches the chats, Page
+  Up and Down scroll. The plus attaches files: their paths go into the message,
+  for the apps' tools to read. The model's name opens the service's model list,
+  and a gauge comes up when the model's context window fills.
 - A right click copies a message; the copy button copies an answer.
 - The settings button opens Settings › Assistant, where the service, model,
   name and thinking level are chosen for the chat and the rest of Lite

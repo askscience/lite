@@ -3744,6 +3744,7 @@ name = "lite-chat"
 version = "0.1.9"
 dependencies = [
  "chrono",
+ "image 0.24.9",
  "lite-ai",
  "lite-core",
  "lite-mcp",
