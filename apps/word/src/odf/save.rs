@@ -1,7 +1,7 @@
 //! Writes the changes to a document into the .odt it was opened from: what was not
 //! edited stays as it was, byte by byte.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use lite_office::xml::{attrs, escape, set_attr, Edits, Xml, NONE};
 use wordcraft_doc::para::{InlineObject, Paragraph, OBJ, PAGE_BREAK};
@@ -226,6 +226,8 @@ pub struct Save<'a> {
     none: HashSet<u32>,
     /// Page layouts and master pages changed already: two sections can be on one.
     laid: HashSet<(usize, &'static str)>,
+    /// What goes into master pages with nothing in them, by its place there.
+    bare: BTreeMap<usize, BTreeMap<usize, String>>,
     /// The paragraphs of `base` by their revision number.
     known: HashMap<u64, &'a Paragraph>,
     /// And by their text, the first that has it.
@@ -286,7 +288,7 @@ pub fn save(old: &Parts, base: &Document, now: &Document, read: &Read) -> Done<O
         });
     }
     let none: HashSet<u32> = places.parts.iter().filter(|p| read.none.contains(p.1)).map(|p| *p.0).collect();
-    let mut w = Save { base, now, places, content, styles, touched, masters: &read.masters, none, laid: HashSet::new(), known, texts, there, inner: HashMap::new() };
+    let mut w = Save { base, now, places, content, styles, touched, masters: &read.masters, none, laid: HashSet::new(), bare: BTreeMap::new(), known, texts, there, inner: HashMap::new() };
     // Notes and boxes first: a paragraph that moves takes them along as they are now.
     for (id, p) in &base.parts {
         let Some(q) = now.parts.get(id) else { continue };
@@ -359,7 +361,7 @@ impl<'a> Save<'a> {
             gen.known_lists = known_lists(c, s);
             Part { name, x, edits: Edits::default(), gen }
         };
-        Save { base: now, now, places: Places { of: HashMap::new(), parts: HashMap::new() }, content: part(CONTENT, c, "Ls"), styles: part(STYLES, s, "Ms"), touched: HashSet::new(), masters: &[], none: HashSet::new(), laid: HashSet::new(), known: HashMap::new(), texts: HashMap::new(), there: HashSet::new(), inner: HashMap::new() }
+        Save { base: now, now, places: Places { of: HashMap::new(), parts: HashMap::new() }, content: part(CONTENT, c, "Ls"), styles: part(STYLES, s, "Ms"), touched: HashSet::new(), masters: &[], none: HashSet::new(), laid: HashSet::new(), bare: BTreeMap::new(), known: HashMap::new(), texts: HashMap::new(), there: HashSet::new(), inner: HashMap::new() }
     }
 }
 
@@ -1566,6 +1568,12 @@ impl<'a> Save<'a> {
                 self.page(m, x, y)?;
             }
         }
+        for (e, parts) in std::mem::take(&mut self.bare) {
+            let x = self.styles.x;
+            let tag = x.tag(e).trim_end_matches('>').trim_end_matches('/').trim_end();
+            let r = x.range(e);
+            self.styles.edits.put(r.0, r.1, format!("{tag}>{}</style:master-page>", parts.into_values().collect::<String>()));
+        }
         Ok(())
     }
 
@@ -1650,9 +1658,7 @@ impl<'a> Save<'a> {
                     if let Some(e) = old {
                         self.styles.edits.put(x.range(e).0, x.range(e).1, xml);
                     } else if x.is_empty(on) {
-                        let tag = x.tag(on).trim_end_matches('>').trim_end_matches('/').trim_end();
-                        let r = x.range(on);
-                        self.styles.edits.put(r.0, r.1, format!("{tag}>{xml}</style:master-page>"));
+                        self.bare.entry(on).or_default().insert(place, xml);
                     } else {
                         let at = x.children(on).find(|c| ORDER.iter().position(|o| *o == x.name(*c)).is_none_or(|p| p > place)).map_or(x.inner(on).1, |c| x.range(c).0);
                         self.styles.edits.insert(at, xml);

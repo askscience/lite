@@ -24,6 +24,8 @@ const TITLE_Y: f32 = 74.0;
 const TONE_H: f32 = 330.0;
 /// The least width of a card with a sheet or a slide on it.
 const WIDE_MIN: f32 = 214.0;
+/// And of one with a page.
+const WORD_MIN: f32 = 176.0;
 
 /// What is under the pointer.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -85,9 +87,11 @@ impl Start {
     pub fn layout(&mut self, text: &Text, kind: &Kind, w: f32, h: f32) {
         (self.w, self.h) = (w, h);
         let pad = parts::page_pad(w);
-        let min = if w <= chrome::NARROW { media::CARD_MIN_NARROW } else if kind.shape == media::Shape::Wide { WIDE_MIN } else { media::CARD_MIN };
+        let min = if w <= chrome::NARROW { media::CARD_MIN_NARROW } else if kind.shape == media::Shape::Wide { WIDE_MIN } else { WORD_MIN };
+        // Larger where there is room for more than a row of them.
+        let min = min.max(w / 6.5);
         let (cols, cw) = media::grid(w - 2.0 * pad, min, media::GAP);
-        (self.cols, self.card) = (cols, (cw, media::card_height_for(cw, kind.shape)));
+        (self.cols, self.card) = (cols, (cw, media::art_height(cw, kind.shape) + theme::line(media::CARD_TEXT_H)));
         self.top = TITLE_Y + theme::line(title_size(w) * 1.08) + 18.0;
         let rows = self.docs.len().div_ceil(cols) as f32;
         let all = if rows > 0.0 { self.top + rows * (self.card.1 + media::GAP) - media::GAP + 24.0 } else { 0.0 };
@@ -155,7 +159,7 @@ impl Start {
         let line = theme::line(size * 1.08);
         let s = text.fit(i18n::t(kind.title), size, Weight::Bold, self.w - 2.0 * pad);
         text.draw_spaced(cv, &s, pad, baseline(TITLE_Y - off, line, size), size, Weight::Bold, TITLE_SPACING, theme::current().color("palette.text"));
-        let spec = Spec { w: self.card.0, h: self.card.1, scale: cv.scale(), radius: kind.shape.radius(self.card.0), fade: Fade::None, look: Look { dark: false, veil: 1.0, grey: None } };
+        let spec = Spec { w: self.card.0, h: media::art_height(self.card.0, kind.shape), scale: cv.scale(), radius: kind.shape.radius(self.card.0), fade: Fade::None, look: Look { dark: false, veil: 1.0, grey: None } };
         for i in 0..self.docs.len() {
             let r = self.file(i);
             if r.1 + r.3 < 0.0 || r.1 > self.h || !cv.visible(r.0 - 4.0, r.1 - 4.0, r.2 + 8.0, r.3 + 8.0) {
@@ -169,10 +173,10 @@ impl Start {
             });
             if art.is_some() {
                 // Paper on a light page has an edge.
-                let e = geom::inflate((r.0, (r.1 - media::LIFT * h).round(), r.2, r.3), 1.0);
+                let e = geom::inflate((r.0, (r.1 - media::LIFT * h).round(), r.2, spec.h), 1.0);
                 fill_rrect(cv, e.0, e.1, e.2, e.3, spec.radius + 1.0, theme::current().color("palette.soft2"));
             }
-            Card { art: art.as_ref().map(|b| &b.pixmap), icon: kind.glyph, title: &d.title, sub: &self.subs[i], shape: kind.shape, lifts: true, hover: h, ..Card::default() }.paint(cv, text, r);
+            Card { art: art.as_ref().map(|b| &b.pixmap), icon: kind.glyph, title: &d.title, sub: &self.subs[i], shape: kind.shape, below: true, lifts: true, hover: h, ..Card::default() }.paint(cv, text, r);
         }
         self.scroll.paint_bar(cv, (0.0, top::H, self.w, self.h - top::H));
     }

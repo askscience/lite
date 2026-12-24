@@ -778,6 +778,18 @@ mod tests {
                 assert_eq!(look(x), look(&d), "{id}");
             }
         }
+        // Written out with what the design adds: headers and numbers on pages that had none.
+        for (template, cover, toc) in [("classic", true, true), ("modern", false, true), ("minimal", true, false), ("", true, false)] {
+            let mut d = sample();
+            d.set_design(Design { cover, toc, ..Design::default() }.with_template_defaults(template));
+            for format in [Format::Odt, Format::Docx] {
+                let b = d.snap().export(format).unwrap_or_else(|e| panic!("{template} {format:?}: {e}"));
+                let r = Doc::opened(load("x", b).unwrap(), None, "x");
+                assert!(text(&r).contains("The end."), "{template} {format:?}");
+                let p = &r.s.doc.last_section;
+                assert_eq!((p.headers.default.is_some(), p.footers.default.is_some()), (!template.is_empty(), !template.is_empty()), "{template} {format:?}");
+            }
+        }
         let pdf = d.snap().export(Format::Pdf).unwrap();
         assert!(pdf.starts_with(b"%PDF"));
         let mut s = Session::new(d.snap().finished());

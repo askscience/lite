@@ -670,7 +670,7 @@ head's top.
 | Title of a section, 19 px bold | `media::heading`, `media::shelf_head` with its arrows |
 | Rows without lines | a rectangle `ROW_PAD` wider than the texts on both sides, `ROW_ONE` or `ROW_TWO` tall; `data::row_ground(cv, r, chosen, hover)`, `parts::row_text`, `row_note` (a time at the right), `row_figure`, `letter` (a badge for what has no picture) |
 | Head of a list's columns | `parts::column_heads` |
-| Picture cards | `media::Card { art, icon, title, sub, shape, progress, play, .. }.paint(cv, text, r)` with `r` as tall as `media::card_height_for(w, shape)`; `Shape::{Square, Wide, Tall, Round}`; the play button is at `media::play_rect(r)`. `media::grid(w, CARD_MIN or CARD_MIN_NARROW, GAP)` for the columns |
+| Picture cards | `media::Card { art, icon, title, sub, shape, progress, play, .. }.paint(cv, text, r)` with `r` as tall as `media::card_height_for(w, shape)`; `Shape::{Square, Wide, Tall, Round}`; the play button is at `media::play_rect(r)`. `below: true` puts the titles under the picture (a page of a document has words there itself): `art_height(w, shape) + theme::line(CARD_TEXT_H)` tall. `media::grid(w, CARD_MIN or CARD_MIN_NARROW, GAP)` for the columns |
 | Player bar, 76 px at the bottom | `playerbar::PlayerBar::place`, `paint` with a `Playing`; while it plays mark `progress_areas()` only |
 | Side column at the left, 250 px | `parts::side_ground`, rows from `SIDE_TOP`; `data::nav_row`; `sidecolumn` when it folds |
 | Details at the right | `parts::details_w(w)`: `None` when there is no room |

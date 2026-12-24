@@ -204,6 +204,9 @@ pub struct Card<'a> {
     /// The hover of its play button ([`play_rect`]), which shows with the card's own
     /// hover; `None`: it has none.
     pub play: Option<f32>,
+    /// Titles under the picture ([`CARD_TEXT_H`] px more) and not on it: for pages of
+    /// documents, which have words there themselves.
+    pub below: bool,
     /// Goes up a little under the pointer: the app paints [`LIFT`] px over it too.
     pub lifts: bool,
     pub hover: f32,
@@ -211,7 +214,7 @@ pub struct Card<'a> {
 
 impl Default for Card<'_> {
     fn default() -> Self {
-        Card { art: None, icon: "", title: "", sub: "", shape: Shape::Square, current: false, progress: 0.0, play: None, lifts: false, hover: 0.0 }
+        Card { art: None, icon: "", title: "", sub: "", shape: Shape::Square, current: false, progress: 0.0, play: None, below: false, lifts: false, hover: 0.0 }
     }
 }
 
@@ -274,8 +277,8 @@ impl Card<'_> {
         let a = art_rect_for(r, self.shape);
         let radius = self.shape.radius(a.2);
         artwork(cv, a, self.art, self.icon, self.shape);
-        if self.shape == Shape::Round {
-            self.under(cv, text, r, a, &th);
+        if self.below || self.shape == Shape::Round {
+            self.under(cv, text, a, &th);
         } else {
             self.on_it(cv, text, a, radius, &th);
         }
@@ -329,16 +332,20 @@ impl Card<'_> {
         }
     }
 
-    /// The texts under a round picture.
-    fn under(&self, cv: &mut Canvas, text: &mut Text, r: R, a: R, th: &theme::Theme) {
-        let cx = r.0 + r.2 / 2.0;
-        let y1 = (r.1 + a.3 + 8.0 + TITLE * 0.8).round();
+    /// The texts under the picture `a`: in the middle of a round one, else from its left.
+    fn under(&self, cv: &mut Canvas, text: &mut Text, a: R, th: &theme::Theme) {
+        let round = self.shape == Shape::Round;
+        let room = if round { a.2 } else { a.2 - 8.0 };
+        let y = (a.1 + a.3 + 8.0 + theme::line(TITLE) * 0.8).round();
         let ink = if self.current { th.accent_ink() } else { th.color("palette.text") };
-        let t = text.fit(self.title, TITLE, Weight::Bold, r.2);
-        text.draw_center(cv, &t, cx, y1, TITLE, Weight::Bold, ink);
-        if !self.sub.is_empty() {
-            let s = text.fit(self.sub, SUB, Weight::Regular, r.2);
-            text.draw_center(cv, &s, cx, y1 + SUB + 6.0, SUB, Weight::Regular, th.color("palette.muted"));
+        for (s, y, size, weight, c) in [(self.title, y, TITLE, Weight::Bold, ink), (self.sub, y + theme::line(SUB + 6.0), SUB, Weight::Regular, th.color("palette.muted"))] {
+            if s.is_empty() {
+            } else if round {
+                let s = text.fit(s, size, weight, room);
+                text.draw_center(cv, &s, a.0 + a.2 / 2.0, y, size, weight, c);
+            } else {
+                text.draw_fit(cv, s, a.0 + 4.0, y, size, weight, c, room);
+            }
         }
     }
 }
