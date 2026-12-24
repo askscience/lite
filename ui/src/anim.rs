@@ -221,13 +221,15 @@ impl Default for Anim {
 pub struct Fades<K: Copy + Eq + Hash> {
     map: FxMap<K, Anim>,
     current: Option<K>,
+    /// Keys whose last picture is still to be painted.
+    late: Vec<K>,
     pub fade_in: Duration,
     pub fade_out: Duration,
 }
 
 impl<K: Copy + Eq + Hash> Default for Fades<K> {
     fn default() -> Self {
-        Fades { map: FxMap::default(), current: None, fade_in: FAST, fade_out: NORMAL }
+        Fades { map: FxMap::default(), current: None, late: Vec::new(), fade_in: FAST, fade_out: NORMAL }
     }
 }
 
@@ -247,12 +249,14 @@ impl<K: Copy + Eq + Hash> Fades<K> {
             changed.push(new);
         }
         self.current = k;
+        self.late.extend(&changed);
         changed
     }
 
     /// Drops every highlight at once (a view changed under the pointer).
     pub fn reset(&mut self) {
         self.map.clear();
+        self.late.clear();
         self.current = None;
     }
 
@@ -278,11 +282,19 @@ impl<K: Copy + Eq + Hash> Fades<K> {
         self.map.values().any(|a| a.running_at(now))
     }
 
-    /// Keys still fading; finished fades to zero are forgotten.
+    /// Keys to paint again: those still fading, and once those that ended since the last
+    /// call, whose last step nobody has seen. Finished fades to zero are forgotten.
     pub fn running(&mut self) -> Vec<K> {
         let now = now();
         self.map.retain(|_, a| a.running_at(now) || a.to > 0.0);
-        self.map.iter().filter(|(_, a)| a.running_at(now)).map(|(k, _)| *k).collect()
+        let mut keys: Vec<K> = self.map.iter().filter(|(_, a)| a.running_at(now)).map(|(k, _)| *k).collect();
+        let ended = std::mem::replace(&mut self.late, keys.clone());
+        for k in ended {
+            if !keys.contains(&k) {
+                keys.push(k);
+            }
+        }
+        keys
     }
 }
 
@@ -337,6 +349,13 @@ mod tests {
         std::thread::sleep(Duration::from_millis(3));
         assert_eq!(a.value(), 1.0);
         assert!(!a.running());
+    }
+
+    #[test]
+    fn the_last_step_of_a_fade_is_painted_once() {
+        let mut f: Fades<u8> = Fades { fade_in: Duration::ZERO, ..Fades::default() };
+        f.hover(Some(1));
+        assert_eq!((f.running(), f.running()), (vec![1], vec![]));
     }
 
     #[test]
