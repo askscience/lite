@@ -199,5 +199,7 @@
   "plugin.music.widget.radio": "Radio",
   "plugin.music.widget.upNext": "Nākamie",
   "plugin.music.widget.empty": "Vēl nekas nav atskaņots",
-  "plugin.music.widget.open": "Atvērt Mūziku"
+  "plugin.music.widget.open": "Atvērt Mūziku",
+  "lite.music.album": "Albums",
+  "lite.music.similar": "Līdzīgi"
 }

@@ -203,5 +203,7 @@
   "plugin.music.widget.radio": "Радио",
   "plugin.music.widget.upNext": "Далее",
   "plugin.music.widget.empty": "Пока ничего не играло",
-  "plugin.music.widget.open": "Открыть Музыку"
+  "plugin.music.widget.open": "Открыть Музыку",
+  "lite.music.album": "Альбом",
+  "lite.music.similar": "Похожее"
 }

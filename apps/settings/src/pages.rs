@@ -206,6 +206,9 @@ impl View {
         y = self.link_row(cv, x, y, w, "lite.settings.theme_editor", i18n::t("lite.settings.theme_editor.desc"), "", Hit::ThemeEditor, Pos::Middle);
         y = self.icon_sets(cv, x, y, w);
         y = self.switch_row(cv, x, y, w, "lite.settings.tinted_icons", "", Switch::Tint, Pos::Middle);
+        let words = lite_ui::tint::STRENGTHS.iter().map(|k| i18n::tn("lite.settings.content_color", k)).collect::<Vec<_>>();
+        let sel = choice_index("style.content_color", lite_ui::tint::STRENGTHS);
+        y = self.seg_row(cv, x, y, w, "lite.settings.content_color", i18n::t("lite.settings.content_color.desc"), &words, sel, Hit::ContentColor, Pos::Middle);
         y = self.switch_row(cv, x, y, w, "lite.settings.reduced_motion", "", Switch::ReducedMotion, Pos::Last) + GROUP_GAP;
 
         // Glass and window surfaces.

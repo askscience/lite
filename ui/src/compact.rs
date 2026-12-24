@@ -29,8 +29,7 @@ use resvg::tiny_skia::Color;
 
 use crate::access::{self, Info};
 use crate::button::{icon_button, Button, ButtonKind};
-use crate::canvas::{fill_circle, Canvas};
-use crate::color::fade;
+use crate::canvas::Canvas;
 use crate::geom::{inside, R};
 use crate::icons::{self, IconFn};
 use crate::menu::Menu;
@@ -89,12 +88,14 @@ pub struct Action<'a, K> {
     /// Shown on the button while wide (unless `icon_only`) and in the More menu.
     pub label: &'a str,
     pub icon: Option<IconFn>,
+    /// Its icon by catalog name instead (`ui/search`); empty: `icon`'s.
+    pub glyph: &'a str,
     pub kind: ButtonKind,
     /// A round icon even while wide (the label still names it in the More menu).
     pub icon_only: bool,
     /// Never folds into the More menu.
     pub keep: bool,
-    /// On (a pin that is set): the icon in the accent over a faint accent disc.
+    /// On (a pin that is set): the icon in the accent.
     pub active: bool,
     /// Drawn faint; its menu row does nothing.
     pub disabled: bool,
@@ -106,13 +107,18 @@ pub struct Action<'a, K> {
 impl<'a, K> Action<'a, K> {
     /// A round icon button, named `label` in the More menu.
     pub fn icon(id: K, icon: IconFn, label: &'a str) -> Action<'a, K> {
-        Action { id, label, icon: Some(icon), kind: ButtonKind::Ghost, icon_only: true, keep: false, active: false, disabled: false, in_menu: false }
+        Action { id, label, icon: Some(icon), glyph: "", kind: ButtonKind::Ghost, icon_only: true, keep: false, active: false, disabled: false, in_menu: false }
+    }
+
+    /// A round icon button with a catalog icon by name.
+    pub fn named(id: K, glyph: &'a str, label: &'a str) -> Action<'a, K> {
+        Action { id, label, icon: None, glyph, kind: ButtonKind::Ghost, icon_only: true, keep: false, active: false, disabled: false, in_menu: false }
     }
 
     /// A button with a label (and an icon from [`Action::with_icon`], which it
     /// keeps alone when compact).
     pub fn button(id: K, label: &'a str, kind: ButtonKind) -> Action<'a, K> {
-        Action { id, label, icon: None, kind, icon_only: false, keep: false, active: false, disabled: false, in_menu: false }
+        Action { id, label, icon: None, glyph: "", kind, icon_only: false, keep: false, active: false, disabled: false, in_menu: false }
     }
 
     pub fn with_icon(self, icon: IconFn) -> Action<'a, K> {
@@ -138,7 +144,15 @@ impl<'a, K> Action<'a, K> {
 
     /// The same command under another id (a part of the window with keys of its own).
     pub fn map<L>(self, f: impl FnOnce(K) -> L) -> Action<'a, L> {
-        Action { id: f(self.id), label: self.label, icon: self.icon, kind: self.kind, icon_only: self.icon_only, keep: self.keep, active: self.active, disabled: self.disabled, in_menu: self.in_menu }
+        Action { id: f(self.id), label: self.label, icon: self.icon, glyph: self.glyph, kind: self.kind, icon_only: self.icon_only, keep: self.keep, active: self.active, disabled: self.disabled, in_menu: self.in_menu }
+    }
+
+    fn draw_icon(&self, cv: &mut Canvas, cx: f32, cy: f32, px: f32, ink: Color) {
+        if !self.glyph.is_empty() {
+            crate::icon::draw(cv, self.glyph, cx, cy, px, ink);
+        } else if let Some(draw) = self.icon {
+            draw(cv, cx, cy, px, ink);
+        }
     }
 
     /// Only in the More menu (it never shows on the bar).
@@ -172,7 +186,7 @@ pub struct Toolbar<K> {
     pub gap: f32,
     /// Width of a round icon button; 0: the bar's height.
     pub icon_w: f32,
-    /// Size of the icon in a round button; 0: 60% of the bar's height.
+    /// Size of the icon in a round button; 0: 59% of the bar's height.
     pub icon_size: f32,
     /// Text size of labelled buttons.
     pub text_size: f32,
@@ -226,7 +240,7 @@ impl<K: Copy + PartialEq> Toolbar<K> {
 
     /// Whether `a` shows as a round icon with this layout.
     fn shows_icon_only(a: &Action<K>, compact: bool) -> bool {
-        a.icon.is_some() && (a.icon_only || compact || a.label.is_empty())
+        (a.icon.is_some() || !a.glyph.is_empty()) && (a.icon_only || compact || a.label.is_empty())
     }
 
     /// Places `actions` in `r`; compact drops the labels of actions with an
@@ -240,7 +254,7 @@ impl<K: Copy + PartialEq> Toolbar<K> {
             let w = if Self::shows_icon_only(a, compact) {
                 round
             } else {
-                let b = Button::new(a.label, a.kind).size(self.text_size);
+                let b = Button::new(a.label, a.kind).size(self.text_size).named(a.glyph);
                 let b = match a.icon {
                     Some(i) => b.icon(i),
                     None => b,
@@ -335,22 +349,16 @@ impl<K: Copy + PartialEq> Toolbar<K> {
                 let label = if p.icon_only { "" } else { a.label };
                 access::add(cv, r, || Info::button(a.label).disabled(a.disabled));
                 let mut b = Button::new(label, a.kind).size(self.text_size).disabled(a.disabled);
-                b.icon = a.icon;
+                (b.icon, b.glyph) = (a.icon, a.glyph);
                 b.paint(cv, text, r, hv);
                 continue;
             }
             let (cx, cy) = (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0);
-            let accent = th.color("palette.accent");
-            if a.active {
-                fill_circle(cv, cx, cy, r.2.min(r.3) * 0.44, fade(accent, 0.2));
-            }
             access::add(cv, r, || Info::button(a.label).on(a.active).disabled(a.disabled));
             icon_button(cv, cx, cy, r.2.min(r.3), hv);
             let fg = tone(&th, a);
             if !icon(cv, text, a.id, cx, cy, fg) {
-                if let Some(draw) = a.icon {
-                    draw(cv, cx, cy, self.icon_px(r), fg);
-                }
+                a.draw_icon(cv, cx, cy, self.icon_px(r), fg);
             }
         }
         if let Some(r) = self.more {
@@ -358,7 +366,7 @@ impl<K: Copy + PartialEq> Toolbar<K> {
                 let (cx, cy) = (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0);
                 access::add(cv, r, || Info::button("").icon("ui/more").on(self.menu.is_some()));
                 icon_button(cv, cx, cy, r.2.min(r.3), more_hover);
-                let fg = th.color(if self.menu.is_some() { "palette.accent" } else { "palette.text" });
+                let fg = if self.menu.is_some() { th.accent_ink() } else { th.color("palette.text") };
                 icons::more(cv, cx, cy, self.icon_px(r), fg);
             }
         }
@@ -368,7 +376,7 @@ impl<K: Copy + PartialEq> Toolbar<K> {
         if self.icon_size > 0.0 {
             self.icon_size
         } else {
-            (r.3 * 0.6).round()
+            (r.3 * 0.588).round()
         }
     }
 
@@ -434,9 +442,7 @@ impl<K: Copy + PartialEq> Toolbar<K> {
             |cv, text, i, cx, cy, fg| {
                 let Some(a) = action(i) else { return };
                 if !icon(cv, text, a.id, cx, cy, fg) {
-                    if let Some(draw) = a.icon {
-                        draw(cv, cx, cy, 16.0, fg);
-                    }
+                    a.draw_icon(cv, cx, cy, 16.0, fg);
                 }
             },
         );
@@ -448,7 +454,7 @@ fn tone<K>(th: &theme::Theme, a: &Action<K>) -> Color {
     if a.disabled {
         th.color("palette.faint")
     } else if a.active {
-        th.color("palette.accent")
+        th.accent_ink()
     } else if a.kind == ButtonKind::Danger {
         th.color("palette.danger")
     } else {
@@ -571,13 +577,13 @@ mod tests {
         let acts = [Action::button(0u8, "Save", ButtonKind::Primary).with_icon(dot), Action::button(1, "Later", ButtonKind::Secondary)];
         let mut bar = Toolbar::new(Align::Start);
         bar.layout(&Fixed, &acts, (0.0, 0.0, 400.0, 32.0), false);
-        // 4 characters + icon 16 + 6 + padding 24 = 86; a text-only one keeps its text.
-        assert_eq!(bar.placed[0].rect.2, 86.0);
+        // 4 characters, the icon, the gap and the padding; a text-only one keeps its text.
+        assert_eq!(bar.placed[0].rect.2, 100.0);
         assert!(!bar.placed[0].icon_only);
         bar.layout(&Fixed, &acts, (0.0, 0.0, 400.0, 32.0), true);
         assert_eq!(bar.placed[0].rect.2, 32.0);
         assert!(bar.placed[0].icon_only);
-        assert_eq!(bar.placed[1].rect.2, 74.0);
+        assert_eq!(bar.placed[1].rect.2, 86.0);
         assert!(!bar.placed[1].icon_only);
     }
 

@@ -608,5 +608,10 @@
   "lite.settings.download.queued": "I kö",
   "lite.settings.music.nonCommercial": "Endast för icke-kommersiellt bruk (CC BY-NC 4.0).",
   "lite.settings.download.freed": "Borttagen: {size} frigjort",
-  "lite.settings.download.noEngine": "Det finns ingen färdig motor för det här systemet: {name} måste byggas från källkoden."
+  "lite.settings.download.noEngine": "Det finns ingen färdig motor för det här systemet: {name} måste byggas från källkoden.",
+  "lite.settings.content_color": "Färg från innehållet",
+  "lite.settings.content_color.desc": "Sidhuvudet och kontrollerna får färgen från det du tittar på.",
+  "lite.settings.content_color.full": "Full",
+  "lite.settings.content_color.soft": "Mjuk",
+  "lite.settings.content_color.grey": "Grå"
 }

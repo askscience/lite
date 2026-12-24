@@ -195,5 +195,7 @@
   "plugin.music.widget.radio": "Raadio",
   "plugin.music.widget.upNext": "Järgmisena",
   "plugin.music.widget.empty": "Veel pole midagi mängitud",
-  "plugin.music.widget.open": "Ava Muusika"
+  "plugin.music.widget.open": "Ava Muusika",
+  "lite.music.album": "Album",
+  "lite.music.similar": "Sarnased"
 }

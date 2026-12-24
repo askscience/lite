@@ -205,5 +205,21 @@
   "lite.theme.key.overview.backdrop": "Backdrop",
   "lite.theme.key.overview.desk": "Panels",
   "lite.theme.key.overview.tile": "Tiles",
-  "lite.theme.key.overview.faded": "Shade"
+  "lite.theme.key.overview.faded": "Shade",
+  "lite.theme.key.style.content_color": "Color from the content",
+  "lite.theme.choice.style.content_color.full": "Full",
+  "lite.theme.choice.style.content_color.soft": "Soft",
+  "lite.theme.choice.style.content_color.grey": "Grey",
+  "lite.theme.key.palette.tone": "Second tone of the page",
+  "lite.theme.key.palette.soft": "Soft fill",
+  "lite.theme.key.palette.soft2": "Stronger soft fill",
+  "lite.theme.key.palette.key": "Main button",
+  "lite.theme.key.palette.on_key": "Icon of the main button",
+  "lite.theme.key.control.button_danger_text": "Text on danger buttons",
+  "lite.theme.key.control.chip": "Chips",
+  "lite.theme.key.control.chip_text": "Text of a chosen chip",
+  "lite.theme.key.control.accent_soft": "Soft accent fill",
+  "lite.theme.key.control.round_hover": "Round button under the mouse",
+  "lite.theme.key.control.key_shadow": "Shadow of the main button",
+  "lite.theme.key.control.menu": "Menus"
 }

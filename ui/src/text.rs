@@ -18,6 +18,10 @@ use crate::emoji::{self, Font as Emoji, Pic};
 pub enum Weight {
     Regular,
     Medium,
+    /// Roboto Light: a clock's figures, a large number.
+    Light,
+    /// Roboto Bold: titles ([`TITLE_SPACING`]) and the name of what is shown.
+    Bold,
     Italic,
     MediumItalic,
     Mono,
@@ -344,6 +348,8 @@ fn open_in(dirs: &[&str], names: &[&str]) -> Option<Face> {
 struct Faces {
     regular: OnceCell<Option<Face>>,
     medium: OnceCell<Option<Face>>,
+    light: OnceCell<Option<Face>>,
+    bold: OnceCell<Option<Face>>,
     italic: OnceCell<Option<Face>>,
     medium_italic: OnceCell<Option<Face>>,
     mono: OnceCell<Option<Face>>,
@@ -416,6 +422,8 @@ impl Text {
         let got = match w {
             Weight::Regular => return self.regular(),
             Weight::Medium => return self.medium(),
+            Weight::Light => f.light.get_or_init(|| open_in(FONT_DIRS, &["Roboto-Light.ttf"])),
+            Weight::Bold => f.bold.get_or_init(|| open_in(FONT_DIRS, &["Roboto-Bold.ttf"])),
             Weight::Italic => f.italic.get_or_init(|| open_in(FONT_DIRS, &["Roboto-Italic.ttf"])),
             Weight::MediumItalic => f.medium_italic.get_or_init(|| open_in(FONT_DIRS, &["Roboto-MediumItalic.ttf", "Roboto-BoldItalic.ttf"])),
             Weight::Mono => f.mono.get_or_init(|| open_in(DEJAVU_DIRS, &["DejaVuSansMono.ttf"])),
@@ -429,7 +437,7 @@ impl Text {
         };
         match (got, w) {
             (Some(face), _) => face,
-            (None, Weight::Italic | Weight::Mono | Weight::Math | Weight::Serif) => self.regular(),
+            (None, Weight::Light | Weight::Italic | Weight::Mono | Weight::Math | Weight::Serif) => self.regular(),
             (None, Weight::MonoBold) => self.face(Weight::Mono),
             // A missing serif italic keeps the emphasis in Roboto's italic.
             (None, Weight::SerifItalic) => self.face(Weight::Italic),
@@ -558,6 +566,14 @@ impl Text {
     /// device pixel, with the baseline on a pixel edge; their coverage goes
     /// through a contrast curve picked by the text's lightness and size.
     pub fn draw(&mut self, cv: &mut Canvas, s: &str, x: f32, y: f32, size: f32, w: Weight, color: Color) -> f32 {
+        self.draw_spaced(cv, s, x, y, size, w, 0.0, color)
+    }
+
+    /// [`Text::draw`] with `em` of the size more (or less) after every letter, as CSS
+    /// `letter-spacing` does: [`TITLE_SPACING`] for large titles. Measure it with
+    /// [`Spaced`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_spaced(&mut self, cv: &mut Canvas, s: &str, x: f32, y: f32, size: f32, w: Weight, em: f32, color: Color) -> f32 {
         crate::access::word(cv, s, x, y, size);
         // The user's text size (style.text_scale). Larger text grows from the middle of
         // its lowercase letters, not up from the baseline: it stays centred in a button
@@ -567,7 +583,7 @@ impl Text {
         let y = y + (size - unscaled) * 0.36;
         // A line outside the clip only advances the pen.
         if !cv.visible(x - size, y - size * 1.3, f32::MAX / 4.0, size * 1.8) {
-            return x + self.width(s, unscaled, w);
+            return x + Spaced(&*self, em).width(s, unscaled, w);
         }
         let k = cv.scale();
         let dsize = size * k;
@@ -581,7 +597,7 @@ impl Text {
         let (cr, cg, cb, ca) = (c.red() as u32, c.green() as u32, c.blue() as u32, c.alpha() as u32);
         let curve = *self.curves.get_or_init(Curves::new).pick(color, dsize);
         let base_y = (y * k).round() as i32;
-        let ink = Ink { size: dsize, sk, aa, w, y: base_y, origin: (ox, oy), area: (pw, ph), clip_right, rgba: (cr, cg, cb, ca), curve };
+        let ink = Ink { size: dsize, sk, aa, w, y: base_y, origin: (ox, oy), area: (pw, ph), clip_right, spacing: em * dsize, rgba: (cr, cg, cb, ca), curve };
         let pen = x * k;
         let pen = if emoji::any(s) { self.pieces(cv, s, pen, &ink) } else { self.glyphs(cv, s, pen, &ink) };
         pen / k
@@ -604,7 +620,7 @@ impl Text {
             let g = &self.cache[&key];
             let advance = g.advance;
             if g.width == 0 || g.height == 0 {
-                pen += advance;
+                pen += advance + ink.spacing;
                 continue;
             }
             let gx = pen.round() as i32 + g.left - ox;
@@ -621,7 +637,7 @@ impl Text {
                     blend_lcd(data, g, (gx, gy, pw), (c0, c1, r0, r1), ink.rgba, &ink.curve);
                 }
             }
-            pen += advance;
+            pen += advance + ink.spacing;
         }
         pen
     }
@@ -638,7 +654,7 @@ impl Text {
                 None
             };
             pen = match drawn {
-                Some(advance) => pen + advance,
+                Some(advance) => pen + advance + ink.spacing,
                 None => self.glyphs(cv, p, pen, ink),
             };
         }
@@ -657,6 +673,8 @@ struct Ink {
     origin: (i32, i32),
     area: (i32, i32),
     clip_right: f32,
+    /// Room after every letter.
+    spacing: f32,
     /// The color, premultiplied.
     rgba: (u32, u32, u32, u32),
     curve: [u8; 256],
@@ -781,6 +799,64 @@ impl Metrics for Text {
     fn width(&self, s: &str, size: f32, w: Weight) -> f32 {
         Text::width(self, s, size, w)
     }
+}
+
+/// The letter spacing (in ems) of a page's title and of a smaller heading, and of the
+/// figures of a large clock.
+pub const TITLE_SPACING: f32 = -0.02;
+pub const HEADING_SPACING: f32 = -0.01;
+pub const FIGURE_SPACING: f32 = -0.045;
+
+/// Measures text drawn with [`Text::draw_spaced`]: what measures it plain, and the ems
+/// after each letter.
+pub struct Spaced<'a, M: Metrics>(pub &'a M, pub f32);
+
+impl<M: Metrics> Metrics for Spaced<'_, M> {
+    fn adv(&self, c: char, size: f32, w: Weight) -> f32 {
+        self.0.adv(c, size, w) + self.1 * crate::theme::text_size(size)
+    }
+
+    fn piece(&self, s: &str, size: f32, w: Weight) -> f32 {
+        self.0.piece(s, size, w) + self.1 * crate::theme::text_size(size)
+    }
+
+    fn width(&self, s: &str, size: f32, w: Weight) -> f32 {
+        self.0.width(s, size, w) + emoji::pieces(s).count() as f32 * self.1 * crate::theme::text_size(size)
+    }
+}
+
+/// The baseline of a line of text of `size` in a box `h` tall from `top`, where a
+/// browser puts it.
+pub fn baseline(top: f32, h: f32, size: f32) -> f32 {
+    // Larger text (`style.text_scale`) grows from its middle: see [`Text::draw_spaced`].
+    // Roboto's ascent and descent, in whole pixels.
+    let (up, down) = ((size * 0.927_734).round(), (size * 0.244_141).round());
+    // The room over the letters of a line is whole pixels too; the line itself stands in
+    // the middle of a taller box.
+    let line = h.min(crate::theme::line(size * 1.45));
+    (top + (h - line) / 2.0 + ((line - up - down) / 2.0).floor() + up).round()
+}
+
+/// [`wrap`] with lines about as long as each other: as many as `max` needs, none
+/// left with a word alone (a title in two lines).
+pub fn wrap_balanced(m: &impl Metrics, s: &str, size: f32, w: Weight, max: f32, out: &mut Vec<(usize, usize)>) {
+    wrap(m, s, size, w, max, out);
+    let n = out.len();
+    if !(2..=4).contains(&n) || s.contains('\n') {
+        return;
+    }
+    let (mut lo, mut hi) = (max / n as f32 * 0.5, max);
+    for _ in 0..10 {
+        let mid = (lo + hi) / 2.0;
+        wrap(m, s, size, w, mid, out);
+        // A word wider than the line counts as not fitting.
+        if out.len() > n || out.iter().any(|&(a, b)| m.width(&s[a..b], size, w) > mid) {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    wrap(m, s, size, w, hi, out);
 }
 
 /// Where `s` must be cut so that it and an ellipsis fit in `max`: `None` when the
@@ -913,6 +989,23 @@ mod tests {
         assert_eq!(lines("a verylongword b", 50.0), ["a", "verylongword", "b"]);
         assert!(lines("", 50.0).is_empty());
         assert!(lines("   ", 50.0).is_empty());
+    }
+
+    #[test]
+    fn a_title_in_two_lines_is_balanced() {
+        let mut out = Vec::new();
+        let s = "one two three four five six";
+        wrap_balanced(&Fixed, s, 10.0, Weight::Bold, 220.0, &mut out);
+        let got: Vec<&str> = out.iter().map(|&(a, b)| &s[a..b]).collect();
+        assert_eq!(got, ["one two three", "four five six"]);
+        wrap_balanced(&Fixed, "one two", 10.0, Weight::Bold, 220.0, &mut out);
+        assert_eq!(out.len(), 1);
+    }
+
+    #[test]
+    fn spacing_counts_every_letter() {
+        assert_eq!(Spaced(&Fixed, -0.1).width("abcd", 10.0, Weight::Bold), 36.0);
+        assert_eq!(baseline(0.0, 18.125, 12.5), 13.0);
     }
 
     #[test]

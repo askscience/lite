@@ -326,7 +326,7 @@ impl Editor {
             let fr = (x - 4.0, y - 4.0, w, size + 14.0);
             fill_rrect(cv, fr.0, fr.1, fr.2, fr.3, 6.0, fade(th.color("palette.panel"), 0.92));
             outline(cv, fr, th.color("palette.accent"), 1.5);
-            f.paint_bare(cv, text, (fr.0 + 4.0, fr.1, fr.2 - 8.0, fr.3), size.min(22.0), i18n::t("plugin.screenshot.editor.typeHere"));
+            f.paint_bare(cv, text, fr, size.min(22.0), i18n::t("plugin.screenshot.editor.typeHere"));
         }
     }
 

@@ -608,5 +608,10 @@
   "lite.settings.download.queued": "Järjekorras",
   "lite.settings.music.nonCommercial": "Ainult mitteäriliseks kasutamiseks (CC BY-NC 4.0).",
   "lite.settings.download.freed": "Kustutatud: vabanes {size}",
-  "lite.settings.download.noEngine": "Selle süsteemi jaoks pole valmis mootorit: {name} tuleb lähtekoodist kompileerida."
+  "lite.settings.download.noEngine": "Selle süsteemi jaoks pole valmis mootorit: {name} tuleb lähtekoodist kompileerida.",
+  "lite.settings.content_color": "Värv sisust",
+  "lite.settings.content_color.desc": "Lehe päis ja nupud võtavad selle tooni, mida vaatad.",
+  "lite.settings.content_color.full": "Täielik",
+  "lite.settings.content_color.soft": "Pehme",
+  "lite.settings.content_color.grey": "Hall"
 }

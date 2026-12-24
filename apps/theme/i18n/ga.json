@@ -205,5 +205,21 @@
   "lite.theme.key.overview.backdrop": "Cúlra",
   "lite.theme.key.overview.desk": "Painéil",
   "lite.theme.key.overview.tile": "Tíleanna",
-  "lite.theme.key.overview.faded": "Scáth"
+  "lite.theme.key.overview.faded": "Scáth",
+  "lite.theme.key.style.content_color": "Dath ón ábhar",
+  "lite.theme.choice.style.content_color.full": "Iomlán",
+  "lite.theme.choice.style.content_color.soft": "Bog",
+  "lite.theme.choice.style.content_color.grey": "Liath",
+  "lite.theme.key.palette.tone": "Dara ton an leathanaigh",
+  "lite.theme.key.palette.soft": "Líonadh bog",
+  "lite.theme.key.palette.soft2": "Líonadh bog níos láidre",
+  "lite.theme.key.palette.key": "Príomhchnaipe",
+  "lite.theme.key.palette.on_key": "Deilbhín an phríomhchnaipe",
+  "lite.theme.key.control.button_danger_text": "Téacs na gcnaipí contúirte",
+  "lite.theme.key.control.chip": "Lipéid",
+  "lite.theme.key.control.chip_text": "Téacs an lipéid roghnaithe",
+  "lite.theme.key.control.accent_soft": "Líonadh bog aibhsithe",
+  "lite.theme.key.control.round_hover": "Cnaipe cruinn faoin luch",
+  "lite.theme.key.control.key_shadow": "Scáth an phríomhchnaipe",
+  "lite.theme.key.control.menu": "Roghchláir"
 }

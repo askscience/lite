@@ -205,5 +205,21 @@
   "lite.theme.key.overview.backdrop": "Fonas",
   "lite.theme.key.overview.desk": "Skydeliai",
   "lite.theme.key.overview.tile": "Plytelės",
-  "lite.theme.key.overview.faded": "Patamsinimas"
+  "lite.theme.key.overview.faded": "Patamsinimas",
+  "lite.theme.key.style.content_color": "Spalva iš turinio",
+  "lite.theme.choice.style.content_color.full": "Visa",
+  "lite.theme.choice.style.content_color.soft": "Švelni",
+  "lite.theme.choice.style.content_color.grey": "Pilka",
+  "lite.theme.key.palette.tone": "Antrasis puslapio tonas",
+  "lite.theme.key.palette.soft": "Švelnus užpildas",
+  "lite.theme.key.palette.soft2": "Stipresnis švelnus užpildas",
+  "lite.theme.key.palette.key": "Pagrindinis mygtukas",
+  "lite.theme.key.palette.on_key": "Pagrindinio mygtuko piktograma",
+  "lite.theme.key.control.button_danger_text": "Pavojaus mygtukų tekstas",
+  "lite.theme.key.control.chip": "Žymos",
+  "lite.theme.key.control.chip_text": "Pasirinktos žymos tekstas",
+  "lite.theme.key.control.accent_soft": "Švelnus akcento užpildas",
+  "lite.theme.key.control.round_hover": "Apvalus mygtukas po pele",
+  "lite.theme.key.control.key_shadow": "Pagrindinio mygtuko šešėlis",
+  "lite.theme.key.control.menu": "Meniu"
 }

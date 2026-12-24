@@ -341,6 +341,8 @@ pub struct Win {
     pub(crate) enter: Option<crate::anim::Anim>,
     /// The compositor's preferred (fractional) scale for this surface.
     pub(crate) frac: Option<WpFractionalScaleV1>,
+    /// The tones it is painted in ([`Cx::set_tint`]).
+    pub(crate) tint: Option<crate::tint::Tint>,
 }
 
 impl Win {
@@ -490,7 +492,7 @@ impl<A: App> Cx<A> {
         ls.set_margin(t, r, b, l);
         ls.set_keyboard_interactivity(spec.keyboard);
         wl.commit();
-        self.put(id, Win { ui, layer: Some(ls), window: None, lock: None, configured: false, enter: None, frac })
+        self.put(id, Win { ui, layer: Some(ls), window: None, lock: None, configured: false, enter: None, frac, tint: None })
     }
 
     /// Opens an ordinary window. It is drawn as the theme's card (rounded corners,
@@ -508,7 +510,7 @@ impl<A: App> Cx<A> {
         top.set_min_size((spec.min_size.0 + 2 * m) as i32, (spec.min_size.1 + 2 * m) as i32);
         wl.commit();
         let role = WindowRole { xdg, top, pending: (0, 0), bounds: (0, 0), size: spec.size, buf: Vec::new(), fullscreen: false, tiled: false, resizing: false, pulled: false, asking: false, asked: 0, again: false, fixed: (spec.size.0 <= spec.min_size.0, spec.size.1 <= spec.min_size.1), full_changed: false, controls: None, ctl_hover: None, ctl_press: None };
-        self.put(id, Win { ui, layer: None, window: Some(role), lock: None, configured: false, enter: None, frac })
+        self.put(id, Win { ui, layer: None, window: Some(role), lock: None, configured: false, enter: None, frac, tint: None })
     }
 
     /// A new wl_surface with its drawing state, at the output's scale until the
@@ -587,12 +589,29 @@ impl<A: App> Cx<A> {
         if r.controls == cy {
             return;
         }
-        let old = std::mem::replace(&mut r.controls, cy);
+        let (old, w) = (std::mem::replace(&mut r.controls, cy), r.size.0 as f32);
         r.ctl_hover = None;
         r.ctl_press = None;
         for y in [old, cy].into_iter().flatten() {
-            self.mark_area(id, chrome::area(y));
+            self.mark_area(id, chrome::area(w, y));
         }
+    }
+
+    /// Gives window `id` the tones of `tint` ([`crate::tint`]), or the theme's own
+    /// (`None`): its page, its buttons and every control painted on it. It is painted
+    /// again when they change. An app sets the tint of what it shows (a cover, a
+    /// calendar) or its own, and nothing else; code that needs the tones outside
+    /// [`App::paint`] wears them itself ([`crate::theme::wear`]).
+    pub fn set_tint(&mut self, id: Id, tint: Option<crate::tint::Tint>) {
+        if let Some(w) = self.win(id).filter(|w| w.tint != tint) {
+            w.tint = tint;
+            w.ui.invalidate_all();
+        }
+    }
+
+    /// The tint of window `id`.
+    pub fn tint(&self, id: Id) -> Option<crate::tint::Tint> {
+        self.wins.get(id).and_then(Option::as_ref).and_then(|w| w.tint)
     }
 
     /// Whether window `id` is full screen (as the compositor configured it).
@@ -991,7 +1010,7 @@ impl<A: App> Runtime<A> {
         let radius = crate::theme::current().num("style.radius");
         let at = |x: f32, y: f32| -> Option<Edge> {
             // The window's own controls win over the edge beside them.
-            let e = if live && !controls.is_some_and(|cy| chrome::hit(cy, x, y).is_some()) { crate::edges::at((size.0 as f32, size.1 as f32), radius, band, x, y) } else { None };
+            let e = if live && !controls.is_some_and(|cy| chrome::hit(size.0 as f32, cy, x, y).is_some()) { crate::edges::at((size.0 as f32, size.1 as f32), radius, band, x, y) } else { None };
             e.and_then(|e| e.but_fixed(fixed))
         };
         match ev {
@@ -1057,18 +1076,19 @@ impl<A: App> Runtime<A> {
     pub(crate) fn window_controls(&mut self, id: Id, ev: Pointer) -> bool {
         let Some(r) = self.cx.win(id).and_then(|w| w.window.as_mut()) else { return false };
         let Some(cy) = r.controls else { return false };
+        let width = r.size.0 as f32;
         let (hover, own) = match ev {
-            Pointer::Enter { x, y } | Pointer::Motion { x, y } => (chrome::hit(cy, x, y), false),
+            Pointer::Enter { x, y } | Pointer::Motion { x, y } => (chrome::hit(width, cy, x, y), false),
             Pointer::Leave => (None, false),
             Pointer::Press { button, x, y } => {
-                let at = chrome::hit(cy, x, y);
+                let at = chrome::hit(width, cy, x, y);
                 if button == BTN_LEFT {
                     r.ctl_press = at;
                 }
                 (at, at.is_some())
             }
             Pointer::Release { x, y, .. } => {
-                let at = chrome::hit(cy, x, y);
+                let at = chrome::hit(width, cy, x, y);
                 let Some(pressed) = r.ctl_press.take() else { return false };
                 if at == Some(pressed) {
                     match pressed {
@@ -1087,7 +1107,7 @@ impl<A: App> Runtime<A> {
         };
         if hover != r.ctl_hover {
             r.ctl_hover = hover;
-            self.cx.mark_area(id, chrome::area(cy));
+            self.cx.mark_area(id, chrome::area(width, cy));
         }
         own
     }
@@ -1174,7 +1194,9 @@ impl<A: App> Runtime<A> {
             if w.configured && w.ui.ready() && !w.window.as_ref().is_some_and(|r| r.asking) {
                 let animate = app.animating(id) || w.ui.paced() || w.enter.is_some();
                 let nav = &mut self.cx.nav;
-                let controls = w.window.as_ref().and_then(|r| r.controls);
+                let controls = w.window.as_ref().and_then(|r| r.controls.map(|cy| (r.size.0 as f32, cy)));
+                // The window's tones, for all that is painted on it.
+                let _worn = crate::theme::wear(w.tint);
                 let mut paint = |cv: &mut Canvas| {
                     nav.before(id, cv);
                     app.paint(id, cv);
@@ -1259,7 +1281,7 @@ fn paint_card(cv: &mut Canvas, size: (u32, u32), buf: &mut Vec<u8>, look: Window
         let mut inner = Canvas::scaled(pm, (x0 - cx0) as u32, (y0 - cy0) as u32, size.0, size.1, s).part_of(cv, m, m);
         paint(&mut inner);
         if let Some(cy) = look.controls {
-            chrome::paint(&mut inner, cy, look.full, look.hover);
+            chrome::paint(&mut inner, w, cy, look.full, look.hover);
         }
         if edge_inside {
             crate::widgets::card_edge_inside(&mut inner, (0.0, 0.0, w, h), radius);
@@ -1846,11 +1868,11 @@ impl<A: App> Dispatch<XdgToplevel, Id> for Runtime<A> {
                         r.full_changed = true;
                         // The window moved under the pointer: no hover until it moves.
                         r.ctl_hover = None;
-                        mark = r.controls;
+                        mark = r.controls.map(|cy| (r.size.0 as f32, cy));
                     }
                 }
-                if let Some(cy) = mark {
-                    rt.cx.mark_area(id, chrome::area(cy));
+                if let Some((w, cy)) = mark {
+                    rt.cx.mark_area(id, chrome::area(w, cy));
                 }
             }
             xdg_toplevel::Event::ConfigureBounds { width, height } => {

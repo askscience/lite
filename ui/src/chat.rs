@@ -643,7 +643,7 @@ impl AskView {
                 if !opt.badge.is_empty() {
                     let bw = text.width(opt.badge, 10.5, Weight::Medium) + 12.0;
                     let br = (bright - bw, orr.1 + OPTION_H / 2.0 - 9.0, bw, 18.0);
-                    fill_rrect(cv, br.0, br.1, br.2, br.3, 9.0, th.color("control.chip_active"));
+                    fill_rrect(cv, br.0, br.1, br.2, br.3, 9.0, th.color("control.accent_soft"));
                     text.draw_center(cv, opt.badge, br.0 + bw / 2.0, (br.1 + 9.0 + 10.5 * 0.36).round(), 10.5, Weight::Medium, col);
                     bright = br.0 - 6.0;
                 }

@@ -34,10 +34,13 @@ pub fn popover(anchor: R, w: f32, h: f32, bounds: (f32, f32)) -> R {
     (x, y, w, h)
 }
 
+/// The corners of a dialog, a sheet or a popover at the normal `style.radius`.
+pub const DIALOG_R: f32 = 15.0;
+
 // ---------- Modal ----------
 
 /// Text size of a modal's title (LiteAura `ui-title--lg`).
-pub const MODAL_TITLE: f32 = 18.0;
+pub const MODAL_TITLE: f32 = 19.0;
 const MODAL_HEAD: f32 = 34.0;
 const MODAL_GAP: f32 = 20.0;
 
@@ -98,9 +101,9 @@ impl Modal {
     pub fn paint(&self, cv: &mut Canvas, text: &mut Text, win: (f32, f32), title: &str, close_hover: f32) {
         veil(cv, (0.0, 0.0, win.0, win.1));
         let th = theme::current();
-        widgets::card(cv, self.card, th.num("style.radius"), th.color("palette.panel"));
+        widgets::card(cv, self.card, th.round(DIALOG_R), th.color("palette.tone"));
         let room = self.close.0 - 8.0 - self.title.0;
-        text.draw_fit(cv, title, self.title.0, self.title.1, MODAL_TITLE, Weight::Medium, th.color("palette.text"), room);
+        text.draw_fit(cv, title, self.title.0, self.title.1, MODAL_TITLE, Weight::Bold, th.color("palette.text"), room);
         crate::button::IconButton::new("ui/close").size(16.0).color(th.color("palette.muted")).paint(cv, self.close, close_hover);
     }
 }
@@ -147,11 +150,11 @@ impl Sheet {
     pub fn paint(&self, cv: &mut Canvas, win: (f32, f32)) {
         veil(cv, (0.0, 0.0, win.0, win.1));
         let th = theme::current();
-        let radius = th.num("style.radius");
+        let radius = th.round(DIALOG_R);
         let c = self.card;
         crate::motion::next(crate::motion::Kind::Sheet);
         // The bottom corners hang below the window: only the top ones show.
-        widgets::card(cv, (c.0, c.1, c.2, c.3 + radius), radius, th.color("palette.panel"));
+        widgets::card(cv, (c.0, c.1, c.2, c.3 + radius), radius, th.color("palette.tone"));
         let g = self.grip;
         crate::canvas::fill_rrect(cv, g.0, g.1, g.2, g.3, g.3 / 2.0, th.color("control.separator"));
     }

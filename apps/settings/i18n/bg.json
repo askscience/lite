@@ -608,5 +608,10 @@
   "lite.settings.download.queued": "На опашка",
   "lite.settings.music.nonCommercial": "Само за нетърговска употреба (CC BY-NC 4.0).",
   "lite.settings.download.freed": "Изтрито: освободени {size}",
-  "lite.settings.download.noEngine": "Няма готов енджин за тази система: {name} трябва да се компилира от изходния код."
+  "lite.settings.download.noEngine": "Няма готов енджин за тази система: {name} трябва да се компилира от изходния код.",
+  "lite.settings.content_color": "Цвят от съдържанието",
+  "lite.settings.content_color.desc": "Заглавната част и бутоните приемат оттенъка на това, което гледате.",
+  "lite.settings.content_color.full": "Пълен",
+  "lite.settings.content_color.soft": "Мек",
+  "lite.settings.content_color.grey": "Сиво"
 }

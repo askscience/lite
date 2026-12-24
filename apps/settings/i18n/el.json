@@ -608,5 +608,10 @@
   "lite.settings.download.queued": "Σε αναμονή",
   "lite.settings.music.nonCommercial": "Μόνο για μη εμπορική χρήση (CC BY-NC 4.0).",
   "lite.settings.download.freed": "Διαγράφηκε: ελευθερώθηκαν {size}",
-  "lite.settings.download.noEngine": "Δεν υπάρχει έτοιμη μηχανή για αυτό το σύστημα: το {name} πρέπει να μεταγλωττιστεί από τον πηγαίο κώδικα."
+  "lite.settings.download.noEngine": "Δεν υπάρχει έτοιμη μηχανή για αυτό το σύστημα: το {name} πρέπει να μεταγλωττιστεί από τον πηγαίο κώδικα.",
+  "lite.settings.content_color": "Χρώμα από το περιεχόμενο",
+  "lite.settings.content_color.desc": "Η κεφαλίδα και τα κουμπιά παίρνουν την απόχρωση αυτού που βλέπετε.",
+  "lite.settings.content_color.full": "Πλήρες",
+  "lite.settings.content_color.soft": "Απαλό",
+  "lite.settings.content_color.grey": "Γκρι"
 }

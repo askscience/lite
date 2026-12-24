@@ -150,8 +150,9 @@ impl Nav {
         }
     }
 
-    /// The surface was painted (`cv` may stand for a part of it).
-    pub fn after(&mut self, id: Id, cv: &mut Canvas, controls: Option<f32>, targets: impl FnOnce(&mut Targets)) {
+    /// The surface was painted (`cv` may stand for a part of it). `controls`: the width of
+    /// the window and the middle of the row its own buttons are on.
+    pub fn after(&mut self, id: Id, cv: &mut Canvas, controls: Option<(f32, f32)>, targets: impl FnOnce(&mut Targets)) {
         if self.on != Some(id) {
             return;
         }
@@ -199,13 +200,13 @@ impl Nav {
     }
 
     /// All of the surface was painted: `t` is what is on it.
-    fn seen(&mut self, mut t: Tree, controls: Option<f32>) {
+    fn seen(&mut self, mut t: Tree, controls: Option<(f32, f32)>) {
         let modal = t.modal();
         let mut order = t.order();
-        if let (Some(cy), None) = (controls, modal) {
+        if let (Some((w, cy)), None) = (controls, modal) {
             // The window's own controls come last, as they are the least wanted.
             for c in chrome::Control::ALL {
-                let rect = chrome::rect(c, cy);
+                let rect = chrome::rect(c, w, cy);
                 let icon = if c == chrome::Control::Close { "ui/close" } else { "ui/expand" };
                 order.push(t.nodes.len());
                 t.nodes.push(Node { role: Role::Button, info: Info::button("").icon(icon), rect, seen: rect, parent: None });

@@ -48,6 +48,7 @@ use resvg::tiny_skia::Color;
 use serde_json::{Map, Value};
 
 use crate::text::FxMap;
+use crate::tint::Tint;
 
 /// What a key holds.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -93,17 +94,26 @@ pub const BASE: &[Entry] = &[
     Entry::color("palette.background", "#141720"),
     Entry::color("palette.panel", "#1a1d27"),
     Entry::color("palette.field", "#1e222d"),
-    Entry::color("palette.text", "#e8ebf2"),
-    Entry::color("palette.muted", "#a0a7b6"),
+    Entry::color("palette.text", "#eef2f7"),
+    Entry::color("palette.muted", "#adb5be"),
     Entry::color("palette.faint", "#969dac"),
     Entry::color("palette.accent", "#6fa8ff"),
     Entry::color("palette.on_accent", "#0c1222"),
     Entry::color("palette.danger", "#f06060"),
     Entry::color("palette.shade", "#000000"),
     Entry::color("palette.veil", "#ffffff"),
+    // The page's second tone (the head's top, the bar of a scrolled page, menus,
+    // the player), the two soft fills laid over a page, and the key button.
+    Entry::color("palette.tone", "#242a38"),
+    Entry::color("palette.soft", "@veil/7%"),
+    Entry::color("palette.soft2", "@veil/12%"),
+    Entry::color("palette.key", "#ffffff"),
+    Entry::color("palette.on_key", "#16181f"),
+    // Color from the content: how much a page takes the hue of what it shows.
+    Entry::choice("style.content_color", "full", crate::tint::STRENGTHS),
     // Shapes, text and motion.
-    Entry::number("style.radius", "16", 0.0, 28.0, 1.0),
-    Entry::number("style.control_radius", "10", 0.0, 20.0, 1.0),
+    Entry::number("style.radius", "18", 0.0, 28.0, 1.0),
+    Entry::number("style.control_radius", "11", 0.0, 20.0, 1.0),
     Entry::number("style.text_scale", "1", 0.8, 1.6, 0.05),
     Entry::number("style.animation_speed", "1", 0.0, 3.0, 0.25),
     Entry::flag("style.shadows", "true"),
@@ -126,44 +136,53 @@ pub const BASE: &[Entry] = &[
     Entry::choice("style.text_antialias", "grayscale", TEXT_ANTIALIAS),
     // Controls.
     Entry::color("control.hover", "@veil"),
-    Entry::color("control.switch_off", "@veil/16%"),
+    Entry::color("control.switch_off", "@soft2"),
     Entry::color("control.switch_on", "@accent"),
-    Entry::color("control.knob", "@text"),
-    Entry::color("control.knob_shadow", "@shade/24%"),
-    Entry::color("control.slider_track", "@veil/12%"),
+    Entry::color("control.knob", "#ffffff"),
+    Entry::color("control.knob_shadow", "@shade/38%"),
+    Entry::color("control.slider_track", "@soft2"),
     Entry::color("control.slider_fill", "@accent"),
-    Entry::color("control.slider_inactive", "@faint"),
+    Entry::color("control.slider_inactive", "@accent/55%"),
     Entry::color("control.separator", "@veil/14%"),
-    Entry::color("control.field", "@field"),
-    Entry::color("control.field_border", "@veil/14%"),
+    Entry::color("control.field", "@soft"),
+    Entry::color("control.field_border", "@veil/0%"),
     Entry::color("control.field_focus", "@accent"),
     Entry::color("control.cursor", "@accent"),
     Entry::color("control.selection", "@accent/35%"),
-    Entry::color("control.button", "@accent"),
-    Entry::color("control.button_hover", "#8bbaff"),
-    Entry::color("control.button_text", "@on_accent"),
-    Entry::color("control.button_secondary", "@veil/8%"),
-    Entry::color("control.segment", "@veil/7%"),
+    Entry::color("control.button", "@key"),
+    Entry::color("control.button_hover", "@key/88%"),
+    Entry::color("control.button_text", "@on_key"),
+    Entry::color("control.button_secondary", "@soft2"),
+    Entry::color("control.segment", "@soft"),
     Entry::color("control.segment_selected", "@accent"),
-    Entry::color("control.scrollbar", "@veil/22%"),
+    Entry::color("control.scrollbar", "@veil/20%"),
     Entry::color("control.backdrop", "@shade/38%"),
-    Entry::color("control.button_danger", "@danger/14%"),
-    Entry::color("control.chip_active", "@accent/22%"),
-    Entry::color("control.row_selected", "@accent/18%"),
+    Entry::color("control.button_danger", "#d93a40"),
+    Entry::color("control.button_danger_text", "#ffffff"),
+    Entry::color("control.chip", "@soft"),
+    Entry::color("control.chip_active", "@accent"),
+    Entry::color("control.chip_text", "@on_accent"),
+    // A light wash of the accent: a badge, a mark.
+    Entry::color("control.accent_soft", "@accent/22%"),
+    // A round soft button under the pointer; the shadow of a key button and of a menu.
+    Entry::color("control.round_hover", "@veil/18%"),
+    Entry::color("control.key_shadow", "@shade/25%"),
+    Entry::color("control.menu", "@tone"),
+    Entry::color("control.row_selected", "@soft2"),
     Entry::color("control.badge_danger", "@danger/20%"),
     Entry::color("control.check_ring", "@text/35%"),
     Entry::color("control.pane_shadow", "@shade/22%"),
-    Entry::color("control.search", "@veil/8%"),
+    Entry::color("control.search", "@soft"),
     // The card of a settings group (lite_ui::layout).
-    Entry::color("control.group", "@veil/5%"),
-    Entry::color("control.search_hover", "@veil/12%"),
+    Entry::color("control.group", "@soft"),
+    Entry::color("control.search_hover", "@veil/10%"),
     Entry::color("control.avatar_text", "#ffffff"),
     Entry::number("control.avatar_saturation", "0.42", 0.0, 1.0, 0.05),
     Entry::number("control.avatar_brightness", "0.62", 0.2, 1.0, 0.05),
     Entry::color("control.chart_line", "@accent"),
-    Entry::color("control.chart_area", "@accent/16%"),
+    Entry::color("control.chart_area", "@accent/22%"),
     Entry::color("control.chart_base", "@text/9%"),
-    Entry::color("control.meter_track", "@text/10%"),
+    Entry::color("control.meter_track", "@soft2"),
     Entry::color("control.meter_fill", "@accent"),
     Entry::color("control.warn", "#d98a1c"),
     // The assistant's chat ([`crate::chat`]): tool and ask cards, the gauge.
@@ -241,9 +260,57 @@ pub struct Theme {
     specs: FxMap<String, Value>,
     /// The keys the user's file sets, as written there.
     user: FxMap<String, Value>,
+    /// The keys a theme of the user's own sets (not one of the built-in ones).
+    own: FxMap<String, ()>,
 }
 
+/// The radius the shapes of the look are drawn for: [`Theme::round`].
+const RADIUS: f32 = 18.0;
+
 impl Theme {
+    /// Whether the person decided this key: in their file, or in the theme of their own
+    /// that it starts from. Such a key is never changed by the color of the content.
+    pub fn sets(&self, key: &str) -> bool {
+        self.user.contains_key(key) || self.own.contains_key(key)
+    }
+
+    /// A corner of `r` px at the normal `style.radius`, rounder or squarer with it.
+    pub fn round(&self, r: f32) -> f32 {
+        (r * self.num("style.radius") / RADIUS).round()
+    }
+
+    /// The corner of a button, a chip or a switch `h` tall: a pill, unless the person
+    /// chose the corners of controls (`style.control_radius`).
+    pub fn pill(&self, h: f32) -> f32 {
+        if self.sets("style.control_radius") {
+            self.num("style.control_radius").min(h / 2.0)
+        } else {
+            h / 2.0
+        }
+    }
+
+    /// The accent as an ink: for words and signs on a page, on its second tone or on a
+    /// chosen row, where the accent of a light page alone is hard to read.
+    pub fn accent_ink(&self) -> Color {
+        use crate::color::{contrast, over, readable};
+        let accent = self.color("palette.accent");
+        let grounds = [over(self.color("palette.panel"), self.color("palette.soft2")), self.color("palette.tone")];
+        match grounds.into_iter().min_by(|a, b| contrast(accent, *a).total_cmp(&contrast(accent, *b))) {
+            Some(worst) if accent.alpha() == 1.0 => readable(accent, worst, 4.5),
+            _ => accent,
+        }
+    }
+
+    /// Light text on dark pages.
+    pub fn is_dark(&self) -> bool {
+        crate::color::luminance(self.color("palette.panel")) < crate::color::luminance(self.color("palette.text"))
+    }
+
+    /// How much of the content's color a page takes (`style.content_color`), 0 to 1.
+    pub fn content_color(&self) -> f32 {
+        crate::tint::strength(self.choice("style.content_color"))
+    }
+
     pub fn color(&self, key: &str) -> Color {
         match self.vals.get(key) {
             Some(Val::C(c)) => *c,
@@ -328,6 +395,12 @@ thread_local! {
     /// The files changed since the theme was read: read them on the next use.
     static STALE: Cell<bool> = const { Cell::new(false) };
     static GENERATION: Cell<u64> = const { Cell::new(0) };
+    /// The last generation given to a theme, worn ones too.
+    static LAST: Cell<u64> = const { Cell::new(0) };
+    /// The theme in the tones of a page, while its window is drawn ([`wear`]).
+    static WORN: RefCell<Option<Rc<Worn>>> = const { RefCell::new(None) };
+    /// The last few of them, for the generation they were made from.
+    static TONED: RefCell<Vec<Rc<Worn>>> = const { RefCell::new(Vec::new()) };
     static TEXT_SCALE: Cell<f32> = const { Cell::new(1.0) };
     /// `style.text_antialias` as its index in [`TEXT_ANTIALIAS`].
     static TEXT_AA: Cell<u8> = const { Cell::new(0) };
@@ -371,8 +444,117 @@ pub fn entry(key: &str) -> Option<&'static Entry> {
     SCHEMA.with(|s| s.borrow().iter().copied().find(|e| e.key == key))
 }
 
+/// A theme in the tones of a [`Tint`].
+struct Worn {
+    tint: Tint,
+    /// The generation of the theme it was made from, and its own.
+    from: u64,
+    generation: u64,
+    theme: Rc<Theme>,
+}
+
+/// Puts the theme back as it was when it goes ([`wear`]).
+pub struct Wearing(Option<Option<Rc<Worn>>>);
+
+impl Drop for Wearing {
+    fn drop(&mut self) {
+        if let Some(before) = self.0.take() {
+            WORN.with(|w| *w.borrow_mut() = before);
+        }
+    }
+}
+
+/// How many toned themes are kept: a page, the one before it and a window more.
+const TONED_KEPT: usize = 6;
+
+/// Until the guard goes, [`current`] is the theme in the tones of `tint`: every control
+/// drawn or colored meanwhile takes them. The runtime does it around the painting of a
+/// window that has a tint ([`crate::app::Cx::set_tint`]); code that prepares colors
+/// outside of it does it itself. `None`, or `style.content_color` grey: the theme as it
+/// is. The keys the person set themselves stay ([`Theme::sets`]).
+pub fn wear(tint: Option<Tint>) -> Wearing {
+    let base = base();
+    let k = base.content_color();
+    let Some(tint) = tint.filter(|_| k > 0.0) else {
+        return Wearing(Some(WORN.with(|w| w.borrow_mut().take())));
+    };
+    let from = GENERATION.with(|g| g.get());
+    let worn = TONED.with(|t| {
+        let mut t = t.borrow_mut();
+        t.retain(|w| w.from == from);
+        if let Some(i) = t.iter().position(|w| w.tint == tint) {
+            let w = t.remove(i);
+            t.push(w.clone());
+            return w;
+        }
+        if t.len() >= TONED_KEPT {
+            t.remove(0);
+        }
+        let w = Rc::new(Worn { tint, from, generation: next_generation(), theme: Rc::new(toned(&base, tint, k)) });
+        t.push(w.clone());
+        w
+    });
+    Wearing(Some(WORN.with(|w| w.borrow_mut().replace(worn))))
+}
+
+/// `base` with its palette in the tones of `tint`.
+fn toned(base: &Theme, tint: Tint, k: f32) -> Theme {
+    let p = tint.palette(base.is_dark(), k);
+    let mut specs = base.specs.clone();
+    for (key, c) in p.keys() {
+        if !base.sets(key) {
+            specs.insert(key.to_string(), Value::String(to_hex(c)));
+        }
+    }
+    let vals = values(&specs);
+    Theme { name: base.name.clone(), base: base.base.clone(), vals, specs, user: base.user.clone(), own: base.own.clone() }
+}
+
+/// `base` in plain greys where the person set no color of their own; the accent stays.
+fn greyed(base: &Theme) -> Theme {
+    let mut specs = base.specs.clone();
+    for (key, c) in crate::tint::Palette::grey(base.is_dark()).keys() {
+        if !base.sets(key) && !key.ends_with("accent") {
+            specs.insert(key.to_string(), Value::String(to_hex(c)));
+        }
+    }
+    let vals = values(&specs);
+    Theme { name: base.name.clone(), base: base.base.clone(), vals, specs, user: base.user.clone(), own: base.own.clone() }
+}
+
+fn next_generation() -> u64 {
+    LAST.with(|l| {
+        l.set(l.get() + 1);
+        l.get()
+    })
+}
+
+/// The theme of the files, whatever the window being drawn wears.
+pub fn base() -> Rc<Theme> {
+    // Not while a window is drawn: its caches would see two themes in one picture.
+    if WORN.with(|w| w.borrow().is_some()) {
+        if let Some(t) = CURRENT.with(|c| c.borrow().clone()) {
+            return t;
+        }
+    }
+    unworn()
+}
+
+/// [`generation`] of [`base`].
+pub fn base_generation() -> u64 {
+    base();
+    GENERATION.with(|g| g.get())
+}
+
 /// The theme in use, read from the files the first time.
 pub fn current() -> Rc<Theme> {
+    if let Some(t) = WORN.with(|w| w.borrow().as_ref().map(|w| w.theme.clone())) {
+        return t;
+    }
+    unworn()
+}
+
+fn unworn() -> Rc<Theme> {
     if STALE.with(|s| s.replace(false)) {
         reload();
     }
@@ -388,6 +570,7 @@ pub fn current() -> Rc<Theme> {
 }
 
 fn set_current(t: Rc<Theme>) {
+    let t = if t.content_color() <= 0.0 { Rc::new(greyed(&t)) } else { t };
     TEXT_SCALE.with(|s| s.set(t.num("style.text_scale")));
     let aa = TEXT_ANTIALIAS.iter().position(|w| *w == t.choice("style.text_antialias")).unwrap_or(0);
     TEXT_AA.with(|a| a.set(aa as u8));
@@ -402,7 +585,8 @@ fn set_current(t: Rc<Theme>) {
             spring: t.choice("style.motion_curve") == "spring",
         })
     });
-    GENERATION.with(|g| g.set(g.get() + 1));
+    let next = next_generation();
+    GENERATION.with(|g| g.set(next));
     CURRENT.with(|c| *c.borrow_mut() = Some(t));
 }
 
@@ -455,6 +639,9 @@ pub fn reload() -> bool {
 
 /// Counts theme changes, for caches drawn with theme colors.
 pub fn generation() -> u64 {
+    if let Some(g) = WORN.with(|w| w.borrow().as_ref().map(|w| w.generation)) {
+        return g;
+    }
     current();
     GENERATION.with(|g| g.get())
 }
@@ -674,15 +861,21 @@ fn flatten(m: &Map<String, Value>, prefix: &str, out: &mut FxMap<String, Value>)
 }
 
 /// The keys of theme `id` and the ones it extends; returns its display name.
-fn chain(id: &str, depth: u8, out: &mut FxMap<String, Value>) -> Result<String, String> {
+/// `own` gets the keys of those that are not built in.
+fn chain(id: &str, depth: u8, out: &mut FxMap<String, Value>, own: &mut FxMap<String, ()>) -> Result<String, String> {
     let text = source(id).ok_or_else(|| format!("no theme named {id:?}"))?;
     let m = parse(&text).map_err(|e| format!("theme {id}: {e}"))?;
     if let Some(parent) = m.get("extends").and_then(Value::as_str) {
         if depth < 8 && parent != id {
-            if let Err(e) = chain(parent, depth + 1, out) {
+            if let Err(e) = chain(parent, depth + 1, out, own) {
                 eprintln!("lite-ui theme: {e}");
             }
         }
+    }
+    if !BUILTIN.with(|b| b.borrow().iter().any(|(i, _)| *i == id)) {
+        let mut keys = FxMap::default();
+        flatten(&m, "", &mut keys);
+        own.extend(keys.into_keys().map(|k| (k, ())));
     }
     flatten(&m, "", out);
     Ok(m.get("name").and_then(Value::as_str).unwrap_or(id).to_string())
@@ -695,25 +888,25 @@ fn load() -> Result<Theme, String> {
         Err(_) => Map::new(),
     };
     let base = user_map.get("extends").and_then(Value::as_str).map(str::to_string).unwrap_or_else(default_base);
-    let mut specs = FxMap::default();
+    let (mut specs, mut own) = (FxMap::default(), FxMap::default());
     let name = if base.is_empty() {
         String::new()
     } else {
-        chain(&base, 0, &mut specs).unwrap_or_else(|e| {
+        chain(&base, 0, &mut specs, &mut own).unwrap_or_else(|e| {
             eprintln!("lite-ui theme: {e}");
             base.clone()
         })
     };
     let mut user = FxMap::default();
     flatten(&user_map, "", &mut user);
-    Ok(resolve(name, base, specs, user))
+    Ok(Theme { own, ..resolve(name, base, specs, user) })
 }
 
 /// Theme `id` on its own, without the user's file: for previews.
 pub fn preview(id: &str) -> Option<Theme> {
-    let mut specs = FxMap::default();
-    let name = chain(id, 0, &mut specs).ok()?;
-    Some(resolve(name, id.to_string(), specs, FxMap::default()))
+    let (mut specs, mut own) = (FxMap::default(), FxMap::default());
+    let name = chain(id, 0, &mut specs, &mut own).ok()?;
+    Some(Theme { own, ..resolve(name, id.to_string(), specs, FxMap::default()) })
 }
 
 /// A theme that can be chosen.
@@ -990,18 +1183,23 @@ fn resolve(name: String, base: String, mut specs: FxMap<String, Value>, user: Fx
     for (k, v) in &user {
         specs.insert(k.clone(), v.clone());
     }
-    let schema = entries();
     for k in specs.keys() {
-        if !schema.iter().any(|e| e.key == k) {
+        if entry(k).is_none() {
             eprintln!("lite-ui theme: unknown key {k}");
         }
     }
-    let mut r = Resolver { index: schema.iter().map(|e| (e.key, *e)).collect(), specs: &specs, vals: FxMap::default() };
+    let vals = values(&specs);
+    Theme { name, base, vals, specs, user, own: FxMap::default() }
+}
+
+/// Every key of the schema with the values `specs` gives.
+fn values(specs: &FxMap<String, Value>) -> FxMap<&'static str, Val> {
+    let schema = entries();
+    let mut r = Resolver { index: schema.iter().map(|e| (e.key, *e)).collect(), specs, vals: FxMap::default() };
     for e in &schema {
         r.key(e.key, 0);
     }
-    let vals = r.vals;
-    Theme { name, base, vals, specs, user }
+    r.vals
 }
 
 // ---------- watching ----------
@@ -1092,8 +1290,58 @@ mod tests {
         let t = theme("{}");
         assert_eq!(t.color("palette.accent"), parse_hex("#6fa8ff").unwrap());
         assert_eq!(t.color("control.switch_on"), t.color("palette.accent"));
-        assert_eq!(t.num("style.radius"), 16.0);
+        assert_eq!(t.num("style.radius"), 18.0);
         assert!(t.flag("style.shadows"));
+    }
+
+    #[test]
+    fn a_window_wears_the_tones_of_its_page() {
+        test_set(r##"{"style": {"radius": 9}}"##);
+        let plain = current();
+        let g = generation();
+        let warm = Tint::new(25.0, 0.05);
+        {
+            let _w = wear(Some(warm));
+            let t = current();
+            assert_ne!(t.color("palette.panel"), plain.color("palette.panel"));
+            assert_eq!(t.color("control.switch_on"), t.color("palette.accent"), "controls follow");
+            assert_eq!(t.num("style.radius"), 9.0, "the person's own values stay");
+            assert_eq!(base().color("palette.panel"), plain.color("palette.panel"));
+            let worn = generation();
+            assert_ne!(worn, g);
+            {
+                let _sober = wear(None);
+                assert_eq!(generation(), g);
+            }
+            assert_eq!(generation(), worn);
+        }
+        assert_eq!(generation(), g);
+        let again = {
+            let _w = wear(Some(warm));
+            generation()
+        };
+        let _w = wear(Some(warm));
+        assert_eq!(generation(), again, "kept, not made again");
+    }
+
+    #[test]
+    fn a_persons_accent_and_grey_win_over_the_content() {
+        test_set(r##"{"palette": {"accent": "#ff00aa"}}"##);
+        {
+            let _w = wear(Some(Tint::new(160.0, 0.06)));
+            assert_eq!(current().color("palette.accent"), parse_hex("#ff00aa").unwrap());
+        }
+        test_set(r##"{"style": {"content_color": "grey"}, "palette": {"tone": "#103050"}}"##);
+        let g = generation();
+        let _w = wear(Some(Tint::new(160.0, 0.06)));
+        assert_eq!(generation(), g);
+        let t = current();
+        assert_eq!(t.color("palette.panel"), parse_hex("#1e1e1e").unwrap());
+        assert_eq!(t.color("palette.tone"), parse_hex("#103050").unwrap(), "the person's own stays");
+        assert_eq!(t.color("palette.accent"), parse_hex("#6fa8ff").unwrap(), "the theme's accent too");
+        assert!(crate::tint::grey());
+        test_set(r##"{"palette": {"panel": "#ffffff", "text": "#000000"}, "style": {"content_color": "grey"}}"##);
+        assert_eq!(current().color("palette.tone"), parse_hex("#e4e4e4").unwrap(), "a light theme gives the light greys");
     }
 
     #[test]
@@ -1117,8 +1365,8 @@ mod tests {
     fn bad_values_fall_back() {
         let t = theme(r##"{ "palette": { "accent": "blue", "text": "@nothing" }, "style": { "radius": "big" } }"##);
         assert_eq!(t.color("palette.accent"), parse_hex("#6fa8ff").unwrap());
-        assert_eq!(t.color("palette.text"), parse_hex("#e8ebf2").unwrap());
-        assert_eq!(t.num("style.radius"), 16.0);
+        assert_eq!(t.color("palette.text"), parse_hex("#eef2f7").unwrap());
+        assert_eq!(t.num("style.radius"), 18.0);
     }
 
     #[test]

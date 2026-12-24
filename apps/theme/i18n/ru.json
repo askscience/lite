@@ -205,5 +205,21 @@
   "lite.theme.key.overview.backdrop": "Фон",
   "lite.theme.key.overview.desk": "Панели",
   "lite.theme.key.overview.tile": "Плитки",
-  "lite.theme.key.overview.faded": "Тень"
+  "lite.theme.key.overview.faded": "Тень",
+  "lite.theme.key.style.content_color": "Цвет из содержимого",
+  "lite.theme.choice.style.content_color.full": "Полный",
+  "lite.theme.choice.style.content_color.soft": "Мягкий",
+  "lite.theme.choice.style.content_color.grey": "Серый",
+  "lite.theme.key.palette.tone": "Второй тон страницы",
+  "lite.theme.key.palette.soft": "Мягкая заливка",
+  "lite.theme.key.palette.soft2": "Более сильная мягкая заливка",
+  "lite.theme.key.palette.key": "Главная кнопка",
+  "lite.theme.key.palette.on_key": "Значок главной кнопки",
+  "lite.theme.key.control.button_danger_text": "Текст опасных кнопок",
+  "lite.theme.key.control.chip": "Метки",
+  "lite.theme.key.control.chip_text": "Текст выбранной метки",
+  "lite.theme.key.control.accent_soft": "Мягкая акцентная заливка",
+  "lite.theme.key.control.round_hover": "Круглая кнопка под мышью",
+  "lite.theme.key.control.key_shadow": "Тень главной кнопки",
+  "lite.theme.key.control.menu": "Меню"
 }

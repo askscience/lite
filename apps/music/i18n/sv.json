@@ -195,5 +195,7 @@
   "plugin.music.widget.radio": "Radio",
   "plugin.music.widget.upNext": "Härnäst",
   "plugin.music.widget.empty": "Inget spelat än",
-  "plugin.music.widget.open": "Öppna Musik"
+  "plugin.music.widget.open": "Öppna Musik",
+  "lite.music.album": "Album",
+  "lite.music.similar": "Liknande"
 }

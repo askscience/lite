@@ -609,5 +609,10 @@
   "lite.settings.music.nonCommercial": "Apenas para uso não comercial (CC BY-NC 4.0).",
   "lite.settings.download.freed": "Eliminado: {size} libertados",
   "lite.settings.download.noEngine": "Não há um motor pronto para este sistema: {name} tem de ser compilado a partir do código-fonte.",
+  "lite.settings.content_color": "Cor do conteúdo",
+  "lite.settings.content_color.desc": "O cabeçalho e os controlos assumem o tom do que está a ver.",
+  "lite.settings.content_color.full": "Total",
+  "lite.settings.content_color.soft": "Suave",
+  "lite.settings.content_color.grey": "Cinzento",
   "settings.assistant.modelsFound.many": "{count} modelos encontrados no endpoint."
 }

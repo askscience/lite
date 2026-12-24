@@ -453,7 +453,7 @@ fn paint_edit(me: &mut Calc, cv: &mut Canvas) {
     let Some(e) = &me.edit else { return };
     // The cell's own size, whatever the interface's.
     let _cell = theme::unscaled();
-    e.field.paint_bare(cv, &mut me.sh.text, (r.0 + 4.0, r.1, r.2 - 8.0, r.3), CELL_TEXT * me.zoom, "");
+    e.field.paint_bare(cv, &mut me.sh.text, r, CELL_TEXT * me.zoom, "");
 }
 
 fn paint_bar(me: &mut Calc, cv: &mut Canvas) {
@@ -476,7 +476,7 @@ fn paint_bar(me: &mut Calc, cv: &mut Canvas) {
         match h {
             Hit::Formula => {
                 if let Some(e) = &me.edit {
-                    e.field.paint_bare(cv, &mut me.sh.text, (b.0 + 6.0, b.1, b.2 - 12.0, b.3), 13.0, "");
+                    e.field.paint_bare(cv, &mut me.sh.text, (b.0 + 2.0, b.1, b.2 - 4.0, b.3), 13.0, "");
                     continue;
                 }
                 let (rr, c) = me.active;

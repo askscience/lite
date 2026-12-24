@@ -4,7 +4,7 @@
 //! which a lite-ui app does with its own rectangles.
 //!
 //! ```ignore
-//! card::card(cv, r);                                        // a soft surface with an edge
+//! card::card(cv, r);                                        // a soft surface
 //! let h = card::section(cv, &mut text, x, y, w, &Section { eyebrow: "", title: "Accounts", subtitle: "" });
 //! card::divider(cv, x, y, w);
 //! let head = disc.head(x, y, w);                            // card::Disclosure, kept by the app
@@ -13,7 +13,7 @@
 //! ```
 
 use crate::access::{self, Info};
-use crate::canvas::{fill_rect, fill_rrect, Canvas};
+use crate::canvas::{fill_rect, Canvas};
 use crate::geom::R;
 use crate::text::{Text, Weight};
 use crate::theme;
@@ -25,20 +25,15 @@ pub const CARD_PAD: f32 = 20.0;
 pub const DISCLOSURE_H: f32 = 30.0;
 
 const EYEBROW: f32 = 11.0;
-const TITLE: f32 = 20.0;
+const TITLE: f32 = 19.0;
 const SUBTITLE: f32 = 13.0;
 
-/// A card: a soft surface (`control.button_secondary`) with a 1 px edge
-/// (`style.edge`) and the theme's control corners.
+/// A card: a soft surface with no edge ([`crate::parts::tile`]).
 pub fn card(cv: &mut Canvas, r: R) {
     if !cv.visible(r.0, r.1, r.2, r.3) {
         return;
     }
-    let th = theme::current();
-    let rad = th.num("style.control_radius") + 2.0;
-    fill_rrect(cv, r.0, r.1, r.2, r.3, rad, th.color("style.edge"));
-    fill_rrect(cv, r.0 + 1.0, r.1 + 1.0, r.2 - 2.0, r.3 - 2.0, (rad - 1.0).max(0.0), th.color("palette.panel"));
-    fill_rrect(cv, r.0 + 1.0, r.1 + 1.0, r.2 - 2.0, r.3 - 2.0, (rad - 1.0).max(0.0), th.color("control.button_secondary"));
+    crate::parts::tile(cv, r);
 }
 
 /// A panel: the raised surface of a window part, with its shadow and the
@@ -94,7 +89,7 @@ pub fn section(cv: &mut Canvas, text: &mut Text, x: f32, top: f32, w: f32, s: &S
     }
     if !s.title.is_empty() {
         let at = step(&mut y, 24.0);
-        text.draw_fit(cv, s.title, x, at + 19.0, TITLE, Weight::Medium, th.color("palette.text"), w);
+        text.draw_fit(cv, s.title, x, at + 19.0, TITLE, Weight::Bold, th.color("palette.text"), w);
     }
     if !s.subtitle.is_empty() {
         let at = step(&mut y, 19.0);

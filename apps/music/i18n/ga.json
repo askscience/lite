@@ -207,5 +207,7 @@
   "plugin.music.widget.radio": "Raidió",
   "plugin.music.widget.upNext": "Ar aghaidh",
   "plugin.music.widget.empty": "Níor seinneadh aon rud fós",
-  "plugin.music.widget.open": "Oscail Ceol"
+  "plugin.music.widget.open": "Oscail Ceol",
+  "lite.music.album": "Albam",
+  "lite.music.similar": "Cosúil"
 }

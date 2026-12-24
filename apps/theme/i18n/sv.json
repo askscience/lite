@@ -205,5 +205,21 @@
   "lite.theme.key.overview.backdrop": "Bakgrund",
   "lite.theme.key.overview.desk": "Paneler",
   "lite.theme.key.overview.tile": "Rutor",
-  "lite.theme.key.overview.faded": "Skugga"
+  "lite.theme.key.overview.faded": "Skugga",
+  "lite.theme.key.style.content_color": "Färg från innehållet",
+  "lite.theme.choice.style.content_color.full": "Full",
+  "lite.theme.choice.style.content_color.soft": "Mjuk",
+  "lite.theme.choice.style.content_color.grey": "Grå",
+  "lite.theme.key.palette.tone": "Sidans andra ton",
+  "lite.theme.key.palette.soft": "Mjuk fyllning",
+  "lite.theme.key.palette.soft2": "Starkare mjuk fyllning",
+  "lite.theme.key.palette.key": "Huvudknapp",
+  "lite.theme.key.palette.on_key": "Huvudknappens ikon",
+  "lite.theme.key.control.button_danger_text": "Text på faroknappar",
+  "lite.theme.key.control.chip": "Etiketter",
+  "lite.theme.key.control.chip_text": "Text på vald etikett",
+  "lite.theme.key.control.accent_soft": "Mjuk accentfyllning",
+  "lite.theme.key.control.round_hover": "Rund knapp under musen",
+  "lite.theme.key.control.key_shadow": "Huvudknappens skugga",
+  "lite.theme.key.control.menu": "Menyer"
 }

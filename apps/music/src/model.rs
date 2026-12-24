@@ -22,7 +22,6 @@ pub enum CardKind {
     Artist,
     Genre,
     Playlist,
-    NewPlaylist,
     Station,
     DTrack,
     DColl,
@@ -48,7 +47,6 @@ impl Card {
             CardKind::Artist => "ui/user",
             CardKind::Station => "ui/broadcast",
             CardKind::Playlist => "ui/list-ordered",
-            CardKind::NewPlaylist => "ui/plus",
             CardKind::Genre => "ui/list",
             _ => "ui/music",
         }
@@ -144,15 +142,17 @@ impl Chip {
 #[derive(Clone, Debug)]
 pub enum Block {
     Chips(Vec<Chip>),
-    /// The home's banner: items with their artwork; `play` the discover ids
+    /// The home's head, one of its items at a time, each with its picture; `play` the discover ids
     /// (or library ids when `local`) its Listen buttons play.
-    Hero { items: Vec<(String, HeroItem)>, play: Vec<String>, local: bool },
+    Hero { items: Vec<(String, HeroItem)>, songs: Vec<Song> },
     Shelf { title: String, cards: Vec<Card>, first: usize, shape: Shape },
     Title(String),
-    /// A detail page's head: artwork, title, meta and its buttons.
-    Page { art: String, icon: &'static str, title: String, meta: String, acts: Vec<Act>, shape: Shape },
+    /// The head of a page: a small line, a title, a line under it, its picture if it has
+    /// one and what it can do.
+    Page { art: String, eyebrow: String, title: String, meta: String, acts: Vec<Act> },
     Grid { cards: Vec<Card>, shape: Shape },
-    Songs { list: Vec<Song>, playlist: Option<String> },
+    /// `one`: all by one artist and of one album, which the page says already.
+    Songs { list: Vec<Song>, playlist: Option<String>, one: bool },
     /// Sub-folders: path, name, tracks.
     Folders(Vec<(String, String, i64)>),
     Status { icon: &'static str, title: String, body: String, busy: bool },
@@ -443,11 +443,16 @@ fn build_home(m: &mut Music) {
                 (d.artwork.clone(), HeroItem { kicker: i18n::tf("plugin.music.home.trendingNo", &[("n", &(i + 1).to_string()), ("source", src)]), kicker_icon: "ui/music", title: d.title.clone(), meta })
             })
             .collect();
-        blocks.push(Block::Hero { items, play: m.dtracks.iter().map(|d| d.id.clone()).collect(), local: false });
+        blocks.push(Block::Hero { items, songs: m.dtracks.iter().map(Song::of_discover).collect() });
     } else if let Some(tr) = recent.first() {
         let s = Song::of(tr);
-        let item = HeroItem { kicker: t("plugin.music.home.lastPlayed").into(), kicker_icon: "ui/history", title: s.title.clone(), meta: s.artist.clone() };
-        blocks.push(Block::Hero { items: vec![(library::cover_url(&tr.cover).unwrap_or_default(), item)], play: recent.iter().map(|t| t.id.clone()).collect(), local: true });
+        let item = HeroItem { kicker: t("plugin.music.home.lastPlayed").into(), kicker_icon: "ui/history", title: s.title.clone(), meta: if tr.genre.is_empty() { s.artist.clone() } else { format!("{} · {}", s.artist, tr.genre) } };
+        blocks.push(Block::Hero { items: vec![(library::cover_url(&tr.cover).unwrap_or_default(), item)], songs: recent.iter().map(Song::of).collect() });
+    } else if let Some(c) = added.first() {
+        // Nothing played yet: the album that came last.
+        let songs = library::album_tracks(&m.db, USER, &c.key, Some(c.key2.as_str()).filter(|a| !a.is_empty())).unwrap_or_default();
+        let item = HeroItem { kicker: t("plugin.music.home.added").into(), kicker_icon: "ui/history", title: c.title.clone(), meta: c.sub.clone() };
+        blocks.push(Block::Hero { items: vec![(c.art.clone(), item)], songs: songs.iter().map(Song::of).collect() });
     }
     m.hero = m.hero.min(5);
     // Albums played lately, one card each.
@@ -502,8 +507,16 @@ fn build_home(m: &mut Music) {
 
 // ---------- library ----------
 
-fn play_buttons() -> Block {
-    Block::Page { art: String::new(), icon: "", title: String::new(), meta: String::new(), acts: vec![Act::PlayAll, Act::ShuffleAll], shape: Shape::Square }
+/// The head of a page with no picture.
+fn page(eyebrow: &str, title: impl Into<String>, meta: impl Into<String>, acts: Vec<Act>) -> Block {
+    Block::Page { art: String::new(), eyebrow: eyebrow.into(), title: title.into(), meta: meta.into(), acts }
+}
+
+/// The head of a view of the library.
+fn view_head(m: &Music, meta: String, plays: bool) -> Block {
+    let title = crate::LIB_VIEWS.iter().find(|v| v.0 == m.saved.lib).map_or("", |v| t(v.2));
+    let acts = if plays { vec![Act::PlayAll, Act::ShuffleAll, Act::Rescan] } else { vec![Act::Rescan] };
+    page(t("plugin.music.section.library"), title, meta, acts)
 }
 
 fn library_view(m: &mut Music) {
@@ -512,6 +525,7 @@ fn library_view(m: &mut Music) {
     let summary = library::summary(db, USER).unwrap_or(Value::Null);
     let total = summary["tracks"].as_i64().unwrap_or(0);
     if total == 0 && !matches!(m.saved.lib, LibView::Playlists | LibView::Recent) {
+        b.push(view_head(m, String::new(), false));
         b.push(status("ui/music", t("plugin.music.empty.library"), t("plugin.music.empty.libraryHint")));
         m.blocks = b;
         return;
@@ -520,11 +534,12 @@ fn library_view(m: &mut Music) {
         LibView::Albums => {
             let v = library::albums(db, USER, &AlbumFilter::default()).unwrap_or(Value::Null);
             let cards: Vec<Card> = v.as_array().map(|a| a.iter().map(album_card).collect()).unwrap_or_default();
+            b.push(view_head(m, plural("plugin.music.meta.albums", cards.len() as i64), false));
             b.push(Block::Grid { cards, shape: Shape::Square });
         }
         LibView::Artists => {
             let v = library::artists(db, USER, None).unwrap_or(Value::Null);
-            let cards = v
+            let cards: Vec<Card> = v
                 .as_array()
                 .map(|a| {
                     a.iter()
@@ -535,12 +550,13 @@ fn library_view(m: &mut Music) {
                         .collect()
                 })
                 .unwrap_or_default();
+            b.push(view_head(m, String::new(), false));
             b.push(Block::Grid { cards, shape: Shape::Round });
         }
         LibView::Songs => {
             let list = library::tracks(db, USER, &TrackFilter { sort: Some("title".into()), limit: Some(5000), ..Default::default() }).unwrap_or_default();
-            b.push(play_buttons());
-            b.push(Block::Songs { list: songs(list), playlist: None });
+            b.push(view_head(m, plural("plugin.music.meta.tracks", list.len() as i64), true));
+            b.push(Block::Songs { list: songs(list), playlist: None, one: false });
         }
         LibView::Genres => {
             let v = library::genres(db, USER).unwrap_or(Value::Null);
@@ -548,6 +564,7 @@ fn library_view(m: &mut Music) {
                 .as_array()
                 .map(|a| a.iter().map(|x| Card { kind: CardKind::Genre, title: x["name"].as_str().unwrap_or("").into(), sub: plural("plugin.music.meta.tracks", x["tracks"].as_i64().unwrap_or(0)), art: x["cover_url"].as_str().unwrap_or("").into(), key: x["name"].as_str().unwrap_or("").into(), key2: String::new(), station: None }).collect())
                 .unwrap_or_default();
+            b.push(view_head(m, String::new(), false));
             if cards.is_empty() {
                 b.push(status("ui/list", t("plugin.music.empty.genres"), ""));
             } else {
@@ -556,36 +573,38 @@ fn library_view(m: &mut Music) {
         }
         LibView::Folders => {
             let v = library::folder_view(db, USER, &m.home, None).unwrap_or(Value::Null);
+            b.push(view_head(m, plural("plugin.music.meta.tracks", total), false));
             b.push(Block::Folders(folders_of(&v)));
         }
         LibView::Playlists => {
             let v = store::playlists(db, USER).unwrap_or(Value::Null);
-            let mut cards: Vec<Card> = v
+            let cards: Vec<Card> = v
                 .as_array()
                 .map(|a| a.iter().map(|x| Card { kind: CardKind::Playlist, title: x["name"].as_str().unwrap_or("").into(), sub: plural("plugin.music.meta.tracks", x["tracks"].as_i64().unwrap_or(0)), art: x["cover_url"].as_str().unwrap_or("").into(), key: x["id"].as_str().unwrap_or("").into(), key2: String::new(), station: None }).collect())
                 .unwrap_or_default();
-            cards.push(Card { kind: CardKind::NewPlaylist, title: t("plugin.music.playlist.new").into(), sub: String::new(), art: String::new(), key: String::new(), key2: String::new(), station: None });
-            b.push(Block::Grid { cards, shape: Shape::Square });
-            if v.as_array().is_some_and(|a| a.is_empty()) {
+            b.push(view_head(m, plural("plugin.music.meta.playlists", cards.len() as i64), false));
+            if cards.is_empty() {
                 b.push(status("ui/list-ordered", t("plugin.music.empty.playlists"), t("plugin.music.empty.playlistsHint")));
+            } else {
+                b.push(Block::Grid { cards, shape: Shape::Square });
             }
         }
         LibView::Favorites => {
             let list = library::tracks(db, USER, &TrackFilter { favorites: Some(true), limit: Some(5000), ..Default::default() }).unwrap_or_default();
+            b.push(view_head(m, plural("plugin.music.meta.tracks", list.len() as i64), !list.is_empty()));
             if list.is_empty() {
-                b.push(status("ui/star", t("plugin.music.empty.favorites"), t("plugin.music.empty.favoritesHint")));
+                b.push(status("ui/heart", t("plugin.music.empty.favorites"), t("plugin.music.empty.favoritesHint")));
             } else {
-                b.push(play_buttons());
-                b.push(Block::Songs { list: songs(list), playlist: None });
+                b.push(Block::Songs { list: songs(list), playlist: None, one: false });
             }
         }
         LibView::Recent => {
             let list = library::recent(db, USER, 200).unwrap_or_default();
+            b.push(view_head(m, plural("plugin.music.meta.tracks", list.len() as i64), !list.is_empty()));
             if list.is_empty() {
                 b.push(status("ui/history", t("plugin.music.empty.recent"), ""));
             } else {
-                b.push(play_buttons());
-                b.push(Block::Songs { list: songs(list), playlist: None });
+                b.push(Block::Songs { list: songs(list), playlist: None, one: false });
             }
         }
     }
@@ -606,13 +625,16 @@ fn detail(m: &mut Music, d: &Detail) {
             let year = list.iter().map(|t| t.year).max().unwrap_or(0);
             let dur: i64 = list.iter().map(|t| t.duration_ms).sum();
             let mut meta = vec![if artist.is_empty() { unknown_artist() } else { artist.clone() }];
-            if year > 0 {
-                meta.push(year.to_string());
-            }
+            let eyebrow = if year > 0 { format!("{} · {year}", t("lite.music.album")) } else { t("lite.music.album").to_string() };
             meta.push(plural("plugin.music.meta.tracks", list.len() as i64));
             meta.push(long_duration(dur));
-            b.push(Block::Page { art, icon: "ui/music", title: if name.is_empty() { unknown_album() } else { name.clone() }, meta: meta.join(" · "), acts: vec![Act::PlayAll, Act::ShuffleAll], shape: Shape::Square });
-            b.push(Block::Songs { list: songs(list), playlist: None });
+            b.push(Block::Page { art, eyebrow, title: if name.is_empty() { unknown_album() } else { name.clone() }, meta: meta.join(" · "), acts: vec![Act::PlayAll, Act::ShuffleAll, Act::Favorite, Act::PageMore] });
+            let one = list.iter().all(|t| t.artist == *artist || t.artist.is_empty());
+            let similar = similar(db, name, artist, list.iter().map(|t| t.genre.as_str()).find(|g| !g.is_empty()).unwrap_or(""));
+            b.push(Block::Songs { list: songs(list), playlist: None, one });
+            if !similar.is_empty() {
+                b.push(Block::Shelf { title: t("lite.music.similar").into(), cards: similar, first: 0, shape: Shape::Square });
+            }
         }
         Detail::Artist(name) => {
             let albums = library::albums(db, USER, &AlbumFilter { artist: Some(name.clone()), sort: Some("year".into()), ..Default::default() }).unwrap_or(Value::Null);
@@ -620,37 +642,39 @@ fn detail(m: &mut Music, d: &Detail) {
             let list = library::tracks(db, USER, &TrackFilter { artist: Some(name.clone()), sort: Some("album".into()), limit: Some(5000), ..Default::default() }).unwrap_or_default();
             let art = cards.first().map(|c| c.art.clone()).unwrap_or_default();
             let meta = format!("{} · {}", plural("plugin.music.meta.albums", cards.len() as i64), plural("plugin.music.meta.tracks", list.len() as i64));
-            b.push(Block::Page { art, icon: "ui/user", title: if name.is_empty() { unknown_artist() } else { name.clone() }, meta, acts: vec![Act::PlayAll, Act::ShuffleAll], shape: Shape::Round });
+            b.push(Block::Page { art, eyebrow: t("plugin.music.view.artists").into(), title: if name.is_empty() { unknown_artist() } else { name.clone() }, meta, acts: vec![Act::PlayAll, Act::ShuffleAll, Act::PageMore] });
             if !cards.is_empty() {
                 b.push(Block::Title(t("plugin.music.view.albums").into()));
                 b.push(Block::Grid { cards, shape: Shape::Square });
             }
             b.push(Block::Title(t("plugin.music.view.songs").into()));
-            b.push(Block::Songs { list: songs(list), playlist: None });
+            b.push(Block::Songs { list: songs(list), playlist: None, one: false });
         }
         Detail::Genre(name) => {
             let albums = library::albums(db, USER, &AlbumFilter { genre: Some(name.clone()), ..Default::default() }).unwrap_or(Value::Null);
             let cards: Vec<Card> = albums.as_array().map(|a| a.iter().map(album_card).collect()).unwrap_or_default();
             let list = library::tracks(db, USER, &TrackFilter { genre: Some(name.clone()), limit: Some(5000), ..Default::default() }).unwrap_or_default();
             let art = cards.first().map(|c| c.art.clone()).unwrap_or_default();
-            b.push(Block::Page { art, icon: "ui/list", title: name.clone(), meta: plural("plugin.music.meta.tracks", list.len() as i64), acts: vec![Act::PlayAll, Act::ShuffleAll], shape: Shape::Square });
+            b.push(Block::Page { art, eyebrow: t("plugin.music.view.genres").into(), title: name.clone(), meta: plural("plugin.music.meta.tracks", list.len() as i64), acts: vec![Act::PlayAll, Act::ShuffleAll, Act::PageMore] });
             if !cards.is_empty() {
                 b.push(Block::Title(t("plugin.music.view.albums").into()));
                 b.push(Block::Grid { cards, shape: Shape::Square });
             }
             b.push(Block::Title(t("plugin.music.view.songs").into()));
-            b.push(Block::Songs { list: songs(list), playlist: None });
+            b.push(Block::Songs { list: songs(list), playlist: None, one: false });
         }
         Detail::Playlist { id, name } => {
             let list = store::playlist_tracks(db, USER, id).unwrap_or_default();
             let art = list.iter().find(|t| !t.cover.is_empty()).and_then(|t| library::cover_url(&t.cover)).unwrap_or_default();
             let dur: i64 = list.iter().map(|t| t.duration_ms).sum();
             let meta = format!("{} · {}", plural("plugin.music.meta.tracks", list.len() as i64), long_duration(dur));
-            b.push(Block::Page { art, icon: "ui/list-ordered", title: name.clone(), meta, acts: vec![Act::PlayAll, Act::ShuffleAll, Act::RenamePlaylist, Act::DeletePlaylist], shape: Shape::Square });
+            let mut acts = if list.is_empty() { Vec::new() } else { vec![Act::PlayAll, Act::ShuffleAll] };
+            acts.extend([Act::RenamePlaylist, Act::DeletePlaylist]);
+            b.push(Block::Page { art, eyebrow: t("plugin.music.view.playlists").into(), title: name.clone(), meta, acts });
             if list.is_empty() {
                 b.push(status("ui/list-ordered", t("plugin.music.empty.playlist"), t("plugin.music.empty.playlistsHint")));
             } else {
-                b.push(Block::Songs { list: songs(list), playlist: Some(id.clone()) });
+                b.push(Block::Songs { list: songs(list), playlist: Some(id.clone()), one: false });
             }
         }
         Detail::Folder(path) => {
@@ -675,18 +699,18 @@ fn detail(m: &mut Music, d: &Detail) {
                 .unwrap_or_default();
             let title = v["display"].as_str().unwrap_or(path).to_string();
             let acts = if list.is_empty() { Vec::new() } else { vec![Act::PlayAll, Act::ShuffleAll] };
-            b.push(Block::Page { art: String::new(), icon: "ui/folder", title, meta: plural("plugin.music.meta.tracks", list.len() as i64), acts, shape: Shape::Square });
+            b.push(page(t("plugin.music.view.folders"), title, plural("plugin.music.meta.tracks", list.len() as i64), acts));
             if !folders.is_empty() {
                 b.push(Block::Folders(folders));
             }
             if !list.is_empty() {
-                b.push(Block::Songs { list, playlist: None });
+                b.push(Block::Songs { list, playlist: None, one: false });
             } else if v["folders"].as_array().is_none_or(|a| a.is_empty()) {
                 b.push(status("ui/folder", t("plugin.music.empty.folder"), ""));
             }
         }
         Detail::Collection { id, title } => {
-            b.push(Block::Page { art: String::new(), icon: "ui/music", title: title.clone(), meta: String::new(), acts: Vec::new(), shape: Shape::Square });
+            b.push(page(t("plugin.music.section.discover"), title.clone(), "", Vec::new()));
             b.push(busy());
             m.blocks = b;
             ask(m, Job::Collection(id.clone()));
@@ -698,15 +722,13 @@ fn detail(m: &mut Music, d: &Detail) {
 
 fn search(m: &mut Music) {
     let v = library::search(&m.db, USER, &m.home, &m.query, 200).unwrap_or(Value::Null);
-    let mut b = vec![Block::Title(i18n::tf("plugin.music.search.results", &[("q", &m.query)]))];
+    let mut b = vec![page(t("plugin.music.section.library"), i18n::tf("plugin.music.search.results", &[("q", &m.query)]), "", Vec::new())];
     if let Some(a) = v["artists"].as_array().filter(|a| !a.is_empty()) {
-        b.push(Block::Title(t("plugin.music.view.artists").into()));
         let cards = a.iter().map(|x| Card { kind: CardKind::Artist, title: x["name"].as_str().unwrap_or("").into(), sub: plural("plugin.music.meta.albums", x["albums"].as_i64().unwrap_or(0)), art: x["cover_url"].as_str().unwrap_or("").into(), key: x["name"].as_str().unwrap_or("").into(), key2: String::new(), station: None }).collect();
-        b.push(Block::Shelf { title: String::new(), cards, first: 0, shape: Shape::Round });
+        b.push(Block::Shelf { title: t("plugin.music.view.artists").into(), cards, first: 0, shape: Shape::Round });
     }
     if let Some(a) = v["albums"].as_array().filter(|a| !a.is_empty()) {
-        b.push(Block::Title(t("plugin.music.view.albums").into()));
-        b.push(Block::Shelf { title: String::new(), cards: a.iter().map(album_card).collect(), first: 0, shape: Shape::Square });
+        b.push(Block::Shelf { title: t("plugin.music.view.albums").into(), cards: a.iter().map(album_card).collect(), first: 0, shape: Shape::Square });
     }
     let list: Vec<Song> = v["tracks"]
         .as_array()
@@ -727,7 +749,7 @@ fn search(m: &mut Music) {
         .unwrap_or_default();
     if !list.is_empty() {
         b.push(Block::Title(t("plugin.music.view.songs").into()));
-        b.push(Block::Songs { list, playlist: None });
+        b.push(Block::Songs { list, playlist: None, one: false });
     }
     if b.len() == 1 {
         b.push(status("ui/search", i18n::tf("plugin.music.empty.noMatch", &[("q", &m.query)]), ""));
@@ -745,6 +767,15 @@ fn radio_query(m: &Music, offset: u32) -> RadioQ {
     RadioQ { tag: r.tag.as_deref().map(tag_query).unwrap_or("").to_string(), countrycode: radio_country(m), limit: RADIO_PAGE, offset, ..Default::default() }
 }
 
+/// The head of Radio and Discover: the section, or what is searched in it.
+fn section_head(m: &Music, section: &'static str, meta: String) -> Block {
+    if m.query.is_empty() {
+        page(t("plugin.music.title"), section, meta, Vec::new())
+    } else {
+        page(section, i18n::tf("plugin.music.search.results", &[("q", &m.query)]), "", Vec::new())
+    }
+}
+
 /// Radio's one chip row: the country and the lists. The genres are tags
 /// ([`tag_groups`]).
 fn radio_chips(m: &Music) -> Vec<Block> {
@@ -757,7 +788,8 @@ fn radio_chips(m: &Music) -> Vec<Block> {
     }
     let lists = [(RadioList::Popular, "plugin.music.radio.popular"), (RadioList::Favorites, "plugin.music.view.favorites"), (RadioList::Recent, "plugin.music.view.recent")];
     row.extend(lists.iter().map(|(l, k)| Chip::new(t(k), r.list == *l && m.query.is_empty() && !(popular && *l == RadioList::Popular && r.tag.is_some()), ChipAct::RadioList(*l))));
-    vec![Block::Chips(row)]
+    let what = r.tag.as_deref().filter(|_| popular).map(tag_label).unwrap_or_default();
+    vec![section_head(m, t("plugin.music.section.radio"), what), Block::Chips(row)]
 }
 
 fn radio(m: &mut Music, offset: u32) {
@@ -777,9 +809,6 @@ fn radio(m: &mut Music, offset: u32) {
 
 fn build_radio(m: &mut Music, waiting: bool) {
     let mut b = radio_chips(m);
-    if !m.query.is_empty() {
-        b.push(Block::Title(i18n::tf("plugin.music.search.results", &[("q", &m.query)])));
-    }
     if !m.stations.is_empty() {
         b.push(Block::Grid { cards: m.stations.iter().map(station_card).collect(), shape: Shape::Round });
     }
@@ -803,7 +832,8 @@ fn build_radio(m: &mut Music, waiting: bool) {
 /// Discover's one chip row: the source (a menu), then its views. The genres
 /// and moods are tags ([`tag_groups`]).
 fn discover_chips(m: &Music) -> Vec<Block> {
-    vec![Block::Chips(discover_row(&m.saved.discover, !m.query.is_empty()))]
+    let src = Source::parse(&m.saved.discover.source).unwrap_or(Source::Audius).name();
+    vec![section_head(m, t("plugin.music.section.discover"), src.to_string()), Block::Chips(discover_row(&m.saved.discover, !m.query.is_empty()))]
 }
 
 fn discover_row(d: &crate::DiscoverState, searching: bool) -> Vec<Chip> {
@@ -927,9 +957,6 @@ fn discover_page(m: &mut Music, offset: usize) {
 
 fn build_discover(m: &mut Music, waiting: bool) {
     let mut b = discover_chips(m);
-    if !m.query.is_empty() {
-        b.push(Block::Title(i18n::tf("plugin.music.search.results", &[("q", &m.query)])));
-    }
     if !m.dcolls.is_empty() {
         b.push(Block::Grid { cards: m.dcolls.iter().map(dcoll_card).collect(), shape: Shape::Square });
     }
@@ -992,10 +1019,10 @@ pub fn answer(m: &mut Music, d: Done) {
                         *art = c.artwork.clone();
                         *mm = meta;
                         *title = c.title.clone();
-                        *acts = vec![Act::PlayAll, Act::ShuffleAll];
+                        *acts = vec![Act::PlayAll, Act::ShuffleAll, Act::PageMore];
                     }
                     m.dtracks = tracks.clone();
-                    m.blocks.push(Block::Songs { list: tracks.iter().map(Song::of_discover).collect(), playlist: None });
+                    m.blocks.push(Block::Songs { list: tracks.iter().map(Song::of_discover).collect(), playlist: None, one: false });
                 }
                 Err(_) => m.blocks.push(status("ui/warning", t("plugin.music.error.load"), t("plugin.music.error.tryAgain"))),
             }
@@ -1004,10 +1031,26 @@ pub fn answer(m: &mut Music, d: Done) {
     }
 }
 
+/// Albums near one: the artist's others, then those of its genre.
+fn similar(db: &lite_compat::Db, name: &str, artist: &str, genre: &str) -> Vec<Card> {
+    let of = |f: AlbumFilter| -> Vec<Card> { library::albums(db, USER, &f).ok().and_then(|v| v.as_array().map(|a| a.iter().map(album_card).collect())).unwrap_or_default() };
+    let mut out: Vec<Card> = Vec::new();
+    if !artist.is_empty() {
+        out = of(AlbumFilter { artist: Some(artist.into()), sort: Some("year".into()), limit: Some(13), ..Default::default() });
+    }
+    if !genre.is_empty() && out.len() < 12 {
+        out.extend(of(AlbumFilter { genre: Some(genre.into()), limit: Some(24), ..Default::default() }));
+    }
+    let mut seen = std::collections::HashSet::new();
+    out.retain(|c| !(c.key == name && c.key2 == artist) && seen.insert((c.key.clone(), c.key2.clone())));
+    out.truncate(12);
+    out
+}
+
 /// The favourite flag of songs shown, after a change.
 pub fn set_fav(m: &mut Music, ids: &[String], on: bool) {
     for b in &mut m.blocks {
-        if let Block::Songs { list, .. } = b {
+        if let Block::Songs { list, .. } | Block::Hero { songs: list, .. } = b {
             for s in list.iter_mut().filter(|s| ids.contains(&s.id)) {
                 s.fav = on;
             }
@@ -1018,7 +1061,7 @@ pub fn set_fav(m: &mut Music, ids: &[String], on: bool) {
 /// Every song id of a songs block (for Play all).
 pub fn block_songs(m: &Music, block: usize) -> Option<(&[Song], bool)> {
     match m.blocks.get(block) {
-        Some(Block::Songs { list, .. }) => Some((list, list.first().is_some_and(|s| s.discover))),
+        Some(Block::Songs { list, .. } | Block::Hero { songs: list, .. }) => Some((list, list.first().is_some_and(|s| s.discover))),
         _ => None,
     }
 }
@@ -1029,6 +1072,11 @@ pub fn page_songs(m: &Music) -> Option<(Vec<String>, bool)> {
         Block::Songs { list, .. } => Some((list.iter().map(|s| s.id.clone()).collect(), list.first().is_some_and(|s| s.discover))),
         _ => None,
     })
+}
+
+/// Whether every song of the page is a favourite.
+pub fn all_fav(m: &Music) -> bool {
+    m.blocks.iter().find_map(|b| if let Block::Songs { list, .. } = b { Some(!list.is_empty() && list.iter().all(|s| s.fav)) } else { None }).unwrap_or(false)
 }
 
 #[cfg(test)]

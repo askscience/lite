@@ -205,5 +205,21 @@
   "lite.theme.key.overview.backdrop": "Tło",
   "lite.theme.key.overview.desk": "Panele",
   "lite.theme.key.overview.tile": "Kafelki",
-  "lite.theme.key.overview.faded": "Przyciemnienie"
+  "lite.theme.key.overview.faded": "Przyciemnienie",
+  "lite.theme.key.style.content_color": "Kolor z treści",
+  "lite.theme.choice.style.content_color.full": "Pełny",
+  "lite.theme.choice.style.content_color.soft": "Łagodny",
+  "lite.theme.choice.style.content_color.grey": "Szary",
+  "lite.theme.key.palette.tone": "Drugi ton strony",
+  "lite.theme.key.palette.soft": "Łagodne wypełnienie",
+  "lite.theme.key.palette.soft2": "Mocniejsze łagodne wypełnienie",
+  "lite.theme.key.palette.key": "Przycisk główny",
+  "lite.theme.key.palette.on_key": "Ikona przycisku głównego",
+  "lite.theme.key.control.button_danger_text": "Tekst przycisków zagrożenia",
+  "lite.theme.key.control.chip": "Etykiety",
+  "lite.theme.key.control.chip_text": "Tekst wybranej etykiety",
+  "lite.theme.key.control.accent_soft": "Łagodne wypełnienie akcentem",
+  "lite.theme.key.control.round_hover": "Okrągły przycisk pod myszą",
+  "lite.theme.key.control.key_shadow": "Cień przycisku głównego",
+  "lite.theme.key.control.menu": "Menu"
 }

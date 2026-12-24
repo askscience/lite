@@ -19,6 +19,9 @@
 //! text as it has to be for this very picture: the smallest veil with which the
 //! faintest text keeps 4.5:1 over its brightest (or darkest) pixel. In a transparent
 //! theme the plain part lets the desktop through a little, as far as that allows.
+//!
+//! The picture of a page's head ([`crate::head`]) is made here too
+//! ([`Backdrops::head`]), and the tint it gives its window ([`Backdrops::tint`]).
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{Read, Write};
@@ -50,6 +53,9 @@ pub struct Look {
     pub dark: bool,
     /// Opacity of the plain part.
     pub veil: f32,
+    /// Plain greys were chosen: the card's colors. The picture ends where the text begins,
+    /// uncolored and without going over.
+    pub grey: Option<Tones>,
 }
 
 impl Look {
@@ -57,7 +63,7 @@ impl Look {
     pub fn current() -> Look {
         let th = theme::current();
         let bg = th.color(if theme::entry("widget.background").is_some() { "widget.background" } else { "palette.panel" });
-        Look { dark: luminance(th.color("palette.text")) > luminance(over(th.color("palette.panel"), bg)), veil: bg.alpha().clamp(VEIL_MIN, 1.0) }
+        Look { dark: luminance(th.color("palette.text")) > luminance(over(th.color("palette.panel"), bg)), veil: bg.alpha().clamp(VEIL_MIN, 1.0), grey: (th.content_color() <= 0.0).then(|| Tones { ground: th.color("palette.tone"), ..Tones::plain() }) }
     }
 }
 
@@ -115,6 +121,8 @@ pub enum Fade {
     Under { text: f32 },
     /// The whole card, with no text on it.
     None,
+    /// The head of a page ([`crate::head::Head::spec`]).
+    Head(crate::head::HeadFade),
 }
 
 /// A backdrop's shape.
@@ -142,7 +150,7 @@ impl Spec {
         match self.fade {
             Fade::Right { picture, .. } => (part(picture, w), h),
             Fade::Down { picture, .. } => (w, part(picture, h)),
-            Fade::Under { .. } | Fade::None => (w, h),
+            Fade::Under { .. } | Fade::None | Fade::Head(_) => (w, h),
         }
     }
 }
@@ -151,6 +159,8 @@ impl Spec {
 pub struct Backdrop {
     pub pixmap: Pixmap,
     pub tones: Tones,
+    /// Of a head: the tint of its picture.
+    pub tint: Option<crate::tint::Tint>,
 }
 
 impl Backdrop {
@@ -249,9 +259,13 @@ fn veil(pm: &Pixmap, from: usize, down: bool, t: &Tones, look: Look) -> (f32, f3
 
 /// Lays `picture` (of [`Spec::picture`]'s size) out as a backdrop.
 pub fn compose(picture: &Pixmap, spec: &Spec) -> Option<Backdrop> {
+    if let Fade::Head(f) = &spec.fade {
+        return crate::head::compose(picture, spec, f);
+    }
     let (w, h) = spec.size();
     let (pw, ph) = (picture.width().min(w) as usize, picture.height().min(h) as usize);
-    let tones = Tones::of(dominant(picture), spec.look.dark);
+    let grey = spec.look.grey.filter(|_| !matches!(spec.fade, Fade::Under { .. } | Fade::None));
+    let tones = spec.look.grey.unwrap_or_else(|| Tones::of(dominant(picture), spec.look.dark));
     let mut out = Pixmap::new(w, h)?;
     let g = tones.ground.to_color_u8();
     let ground = [g.red() as u32, g.green() as u32, g.blue() as u32];
@@ -260,7 +274,12 @@ pub fn compose(picture: &Pixmap, spec: &Spec) -> Option<Backdrop> {
         Fade::Right { text, .. } => (false, w as usize, pw as f32, Some(text * k)),
         Fade::Down { text, .. } => (true, h as usize, ph as f32, Some(text * k)),
         Fade::Under { text } => (true, h as usize, ph as f32, Some(text * k)),
-        Fade::None => (true, h as usize, f32::INFINITY, None),
+        Fade::None | Fade::Head(_) => (true, h as usize, f32::INFINITY, None),
+    };
+    // In greys a picture is cut before the text.
+    let end = match (grey, text) {
+        (Some(_), Some(t)) => end.min((t - 14.0 * k).max(0.0)),
+        _ => end,
     };
     let under = matches!(spec.fade, Fade::Under { .. });
     // The share of the ground along the fade, in 256ths, and the opacity.
@@ -274,6 +293,7 @@ pub fn compose(picture: &Pixmap, spec: &Spec) -> Option<Backdrop> {
         .map(|i| {
             let x = i as f32 + 0.5;
             let s = match text {
+                Some(_) if grey.is_some() => (x >= end) as u8 as f32,
                 Some(t) => {
                     // To the plain color at the picture's edge, or a deep shade of it
                     // where the picture fills the card.
@@ -318,7 +338,7 @@ pub fn compose(picture: &Pixmap, spec: &Spec) -> Option<Backdrop> {
     if spec.radius > 0.0 {
         round_corners(&mut out, spec.radius * k);
     }
-    Some(Backdrop { pixmap: out, tones })
+    Some(Backdrop { pixmap: out, tones, tint: None })
 }
 
 /// A picture made of a color alone, for what has none of its own: a slanting
@@ -358,12 +378,44 @@ pub fn cover_at(pm: &Pixmap, w: u32, h: u32, at: f32) -> Option<Pixmap> {
     let k = (fw / pm.width() as f32).max(fh / pm.height() as f32);
     let (dw, dh) = (pm.width() as f32 * k, pm.height() as f32 * k);
     let mut cv = Canvas::new(out.as_mut(), 0, 0, w, h);
+    let small = shrink(pm, (1.0 / k) as usize);
+    let pm = small.as_ref().unwrap_or(pm);
     imageview::paint_scaled(&mut cv, pm.as_ref(), ((fw - dw) * at, (fh - dh) * at, dw, dh), (0.0, 0.0, fw, fh), Quality::Best);
+    Some(out)
+}
+
+/// `pm` made `n` times smaller, every pixel the average of `n` x `n`, so that a large
+/// picture shown small is not full of holes. `None`: it need not be.
+fn shrink(pm: &Pixmap, n: usize) -> Option<Pixmap> {
+    let (w, h) = (pm.width() as usize, pm.height() as usize);
+    if n < 2 || w < n || h < n {
+        return None;
+    }
+    let mut out = Pixmap::new((w / n) as u32, (h / n) as u32)?;
+    let src = pm.data();
+    let all = (n * n) as u32;
+    for (y, line) in out.data_mut().chunks_exact_mut(w / n * 4).enumerate() {
+        for (x, d) in line.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            let mut sum = [all / 2; 4];
+            for row in y * n..(y + 1) * n {
+                for p in src[(row * w + x * n) * 4..(row * w + (x + 1) * n) * 4].as_chunks::<4>().0 {
+                    for (s, v) in sum.iter_mut().zip(p) {
+                        *s += *v as u32;
+                    }
+                }
+            }
+            *d = sum.map(|s| (s / all) as u8);
+        }
+    }
     Some(out)
 }
 
 /// Gives the picture cut and scaled to `w` x `h` device pixels; runs on the worker.
 pub type Load = Box<dyn FnOnce(u32, u32) -> Option<Pixmap> + Send>;
+
+/// Gives the whole picture, uncut and as it is (some 600 px a side are enough); runs on
+/// the worker.
+pub type Whole = Box<dyn FnOnce() -> Option<Pixmap> + Send>;
 
 #[derive(Clone, Debug, PartialEq)]
 struct Key {
@@ -449,6 +501,21 @@ impl Backdrops {
         s.shown.as_ref().map(|(_, b)| b.clone())
     }
 
+    /// The picture of a page's head ([`crate::head`]), as [`Backdrops::get`] does for a
+    /// card.
+    pub fn head(&mut self, slot: u64, id: &str, spec: &Spec, load: impl FnOnce() -> Whole) -> Option<Rc<Backdrop>> {
+        self.get(slot, id, spec, || {
+            let whole = load();
+            Box::new(move |_, _| whole())
+        })
+    }
+
+    /// The tint of the picture in `slot`, for [`crate::app::Cx::set_tint`]: once there is
+    /// one, the last one until the next is there.
+    pub fn tint(&self, slot: u64) -> Option<crate::tint::Tint> {
+        self.slots.get(&slot).and_then(|s| s.shown.as_ref()).and_then(|(_, b)| b.tint)
+    }
+
     /// Paints the ground of the card `slot`: the picture (its id and what loads it), or
     /// a gradient in `plain` when there is none or it failed. Returns the colors to
     /// write on it with and whether the picture is the one shown.
@@ -457,6 +524,11 @@ impl Backdrops {
         let spec = Spec { w: card.2, h: card.3, scale: cv.scale(), radius, fade, look: Look::current() };
         let picture = picture.filter(|(id, _)| !self.missing(id));
         let has = picture.is_some();
+        if let (Some(t), false) = (spec.look.grey, has) {
+            self.slots.remove(&slot);
+            fill_rrect(cv, card.0, card.1, card.2, card.3, radius, t.ground);
+            return (t, false);
+        }
         let made = match picture {
             Some((id, load)) => self.get(slot, id, &spec, load),
             None => self.get(slot, &format!("plain {:?}", plain.to_color_u8()), &spec, || Box::new(move |w, h| tinted(plain, w, h)) as Load),
@@ -545,8 +617,8 @@ fn work(queue: Arc<Mutex<Queue>>, tx: Sender<Done>, tell: Arc<Mutex<UnixStream>>
 mod tests {
     use super::*;
 
-    const DARK: Look = Look { dark: true, veil: 0.9 };
-    const LIGHT: Look = Look { dark: false, veil: 0.9 };
+    const DARK: Look = Look { dark: true, veil: 0.9, grey: None };
+    const LIGHT: Look = Look { dark: false, veil: 0.9, grey: None };
 
     fn flat(w: u32, h: u32, c: Color) -> Pixmap {
         let mut pm = Pixmap::new(w, h).unwrap();
@@ -579,7 +651,7 @@ mod tests {
     fn text_can_be_read_over_any_picture() {
         let hues = (0..12).map(|i| from_hsv(i as f32 * 30.0, 1.0, 1.0, 1.0));
         let all: Vec<Color> = [Color::WHITE, Color::BLACK, rgba(128, 128, 128, 1.0), rgba(255, 255, 0, 1.0)].into_iter().chain(hues).collect();
-        for look in [DARK, LIGHT, Look { dark: true, veil: 0.84 }, Look { dark: false, veil: 0.84 }] {
+        for look in [DARK, LIGHT, Look { dark: true, veil: 0.84, grey: None }, Look { dark: false, veil: 0.84, grey: None }] {
             for &a in &all {
                 // Half of the picture another color: the dominant one is not the worst.
                 for &b in &[a, Color::WHITE, Color::BLACK] {

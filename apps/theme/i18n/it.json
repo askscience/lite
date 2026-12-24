@@ -205,5 +205,21 @@
   "lite.theme.key.overview.backdrop": "Sfondo",
   "lite.theme.key.overview.desk": "Pannelli",
   "lite.theme.key.overview.tile": "Riquadri",
-  "lite.theme.key.overview.faded": "Ombra"
+  "lite.theme.key.overview.faded": "Ombra",
+  "lite.theme.key.style.content_color": "Colore dal contenuto",
+  "lite.theme.choice.style.content_color.full": "Pieno",
+  "lite.theme.choice.style.content_color.soft": "Leggero",
+  "lite.theme.choice.style.content_color.grey": "Grigio",
+  "lite.theme.key.palette.tone": "Secondo tono della pagina",
+  "lite.theme.key.palette.soft": "Riempimento leggero",
+  "lite.theme.key.palette.soft2": "Riempimento leggero più forte",
+  "lite.theme.key.palette.key": "Pulsante principale",
+  "lite.theme.key.palette.on_key": "Icona del pulsante principale",
+  "lite.theme.key.control.button_danger_text": "Testo dei pulsanti di pericolo",
+  "lite.theme.key.control.chip": "Etichette",
+  "lite.theme.key.control.chip_text": "Testo dell'etichetta scelta",
+  "lite.theme.key.control.accent_soft": "Riempimento leggero del colore principale",
+  "lite.theme.key.control.round_hover": "Pulsante tondo sotto il mouse",
+  "lite.theme.key.control.key_shadow": "Ombra del pulsante principale",
+  "lite.theme.key.control.menu": "Menu"
 }

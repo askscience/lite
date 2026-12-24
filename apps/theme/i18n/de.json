@@ -205,5 +205,21 @@
   "lite.theme.key.overview.backdrop": "Hintergrund",
   "lite.theme.key.overview.desk": "Panels",
   "lite.theme.key.overview.tile": "Kacheln",
-  "lite.theme.key.overview.faded": "Abdunklung"
+  "lite.theme.key.overview.faded": "Abdunklung",
+  "lite.theme.key.style.content_color": "Farbe aus dem Inhalt",
+  "lite.theme.choice.style.content_color.full": "Voll",
+  "lite.theme.choice.style.content_color.soft": "Sanft",
+  "lite.theme.choice.style.content_color.grey": "Grau",
+  "lite.theme.key.palette.tone": "Zweiter Seitenton",
+  "lite.theme.key.palette.soft": "Sanfte Füllung",
+  "lite.theme.key.palette.soft2": "Stärkere sanfte Füllung",
+  "lite.theme.key.palette.key": "Hauptschaltfläche",
+  "lite.theme.key.palette.on_key": "Symbol der Hauptschaltfläche",
+  "lite.theme.key.control.button_danger_text": "Text auf Gefahr-Schaltflächen",
+  "lite.theme.key.control.chip": "Chips",
+  "lite.theme.key.control.chip_text": "Text eines gewählten Chips",
+  "lite.theme.key.control.accent_soft": "Sanfte Akzentfüllung",
+  "lite.theme.key.control.round_hover": "Runde Schaltfläche unter der Maus",
+  "lite.theme.key.control.key_shadow": "Schatten der Hauptschaltfläche",
+  "lite.theme.key.control.menu": "Menüs"
 }

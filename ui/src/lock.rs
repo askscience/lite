@@ -113,7 +113,7 @@ impl<A: App> Cx<A> {
         let wl: WlOutput = reg.bind(name, version.min(4), &self.qh, LockOutput);
         let (id, surface, ui, frac) = self.next_surface();
         let ls = lock.get_lock_surface(&surface, &wl, &self.qh, id);
-        self.put(id, Win { ui, layer: None, window: None, lock: Some(ls), configured: false, enter: None, frac });
+        self.put(id, Win { ui, layer: None, window: None, lock: Some(ls), configured: false, enter: None, frac, tint: None });
         self.lock.surfaces.push(Output { name, wl, id });
     }
 

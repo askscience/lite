@@ -15,13 +15,14 @@
 use std::hash::Hasher;
 use std::time::{Duration, Instant};
 
-use resvg::tiny_skia::{Color, LineCap, PathBuilder, Stroke, Transform};
+use resvg::tiny_skia::{Color, FillRule, GradientStop, LineCap, PathBuilder, Point, RadialGradient, SpreadMode, Stroke, Transform};
 
-use crate::canvas::{fill_circle, fill_rrect, paint, Canvas};
+use crate::canvas::{fill_rrect, paint, rrect_path, Canvas};
+use crate::color::fade;
 use crate::geom::R;
 use crate::icons::IconFn;
 use crate::motion::{self, Follow};
-use crate::text::{Fx, Text, Weight};
+use crate::text::{baseline, Fx, Text, Weight};
 use crate::theme;
 use crate::widgets;
 
@@ -100,7 +101,7 @@ impl Toast {
         }
         let th = theme::current();
         motion::next(motion::Kind::Toast);
-        widgets::card(cv, r, r.3 / 2.0, th.color("palette.field"));
+        widgets::card(cv, r, r.3 / 2.0, th.color("control.menu"));
         let fg = if self.error { th.color("palette.danger") } else { th.color("palette.text") };
         text.draw_fit(cv, &self.msg, r.0 + 16.0, (r.1 + r.3 / 2.0 + TOAST * 0.36).round(), TOAST, Weight::Medium, fg, r.2 - 32.0);
     }
@@ -138,12 +139,12 @@ impl Snack {
         let th = theme::current();
         let p = self.pill;
         motion::next(motion::Kind::Toast);
-        widgets::card(cv, p, p.3 / 2.0, th.color("palette.field"));
+        widgets::card(cv, p, p.3 / 2.0, th.color("control.menu"));
         text.draw(cv, &self.message, p.0 + 14.0, (p.1 + p.3 / 2.0 + SNACK * 0.36).round(), SNACK, Weight::Regular, th.color("palette.text"));
         if let (Some(r), Some(label)) = (self.action, action) {
             widgets::highlight(cv, r, r.3 / 2.0, 0.1, hover);
             icon(cv, r.0 + 16.0, r.1 + r.3 / 2.0);
-            text.draw(cv, label, r.0 + 30.0, (r.1 + r.3 / 2.0 + SNACK * 0.36).round(), SNACK, Weight::Medium, th.color("palette.accent"));
+            text.draw(cv, label, r.0 + 30.0, (r.1 + r.3 / 2.0 + SNACK * 0.36).round(), SNACK, Weight::Medium, th.accent_ink());
         }
     }
 }
@@ -220,7 +221,7 @@ pub fn badge(cv: &mut Canvas, text: &mut Text, right: f32, cy: f32, label: &str,
     let (bg, fg) = match tone {
         Tone::Neutral => (th.color("control.button_secondary"), th.color("palette.muted")),
         Tone::Danger => (th.color("control.badge_danger"), th.color("palette.danger")),
-        Tone::Accent => (th.color("control.chip_active"), th.color("palette.accent")),
+        Tone::Accent => (th.color("control.accent_soft"), th.color("palette.accent")),
     };
     let r = (right - w, cy - 9.0, w, 18.0);
     fill_rrect(cv, r.0, r.1, r.2, r.3, 9.0, bg);
@@ -278,12 +279,15 @@ pub struct Empty {
     body_hash: u64,
 }
 
-/// The soft disc of an empty state and the icon on it.
-const DISC: f32 = 56.0;
-const ICON: f32 = 28.0;
-const TITLE_SIZE: f32 = 16.0;
-const BODY: f32 = 13.0;
-const LINE: f32 = 19.0;
+/// The soft square of an empty state and the icon on it.
+const DISC: f32 = 76.0;
+const ICON: f32 = 26.0;
+const TITLE_SIZE: f32 = 14.0;
+const BODY: f32 = 14.0;
+const LINE: f32 = 20.3;
+/// Under the square, and between the title and the body.
+const DISC_GAP: f32 = 14.0;
+const BODY_GAP: f32 = 7.0;
 
 impl Empty {
     /// Lays out `body` for width `w`; returns the height the state takes.
@@ -294,7 +298,7 @@ impl Empty {
             self.width = w;
             self.body_hash = hash;
         }
-        DISC + 14.0 + 26.0 + self.lines.len() as f32 * theme::line(LINE)
+        DISC + DISC_GAP + theme::line(LINE) + BODY_GAP + self.lines.len() as f32 * theme::line(LINE)
     }
 
     fn hash(body: &str) -> u64 {
@@ -302,6 +306,12 @@ impl Empty {
         h.write(body.as_bytes());
         h.write_u32(theme::text_scale().to_bits());
         h.finish()
+    }
+
+    /// The button of an empty page, `w` wide, for a state painted from the top of `r`
+    /// with the height `h` of [`Empty::layout`]: a pill under the text.
+    pub fn action(r: R, h: f32, w: f32) -> R {
+        ((r.0 + (r.2 - w) / 2.0).round(), (r.1 + h + 16.0).round(), w, crate::button::PILL_H)
     }
 
     /// Lays the state out and paints it, `icon` by its catalog name, centered in a pane `area`, at most
@@ -324,17 +334,19 @@ impl Empty {
         }
         let th = theme::current();
         let cx = r.0 + r.2 / 2.0;
-        fill_circle(cv, cx, r.1 + DISC / 2.0, DISC / 2.0, th.color("control.group"));
-        icon(cv, cx, r.1 + DISC / 2.0, th.color("palette.muted"));
-        let mut y = r.1 + DISC + 14.0 + TITLE_SIZE * 0.8;
-        // A title wider than its pane gets smaller, down to the body's size, before it
-        // is cut.
+        if th.content_color() > 0.0 {
+            halo(cv, r, th.color("palette.tone"), th.round(18.0));
+        }
+        fill_rrect(cv, cx - DISC / 2.0, r.1, DISC, DISC, th.round(24.0), th.color("palette.soft2"));
+        icon(cv, cx, r.1 + DISC / 2.0, th.accent_ink());
+        let mut y = r.1 + DISC + DISC_GAP;
+        // A title wider than its pane gets a little smaller before it is cut.
         let room = r.2 - 16.0;
-        let full = text.width(title, TITLE_SIZE, Weight::Medium);
-        let size = if full > room { (TITLE_SIZE * room / full).max(BODY) } else { TITLE_SIZE };
-        let tw = if full > room { text.width(title, size, Weight::Medium).min(room) } else { full };
-        text.draw_fit(cv, title, (cx - tw / 2.0).round(), y.round(), size, Weight::Medium, th.color("palette.text"), room);
-        y += 24.0;
+        let full = text.width(title, TITLE_SIZE, Weight::Bold);
+        let size = if full > room { (TITLE_SIZE * room / full).max(12.5) } else { TITLE_SIZE };
+        let tw = if full > room { text.width(title, size, Weight::Bold).min(room) } else { full };
+        text.draw_fit(cv, title, (cx - tw / 2.0).round(), baseline(y, theme::line(LINE), size), size, Weight::Bold, th.color("palette.text"), room);
+        y += theme::line(LINE) + BODY_GAP;
         let muted = th.color("palette.muted");
         // Two panes may share one of these: the breaks may be the other text's.
         let mut own = Vec::new();
@@ -344,11 +356,25 @@ impl Empty {
         }
         for &(a, b) in if same { &self.lines } else { &own } {
             if let Some(line) = body.get(a..b) {
-                text.draw_center(cv, line, cx, y.round(), BODY, Weight::Regular, muted);
+                text.draw_center(cv, line, cx, baseline(y, theme::line(LINE), BODY), BODY, Weight::Regular, muted);
             }
             y += theme::line(LINE);
         }
     }
+}
+
+/// The light an empty state stands in: the page's tone round its icon, gone before the
+/// foot (a button may stand there).
+fn halo(cv: &mut Canvas, r: R, tone: Color, radius: f32) {
+    let b = (r.0, r.1 - 40.0, r.2, r.3 + 136.0);
+    let (cx, cy) = (b.0 + b.2 / 2.0, b.1 + b.3 * 0.2);
+    let reach = (b.2 / 2.0).hypot(b.3 * 0.8);
+    let stops = vec![GradientStop::new(0.0, tone), GradientStop::new(0.72, fade(tone, 0.0))];
+    let at = Point::from_xy(cx, cy);
+    let (Some(shader), Some(path)) = (RadialGradient::new(at, at, reach, stops, SpreadMode::Pad, Transform::identity()), rrect_path(b.0, b.1, b.2, b.3, radius)) else { return };
+    let mut p = paint(tone);
+    p.shader = shader;
+    cv.fill_path(&path, &p, FillRule::Winding, Transform::identity(), None);
 }
 
 #[cfg(test)]

@@ -608,5 +608,10 @@
   "lite.settings.download.queued": "Jonossa",
   "lite.settings.music.nonCommercial": "Vain ei-kaupalliseen käyttöön (CC BY-NC 4.0).",
   "lite.settings.download.freed": "Poistettu: {size} vapautui",
-  "lite.settings.download.noEngine": "Tälle järjestelmälle ei ole valmista moottoria: {name} on käännettävä lähdekoodista."
+  "lite.settings.download.noEngine": "Tälle järjestelmälle ei ole valmista moottoria: {name} on käännettävä lähdekoodista.",
+  "lite.settings.content_color": "Väri sisällöstä",
+  "lite.settings.content_color.desc": "Sivun yläosa ja painikkeet saavat sävynsä siitä, mitä katsot.",
+  "lite.settings.content_color.full": "Täysi",
+  "lite.settings.content_color.soft": "Hillitty",
+  "lite.settings.content_color.grey": "Harmaa"
 }

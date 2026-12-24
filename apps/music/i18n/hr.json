@@ -199,5 +199,7 @@
   "plugin.music.widget.radio": "Radio",
   "plugin.music.widget.upNext": "Slijedi",
   "plugin.music.widget.empty": "Još ništa nije svirano",
-  "plugin.music.widget.open": "Otvori Glazbu"
+  "plugin.music.widget.open": "Otvori Glazbu",
+  "lite.music.album": "Album",
+  "lite.music.similar": "Slično"
 }

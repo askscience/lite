@@ -195,5 +195,7 @@
   "plugin.music.widget.radio": "Rádió",
   "plugin.music.widget.upNext": "Következik",
   "plugin.music.widget.empty": "Még semmi sem szólt",
-  "plugin.music.widget.open": "Zene megnyitása"
+  "plugin.music.widget.open": "Zene megnyitása",
+  "lite.music.album": "Album",
+  "lite.music.similar": "Hasonlók"
 }

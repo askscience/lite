@@ -203,5 +203,7 @@
   "plugin.music.widget.radio": "Radijas",
   "plugin.music.widget.upNext": "Toliau",
   "plugin.music.widget.empty": "Dar nieko negrota",
-  "plugin.music.widget.open": "Atverti Muziką"
+  "plugin.music.widget.open": "Atverti Muziką",
+  "lite.music.album": "Albumas",
+  "lite.music.similar": "Panašūs"
 }

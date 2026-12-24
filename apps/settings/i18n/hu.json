@@ -608,5 +608,10 @@
   "lite.settings.download.queued": "Várólistán",
   "lite.settings.music.nonCommercial": "Csak nem kereskedelmi használatra (CC BY-NC 4.0).",
   "lite.settings.download.freed": "Törölve: {size} szabadult fel",
-  "lite.settings.download.noEngine": "Ehhez a rendszerhez nincs kész motor: a(z) {name} programot forráskódból kell lefordítani."
+  "lite.settings.download.noEngine": "Ehhez a rendszerhez nincs kész motor: a(z) {name} programot forráskódból kell lefordítani.",
+  "lite.settings.content_color": "Szín a tartalomból",
+  "lite.settings.content_color.desc": "Az oldal fejléce és a vezérlők annak az árnyalatát veszik fel, amit nézel.",
+  "lite.settings.content_color.full": "Teljes",
+  "lite.settings.content_color.soft": "Lágy",
+  "lite.settings.content_color.grey": "Szürke"
 }

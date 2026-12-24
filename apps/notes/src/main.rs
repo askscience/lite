@@ -2021,7 +2021,7 @@ impl Notes {
                 widgets::segmented(cv, &mut self.text, r, &labels, self.read_mode as usize, |i| fx.get(Hit::Mode(i == 1)));
                 if icons_only {
                     let th = theme::current();
-                    let (on, off) = (th.color("control.button_text"), th.color("palette.text"));
+                    let (on, off) = (th.color("palette.on_accent"), th.color("palette.text"));
                     let (wc, rc) = if self.read_mode { (off, on) } else { (on, off) };
                     icons::pencil(cv, r.0 + r.2 * 0.25, r.1 + r.3 / 2.0, 17.0, wc);
                     icons::eye(cv, r.0 + r.2 * 0.75, r.1 + r.3 / 2.0, 18.0, rc);

@@ -145,6 +145,20 @@ pub(crate) fn stroke_arc(cv: &mut Canvas, cx: f32, cy: f32, r: f32, a0: f32, a1:
     }
 }
 
+/// The same with square ends: a part of a ring.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn stroke_ring(cv: &mut Canvas, cx: f32, cy: f32, r: f32, a0: f32, a1: f32, width: f32, color: resvg::tiny_skia::Color) {
+    if (a1 - a0).abs() < 0.001 {
+        return;
+    }
+    let mut pb = PathBuilder::new();
+    arc(&mut pb, cx, cy, r, a0, a1);
+    if let Some(path) = pb.finish() {
+        let st = Stroke { width, ..Stroke::default() };
+        cv.stroke_path(&path, &solid(color), &st, Transform::identity(), None);
+    }
+}
+
 /// Paints the dial in `r` (at least [`W`] x [`H`]; centred in it). `hover`
 /// 0..=1; `label` is shown in capitals as given.
 pub fn paint(cv: &mut Canvas, text: &mut Text, r: R, d: &Dial, label: &str, value: &str, hover: f32) {

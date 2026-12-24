@@ -51,16 +51,29 @@ use crate::geom::{inside, R};
 use crate::icons::IconFn;
 use crate::{i18n, icon, theme};
 
-/// Side of a control (LiteAura `.tile-header-btn`: 26 px).
-pub const BUTTON: f32 = 26.0;
+/// Side of a control.
+pub const BUTTON: f32 = 34.0;
 /// Space between the two controls.
 pub const GAP: f32 = 4.0;
-/// From the window's left edge to the first control.
-pub const LEFT: f32 = 10.0;
+/// From the window's left edge to the first control ([`left`]: less in a narrow one).
+pub const LEFT: f32 = 14.0;
 /// Where an app's own header content starts: the controls and a gap after them.
-pub const INSET: f32 = LEFT + 2.0 * BUTTON + GAP + 8.0;
+/// A narrow window has more room ([`inset`]).
+pub const INSET: f32 = LEFT + 2.0 * BUTTON + GAP + 12.0;
 /// Size of the control's glyph.
-const GLYPH: f32 = 15.0;
+const GLYPH: f32 = 20.0;
+/// A window up to this wide keeps its controls closer to the edge.
+pub const NARROW: f32 = 640.0;
+
+/// From the left edge of a window `w` wide to its first control.
+pub fn left(w: f32) -> f32 {
+    if w <= NARROW { 8.0 } else { LEFT }
+}
+
+/// [`INSET`] of a window `w` wide.
+pub fn inset(w: f32) -> f32 {
+    left(w) + 2.0 * BUTTON + GAP + if w <= NARROW { 6.0 } else { 12.0 }
+}
 
 /// A window control.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -73,45 +86,47 @@ impl Control {
     pub const ALL: [Control; 2] = [Control::Close, Control::Fullscreen];
 }
 
-/// The rectangle of `c` on a header row centered at `cy` (window coordinates).
-pub fn rect(c: Control, cy: f32) -> R {
+/// The rectangle of `c` on a header row centered at `cy` (window coordinates), in a
+/// window `w` wide.
+pub fn rect(c: Control, w: f32, cy: f32) -> R {
     let k = match c {
         Control::Close => 0.0,
         Control::Fullscreen => 1.0,
     };
-    (LEFT + k * (BUTTON + GAP), (cy - BUTTON / 2.0).round(), BUTTON, BUTTON)
+    (left(w) + k * (BUTTON + GAP), (cy - BUTTON / 2.0).round(), BUTTON, BUTTON)
 }
 
 /// Everything the controls cover, to repaint.
-pub fn area(cy: f32) -> R {
-    let r = rect(Control::Close, cy);
+pub fn area(w: f32, cy: f32) -> R {
+    let r = rect(Control::Close, w, cy);
     (r.0 - 1.0, r.1 - 1.0, 2.0 * BUTTON + GAP + 2.0, BUTTON + 2.0)
 }
 
 /// The control at (`x`, `y`).
-pub fn hit(cy: f32, x: f32, y: f32) -> Option<Control> {
-    Control::ALL.into_iter().find(|&c| inside(rect(c, cy), x, y))
+pub fn hit(w: f32, cy: f32, x: f32, y: f32) -> Option<Control> {
+    Control::ALL.into_iter().find(|&c| inside(rect(c, w, cy), x, y))
 }
 
-/// Paints the controls on a header row centered at `cy`: `full` is the window's
+/// Paints the controls of a window `w` wide on a header row centered at `cy`: `full` is the window's
 /// full-screen state (the button then offers to leave it), `hover` the control
 /// under the pointer.
-pub fn paint(cv: &mut Canvas, cy: f32, full: bool, hover: Option<Control>) {
-    let a = area(cy);
+pub fn paint(cv: &mut Canvas, w: f32, cy: f32, full: bool, hover: Option<Control>) {
+    let a = area(w, cy);
     if !cv.visible(a.0, a.1, a.2, a.3) {
         return;
     }
     let t = theme::current();
-    let (muted, text) = (t.color("palette.muted"), t.color("palette.text"));
-    let radius = (t.num("style.control_radius") - 2.0).clamp(0.0, BUTTON / 2.0);
+    let text = t.color("palette.text");
+    let radius = t.pill(BUTTON);
     for c in Control::ALL {
-        let r = rect(c, cy);
+        let r = rect(c, w, cy);
         let on = hover == Some(c);
         let (bg, ink): (Option<Color>, Color) = match (c, on) {
-            (Control::Close, true) => (Some(t.color("control.button_danger")), t.color("palette.danger")),
-            (_, true) => (Some(fade(t.color("control.hover"), 0.10)), text),
-            (Control::Fullscreen, false) if full => (Some(t.color("control.chip_active")), t.color("palette.accent")),
-            _ => (None, muted),
+            (Control::Close, true) => (Some(t.color("control.button_danger")), t.color("control.button_danger_text")),
+            (_, true) => (Some(t.color("palette.soft2")), text),
+            (Control::Fullscreen, false) if full => (Some(t.color("control.accent_soft")), t.accent_ink()),
+            // Over a picture too: the window's text, not a paler one.
+            _ => (None, fade(text, 0.85)),
         };
         if let Some(bg) = bg {
             fill_rrect(cv, r.0, r.1, r.2, r.3, radius, bg);
@@ -380,7 +395,7 @@ pub fn from_actions<K: Copy>(acts: &[Action<'_, K>]) -> Vec<(K, MenuEntry)> {
     acts.iter()
         .filter(|a| !a.label.is_empty())
         .map(|a| {
-            let icon = a.icon.and_then(crate::icons::name_of).map(str::to_string);
+            let icon = if a.glyph.is_empty() { a.icon.and_then(crate::icons::name_of).map(str::to_string) } else { Some(a.glyph.to_string()) };
             (a.id, MenuEntry { id: 0, label: a.label.to_string(), icon, on: a.active, disabled: a.disabled, ..MenuEntry::default() })
         })
         .collect()
@@ -585,16 +600,16 @@ mod tests {
 
     #[test]
     fn controls_sit_left_in_order() {
-        let c = rect(Control::Close, 23.0);
-        let f = rect(Control::Fullscreen, 23.0);
+        let c = rect(Control::Close, 900.0, 23.0);
+        let f = rect(Control::Fullscreen, 900.0, 23.0);
         assert_eq!(c.0, LEFT);
         assert!(f.0 > c.0 + c.2);
         assert!(f.0 + f.2 < INSET);
-        assert_eq!(hit(23.0, c.0 + 2.0, 23.0), Some(Control::Close));
-        assert_eq!(hit(23.0, f.0 + 2.0, 23.0), Some(Control::Fullscreen));
-        assert_eq!(hit(23.0, INSET + 1.0, 23.0), None);
-        assert_eq!(hit(23.0, c.0 + 2.0, 60.0), None);
-        let a = area(23.0);
+        assert_eq!(hit(900.0, 23.0, c.0 + 2.0, 23.0), Some(Control::Close));
+        assert_eq!(hit(900.0, 23.0, f.0 + 2.0, 23.0), Some(Control::Fullscreen));
+        assert_eq!(hit(900.0, 23.0, INSET + 1.0, 23.0), None);
+        assert_eq!(hit(900.0, 23.0, c.0 + 2.0, 60.0), None);
+        let a = area(900.0, 23.0);
         assert!(a.0 <= c.0 && a.0 + a.2 >= f.0 + f.2);
     }
 

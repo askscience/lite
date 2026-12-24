@@ -608,5 +608,10 @@
   "lite.settings.download.queued": "In wachtrij",
   "lite.settings.music.nonCommercial": "Alleen voor niet-commercieel gebruik (CC BY-NC 4.0).",
   "lite.settings.download.freed": "Verwijderd: {size} vrijgemaakt",
-  "lite.settings.download.noEngine": "Er is geen kant-en-klare engine voor dit systeem: {name} moet uit de broncode worden gebouwd."
+  "lite.settings.download.noEngine": "Er is geen kant-en-klare engine voor dit systeem: {name} moet uit de broncode worden gebouwd.",
+  "lite.settings.content_color": "Kleur uit de inhoud",
+  "lite.settings.content_color.desc": "De paginakop en de bediening nemen de tint aan van wat je bekijkt.",
+  "lite.settings.content_color.full": "Vol",
+  "lite.settings.content_color.soft": "Zacht",
+  "lite.settings.content_color.grey": "Grijs"
 }

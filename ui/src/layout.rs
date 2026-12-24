@@ -27,7 +27,7 @@ use crate::widgets;
 use resvg::tiny_skia::{FillRule, Path, PathBuilder, Transform};
 
 /// Inner padding at the sides of a row.
-pub const PAD_X: f32 = 14.0;
+pub const PAD_X: f32 = 18.0;
 /// Padding above and under a row's text.
 pub const PAD_Y: f32 = 11.0;
 /// The lowest a row is.
@@ -113,14 +113,14 @@ pub fn place(m: &impl Metrics, x: f32, y: f32, w: f32, row: &Row, lines: &mut Ve
     Placed { r: (x, y, w, h), control, stacked, text_x: tx, text_w }
 }
 
-/// The background of a row: the group's card, rounded at its ends, with a
-/// hairline over every row but the first.
+/// The background of a row: the group's soft surface, rounded at its ends, with no line
+/// between the rows.
 pub fn row_background(cv: &mut Canvas, r: R, pos: Pos) {
     if !cv.visible(r.0, r.1, r.2, r.3) {
         return;
     }
     let th = theme::current();
-    let rad = (th.num("style.control_radius") + 2.0).min(r.3 / 2.0);
+    let rad = th.round(16.0).min(r.3 / 2.0);
     let fill = th.color("control.group");
     let (top, bottom) = match pos {
         Pos::Only => (true, true),
@@ -137,9 +137,6 @@ pub fn row_background(cv: &mut Canvas, r: R, pos: Pos) {
                 cv.fill_path(&path, &paint(fill), FillRule::Winding, Transform::identity(), None);
             }
         }
-    }
-    if matches!(pos, Pos::Middle | Pos::Last) {
-        fill_rect(cv, r.0 + PAD_X, r.1, r.2 - 2.0 * PAD_X, 1.0, th.color("control.separator"));
     }
 }
 
@@ -178,7 +175,7 @@ pub fn paint_row(cv: &mut Canvas, text: &mut Text, p: &Placed, row: &Row, lines:
     row_background(cv, r, pos);
     let th = theme::current();
     if hover > 0.0 {
-        widgets::highlight(cv, (r.0 + 3.0, r.1 + 3.0, r.2 - 6.0, r.3 - 6.0), th.num("style.control_radius"), 0.05, hover);
+        widgets::highlight(cv, (r.0 + 6.0, r.1 + 3.0, r.2 - 12.0, r.3 - 6.0), th.num("style.control_radius"), 0.05, hover);
     }
     if found > 0.0 {
         fill_rrect(cv, r.0 + 2.0, r.1 + 2.0, r.2 - 4.0, r.3 - 4.0, th.num("style.control_radius"), fade(th.color("palette.accent"), 0.22 * found));

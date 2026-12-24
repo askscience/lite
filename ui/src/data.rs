@@ -34,7 +34,7 @@ const CLOSE: f32 = 24.0;
 
 /// The width a [`chip`] with `label` needs (with an icon, with a remove cross).
 pub fn chip_width(text: &Text, label: &str, icon: bool, close: bool) -> f32 {
-    let mut w = text.width(label, SIZE, Weight::Medium) + 24.0;
+    let mut w = text.width(label, SIZE, Weight::Medium) + 28.0;
     if icon {
         w += ICON + 5.0;
     }
@@ -49,7 +49,8 @@ pub fn chip_close_rect(r: R) -> R {
     (r.0 + r.2 - CLOSE - 3.0, r.1 + (r.3 - CLOSE) / 2.0, CLOSE, CLOSE)
 }
 
-/// Paints a chip in `r`. `active` tints it with the accent (`control.chip_active`);
+/// Paints a chip in `r`: a soft pill, filled with the accent (`control.chip_active`) when
+/// `active`;
 /// `close_hover`, when given, draws the remove cross with that hover (0 to 1).
 #[allow(clippy::too_many_arguments)]
 pub fn chip(cv: &mut Canvas, text: &mut Text, r: R, label: &str, icon: Option<IconFn>, active: bool, hover: f32, close_hover: Option<f32>) {
@@ -58,14 +59,14 @@ pub fn chip(cv: &mut Canvas, text: &mut Text, r: R, label: &str, icon: Option<Ic
     }
     access::add(cv, r, || Info::button(label).on(active));
     let th = theme::current();
-    let radius = r.3 / 2.0;
-    let (bg, fg) = if active { (th.color("control.chip_active"), th.color("palette.accent")) } else { (th.color("control.button_secondary"), th.color("palette.text")) };
+    let radius = th.pill(r.3);
+    let (bg, fg) = if active { (th.color("control.chip_active"), th.color("control.chip_text")) } else { (th.color("control.chip"), th.color("palette.text")) };
     fill_rrect(cv, r.0, r.1, r.2, r.3, radius, bg);
     let down = crate::motion::pressed(cv, r, hover);
     widgets::highlight(cv, r, radius, 0.08, hover);
     widgets::highlight(cv, r, radius, 0.10, down);
     let cy = r.1 + r.3 / 2.0;
-    let mut x = r.0 + 12.0;
+    let mut x = r.0 + 14.0;
     if let Some(draw) = icon {
         draw(cv, x + ICON / 2.0, cy, ICON, fg);
         x += ICON + 5.0;
@@ -77,7 +78,7 @@ pub fn chip(cv: &mut Canvas, text: &mut Text, r: R, label: &str, icon: Option<Ic
     if let Some(h) = close_hover {
         let c = chip_close_rect(r);
         widgets::icon_button(cv, c.0 + c.2 / 2.0, cy, c.2, h);
-        icons::close(cv, c.0 + c.2 / 2.0, cy, 16.0, th.color("palette.muted"));
+        icons::close(cv, c.0 + c.2 / 2.0, cy, 16.0, if active { fg } else { th.color("palette.muted") });
     }
 }
 
@@ -126,16 +127,23 @@ pub fn one_line(widths: &[f32], more_w: f32, x: f32, y: f32, max_w: f32, h: f32,
     left
 }
 
-/// The corners of a row: a little rounder inside than the controls around it.
+/// The corners of a row.
 pub fn row_radius() -> f32 {
-    (theme::current().num("style.control_radius") - 2.0).max(0.0)
+    theme::current().num("style.control_radius")
 }
 
 /// The hover layer of a row.
 pub fn row_hover(cv: &mut Canvas, r: R, hover: f32) {
     access::add(cv, r, || Info::new(Role::Row, ""));
     crate::motion::row(cv, r);
-    widgets::highlight(cv, r, row_radius(), 0.06, hover);
+    soft_hover(cv, r, row_radius(), hover);
+}
+
+/// The soft fill of a row under the pointer.
+fn soft_hover(cv: &mut Canvas, r: R, radius: f32, hover: f32) {
+    if hover > 0.004 {
+        fill_rrect(cv, r.0, r.1, r.2, r.3, radius, crate::color::fade(theme::current().color("palette.soft"), hover.min(1.0)));
+    }
 }
 
 /// The ground of a list row: the selection, or the hover.
@@ -154,10 +162,12 @@ pub fn selected_fill() -> Color {
     theme::current().color("control.row_selected")
 }
 
+/// The label's size in a [`nav_row`].
+pub const NAV_TEXT: f32 = 14.0;
 /// Where the icon's center sits in a [`nav_row`], from the row's left edge.
-pub const NAV_ICON_X: f32 = 19.0;
+pub const NAV_ICON_X: f32 = 22.0;
 /// Where the label of a [`nav_row`] starts, from the row's left edge.
-pub const NAV_LABEL_X: f32 = 38.0;
+pub const NAV_LABEL_X: f32 = 46.0;
 
 /// The ground of a navigation entry: the selection, or the hover ([`nav_row`]
 /// draws it with the label).
@@ -168,34 +178,40 @@ pub fn nav_ground(cv: &mut Canvas, r: R, active: bool, hover: f32) {
         crate::motion::chosen(cv, r);
         fill_rrect(cv, r.0, r.1, r.2, r.3, radius, selected_fill());
     } else {
-        widgets::highlight(cv, r, radius, 0.07, hover);
+        soft_hover(cv, r, radius, hover);
     }
 }
 
 /// Size of the icon of a [`nav_icon`].
-pub const NAV_ICON: f32 = 18.0;
+pub const NAV_ICON: f32 = 20.0;
 
 /// A [`nav_row`] of a sidebar folded to its icons: the ground in `r`. Returns the
 /// ink of the icon the caller draws in the middle, [`NAV_ICON`] px.
 pub fn nav_icon(cv: &mut Canvas, r: R, active: bool, hover: f32) -> Color {
     nav_ground(cv, r, active, hover);
-    theme::current().color(if active { "palette.accent" } else { "palette.muted" })
+    if active {
+        theme::current().accent_ink()
+    } else {
+        theme::current().color("palette.text")
+    }
 }
 
 /// A navigation row in `r`: the selection or hover background, then `label`
-/// (already fitted to the room) and `badge` at the right (none when empty).
-/// Returns the label color, for the icon the caller draws at [`NAV_ICON_X`].
+/// (already fitted to the room), in the accent when `active`, and `badge` at the right
+/// (none when empty). Returns the color of the icon the caller draws at
+/// [`NAV_ICON_X`].
 #[allow(clippy::too_many_arguments)]
 pub fn nav_row(cv: &mut Canvas, text: &mut Text, r: R, label: &str, badge_text: &str, tone: Tone, active: bool, hover: f32) -> Color {
     let th = theme::current();
     nav_ground(cv, r, active, hover);
-    let fg = if active || hover > 0.5 { th.color("palette.text") } else { th.color("palette.muted") };
+    let ink = th.color("palette.text");
+    let fg = if active { th.accent_ink() } else { ink };
     let cy = r.1 + r.3 / 2.0;
-    text.draw(cv, label, r.0 + NAV_LABEL_X, (cy + 13.5 * 0.36).round(), 13.5, Weight::Medium, fg);
+    text.draw(cv, label, r.0 + NAV_LABEL_X, (cy + NAV_TEXT * 0.36).round(), NAV_TEXT, Weight::Medium, fg);
     if !badge_text.is_empty() {
         badge(cv, text, r.0 + r.2 - 8.0, cy, badge_text, tone);
     }
-    fg
+    ink
 }
 
 // ---------- Avatar (LiteAura: avatar) ----------
