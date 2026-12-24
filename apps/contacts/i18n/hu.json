@@ -163,5 +163,10 @@
   "plugin.contacts.date.full": "{year}. {month} {day}.",
   "plugin.contacts.date.dayMonth": "{month} {day}.",
   "plugin.contacts.file.exported": "Mentve ide: {path}",
-  "lite.contacts.renameGroup": "Átnevezés"
+  "lite.contacts.renameGroup": "Átnevezés",
+  "lite.contacts.back": "Vissza",
+  "lite.contacts.write": "E-mail írása",
+  "lite.contacts.birthday.today": "Születésnap, ma",
+  "lite.contacts.birthday.in.one": "Születésnap, {count} nap múlva",
+  "lite.contacts.birthday.in.other": "Születésnap, {count} nap múlva"
 }

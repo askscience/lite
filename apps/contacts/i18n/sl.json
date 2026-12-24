@@ -175,5 +175,12 @@
   "plugin.contacts.count.contacts.two": "{count} stika",
   "plugin.contacts.count.contacts.few": "{count} stiki",
   "plugin.contacts.notify.birthdayAge.two": "{name} dopolni {count} leti",
-  "plugin.contacts.notify.birthdayAge.few": "{name} dopolni {count} leta"
+  "plugin.contacts.notify.birthdayAge.few": "{name} dopolni {count} leta",
+  "lite.contacts.back": "Nazaj",
+  "lite.contacts.write": "Napiši e-pošto",
+  "lite.contacts.birthday.today": "Rojstni dan, danes",
+  "lite.contacts.birthday.in.one": "Rojstni dan, čez {count} dan",
+  "lite.contacts.birthday.in.two": "Rojstni dan, čez {count} dneva",
+  "lite.contacts.birthday.in.few": "Rojstni dan, čez {count} dni",
+  "lite.contacts.birthday.in.other": "Rojstni dan, čez {count} dni"
 }

@@ -11,7 +11,7 @@ use image::DynamicImage;
 use lite_compat::Db;
 use lite_contacts_core::store;
 use lite_ui::data;
-use lite_ui::tiny_skia::Pixmap;
+use lite_ui::tiny_skia::{IntSize, Pixmap};
 
 use crate::USER;
 
@@ -28,6 +28,18 @@ pub fn decode(bytes: &[u8], min_side: u32) -> Option<(Vec<u8>, u32, u32)> {
     let rgba = img.to_rgba8();
     let (w, h) = rgba.dimensions();
     Some((rgba.into_raw(), w, h))
+}
+
+/// The whole photo, for the head of the contact's page.
+pub fn picture(bytes: &[u8]) -> Option<Pixmap> {
+    let (mut px, w, h) = decode(bytes, u16::MAX as u32)?;
+    for p in px.as_chunks_mut::<4>().0 {
+        let a = p[3] as u32;
+        for c in &mut p[..3] {
+            *c = (*c as u32 * a / 255) as u8;
+        }
+    }
+    Pixmap::from_vec(px, IntSize::from_wh(w, h)?)
 }
 
 /// Round photos by contact id, then (photo revision, diameter); `None`
@@ -79,5 +91,7 @@ mod tests {
         assert_eq!((w, h), (64, 64));
         assert_eq!(px.len(), 64 * 64 * 4);
         assert!(decode(b"not an image", 36).is_none());
+        let whole = picture(buf.get_ref()).unwrap();
+        assert_eq!((whole.width(), whole.height()), (512, 512));
     }
 }

@@ -4,16 +4,23 @@ Contacts: your address book
 
 Ported from LiteAura's `contacts` plugin: see PORTING.md.
 
-## Narrow windows
+## The window
 
-The window opens at 900 x 560 px and can be made as small as 320 x 400 px (in
-sway: Super and the right button drag). Wide, the list and the contact sit side
-by side. At 700 px and under the header is compact (no title, a narrower search
-pill, New contact and the tools as icons, the rest in the More menu) and the
-panes are a stack: the list is the floor, opening a contact or New contact
-slides the detail or the editor over it, and its Back button (or Escape) slides
-it out. Dialogs (settings, birthdays, duplicates, account, photo crop) are
-centred cards that fit the window.
+It looks as every app of Lite does ([docs/lite-ui.md](../../docs/lite-ui.md#the-look-of-an-app)).
+The contacts are in a column with the search over them: all, or one group or the
+favourites (More, Filter contacts; the ones pinned there stay as a line of tags). From
+twelve contacts on the list goes by letter, with an A to Z at its edge. Beside it is the
+contact that is open: its photo in the head, which also gives the window its tint, what
+one can do (write, call, favourite, edit), a row for each value. A press on a row opens
+it where an app does (mail, a website, a phone app) and copies it otherwise; its copy
+button always copies. While it is edited the form is in its place, with Save as the top's
+key button. New contact is in the top; select, import, export, birthdays, duplicates and
+settings are under More.
+
+The window opens at 1000 x 660 px and can be made as small as 320 x 400 px. At 640 px
+and under the column is the floor, and opening a contact or New contact slides over it;
+Back (or Escape) returns. Dialogs (settings, birthdays, duplicates, account, photo crop)
+are centred cards that fit the window.
 
 ## Widgets
 

@@ -175,5 +175,12 @@
   "plugin.contacts.count.contacts.few": "{count} контакта",
   "plugin.contacts.count.contacts.many": "{count} контактов",
   "plugin.contacts.notify.birthdayAge.few": "{name}: исполняется {count} года",
-  "plugin.contacts.notify.birthdayAge.many": "{name}: исполняется {count} лет"
+  "plugin.contacts.notify.birthdayAge.many": "{name}: исполняется {count} лет",
+  "lite.contacts.back": "Назад",
+  "lite.contacts.write": "Написать письмо",
+  "lite.contacts.birthday.today": "День рождения, сегодня",
+  "lite.contacts.birthday.in.one": "День рождения, через {count} день",
+  "lite.contacts.birthday.in.few": "День рождения, через {count} дня",
+  "lite.contacts.birthday.in.many": "День рождения, через {count} дней",
+  "lite.contacts.birthday.in.other": "День рождения, через {count} дня"
 }

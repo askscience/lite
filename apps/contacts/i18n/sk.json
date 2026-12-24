@@ -175,5 +175,12 @@
   "plugin.contacts.count.contacts.few": "{count} kontakty",
   "plugin.contacts.count.contacts.many": "{count} kontaktu",
   "plugin.contacts.notify.birthdayAge.few": "{name} dovŕši {count} roky",
-  "plugin.contacts.notify.birthdayAge.many": "{name} dovŕši {count} roka"
+  "plugin.contacts.notify.birthdayAge.many": "{name} dovŕši {count} roka",
+  "lite.contacts.back": "Späť",
+  "lite.contacts.write": "Napísať e-mail",
+  "lite.contacts.birthday.today": "Narodeniny, dnes",
+  "lite.contacts.birthday.in.one": "Narodeniny, o {count} deň",
+  "lite.contacts.birthday.in.few": "Narodeniny, o {count} dni",
+  "lite.contacts.birthday.in.many": "Narodeniny, o {count} dňa",
+  "lite.contacts.birthday.in.other": "Narodeniny, o {count} dní"
 }

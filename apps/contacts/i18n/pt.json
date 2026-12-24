@@ -169,5 +169,11 @@
   "plugin.contacts.age.many": "{count} anos",
   "plugin.contacts.birthdays.turns.many": "faz {count} anos",
   "plugin.contacts.count.contacts.many": "{count} contactos",
-  "plugin.contacts.notify.birthdayAge.many": "{name} faz {count} anos"
+  "plugin.contacts.notify.birthdayAge.many": "{name} faz {count} anos",
+  "lite.contacts.back": "Voltar",
+  "lite.contacts.write": "Escrever um e-mail",
+  "lite.contacts.birthday.today": "Aniversário, hoje",
+  "lite.contacts.birthday.in.one": "Aniversário, em {count} dia",
+  "lite.contacts.birthday.in.many": "Aniversário, em {count} dias",
+  "lite.contacts.birthday.in.other": "Aniversário, em {count} dias"
 }

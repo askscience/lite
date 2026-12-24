@@ -163,5 +163,10 @@
   "plugin.contacts.date.full": "{day} {month} {year}",
   "plugin.contacts.date.dayMonth": "{day} {month}",
   "plugin.contacts.file.exported": "Αποθηκεύτηκε στο {path}",
-  "lite.contacts.renameGroup": "Μετονομασία"
+  "lite.contacts.renameGroup": "Μετονομασία",
+  "lite.contacts.back": "Πίσω",
+  "lite.contacts.write": "Σύνταξη email",
+  "lite.contacts.birthday.today": "Γενέθλια, σήμερα",
+  "lite.contacts.birthday.in.one": "Γενέθλια, σε {count} ημέρα",
+  "lite.contacts.birthday.in.other": "Γενέθλια, σε {count} ημέρες"
 }

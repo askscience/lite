@@ -163,5 +163,10 @@
   "plugin.contacts.date.full": "{day} {month} {year}",
   "plugin.contacts.date.dayMonth": "{day} {month}",
   "plugin.contacts.file.exported": "Opgeslagen in {path}",
-  "lite.contacts.renameGroup": "Hernoemen"
+  "lite.contacts.renameGroup": "Hernoemen",
+  "lite.contacts.back": "Terug",
+  "lite.contacts.write": "E-mail schrijven",
+  "lite.contacts.birthday.today": "Verjaardag, vandaag",
+  "lite.contacts.birthday.in.one": "Verjaardag, over {count} dag",
+  "lite.contacts.birthday.in.other": "Verjaardag, over {count} dagen"
 }
