@@ -2714,8 +2714,12 @@ impl App for Notes {
                 cx.mark_area(self.id, inflate(r, 2.0));
             }
         }
-        cx.mark_scroll(self.id, self.lay.rows, &self.list_scroll);
-        self.mark_scrolled(cx);
+        if self.pane_live(Pane::List) {
+            cx.mark_scroll(self.id, self.lay.rows, &self.list_scroll);
+        }
+        if self.pane_live(Pane::Note) {
+            self.mark_scrolled(cx);
+        }
         let id = self.id;
         for f in [Focus::Search, Focus::Title, Focus::Body] {
             let ta = self.editor_mut(f);

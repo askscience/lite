@@ -2918,11 +2918,14 @@ impl App for Tasks {
         for h in running {
             self.mark_hit(cx, h);
         }
-        self.mark_rail_moved(cx);
-        if let Some(r) = self.lay.stage {
+        // In a narrow window all have the same place: the one that shows.
+        if self.pane_live(Pane::Rail) {
+            self.mark_rail_moved(cx);
+        }
+        if let Some(r) = self.lay.stage.filter(|_| self.pane_live(Pane::Stage)) {
             self.mark_scrolled(cx, r, &self.scroll_list);
         }
-        if let Some(r) = self.lay.detail {
+        if let Some(r) = self.lay.detail.filter(|_| self.pane_live(Pane::Detail)) {
             self.mark_scrolled(cx, r, &self.scroll_detail);
         }
     }

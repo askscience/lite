@@ -120,7 +120,7 @@ pub struct GridLay {
 
 impl GridLay {
     fn hours_top(&self) -> f32 {
-        self.top + self.head_h + self.strip_h
+        (self.top + self.head_h + self.strip_h).round()
     }
 
     fn col_x(&self, i: usize) -> f32 {
@@ -235,7 +235,7 @@ pub fn paint_title(c: &mut Cal, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>, dy: f
 /// The page's tone, going over to the page under its title.
 fn ground(c: &Cal, cv: &mut Canvas, w: f32, h: f32, dy: f32) {
     if dy + h > 0.0 && cv.visible(0.0, dy, w, h) {
-        head::tone_down(cv, (0.0, dy, w, h.min(c.h - dy)));
+        head::tone_down(cv, (0.0, dy, w, h));
     }
 }
 

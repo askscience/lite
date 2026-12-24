@@ -783,8 +783,12 @@ impl SettingsApp {
         if self.v.barred() != self.v.was_barred {
             return cx.mark(id);
         }
-        cx.mark_scroll(id, self.v.body, &self.v.scroll);
-        cx.mark_scroll(id, self.v.list_area, &self.v.list_scroll);
+        // In a narrow window both have the same place: the one that shows.
+        if self.v.page_on() {
+            cx.mark_scroll(id, self.v.body, &self.v.scroll);
+        } else {
+            cx.mark_scroll(id, self.v.list_area, &self.v.list_scroll);
+        }
         self.v.side.mark(cx, id);
     }
 

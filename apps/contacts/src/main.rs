@@ -1727,8 +1727,12 @@ impl App for Contacts {
         for h in running {
             self.mark_hit(cx, h);
         }
-        cx.mark_scroll(self.id, self.lay.body, &self.list_scroll);
-        self.mark_scrolled(cx);
+        if self.pane_live(Pane::List) {
+            cx.mark_scroll(self.id, self.lay.body, &self.list_scroll);
+        }
+        if self.pane_live(Pane::Detail) {
+            self.mark_scrolled(cx);
+        }
         if self.dialog_scrolling() {
             cx.mark(self.id);
         }
