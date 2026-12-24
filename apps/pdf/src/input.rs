@@ -47,10 +47,11 @@ pub fn hit_at(me: &mut Pdf, x: f32, y: f32) -> Option<Hit> {
     if let Some((_, h)) = me.lay.parts.iter().rev().find(|(r, _)| inside(*r, x, y)) {
         return Some(*h);
     }
-    if y < me.lay.body.1 {
-        if inside(me.strip.view(), x, y) {
-            return me.strip.at(x, y).map(Hit::Thumb);
-        }
+    // The top, and the rows under it over the document.
+    if me.lay.strip.3 > 0.0 && inside(me.strip.view(), x, y) {
+        return me.strip.at(x, y).map(Hit::Thumb);
+    }
+    if y < view::HEADER || [me.lay.strip, me.lay.find, me.lay.mode].iter().any(|r| inside(*r, x, y)) {
         return None;
     }
     me.doc.as_ref()?;

@@ -18,13 +18,17 @@ The desktop entry opens `application/pdf` (`%f`, `file://` URIs work too).
 
 ## The window
 
+- **Columns**: the thumbnails or the bookmarks at the left and the comments at the
+  right go from the window's top to its foot, as in every app of Lite; the pages lie
+  between them on calm ground, the bar over them.
 - **Bar**: the documents menu (open, recent PDFs, save, save a copy, append
   another PDF, header and footer, watermark, find and replace, bookmarks), the
   title with a dot for unsaved changes and a spinner while an edit runs, then
   page rail, previous and next page, the page box (click: go to a page), zoom
-  out, the zoom box (fit width, fit page, 50 to 300 %), zoom in, find, the five
-  markup tools, Comments, undo, redo, save, open. At 700 px and under the bar
-  keeps the page box, Comments and Save and folds the rest into More.
+  out, the zoom box (fit width, fit page, 50 to 300 %), zoom in, find, the
+  note, text and pen tools, Comments, undo, redo, save; More holds shapes, links,
+  print and open. What a narrower window has no room for goes into More too: at
+  700 px and under the bar keeps the rail, the page box, Comments and Save.
 - **Pages** (`lite_ui::pages::PageView`): one scrolling column, fit width by
   default (at most 200 %), Ctrl+wheel and Ctrl+= / Ctrl+- zoom about the
   pointer, Shift+wheel or the arrows scroll sideways when the page is wider,

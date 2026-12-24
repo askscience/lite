@@ -104,5 +104,6 @@
   "plugin.tasks.widget.unavailable": "Úkoly nejsou dostupné",
   "plugin.tasks.date.weekdays": "po,út,st,čt,pá,so,ne",
   "plugin.tasks.date.months": "led,úno,bře,dub,kvě,čen,čec,srp,zář,říj,lis,pro",
-  "plugin.tasks.date.date": "{weekday} {day} {month}"
+  "plugin.tasks.date.date": "{weekday} {day} {month}",
+  "common.back": "Zpět"
 }

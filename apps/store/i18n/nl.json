@@ -93,5 +93,6 @@
   "store.notify.more.one": "{names} en nog {count}",
   "store.notify.more.other": "{names} en nog {count}",
   "store.auth.noAgent": "De wachtwoordvraag draait niet, dus er is niets gewijzigd. Meld je af en weer aan en probeer het opnieuw.",
-  "store.auth.timeout": "Het wachtwoord is niet op tijd ingevoerd, dus er is niets gewijzigd."
+  "store.auth.timeout": "Het wachtwoord is niet op tijd ingevoerd, dus er is niets gewijzigd.",
+  "store.back": "Terug"
 }

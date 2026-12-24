@@ -210,5 +210,6 @@
   "plugin.mail.date.months": "jan,feb,mrt,apr,mei,jun,jul,aug,sep,okt,nov,dec",
   "plugin.mail.date.short": "{day} {month}",
   "plugin.mail.date.year": "{day} {month} {year}",
-  "plugin.mail.date.full": "{day} {month} {year}, {time}"
+  "plugin.mail.date.full": "{day} {month} {year}, {time}",
+  "mail.back": "Terug"
 }

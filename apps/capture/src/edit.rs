@@ -10,10 +10,10 @@ use lite_ui::compact::Action;
 use lite_ui::dialog::DialogEvent;
 use lite_ui::filechooser::{Event as ChooserEvent, FileChooser, Filter, Options};
 use lite_ui::menu::ContextMenu;
-use lite_ui::{i18n, theme, Weight, R};
+use lite_ui::{i18n, top, R};
 
 use crate::editor::{At, Ed, EdChoose, Editor, Mods, Out};
-use crate::{announce_file, home, Capturer, FormFor, Hit, MenuFor, View, BAR};
+use crate::{announce_file, home, Capturer, FormFor, Hit, MenuFor, View};
 
 /// A question for the assistant, as from the other apps.
 fn ask_chat(q: &str) {
@@ -96,7 +96,7 @@ impl Capturer {
                     let m = match at {
                         At::Point(x, y) => ContextMenu::at(&self.text, entries, x, y, bounds),
                         At::Under(k) => {
-                            let r = self.rect_of(Hit::Ed(k)).or(self.bar.area()).unwrap_or((0.0, BAR, 0.0, 0.0));
+                            let r = self.rect_of(Hit::Ed(k)).or(self.top.bar.area()).unwrap_or((0.0, top::H, 0.0, 0.0));
                             ContextMenu::open(&self.text, entries, r, bounds)
                         }
                     };
@@ -231,25 +231,21 @@ impl Capturer {
 
     // ---------- the bar ----------
 
-    /// The editor's part of the bar.
-    pub(crate) fn editor_actions(&self) -> Option<Vec<Action<'static, Hit>>> {
+    /// What the editor puts in the top; with `all`, for the window's menu, also what has a
+    /// button elsewhere.
+    pub(crate) fn editor_actions(&self, all: bool) -> Option<Vec<Action<'static, Hit>>> {
         let e = self.editor.as_ref().filter(|_| self.view == View::Edit)?;
-        Some(e.actions().into_iter().map(|a| a.map(Hit::Ed)).collect())
+        Some(e.actions(all).into_iter().map(|a| a.map(Hit::Ed)).collect())
     }
 
     pub(crate) fn paint_editor(&mut self, cv: &mut Canvas) {
         let Some(e) = &self.editor else {
-            let r = (0.0, BAR, self.w, self.h - BAR);
+            let r = (0.0, top::H, self.w, self.h - top::H);
             return self.empty.paint_in(cv, &mut self.text, r, "ui/scissors", i18n::t("plugin.capture.editor.empty"), i18n::t("plugin.capture.editor.emptyHint"));
         };
-        let r = self.title_r;
-        if r.2 > 0.0 && cv.visible(r.0, r.1, r.2, r.3) {
-            lite_ui::widgets::highlight(cv, r, 8.0, 0.08, self.fx.get(Hit::Ed(Ed::Title)));
-            self.text.draw_fit(cv, &e.title(), r.0 + 8.0, r.1 + 21.0, 14.0, Weight::Medium, theme::current().color("palette.text"), r.2 - 16.0);
-        }
         let fx = &self.fx;
         e.paint(cv, &mut self.text, |k| fx.get(Hit::Ed(k)));
-        e.paint_progress(cv, (0.0, BAR - 3.0, self.w, 3.0));
+        e.paint_progress(cv, (0.0, top::H - 3.0, self.w, 3.0));
     }
 
     /// Nothing is left to do here once the window is closed.

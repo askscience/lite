@@ -37,20 +37,22 @@ use lite_store_core::index::{Index, CATEGORIES};
 use lite_store_core::tiers::Machine;
 use lite_ui::anim::Fades;
 use lite_ui::app::{self, App, Cx, Id, Pointer, WindowSpec, BTN_LEFT};
+use lite_ui::backdrop::Backdrops;
 use lite_ui::chrome::{self, MenuEntry};
 use lite_ui::dialog::Confirm;
 use lite_ui::field::{FieldEvent, TextField};
 use lite_ui::geom::inflate;
+use lite_ui::head::Head;
+use lite_ui::parts::PageTitle;
 use lite_ui::pinned::{TagGroup, Pinned, Tag, TagEvent, Took};
 use lite_ui::scroll::Scroll;
-use lite_ui::{compact, feedback, i18n, inside, keys, Canvas, Key, Text, R};
+use lite_ui::tint::Tint;
+use lite_ui::top::{self, Top};
+use lite_ui::{feedback, i18n, inside, keys, Canvas, Key, Text, R};
 
 use worker::{Cmd, Event, OpKind, Worker};
 
 pub const APP: &str = "lite-store";
-pub const HEADER: f32 = 52.0;
-/// Height of the search row under the header in compact mode.
-pub const SEARCH_ROW: f32 = 44.0;
 
 pub const EXPLORE: usize = 0;
 pub const INSTALLED: usize = 1;
@@ -80,7 +82,10 @@ pub enum Hit {
     Tab(u8),
     Search,
     SearchClear,
-    SearchToggle,
+    /// The categories' menu.
+    Tags,
+    /// The top's More.
+    More,
     Back,
     Entry(u32),
     Pkg(u32),
@@ -106,6 +111,17 @@ pub enum Hit {
     ConfirmCancel,
     ConfirmOk,
     Website,
+}
+
+/// What the head of a page shows: the app, its first screenshot (the large one and its
+/// small copy), its icon. Kept for the page it was looked up for.
+#[derive(Clone, Debug, Default)]
+pub struct About {
+    pub page: Option<Page>,
+    pub entry: Option<usize>,
+    pub shot: Option<(String, String)>,
+    /// The tint of the app's icon, once the icon is there.
+    pub icon: Option<Tint>,
 }
 
 /// The operation running (one at a time).
@@ -135,7 +151,14 @@ pub struct Store {
     /// Each tab's pages above its first one, with their scroll offsets.
     pub stacks: [Vec<(Page, f32)>; 3],
     pub search: TextField,
-    pub search_open: bool,
+    pub top: Top<Hit>,
+    pub barred: bool,
+    pub head: Head,
+    pub page_title: PageTitle,
+    pub backs: Option<Backdrops>,
+    /// What the head of the page is about, and the tint the window has.
+    pub about: About,
+    pub tint: Option<Tint>,
     pub results: Vec<usize>,
     pub op: Option<Op>,
     pub toast: feedback::Toast,
@@ -201,9 +224,67 @@ impl Store {
         })
     }
 
+    /// The page: all of the window, under the floating top.
     pub fn body(&self) -> R {
-        let top = HEADER + if self.compact && self.search_open { SEARCH_ROW } else { 0.0 };
-        (0.0, top, self.w, (self.h - top).max(0.0))
+        (0.0, 0.0, self.w, self.h)
+    }
+
+    pub fn searching(&self) -> bool {
+        self.search.focused || !self.search.is_empty()
+    }
+
+    /// Looks up what the head of the page is about, when the page is another one.
+    pub fn look_up(&mut self) {
+        let page = self.page();
+        if self.about.page.as_ref() == Some(&page) {
+            return;
+        }
+        let entry = match &page {
+            Page::Home => self.hero_entry(),
+            Page::App(Target::Entry(i)) => Some(*i),
+            _ => None,
+        };
+        let shot = entry.and_then(|i| self.index.as_ref().and_then(|ix| ix.detail(i))).and_then(|d| d.shots.into_iter().next()).map(|s| if s.thumb.is_empty() { (s.url.clone(), s.url) } else { (s.url, s.thumb) });
+        self.about = About { page: Some(page), entry, shot, icon: None };
+        if let Some(b) = &mut self.backs {
+            // Another page: its picture, not the last one while that is on its way.
+            b.forget(0);
+        }
+    }
+
+    /// The tint of what the window shows: the screenshot's, else the app's icon's, else
+    /// the Store's own.
+    fn wanted_tint(&mut self) -> Tint {
+        self.look_up();
+        if self.shot().is_some() {
+            if let Some(t) = self.backs.as_ref().and_then(|b| b.tint(0)) {
+                return t;
+            }
+        }
+        if self.about.icon.is_none() {
+            if let (Some(i), Some(ix), Some(im)) = (self.about.entry, &self.index, &mut self.images) {
+                let e = &ix.entries[i];
+                if e.lite_icon.is_empty() {
+                    self.about.icon = im.get((e.icon.clone(), view::HEAD_ICON, view::HEAD_ICON, 0)).map(|pm| Tint::of_picture(&pm));
+                }
+            }
+        }
+        self.about.icon.unwrap_or(view::OWN)
+    }
+
+    /// The screenshot in the head, unless it could not be had.
+    pub fn shot(&self) -> Option<&(String, String)> {
+        self.about.shot.as_ref().filter(|s| !self.backs.as_ref().is_none_or(|b| b.missing(&s.0)))
+    }
+
+    /// Repaints the page after a scroll; all of the window when its head became a bar.
+    fn mark_page(&mut self, cx: &mut Cx<Self>) {
+        let bar = top::scrolled(self.scroll.offset());
+        if std::mem::replace(&mut self.barred, bar) == bar {
+            cx.mark_area(self.id, self.body());
+        } else {
+            cx.mark(self.id);
+        }
     }
 
     fn push(&mut self, cx: &mut Cx<Self>, p: Page) {
@@ -243,7 +324,8 @@ impl Store {
             Some(TagEvent::Open) => {
                 self.search.focused = false;
                 let q = if self.page() == Page::Search { self.search.text().to_string() } else { String::new() };
-                self.tags.open(&self.text, (self.w, self.h), None, tag_groups(self.index.as_deref()), &q);
+                let at = self.top.rect_of(Hit::Tags).or_else(|| self.top.bar.hits().find(|(_, k)| k.is_none()).map(|(r, _)| r)).unwrap_or((self.w - 60.0, 10.0, 34.0, 34.0));
+                self.tags.open(&self.text, (self.w, self.h), Some(at), tag_groups(self.index.as_deref()), &q);
                 cx.mark(self.id);
             }
             Some(TagEvent::Apply(t)) => self.use_tag(cx, &t),
@@ -258,7 +340,6 @@ impl Store {
         if let Some(q) = t.text() {
             self.tab = EXPLORE;
             self.search.set(q);
-            self.search_open = self.compact;
             self.run_search(cx);
             cx.mark(self.id);
         } else if let Some(c) = t.id.strip_prefix("cat:").and_then(|id| CATEGORIES.iter().position(|c| c.0 == id)) {
@@ -418,14 +499,16 @@ impl Store {
                 self.search.set("");
                 self.run_search(cx);
             }
-            Hit::SearchToggle => {
-                self.search_open = !self.search_open;
-                self.search.focused = self.search_open;
-                if !self.search_open && !self.search.is_empty() {
-                    self.search.set("");
-                    self.run_search(cx);
+            Hit::Tags => {
+                self.tags_did(cx, Took { used: true, mark: None, event: Some(TagEvent::Open) });
+            }
+            Hit::More => {
+                let names = self.page_names();
+                let pages = view::pages(&names);
+                let fill = self.fill(&pages);
+                if let Some(r) = self.top.toggle_menu(&self.text, &fill, (self.w, self.h)) {
+                    cx.mark_area(self.id, inflate(r, 16.0));
                 }
-                cx.mark(self.id);
             }
             Hit::Back => self.back(cx),
             Hit::Entry(i) => self.push(cx, Page::App(Target::Entry(i as usize))),
@@ -577,7 +660,10 @@ impl Store {
     fn event(&mut self, cx: &mut Cx<Self>, e: Event) {
         match e {
             Event::Backend { kind, describe, system_wide } => self.backend = Some((kind, describe, system_wide)),
-            Event::Machine(m) => self.machine = Some(m),
+            Event::Machine(m) => {
+                self.machine = Some(m);
+                self.about = About::default();
+            }
             Event::Index(ix, _) => {
                 let q = self.search.text().trim().to_string();
                 if !q.is_empty() {
@@ -594,6 +680,7 @@ impl Store {
                     }
                 }
                 self.index = Some(ix);
+                self.about = About::default();
             }
             Event::Installed(m) => {
                 self.installed = m;
@@ -708,12 +795,8 @@ impl App for Store {
     fn configured(&mut self, _cx: &mut Cx<Self>, _id: Id, w: u32, h: u32) {
         self.w = w as f32;
         self.h = h as f32;
-        self.compact = compact::is_compact(self.w);
-        if !self.compact {
-            self.search_open = false;
-        } else if !self.search.is_empty() {
-            self.search_open = true;
-        }
+        self.compact = self.w <= chrome::NARROW;
+        self.tags.resize((self.w, self.h));
         if let Some((c, _)) = self.confirm.as_mut() {
             c.layout(&self.text, self.w, self.h);
         }
@@ -736,9 +819,6 @@ impl App for Store {
             "reload" => self.worker.send(Cmd::Reload),
             "search" => {
                 self.search.set(rest);
-                if self.compact {
-                    self.search_open = true;
-                }
                 self.run_search(cx);
             }
             "app" if !rest.is_empty() => {
@@ -766,7 +846,7 @@ impl App for Store {
         if let Pointer::Enter { x, y } | Pointer::Motion { x, y } = ev {
             self.pointer = (x, y);
         }
-        if self.tags.is_open() || self.confirm.is_none() && self.viewer.is_none() {
+        if self.tags.is_open() || self.confirm.is_none() && self.viewer.is_none() && !self.top.bar.menu_open() {
             let took = self.tags.pointer(&self.text, ev, Some(self.pointer), (self.w, self.h));
             if self.tags_did(cx, took) {
                 return;
@@ -793,6 +873,19 @@ impl App for Store {
                     }
                     return;
                 }
+                if self.top.bar.menu_open() {
+                    let names = self.page_names();
+                    let pages = view::pages(&names);
+                    let fill = self.fill(&pages);
+                    let chosen = self.top.bar.menu_rows().find(|(r, _)| inside(*r, x, y)).and_then(|(_, i)| self.top.menu_action(&fill, i));
+                    if let Some(r) = self.top.bar.close_menu() {
+                        cx.mark_area(id, inflate(r, 16.0));
+                    }
+                    if let Some(h) = chosen {
+                        self.press(cx, h);
+                    }
+                    return;
+                }
                 let hit = self.hit_at(x, y);
                 if self.viewer.is_some() && hit.is_none() {
                     self.viewer = None;
@@ -812,7 +905,7 @@ impl App for Store {
                         self.press(cx, Hit::Search);
                     }
                     Some(h) => self.press(cx, h),
-                    None if y < HEADER => cx.begin_move(id),
+                    None if y < top::H => cx.begin_move(id),
                     None => {}
                 }
             }
@@ -822,7 +915,7 @@ impl App for Store {
                 }
                 let (x, y) = self.pointer;
                 if inside(self.body(), x, y) && self.scroll.by(dy) {
-                    cx.mark_area(id, self.body());
+                    self.mark_page(cx);
                 }
             }
             _ => {}
@@ -852,9 +945,6 @@ impl App for Store {
             return;
         }
         if k.ctrl && matches!(k.letter, Some('f' | 'F')) {
-            if self.compact {
-                self.search_open = true;
-            }
             self.search.focused = true;
             cx.mark(self.id);
             return;
@@ -871,7 +961,7 @@ impl App for Store {
             }
             match self.search.key(k) {
                 FieldEvent::Changed => self.run_search(cx),
-                FieldEvent::Moved => cx.mark_area(self.id, (0.0, 0.0, self.w, HEADER + SEARCH_ROW)),
+                FieldEvent::Moved => cx.mark_area(self.id, self.top.area()),
                 FieldEvent::Submit => {
                     self.search.focused = false;
                     cx.mark(self.id);
@@ -885,30 +975,27 @@ impl App for Store {
             keys::code::ESC | keys::code::BACKSPACE => self.back(cx),
             keys::code::PAGE_DOWN => {
                 if self.scroll.by(body.3 * 0.8) {
-                    cx.mark_area(self.id, body);
+                    self.mark_page(cx);
                 }
             }
             keys::code::PAGE_UP => {
                 if self.scroll.by(-body.3 * 0.8) {
-                    cx.mark_area(self.id, body);
+                    self.mark_page(cx);
                 }
             }
             keys::code::DOWN => {
                 if self.scroll.by(48.0) {
-                    cx.mark_area(self.id, body);
+                    self.mark_page(cx);
                 }
             }
             keys::code::UP => {
                 if self.scroll.by(-48.0) {
-                    cx.mark_area(self.id, body);
+                    self.mark_page(cx);
                 }
             }
             _ => {
                 // Typing anywhere starts a search.
                 if let Some(c) = k.ch.filter(|c| !c.is_control() && !k.ctrl && !k.alt) {
-                    if self.compact {
-                        self.search_open = true;
-                    }
                     self.search.focused = true;
                     self.search.insert(&c.to_string());
                     self.run_search(cx);
@@ -919,6 +1006,11 @@ impl App for Store {
 
     fn tick(&mut self, cx: &mut Cx<Self>) {
         let now = Instant::now();
+        let tint = self.wanted_tint();
+        if self.tint != Some(tint) {
+            self.tint = Some(tint);
+            cx.set_tint(self.id, Some(tint));
+        }
         if let Some(r) = self.tags.tick(&self.text, (self.w, self.h)) {
             cx.mark_area(self.id, r);
         }
@@ -926,7 +1018,7 @@ impl App for Store {
         self.fx_running = !running.is_empty();
         for h in running {
             if let Some(r) = self.rect_of(h) {
-                cx.mark_area(self.id, inflate(r, 2.0));
+                cx.mark_area(self.id, inflate(r, 5.0));
             }
         }
         if self.toast.expire(now) {
@@ -935,7 +1027,7 @@ impl App for Store {
             }
         }
         if self.scroll.running() {
-            cx.mark_area(self.id, self.body());
+            self.mark_page(cx);
         }
         // The spinner of an operation whose progress is unknown.
         if self.op.as_ref().is_some_and(|o| o.progress.percent.is_none()) {
@@ -959,6 +1051,9 @@ impl App for Store {
         if let Some(im) = &self.images {
             v.push(im.fd());
         }
+        if let Some(b) = &self.backs {
+            v.push(b.fd());
+        }
         v
     }
 
@@ -967,7 +1062,11 @@ impl App for Store {
             for e in self.worker.events() {
                 self.event(cx, e);
             }
-        } else if self.images.as_mut().is_some_and(|im| im.take()) {
+        } else if index == 1 && self.images.is_some() {
+            if self.images.as_mut().is_some_and(|im| im.take()) {
+                cx.mark(self.id);
+            }
+        } else if self.backs.as_mut().is_some_and(Backdrops::take) {
             cx.mark(self.id);
         }
     }
@@ -1003,7 +1102,8 @@ fn main() {
     let pinned = lite_core::settings::Settings::load().pinned.into_iter().collect();
     app::run(APP, |cx: &mut Cx<Store>| {
         let id = cx.open_window(window_spec());
-        cx.set_window_controls(id, Some(HEADER / 2.0));
+        cx.set_window_controls(id, Some(top::CY));
+        cx.set_tint(id, Some(view::OWN));
         let mut s = Store {
             id,
             w: 960.0,
@@ -1023,7 +1123,13 @@ fn main() {
             tab: EXPLORE,
             stacks: Default::default(),
             search: TextField::new(""),
-            search_open: false,
+            top: Top::default(),
+            barred: false,
+            head: Head::default(),
+            page_title: PageTitle::default(),
+            backs: Backdrops::new().ok(),
+            about: About::default(),
+            tint: None,
             results: Vec::new(),
             op: None,
             toast: feedback::Toast::default(),

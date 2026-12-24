@@ -151,5 +151,6 @@
   "lite.traveler.months": "Jan,Feb,Mar,Apr,May,Jun,Jul,Aug,Sep,Oct,Nov,Dec",
   "lite.traveler.ago.minutes": "{n} min. ago",
   "lite.traveler.ago.hours": "{n} hr. ago",
-  "lite.traveler.ago.days": "{n} days ago"
+  "lite.traveler.ago.days": "{n} days ago",
+  "plugin.traveler.explore.categories": "Categories"
 }

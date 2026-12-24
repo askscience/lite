@@ -267,5 +267,6 @@
   "plugin.photos.widget.yearsAgo.one": "Pagājušajā gadā",
   "plugin.photos.widget.yearsAgo.other": "Pirms {n} gadiem",
   "lite.background.set": "Iestatīt kā fonu",
-  "settings.appearance.background.updated": "Fona attēls atjaunināts"
+  "settings.appearance.background.updated": "Fona attēls atjaunināts",
+  "lite.photos.filters": "Filtri"
 }

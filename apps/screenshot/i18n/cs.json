@@ -85,5 +85,6 @@
   "plugin.screenshot.widget.shot.name": "Snímek obrazovky",
   "plugin.screenshot.widget.shot.description": "Zachyťte celou obrazovku, oblast nebo okno a otevřete poslední snímek",
   "plugin.screenshot.widget.open": "Otevřít ve Snímku obrazovky",
-  "plugin.screenshot.widget.smallButton": "Tlačítko v nejmenší velikosti"
+  "plugin.screenshot.widget.smallButton": "Tlačítko v nejmenší velikosti",
+  "common.back": "Zpět"
 }

@@ -37,5 +37,6 @@
   "plugin.calculator.widget.error.invalid": "Skontrolujte výraz",
   "plugin.calculator.widget.calculator.name": "Kalkulačka",
   "plugin.calculator.widget.calculator.description": "Vreckový kalkulátor priamo na ploche; ťuknutím na displej pokračujete v okne",
-  "plugin.calculator.widget.open": "Otvoriť v Kalkulačke"
+  "plugin.calculator.widget.open": "Otvoriť v Kalkulačke",
+  "common.back": "Späť"
 }

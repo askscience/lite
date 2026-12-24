@@ -10,6 +10,7 @@ use lite_ui::canvas::{fill_rect, fill_rrect};
 use lite_ui::color::{fade, rgba};
 use lite_ui::feedback;
 use lite_ui::imageview::{self, Quality};
+use lite_ui::parts;
 use lite_ui::tabs::{self, Tab};
 use lite_ui::timeline::{self, snap_to, timecode, ClipLook, Edge, Seconds};
 use lite_ui::{icon, inside, theme, video, Canvas, Text, Weight, R};
@@ -17,13 +18,15 @@ use serde_json::json;
 
 use super::load::{Made, Want, STRIP};
 use super::side::Side;
-use super::{fits, linked, t, visual, After, Ed, Editor, Out, Tool};
+use super::{fits, linked, t, visual, After, Ed, Editor, Out, Tool, TOOLS};
 
 /// From this width on the panel stands beside the picture.
 pub const WIDE: f32 = 700.0;
 const SIDE_W: f32 = 300.0;
 const PAD: f32 = 10.0;
-const TRANSPORT_H: f32 = 40.0;
+const TRANSPORT_H: f32 = 46.0;
+/// From this width of the transport on the tools stand in it too.
+const TOOLS_FROM: f32 = 560.0;
 const TABS_H: f32 = 44.0;
 const RULER_H: f32 = 24.0;
 const HEAD_W: f32 = 200.0;
@@ -43,6 +46,8 @@ const SHORTEST: f64 = 0.05;
 pub struct Lay {
     /// The panel and the timeline share one place.
     pub narrow: bool,
+    /// The tools stand beside the transport.
+    pub tools: bool,
     /// The room of the picture, and the picture in it.
     pub stage_box: R,
     pub stage: R,
@@ -167,12 +172,12 @@ impl Editor {
             let th = (h * 0.42).max(150.0).min((h - 170.0).max(80.0)).round();
             above = (x, y, w - SIDE_W, h - th);
             l.tl = (x, y + h - th, w, th);
-            l.tabs = (x + w - SIDE_W + 10.0, y + 8.0, SIDE_W - 20.0, 30.0);
+            l.tabs = (x + w - SIDE_W + 14.0, y + 6.0, SIDE_W - 28.0, 32.0);
             l.side = (x + w - SIDE_W, y + TABS_H, SIDE_W, (h - th - TABS_H).max(0.0));
         } else {
             let sh = (h * 0.42).clamp(150.0, 320.0).min(h).round();
             above = (x, y, w, sh);
-            l.tabs = (x + 10.0, y + sh + 6.0, w - 20.0, 30.0);
+            l.tabs = (x + 14.0, y + sh + 5.0, w - 28.0, 32.0);
             let rest = (x, y + sh + TABS_H, w, (h - sh - TABS_H).max(0.0));
             if self.panel {
                 l.side = rest;
@@ -181,8 +186,9 @@ impl Editor {
             }
         }
         l.transport = (above.0, above.1 + above.3 - TRANSPORT_H, above.2, TRANSPORT_H);
-        l.stage_box = (above.0 + PAD, above.1 + PAD, (above.2 - 2.0 * PAD).max(0.0), (above.3 - TRANSPORT_H - PAD).max(0.0));
+        l.stage_box = (above.0 + PAD, above.1 + 2.0, (above.2 - 2.0 * PAD).max(0.0), (above.3 - TRANSPORT_H - 2.0).max(0.0));
         l.stage = video::fit(l.stage_box, self.p.width, self.p.height);
+        l.tools = above.2 >= TOOLS_FROM;
         self.place_transport(text);
 
         let l = &mut self.lay;
@@ -208,7 +214,7 @@ impl Editor {
     fn place_transport(&mut self, text: &Text) {
         let label = self.range_label();
         let l = &mut self.lay;
-        let r = l.transport;
+        let (r, tools) = (l.transport, l.tools);
         let cy = r.1 + r.3 / 2.0;
         let s = TOOL + 4.0;
         let mut x = r.0 + PAD;
@@ -225,14 +231,21 @@ impl Editor {
         for k in [Ed::MarkIn, Ed::MarkOut] {
             put(&mut x, k);
         }
-        let end = r.0 + r.2 - PAD - s;
+        let mut end = r.0 + r.2 - PAD - s;
+        put(&mut end.clone(), Ed::Fit);
+        if tools {
+            end -= 7.0 * (s + 2.0) + 12.0;
+            let mut x = end;
+            for k in TOOLS.map(|(tool, ..)| Ed::Tool(tool)).into_iter().chain([Ed::Snap]) {
+                put(&mut x, k);
+            }
+        }
         if let Some(label) = label {
             let w = text.width(&label, 12.0, Weight::Regular).min((end - x - s - 14.0).max(0.0));
             l.range = (x + 6.0, r.1, w, r.3);
             let mut x = x + 6.0 + w + 4.0;
             put(&mut x, Ed::ClearRange);
         }
-        put(&mut end.clone(), Ed::Fit);
     }
 
     fn furthest(&self) -> f32 {
@@ -702,6 +715,7 @@ impl Editor {
     // ---------- painting ----------
 
     pub fn paint(&self, cv: &mut Canvas, text: &mut Text, fx: impl Fn(Ed) -> f32) {
+        self.paint_grounds(cv);
         self.paint_stage(cv, text);
         self.paint_transport(cv, text, &fx);
         self.paint_tabs(cv, text, &fx);
@@ -713,6 +727,17 @@ impl Editor {
         }
     }
 
+    /// The panel and the names of the tracks stand on the side's ground, with no lines.
+    fn paint_grounds(&self, cv: &mut Canvas) {
+        let l = &self.lay;
+        if !l.narrow {
+            parts::side_ground(cv, (l.side.0, 0.0, l.side.2, l.side.1 + l.side.3));
+        }
+        if l.tl.3 > 0.0 {
+            parts::side_ground(cv, (l.tl.0, l.tl.1, l.heads.2, l.tl.3));
+        }
+    }
+
     fn paint_stage(&self, cv: &mut Canvas, text: &mut Text) {
         let s = self.lay.stage;
         if s.2 < 1.0 || !cv.visible(s.0, s.1, s.2, s.3) {
@@ -720,7 +745,11 @@ impl Editor {
         }
         match self.player.pic.as_ref().filter(|_| self.p.duration() > 0.0) {
             Some(p) => imageview::paint_scaled(cv, p.as_ref(), s, s, Quality::Fast),
-            None => fill_rect(cv, s.0, s.1, s.2, s.3, rgba(0, 0, 0, 1.0)),
+            None if self.p.duration() > 0.0 => fill_rrect(cv, s.0, s.1, s.2, s.3, 10.0, rgba(0, 0, 0, 1.0)),
+            None => {
+                parts::tile(cv, s);
+                icon::draw(cv, "ui/video", s.0 + s.2 / 2.0, s.1 + s.3 / 2.0, 44.0, theme::current().color("palette.faint"));
+            }
         }
         if self.player.playing() && self.player.waiting() {
             let label = t("plugin.capture.preview.rendering");
@@ -738,7 +767,12 @@ impl Editor {
             return;
         }
         let th = theme::current();
+        let tools = self.tools();
         for (r, k) in &l.buttons {
+            if let Some((_, name, _, on)) = tools.iter().find(|t| t.0 == *k) {
+                IconButton::new(name).size(17.0).selected(*on).paint(cv, *r, fx(*k));
+                continue;
+            }
             let name = match k {
                 Ed::Prev => "ui/skip-previous",
                 Ed::Next => "ui/skip-next",
@@ -752,7 +786,7 @@ impl Editor {
             IconButton::new(name).size(if *k == Ed::ClearRange { 13.0 } else { 17.0 }).paint(cv, *r, fx(*k));
         }
         let y = r.1 + r.3 / 2.0 + 5.0;
-        text.draw_fit(cv, &timecode(self.player.time(), 1), l.time.0, y, 14.0, Weight::Medium, th.color("palette.text"), l.time.2);
+        text.draw_fit(cv, &timecode(self.player.time(), 1), l.time.0, y, 15.0, Weight::Bold, th.color("palette.text"), l.time.2);
         if let Some(label) = self.range_label() {
             text.draw_fit(cv, &label, l.range.0, y - 0.5, 12.0, Weight::Regular, th.color("palette.muted"), l.range.2 + 1.0);
         }
@@ -800,7 +834,6 @@ impl Editor {
         }
         let th = theme::current();
         let (line, accent) = (th.color("control.separator"), th.color("palette.accent"));
-        fill_rect(cv, l.tl.0, l.tl.1, l.tl.2, 1.0, line);
         self.paint_heads(cv, text, fx);
         let origin = (l.ruler.0 - self.sx, l.ruler.1, l.ruler.2 + self.sx, l.ruler.3);
         timeline::lanes(cv, l.ruler, |cv| {
@@ -886,7 +919,6 @@ impl Editor {
                 fill_rect(cv, r.0, r.1 + r.3 - 1.0, r.2, 1.0, line);
             }
         });
-        fill_rect(cv, l.heads.0 + l.heads.2 - 1.0, l.tl.1, 1.0, l.tl.3, line);
     }
 
     /// Where item `i` shows now: as the drag would leave it, and how much of

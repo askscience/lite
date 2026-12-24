@@ -151,5 +151,6 @@
   "lite.traveler.months": "jan,feb,mar,apr,mai,jūn,jūl,aug,sep,okt,nov,dec",
   "lite.traveler.ago.minutes": "pirms {n} min",
   "lite.traveler.ago.hours": "pirms {n} st.",
-  "lite.traveler.ago.days": "pirms {n} d."
+  "lite.traveler.ago.days": "pirms {n} d.",
+  "plugin.traveler.explore.categories": "Kategorijas"
 }

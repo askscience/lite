@@ -114,5 +114,6 @@
   "plugin.recorder.widget.play": "Afspil den seneste optagelse",
   "plugin.recorder.widget.open": "Åbn i Optager",
   "plugin.recorder.widget.untitled": "Stemmememo",
-  "plugin.recorder.widget.last": "Seneste optagelse"
+  "plugin.recorder.widget.last": "Seneste optagelse",
+  "recorder.back": "Tilbage"
 }

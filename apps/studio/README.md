@@ -17,9 +17,11 @@ A running copy takes the command (`lite_core::bus`).
 
 ## The window
 
-Window controls on the left; the browser, the five views, tempo, time, the
-audio load and the commands in the bar. Narrow, the body, the detail panel
-and the browser are one pane stack and the commands fold into a menu.
+The five views in the top's strip, then the project's title, the browser (search), the
+commands (more of them under More) and the button for a new project. The player is at the
+foot: play, loop, metronome, time, tempo, the audio load, and what is under the pointer.
+Narrow, the body, the detail panel (its button is in the player) and the browser are one
+pane stack.
 
 - **Arranger**: tracks with mute, solo, meter and automation lanes. Clips move
   (Ctrl copies), stretch from both ends, split (Alt+click, menu, Ctrl+E), duplicate

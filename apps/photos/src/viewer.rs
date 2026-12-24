@@ -28,13 +28,14 @@ use lite_ui::data::KeyValue;
 use lite_ui::geom::inside;
 use lite_ui::imageview::{paint_scaled, ImageView, Quality};
 use lite_ui::menu::{ContextMenu, Entry, Item as MenuItem};
-use lite_ui::{icon, icons, keys::code, rgba, theme, Canvas, Key, Text, Weight, R};
+use lite_ui::{icon, keys::code, rgba, theme, Canvas, Key, Text, Weight, R};
 
 use crate::{model, Act, BarId, Hit, MenuFor, Photos, USER};
 
 const SLIDE: Duration = Duration::from_millis(4500);
-const BAR_H: f32 = 52.0;
+const BAR_H: f32 = lite_ui::top::H;
 const INFO_W: f32 = 300.0;
+const INFO_PAD: f32 = 20.0;
 /// A zoom settles this long before the finer decode is asked for.
 const SETTLE: Duration = Duration::from_millis(250);
 /// The finest decode asked for (pixels): about 36 MB of pixmap.
@@ -83,8 +84,7 @@ pub struct Viewer {
 impl Viewer {
     pub fn new(index: usize) -> Viewer {
         let mut bar = Toolbar::new(lite_ui::compact::Align::End);
-        bar.icon_w = 38.0;
-        bar.icon_size = 19.0;
+        bar.gap = 4.0;
         Viewer {
             index,
             id: 0,
@@ -175,7 +175,7 @@ impl Viewer {
     }
 
     pub fn actions(&self) -> Vec<Action<'static, Act>> {
-        let ic = |a: Act| Action::icon(a, icons::more, a.label());
+        let ic = |a: Act| Action::named(a, a.icon(), a.label());
         let loaded = self.item.is_some();
         if self.trashed() {
             return vec![ic(Act::Restore), ic(Act::DeleteForever).kind(lite_ui::button::ButtonKind::Danger)];
@@ -207,8 +207,8 @@ impl Viewer {
         let compact = lite_ui::compact::is_compact(w);
         let bar = (0.0, 0.0, w, BAR_H);
         // After the window controls (lite-ui's chrome).
-        let back = (lite_ui::chrome::INSET - 6.0, 7.0, 38.0, 38.0);
-        let info_w = if self.info && !compact { INFO_W.min(w * 0.45) } else { 0.0 };
+        let back = (lite_ui::chrome::inset(w), 10.0, 34.0, 34.0);
+        let info_w = if self.info && !compact { lite_ui::parts::details_w(w).unwrap_or(INFO_W.min(w * 0.45)) } else { 0.0 };
         let stage = (0.0, BAR_H, w - info_w, (h - BAR_H).max(1.0));
         let info = if self.info {
             if compact {
@@ -219,7 +219,7 @@ impl Viewer {
         } else {
             (0.0, 0.0, 0.0, 0.0)
         };
-        let side = 44.0;
+        let side = lite_ui::button::ROUND;
         let cy = stage.1 + stage.3 / 2.0 - side / 2.0;
         self.lay = VLay {
             bar,
@@ -228,7 +228,7 @@ impl Viewer {
             prev: (stage.0 + 10.0, cy, side, side),
             next: (stage.0 + stage.2 - 10.0 - side, cy, side, side),
             info,
-            info_close: (info.0 + info.2 - 44.0, info.1 + 8.0, 36.0, 36.0),
+            info_close: (info.0 + info.2 - 46.0, info.1 + 12.0, 34.0, 34.0),
             play: (stage.0 + stage.2 / 2.0 - 32.0, stage.1 + stage.3 / 2.0 - 32.0, 64.0, 64.0),
             compact,
         };
@@ -236,10 +236,10 @@ impl Viewer {
         // The titles keep at least 120 px.
         let acts = self.actions();
         let left = back.0 + back.2 + 8.0 + 120.0;
-        self.bar.layout(text, &acts, (left, 7.0, (w - 8.0 - left).max(0.0), 38.0), compact);
+        self.bar.layout(text, &acts, (left, 10.0, (w - 10.0 - left).max(0.0), 34.0), compact);
         if self.info {
             let rows = self.info_rows_cache();
-            let wv = info.2 - 32.0;
+            let wv = info.2 - 2.0 * INFO_PAD;
             self.kv.layout(text, rows.iter().map(|(k, v)| (k.as_str(), v.as_str())), wv, 0.0);
         }
     }
@@ -334,7 +334,7 @@ impl Photos {
         // Back in the grid, on the photo the viewer ended at.
         if let Some(i) = self.rows.iter().position(|r| r.id == v.id) {
             if let Some(r) = model::row_of_item(&self.grid.rows, i) {
-                let (top, bottom) = (r.top, r.top + r.height + 2.0 * crate::PAD);
+                let (top, bottom) = (self.lay.grid_y + r.top - lite_ui::top::H, self.lay.grid_y + r.top + r.height);
                 let off = self.scroll.offset();
                 if top < off || bottom > off + self.lay.body.3 {
                     self.scroll.jump((top - 60.0).max(0.0));
@@ -527,8 +527,8 @@ impl Photos {
                     play(v.item.as_ref());
                 }
             }
-            Hit::Act(BarId::Viewer, a) => self.viewer_act(cx, a),
-            Hit::More(BarId::Viewer) => {
+            Hit::Bar(BarId::Viewer, a) => self.viewer_act(cx, a),
+            Hit::BarMore(BarId::Viewer) => {
                 if let Some(v) = &self.viewer {
                     let acts = v.actions();
                     let folded = v.bar.folded.clone();
@@ -726,11 +726,11 @@ pub fn paint(p: &mut Photos, cv: &mut Canvas, hits: &mut Vec<(lite_ui::R, Hit)>)
     if cv.visible(b.0, b.1, b.2, b.3) {
         fill_rect(cv, b.0, b.1, b.2, b.3, rgba(11, 11, 13, 0.92));
         hits.push((lay.back, Hit::Back));
-        IconButton::new("ui/arrow-left").size(19.0).color(white).paint(cv, (lay.back.0, lay.back.1, 38.0, 38.0), p.fx.get(Hit::Back));
-        let tx = lay.back.0 + lay.back.2 + 8.0;
+        IconButton::new("ui/chevron-left").color(white).paint(cv, lay.back, p.fx.get(Hit::Back));
+        let tx = lay.back.0 + lay.back.2 + 10.0;
         let room = v.bar.placed.first().map(|pl| pl.rect.0).or(v.bar.more.map(|m| m.0)).unwrap_or(b.2) - tx - 8.0;
         let title = model::taken_label(v.ts, false);
-        p.text.draw_fit(cv, &title, tx, 22.0, 14.0, Weight::Medium, white, room);
+        p.text.draw_fit(cv, &title, tx, 24.0, 14.0, Weight::Bold, white, room);
         let mut sub = format!("{} / {}", v.index + 1, v.total);
         if let Some(it) = &v.item {
             let place = it.place_label();
@@ -739,16 +739,16 @@ pub fn paint(p: &mut Photos, cv: &mut Canvas, hits: &mut Vec<(lite_ui::R, Hit)>)
                 sub.push_str(&place);
             }
         }
-        p.text.draw_fit(cv, &sub, tx, 40.0, 11.5, Weight::Mono, dim, room);
+        p.text.draw_fit(cv, &sub, tx, 41.0, 12.5, Weight::Regular, dim, room);
         let acts = v.actions();
         for pl in &v.bar.placed {
-            hits.push((pl.rect, Hit::Act(BarId::Viewer, pl.id)));
+            hits.push((pl.rect, Hit::Bar(BarId::Viewer, pl.id)));
         }
         if let Some(r) = v.bar.more {
-            hits.push((r, Hit::More(BarId::Viewer)));
+            hits.push((r, Hit::BarMore(BarId::Viewer)));
         }
         let fx = &p.fx;
-        v.bar.paint_with(cv, &mut p.text, &acts, |a| fx.get(Hit::Act(BarId::Viewer, a)), fx.get(Hit::More(BarId::Viewer)), |cv, _, a, x, y, _| {
+        v.bar.paint_with(cv, &mut p.text, &acts, |a| fx.get(Hit::Bar(BarId::Viewer, a)), fx.get(Hit::BarMore(BarId::Viewer)), |cv, _, a, x, y, _| {
             let on = acts.iter().find(|x| x.id == a).is_some_and(|x| x.active);
             let off = acts.iter().find(|x| x.id == a).is_some_and(|x| x.disabled);
             let c = if off {
@@ -771,14 +771,14 @@ pub fn paint(p: &mut Photos, cv: &mut Canvas, hits: &mut Vec<(lite_ui::R, Hit)>)
         let r = lay.info;
         if cv.visible(r.0, r.1, r.2, r.3) {
             let th = theme::current();
-            fill_rect(cv, r.0, r.1, r.2, r.3, th.color("palette.panel"));
+            fill_rect(cv, r.0, r.1, r.2, r.3, th.color("palette.tone"));
             hits.push((r, Hit::Modal));
-            p.text.draw(cv, crate::t("plugin.photos.viewer.info"), r.0 + 16.0, r.1 + 31.0, 15.0, Weight::Medium, th.color("palette.text"));
+            p.text.draw(cv, crate::t("plugin.photos.viewer.info"), r.0 + INFO_PAD, r.1 + 36.0, lite_ui::media::HEADING, Weight::Bold, th.color("palette.text"));
             hits.push((lay.info_close, Hit::VInfoClose));
-            lite_ui::button::tool_button(cv, lay.info_close.0 + 18.0, lay.info_close.1 + 18.0, 32.0, icons::close, th.color("palette.muted"), p.fx.get(Hit::VInfoClose));
+            IconButton::new("ui/close").size(17.0).color(th.color("palette.muted")).paint(cv, lay.info_close, p.fx.get(Hit::VInfoClose));
             let fg = th.color("palette.text");
-            lite_ui::canvas::clipped(cv, (r.0, r.1 + 52.0, r.2, r.3 - 52.0), |cv| {
-                v.kv.paint(cv, &mut p.text, r.0 + 16.0, r.1 + 52.0, r.2 - 32.0, |_| 0.0, |_| fg);
+            lite_ui::canvas::clipped(cv, (r.0, r.1 + 56.0, r.2, r.3 - 56.0), |cv| {
+                v.kv.paint(cv, &mut p.text, r.0 + INFO_PAD, r.1 + 56.0, r.2 - 2.0 * INFO_PAD, |_| 0.0, |_| fg);
             });
         } else {
             lite_ui::geom::keep_hits(hits, &p.prev_hits, r);

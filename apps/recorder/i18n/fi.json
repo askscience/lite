@@ -114,5 +114,6 @@
   "plugin.recorder.widget.play": "Toista viimeisin tallenne",
   "plugin.recorder.widget.open": "Avaa Nauhurissa",
   "plugin.recorder.widget.untitled": "Äänimuistio",
-  "plugin.recorder.widget.last": "Viimeisin tallenne"
+  "plugin.recorder.widget.last": "Viimeisin tallenne",
+  "recorder.back": "Takaisin"
 }

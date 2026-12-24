@@ -37,5 +37,6 @@
   "plugin.calculator.widget.error.invalid": "Проверете израза",
   "plugin.calculator.widget.calculator.name": "Калкулатор",
   "plugin.calculator.widget.calculator.description": "Джобен калкулатор направо на работния плот; докоснете дисплея, за да продължите в прозореца",
-  "plugin.calculator.widget.open": "Отваряне в Калкулатор"
+  "plugin.calculator.widget.open": "Отваряне в Калкулатор",
+  "common.back": "Назад"
 }

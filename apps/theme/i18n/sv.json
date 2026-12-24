@@ -184,5 +184,7 @@
   "lite.theme.key.control.accent_soft": "Mjuk accentfyllning",
   "lite.theme.key.control.round_hover": "Rund knapp under musen",
   "lite.theme.key.control.key_shadow": "Huvudknappens skugga",
-  "lite.theme.key.control.menu": "Menyer"
+  "lite.theme.key.control.menu": "Menyer",
+  "lite.theme.reset_all": "Ångra alla ändringar",
+  "common.back": "Tillbaka"
 }

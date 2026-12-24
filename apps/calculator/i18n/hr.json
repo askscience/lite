@@ -37,5 +37,6 @@
   "plugin.calculator.widget.error.invalid": "Provjerite izraz",
   "plugin.calculator.widget.calculator.name": "Kalkulator",
   "plugin.calculator.widget.calculator.description": "Džepni kalkulator izravno na radnoj površini; dodirnite zaslon za nastavak u prozoru",
-  "plugin.calculator.widget.open": "Otvori u Kalkulatoru"
+  "plugin.calculator.widget.open": "Otvori u Kalkulatoru",
+  "common.back": "Natrag"
 }

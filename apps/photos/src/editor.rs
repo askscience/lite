@@ -28,12 +28,12 @@ use lite_ui::dial::{self, Dial};
 use lite_ui::geom::inside;
 use lite_ui::imageview::{paint_scaled, ImageView, Quality};
 use lite_ui::tiny_skia::Pixmap;
-use lite_ui::{icon, icons, keys::code, rgba, theme, widgets, Canvas, Key, Text, Weight, R};
+use lite_ui::{icon, keys::code, rgba, theme, widgets, Canvas, Key, Text, Weight, R};
 
 use crate::thumbs::Thumbs;
 use crate::{t, Act, BarId, Hit, Photos};
 
-const BAR_H: f32 = 52.0;
+const BAR_H: f32 = lite_ui::top::H;
 const TABS_H: f32 = 32.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -96,8 +96,7 @@ impl Editor {
             d
         });
         let mut bar = Toolbar::new(lite_ui::compact::Align::End);
-        bar.icon_w = 38.0;
-        bar.icon_size = 19.0;
+        bar.gap = 4.0;
         let mut iv = ImageView::default();
         iv.upscale = true;
         Editor {
@@ -125,7 +124,7 @@ impl Editor {
     }
 
     pub fn actions(&self) -> Vec<Action<'static, Act>> {
-        let ic = |a: Act| Action::icon(a, icons::more, a.label());
+        let ic = |a: Act| Action::named(a, a.icon(), a.label());
         vec![
             ic(Act::Undo).disabled(self.undo.is_empty()),
             ic(Act::Redo).disabled(self.redo.is_empty()),
@@ -163,7 +162,7 @@ impl Editor {
         let y = tabs.1 + TABS_H + 14.0;
         let ratio = (x, y, ratio_w, 36.0);
         let tools = (0..4).map(|i| (x + ratio_w + 16.0 + i as f32 * 40.0, y, 36.0, 36.0)).collect();
-        self.lay = ELay { bar, back: (lite_ui::chrome::INSET - 6.0, 7.0, 38.0, 38.0), stage, dock, tabs, dials, ratio, tools };
+        self.lay = ELay { bar, back: (lite_ui::chrome::inset(w), 10.0, 34.0, 34.0), stage, dock, tabs, dials, ratio, tools };
         let pad = if compact { 8.0 } else { 24.0 };
         let mut view = (stage.0 + pad, stage.1 + pad, stage.2 - 2.0 * pad, stage.3 - 2.0 * pad);
         if self.mode == Mode::Crop {
@@ -173,7 +172,7 @@ impl Editor {
         self.iv.layout(view);
         let acts = self.actions();
         let left = lite_ui::chrome::INSET + 36.0 + 100.0;
-        self.bar.layout(text, &acts, (left, 7.0, (w - 8.0 - left).max(0.0), 38.0), compact);
+        self.bar.layout(text, &acts, (left, 10.0, (w - 10.0 - left).max(0.0), 34.0), compact);
     }
 
     pub fn set_base(&mut self, img: Option<Arc<RgbaImage>>) {
@@ -422,8 +421,8 @@ impl Photos {
     pub fn editor_hit(&mut self, cx: &mut Cx<Self>, h: Hit, x: f32, y: f32) {
         match h {
             Hit::Back => self.close_editor(cx),
-            Hit::Act(BarId::Editor, a) => self.editor_act(cx, a),
-            Hit::More(BarId::Editor) => {
+            Hit::Bar(BarId::Editor, a) => self.editor_act(cx, a),
+            Hit::BarMore(BarId::Editor) => {
                 let Some(e) = &self.editor else { return };
                 let acts = e.actions();
                 let anchor = e.bar.more.unwrap_or((x, y, 1.0, 1.0));
@@ -553,21 +552,21 @@ pub fn paint(p: &mut Photos, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
     // The bar.
     let b = lay.bar;
     if cv.visible(b.0, b.1, b.2, b.3) {
-        fill_rect(cv, 0.0, BAR_H - 1.0, w, 1.0, th.color("control.separator"));
+        fill_rect(cv, b.0, b.1, b.2, b.3, th.color("palette.tone"));
         hits.push((lay.back, Hit::Back));
-        IconButton::new("ui/arrow-left").size(19.0).color(muted).paint(cv, (lay.back.0, lay.back.1, 38.0, 38.0), p.fx.get(Hit::Back));
-        let tx = lay.back.0 + lay.back.2 + 4.0;
+        IconButton::new("ui/chevron-left").paint(cv, lay.back, p.fx.get(Hit::Back));
+        let tx = lay.back.0 + lay.back.2 + 10.0;
         let room = e.bar.placed.first().map(|pl| pl.rect.0).or(e.bar.more.map(|m| m.0)).unwrap_or(w) - tx - 8.0;
-        p.text.draw_fit(cv, &e.item.name, tx, 31.0, 14.5, Weight::Medium, fg, room);
+        p.text.draw_fit(cv, &e.item.name, tx, 32.0, 14.0, Weight::Bold, fg, room);
         let acts = e.actions();
         for pl in &e.bar.placed {
-            hits.push((pl.rect, Hit::Act(BarId::Editor, pl.id)));
+            hits.push((pl.rect, Hit::Bar(BarId::Editor, pl.id)));
         }
         if let Some(r) = e.bar.more {
-            hits.push((r, Hit::More(BarId::Editor)));
+            hits.push((r, Hit::BarMore(BarId::Editor)));
         }
         let fx = &p.fx;
-        e.bar.paint_with(cv, &mut p.text, &acts, |a| fx.get(Hit::Act(BarId::Editor, a)), fx.get(Hit::More(BarId::Editor)), |cv, _, a, x, y, c| {
+        e.bar.paint_with(cv, &mut p.text, &acts, |a| fx.get(Hit::Bar(BarId::Editor, a)), fx.get(Hit::BarMore(BarId::Editor)), |cv, _, a, x, y, c| {
             icon::draw(cv, a.icon(), x, y, 19.0, c);
             true
         });
@@ -636,7 +635,7 @@ pub fn paint(p: &mut Photos, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
     // The dock.
     let d = lay.dock;
     if cv.visible(d.0, d.1, d.2, d.3) {
-        fill_rect(cv, d.0, d.1, d.2, 1.0, th.color("control.separator"));
+        fill_rect(cv, d.0, d.1, d.2, d.3, th.color("palette.tone"));
         let labels = [t("plugin.image.dock.adjust"), t("plugin.image.mode.crop")];
         let fx = &p.fx;
         let segs = widgets::segmented(cv, &mut p.text, lay.tabs, &labels, if e.mode == Mode::Adjust { 0 } else { 1 }, |i| fx.get(Hit::EMode(i as u8)));
@@ -657,8 +656,8 @@ pub fn paint(p: &mut Photos, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
                 lite_ui::menu::Select::new(&ratio_label(e.ratio)).open(open).paint(cv, &mut p.text, lay.ratio, fx.get(Hit::ERatio));
                 for (i, r) in lay.tools.iter().enumerate() {
                     let a = TOOLS[i];
-                    hits.push((*r, Hit::Act(BarId::Editor, a)));
-                    IconButton::new(a.icon()).size(19.0).color(muted).paint(cv, *r, fx.get(Hit::Act(BarId::Editor, a)));
+                    hits.push((*r, Hit::Bar(BarId::Editor, a)));
+                    IconButton::new(a.icon()).size(19.0).color(muted).paint(cv, *r, fx.get(Hit::Bar(BarId::Editor, a)));
                 }
             }
         }

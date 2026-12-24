@@ -1,7 +1,7 @@
 //! Notifications: a banner (the card that slides in at the top of the screen)
 //! and a history row (the notification center's list). LiteAura:
 //! `web/ui/components/notifications.js` (the banner: an icon tile, the app's
-//! name in small capitals, the title, the body, action buttons and a close
+//! name, the title, the body, action buttons and a close
 //! button) and `web/js/notificationCenter.js` (`buildRow`: the icon, the title and the
 //! body, the app and when, a remove button), as a row of the bar's menus
 //! ([`crate::hudmenu`]).
@@ -34,9 +34,8 @@ pub const BODY_LINES: usize = 4;
 /// The most body lines a history row shows.
 pub const ROW_LINES: usize = 2;
 
-const PAD: f32 = 14.0;
-const ICON: f32 = 34.0;
-const APP: f32 = 10.5;
+const PAD: f32 = 16.0;
+const ICON: f32 = 30.0;
 const TITLE: f32 = 14.0;
 const BODY: f32 = 12.5;
 const BODY_LH: f32 = 18.0;
@@ -46,7 +45,7 @@ const CLOSE: f32 = 24.0;
 /// What a banner shows.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Banner<'a> {
-    /// The app's name (shown in small capitals above the title).
+    /// The app's name, small above the title.
     pub app: &'a str,
     pub title: &'a str,
     pub body: &'a str,
@@ -90,19 +89,15 @@ fn lines(text: &Text, s: &str, size: f32, max: f32, limit: usize) -> (Vec<(usize
     (all, cut)
 }
 
-fn caps(s: &str) -> String {
-    s.to_uppercase()
-}
-
 impl Banner<'_> {
     /// Lays the banner out with its top-left corner at (x, y), `w` wide.
     pub fn layout(&self, text: &Text, x: f32, y: f32, w: f32) -> Layout {
-        let tx = x + PAD + ICON + 12.0;
+        let tx = x + PAD + ICON + 14.0;
         let tw = (x + w - 40.0 - tx).max(40.0);
         let (lines, cut) = if self.body.is_empty() { (Vec::new(), false) } else { lines(text, self.body, BODY, tw, BODY_LINES) };
         let mut h = PAD;
         if !self.app.is_empty() {
-            h += 15.0;
+            h += theme::line(BODY_LH);
         }
         if !self.title.is_empty() {
             h += 20.0;
@@ -113,7 +108,7 @@ impl Banner<'_> {
             h += 10.0;
             let mut ax = tx;
             for a in self.actions {
-                let aw = (Button::new(a, ButtonKind::Secondary).size(12.0).width(text)).max(64.0).min(x + w - PAD - ax);
+                let aw = (Button::new(a, ButtonKind::Secondary).size(13.0).width(text)).max(64.0).min(x + w - PAD - ax);
                 actions.push((ax, y + h, aw, ACTION_H));
                 ax += aw + 8.0;
             }
@@ -130,32 +125,33 @@ impl Banner<'_> {
         }
     }
 
-    /// Paints the banner laid out as `l`; `icon` draws the app's icon inside
-    /// its tile's rectangle (over the accent tint).
+    /// The shadow of a banner laid out as `l`: those of all the banners go under the first.
+    pub fn shadow(cv: &mut Canvas, l: &Layout) {
+        crate::hudmenu::shadow(cv, l.card, crate::hudmenu::card_radius());
+    }
+
+    /// Paints the banner laid out as `l`; `icon` draws the app's icon in its rectangle.
     pub fn paint(&self, cv: &mut Canvas, text: &mut Text, l: &Layout, hover: Hover, icon: impl FnOnce(&mut Canvas, R)) {
         let c = l.card;
         if !cv.visible(c.0 - 12.0, c.1 - 12.0, c.2 + 24.0, c.3 + 24.0) {
             return;
         }
         let th = theme::current();
-        let radius = th.num("style.radius").round().min(16.0);
-        crate::glass::card(cv, crate::glass::Kind::Menu, c, radius, th.color("palette.panel"));
+        crate::hudmenu::card(cv, c, th.color("palette.panel"));
         if self.critical {
-            fill_rrect(cv, c.0, c.1 + 10.0, 3.0, c.3 - 20.0, 1.5, th.color("palette.accent"));
+            fill_rrect(cv, c.0 + 5.0, c.1 + 16.0, 3.0, c.3 - 32.0, 1.5, th.color("palette.accent"));
         }
-        let accent = th.color("palette.accent");
-        let mut soft = accent;
-        soft.set_alpha(0.16);
-        fill_rrect(cv, l.icon.0, l.icon.1, l.icon.2, l.icon.3, 8.0, soft);
+        let accent = th.accent_ink();
         icon(cv, l.icon);
         let (fg, muted) = (th.color("palette.text"), th.color("palette.muted"));
         let title_fg = if hover.card > 0.0 { mix(fg, accent, hover.card * 0.8) } else { fg };
-        let tx = l.icon.0 + ICON + 12.0;
+        let tx = l.icon.0 + ICON + 14.0;
         let tw = l.close.0 - 4.0 - tx;
         let mut y = c.1 + PAD;
         if !self.app.is_empty() {
-            text.draw_fit(cv, &caps(self.app), tx, y + 10.0, APP, Weight::Medium, muted, tw);
-            y += 15.0;
+            let line = theme::line(BODY_LH);
+            text.draw_fit(cv, self.app, tx, baseline(y, line, BODY), BODY, Weight::Regular, muted, tw);
+            y += line;
         }
         if !self.title.is_empty() {
             text.draw_fit(cv, self.title, tx, y + 15.0, TITLE, Weight::Medium, title_fg, tw);
@@ -175,7 +171,7 @@ impl Banner<'_> {
         }
         for (i, (r, label)) in l.actions.iter().zip(self.actions).enumerate() {
             let hv = hover.action.filter(|(a, _)| *a == i).map_or(0.0, |(_, t)| t);
-            Button::new(label, ButtonKind::Secondary).size(12.0).paint(cv, text, *r, hv);
+            Button::new(label, ButtonKind::Secondary).size(13.0).paint(cv, text, *r, hv);
         }
         let (cx, cy) = (l.close.0 + CLOSE / 2.0, l.close.1 + CLOSE / 2.0);
         crate::button::tool_button(cv, cx, cy, CLOSE, icons::close, muted, hover.close);

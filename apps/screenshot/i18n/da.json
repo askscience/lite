@@ -85,5 +85,6 @@
   "plugin.screenshot.widget.shot.name": "Skærmbillede",
   "plugin.screenshot.widget.shot.description": "Tag et billede af hele skærmen, et område eller et vindue, og åbn det seneste",
   "plugin.screenshot.widget.open": "Åbn i Skærmbillede",
-  "plugin.screenshot.widget.smallButton": "Knap i den mindste størrelse"
+  "plugin.screenshot.widget.smallButton": "Knap i den mindste størrelse",
+  "common.back": "Tilbage"
 }

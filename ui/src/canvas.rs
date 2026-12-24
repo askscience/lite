@@ -149,11 +149,7 @@ impl<'a> Canvas<'a> {
     /// A logical coordinate in device pixels, rounded: where a whole-pixel edge lands.
     #[inline]
     pub fn dev(&self, v: f32) -> i32 {
-        if self.s == 1.0 {
-            v.round() as i32
-        } else {
-            (v * self.s).round() as i32
-        }
+        crate::geom::px(v * self.s) as i32
     }
 
     #[inline]
@@ -200,7 +196,39 @@ impl<'a> Canvas<'a> {
             return;
         }
         let t = self.shift(t);
-        self.pm.fill_path(path, paint, rule, t, mask);
+        if mask.is_some() {
+            return self.pm.fill_path(path, paint, rule, t, mask);
+        }
+        self.whole(path, t, 1.0, |pm, t| pm.fill_path(path, paint, rule, t, None));
+    }
+
+    /// Runs `draw` with room for all of `path` when it is small and reaches past the
+    /// canvas: the rasterizer cuts a curve at the edge of the pixels it has, and the cut
+    /// moves its edge by a hair, so a part painted alone would not be the same as in a
+    /// whole paint.
+    fn whole(&mut self, path: &Path, t: Transform, pad: f32, draw: impl FnOnce(&mut PixmapMut, Transform)) {
+        const MOST: i32 = 300 * 300;
+        let (pw, ph) = (self.pm.width() as i32, self.pm.height() as i32);
+        let Some(b) = path.bounds().transform(t) else { return draw(&mut self.pm, t) };
+        let (x0, y0) = ((b.left() - pad).floor() as i32, (b.top() - pad).floor() as i32);
+        let (w, h) = ((b.right() + pad).ceil() as i32 - x0, (b.bottom() + pad).ceil() as i32 - y0);
+        let inside = x0 >= 0 && y0 >= 0 && x0 + w <= pw && y0 + h <= ph;
+        if inside || w <= 0 || h <= 0 || w.saturating_mul(h) > MOST {
+            return draw(&mut self.pm, t);
+        }
+        let Some(mut room) = Pixmap::new(w as u32, h as u32) else { return };
+        let (l, r) = (x0.max(0), (x0 + w).min(pw));
+        let n = (r - l).max(0) as usize * 4;
+        let spans = |y: i32| ((y * pw + l) as usize * 4, ((y - y0) * w + l - x0) as usize * 4);
+        for y in y0.max(0)..(y0 + h).min(ph) {
+            let (at, to) = spans(y);
+            room.data_mut()[to..to + n].copy_from_slice(&self.pm.data_mut()[at..at + n]);
+        }
+        draw(&mut room.as_mut(), t.post_translate(-x0 as f32, -y0 as f32));
+        for y in y0.max(0)..(y0 + h).min(ph) {
+            let (at, to) = spans(y);
+            self.pm.data_mut()[at..at + n].copy_from_slice(&room.data()[to..to + n]);
+        }
     }
 
     pub fn stroke_path(&mut self, path: &Path, paint: &Paint, stroke: &Stroke, t: Transform, mask: Option<&Mask>) {
@@ -208,7 +236,11 @@ impl<'a> Canvas<'a> {
             return;
         }
         let t = self.shift(t);
-        self.pm.stroke_path(path, paint, stroke, t, mask);
+        if mask.is_some() {
+            return self.pm.stroke_path(path, paint, stroke, t, mask);
+        }
+        let pad = (stroke.width * self.s).max(1.0) * stroke.miter_limit.clamp(1.0, 4.0);
+        self.whole(path, t, pad, |pm, t| pm.stroke_path(path, paint, stroke, t, None));
     }
 
     /// Draws `src` (one pixel per logical pixel) at logical (`x`, `y`). On a
@@ -434,16 +466,16 @@ fn blend_px(cv: &mut Canvas, x: i32, y: i32, w: i32, h: i32, c: Color) {
         }
         let (chunks, rest) = line.as_chunks_mut::<16>();
         for c in chunks {
-            let mut t = [0u16; 16];
-            for (t, b) in t.iter_mut().zip(c.iter()) {
-                *t = *b as u16 * inv + 128;
+            // Counted loops over arrays: what an iterator does here stays a call.
+            let (under, mut t) = (*c, [0u16; 16]);
+            for j in 0..16 {
+                t[j] = under[j] as u16 * inv + 128;
             }
             for t in &mut t {
                 *t = (*t + (*t >> 8)) >> 8;
             }
-            // No `array::map` here: it stays a call.
-            for ((b, t), s) in c.iter_mut().zip(t.iter()).zip(src16.iter()) {
-                *b = (*t as u8).wrapping_add(*s);
+            for j in 0..16 {
+                c[j] = (t[j] as u8).wrapping_add(src16[j]);
             }
         }
         for (j, b) in rest.iter_mut().enumerate() {
@@ -622,16 +654,20 @@ pub fn fill_rrect(cv: &mut Canvas, x: f32, y: f32, w: f32, h: f32, r: f32, color
         return fill_rect(cv, x, y, w, h, color);
     }
     let r = r.min(w / 2.0).min(h / 2.0);
-    let whole = |v: f32| v.fract() == 0.0;
-    if color.alpha() < 1.0 && cv.scale().fract() == 0.0 && whole(x) && whole(y) && whole(w) && whole(h) && whole(r) && w > 2.0 * r && h > 2.0 * r {
-        // Translucent on whole pixels: the straight parts are plain rectangles (fast
-        // blend), only the four corners go through the rasterizer. Their straight
-        // sides fall on pixel edges, so there is no seam.
-        fill_rect(cv, x, y + r, w, h - 2.0 * r, color);
-        fill_rect(cv, x + r, y, w - 2.0 * r, r, color);
-        fill_rect(cv, x + r, y + h - r, w - 2.0 * r, r, color);
-        let k = r * 0.447_715;
-        for (cx, cy, sx, sy) in [(x + r, y + r, -1.0, -1.0), (x + w - r, y + r, 1.0, -1.0), (x + r, y + h - r, -1.0, 1.0), (x + w - r, y + h - r, 1.0, 1.0)] {
+    let s = cv.scale();
+    let (x0, y0, x1, y1) = (cv.dev(x), cv.dev(y), cv.dev(x + w), cv.dev(y + h));
+    let rd = (r * s).round() as i32;
+    if x1 - x0 > 2 * rd + 1 && y1 - y0 > 2 * rd + 1 {
+        // Its edges fall on whole pixels of the screen, as a browser lays its boxes: the
+        // straight parts are plain rectangles (fast blend), only the four corners go through
+        // the rasterizer. Rows whose height has a fraction, or that scroll by one, were
+        // rasterized whole: most of the time of a scrolled list on the netbook.
+        blend_px(cv, x0, y0 + rd, x1 - x0, y1 - y0 - 2 * rd, color);
+        blend_px(cv, x0 + rd, y0, x1 - x0 - 2 * rd, rd, color);
+        blend_px(cv, x0 + rd, y1 - rd, x1 - x0 - 2 * rd, rd, color);
+        let (r, k) = (rd as f32 / s, rd as f32 / s * 0.447_715);
+        let (l, t, e, b) = (x0 as f32 / s + r, y0 as f32 / s + r, x1 as f32 / s - r, y1 as f32 / s - r);
+        for (cx, cy, sx, sy) in [(l, t, -1.0, -1.0), (e, t, 1.0, -1.0), (l, b, -1.0, 1.0), (e, b, 1.0, 1.0)] {
             if !cv.visible(cx.min(cx + sx * r), cy.min(cy + sy * r), r, r) {
                 continue;
             }
@@ -667,6 +703,9 @@ pub fn fill_ring(cv: &mut Canvas, outer: (f32, f32, f32, f32, f32), inner: (f32,
     if !cv.visible(x - 1.0, y - 1.0, w + 2.0, h + 2.0) {
         return;
     }
+    if ring_parts(cv, outer, inner, color) {
+        return;
+    }
     let mut pb = PathBuilder::new();
     for (x, y, w, h, r) in [outer, inner] {
         if let Some(p) = rrect_path(x, y, w, h, r) {
@@ -676,6 +715,40 @@ pub fn fill_ring(cv: &mut Canvas, outer: (f32, f32, f32, f32, f32), inner: (f32,
     if let Some(path) = pb.finish() {
         cv.fill_path(&path, &paint(color), FillRule::EvenOdd, Transform::identity(), None);
     }
+}
+
+/// The band of a large box on whole pixels, corner by corner with rectangles between
+/// them: nothing as large as the box goes through the rasterizer. False when the ring is
+/// not such a box.
+fn ring_parts(cv: &mut Canvas, (x, y, w, h, r): (f32, f32, f32, f32, f32), inner: (f32, f32, f32, f32, f32), color: Color) -> bool {
+    let d = inner.0 - x;
+    let ri = r - d;
+    let whole = [x, y, w, h, r, d, cv.scale()].iter().all(|v| v.fract() == 0.0);
+    if !whole || d <= 0.0 || ri <= 0.0 || inner != (x + d, y + d, w - 2.0 * d, h - 2.0 * d, ri) || w < 4.0 * r || h < 4.0 * r {
+        return false;
+    }
+    for (x, y, w, h) in [(x + r, y, w - 2.0 * r, d), (x + r, y + h - d, w - 2.0 * r, d), (x, y + r, d, h - 2.0 * r), (x + w - d, y + r, d, h - 2.0 * r)] {
+        fill_rect(cv, x, y, w, h, color);
+    }
+    const K: f32 = 0.447_715;
+    for (cx, cy, sx, sy) in [(x + r, y + r, -1.0, -1.0), (x + w - r, y + r, 1.0, -1.0), (x + r, y + h - r, -1.0, 1.0), (x + w - r, y + h - r, 1.0, 1.0)] {
+        if !cv.visible(cx.min(cx + sx * r), cy.min(cy + sy * r), r, r) {
+            continue;
+        }
+        let at = |a: f32, b: f32| (cx + sx * a, cy + sy * b);
+        let mut pb = PathBuilder::new();
+        let ((ax, ay), (bx, by), (px, py), (qx, qy)) = (at(r, 0.0), at(r, r * (1.0 - K)), at(r * (1.0 - K), r), at(0.0, r));
+        pb.move_to(ax, ay);
+        pb.cubic_to(bx, by, px, py, qx, qy);
+        let ((ax, ay), (bx, by), (px, py), (qx, qy)) = (at(0.0, ri), at(ri * (1.0 - K), ri), at(ri, ri * (1.0 - K)), at(ri, 0.0));
+        pb.line_to(ax, ay);
+        pb.cubic_to(bx, by, px, py, qx, qy);
+        pb.close();
+        if let Some(path) = pb.finish() {
+            cv.fill_path(&path, &paint(color), FillRule::Winding, Transform::identity(), None);
+        }
+    }
+    true
 }
 
 /// A soft drop shadow around a rounded rectangle, sized as `layers` stacked
@@ -826,6 +899,45 @@ mod tests {
         cv.shifted(5.0, 0.0, |cv| assert!(cv.visible(20.0, 20.0, 10.0, 10.0)));
         cv.cover(None);
         assert!(cv.visible(20.0, 20.0, 10.0, 10.0));
+    }
+
+    /// A list as wide as what is painted goes straight onto it, one beside other things
+    /// through a layer: the same pixels, and nothing outside.
+    #[test]
+    fn a_cut_as_wide_as_the_canvas_is_the_same_picture() {
+        let draw = |cv: &mut Canvas| {
+            fill_rrect(cv, -5.0, 4.4, 60.0, 58.6, 13.0, Color::from_rgba8(200, 40, 40, 90));
+            fill_rrect(cv, 3.0, 30.0, 30.0, 20.0, 6.0, Color::from_rgba8(40, 90, 200, 255));
+        };
+        let ground = Color::from_rgba8(30, 30, 40, 255);
+        let mut narrow = Pixmap::new(40, 80).unwrap();
+        narrow.fill(ground);
+        clipped(&mut Canvas::new(narrow.as_mut(), 0, 0, 40, 80), (0.0, 10.0, 40.0, 40.0), draw);
+        let mut wide = Pixmap::new(41, 80).unwrap();
+        wide.fill(ground);
+        clipped(&mut Canvas::new(wide.as_mut(), 0, 0, 41, 80), (0.0, 10.0, 40.0, 40.0), draw);
+        for y in 0..80 {
+            for x in 0..40 {
+                let (a, b) = (narrow.pixel(x, y).unwrap(), wide.pixel(x, y).unwrap());
+                let near = [(a.red(), b.red()), (a.green(), b.green()), (a.blue(), b.blue())].iter().all(|(a, b)| a.abs_diff(*b) <= 2);
+                assert!(near, "{x},{y}: {a:?} {b:?}");
+            }
+        }
+        assert_eq!(narrow.pixel(20, 5), wide.pixel(40, 40), "over the cut");
+        assert_eq!(narrow.pixel(20, 55), wide.pixel(40, 40), "under it");
+    }
+
+    /// The edges of a box fall on whole pixels, so a row that scrolls by a fraction is
+    /// plain rectangles and round corners.
+    #[test]
+    fn a_box_has_sharp_edges_wherever_it_is() {
+        let c = Color::from_rgba8(0, 0, 0, 128);
+        let mut pm = Pixmap::new(60, 60).unwrap();
+        fill_rrect(&mut Canvas::new(pm.as_mut(), 0, 0, 60, 60), 4.3, 6.6, 40.0, 38.3, 8.0, c);
+        let a = |x, y| pm.pixel(x, y).unwrap().alpha();
+        assert_eq!([a(3, 25), a(4, 25), a(43, 25), a(44, 25)], [0, 128, 128, 0]);
+        assert_eq!([a(24, 6), a(24, 7), a(24, 44), a(24, 45)], [0, 128, 128, 0]);
+        assert!(a(4, 7) < 40 && a(12, 15) == 128);
     }
 
     #[test]
@@ -983,6 +1095,28 @@ mod tests {
         assert!((p.red() as i32 - 128).abs() <= 1);
     }
 
+    /// A shape cut by the edge of a part has the pixels it has in a whole paint, and the
+    /// edge of a window comes out the same from its corners as in one piece.
+    #[test]
+    fn parts_are_painted_as_the_whole() {
+        let draw = |cv: &mut Canvas| {
+            cv.fill(Color::from_rgba8(30, 34, 44, 255));
+            fill_circle(cv, 40.0, 50.5, 27.0, Color::WHITE);
+            fill_rrect(cv, 60.5, 30.0, 70.0, 44.0, 13.0, Color::from_rgba8(200, 90, 40, 190));
+            fill_ring(cv, (0.0, 0.0, 160.0, 120.0, 18.0), (1.0, 1.0, 158.0, 118.0, 17.0), Color::from_rgba8(255, 255, 255, 40));
+        };
+        let mut all = Pixmap::new(160, 120).unwrap();
+        draw(&mut Canvas::new(all.as_mut(), 0, 0, 160, 120));
+        for (x, y, w, h) in [(0u32, 0u32, 160u32, 54u32), (0, 41, 160, 9), (33, 0, 3, 120), (150, 7, 10, 90)] {
+            let mut part = Pixmap::new(w, h).unwrap();
+            draw(&mut Canvas::new(part.as_mut(), x, y, 160, 120));
+            for (i, p) in part.pixels().iter().enumerate() {
+                let i = i as u32;
+                assert_eq!(Some(*p), all.pixel(x + i % w, y + i / w), "{x} {y} {w} {h} at {i}");
+            }
+        }
+    }
+
     /// The integer blend matches tiny-skia within one step per channel.
     #[test]
     fn blend_matches_pipeline() {
@@ -1049,14 +1183,14 @@ pub fn turned(cv: &mut Canvas, (w, h): (f32, f32), (cx, cy): (f32, f32), degrees
     cv.pm.draw_pixmap(0, 0, layer.as_ref(), &paint, t, None);
 }
 
-/// Runs `draw` on a canvas that only shows inside `r` (surface pixels), then lays
-/// the result on `cv`. For content that scrolls under a fixed frame: what `draw`
-/// paints outside `r` is cut off. Only the part of `r` that `cv` shows is drawn.
+/// Runs `draw` on the part of `cv` inside `r` (surface pixels). For content that
+/// scrolls under a fixed frame: what `draw` paints outside `r` is cut off. Only the part
+/// of `r` that `cv` shows is drawn.
 ///
 /// When the damaged area does not touch `r`, `draw` does not run at all, so never
 /// collect hit zones (or any other state) inside it: build them from the layout.
 pub fn clipped(cv: &mut Canvas, r: R, draw: impl FnOnce(&mut Canvas)) {
-    // In device pixels: the layer has the canvas's resolution.
+    // In device pixels.
     let s = cv.scale();
     let (ox, oy) = cv.origin();
     let (ox, oy) = (ox as f32, oy as f32);
@@ -1069,12 +1203,28 @@ pub fn clipped(cv: &mut Canvas, r: R, draw: impl FnOnce(&mut Canvas)) {
         return;
     }
     let (w, h) = ((x1 - x0) as u32, (y1 - y0) as u32);
-    let Some(mut layer) = Pixmap::new(w, h) else { return };
-    {
-        let mut sub = Canvas::scaled(layer.as_mut(), x0 as u32, y0 as u32, cv.width(), cv.height(), s).part_of(cv, 0.0, 0.0);
-        draw(&mut sub);
+    let (cv_w, cv_h, asks, moved, cover) = (cv.w, cv.h, cv.asks, cv.moved, cv.cover);
+    // Drawn over the very pixels it goes on, so a part painted alone is the same as in a
+    // whole paint: whole rows in place, else on a copy that goes back.
+    let (from, stride) = ((y0 - oy) as usize, cw as usize * 4);
+    let (lead, row) = ((x0 - ox) as usize * 4, w as usize * 4);
+    let sub = |pm| Canvas { pm, ox: x0, oy: y0, w: cv_w, h: cv_h, s, asks, moved, cover };
+    let rows = &mut cv.pm.data_mut()[from * stride..(from + h as usize) * stride];
+    if row == stride {
+        if let Some(pm) = PixmapMut::from_bytes(rows, w, h) {
+            draw(&mut sub(pm));
+        }
+        return;
     }
-    blend_device(cv, layer.as_ref(), 0, 0, w, h, x0 as i32, y0 as i32);
+    let mut part = Vec::with_capacity(row * h as usize);
+    for line in rows.chunks_exact(stride) {
+        part.extend_from_slice(&line[lead..lead + row]);
+    }
+    let Some(pm) = PixmapMut::from_bytes(&mut part, w, h) else { return };
+    draw(&mut sub(pm));
+    for (line, new) in rows.chunks_exact_mut(stride).zip(part.chunks_exact(row)) {
+        line[lead..lead + row].copy_from_slice(new);
+    }
 }
 
 /// Rounds the corners of a `w`×`h` card on a part of it: `data` holds premultiplied

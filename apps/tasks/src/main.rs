@@ -4,12 +4,14 @@
 //! detached from the plugin), the same SQLite tables and the same translations
 //! (`i18n/`, read with `lite_ui::i18n`). The window has three panes, as in
 //! LiteAura: the rail (smart views with their counts, then the Inbox and the
-//! user's lists), the stage (the quick-add field, which reads dates in words, and
-//! the tasks grouped by day) and the detail of the open task, edited in place.
-//! Wide, the panes sit side by side; narrower, the detail takes the stage's place;
-//! narrow (760 px and under, as LiteAura's window), the panes are a stack: the
-//! rail is the floor, the stage slides over it (the window opens on it) and the
-//! detail over the stage; the header's Back and Escape pop the top pane.
+//! user's lists), the stage (its title, the quick-add field, which reads dates in
+//! words, and the tasks grouped by day) and the detail of the open task, edited in
+//! place. Over them is the window's top (`lite_ui::top`): the search, what the open
+//! task or list can do, the rest under More, and New task; the page wears the color
+//! of the open list. Wide, the panes sit side by side; narrower, the detail takes the
+//! stage's place; narrow (760 px and under, as LiteAura's window), the panes are a
+//! stack: the rail is the floor, the stage slides over it (the window opens on it)
+//! and the detail over the stage; Back in the top and Escape pop the top pane.
 //!
 //! Reminders: while the window is open, fired reminders are collected every 30 s
 //! and shown as cards at the top right, with Done and "In 10 minutes".
@@ -35,11 +37,10 @@ use lite_tasks_core::store::{self, Filter, Task, TaskList, INBOX};
 use lite_tasks_core::{dates, parse, MIGRATIONS};
 use lite_ui::anim::Fades;
 use lite_ui::app::{self, App, Cx, Id, Pointer, WindowSpec, BTN_LEFT};
-use lite_ui::compact;
 use lite_ui::panes::{self, Frame, PaneStack};
-use lite_ui::button::{Button, IconButton};
-use lite_ui::canvas::{fill_circle, fill_rect, fill_ring, fill_rrect};
-use lite_ui::color::{fade, rgba};
+use lite_ui::button::IconButton;
+use lite_ui::canvas::{clipped, fill_circle, fill_rect, fill_ring, fill_rrect};
+use lite_ui::color::{fade, oklch, rgba, to_oklch};
 use lite_ui::field::{self, FieldEvent, TextField};
 use lite_ui::geom::inflate;
 use lite_ui::scroll::Scroll;
@@ -51,7 +52,13 @@ use lite_ui::dialog;
 use lite_ui::feedback::{self, Empty, Snack, Tone};
 use lite_ui::menu::{Menu, Select};
 use lite_ui::textarea::{TaEvent, TaStyle, TextArea};
-use lite_ui::{chrome, editorial, i18n, inside, keys, widgets, Canvas, Key, Text, Weight, R};
+use lite_ui::head::tone_down;
+use lite_ui::parts::{self, PageTitle};
+use lite_ui::tint::Tint;
+use lite_ui::compact::Action;
+use lite_ui::top::{self, Fill, Mini, Top};
+use lite_ui::widgets::ButtonKind;
+use lite_ui::{chrome, glass, i18n, inside, keys, media, widgets, Canvas, Key, Text, Weight, R};
 
 use icons::Icon;
 use model::{View, LIST_COLORS, LIST_ICONS, REPEAT_UNITS, SMART};
@@ -60,18 +67,30 @@ pub const APP: &str = "lite-tasks";
 /// The one user of a Lite desktop, where LiteAura's code takes a user id.
 pub const USER: &str = "local";
 
-const HEADER: f32 = 46.0;
-const RAIL_W: f32 = 220.0;
-const DETAIL_W: f32 = 340.0;
-const GUTTER: f32 = 18.0;
-const QUICK_H: f32 = 58.0;
+/// The app's own tint: of a list without a color, and of the smart views.
+const OWN: Tint = Tint::new(170.0, 0.06);
+
+/// The page over the tasks: from its title to the quick-add field, the field, what the
+/// typed text will set, and the space to the tasks.
+const TITLE_GAP: f32 = 18.0;
+const QUICK_H: f32 = 40.0;
 const PREVIEW_H: f32 = 30.0;
-const DBAR: f32 = 46.0;
-const NAV_H: f32 = 36.0;
+const LIST_GAP: f32 = 16.0;
+/// How far down the page's tone goes.
+const TONE_H: f32 = 340.0;
+/// The name of a group of tasks and the spaces under it and over the next one.
+const HEADING_H: f32 = 27.55;
+const HEADING_GAP: f32 = 8.0;
+const NEXT_GAP: f32 = 18.0;
+/// Where a task's words start, from its row's edge.
+const ROW_TEXT: f32 = 48.0;
+/// The space under the last thing of a page.
+const FOOT: f32 = 48.0;
+const NAV_H: f32 = parts::ROW_ONE;
+/// The line that says "Lists" over them.
+const LISTS_H: f32 = 24.0;
 /// From this width the three panes sit side by side.
-const WIDE3: f32 = 860.0;
-/// From this width the rail stays beside the stage or the detail.
-const WIDE2: f32 = 600.0;
+const WIDE3: f32 = 900.0;
 /// At or under this width one pane shows at a time (LiteAura's Tasks window).
 const STACKED: f32 = 760.0;
 const SNOOZE_MINUTES: i64 = 10;
@@ -100,7 +119,12 @@ enum Hit {
     Back,
     NewTask,
     NewList,
+    Refresh,
     Search,
+    SearchClear,
+    /// The top's More button, and a row of its menu.
+    More,
+    MoreRow(u8),
     Nav(u16),
     Quick,
     QuickAdd,
@@ -143,7 +167,7 @@ enum Focus {
     DlgName,
 }
 
-/// What the header's Back button does.
+/// What the top's Back button does.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Back {
     CloseDetail,
@@ -165,14 +189,12 @@ struct Layout {
     stage: Option<R>,
     detail: Option<R>,
     back: Option<Back>,
-    /// The header's parts.
-    title: String,
-    title_x: f32,
-    search: Option<R>,
-    new_task: R,
-    /// The New task button's label (empty when it shows the icon only).
-    new_task_label: String,
-    new_list: R,
+    /// From the window's side to what is on the stage and in the detail.
+    pad: f32,
+    detail_pad: f32,
+    /// The quick-add field and the first group, in the stage's content.
+    quick_y: f32,
+    list_y: f32,
 }
 
 /// Open counts for the rail.
@@ -240,8 +262,6 @@ struct Row {
     priority: i64,
     prio: &'static str,
     chips: Vec<Chip>,
-    /// The first row of its group (draws the group's top line).
-    first: bool,
 }
 
 struct Head {
@@ -344,7 +364,7 @@ impl Detail {
             due_label: String::new(),
             list_label: String::new(),
             repeat_label: String::new(),
-            steps_head: i18n::t("plugin.tasks.field.subtasks").to_uppercase(),
+            steps_head: i18n::t("plugin.tasks.field.subtasks").to_string(),
             lay: DLay::default(),
         };
         d.labels(lists);
@@ -455,6 +475,11 @@ struct Tasks {
     panes: PaneStack<Pane>,
     detail: Option<Detail>,
     lay: Layout,
+    top: Top<Hit>,
+    /// How the top was last painted.
+    was_barred: bool,
+    /// The title of the open view, on the page.
+    page: PageTitle,
     nav: Vec<NavRow>,
     lists_head: (f32, String),
     rows: Vec<Row>,
@@ -508,6 +533,12 @@ fn clip(r: R, area: R) -> Option<R> {
 
 fn rgb(c: u32) -> Color {
     rgba((c >> 16) as u8, (c >> 8) as u8, c as u8, 1.0)
+}
+
+/// The color of a list's icon: every one as light as the others.
+fn list_ink(c: u32) -> Color {
+    let (_, chroma, hue) = to_oklch(rgb(c));
+    oklch(0.72, chroma.min(0.13), hue)
 }
 
 fn baseline(r: R, size: f32) -> f32 {
@@ -622,20 +653,21 @@ impl Tasks {
 
     fn layout(&mut self) {
         let (w, h) = (self.w, self.h);
-        let body = (0.0, HEADER, w, h - HEADER);
+        let body = (0.0, 0.0, w, h);
+        let side = parts::SIDE_W;
         let open = self.detail.is_some();
-        let mut l = Layout::default();
+        let mut l = Layout { pad: parts::page_pad(w), detail_pad: parts::page_pad(w), ..Layout::default() };
         if w >= WIDE3 {
-            l.rail = Some((0.0, HEADER, RAIL_W, body.3));
+            l.rail = Some((0.0, 0.0, side, h));
+            let dw = if open { parts::details_w(w).unwrap_or(0.0) } else { 0.0 };
+            l.stage = Some((side, 0.0, w - side - dw, h));
             if open {
-                l.stage = Some((RAIL_W, HEADER, w - RAIL_W - DETAIL_W, body.3));
-                l.detail = Some((w - DETAIL_W, HEADER, DETAIL_W, body.3));
-            } else {
-                l.stage = Some((RAIL_W, HEADER, w - RAIL_W, body.3));
+                l.detail = Some((w - dw, 0.0, dw, h));
+                l.detail_pad = parts::DETAILS_PAD;
             }
-        } else if w >= WIDE2 && !self.panes.is_stacked() {
-            l.rail = Some((0.0, HEADER, RAIL_W, body.3));
-            let rest = (RAIL_W, HEADER, w - RAIL_W, body.3);
+        } else if !self.panes.is_stacked() {
+            l.rail = Some((0.0, 0.0, side, h));
+            let rest = (side, 0.0, w - side, h);
             if open {
                 l.detail = Some(rest);
                 l.back = Some(Back::CloseDetail);
@@ -651,37 +683,80 @@ impl Tasks {
                 l.back = Some(Back::Pane);
             }
         }
-
-        // Header: the window controls (lite-ui's chrome), Back, the title, then from
-        // the right New list, New task and the search field in the room left.
-        let cy = HEADER / 2.0;
-        let x = if l.back.is_some() { chrome::INSET + 34.0 } else { chrome::INSET };
-        let title = if l.back.is_some() { view_title(&self.view, &self.lists) } else { i18n::t("plugin.tasks.app").to_string() };
-        let mut rx = w - 10.0 - 32.0;
-        l.new_list = (rx, cy - 16.0, 32.0, 32.0);
-        let label = i18n::t("plugin.tasks.action.newTask");
-        let lw = self.text.width(label, 13.5, Weight::Medium);
-        // The label steps back in a compact window.
-        let with_label = w >= 520.0 && !compact::is_compact(w);
-        let bw = if with_label { lw + 44.0 } else { 32.0 };
-        rx -= bw + 6.0;
-        l.new_task = (rx, cy - 16.0, bw, 32.0);
-        l.new_task_label = if with_label { label.to_string() } else { String::new() };
-        let title_room = (rx - x - 12.0).max(0.0);
-        let title_w = self.text.width(&title, 15.0, Weight::Medium).min(title_room);
-        let search_room = rx - 10.0 - (x + title_w + 16.0);
-        if search_room >= 150.0 {
-            let sw = search_room.min(280.0);
-            l.search = Some((rx - 10.0 - sw, cy - 17.0, sw, 34.0));
-        }
-        l.title = self.text.fit(&title, 15.0, Weight::Medium, title_room);
-        l.title_x = x;
         self.lay = l;
         self.rebuild();
+        self.layout_top();
+    }
+
+    fn layout_top(&mut self) {
+        let fill = self.fill();
+        self.top.layout(&self.text, self.w, &fill);
+    }
+
+    /// What the top of the window has: the open task's actions, the list's (under More
+    /// while a task is open), and a new task.
+    fn fill(&self) -> Fill<'static, Hit> {
+        let t = i18n::t;
+        let covers = self.lay.back == Some(Back::CloseDetail) || self.panes.is_stacked() && self.panes.top() == Pane::Detail;
+        let mut actions: Vec<Action<'static, Hit>> = Vec::with_capacity(8);
+        let task = self.detail.as_ref().filter(|_| self.pane_live(Pane::Detail));
+        if let Some(d) = task {
+            let done = d.task.is_done();
+            actions.push(Action::named(Hit::DDone, "ui/check", t(if done { "plugin.tasks.action.reopen" } else { "plugin.tasks.action.complete" })).active(done));
+            actions.push(Action::named(Hit::DDelete, "ui/trash", t("plugin.tasks.action.delete")).kind(ButtonKind::Danger));
+            if self.lay.back.is_none() {
+                actions.push(Action::named(Hit::DClose, "ui/close", t("plugin.tasks.action.close")));
+            }
+        }
+        if !covers {
+            let place = |a: Action<'static, Hit>| if task.is_some() { a.in_menu() } else { a };
+            if let (View::List(id), true) = (&self.view, self.pane_live(Pane::Stage)) {
+                let shown = self.show_completed;
+                let label = t(if shown { "plugin.tasks.action.hideCompleted" } else { "plugin.tasks.action.showCompleted" });
+                actions.push(place(Action::named(Hit::ShowCompleted, "ui/eye", label).active(shown)));
+                if id != INBOX {
+                    actions.push(place(Action::named(Hit::EditList, "ui/pencil", t("plugin.tasks.action.editList"))));
+                    actions.push(Action::named(Hit::DeleteList, "ui/trash", t("plugin.tasks.action.deleteList")).kind(ButtonKind::Danger).in_menu());
+                }
+            }
+            actions.push(Action::named(Hit::NewList, "ui/folder-plus", t("plugin.tasks.action.newList")).in_menu());
+            actions.push(Action::named(Hit::Refresh, "ui/refresh", t("plugin.tasks.action.refresh")).in_menu());
+        }
+        Fill {
+            back: self.lay.back.map(|_| (Hit::Back, t("common.back"))),
+            search: (!covers).then(|| (Hit::Search, t("plugin.tasks.search.placeholder"))),
+            searching: !covers && (self.search.focused || !self.search.is_empty()),
+            actions,
+            new: Some((Hit::NewTask, "ui/plus", t("plugin.tasks.action.newTask"))),
+            ..Fill::default()
+        }
+    }
+
+    /// Whether what shows is scrolled so far that the top is a bar.
+    fn barred(&self) -> bool {
+        self.pane_live(Pane::Stage) && top::scrolled(self.scroll_list.offset())
+            || self.lay.detail.is_some() && self.pane_live(Pane::Detail) && self.scroll_detail.offset() > parts::DETAILS_TOP - top::H
+    }
+
+    /// The page wears the color of the open list.
+    fn retint(&self, cx: &mut Cx<Self>) {
+        let color = match &self.view {
+            View::List(id) => self.lists.iter().find(|l| &l.id == id).and_then(|l| model::list_rgb(&l.color)),
+            _ => None,
+        };
+        cx.set_tint(self.id, Some(color.map_or(OWN, |c| Tint::of_color(rgb(c)))));
+    }
+
+    fn toggle_more(&mut self, cx: &mut Cx<Self>) {
+        let fill = self.fill();
+        self.top.toggle_menu(&self.text, &fill, (self.w, self.h));
+        self.fx.reset();
+        cx.mark(self.id);
     }
 
     fn relayout(&mut self, cx: &mut Cx<Self>) {
         self.layout();
+        self.retint(cx);
         self.fx.reset();
         cx.mark(self.id);
     }
@@ -739,8 +814,8 @@ impl Tasks {
     fn rebuild_rail(&mut self) {
         self.nav.clear();
         let Some(r) = self.lay.rail else { return };
-        let row_w = r.2 - 16.0;
-        let mut y = 12.0;
+        let row_w = r.2 - 2.0 * parts::SIDE_PAD;
+        let mut y = 0.0;
         for v in SMART {
             let n = match v {
                 View::Today => self.counts.today,
@@ -757,19 +832,19 @@ impl Tasks {
                 _ => Icon::Check,
             };
             let tone = if v == View::Overdue { Tone::Danger } else { Tone::Neutral };
-            let label = self.text.fit(i18n::t(v.label_key()), 13.5, Weight::Medium, room);
+            let label = self.text.fit(i18n::t(v.label_key()), data::NAV_TEXT, Weight::Medium, room);
             self.nav.push(NavRow { view: v, icon, label, badge, tone, color: None, y });
             y += NAV_H + 1.0;
         }
-        y += 14.0;
-        self.lists_head = (y + 14.0, i18n::t("plugin.tasks.rail.lists").to_uppercase());
-        y += 26.0;
+        y += 16.0;
+        self.lists_head = (y, i18n::t("plugin.tasks.rail.lists").to_string());
+        y += theme::line(LISTS_H) + 4.0;
         for i in 0..self.lists.len() {
             let l = &self.lists[i];
             let n = self.counts.list(&l.id);
             let badge = if n > 0 { n.to_string() } else { String::new() };
             let room = self.badge_room(row_w, &badge);
-            let label = self.text.fit(&model::list_name(&l.id, &l.name), 13.5, Weight::Medium, room);
+            let label = self.text.fit(&model::list_name(&l.id, &l.name), data::NAV_TEXT, Weight::Medium, room);
             let icon = if l.icon.is_empty() {
                 if l.id == INBOX {
                     Icon::Archive
@@ -779,26 +854,17 @@ impl Tasks {
             } else {
                 Icon::from_name(&l.icon)
             };
-            let color = model::list_rgb(&l.color).map(rgb);
+            let color = model::list_rgb(&l.color).map(list_ink);
             let view = View::List(l.id.clone());
             self.nav.push(NavRow { view, icon, label, badge, tone: Tone::Neutral, color, y });
             y += NAV_H + 1.0;
         }
-        self.scroll_rail.layout(y + 12.0, r.3);
+        self.scroll_rail.layout(y + parts::SIDE_PAD, (r.3 - parts::SIDE_TOP).max(0.0));
     }
 
-    /// The quick-add band's height (a small gap when the view has none).
-    fn band_h(&self) -> f32 {
-        if !self.view.has_quick_add() {
-            return 4.0;
-        }
-        QUICK_H + if self.preview.is_empty() { 0.0 } else { PREVIEW_H }
-    }
-
-    fn list_rect(&self) -> Option<R> {
-        let r = self.lay.stage?;
-        let b = self.band_h();
-        Some((r.0, r.1 + b, r.2, r.3 - b))
+    /// The rail's rows, under the window's top.
+    fn rail_view(&self) -> Option<R> {
+        self.lay.rail.map(|r| (r.0, r.1 + parts::SIDE_TOP, r.2, (r.3 - parts::SIDE_TOP).max(0.0)))
     }
 
     fn rebuild_rows(&mut self) {
@@ -808,18 +874,30 @@ impl Tasks {
         let now = dates::now_local();
         let today = now.date();
         let groups = model::group_tasks(&self.tasks, &self.view, today);
-        let inner = r.2 - 2.0 * GUTTER;
+        let (pad, narrow) = (self.lay.pad, self.w <= chrome::NARROW);
+        let inner = r.2 - 2.0 * pad;
         let in_list = matches!(self.view, View::List(_));
-        // Without a quick-add band or a group head above it, the first row keeps
-        // a gap under the header.
-        let bare = !self.view.has_quick_add() && groups.first().is_some_and(|g| g.label.is_empty());
-        let mut y = if bare { 12.0 } else { 4.0 };
+        // The title, the day after it in Today, and the quick-add field under it.
+        let title = view_title(&self.view, &self.lists);
+        let aside = if self.view == View::Today && !narrow { format!("{} {}", today.day(), model::month_name(today.month0() as usize)) } else { String::new() };
+        self.page.layout(&self.text, (r.0 + pad, parts::DETAILS_TOP, inner), parts::title_size(self.w), &title, &aside, 0);
+        let mut y = parts::DETAILS_TOP + self.page.h + TITLE_GAP;
+        self.lay.quick_y = y;
+        if self.view.has_quick_add() {
+            y += QUICK_H + if self.preview.is_empty() { 0.0 } else { PREVIEW_H } + LIST_GAP;
+        }
+        self.lay.list_y = y;
+        let mut started = false;
         for g in groups {
             if !g.label.is_empty() {
-                self.heads.push(Head { y: y + 22.0, label: g.label.to_uppercase(), overdue: g.overdue });
-                y += 32.0;
+                if started {
+                    y += NEXT_GAP;
+                }
+                self.heads.push(Head { y, label: g.label.clone(), overdue: g.overdue });
+                y += theme::line(HEADING_H) + HEADING_GAP;
             }
-            for (k, &ti) in g.tasks.iter().enumerate() {
+            started = true;
+            for &ti in &g.tasks {
                 let t = &self.tasks[ti];
                 let prio: &'static str = match t.priority {
                     1 => "!",
@@ -827,20 +905,20 @@ impl Tasks {
                     3 => "!!!",
                     _ => "",
                 };
-                let prio_w = if prio.is_empty() { 0.0 } else { self.text.width(prio, 12.0, Weight::MonoBold) + 10.0 };
-                let room = inner - 34.0 - prio_w;
-                let title = self.text.fit(&t.title, 14.0, Weight::Regular, room);
-                let title_w = self.text.width(&title, 14.0, Weight::Regular);
+                let prio_w = if prio.is_empty() { 0.0 } else { self.text.width(prio, 14.0, Weight::Bold) + 10.0 };
+                let room = inner + parts::ROW_PAD - ROW_TEXT - parts::ROW_PAD - prio_w;
+                let title = self.text.fit(&t.title, 14.0, Weight::Medium, room);
+                let title_w = self.text.width(&title, 14.0, Weight::Medium);
                 let mut chips = Vec::new();
                 let mut x = 0.0;
                 let mut add = |text: &Text, icon: Icon, s: String, tone: ChipTone| {
                     if x >= room - 16.0 {
                         return;
                     }
-                    let s = if s.is_empty() { s } else { text.fit(&s, 11.0, Weight::Mono, room - x - 16.0) };
-                    let w = 14.0 + if s.is_empty() { 0.0 } else { text.width(&s, 11.0, Weight::Mono) + 2.0 };
+                    let s = if s.is_empty() { s } else { text.fit(&s, parts::SMALL, Weight::Regular, room - x - 18.0) };
+                    let w = 14.0 + if s.is_empty() { 0.0 } else { text.width(&s, parts::SMALL, Weight::Regular) + 4.0 };
                     chips.push(Chip { icon, text: s, x, tone });
-                    x += w + 10.0;
+                    x += w + 12.0;
                 };
                 let (due, tone) = model::due_info(t, today, t.is_overdue(now));
                 if !due.is_empty() {
@@ -868,16 +946,13 @@ impl Tasks {
                     let tone = model::list_rgb(&t.list_color).map(ChipTone::Rgb).unwrap_or(ChipTone::Muted);
                     add(&self.text, Icon::List, t.list_name.clone(), tone);
                 }
-                let h = if chips.is_empty() { 46.0 } else { 62.0 };
+                let h = if chips.is_empty() { 46.0 } else { theme::line(parts::ROW_TWO) };
                 let (done, priority) = (t.is_done(), t.priority);
-                self.rows.push(Row { task: ti, y, h, title, title_w, done, priority, prio, chips, first: k == 0 });
+                self.rows.push(Row { task: ti, y, h, title, title_w, done, priority, prio, chips });
                 y += h;
             }
-            y += 8.0;
         }
-        if let Some(l) = self.list_rect() {
-            self.scroll_list.layout(y + 72.0, l.3);
-        }
+        self.scroll_list.layout(y + FOOT, r.3);
     }
 
     fn rebuild_preview(&mut self) {
@@ -910,7 +985,7 @@ impl Tasks {
             parts.push((Icon::Reminder, i18n::t("plugin.tasks.field.remind").to_string()));
         }
         for (icon, text) in parts {
-            let w = self.text.width(&text, 11.0, Weight::Mono) + 34.0;
+            let w = self.text.width(&text, parts::SMALL, Weight::Regular) + 38.0;
             self.preview.push(PChip { icon, text, w });
         }
     }
@@ -918,11 +993,11 @@ impl Tasks {
     fn layout_detail(&mut self) {
         let Some(r) = self.lay.detail else { return };
         let Some(d) = &mut self.detail else { return };
-        let x = r.0 + GUTTER;
-        let w = r.2 - 2.0 * GUTTER;
+        let x = r.0 + self.lay.detail_pad;
+        let w = r.2 - 2.0 * self.lay.detail_pad;
         let cw = ((w - 10.0) / 2.0).floor();
         let mut l = DLay::default();
-        let mut y = 4.0;
+        let mut y = parts::DETAILS_TOP;
         l.title = (x, y, w, 40.0);
         y += 52.0;
         // Wrapped for the width; placed on screen when painted.
@@ -962,21 +1037,21 @@ impl Tasks {
             y += 42.0;
         }
         y += 8.0;
-        l.steps_head = y + 12.0;
-        y += 22.0;
+        l.steps_head = y;
+        y += theme::line(HEADING_H) + HEADING_GAP;
         for s in &mut d.steps {
             l.steps.push((x, y, w, 34.0));
             s.fitted = self.text.fit(&s.title, 13.5, Weight::Regular, w - 66.0);
             y += 34.0;
         }
         l.step_add = (x, y + 4.0, w, 36.0);
-        y += 64.0;
+        y += 40.0 + FOOT;
         d.lay = l;
-        self.scroll_detail.layout(y, r.3 - DBAR);
+        self.scroll_detail.layout(y, r.3);
     }
 
     fn hit_at(&self, x: f32, y: f32) -> Option<Hit> {
-        let from = if self.popup.is_some() || self.dialog.is_some() { self.modal_from.min(self.hits.len()) } else { 0 };
+        let from = if self.popup.is_some() || self.dialog.is_some() || self.top.bar.menu_open() { self.modal_from.min(self.hits.len()) } else { 0 };
         self.hits[from..].iter().rev().find(|(r, _)| inside(*r, x, y)).map(|(_, h)| *h)
     }
 
@@ -1008,6 +1083,14 @@ impl Tasks {
         }
     }
 
+    /// A page scrolled: it moves, and the top may turn into a bar over the whole window.
+    fn mark_scrolled(&self, cx: &mut Cx<Self>, r: R) {
+        cx.mark_area(self.id, r);
+        if self.barred() != self.was_barred {
+            cx.mark_area(self.id, self.top.area());
+        }
+    }
+
     // ---------- Painting ----------
 
     fn paint_all(&mut self, cv: &mut Canvas) {
@@ -1019,7 +1102,7 @@ impl Tasks {
         let mut hits = std::mem::take(&mut self.hits);
         hits.clear();
         if self.panes.is_stacked() {
-            let area = (0.0, HEADER, self.w, self.h - HEADER);
+            let area = (0.0, 0.0, self.w, self.h);
             match self.panes.frame(self.w) {
                 Frame::Still(p) => self.paint_pane(cv, &mut hits, p),
                 Frame::Slide { under, over, dx } => {
@@ -1033,20 +1116,21 @@ impl Tasks {
                 }
             }
         } else {
-            self.paint_rail(cv, &mut hits);
             self.paint_stage(cv, &mut hits);
             self.paint_detail(cv, &mut hits);
+            self.paint_rail(cv, &mut hits);
         }
-        let line = th.color("control.separator");
-        for r in [self.lay.stage, self.lay.detail].into_iter().flatten() {
-            if r.0 > 0.0 {
-                fill_rect(cv, r.0, HEADER, 1.0, self.h - HEADER, line);
-            }
+        // What scrolled under the top cannot be pressed there.
+        for (r, _) in &mut hits {
+            let cut = (top::H - r.1).clamp(0.0, r.3);
+            r.1 += cut;
+            r.3 -= cut;
         }
-        self.paint_header(cv, &mut hits);
+        self.paint_top(cv, &mut hits);
         self.paint_reminders(cv, &mut hits);
         self.paint_snack(cv, &mut hits);
         self.modal_from = hits.len();
+        self.paint_more(cv, &mut hits);
         self.paint_popup(cv, &mut hits);
         self.paint_dialog(cv, &mut hits);
         self.hits = hits;
@@ -1060,103 +1144,95 @@ impl Tasks {
         }
     }
 
-    fn paint_header(&mut self, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
-        self.header_hits(hits);
-        let w = self.w;
-        if !cv.visible(0.0, 0.0, w, HEADER) {
-            return;
+    fn paint_top(&mut self, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
+        let fill = self.fill();
+        hits.extend(self.top.hits().map(|(r, h)| (r, h.unwrap_or(Hit::More))));
+        let bar = self.barred();
+        self.was_barred = bar;
+        let title = match &self.detail {
+            Some(d) if self.lay.stage.is_none() || !self.pane_live(Pane::Stage) => d.task.title.clone(),
+            _ => view_title(&self.view, &self.lists),
+        };
+        let fx = &self.fx;
+        self.top.paint(cv, &mut self.text, &fill, Some(Mini { picture: None, title: &title }), bar, |h| fx.get(h), fx.get(Hit::More));
+        if let Some(r) = self.top.field {
+            hits.push((r, Hit::Search));
+            let p = field::search_bar(cv, &mut self.text, r, &self.search, i18n::t("plugin.tasks.search.placeholder"), fx.get(Hit::Search), fx.get(Hit::SearchClear));
+            hits.extend(p.clear.map(|c| (c, Hit::SearchClear)));
         }
-        let th = theme::current();
-        fill_rect(cv, 0.0, 0.0, w, HEADER, th.color("palette.panel"));
-        fill_rect(cv, 0.0, HEADER - 1.0, w, 1.0, th.color("control.separator"));
-        let cy = HEADER / 2.0;
-        let fg = th.color("palette.text");
-        if self.lay.back.is_some() {
-            panes::back_button(cv, chrome::INSET + 10.0, cy, self.fx.get(Hit::Back));
-        }
-        self.text.draw(cv, &self.lay.title, self.lay.title_x, cy + 5.0, 15.0, Weight::Medium, fg);
-        if let Some(r) = self.lay.search {
-            self.search.paint(cv, &mut self.text, r, 13.5, "");
-            if self.search.is_empty() && (!self.search.focused || lite_ui::access::elsewhere()) {
-                let faint = th.color("palette.faint");
-                icons::draw(cv, Icon::Search, r.0 + 17.0, r.1 + r.3 / 2.0, 15.0, faint);
-                self.text.draw(cv, i18n::t("plugin.tasks.search.placeholder"), r.0 + 32.0, baseline(r, 13.5), 13.5, Weight::Regular, faint);
-            }
-        }
-        // New task: the primary action.
-        let r = self.lay.new_task;
-        Button::new(&self.lay.new_task_label, widgets::ButtonKind::Primary).icon(lite_ui::icons::plus).size(13.5).paint(cv, &mut self.text, r, self.fx.get(Hit::NewTask));
-        let r = self.lay.new_list;
-        IconButton::new("ui/folder-plus").size(20.0).paint(cv, (r.0, cy - 16.0, 32.0, 32.0), self.fx.get(Hit::NewList));
     }
 
-    fn header_hits(&self, hits: &mut Vec<(R, Hit)>) {
-        if self.lay.back.is_some() {
-            hits.push(((chrome::INSET - 6.0, HEADER / 2.0 - 16.0, 32.0, 32.0), Hit::Back));
+    fn paint_more(&mut self, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
+        if self.top.bar.menu_open() {
+            hits.extend(self.top.bar.menu_rows().map(|(r, i)| (r, Hit::MoreRow(i as u8))));
+            let fill = self.fill();
+            let fx = &self.fx;
+            self.top.paint_menu(cv, &mut self.text, &fill, |i| fx.get(Hit::MoreRow(i as u8)));
         }
-        if let Some(r) = self.lay.search {
-            hits.push((r, Hit::Search));
-        }
-        hits.push((self.lay.new_task, Hit::NewTask));
-        hits.push((self.lay.new_list, Hit::NewList));
     }
 
     fn paint_rail(&mut self, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
-        let Some(r) = self.lay.rail else { return };
-        let th = theme::current();
+        let (Some(l), Some(r)) = (self.lay.rail, self.rail_view()) else { return };
+        if self.panes.is_stacked() {
+            tone_down(cv, (l.0, l.1, l.2, 190.0));
+        } else {
+            parts::side_ground(cv, l);
+        }
+        let muted = theme::current().color("palette.muted");
         let off = self.scroll_rail.offset();
-        let fg = th.color("palette.text");
-        let muted = th.color("palette.muted");
-        for (i, row) in self.nav.iter().enumerate() {
-            let rr = (r.0 + 8.0, r.1 + row.y - off, r.2 - 16.0, NAV_H);
-            if rr.1 > r.1 + r.3 || rr.1 + rr.3 < r.1 {
-                continue;
+        let Tasks { nav, text, fx, view, lists_head, .. } = self;
+        for (i, row) in nav.iter().enumerate() {
+            if let Some(c) = clip((r.0 + parts::SIDE_PAD, r.1 + row.y - off, r.2 - 2.0 * parts::SIDE_PAD, NAV_H), r) {
+                hits.push((c, Hit::Nav(i as u16)));
             }
-            let hit = Hit::Nav(i as u16);
-            if let Some(c) = clip(rr, r) {
-                hits.push((c, hit));
-            }
-            if !cv.visible(rr.0, rr.1, rr.2, rr.3) {
-                continue;
-            }
-            let active = row.view == self.view;
-            let hv = self.fx.get(hit);
-            data::nav_row(cv, &mut self.text, rr, &row.label, &row.badge, row.tone, active, hv);
-            let ic = row.color.unwrap_or(if active || hv > 0.5 { fg } else { muted });
-            icons::draw(cv, row.icon, rr.0 + NAV_ICON_X, rr.1 + NAV_H / 2.0, 16.0, ic);
         }
-        let hy = r.1 + self.lists_head.0 - off;
-        if hy > r.1 && hy < r.1 + r.3 + 14.0 {
-            editorial::eyebrow(cv, &mut self.text, r.0 + 18.0, hy, &self.lists_head.1, None);
-        }
+        clipped(cv, r, |cv| {
+            for (i, row) in nav.iter().enumerate() {
+                let rr = (r.0 + parts::SIDE_PAD, r.1 + row.y - off, r.2 - 2.0 * parts::SIDE_PAD, NAV_H);
+                if !cv.visible(rr.0, rr.1, rr.2, rr.3) {
+                    continue;
+                }
+                let ink = data::nav_row(cv, text, rr, &row.label, &row.badge, row.tone, row.view == *view, fx.get(Hit::Nav(i as u16)));
+                icons::draw(cv, row.icon, rr.0 + NAV_ICON_X, rr.1 + NAV_H / 2.0, data::NAV_ICON, row.color.unwrap_or(ink));
+            }
+            let y = r.1 + lists_head.0 - off;
+            text.draw(cv, &lists_head.1, r.0 + parts::SIDE_PAD + parts::ROW_PAD, lite_ui::text::baseline(y, theme::line(LISTS_H), parts::SMALL), parts::SMALL, Weight::Medium, muted);
+        });
         self.scroll_rail.paint_bar(cv, r);
     }
 
     fn paint_stage(&mut self, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
         let Some(r) = self.lay.stage else { return };
-        let Some(list) = self.list_rect() else { return };
+        let list = r;
         let th = theme::current();
         let fg = th.color("palette.text");
         let muted = th.color("palette.muted");
         let danger = th.color("palette.danger");
-        let accent = th.color("palette.accent");
+        let accent = th.accent_ink();
         let warn = th.color("tasks.warn");
-        let line = fade(fg, 0.09);
-        let off = self.scroll_list.offset();
+        let pad = self.lay.pad;
+        let off = self.scroll_list.offset().round();
+        tone_down(cv, (r.0, r.1 - off, r.2, TONE_H));
+        self.page.paint(cv, &mut self.text, -off);
         if self.rows.is_empty() {
             let (icon, key) = match self.view {
                 View::Today => ("ui/check", "plugin.tasks.empty.today"),
                 View::Completed => ("ui/check", "plugin.tasks.empty.completed"),
                 _ => ("ui/list", "plugin.tasks.empty.list"),
             };
-            self.empty.paint_in(cv, &mut self.text, list, icon, i18n::t(key), "");
+            let area = (r.0, r.1 + self.lay.list_y - off, r.2, (r.3 - self.lay.list_y - FOOT).max(160.0));
+            self.empty.paint_in(cv, &mut self.text, area, icon, i18n::t(key), "");
         } else {
             for head in &self.heads {
-                let y = list.1 + head.y - off;
-                if y < list.1 - 4.0 || y > list.1 + list.3 + 14.0 {
-                    continue;
+                let (y, h) = (list.1 + head.y - off, theme::line(HEADING_H));
+                if cv.visible(r.0, y, r.2, h) {
+                    let mut x = r.0 + pad;
+                    if head.overdue {
+                        fill_circle(cv, x + 4.0, (y + h / 2.0).round(), 4.0, danger);
+                        x += 18.0;
+                    }
+                    media::heading(cv, &mut self.text, x, lite_ui::text::baseline(y, h, media::HEADING), &head.label, r.0 + r.2 - pad - x);
                 }
-                editorial::eyebrow(cv, &mut self.text, r.0 + GUTTER, y, &head.label, head.overdue.then_some(danger));
             }
             let first = self.rows.partition_point(|row| row.y + row.h < off);
             let selected = self.detail.as_ref().map(|d| d.task.id.as_str());
@@ -1166,9 +1242,10 @@ impl Tasks {
                 if y > list.1 + list.3 {
                     break;
                 }
-                let rr = (r.0, y, r.2, row.h);
-                let x0 = r.0 + GUTTER;
-                let check = (x0 - 4.0, y + 8.0, 30.0, 30.0);
+                let rr = (r.0 + pad - parts::ROW_PAD, y, r.2 - 2.0 * (pad - parts::ROW_PAD), row.h);
+                let x0 = rr.0 + parts::ROW_PAD;
+                let mid = y + (row.h / 2.0).round();
+                let check = (x0 - 4.0, mid - 15.0, 30.0, 30.0);
                 let (row_hit, check_hit) = (Hit::Row(i as u32), Hit::Check(i as u32));
                 if let Some(c) = clip(rr, list) {
                     hits.push((c, row_hit));
@@ -1180,39 +1257,34 @@ impl Tasks {
                     continue;
                 }
                 let task = &self.tasks[row.task];
-                if selected == Some(task.id.as_str()) {
-                    fill_rect(cv, rr.0, rr.1, rr.2, rr.3, data::selected_fill());
-                } else {
-                    widgets::highlight(cv, rr, 0.0, 0.06, self.fx.get(row_hit));
-                }
-                if row.first {
-                    fill_rect(cv, rr.0, y, rr.2, 1.0, line);
-                }
-                fill_rect(cv, rr.0, y + row.h - 1.0, rr.2, 1.0, line);
+                data::row_ground(cv, rr, selected == Some(task.id.as_str()), self.fx.get(row_hit));
                 let (ring, width) = match row.priority {
                     1 => (Some(fade(accent, 0.6)), 1.5),
                     2 => (Some(warn), 1.5),
                     3 => (Some(danger), 2.0),
                     _ => (None, 1.5),
                 };
-                field::round_check(cv, x0 + 11.0, y + 23.0, 22.0, row.done, ring, width, self.fx.get(check_hit));
-                let tx = x0 + 34.0;
+                field::round_check(cv, x0 + 11.0, mid, 22.0, row.done, ring, width, self.fx.get(check_hit));
+                let tx = rr.0 + ROW_TEXT;
                 let tc = if row.done { muted } else { fg };
-                self.text.draw(cv, &row.title, tx, y + 28.0, 14.0, Weight::Regular, tc);
+                let line = theme::line(20.3);
+                let ty = y + (row.h - if row.chips.is_empty() { line } else { 2.0 * line }) / 2.0;
+                self.text.draw(cv, &row.title, tx, lite_ui::text::baseline(ty, line, 14.0), 14.0, Weight::Medium, tc);
                 if row.done {
-                    fill_rect(cv, tx, y + 23.0, row.title_w, 1.0, muted);
+                    fill_rect(cv, tx, (ty + line / 2.0).round(), row.title_w, 1.0, muted);
                 }
+                let cy = ty + line * 1.5;
                 for chip in &row.chips {
                     let c = match chip.tone {
                         ChipTone::Muted => muted,
                         ChipTone::Today => accent,
                         ChipTone::Overdue => danger,
-                        ChipTone::Rgb(c) => rgb(c),
+                        ChipTone::Rgb(c) => list_ink(c),
                     };
                     let bx = tx + chip.x;
-                    icons::draw(cv, chip.icon, bx + 6.0, y + 44.0, 12.0, c);
+                    icons::draw(cv, chip.icon, bx + 6.0, cy, 13.0, c);
                     if !chip.text.is_empty() {
-                        self.text.draw(cv, &chip.text, bx + 15.0, y + 48.0, 11.0, Weight::Mono, c);
+                        self.text.draw(cv, &chip.text, bx + 17.0, lite_ui::text::baseline(ty + line, line, 14.0), parts::SMALL, Weight::Regular, c);
                     }
                 }
                 if !row.prio.is_empty() {
@@ -1221,77 +1293,31 @@ impl Tasks {
                         2 => warn,
                         _ => danger,
                     };
-                    let pw = self.text.width(row.prio, 12.0, Weight::MonoBold);
-                    self.text.draw(cv, row.prio, r.0 + r.2 - GUTTER - pw, y + 28.0, 12.0, Weight::MonoBold, pc);
+                    self.text.draw_right(cv, row.prio, rr.0 + rr.2 - parts::ROW_PAD, lite_ui::text::baseline(y, row.h, 14.0), 14.0, Weight::Bold, pc);
                 }
             }
         }
-        self.scroll_list.paint_bar(cv, list);
-        // The quick-add band, over the rows scrolled under it.
-        let band = (r.0, r.1, r.2, self.band_h());
-        if cv.visible(band.0, band.1, band.2, band.3) {
-            fill_rect(cv, band.0, band.1, band.2, band.3, th.color("palette.panel"));
-        }
+        self.scroll_list.paint_bar(cv, (r.0, r.1 + top::H, r.2, r.3 - top::H));
         if !self.view.has_quick_add() {
             return;
         }
-        let (field, add, actions) = self.quick_parts(r);
+        let y = r.1 + self.lay.quick_y - off;
+        let (field, add) = ((r.0 + pad, y, r.2 - 2.0 * pad - QUICK_H - 8.0, QUICK_H), (r.0 + r.2 - pad - QUICK_H, y, QUICK_H, QUICK_H));
         self.quick.paint(cv, &mut self.text, field, 14.0, i18n::t("plugin.tasks.quick.placeholder"));
         hits.push((field, Hit::Quick));
-        let button = |s: &mut Tasks, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>, rr: R, hit: Hit, icon: Icon, color: Color, on: bool| {
-            let at = (rr.0 + rr.2 / 2.0 - 16.0, rr.1 + rr.3 / 2.0 - 16.0, 32.0, 32.0);
-            IconButton::new(icon.name()).size(18.0).color(color).selected(on).paint(cv, at, s.fx.get(hit));
-            hits.push((rr, hit));
-        };
-        button(self, cv, hits, add, Hit::QuickAdd, Icon::Plus, fg, false);
-        for (rr, hit) in actions {
-            let (icon, color, on) = match hit {
-                Hit::ShowCompleted => (Icon::Check, if self.show_completed { accent } else { fg }, self.show_completed),
-                Hit::EditList => (Icon::Pencil, fg, false),
-                _ => (Icon::Trash, danger, false),
-            };
-            button(self, cv, hits, rr, hit, icon, color, on);
-        }
+        IconButton::new("ui/plus").soft().paint(cv, (add.0 + 2.0, add.1 + 2.0, QUICK_H - 4.0, QUICK_H - 4.0), self.fx.get(Hit::QuickAdd));
+        hits.push((add, Hit::QuickAdd));
         let mut x = field.0;
-        let y = field.1 + field.3 + 6.0;
+        let y = field.1 + field.3 + 7.0;
         for chip in &self.preview {
-            if x + chip.w > r.0 + r.2 - GUTTER {
+            if x + chip.w > r.0 + r.2 - pad {
                 break;
             }
-            fill_rrect(cv, x, y, chip.w, 22.0, 11.0, data::selected_fill());
-            icons::draw(cv, chip.icon, x + 14.0, y + 11.0, 12.0, muted);
-            self.text.draw(cv, &chip.text, x + 24.0, y + 15.0, 11.0, Weight::Mono, fg);
+            fill_rrect(cv, x, y, chip.w, 24.0, th.round(12.0), data::selected_fill());
+            icons::draw(cv, chip.icon, x + 15.0, y + 12.0, 13.0, muted);
+            self.text.draw(cv, &chip.text, x + 27.0, lite_ui::text::baseline(y, 24.0, parts::SMALL), parts::SMALL, Weight::Regular, fg);
             x += chip.w + 6.0;
         }
-    }
-
-    /// The quick-add field, its add button and the list's actions.
-    fn quick_parts(&self, r: R) -> (R, R, Vec<(R, Hit)>) {
-        let mut acts = Vec::new();
-        if let View::List(id) = &self.view {
-            acts.push(Hit::ShowCompleted);
-            if id != INBOX {
-                acts.push(Hit::EditList);
-                acts.push(Hit::DeleteList);
-            }
-        }
-        let y = r.1 + 12.0;
-        let right = r.0 + r.2 - GUTTER;
-        let n = acts.len() as f32 + 1.0;
-        let fw = (right - (r.0 + GUTTER) - n * 36.0 - 4.0).max(60.0);
-        let field = (r.0 + GUTTER, y, fw, 36.0);
-        let mut x = field.0 + fw + 6.0;
-        let add = (x, y + 2.0, 32.0, 32.0);
-        x += 36.0;
-        let actions = acts
-            .into_iter()
-            .map(|h| {
-                let rr = (x, y + 2.0, 32.0, 32.0);
-                x += 36.0;
-                (rr, h)
-            })
-            .collect();
-        (field, add, actions)
     }
 
     fn paint_detail(&mut self, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
@@ -1301,8 +1327,12 @@ impl Tasks {
         let fg = th.color("palette.text");
         let muted = th.color("palette.muted");
         let accent = th.color("palette.accent");
-        let body = (r.0, r.1 + DBAR, r.2, r.3 - DBAR);
-        let dy = body.1 - self.scroll_detail.offset();
+        let body = r;
+        let dy = body.1 - self.scroll_detail.offset().round();
+        // Alone on the page it has the page's tone; beside the tasks it is on the page.
+        if self.lay.back.is_some() {
+            tone_down(cv, (r.0, r.1, r.2, TONE_H));
+        }
         let at = |rr: R| (rr.0, rr.1 + dy, rr.2, rr.3);
         let push = |hits: &mut Vec<(R, Hit)>, rr: R, h: Hit| {
             if let Some(c) = clip(rr, body) {
@@ -1393,7 +1423,8 @@ impl Tasks {
                 if let Some(ra) = remind_at {
                     d.remind_at.paint(cv, &mut self.text, ra, 13.5, "");
                 }
-                editorial::eyebrow(cv, &mut self.text, step_add.0, steps_y + dy, &d.steps_head, None);
+                let sh = theme::line(HEADING_H);
+                media::heading(cv, &mut self.text, step_add.0, lite_ui::text::baseline(steps_y + dy, sh, media::HEADING), &d.steps_head, step_add.2);
                 for (i, sr) in steps.iter().enumerate() {
                     let k = i as u16;
                     let Some(s) = d.steps.get(i) else { break };
@@ -1416,32 +1447,12 @@ impl Tasks {
                 d.step_add.paint(cv, &mut self.text, step_add, 13.5, i18n::t("plugin.tasks.action.addSubtask"));
             }
         }
-        self.scroll_detail.paint_bar(cv, body);
-
-        // The bar, over the body scrolled under it.
-        let bar = (r.0, r.1, r.2, DBAR);
-        if cv.visible(bar.0, bar.1, bar.2, bar.3) {
-            fill_rect(cv, bar.0 + 1.0, bar.1, bar.2 - 1.0, bar.3, th.color("palette.panel"));
-        }
-        let done = self.detail.as_ref().is_some_and(|d| d.task.is_done());
-        let cy = r.1 + DBAR / 2.0;
-        let mut x = r.0 + r.2 - 12.0;
-        let mut btn = |s: &mut Tasks, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>, hit: Hit, icon: Icon, color: Color, on: bool| {
-            x -= 34.0;
-            let at = (x, cy - 16.0, 32.0, 32.0);
-            IconButton::new(icon.name()).size(19.0).color(color).selected(on).paint(cv, at, s.fx.get(hit));
-            hits.push((at, hit));
-        };
-        if self.lay.back.is_none() {
-            btn(self, cv, hits, Hit::DClose, Icon::Close, muted, false);
-        }
-        btn(self, cv, hits, Hit::DDelete, Icon::Trash, th.color("palette.danger"), false);
-        btn(self, cv, hits, Hit::DDone, Icon::Check, if done { accent } else { fg }, done);
+        self.scroll_detail.paint_bar(cv, (r.0, r.1 + top::H, r.2, r.3 - top::H));
     }
 
     fn reminder_rect(&self, i: usize) -> R {
         let w = REM_W.min(self.w - 24.0);
-        (self.w - w - 12.0, HEADER + 10.0 + i as f32 * (REM_H + 8.0), w, REM_H)
+        (self.w - w - 12.0, top::H + 6.0 + i as f32 * (REM_H + 8.0), w, REM_H)
     }
 
     fn reminders_area(&self) -> R {
@@ -1472,7 +1483,7 @@ impl Tasks {
             if !cv.visible(r.0 - 12.0, r.1 - 12.0, r.2 + 24.0, r.3 + 24.0) {
                 continue;
             }
-            widgets::card(cv, r, th.num("style.control_radius") + 4.0, th.color("palette.field"));
+            glass::card(cv, glass::Kind::Menu, r, th.round(16.0), th.color("control.menu"));
             icons::draw(cv, Icon::Reminder, r.0 + 22.0, r.1 + 20.0, 16.0, accent);
             self.text.draw(cv, i18n::t("plugin.tasks.notify.reminder"), r.0 + 36.0, r.1 + 24.0, 12.0, Weight::Medium, accent);
             let rem = &self.reminders[i];
@@ -1625,7 +1636,11 @@ impl Tasks {
         self.blur(cx);
         self.focus = f;
         match f {
-            Focus::Search => self.search.focused = true,
+            Focus::Search => {
+                self.search.focused = true;
+                self.layout_top();
+                cx.mark_area(self.id, self.top.area());
+            }
             Focus::Quick => self.quick.focused = true,
             Focus::D(F::Notes) => {
                 if let Some(d) = &mut self.detail {
@@ -1652,8 +1667,11 @@ impl Tasks {
     /// Leaves the focused field, saving what it holds.
     fn blur(&mut self, cx: &mut Cx<Self>) {
         let f = std::mem::replace(&mut self.focus, Focus::None);
-        self.search.focused = false;
         self.quick.focused = false;
+        if std::mem::replace(&mut self.search.focused, false) {
+            self.layout_top();
+            cx.mark_area(self.id, self.top.area());
+        }
         if let Some(Dialog::List { name, .. }) = &mut self.dialog {
             name.focused = false;
         }
@@ -1817,7 +1835,7 @@ impl Tasks {
     fn reveal_selected(&mut self) {
         let Some(id) = self.detail.as_ref().map(|d| d.task.id.as_str()) else { return };
         if let Some(row) = self.rows.iter().find(|r| self.tasks[r.task].id == id) {
-            self.scroll_list.reveal(row.y, row.y + row.h);
+            self.scroll_list.reveal((row.y - top::H - 8.0).max(0.0), row.y + row.h + 8.0);
         }
     }
 
@@ -1977,11 +1995,13 @@ impl Tasks {
                 self.preview.clear();
                 self.reload();
                 self.rebuild();
-                if !self.tasks.iter().any(|t| t.id == task.id) {
+                let (top, h) = (self.scroll_list.offset(), self.h);
+                let seen = self.rows.iter().any(|r| self.tasks[r.task].id == task.id && r.y + r.h <= top + h);
+                if !seen {
+                    // In another list, or under what shows: say where it went, and stay
+                    // at the field for the next one.
                     let name = model::list_name(&task.list_id, &task.list_name);
                     self.toast(i18n::tf("plugin.tasks.toast.addedElsewhere", &[("list", &name)]), None);
-                } else if let Some(row) = self.rows.iter().find(|r| self.tasks[r.task].id == task.id) {
-                    self.scroll_list.reveal(row.y, row.y + row.h);
                 }
                 self.fx.reset();
                 cx.mark(self.id);
@@ -2002,6 +2022,8 @@ impl Tasks {
             self.panes.settle();
             self.relayout(cx);
         }
+        self.scroll_list.reset();
+        self.mark_stage(cx);
         self.set_focus(cx, Focus::Quick);
     }
 
@@ -2308,7 +2330,7 @@ impl Tasks {
 
     fn press(&mut self, cx: &mut Cx<Self>, hit: Hit, x: f32, y: f32) {
         // A click elsewhere ends typing in a field.
-        let keeps = matches!(hit, Hit::Search | Hit::Quick | Hit::DField(_) | Hit::Modal | Hit::DlgName | Hit::DlgColor(_) | Hit::DlgIcon(_));
+        let keeps = matches!(hit, Hit::Search | Hit::SearchClear | Hit::Quick | Hit::DField(_) | Hit::Modal | Hit::DlgName | Hit::DlgColor(_) | Hit::DlgIcon(_));
         if !keeps && !matches!(self.focus, Focus::None | Focus::DlgName) {
             self.blur(cx);
         }
@@ -2320,12 +2342,34 @@ impl Tasks {
             },
             Hit::NewTask => self.new_task(cx),
             Hit::NewList => self.open_list_dialog(cx, None),
+            Hit::Refresh => {
+                self.signature = 0;
+                self.reload_view(cx);
+            }
+            Hit::More => self.toggle_more(cx),
+            Hit::MoreRow(i) => {
+                let chosen = self.top.menu_action(&self.fill(), i as usize);
+                self.top.bar.close_menu();
+                self.fx.reset();
+                cx.mark(self.id);
+                if let Some(h) = chosen {
+                    self.press(cx, h, x, y);
+                }
+            }
             Hit::Search => {
                 self.set_focus(cx, Focus::Search);
-                if let Some(r) = self.lay.search {
-                    self.search.click(&self.text, r, x, 13.5);
+                if let Some(r) = self.top.field.filter(|_| x > 0.0) {
+                    self.search.click(&self.text, field::search_parts(r, !self.search.is_empty()).field, x, 13.5);
                 }
                 self.mark_hit(cx, Hit::Search);
+            }
+            Hit::SearchClear => {
+                self.search.set("");
+                self.set_focus(cx, Focus::Search);
+                if self.view == View::Search {
+                    self.go(cx, View::Today);
+                }
+                cx.mark(self.id);
             }
             Hit::Nav(i) => {
                 if let Some(v) = self.nav.get(i as usize).map(|n| n.view.clone()) {
@@ -2343,9 +2387,7 @@ impl Tasks {
             Hit::ShowCompleted => {
                 self.show_completed = !self.show_completed;
                 self.reload();
-                self.rebuild();
-                self.fx.reset();
-                self.mark_stage(cx);
+                self.relayout(cx);
             }
             Hit::EditList | Hit::DeleteList => {
                 if let View::List(id) = &self.view {
@@ -2448,7 +2490,7 @@ impl Tasks {
 
     /// Places the cursor of detail field `f` where it was clicked.
     fn click_field(&mut self, cx: &mut Cx<Self>, f: F, x: f32, y: f32) {
-        let Some(body_top) = self.lay.detail.map(|r| r.1 + DBAR - self.scroll_detail.offset()) else { return };
+        let Some(body_top) = self.lay.detail.map(|r| r.1 - self.scroll_detail.offset().round()) else { return };
         let Some(d) = &mut self.detail else { return };
         // The hit rect may be cut by the scroll view: take the full one.
         let full = match f {
@@ -2597,13 +2639,11 @@ impl Tasks {
                 let had = self.preview.is_empty();
                 self.rebuild_preview();
                 if had != self.preview.is_empty() {
-                    // The band grows or shrinks: the rows move.
+                    // The rows make room for it, or take it back.
                     self.rebuild_rows();
                     self.fx.reset();
-                    self.mark_stage(cx);
-                } else if let Some(r) = self.lay.stage {
-                    cx.mark_area(self.id, (r.0, r.1, r.2, self.band_h()));
                 }
+                self.mark_stage(cx);
             }
             FieldEvent::Moved => self.mark_hit(cx, Hit::Quick),
             FieldEvent::Submit => self.quick_add(cx),
@@ -2645,11 +2685,15 @@ impl Tasks {
             .map(|(i, n)| (Hit::Nav(i as u16), chrome::MenuEntry::section(0, n.label.as_str(), None, n.view == self.view)))
             .collect();
         v.push((Hit::NewTask, chrome::MenuEntry::action(0, i18n::t("plugin.tasks.action.newTask"), Some("ui/plus"))));
+        v.push((Hit::Search, chrome::MenuEntry::action(0, i18n::t("plugin.tasks.search.placeholder"), Some("ui/search"))));
+        v.push((Hit::Refresh, chrome::MenuEntry::action(0, i18n::t("plugin.tasks.action.refresh"), Some("ui/refresh"))));
         v.push((Hit::NewList, chrome::MenuEntry::action(0, i18n::t("plugin.tasks.action.newList"), Some("ui/folder-plus"))));
         use chrome::{Spot, Title};
         chrome::arrange(v, |h| match h {
             Hit::NewTask => Spot::new(Title::File).keys("Ctrl+N"),
             Hit::NewList => Spot::new(Title::File),
+            Hit::Search => Spot::new(Title::Edit).keys("Ctrl+F"),
+            Hit::Refresh => Spot::new(Title::View).keys("Ctrl+R"),
             _ => Spot::new(Title::View),
         })
     }
@@ -2683,6 +2727,7 @@ impl App for Tasks {
             self.settle_panes();
         }
         self.layout();
+        self.retint(cx);
         if let Some(id) = self.open_later.take() {
             self.focus_task(cx, &id);
         }
@@ -2737,10 +2782,16 @@ impl App for Tasks {
                 if outside {
                     return self.close_popup(cx);
                 }
+                if self.top.bar.menu_open() && !self.top.bar.menu_contains(x, y) {
+                    self.top.bar.close_menu();
+                    self.fx.reset();
+                    cx.mark(id);
+                    return;
+                }
                 match self.hit_at(x, y) {
                     Some(h) => self.press(cx, h, x, y),
-                    // The header stands for a title bar: dragging it moves the window.
-                    None if y < HEADER => {
+                    // The top stands for a title bar: dragging it moves the window.
+                    None if y < top::H => {
                         self.blur(cx);
                         cx.begin_move(id);
                     }
@@ -2757,21 +2808,21 @@ impl App for Tasks {
                     }
                     return;
                 }
-                if self.popup.is_some() || self.dialog.is_some() {
+                if self.popup.is_some() || self.dialog.is_some() || self.top.bar.menu_open() {
                     return;
                 }
-                let detail_body = self.lay.detail.map(|r| (r.0, r.1 + DBAR, r.2, r.3 - DBAR));
+                let detail_body = self.lay.detail.filter(|_| self.pane_live(Pane::Detail));
                 if let Some(r) = self.lay.rail.filter(|r| inside(*r, x, y) && self.pane_live(Pane::Rail)) {
                     if self.scroll_rail.by(dy) {
                         cx.mark_area(id, r);
                     }
-                } else if let Some(r) = self.list_rect().filter(|r| inside(*r, x, y) && self.pane_live(Pane::Stage)) {
+                } else if let Some(r) = self.lay.stage.filter(|r| inside(*r, x, y) && self.pane_live(Pane::Stage)) {
                     if self.scroll_list.by(dy) {
-                        cx.mark_area(id, r);
+                        self.mark_scrolled(cx, r);
                     }
                 } else if let Some(r) = detail_body.filter(|r| inside(*r, x, y)) {
                     if self.scroll_detail.by(dy) {
-                        cx.mark_area(id, r);
+                        self.mark_scrolled(cx, r);
                     }
                 }
             }
@@ -2789,10 +2840,21 @@ impl App for Tasks {
             }
             return;
         }
+        if self.top.bar.menu_open() {
+            if k.code == keys::code::ESC {
+                self.toggle_more(cx);
+            }
+            return;
+        }
         if k.ctrl && !k.alt {
             match k.letter {
                 Some('n') => return self.new_task(cx),
-                Some('f') if self.lay.search.is_some() => return self.set_focus(cx, Focus::Search),
+                Some('f') => {
+                    if self.lay.back == Some(Back::CloseDetail) || self.panes.is_stacked() && self.panes.top() == Pane::Detail {
+                        self.close_detail(cx);
+                    }
+                    return self.set_focus(cx, Focus::Search);
+                }
                 Some('r') => {
                     self.signature = 0;
                     return self.reload_view(cx);
@@ -2816,7 +2878,7 @@ impl App for Tasks {
             if !self.panes.running() && self.settle_panes() {
                 self.layout();
             }
-            cx.mark_area(self.id, (0.0, HEADER, self.w, self.h - HEADER));
+            cx.mark(self.id);
         }
         if self.save_at.is_some_and(|t| now >= t) {
             self.flush_save();
@@ -2850,12 +2912,14 @@ impl App for Tasks {
             self.mark_rail(cx);
         }
         if self.scroll_list.running() {
-            if let Some(r) = self.list_rect() {
-                cx.mark_area(self.id, r);
+            if let Some(r) = self.lay.stage {
+                self.mark_scrolled(cx, r);
             }
         }
         if self.scroll_detail.running() {
-            self.mark_detail(cx);
+            if let Some(r) = self.lay.detail {
+                self.mark_scrolled(cx, r);
+            }
         }
     }
 
@@ -2909,8 +2973,9 @@ fn main() {
     }
     app::run(APP, |cx: &mut Cx<Tasks>| {
         let title = i18n::t("plugin.tasks.app").to_string();
-        let id = cx.open_window(WindowSpec { app_id: APP, title, size: (900, 540), min_size: (320, 400) });
-        cx.set_window_controls(id, Some(HEADER / 2.0));
+        let id = cx.open_window(WindowSpec { app_id: APP, title, size: (1000, 640), min_size: (320, 400) });
+        cx.set_window_controls(id, Some(top::CY));
+        cx.set_tint(id, Some(OWN));
         let mut quick = TextField::new("");
         quick.max_len = 500;
         let mut search = TextField::new("");
@@ -2934,6 +2999,9 @@ fn main() {
             },
             detail: None,
             lay: Layout::default(),
+            top: Top::default(),
+            was_barred: false,
+            page: PageTitle::default(),
             nav: Vec::new(),
             lists_head: (0.0, String::new()),
             rows: Vec::new(),

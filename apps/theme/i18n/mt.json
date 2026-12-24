@@ -184,5 +184,7 @@
   "lite.theme.key.control.accent_soft": "Mili ħafif tal-aċċent",
   "lite.theme.key.control.round_hover": "Buttuna tonda taħt il-maws",
   "lite.theme.key.control.key_shadow": "Dell tal-buttuna ewlenija",
-  "lite.theme.key.control.menu": "Menus"
+  "lite.theme.key.control.menu": "Menus",
+  "lite.theme.reset_all": "Ħassar il-bidliet kollha",
+  "common.back": "Lura"
 }

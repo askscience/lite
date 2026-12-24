@@ -37,5 +37,6 @@
   "plugin.calculator.widget.error.invalid": "Patikrinkite reiškinį",
   "plugin.calculator.widget.calculator.name": "Skaičiuotuvas",
   "plugin.calculator.widget.calculator.description": "Kišeninis skaičiuotuvas tiesiai darbalaukyje; bakstelėkite ekraną, kad tęstumėte lange",
-  "plugin.calculator.widget.open": "Atidaryti skaičiuotuve"
+  "plugin.calculator.widget.open": "Atidaryti skaičiuotuve",
+  "common.back": "Atgal"
 }

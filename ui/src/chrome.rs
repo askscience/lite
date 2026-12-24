@@ -112,6 +112,7 @@ pub fn hit(w: f32, cy: f32, x: f32, y: f32) -> Option<Control> {
 /// under the pointer.
 pub fn paint(cv: &mut Canvas, w: f32, cy: f32, full: bool, hover: Option<Control>) {
     let a = area(w, cy);
+    crate::slide::fixed(cv, a, false);
     if !cv.visible(a.0, a.1, a.2, a.3) {
         return;
     }

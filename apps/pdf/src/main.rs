@@ -398,8 +398,6 @@ impl Pdf {
     fn new(id: Id, started: Instant) -> Pdf {
         let mut bar = Toolbar::new(lite_ui::compact::Align::End);
         bar.gap = 2.0;
-        bar.icon_w = 34.0;
-        bar.icon_size = 18.0;
         Pdf {
             id,
             w: 0.0,
@@ -1502,7 +1500,7 @@ fn main() {
     }
     app::run(APP, |cx: &mut Cx<Pdf>| {
         let id = cx.open_window(WindowSpec { app_id: APP, title: "PDF".to_string(), size: (980, 680), min_size: (320, 360) });
-        cx.set_window_controls(id, Some(view::HEADER / 2.0));
+        cx.set_window_controls(id, Some(lite_ui::top::CY));
         let mut me = Pdf::new(id, started);
         me.clip = Clipboard::connect();
         me.recent = store::recent();

@@ -37,5 +37,6 @@
   "plugin.calculator.widget.error.invalid": "Перевірте вираз",
   "plugin.calculator.widget.calculator.name": "Калькулятор",
   "plugin.calculator.widget.calculator.description": "Кишеньковий калькулятор просто на робочому столі; торкніться дисплея, щоб продовжити у вікні",
-  "plugin.calculator.widget.open": "Відкрити в Калькуляторі"
+  "plugin.calculator.widget.open": "Відкрити в Калькуляторі",
+  "common.back": "Назад"
 }

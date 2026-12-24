@@ -114,5 +114,6 @@
   "plugin.recorder.widget.play": "Play the last recording",
   "plugin.recorder.widget.open": "Open in Recorder",
   "plugin.recorder.widget.untitled": "Voice memo",
-  "plugin.recorder.widget.last": "Last recording"
+  "plugin.recorder.widget.last": "Last recording",
+  "recorder.back": "Back"
 }

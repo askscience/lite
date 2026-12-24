@@ -176,5 +176,6 @@
   "print.notify.offline": "{printer} är offline",
   "common.cancel": "Avbryt",
   "lite.scanprint.confirmScan": "Assistenten vill skanna med {scanner}. Fortsätta?",
-  "lite.scanprint.cannotPrint": "Här kan bara PDF-filer, bilder och text skrivas ut."
+  "lite.scanprint.cannotPrint": "Här kan bara PDF-filer, bilder och text skrivas ut.",
+  "common.back": "Tillbaka"
 }

@@ -104,5 +104,6 @@
   "plugin.tasks.widget.unavailable": "Il-kompiti mhumiex disponibbli",
   "plugin.tasks.date.weekdays": "Tne,Tli,Erb,Ħam,Ġim,Sib,Ħad",
   "plugin.tasks.date.months": "Jan,Fra,Mar,Apr,Mej,Ġun,Lul,Aww,Set,Ott,Nov,Diċ",
-  "plugin.tasks.date.date": "{weekday} {day} {month}"
+  "plugin.tasks.date.date": "{weekday} {day} {month}",
+  "common.back": "Lura"
 }

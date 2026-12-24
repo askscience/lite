@@ -78,9 +78,27 @@ impl IRect {
     }
 }
 
+/// `v` on the nearest whole pixel, the same one whichever way the page is scrolled: halves
+/// go down the page also above its top, and so do those a sum of fractions missed by a hair.
+#[inline]
+pub fn px(v: f32) -> f32 {
+    (v + 0.502).floor()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn whole_pixels_do_not_depend_on_the_scroll() {
+        for i in 0..200 {
+            let at = i as f32 * 58.6 + 7.3;
+            for off in [0.0, 13.0, 640.0, 9000.0] {
+                assert_eq!(px(at - off), px(at) - off, "{at} {off}");
+            }
+        }
+        assert_eq!((px(10.5), px(-9.5), px(3.49), px(-0.2)), (11.0, -9.0, 3.0, 0.0));
+    }
 
     #[test]
     fn keep_hits_puts_back_the_areas_of_a_skipped_part() {

@@ -67,7 +67,7 @@ Solarized dark and light, Dracula, Gruvbox, Nord).
 
 ## The window
 
-- Tabs in the header (from two tabs on), each with its title; the window
+- Tabs in the top strip, each with its title; the window
   menu lists them as sections.
 - Splits: right (Ctrl+Shift+E) and down (Ctrl+Shift+O), up to 8 panes per
   tab; drag a gap to resize; the focused pane has an accent ring.

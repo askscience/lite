@@ -210,5 +210,6 @@
   "plugin.mail.date.months": "jan,febr,márc,ápr,máj,jún,júl,aug,szept,okt,nov,dec",
   "plugin.mail.date.short": "{month} {day}.",
   "plugin.mail.date.year": "{year}. {month} {day}.",
-  "plugin.mail.date.full": "{year}. {month} {day}. {time}"
+  "plugin.mail.date.full": "{year}. {month} {day}. {time}",
+  "mail.back": "Vissza"
 }

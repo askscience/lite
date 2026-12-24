@@ -106,6 +106,13 @@ impl Scroll {
         self.max() > 0.5
     }
 
+    /// Says that `view` shows the content this far scrolled: called with each paint, also
+    /// one of another area, so that the next step can move the pixels
+    /// ([`crate::app::Cx::mark_scroll`], [`crate::slide`]).
+    pub fn pane(&self, cv: &Canvas, view: R) {
+        crate::motion::pane(cv, view, self.offset());
+    }
+
     /// The scrollbar at the right edge of view `r`, when the content is taller. Call
     /// it always: the keyboard learns from it which part scrolls ([`crate::access`]).
     pub fn paint_bar(&self, cv: &mut Canvas, r: R) {
@@ -113,6 +120,7 @@ impl Scroll {
         if !self.scrolls() {
             return;
         }
+        crate::slide::fixed(cv, (r.0 + r.2 - 5.0, r.1, 3.0, r.3), false);
         let th = (r.3 * self.view / self.content).max(24.0);
         let y = r.1 + (r.3 - th) * (self.pos.value() / self.max()).clamp(0.0, 1.0);
         fill_rrect(cv, r.0 + r.2 - 5.0, y, 3.0, th, 1.5, theme::current().color("control.scrollbar"));

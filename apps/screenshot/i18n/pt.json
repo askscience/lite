@@ -85,5 +85,6 @@
   "plugin.screenshot.widget.shot.name": "Captura de ecrã",
   "plugin.screenshot.widget.shot.description": "Capture o ecrã inteiro, uma área ou uma janela e abra a última captura",
   "plugin.screenshot.widget.open": "Abrir em Captura de ecrã",
-  "plugin.screenshot.widget.smallButton": "Botão no tamanho mais pequeno"
+  "plugin.screenshot.widget.smallButton": "Botão no tamanho mais pequeno",
+  "common.back": "Voltar"
 }

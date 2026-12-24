@@ -266,10 +266,11 @@ impl<K: Copy + PartialEq> Top<K> {
     /// go from 0 to 1.
     #[allow(clippy::too_many_arguments)]
     pub fn paint(&self, cv: &mut Canvas, text: &mut Text, fill: &Fill<K>, mini: Option<Mini>, bar: bool, hover: impl Fn(K) -> f32, more: f32) {
+        let th = theme::current();
+        crate::slide::fixed(cv, (0.0, 0.0, self.w, H), bar && th.color("palette.tone").alpha() >= 1.0);
         if !cv.visible(0.0, 0.0, self.w, H) {
             return;
         }
-        let th = theme::current();
         if bar {
             fill_rect(cv, 0.0, 0.0, self.w, H, th.color("palette.tone"));
         }

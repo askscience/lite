@@ -151,5 +151,6 @@
   "lite.traveler.months": "Jan,Fra,Mar,Apr,Mej,Ġun,Lul,Aww,Set,Ott,Nov,Diċ",
   "lite.traveler.ago.minutes": "{n} min ilu",
   "lite.traveler.ago.hours": "{n} siegħa ilu",
-  "lite.traveler.ago.days": "{n} jiem ilu"
+  "lite.traveler.ago.days": "{n} jiem ilu",
+  "plugin.traveler.explore.categories": "Kategoriji"
 }

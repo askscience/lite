@@ -93,5 +93,6 @@
   "store.notify.more.one": "{names} i jeszcze {count}",
   "store.notify.more.other": "{names} i jeszcze {count}",
   "store.auth.noAgent": "Okno pytania o hasło nie działa, więc nic nie zostało zmienione. Wyloguj się, zaloguj ponownie i spróbuj jeszcze raz.",
-  "store.auth.timeout": "Hasło nie zostało podane na czas, więc nic nie zostało zmienione."
+  "store.auth.timeout": "Hasło nie zostało podane na czas, więc nic nie zostało zmienione.",
+  "store.back": "Wstecz"
 }

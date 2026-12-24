@@ -184,5 +184,7 @@
   "lite.theme.key.control.accent_soft": "Lágy kiemelő kitöltés",
   "lite.theme.key.control.round_hover": "Kerek gomb az egér alatt",
   "lite.theme.key.control.key_shadow": "A fő gomb árnyéka",
-  "lite.theme.key.control.menu": "Menük"
+  "lite.theme.key.control.menu": "Menük",
+  "lite.theme.reset_all": "Minden módosítás visszavonása",
+  "common.back": "Vissza"
 }

@@ -15,6 +15,7 @@ use lite_ui::color::{fade, mix, rgba};
 use lite_ui::dial::{self, Dial};
 use lite_ui::fader::{self, Meter};
 use lite_ui::panes::{self, Frame as PaneFrame};
+use lite_ui::parts;
 use lite_ui::pianoroll::Note;
 use lite_ui::text::Text;
 use lite_ui::tiny_skia::{Color, LineCap, PathBuilder, Stroke, Transform};
@@ -52,7 +53,7 @@ impl Studio {
     pub fn paint_all(&self, cv: &mut Canvas) {
         let th = theme::current();
         glass::fill_window(cv, th.color("palette.panel"));
-        let body: R = (0.0, BAR, self.w, (self.h - BAR).max(0.0));
+        let body: R = (0.0, BAR, self.w, (self.h - BAR - FOOTER).max(0.0));
         if self.panes.is_stacked() {
             match self.panes.frame(self.w) {
                 PaneFrame::Still(p) => self.paint_pane(cv, p),
@@ -70,23 +71,18 @@ impl Studio {
             self.paint_pane(cv, Pane::Detail);
             if self.browser_open {
                 let a = self.view(V::Browser).area;
-                fill_rect(cv, a.0, a.1, a.2, a.3, th.color("palette.panel"));
+                let r = (a.0, 0.0, a.2, a.1 + a.3);
+                fill_rect(cv, r.0, r.1, r.2, r.3, th.color("palette.panel"));
+                parts::side_ground(cv, r);
                 self.paint_pane(cv, Pane::Browser);
-                fill_rect(cv, a.0 + a.2, a.1, 1.0, a.3, th.color("control.separator"));
-            }
-            if !self.compact() {
-                self.paint_footer(cv);
             }
         }
+        self.paint_footer(cv);
         self.paint_bar(cv);
         self.paint_over(cv);
     }
 
     fn paint_bar(&self, cv: &mut Canvas) {
-        if !cv.visible(0.0, 0.0, self.w, BAR) {
-            return;
-        }
-        let th = theme::current();
         let mut text = self.text.borrow_mut();
         for i in &self.bar_items {
             if cv.visible(i.r.0 - 4.0, i.r.1 - 4.0, i.r.2 + 8.0, i.r.3 + 8.0) {
@@ -97,9 +93,8 @@ impl Studio {
                 }
             }
         }
-        let acts = self.actions();
-        self.tools.paint(cv, &mut text, &acts, |h| self.fx.get(h), self.fx.get(Hit::More));
-        fill_rect(cv, 0.0, BAR - 1.0, self.w, 1.0, th.color("control.separator"));
+        let pages = self.pages();
+        self.top.paint(cv, &mut text, &self.fill(&pages), None, false, |h| self.fx.get(h), self.fx.get(Hit::More));
     }
 
     /// Bar, beat and sixteenth, and the time: with a dot on the beat.
@@ -135,17 +130,22 @@ impl Studio {
         let th = theme::current();
         let muted = th.color("palette.muted");
         let mut text = self.text.borrow_mut();
-        fill_rect(cv, 0.0, y, self.w, 1.0, th.color("control.separator"));
-        let base = y + 15.0;
+        parts::side_ground(cv, (0.0, y, self.w, FOOTER));
+        if self.compact() {
+            return;
+        }
+        const SIZE: f32 = parts::SMALL;
+        let base = lite_ui::text::baseline(y, FOOTER, SIZE);
         let status = self.status();
-        let sw = text.width(&status, 11.0, Weight::Regular);
-        let right = self.w - 14.0;
-        fill_circle(cv, right - sw - 9.0, y + FOOTER / 2.0, 3.0, if self.dirty { th.color("palette.accent") } else { fade(muted, 0.5) });
-        text.draw_right(cv, &status, right, base, 11.0, Weight::Regular, muted);
+        let sw = text.width(&status, SIZE, Weight::Regular);
+        let right = self.w - 18.0;
+        fill_circle(cv, right - sw - 9.0, y + FOOTER / 2.0, 3.5, if self.dirty { th.color("palette.accent") } else { fade(muted, 0.5) });
+        text.draw_right(cv, &status, right, base, SIZE, Weight::Regular, muted);
         let mid = right - sw - 24.0;
         let left = if self.readout.is_empty() { self.hint() } else { &self.readout };
         let c = if self.readout.is_empty() { muted } else { th.color("palette.text") };
-        text.draw_fit(cv, left, 12.0, base, 11.0, Weight::Regular, c, (mid - 16.0).max(20.0));
+        let x = self.words_x();
+        text.draw_fit(cv, left, x, base, SIZE, Weight::Regular, c, (mid - x).max(20.0));
     }
 
     fn paint_pane(&self, cv: &mut Canvas, p: Pane) {
@@ -161,10 +161,9 @@ impl Studio {
                 continue;
             }
             match v {
-                V::Strip => {
-                    fill_rect(cv, a.0, a.1, a.2, a.3, fade(th.color("palette.text"), 0.03));
-                    fill_rect(cv, a.0, a.1, a.2, 1.0, line);
-                }
+                V::Strip => parts::side_ground(cv, a),
+                // The names of the tracks stand on the side's ground.
+                V::Arr | V::Lch if a.0 == 0.0 && a.1 <= BAR => parts::side_ground(cv, (a.0, a.1, self.head_w(), a.3)),
                 V::Lch if a.0 > 0.0 => fill_rect(cv, a.0 - 1.0, a.1, 1.0, a.3, line),
                 V::Lch if a.1 > BAR => fill_rect(cv, a.0, a.1 - 1.0, a.2, 1.0, line),
                 V::Insert => {
@@ -203,8 +202,8 @@ impl Studio {
 
     fn paint_over(&self, cv: &mut Canvas) {
         let mut text = self.text.borrow_mut();
-        let acts = self.actions();
-        self.tools.paint_menu(cv, &mut text, &acts, |i| self.fx.get(Hit::MoreRow(i as u8)));
+        let pages = self.pages();
+        self.top.paint_menu(cv, &mut text, &self.fill(&pages), |i| self.fx.get(Hit::MoreRow(i as u8)));
         if let Some((_, m)) = &self.select {
             m.paint(cv, &mut text, |i| self.fx.get(Hit::Row(i as u16 | 0x8000)));
         }
@@ -323,7 +322,7 @@ impl Studio {
                 }
             }
             Kind::Chip { label, on, dot } => {
-                fill_rrect(cv, r.0, r.1, r.2, r.3, 7.0, if *on { fade(accent, 0.18) } else { fade(fg, 0.04 + 0.05 * hover) });
+                fill_rrect(cv, r.0, r.1, r.2, r.3, r.3 / 2.0, if *on { fade(accent, 0.18) } else { fade(fg, 0.04 + 0.05 * hover) });
                 let mut x = r.0 + 9.0;
                 if let Some(d) = dot {
                     fill_circle(cv, x + 3.0, r.1 + r.3 / 2.0, 3.5, track_color(*d));
@@ -409,6 +408,7 @@ impl Studio {
                     }
                 }
             }
+            Kind::Play => IconButton::new(if self.is_sounding() { "ui/stop" } else { "ui/play" }).key().paint(cv, r, hover),
             Kind::LoadBar => {}
         }
     }

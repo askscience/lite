@@ -204,7 +204,10 @@ impl Traveler {
             self.mark(cx, r);
         }
         match took.event {
-            Some(TagEvent::Open) => self.open_tags(cx, None),
+            Some(TagEvent::Open) => {
+                let at = self.rect_of(Hit::Tags).or_else(|| self.strip.bar.area());
+                self.open_tags(cx, at);
+            }
             Some(TagEvent::Apply(t)) => self.use_tag(cx, &t),
             Some(TagEvent::Clear(_)) => self.clear_results(cx),
             Some(TagEvent::Changed) => self.relayout(cx),
@@ -260,6 +263,10 @@ impl Traveler {
                 self.focus_on(cx, Hit::Search);
             }
             Hit::SearchClear => self.clear_results(cx),
+            Hit::Tags => {
+                let r = self.rect_of(Hit::Tags).or_else(|| self.strip.bar.area());
+                self.open_tags(cx, r);
+            }
             Hit::Style => {
                 let r = self.rect_of(Hit::Style).unwrap_or((x, y, 1.0, 1.0));
                 self.menu = Some(ContextMenu::open(&self.text, self.style_entries(), r, (self.w, self.h)));
@@ -290,8 +297,9 @@ impl Traveler {
             }
             Hit::End => self.end_navigation(cx),
             Hit::More => {
-                let acts = self.actions();
-                self.bar.toggle_menu(&self.text, &acts, (self.w, self.h));
+                let pages = self.pages();
+                let fill = self.fill(&pages);
+                self.strip.toggle_menu(&self.text, &fill, (self.w, self.h));
                 self.mark_all(cx);
             }
             Hit::MoreRow(_) | Hit::Map | Hit::Edge => {}
@@ -583,7 +591,7 @@ impl Traveler {
 
     pub fn on_pointer(&mut self, cx: &mut Cx<Self>, ev: Pointer) {
         let at = cx.pointer().map(|p| (p.1, p.2));
-        let free = self.menu.is_none() && self.prompt.is_none() && self.confirm.is_none() && !self.bar.menu_open() && self.hold == Hold::None && !at.is_some_and(|(x, y)| self.ac.contains(x, y));
+        let free = self.menu.is_none() && self.prompt.is_none() && self.confirm.is_none() && !self.strip.bar.menu_open() && self.hold == Hold::None && !at.is_some_and(|(x, y)| self.ac.contains(x, y));
         if self.tags.is_open() || free {
             let took = self.tags.pointer(&self.text, ev, at, (self.w, self.h));
             if self.tags_did(cx, took) {
@@ -711,7 +719,7 @@ impl Traveler {
             }
             return;
         }
-        let h = if self.bar.menu_open() { self.bar.menu_rows().find(|(r, _)| inside(*r, x, y)).map(|(_, i)| Hit::MoreRow(i as u8)) } else { self.hit_at(x, y) };
+        let h = if self.strip.bar.menu_open() { self.strip.bar.menu_rows().find(|(r, _)| inside(*r, x, y)).map(|(_, i)| Hit::MoreRow(i as u8)) } else { self.hit_at(x, y) };
         if self.fx.current() != h {
             self.hover(cx, h);
         }
@@ -732,10 +740,11 @@ impl Traveler {
             }
             return self.mark_all(cx);
         }
-        if self.bar.menu_open() {
-            let acts = self.actions();
-            let pick = self.bar.menu_rows().find(|(r, _)| inside(*r, x, y)).and_then(|(_, i)| self.bar.menu_action(&acts, i));
-            self.bar.close_menu();
+        if self.strip.bar.menu_open() {
+            let pages = self.pages();
+            let fill = self.fill(&pages);
+            let pick = self.strip.bar.menu_rows().find(|(r, _)| inside(*r, x, y)).and_then(|(_, i)| self.strip.menu_action(&fill, i));
+            self.strip.bar.close_menu();
             self.mark_all(cx);
             if let Some(k) = pick {
                 self.press(cx, k, x, y);
@@ -848,7 +857,7 @@ impl Traveler {
             return;
         }
         if key.ctrl && key.letter == Some('f') && self.nav.is_none() {
-            return self.press(cx, if self.search_btn.is_some() { Hit::SearchOpen } else { Hit::Search }, 0.0, 0.0);
+            return self.press(cx, if self.search_r.is_none() { Hit::SearchOpen } else { Hit::Search }, 0.0, 0.0);
         }
         let step = 80.0;
         let mut pan = |me: &mut Self, dx: f32, dy: f32| {
@@ -862,7 +871,7 @@ impl Traveler {
             code::UP => pan(self, 0.0, step),
             code::DOWN => pan(self, 0.0, -step),
             code::ESC => {
-                if self.menu.take().is_some() || self.bar.close_menu().is_some() {
+                if self.menu.take().is_some() || self.strip.bar.close_menu().is_some() {
                     self.mark_all(cx);
                 } else if self.nav.is_some() {
                     self.end_navigation(cx);

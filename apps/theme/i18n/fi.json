@@ -184,5 +184,7 @@
   "lite.theme.key.control.accent_soft": "Hillitty korostustäyttö",
   "lite.theme.key.control.round_hover": "Pyöreä painike hiiren alla",
   "lite.theme.key.control.key_shadow": "Pääpainikkeen varjo",
-  "lite.theme.key.control.menu": "Valikot"
+  "lite.theme.key.control.menu": "Valikot",
+  "lite.theme.reset_all": "Kumoa kaikki muutokset",
+  "common.back": "Takaisin"
 }

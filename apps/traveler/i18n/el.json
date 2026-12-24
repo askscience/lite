@@ -151,5 +151,6 @@
   "lite.traveler.months": "Ιαν,Φεβ,Μαρ,Απρ,Μαΐ,Ιουν,Ιουλ,Αυγ,Σεπ,Οκτ,Νοε,Δεκ",
   "lite.traveler.ago.minutes": "πριν από {n} λ.",
   "lite.traveler.ago.hours": "πριν από {n} ώ.",
-  "lite.traveler.ago.days": "πριν από {n} ημ."
+  "lite.traveler.ago.days": "πριν από {n} ημ.",
+  "plugin.traveler.explore.categories": "Κατηγορίες"
 }

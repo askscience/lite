@@ -104,5 +104,6 @@
   "plugin.tasks.widget.unavailable": "Ülesanded pole saadaval",
   "plugin.tasks.date.weekdays": "E,T,K,N,R,L,P",
   "plugin.tasks.date.months": "jaan ,veebr,märts,apr  ,mai  ,juuni,juuli,aug  ,sept ,okt  ,nov  ,dets ",
-  "plugin.tasks.date.date": "{weekday} {day} {month}"
+  "plugin.tasks.date.date": "{weekday} {day} {month}",
+  "common.back": "Tagasi"
 }

@@ -104,5 +104,6 @@
   "plugin.tasks.widget.unavailable": "Attività non disponibili",
   "plugin.tasks.date.weekdays": "lun,mar,mer,gio,ven,sab,dom",
   "plugin.tasks.date.months": "gen,feb,mar,apr,mag,giu,lug,ago,set,ott,nov,dic",
-  "plugin.tasks.date.date": "{weekday} {day} {month}"
+  "plugin.tasks.date.date": "{weekday} {day} {month}",
+  "common.back": "Indietro"
 }

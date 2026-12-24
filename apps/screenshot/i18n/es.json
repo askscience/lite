@@ -85,5 +85,6 @@
   "plugin.screenshot.widget.shot.name": "Captura de pantalla",
   "plugin.screenshot.widget.shot.description": "Captura toda la pantalla, una zona o una ventana, y abre la última captura",
   "plugin.screenshot.widget.open": "Abrir en Captura de pantalla",
-  "plugin.screenshot.widget.smallButton": "Botón en el tamaño más pequeño"
+  "plugin.screenshot.widget.smallButton": "Botón en el tamaño más pequeño",
+  "common.back": "Atrás"
 }
