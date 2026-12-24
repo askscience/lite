@@ -158,6 +158,7 @@ pub mod ruler;
 pub mod screenmap;
 pub mod recents;
 pub mod scroll;
+pub mod slide;
 pub mod sidecolumn;
 pub mod sprites;
 pub mod stepgrid;

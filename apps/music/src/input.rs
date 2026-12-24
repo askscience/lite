@@ -211,7 +211,7 @@ impl Music {
                 } else if self.lay.rail.2 > 0.0 && self.side.wheel(x, y, dy) {
                     cx.mark_area(self.id, self.lay.rail);
                 } else if inside(self.lay.body, x, y) && self.scroll.by(dy) {
-                    self.mark_page(cx);
+                    self.mark_scrolled(cx);
                 }
             }
             _ => {}
@@ -1218,13 +1218,13 @@ impl Music {
             code::PAGE_DOWN | code::DOWN => {
                 let d = if k.code == code::DOWN { 60.0 } else { self.lay.body.3 * 0.9 };
                 if self.scroll.by(d) {
-                    self.mark_page(cx);
+                    self.mark_scrolled(cx);
                 }
             }
             code::PAGE_UP | code::UP => {
                 let d = if k.code == code::UP { 60.0 } else { self.lay.body.3 * 0.9 };
                 if self.scroll.by(-d) {
-                    self.mark_page(cx);
+                    self.mark_scrolled(cx);
                 }
             }
             _ => {
@@ -1320,7 +1320,7 @@ impl Music {
             }
             "scroll" => {
                 if self.scroll.by(arg.parse().unwrap_or(400.0)) {
-                    self.mark_page(cx);
+                    self.mark_scrolled(cx);
                 }
             }
             "click" | "rclick" => {

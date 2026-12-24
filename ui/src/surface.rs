@@ -186,11 +186,20 @@ pub struct Surface {
     budget: motion::Budget,
     /// The buffer on screen, as its place in `bufs`.
     front: Option<usize>,
+    /// The parts that scrolled since the last frame ([`crate::slide`]).
+    slides: Vec<Slide>,
+}
+
+/// A part that scrolled: its view, how far it is now, the rows inside the card's corners.
+struct Slide {
+    view: R,
+    offset: f32,
+    rows: (f32, f32),
 }
 
 impl Surface {
     pub fn new(wl: WlSurface) -> Surface {
-        Surface { wl, w: 0, h: 0, s: 1.0, dw: 0, dh: 0, viewport: None, told: (1, (0, 0)), last: None, back: Vec::new(), scratch: Vec::new(), bufs: Vec::new(), damage: Vec::new(), frame: FrameFlag::default(), abgr: zero_copy(), alpha: None, mapped: false, pace: false, stage: motion::Stage::default(), turn: None, budget: motion::Budget::default(), front: None }
+        Surface { wl, w: 0, h: 0, s: 1.0, dw: 0, dh: 0, viewport: None, told: (1, (0, 0)), last: None, back: Vec::new(), scratch: Vec::new(), bufs: Vec::new(), damage: Vec::new(), frame: FrameFlag::default(), abgr: zero_copy(), alpha: None, mapped: false, pace: false, stage: motion::Stage::default(), turn: None, budget: motion::Budget::default(), front: None, slides: Vec::new() }
     }
 
     pub fn size(&self) -> (u32, u32) {
@@ -286,6 +295,39 @@ impl Surface {
         }
     }
 
+    /// The part `view` scrolls and is `offset` far now: repaints it, moving what it shows
+    /// already. `rows`: from where to where the card has no round corners.
+    pub(crate) fn scroll(&mut self, view: R, offset: f32, rows: (f32, f32)) {
+        self.slides.retain(|s| s.view != view);
+        self.slides.push(Slide { view, offset, rows });
+    }
+
+    /// Moves in the back buffer what scrolled, and marks what is left to paint. What must
+    /// be painted whole is marked whole. Returns the areas that moved.
+    fn slide(&mut self) -> Vec<(IRect, R, f32)> {
+        let mut moved = Vec::new();
+        for Slide { view, offset, rows } in std::mem::take(&mut self.slides) {
+            let size = (self.dw, self.dh);
+            let step = self.stage.pane(view).and_then(|p| {
+                let fixed = self.stage.fixed_over(view)?;
+                crate::slide::step(p, offset, self.s, size, rows, &fixed, &self.damage)
+            });
+            let Some(step) = step else {
+                self.invalidate(view);
+                continue;
+            };
+            crate::slide::shift(&mut self.back, self.dw as usize * 4, step.area, step.up);
+            self.stage.slide(view, step.up as f32 / self.s);
+            if step.up != 0 {
+                moved.push((step.area, view, offset));
+            }
+            for d in step.paint {
+                add_area(&mut self.damage, d);
+            }
+        }
+        moved
+    }
+
     pub fn invalidate_all(&mut self) {
         if self.dw > 0 && self.dh > 0 {
             self.damage.clear();
@@ -333,7 +375,7 @@ impl Surface {
 
     /// Whether something waits to be painted.
     pub fn dirty(&self) -> bool {
-        !self.damage.is_empty() || self.turn.is_some()
+        !self.damage.is_empty() || !self.slides.is_empty() || self.turn.is_some()
     }
 
     /// Whether a picture has been attached (the surface is on screen).
@@ -445,6 +487,7 @@ impl Surface {
         let w = self.dw;
         let Some(idx) = self.free_buffer(shm, qh) else { return false };
         let t0 = trace().then(std::time::Instant::now);
+        let moved = if self.slides.is_empty() { Vec::new() } else { self.slide() };
         let mut areas = std::mem::take(&mut self.damage);
         // A wide area costs less painted as full rows: no scratch copy.
         for d in &mut areas {
@@ -463,10 +506,23 @@ impl Surface {
             for d in &merged {
                 self.paint_area(*d, &mut paint);
             }
+            // Painted as far as it was asked for, or it is painted whole.
+            for (area, view, offset) in &moved {
+                if !motion::shows(*view, *offset) {
+                    self.paint_area(*area, &mut paint);
+                }
+            }
+            if !moved.is_empty() && crate::slide::check() {
+                self.compare(&mut paint);
+            }
             motion::leave(&mut self.stage);
             if let Some(plan) = self.stage.end(&merged, self.s, (self.w as f32, self.h as f32)) {
                 self.begin_turn(plan, &merged);
             }
+        }
+        // What moved is new on the screen as well.
+        for (d, ..) in moved {
+            add_area(&mut merged, d);
         }
         let now = crate::anim::now();
         // A frame of a motion changes its area whole; its last one is the picture itself.
@@ -586,6 +642,18 @@ impl Surface {
         }
         let before = keep(area);
         self.turn = Some(motion::Turn::new(plan, area, before, &ground, self.s, crate::anim::now()));
+    }
+
+    /// Paints the whole surface as well and says what differs from the back buffer.
+    fn compare(&mut self, paint: &mut impl FnMut(&mut Canvas)) {
+        let len = self.dw as usize * self.dh as usize * 4;
+        let kept = self.back.clone();
+        self.paint_area(IRect::full(self.dw, self.dh), paint);
+        match crate::slide::differ(&kept[..len], &self.back[..len], self.dw) {
+            Some((n, r)) => eprintln!("lite-ui: moved frame differs in {n} pixels, {}x{}+{}+{}", r.w, r.h, r.x, r.y),
+            None => eprintln!("lite-ui: moved frame is the same"),
+        }
+        self.back = kept;
     }
 
     fn paint_area(&mut self, d: IRect, paint: &mut impl FnMut(&mut Canvas)) {

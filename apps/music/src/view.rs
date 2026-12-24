@@ -701,6 +701,7 @@ fn paint_body(p: &mut Music, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>, want: &m
     if body.2 < 1.0 || body.3 < 1.0 {
         return;
     }
+    p.scroll.pane(cv, body);
     let items = body_items(p);
     let open = open_body(p);
     for (r, h) in &items {
