@@ -114,5 +114,6 @@
   "plugin.recorder.widget.play": "De laatste opname afspelen",
   "plugin.recorder.widget.open": "Openen in Recorder",
   "plugin.recorder.widget.untitled": "Spraakmemo",
-  "plugin.recorder.widget.last": "Laatste opname"
+  "plugin.recorder.widget.last": "Laatste opname",
+  "recorder.back": "Terug"
 }

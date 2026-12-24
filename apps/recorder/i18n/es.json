@@ -114,5 +114,6 @@
   "plugin.recorder.widget.play": "Reproducir la última grabación",
   "plugin.recorder.widget.open": "Abrir en Grabadora",
   "plugin.recorder.widget.untitled": "Nota de voz",
-  "plugin.recorder.widget.last": "Última grabación"
+  "plugin.recorder.widget.last": "Última grabación",
+  "recorder.back": "Atrás"
 }

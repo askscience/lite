@@ -25,10 +25,13 @@ use lite_ui::overlay::Modal;
 use lite_ui::richtext::{self, Block, Doc, Layout, Span, Style};
 use lite_ui::scroll::Scroll;
 use lite_ui::textarea::{TaEvent, TaStyle, TextArea};
-use lite_ui::{editorial, feedback, inside, theme, Canvas, Text, Weight, R};
+use lite_ui::{feedback, inside, theme, Canvas, Text, Weight, R};
 
 use crate::model::AccountInfo;
 use crate::{icons, t};
+
+/// Starts a label that names a part of the form.
+const SECTION: char = '\u{1}';
 
 /// The providers of the form: the core's presets, then any other.
 pub const PROVIDERS: [&str; 8] = ["gmail", "outlook", "yahoo", "icloud", "zoho", "fastmail", "proton", "custom"];
@@ -285,7 +288,7 @@ impl AccountForm {
         let fh = field::CONTROL_H;
         let section = |y: &mut f32, key: &'static str, labels: &mut Vec<(f32, f32, String, bool)>| {
             *y += 6.0;
-            labels.push((0.0, *y + 11.0, t_upper(key), false));
+            labels.push((0.0, *y + 11.0, t_section(key), false));
             *y += 22.0;
         };
         section(&mut y, "plugin.mail.form.section.account", &mut labels);
@@ -508,8 +511,8 @@ impl AccountForm {
         for (x, y, s, title) in &self.labels {
             if *title {
                 text.draw_fit(cv, s, o.0 + x, (o.1 + y).round(), 15.0, Weight::Medium, fg, self.width);
-            } else if s.chars().all(|c| !c.is_lowercase()) {
-                editorial::eyebrow(cv, text, o.0 + x, (o.1 + y).round(), s, None);
+            } else if let Some(s) = s.strip_prefix(SECTION) {
+                text.draw(cv, s, o.0 + x, (o.1 + y).round(), 12.5, Weight::Bold, th.accent_ink());
             } else {
                 text.draw_fit(cv, s, o.0 + x, (o.1 + y).round(), field::LABEL_SIZE, Weight::Medium, fg, self.width - x);
             }
@@ -568,8 +571,8 @@ impl AccountForm {
     }
 }
 
-fn t_upper(key: &'static str) -> String {
-    t(key).to_uppercase()
+fn t_section(key: &'static str) -> String {
+    format!("{SECTION}{}", t(key))
 }
 
 // ---------- The Mail accounts card ----------
@@ -756,7 +759,7 @@ impl Manager {
         let b = self.modal.body;
         let (ox, oy) = self.origin();
         clipped(cv, b, |cv| {
-            editorial::eyebrow(cv, text, ox, (oy + 11.0).round(), &t("plugin.mail.settings.kicker").to_uppercase(), None);
+            text.draw(cv, t("plugin.mail.settings.kicker"), ox, (oy + 11.0).round(), 12.5, Weight::Bold, th.accent_ink());
             text.draw_fit(cv, t("plugin.mail.settings.subtitle"), ox, (oy + 36.0).round(), 13.0, Weight::Regular, muted, b.2);
             if self.accounts.is_empty() {
                 text.draw(cv, t("plugin.mail.settings.noAccounts"), ox, (oy + self.rows_y + 28.0).round(), 13.0, Weight::Regular, muted);

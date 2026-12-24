@@ -93,5 +93,6 @@
   "store.notify.more.one": "{names} i još {count}",
   "store.notify.more.other": "{names} i još {count}",
   "store.auth.noAgent": "Upit za lozinku nije pokrenut pa ništa nije promijenjeno. Odjavite se i ponovno prijavite, zatim pokušajte ponovno.",
-  "store.auth.timeout": "Lozinka nije unesena na vrijeme pa ništa nije promijenjeno."
+  "store.auth.timeout": "Lozinka nije unesena na vrijeme pa ništa nije promijenjeno.",
+  "store.back": "Natrag"
 }

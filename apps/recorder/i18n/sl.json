@@ -114,5 +114,6 @@
   "plugin.recorder.widget.play": "Predvajaj zadnji posnetek",
   "plugin.recorder.widget.open": "Odpri v Snemalniku",
   "plugin.recorder.widget.untitled": "Glasovni zapisek",
-  "plugin.recorder.widget.last": "Zadnji posnetek"
+  "plugin.recorder.widget.last": "Zadnji posnetek",
+  "recorder.back": "Nazaj"
 }

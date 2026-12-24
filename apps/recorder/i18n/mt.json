@@ -114,5 +114,6 @@
   "plugin.recorder.widget.play": "Indaqq l-aħħar reġistrazzjoni",
   "plugin.recorder.widget.open": "Iftaħ fir-Reġistratur",
   "plugin.recorder.widget.untitled": "Nota bil-vuċi",
-  "plugin.recorder.widget.last": "L-aħħar reġistrazzjoni"
+  "plugin.recorder.widget.last": "L-aħħar reġistrazzjoni",
+  "recorder.back": "Lura"
 }

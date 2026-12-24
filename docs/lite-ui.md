@@ -648,7 +648,8 @@ The top floats, so a page with no head starts at `top::H` (54 px).
 `eyebrow`, `title` (`title_size` 0: 40 px, 34 up to 960 px wide), `figure` (a large light
 figure and its unit, instead of the title), `sub`, `extra` (room for something of the app's
 between the texts and the actions, at `head.extra`), `actions` (`HeadAction::Key` first, or
-`Pill` where the icon alone does not say it; then `Round`), `min_height`. The head is as tall as
+`Pill` where the icon alone does not say it; then `Round`), `min_height`. `head.texts()` is
+where the texts begin, for something of the app's over them (the icon of an app). The head is as tall as
 its texts need, at least 330 px (280 up to 960 px wide). `head.actions` has the rectangles, from the
 head's top.
 

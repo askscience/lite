@@ -114,5 +114,6 @@
   "plugin.recorder.widget.play": "Prehrať poslednú nahrávku",
   "plugin.recorder.widget.open": "Otvoriť v Diktafóne",
   "plugin.recorder.widget.untitled": "Hlasová poznámka",
-  "plugin.recorder.widget.last": "Posledná nahrávka"
+  "plugin.recorder.widget.last": "Posledná nahrávka",
+  "recorder.back": "Späť"
 }

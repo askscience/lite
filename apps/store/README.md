@@ -9,13 +9,14 @@ agent and what each distribution needs, is [docs/store.md](../../docs/store.md).
 ## Parts
 
 - `src/main.rs`: the window (pages, tabs, input, messages, command line).
-- `src/view.rs`: painting: header, notices, home, lists, search, app page,
-  Updates, the screenshot viewer.
+- `src/view.rs`: painting: the top with the strip of pages, the heads (today's
+  app, an app's page, Updates), notices, shelves, lists, search, the
+  screenshot viewer.
 - `src/worker.rs`: the thread that owns the backend and the index: search,
   details, operations with progress and cancel, adding Lite's repository,
   fetching Lite's catalogue.
 - `src/images.rs`: icons and screenshots, fetched and decoded on a thread,
-  cached on disk (640 px wide at most, 60 MB) and in memory (8 MB).
+  cached on disk (1000 px wide at most, 60 MB) and in memory (8 MB).
 - `src/mcp.rs`: `lite-store --mcp`.
 - `core/` (`lite-store-core`): the D-Bus client, the PackageKit, apk-polkit-rs
   and per-user backends, the AppStream readers (XML, DEP-11), the on-disk
@@ -27,10 +28,9 @@ agent and what each distribution needs, is [docs/store.md](../../docs/store.md).
 
 ## Narrow windows
 
-Under 700 px the tabs show icons only, the search field becomes a button that
-opens a search row under the header, the content is one column and the app
-page stacks its buttons; Back (and Escape) walks back through the pages of each
-tab.
+The top is lite-ui's: what does not fit goes into More, the search field opens
+over it, the content is one column and an app's facts go under its description;
+Back (and Escape) walks back through the pages of each tab.
 
 ## Command line and messages
 

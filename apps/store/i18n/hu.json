@@ -93,5 +93,6 @@
   "store.notify.more.one": "{names} és még {count}",
   "store.notify.more.other": "{names} és még {count}",
   "store.auth.noAgent": "A jelszókérő nem fut, ezért semmi sem változott. Jelentkezzen ki, majd be, és próbálja újra.",
-  "store.auth.timeout": "A jelszót nem adták meg időben, ezért semmi sem változott."
+  "store.auth.timeout": "A jelszót nem adták meg időben, ezért semmi sem változott.",
+  "store.back": "Vissza"
 }

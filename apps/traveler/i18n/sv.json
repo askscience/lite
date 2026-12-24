@@ -151,5 +151,6 @@
   "lite.traveler.months": "jan,feb,mar,apr,maj,jun,jul,aug,sep,okt,nov,dec",
   "lite.traveler.ago.minutes": "för {n} min sedan",
   "lite.traveler.ago.hours": "för {n} tim sedan",
-  "lite.traveler.ago.days": "för {n} dagar sedan"
+  "lite.traveler.ago.days": "för {n} dagar sedan",
+  "plugin.traveler.explore.categories": "Kategorier"
 }

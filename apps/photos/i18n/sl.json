@@ -267,5 +267,6 @@
   "plugin.photos.widget.yearsAgo.one": "Lani",
   "plugin.photos.widget.yearsAgo.other": "Pred {n} leti",
   "lite.background.set": "Nastavi kot ozadje",
-  "settings.appearance.background.updated": "Slika ozadja posodobljena"
+  "settings.appearance.background.updated": "Slika ozadja posodobljena",
+  "lite.photos.filters": "Filtri"
 }

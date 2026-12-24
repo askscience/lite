@@ -151,5 +151,6 @@
   "lite.traveler.months": "jan,feb,mrt,apr,mei,jun,jul,aug,sep,okt,nov,dec",
   "lite.traveler.ago.minutes": "{n} min geleden",
   "lite.traveler.ago.hours": "{n} uur geleden",
-  "lite.traveler.ago.days": "{n} dagen geleden"
+  "lite.traveler.ago.days": "{n} dagen geleden",
+  "plugin.traveler.explore.categories": "Categorieën"
 }

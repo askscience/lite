@@ -93,5 +93,6 @@
   "store.notify.more.one": "{names} ja {count} muuta",
   "store.notify.more.other": "{names} ja {count} muuta",
   "store.auth.noAgent": "Salasanakysely ei ole käynnissä, joten mitään ei muutettu. Kirjaudu ulos ja takaisin sisään ja yritä sitten uudelleen.",
-  "store.auth.timeout": "Salasanaa ei annettu ajoissa, joten mitään ei muutettu."
+  "store.auth.timeout": "Salasanaa ei annettu ajoissa, joten mitään ei muutettu.",
+  "store.back": "Takaisin"
 }

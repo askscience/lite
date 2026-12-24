@@ -267,5 +267,6 @@
   "plugin.photos.widget.yearsAgo.one": "Is-sena l-oħra",
   "plugin.photos.widget.yearsAgo.other": "{n} snin ilu",
   "lite.background.set": "Issettja bħala sfond",
-  "settings.appearance.background.updated": "L-immaġni tal-isfond ġiet aġġornata"
+  "settings.appearance.background.updated": "L-immaġni tal-isfond ġiet aġġornata",
+  "lite.photos.filters": "Filtri"
 }

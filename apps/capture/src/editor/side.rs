@@ -11,7 +11,7 @@ use lite_ui::column::{Column, Ink, FIELD_H, PAD};
 use lite_ui::media::{self as cards, Shape};
 use lite_ui::textarea::{TaStyle, TextArea};
 use lite_ui::timeline::{self, timecode};
-use lite_ui::{i18n, swatches, theme, Canvas, Text, R};
+use lite_ui::{i18n, swatches, Canvas, Text, R};
 use serde_json::json;
 
 use super::load::{Made, Want, STRIP};
@@ -728,13 +728,6 @@ impl Editor {
     }
 
     pub(super) fn paint_side(&self, cv: &mut Canvas, text: &mut Text, fx: &impl Fn(Ed) -> f32) {
-        let r = self.lay.side;
-        let line = theme::current().color("control.separator");
-        if self.lay.narrow {
-            lite_ui::canvas::fill_rect(cv, r.0, r.1, r.2, 1.0, line);
-        } else {
-            lite_ui::canvas::fill_rect(cv, r.0, self.lay.stage_box.1 - 10.0, 1.0, r.1 + r.3 - self.lay.stage_box.1 + 10.0, line);
-        }
         self.col.paint(cv, text, fx, |cv, text, k, r| match k {
             Ed::Write(f) => {
                 if let Some(a) = self.fields.get(f) {

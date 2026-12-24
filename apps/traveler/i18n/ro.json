@@ -151,5 +151,6 @@
   "lite.traveler.months": "ian,feb,mar,apr,mai,iun,iul,aug,sep,oct,nov,dec",
   "lite.traveler.ago.minutes": "acum {n} min.",
   "lite.traveler.ago.hours": "acum {n} h",
-  "lite.traveler.ago.days": "acum {n} zile"
+  "lite.traveler.ago.days": "acum {n} zile",
+  "plugin.traveler.explore.categories": "Categorii"
 }

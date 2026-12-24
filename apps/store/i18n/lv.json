@@ -93,5 +93,6 @@
   "store.notify.more.one": "{names} un vēl {count}",
   "store.notify.more.other": "{names} un vēl {count}",
   "store.auth.noAgent": "Paroles uzvedne nedarbojas, tāpēc nekas netika mainīts. Izrakstieties un pierakstieties vēlreiz, tad mēģiniet vēlreiz.",
-  "store.auth.timeout": "Parole netika ievadīta laikā, tāpēc nekas netika mainīts."
+  "store.auth.timeout": "Parole netika ievadīta laikā, tāpēc nekas netika mainīts.",
+  "store.back": "Atpakaļ"
 }

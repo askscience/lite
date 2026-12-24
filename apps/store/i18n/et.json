@@ -93,5 +93,6 @@
   "store.notify.more.one": "{names} ja veel {count}",
   "store.notify.more.other": "{names} ja veel {count}",
   "store.auth.noAgent": "Paroolipäring ei tööta, seega midagi ei muudetud. Logi välja ja uuesti sisse ning proovi siis uuesti.",
-  "store.auth.timeout": "Parooli ei antud õigel ajal, seega midagi ei muudetud."
+  "store.auth.timeout": "Parooli ei antud õigel ajal, seega midagi ei muudetud.",
+  "store.back": "Tagasi"
 }

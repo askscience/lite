@@ -214,5 +214,6 @@
   "plugin.mail.date.months": "jan,feb,mar,apr,maj,jun,jul,avg,sep,okt,nov,dec",
   "plugin.mail.date.short": "{day}. {month}",
   "plugin.mail.date.year": "{day}. {month} {year}",
-  "plugin.mail.date.full": "{day}. {month} {year}, {time}"
+  "plugin.mail.date.full": "{day}. {month} {year}, {time}",
+  "mail.back": "Nazaj"
 }

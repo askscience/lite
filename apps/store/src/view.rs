@@ -1,5 +1,6 @@
-//! Painting: the header (tabs, search), the pages (home, lists, the app
-//! page), the screenshot viewer, the confirmation and the toast. Hits are
+//! Painting: the top (its pages, the search), the pages (home with today's app as its
+//! head, lists, the app page with its screenshot as its head), the screenshot viewer, the
+//! confirmation and the toast. Hits are
 //! recorded while painting, in window coordinates.
 
 use lite_store_core::backend::{self, Kind, Stage};
@@ -9,16 +10,40 @@ use lite_ui::button::{tool_button, Button, ButtonKind};
 use lite_ui::canvas::{clipped, fill_rect, fill_rrect, Canvas};
 use lite_ui::color::fade;
 use lite_ui::field::search_bar;
-use lite_ui::media::{self, HeroItem};
+use lite_ui::compact::Action;
+use lite_ui::head::{self, Content, HeadAction};
+use lite_ui::media;
 use lite_ui::tiny_skia::Color;
-use lite_ui::{card, chrome, feedback, i18n, icon, icons, imageview, overlay, panes, tabs, theme, widgets, Weight, R};
+use lite_ui::tint::Tint;
+use lite_ui::top::{self, Fill, Mini};
+use lite_ui::{data, feedback, i18n, icon, icons, imageview, overlay, parts, theme, widgets, Weight, R};
 
 use crate::worker::OpKind;
-use crate::{human_size, Hit, Page, Store, Target, HEADER, SEARCH_ROW, UPDATES};
+use crate::{human_size, Hit, Page, Store, Target, UPDATES};
 
-const ROW_H: f32 = 68.0;
+const ROW_H: f32 = 64.0;
 const CARD_H: f32 = 150.0;
-const TEXT: f32 = 13.5;
+/// The least width of a row in a list, and the space between two.
+const LIST_MIN: f32 = 330.0;
+const LIST_GAP: f32 = 26.0;
+/// The head of the featured app, of an app's page, and of the updates.
+const HERO_H: f32 = 380.0;
+const APP_H: f32 = 340.0;
+const PLAIN_H: f32 = 190.0;
+/// The icon over the texts of a head.
+pub const HEAD_ICON: u32 = 72;
+/// The app's own tint, where there is no picture.
+pub const OWN: Tint = Tint::new(265.0, 0.05);
+/// The facts stand beside the description from this width on.
+const TWO_COLUMNS: f32 = 860.0;
+
+pub type Pages<'a> = [(Hit, &'a str, &'a str); 3];
+
+/// The strip of the top.
+pub fn pages<'a>(names: &'a [&'static str; 3]) -> Pages<'a> {
+    let icons = ["ui/home", "ui/check", "ui/download"];
+    std::array::from_fn(|i| (Hit::Tab(i as u8), names[i], icons[i]))
+}
 
 /// The glyph of each catalogue category (index::CATEGORIES order).
 pub const CAT_ICONS: [&str; 10] = ["ui/video", "ui/keyboard", "ui/book", "ui/trophy", "ui/brush", "ui/globe", "ui/doc", "ui/scientific", "ui/settings", "ui/calculator"];
@@ -59,25 +84,62 @@ fn catalog_command(distro: &str) -> Option<&'static str> {
     })
 }
 
+/// The ground and the glyph of an app with no icon.
+fn icon_tile(cv: &mut Canvas, cx: f32, cy: f32, s: f32) {
+    let t = theme::current();
+    fill_rrect(cv, cx - s / 2.0, cy - s / 2.0, s, s, (s * 0.22).round(), t.color("palette.soft2"));
+    icon::draw(cv, "ui/puzzle", cx, cy, (s * 0.5).round(), t.color("palette.muted"));
+}
+
 impl Store {
-    fn pad(&self) -> f32 {
-        if self.compact {
-            12.0
-        } else {
-            24.0
+    /// The content's column.
+    fn column(&self) -> (f32, f32) {
+        let pad = parts::page_pad(self.w);
+        (pad, (self.w - 2.0 * pad).max(1.0))
+    }
+
+    pub fn page_names(&self) -> [&'static str; 3] {
+        [i18n::t("store.tabExplore"), i18n::t("store.tabInstalled"), i18n::t("store.tabUpdates")]
+    }
+
+    /// What the top of the window has now.
+    pub fn fill<'a>(&self, pages: &'a Pages<'a>) -> Fill<'a, Hit> {
+        let mut actions = Vec::new();
+        if self.takes_tags() {
+            actions.push(Action::named(Hit::Tags, "ui/filter", i18n::t("store.categories")).active(self.tags.is_open()));
+        }
+        if self.tab != UPDATES {
+            actions.push(Action::named(Hit::CheckUpdates, "ui/refresh", i18n::t("store.checkUpdates")).disabled(self.busy()).in_menu());
+        }
+        Fill {
+            pages,
+            page: self.tab,
+            back: (!self.stacks[self.tab].is_empty()).then(|| (Hit::Back, i18n::t("store.back"))),
+            search: Some((Hit::Search, i18n::t("store.search"))),
+            searching: self.searching(),
+            actions,
+            ..Fill::default()
         }
     }
 
-    /// The content column: centered, at most 1080 px wide.
-    fn column(&self) -> (f32, f32) {
-        let w = (self.w - 2.0 * self.pad()).min(1080.0);
-        (((self.w - w) / 2.0).round(), w)
+    /// What is open, for the bar of a scrolled page.
+    fn page_name(&self) -> String {
+        match self.page() {
+            Page::Home => self.about.entry.and_then(|i| self.index.as_ref().map(|ix| ix.entries[i].name.clone())).unwrap_or_default(),
+            Page::InstalledList => i18n::t("store.tabInstalled").to_string(),
+            Page::UpdatesList => i18n::t("store.tabUpdates").to_string(),
+            Page::Category(c) => i18n::tn("store.cat", CATEGORIES[c as usize % CATEGORIES.len()].0).to_string(),
+            Page::Lite => i18n::t("store.liteApps").to_string(),
+            Page::Search => i18n::t("store.results").to_string(),
+            Page::App(t) => self.display_name(&t),
+        }
     }
 
     /// A hit inside the scrolled body (clipped to it).
     fn hit_body(&mut self, r: R, h: Hit) {
         let b = self.body();
-        let top = r.1.max(b.1);
+        // Under the bar of a scrolled page there is nothing to press.
+        let top = r.1.max(if self.barred { top::H } else { b.1 });
         let bottom = (r.1 + r.3).min(b.1 + b.3);
         if bottom > top {
             self.hits.push(((r.0, top, r.2, bottom - top), h));
@@ -88,25 +150,28 @@ impl Store {
         let t = theme::current();
         lite_ui::glass::fill_window(cv, t.color("palette.panel"));
         self.hits.clear();
+        self.look_up();
+        self.barred = top::scrolled(self.scroll.offset());
         let body = self.body();
         let off = self.scroll.offset();
         let mut content = 0.0;
-        // Over Explore's pages, a line with the category in use and the pinned
-        // ones; nothing when there is none.
-        let active = self.active_tags();
+        // Over Explore's pages, a line with the pinned categories (see `tags_row`); the page
+        // says which one is open.
+        let active = self.active_tags().into_iter().filter(|t| self.tags.pins.has(&t.id)).collect();
         self.tags.set_active(active);
-        let row = if self.takes_tags() { self.tags.row_h() } else { 0.0 };
-        let (x, w) = self.column();
-        self.tags.place(&self.text, (x, body.1 + 10.0 - off, if row > 0.0 { w } else { 0.0 }, row));
-        self.tags.view = body;
+        self.tags.place(&self.text, (0.0, 0.0, 0.0, 0.0));
+        self.tags.view = if self.barred { (0.0, top::H, self.w, (self.h - top::H).max(0.0)) } else { body };
         clipped(cv, body, |cv| {
-            self.tags.paint_row(cv, &mut self.text);
-            let top = if row > 0.0 { row + 4.0 } else { 0.0 };
-            content = self.paint_page(cv, body.1 + top - off) + off - body.1;
+            if !matches!(self.page(), Page::Home | Page::App(_) | Page::UpdatesList) {
+                head::tone_down(cv, (0.0, -off, self.w, 280.0));
+            }
+            content = self.paint_page(cv, -off) + off;
         });
-        self.scroll.layout(content + 24.0, body.3);
-        self.scroll.paint_bar(cv, body);
-        self.paint_header(cv);
+        self.scroll.layout(content + if self.compact { 24.0 } else { 30.0 }, body.3);
+        if self.scroll.scrolls() {
+            self.scroll.paint_bar(cv, (0.0, top::H, self.w, (self.h - top::H).max(0.0)));
+        }
+        self.paint_top(cv);
         self.tags.paint_menu(cv, &mut self.text);
         if let Some((i, k)) = self.viewer {
             self.paint_viewer(cv, i, k);
@@ -121,74 +186,88 @@ impl Store {
         self.toast.paint(cv, &mut self.text);
     }
 
-    // ---------- Header ----------
+    // ---------- The top ----------
 
-    fn paint_header(&mut self, cv: &mut Canvas) {
-        let t = theme::current();
-        let c = th();
-        fill_rect(cv, 0.0, 0.0, self.w, HEADER, t.color("palette.panel"));
-        let mut x = chrome::INSET;
-        let cy = HEADER / 2.0;
-        if !self.stacks[self.tab].is_empty() {
-            panes::back_button(cv, x + panes::BACK / 2.0, cy, self.fx.get(Hit::Back));
-            self.hits.push(((x, cy - panes::BACK / 2.0, panes::BACK, panes::BACK), Hit::Back));
-            x += panes::BACK + 8.0;
-        }
-        let labels = [i18n::t("store.tabExplore"), i18n::t("store.tabInstalled"), i18n::t("store.tabUpdates")];
-        let tl = [
-            tabs::Tab { label: labels[0], icon: icons::home },
-            tabs::Tab { label: labels[1], icon: icons::check },
-            tabs::Tab { label: labels[2], icon: icons::download },
-        ];
-        let search_w = if self.compact { 40.0 } else { (self.w * 0.3).clamp(200.0, 300.0) };
-        // The tags button: before the search.
-        let tags_w = lite_ui::pinned::BUTTON + 2.0;
-        let room = (self.w - x - search_w - tags_w - 24.0).max(120.0);
-        let tw = if self.compact { room.min(3.0 * 46.0) } else { room.min(380.0) };
-        let tr = (x, cy - 17.0, tw, 34.0);
-        let shown = tabs::labels_shown(&self.text, tr, &tl, self.compact);
+    fn paint_top(&mut self, cv: &mut Canvas) {
+        let names = self.page_names();
+        let pages = pages(&names);
+        let mut top = std::mem::take(&mut self.top);
+        let fill = self.fill(&pages);
+        top.layout(&self.text, self.w, &fill);
+        self.hits.extend(top.hits().map(|(r, k)| (r, k.unwrap_or(Hit::More))));
+        let bar = self.barred;
+        let title = if bar { self.page_name() } else { String::new() };
+        let icon = self.about.entry.filter(|_| bar).and_then(|i| self.index.as_ref().map(|ix| ix.entries[i].icon.clone()));
+        let side = top::MINI_PX as u32;
+        let picture = icon.and_then(|src| self.images.as_mut().and_then(|im| im.get((src, side, side, 0))));
+        let mini = (!title.is_empty()).then_some(Mini { picture: picture.as_deref(), title: &title });
         let fx = &self.fx;
-        tabs::paint(cv, &mut self.text, tr, &tl, self.tab, shown, |i| fx.get(Hit::Tab(i as u8)));
-        for i in 0..3 {
-            self.hits.push((tabs::rect(tr, 3, i), Hit::Tab(i as u8)));
-        }
-        // The number of updates on the Updates tab.
-        if !self.updates.is_empty() {
-            let r = tabs::rect(tr, 3, UPDATES);
+        top.paint(cv, &mut self.text, &fill, mini, bar, |h| fx.get(h), fx.get(Hit::More));
+        // The number of updates, on their page of the strip.
+        if let (Some(r), false) = (top.rect_of(Hit::Tab(UPDATES as u8)), self.updates.is_empty()) {
+            let t = theme::current();
             let n = self.updates.len().min(99).to_string();
-            let bw = self.text.width(&n, 11.0, Weight::Medium) + 10.0;
-            let (bx, by) = (r.0 + r.2 - bw - 2.0, r.1 - 4.0);
-            fill_rrect(cv, bx, by, bw.max(16.0), 16.0, 8.0, c.accent);
-            self.text.draw_center(cv, &n, bx + bw.max(16.0) / 2.0, by + 12.0, 11.0, Weight::Medium, t.color("palette.on_accent"));
+            let bw = (self.text.width(&n, 11.0, Weight::Bold) + 9.0).max(16.0);
+            let (bx, by) = ((r.0 + r.2 - bw + 4.0).round(), (r.1 - 5.0).round());
+            fill_rrect(cv, bx, by, bw, 16.0, 8.0, t.color("palette.accent"));
+            self.text.draw_center(cv, &n, bx + bw / 2.0, by + 12.0, 11.0, Weight::Bold, t.color("palette.on_accent"));
         }
-        let bx = self.w - if self.compact { 12.0 + 36.0 } else { 16.0 + search_w } - tags_w;
-        self.tags.button = (bx, cy - 17.0, lite_ui::pinned::BUTTON, 34.0);
-        self.tags.paint_button(cv);
-        let fg = c.fg;
-        if self.compact {
-            let (bx, by) = (self.w - 12.0 - 18.0, cy);
-            let icon = if self.search_open { icons::close } else { icons::search };
-            tool_button(cv, bx, by, 36.0, icon, fg, self.fx.get(Hit::SearchToggle));
-            self.hits.push(((bx - 18.0, by - 18.0, 36.0, 36.0), Hit::SearchToggle));
-            if self.search_open {
-                let r = (12.0, HEADER + 4.0, self.w - 24.0, 34.0);
-                fill_rect(cv, 0.0, HEADER, self.w, SEARCH_ROW, t.color("palette.panel"));
-                self.paint_search(cv, r);
+        if let Some(r) = top.field {
+            let hint = if r.2 < 90.0 { "" } else { i18n::t("store.search") };
+            let p = search_bar(cv, &mut self.text, r, &self.search, hint, self.fx.get(Hit::Search), self.fx.get(Hit::SearchClear));
+            self.hits.push((r, Hit::Search));
+            if let Some(c) = p.clear {
+                self.hits.push((c, Hit::SearchClear));
             }
-        } else {
-            let r = (self.w - 16.0 - search_w, cy - 17.0, search_w, 34.0);
-            self.paint_search(cv, r);
         }
-        let bottom = self.body().1;
-        fill_rect(cv, 0.0, bottom - 1.0, self.w, 1.0, t.color("control.separator"));
+        if top.bar.menu_open() {
+            top.paint_menu(cv, &mut self.text, &fill, |_| 0.0);
+        }
+        self.top = top;
     }
 
-    fn paint_search(&mut self, cv: &mut Canvas, r: R) {
-        let p = search_bar(cv, &mut self.text, r, &self.search, i18n::t("store.search"), self.fx.get(Hit::Search), self.fx.get(Hit::SearchClear));
-        self.hits.push((r, Hit::Search));
-        if let Some(c) = p.clear {
-            self.hits.push((c, Hit::SearchClear));
+    /// The pinned categories, in a line at `y`; returns where the page goes on.
+    fn tags_row(&mut self, cv: &mut Canvas, y: f32) -> f32 {
+        let row = if self.takes_tags() { self.tags.row_h() } else { 0.0 };
+        if row <= 0.0 {
+            return y;
         }
+        let (x, w) = self.column();
+        self.tags.place(&self.text, (x, y, w, row));
+        self.tags.paint_row(cv, &mut self.text);
+        y + row + 4.0
+    }
+
+    /// The head of a page about an app, from `y`: its screenshot melting into the page, or
+    /// the page's tone, and its icon over the texts. Returns its bottom.
+    fn app_head(&mut self, cv: &mut Canvas, y: f32, entry: Option<&Entry>, c: &Content, hits: &[Hit]) -> f32 {
+        let mut head = std::mem::take(&mut self.head);
+        head.layout(&self.text, self.w, c);
+        let shot = self.shot().filter(|_| c.kind != head::Kind::Plain).cloned();
+        let made = match (&mut self.backs, shot) {
+            (Some(b), Some((src, small))) => b.head(0, &src.clone(), &head.spec(cv.scale()), || Box::new(move || crate::images::whole(&src, &small))),
+            _ => None,
+        };
+        let fx = &self.fx;
+        head.paint(cv, &mut self.text, y, made.as_deref(), |i| hits.get(i).map_or(0.0, |h| fx.get(*h)));
+        let s = HEAD_ICON as f32;
+        let at = head.texts() - s - 14.0;
+        if at >= top::H {
+            let cx = head.text.0 + s / 2.0;
+            match entry {
+                Some(e) => self.app_icon(cv, e, cx, y + at + s / 2.0, s),
+                None if c.kind == head::Kind::Plain && c.min_height >= APP_H => icon_tile(cv, cx, y + at + s / 2.0, s),
+                None => {}
+            }
+        }
+        for (r, h) in head.actions.iter().zip(hits) {
+            if !self.busy() || matches!(h, Hit::Open | Hit::HeroOpen | Hit::Website | Hit::Pin) {
+                self.hit_body((r.0, r.1 + y, r.2, r.3), *h);
+            }
+        }
+        let bottom = y + head.h;
+        self.head = head;
+        bottom
     }
 
     // ---------- Pages ----------
@@ -213,14 +292,15 @@ impl Store {
         }
     }
 
-    fn title(&mut self, cv: &mut Canvas, x: f32, y: f32, w: f32, title: &str, meta: &str) -> f32 {
-        let c = th();
-        self.text.draw_fit(cv, title, x, y + 26.0, 22.0, Weight::Medium, c.fg, w);
-        if !meta.is_empty() {
-            self.text.draw_fit(cv, meta, x, y + 48.0, 13.0, Weight::Regular, c.muted, w);
-            return y + 62.0;
-        }
-        y + 42.0
+    /// The title of a page with no head, `y0` its top; returns where the page goes on.
+    fn title(&mut self, cv: &mut Canvas, y0: f32, title: &str, meta: &str) -> f32 {
+        let (x, w) = self.column();
+        let mut p = std::mem::take(&mut self.page_title);
+        p.layout(&self.text, (x, top::H + 14.0, w), parts::title_size(self.w), title, meta, 0);
+        p.paint(cv, &mut self.text, y0);
+        let y = y0 + top::H + 14.0 + p.h + 18.0;
+        self.page_title = p;
+        self.tags_row(cv, y)
     }
 
     /// A notice card: an icon, a title, a body, and a button.
@@ -237,7 +317,7 @@ impl Store {
             h += 44.0;
         }
         let r = (x, y, w, h);
-        card::card(cv, r);
+        parts::tile(cv, r);
         icon::draw(cv, glyph, x + 28.0, y + 28.0, 20.0, if glyph == "ui/warning" { c.warn } else { c.accent });
         self.text.draw_fit(cv, title, x + 50.0, y + 33.0, 14.5, Weight::Medium, c.fg, inner);
         let mut ly = y + 54.0;
@@ -284,53 +364,24 @@ impl Store {
 
     fn paint_home(&mut self, cv: &mut Canvas, y0: f32) -> f32 {
         let (x, w) = self.column();
-        let mut y = y0 + 16.0;
-        y = self.notices(cv, x, y, w);
         let Some(ix) = self.index.clone() else {
+            let y = self.notices(cv, x, y0 + top::H + 16.0, w);
             return self.loading(cv, y);
         };
         let m = self.machine;
         let fits = |e: &Entry| m.is_none_or(|m| m.fit(e) != Fit::TooWeak);
-        // Today's featured app.
-        if let Some(i) = self.hero_entry() {
+        // Today's featured app is the head.
+        let mut y = y0 + top::H + 16.0;
+        if let Some(i) = self.about.entry {
             let e = ix.entries[i].clone();
-            let full = (x, y, w, media::hero_height(w));
-            // On a wide window the first screenshot fills the hero's right side.
-            let shot = if w >= 720.0 && e.shots > 0 { ix.detail(i).and_then(|d| d.shots.into_iter().next()) } else { None };
-            let shot = shot.filter(|s| !self.images.as_ref().is_some_and(|im| im.failed(if s.thumb.is_empty() { &s.url } else { &s.thumb })));
-            let (sw, sh) = (((full.3 - 36.0) * 1.6).round().min(w * 0.42), full.3 - 36.0);
-            let r = if shot.is_some() {
-                fill_rrect(cv, full.0, full.1, full.2, full.3, theme::current().num("style.radius").max(10.0), lite_ui::color::mix(theme::current().color("palette.panel"), theme::current().color("palette.accent"), 0.14));
-                (x, y, w - sw - 18.0, full.3)
-            } else {
-                full
-            };
-            if let Some(s) = &shot {
-                let sr = (x + w - sw - 18.0, y + 18.0, sw, sh);
-                let src = if s.thumb.is_empty() { s.url.clone() } else { s.thumb.clone() };
-                match self.images.as_mut().and_then(|im| im.get((src, sw as u32, sh as u32, 10))) {
-                    Some(pm) => {
-                        let (pw, ph) = (pm.width() as f32, pm.height() as f32);
-                        lite_ui::canvas::blend_pixmap_px(cv, pm.as_ref().as_ref(), 0, 0, pm.width(), pm.height(), (sr.0 + (sw - pw) / 2.0).round() as i32, (sr.1 + (sh - ph) / 2.0).round() as i32);
-                    }
-                    None => fill_rrect(cv, sr.0, sr.1, sr.2, sr.3, 10.0, theme::current().color("control.button_secondary")),
-                }
-            }
             let action = self.action_label(&e.pkgname, &e.launchable);
-            let parts = media::hero_parts(&self.text, r, &[action], 1);
-            let item = HeroItem { kicker: i18n::t("store.featured").to_string(), kicker_icon: "ui/star", title: e.name.clone(), meta: e.summary.clone() };
-            let fx = &self.fx;
-            media::hero(cv, &mut self.text, r, &parts, None, "", &item, &[action], 0, |_| fx.get(Hit::HeroAction));
-            let a = parts.art;
-            self.app_icon(cv, &e, a.0 + a.2 / 2.0, a.1 + a.3 / 2.0, (a.2 * 0.6).round());
-            self.hit_body(full, Hit::HeroOpen);
-            if let Some(b) = parts.actions.first() {
-                if !self.busy() {
-                    self.hit_body(*b, Hit::HeroAction);
-                }
-            }
-            y += r.3 + 24.0;
+            let kind = if self.shot().is_some() { head::Kind::Full } else { head::Kind::Plain };
+            let actions = vec![HeadAction::Pill(self.action_icon(&e.pkgname, &e.launchable), action.into()), HeadAction::Round("ui/info", i18n::t("store.about").into(), false)];
+            let c = Content { kind, eyebrow: i18n::t("store.featured"), title: &e.name, sub: &e.summary, actions, min_height: if self.h < 620.0 { APP_H } else { HERO_H }, ..Content::default() };
+            y = self.app_head(cv, y0, Some(&e), &c, &[Hit::HeroAction, Hit::HeroOpen]) + 14.0;
         }
+        y = self.tags_row(cv, y);
+        y = self.notices(cv, x, y, w);
         // Lite's apps first.
         let lite: Vec<usize> = ix.lite();
         if !lite.is_empty() {
@@ -345,7 +396,7 @@ impl Store {
         // Picked for you: two rows, apps this machine runs.
         let (cols, cw) = media::grid(w, if self.compact { 120.0 } else { 150.0 }, 14.0);
         let day = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() / 86400).unwrap_or(0);
-        let hero = self.hero_entry();
+        let hero = self.about.entry;
         let picks: Vec<usize> = ix.featured(day + 1, cols * 2 + 1, |e| !fits(e) || e.is_lite()).into_iter().filter(|i| Some(*i) != hero).take(cols * 2).collect();
         if !picks.is_empty() {
             y = self.shelf_head(cv, x, y, w, i18n::t("store.pickedForYou"), None);
@@ -380,16 +431,15 @@ impl Store {
     }
 
     fn shelf_head(&mut self, cv: &mut Canvas, x: f32, y: f32, w: f32, title: &str, link: Option<(String, Hit)>) -> f32 {
-        let c = th();
-        self.text.draw_fit(cv, title, x, y + 22.0, 16.0, Weight::Medium, c.fg, w - 120.0);
+        media::heading(cv, &mut self.text, x, y + 23.0, title, w - 120.0);
         if let Some((label, hit)) = link {
             let lw = self.text.width(&label, 13.0, Weight::Medium);
             let r = (x + w - lw - 12.0, y + 4.0, lw + 12.0, 26.0);
             widgets::highlight(cv, r, 8.0, 0.08, self.fx.get(hit));
-            self.text.draw(cv, &label, r.0 + 6.0, y + 22.0, 13.0, Weight::Medium, c.accent);
+            self.text.draw(cv, &label, r.0 + 6.0, y + 22.0, 13.0, Weight::Medium, theme::current().accent_ink());
             self.hit_body(r, hit);
         }
-        y + 38.0
+        y + media::SHELF_HEAD_H - 4.0
     }
 
     /// An app's icon centered at (cx, cy): Lite's from the icon library, any
@@ -407,9 +457,18 @@ impl Store {
             lite_ui::canvas::blend_pixmap_px(cv, pm.as_ref().as_ref(), 0, 0, pm.width(), pm.height(), (cx - w / 2.0).round() as i32, (cy - h / 2.0).round() as i32);
             return;
         }
-        let t = theme::current();
-        fill_rrect(cv, cx - s / 2.0, cy - s / 2.0, s, s, (s * 0.22).round(), t.color("control.button_secondary"));
-        icon::draw(cv, "ui/puzzle", cx, cy, (s * 0.5).round(), th().muted);
+        icon_tile(cv, cx, cy, s);
+    }
+
+    /// The icon of what [`Store::action_label`] says.
+    fn action_icon(&self, pkg: &str, launchable: &str) -> &'static str {
+        if self.updates.iter().any(|u| u.name == pkg) || !self.installed.contains_key(pkg) {
+            "ui/download"
+        } else if self.launch_id(pkg, launchable).is_some() {
+            "ui/play"
+        } else {
+            "ui/trash"
+        }
     }
 
     /// What the main button of an app says.
@@ -439,94 +498,118 @@ impl Store {
             return;
         }
         let c = th();
-        card::card(cv, r);
-        widgets::highlight(cv, r, 12.0, 0.06, self.fx.get(Hit::Entry(i as u32)));
-        self.app_icon(cv, e, r.0 + r.2 / 2.0, r.1 + 46.0, 56.0);
-        let name = self.text.fit(&e.name, TEXT, Weight::Medium, r.2 - 16.0);
-        self.text.draw_center(cv, &name, r.0 + r.2 / 2.0, r.1 + 100.0, TEXT, Weight::Medium, c.fg);
+        let hover = self.fx.get(Hit::Entry(i as u32));
+        let r = (r.0, r.1 - (media::LIFT * hover).round(), r.2, r.3);
+        parts::tile(cv, r);
+        widgets::highlight(cv, r, theme::current().round(16.0), 0.06, hover);
+        self.app_icon(cv, e, r.0 + r.2 / 2.0, r.1 + 48.0, 60.0);
+        let name = self.text.fit(&e.name, 14.0, Weight::Bold, r.2 - 20.0);
+        self.text.draw_center(cv, &name, r.0 + r.2 / 2.0, r.1 + 102.0, 14.0, Weight::Bold, c.fg);
         let (sub, col) = match (self.fit_of(e), self.installed.contains_key(&e.pkgname)) {
-            (_, true) => (i18n::t("store.installedLabel").to_string(), c.accent),
+            (_, true) => (i18n::t("store.installedLabel").to_string(), theme::current().accent_ink()),
             (Fit::TooWeak, _) => (self.weak_text(e).to_string(), c.warn),
             _ => (e.summary.clone(), c.muted),
         };
-        let sub = self.text.fit(&sub, 12.0, Weight::Regular, r.2 - 16.0);
-        self.text.draw_center(cv, &sub, r.0 + r.2 / 2.0, r.1 + 122.0, 12.0, Weight::Regular, col);
+        let sub = self.text.fit(&sub, parts::SMALL, Weight::Regular, r.2 - 20.0);
+        self.text.draw_center(cv, &sub, r.0 + r.2 / 2.0, r.1 + 123.0, parts::SMALL, Weight::Regular, col);
         self.hit_body(r, Hit::Entry(i as u32));
     }
 
-    /// A row of a list: icon, name, summary, and a button at the right.
-    fn app_row(&mut self, cv: &mut Canvas, r: R, e: &Entry, i: usize) {
-        let hit = Hit::Entry(i as u32);
-        if !cv.visible(r.0, r.1, r.2, r.3) {
-            self.hit_body(r, hit);
+    /// A row of a list: icon, name, a line, and a button at the right. `icon` is the entry
+    /// it has in the catalogue; `line` in `ink`.
+    #[allow(clippy::too_many_arguments)]
+    fn row(&mut self, cv: &mut Canvas, r: R, icon: Option<&Entry>, name: &str, line: &str, ink: Option<Color>, open: Option<Hit>, button: (&str, ButtonKind, Hit)) {
+        let ground = (r.0 - parts::ROW_PAD, r.1, r.2 + 2.0 * parts::ROW_PAD, r.3);
+        if let Some(h) = open {
+            self.hit_body(ground, h);
+        }
+        let (label, kind, act) = button;
+        let busy = self.busy();
+        let b = Button::new(label, kind).size(13.0).disabled(busy);
+        let bw = b.width(&self.text).max(84.0);
+        let br = (r.0 + r.2 - bw, (r.1 + (r.3 - 34.0) / 2.0).round(), bw, 34.0);
+        if !busy {
+            self.hit_body(br, act);
+        }
+        if !cv.visible(ground.0, r.1, ground.2, r.3) {
             return;
         }
-        let c = th();
-        widgets::highlight(cv, r, 10.0, 0.06, self.fx.get(hit));
-        self.app_icon(cv, e, r.0 + 30.0, r.1 + r.3 / 2.0, 44.0);
+        data::row_ground(cv, ground, false, open.map_or(0.0, |h| self.fx.get(h)).max(self.fx.get(act) * 0.5));
+        let s = 44.0;
+        match icon {
+            Some(e) => self.app_icon(cv, e, r.0 + s / 2.0, r.1 + r.3 / 2.0, s),
+            None => icon_tile(cv, r.0 + s / 2.0, r.1 + r.3 / 2.0, s),
+        }
+        let x = r.0 + s + 14.0;
+        let room = br.0 - x - 12.0;
+        match ink {
+            None => parts::row_text(cv, &mut self.text, r, x, room, name, line, false),
+            Some(ink) => {
+                let c = th();
+                let y = r.1 + r.3 / 2.0;
+                self.text.draw_fit(cv, name, x, (y - 5.0).round(), 14.0, Weight::Medium, c.fg, room);
+                self.text.draw_fit(cv, line, x, (y + 15.0).round(), parts::SMALL, Weight::Regular, ink, room);
+            }
+        }
+        b.paint(cv, &mut self.text, br, self.fx.get(act));
+    }
+
+    /// The row of an app of the catalogue.
+    fn app_row(&mut self, cv: &mut Canvas, r: R, e: &Entry, i: usize) {
         let label = self.action_label(&e.pkgname, &e.launchable);
         let kind = if self.installed.contains_key(&e.pkgname) && !self.updates.iter().any(|u| u.name == e.pkgname) { ButtonKind::Secondary } else { ButtonKind::Primary };
-        let b = Button::new(label, kind).size(13.0).disabled(self.busy());
-        let bw = b.width(&self.text).max(84.0);
-        let br = (r.0 + r.2 - bw - 8.0, r.1 + (r.3 - 32.0) / 2.0, bw, 32.0);
-        let tw = br.0 - (r.0 + 64.0) - 10.0;
-        self.text.draw_fit(cv, &e.name, r.0 + 64.0, r.1 + 29.0, 14.0, Weight::Medium, c.fg, tw);
-        let (sub, col) = match self.fit_of(e) {
-            Fit::TooWeak => (self.weak_text(e).to_string(), c.warn),
-            Fit::Slow => (format!("{} · {}", e.summary, i18n::t("store.fit.slow")), c.muted),
-            Fit::Fine => (e.summary.clone(), c.muted),
+        let (line, ink) = match self.fit_of(e) {
+            Fit::TooWeak => (self.weak_text(e).to_string(), Some(th().warn)),
+            Fit::Slow => (format!("{} · {}", e.summary, i18n::t("store.fit.slow")), None),
+            Fit::Fine => (e.summary.clone(), None),
         };
-        self.text.draw_fit(cv, &sub, r.0 + 64.0, r.1 + 49.0, 12.5, Weight::Regular, col, tw);
-        b.paint(cv, &mut self.text, br, self.fx.get(Hit::RowAction(i as u32)));
-        self.hit_body(r, hit);
-        if !self.busy() {
-            self.hit_body(br, Hit::RowAction(i as u32));
+        self.row(cv, r, Some(e), &e.name, &line, ink, Some(Hit::Entry(i as u32)), (label, kind, Hit::RowAction(i as u32)));
+    }
+
+    /// Rows in as many columns as there is room for, from `y`; returns their bottom.
+    fn rows(&mut self, cv: &mut Canvas, y: f32, list: &[usize]) -> f32 {
+        let (x, w) = self.column();
+        let Some(ix) = self.index.clone() else { return y };
+        let (cols, cw) = media::grid(w, LIST_MIN, LIST_GAP);
+        for (k, &i) in list.iter().enumerate() {
+            let r = (x + (k % cols) as f32 * (cw + LIST_GAP), y + (k / cols) as f32 * ROW_H, cw, ROW_H);
+            // A long list is measured, not looked at.
+            if r.1 > self.h || r.1 + r.3 < 0.0 {
+                continue;
+            }
+            self.app_row(cv, r, &ix.entries[i], i);
         }
+        y + list.len().div_ceil(cols) as f32 * ROW_H
     }
 
     fn paint_list_page(&mut self, cv: &mut Canvas, y0: f32, title: &str, list: Vec<usize>) -> f32 {
-        let (x, w) = self.column();
         let meta = i18n::tp("store.countApps", list.len() as i64, &[]);
-        let mut y = self.title(cv, x, y0 + 8.0, w, title, &meta) + 6.0;
-        let Some(ix) = self.index.clone() else { return y };
-        let (cols, cw) = media::grid(w, 330.0, 12.0);
-        for (k, &i) in list.iter().enumerate() {
-            let r = (x + (k % cols) as f32 * (cw + 12.0), y + (k / cols) as f32 * ROW_H, cw, ROW_H);
-            self.app_row(cv, r, &ix.entries[i], i);
-        }
-        y += list.len().div_ceil(cols) as f32 * ROW_H;
-        y
+        let y = self.title(cv, y0, title, &meta);
+        self.rows(cv, y, &list)
     }
 
     fn paint_search_page(&mut self, cv: &mut Canvas, y0: f32) -> f32 {
         let (x, w) = self.column();
         let q = self.search.text().trim().to_string();
         let catalog = self.index.as_ref().is_some_and(|ix| ix.has_catalog);
-        let found: Vec<usize> = if catalog || self.found.0 != q { Vec::new() } else { (0..self.found.1.len()).collect() };
-        let n = self.results.len() + found.len();
+        let found = if catalog || self.found.0 != q { 0 } else { self.found.1.len() };
+        let n = self.results.len() + found;
         let meta = i18n::tf("store.searchCount", &[("count", &n.to_string())]);
-        let mut y = self.title(cv, x, y0 + 8.0, w, i18n::t("store.results"), &meta) + 6.0;
+        let y = self.title(cv, y0, i18n::t("store.results"), &meta);
         if n == 0 {
             return self.empty_state(cv, y, icons::search, i18n::t("store.noMatch"), i18n::t("store.noMatchBody"));
         }
-        let (cols, cw) = media::grid(w, 330.0, 12.0);
-        let results = self.results.clone();
-        if let Some(ix) = self.index.clone() {
-            for (k, &i) in results.iter().enumerate() {
-                let r = (x + (k % cols) as f32 * (cw + 12.0), y + (k / cols) as f32 * ROW_H, cw, ROW_H);
-                self.app_row(cv, r, &ix.entries[i], i);
-            }
-        }
-        y += results.len().div_ceil(cols) as f32 * ROW_H;
+        let results = std::mem::take(&mut self.results);
+        let y = self.rows(cv, y, &results);
+        self.results = results;
         // Packages without catalogue data (the package service's search).
-        let c = th();
-        for (k, &i) in found.iter().enumerate() {
-            let r = (x + (k % cols) as f32 * (cw + 12.0), y + (k / cols) as f32 * ROW_H, cw, ROW_H);
+        let (cols, cw) = media::grid(w, LIST_MIN, LIST_GAP);
+        for i in 0..found {
+            let r = (x + (i % cols) as f32 * (cw + LIST_GAP), y + (i / cols) as f32 * ROW_H, cw, ROW_H);
+            if r.1 > self.h || r.1 + r.3 < 0.0 {
+                continue;
+            }
             let p = self.found.1[i].clone();
-            let hit = Hit::Pkg(i as u32);
-            widgets::highlight(cv, r, 10.0, 0.06, self.fx.get(hit));
-            fill_rrect(cv, r.0 + 8.0, r.1 + 12.0, 44.0, 44.0, 10.0, theme::current().color("control.button_secondary"));
-            icon::draw(cv, "ui/puzzle", r.0 + 30.0, r.1 + 34.0, 22.0, c.muted);
             let label = if !(p.installed || self.installed.contains_key(&p.name)) {
                 i18n::t("store.install")
             } else if self.launch_id(&p.name, "").is_some() {
@@ -534,25 +617,13 @@ impl Store {
             } else {
                 i18n::t("store.remove")
             };
-            let b = Button::new(label, ButtonKind::Secondary).size(13.0).disabled(self.busy());
-            let bw = b.width(&self.text).max(84.0);
-            let br = (r.0 + r.2 - bw - 8.0, r.1 + (r.3 - 32.0) / 2.0, bw, 32.0);
-            let tw = br.0 - (r.0 + 64.0) - 10.0;
-            self.text.draw_fit(cv, &p.name, r.0 + 64.0, r.1 + 29.0, 14.0, Weight::Medium, c.fg, tw);
-            self.text.draw_fit(cv, &p.summary, r.0 + 64.0, r.1 + 49.0, 12.5, Weight::Regular, c.muted, tw);
-            b.paint(cv, &mut self.text, br, self.fx.get(Hit::PkgAction(i as u32)));
-            self.hit_body(r, hit);
-            if !self.busy() {
-                self.hit_body(br, Hit::PkgAction(i as u32));
-            }
+            self.row(cv, r, None, &p.name, &p.summary, None, Some(Hit::Pkg(i as u32)), (label, ButtonKind::Secondary, Hit::PkgAction(i as u32)));
         }
-        y += found.len().div_ceil(cols) as f32 * ROW_H;
-        y
+        y + found.div_ceil(cols) as f32 * ROW_H
     }
 
     fn paint_installed(&mut self, cv: &mut Canvas, y0: f32) -> f32 {
-        let (x, w) = self.column();
-        let Some(ix) = self.index.clone() else { return self.loading(cv, y0 + 16.0) };
+        let Some(ix) = self.index.clone() else { return self.loading(cv, y0 + top::H + 16.0) };
         // Apps of the catalogue that are installed, Lite's first.
         let mut list: Vec<usize> = (0..ix.entries.len()).filter(|&i| self.installed.contains_key(&ix.entries[i].pkgname)).collect();
         list.sort_by_key(|&i| (!ix.entries[i].is_lite(), ix.entries[i].name.to_lowercase()));
@@ -560,88 +631,49 @@ impl Store {
         if let Some((_, d, _)) = &self.backend {
             meta = format!("{meta} · {d}");
         }
-        let y = self.title(cv, x, y0 + 8.0, w, i18n::t("store.tabInstalled"), &meta) + 6.0;
+        let y = self.title(cv, y0, i18n::t("store.tabInstalled"), &meta);
         if list.is_empty() {
             return self.empty_state(cv, y, icons::check, i18n::t("store.installedEmpty"), i18n::t("store.installedEmptyBody"));
         }
-        let (cols, cw) = media::grid(w, 330.0, 12.0);
-        for (k, &i) in list.iter().enumerate() {
-            let r = (x + (k % cols) as f32 * (cw + 12.0), y + (k / cols) as f32 * ROW_H, cw, ROW_H);
-            self.app_row(cv, r, &ix.entries[i], i);
-        }
-        y + list.len().div_ceil(cols) as f32 * ROW_H
+        self.rows(cv, y, &list)
     }
 
     fn paint_updates(&mut self, cv: &mut Canvas, y0: f32) -> f32 {
         let (x, w) = self.column();
-        let c = th();
         let n = self.updates.len();
-        let meta = if n == 0 { String::new() } else { i18n::tp("store.updatesCount", n as i64, &[]) };
-        let mut y = self.title(cv, x, y0 + 8.0, w, i18n::t("store.tabUpdates"), &meta);
-        // Check for updates, and Update all.
-        let busy = self.busy();
-        let check = Button::new(i18n::t("store.checkUpdates"), ButtonKind::Secondary).icon(icons::refresh).size(13.0).disabled(busy);
-        let cw = check.width(&self.text);
-        let mut bx = x + w - cw;
-        let by = y0 + 16.0;
-        if n > 0 {
-            let all = Button::new(i18n::t("store.updateAll"), ButtonKind::Primary).icon(icons::download).size(13.0).disabled(busy);
-            let aw = all.width(&self.text);
-            let ar = (x + w - aw, by, aw, 34.0);
-            all.paint(cv, &mut self.text, ar, self.fx.get(Hit::UpdateAll));
-            if !busy {
-                self.hit_body(ar, Hit::UpdateAll);
-            }
-            bx = ar.0 - 8.0 - cw;
+        // The head: how many there are, Update all and Check again.
+        let title = if n == 0 { i18n::t("store.upToDate").to_string() } else { i18n::tp("store.updatesCount", n as i64, &[]) };
+        let size: u64 = self.updates.iter().map(|u| u.size).sum();
+        let mut sub = if n == 0 { i18n::t("store.upToDateBody").to_string() } else { self.backend.as_ref().map(|b| b.1.clone()).unwrap_or_default() };
+        if size > 0 {
+            sub = [sub, human_size(size)].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
         }
-        if !self.compact || n == 0 {
-            let cr = (bx, by, cw, 34.0);
-            check.paint(cv, &mut self.text, cr, self.fx.get(Hit::CheckUpdates));
-            if !busy {
-                self.hit_body(cr, Hit::CheckUpdates);
-            }
-        }
-        y += 8.0;
+        let check = i18n::t("store.checkUpdates");
+        let (actions, hits): (Vec<HeadAction>, &[Hit]) = if n > 0 {
+            (vec![HeadAction::Pill("ui/download", i18n::t("store.updateAll").into()), HeadAction::Round("ui/refresh", check.into(), false)], &[Hit::UpdateAll, Hit::CheckUpdates])
+        } else {
+            (vec![HeadAction::Pill("ui/refresh", check.into())], &[Hit::CheckUpdates])
+        };
+        let c = Content { kind: head::Kind::Plain, eyebrow: i18n::t("store.tabUpdates"), title: &title, sub: &sub, actions, min_height: PLAIN_H, ..Content::default() };
+        let mut y = self.app_head(cv, y0, None, &c, hits) + 8.0;
         if let Some(op) = self.op.as_ref().filter(|o| matches!(o.kind, OpKind::Update | OpKind::Refresh)) {
             let label = self.stage_label(op.kind, &op.progress.stage);
             let frac = op.progress.percent.map(|p| p as f32 / 100.0);
             y = self.progress_block(cv, x, y, w, &label, frac, op.progress.can_cancel && !op.cancelling) + 8.0;
         }
-        if n == 0 {
-            return self.empty_state(cv, y, icons::check, i18n::t("store.upToDate"), i18n::t("store.upToDateBody"));
-        }
         let ix = self.index.clone();
-        let ups = self.updates.clone();
+        let ups = std::mem::take(&mut self.updates);
         for (k, u) in ups.iter().enumerate() {
-            let r = (x, y, w, ROW_H);
-            let e = ix.as_ref().and_then(|ix| ix.by_pkg(&u.name).map(|i| (i, ix.entries[i].clone())));
-            match &e {
-                Some((i, e)) => {
-                    self.app_icon(cv, e, r.0 + 30.0, r.1 + r.3 / 2.0, 44.0);
-                    self.hit_body((r.0, r.1, r.2 - 120.0, r.3), Hit::Entry(*i as u32));
-                }
-                None => {
-                    fill_rrect(cv, r.0 + 8.0, r.1 + 12.0, 44.0, 44.0, 10.0, theme::current().color("control.button_secondary"));
-                    icon::draw(cv, "ui/puzzle", r.0 + 30.0, r.1 + 34.0, 22.0, c.muted);
-                }
-            }
-            let name = e.as_ref().map(|(_, e)| e.name.clone()).unwrap_or_else(|| u.name.clone());
-            let b = Button::new(i18n::t("store.update"), ButtonKind::Secondary).size(13.0).disabled(busy);
-            let bw = b.width(&self.text).max(84.0);
-            let br = (r.0 + r.2 - bw - 8.0, r.1 + (r.3 - 32.0) / 2.0, bw, 32.0);
-            let tw = br.0 - (r.0 + 64.0) - 10.0;
-            self.text.draw_fit(cv, &name, r.0 + 64.0, r.1 + 29.0, 14.0, Weight::Medium, c.fg, tw);
+            let e = ix.as_ref().and_then(|ix| ix.by_pkg(&u.name).map(|i| (i, &ix.entries[i])));
+            let name = e.as_ref().map(|(_, e)| e.name.as_str()).unwrap_or(&u.name);
             let mut sub = if u.from.is_empty() { u.to.clone() } else { format!("{} → {}", u.from, u.to) };
             if u.size > 0 {
                 sub = format!("{sub} · {}", human_size(u.size));
             }
-            self.text.draw_fit(cv, &sub, r.0 + 64.0, r.1 + 49.0, 12.5, Weight::Regular, c.muted, tw);
-            b.paint(cv, &mut self.text, br, self.fx.get(Hit::UpdateOne(k as u32)));
-            if !busy {
-                self.hit_body(br, Hit::UpdateOne(k as u32));
-            }
+            self.row(cv, (x, y, w, ROW_H), e.as_ref().map(|(_, e)| *e), name, &sub, None, e.as_ref().map(|(i, _)| Hit::Entry(*i as u32)), (i18n::t("store.update"), ButtonKind::Secondary, Hit::UpdateOne(k as u32)));
             y += ROW_H;
         }
+        self.updates = ups;
         y
     }
 
@@ -680,9 +712,9 @@ impl Store {
                 feedback::spinner(cv, x + tw + 14.0, y + 11.0, 12.0, feedback::spinner_angle(self.spin_from.elapsed()), c.accent);
             }
         }
-        let cr = (x + w - cw, y + 4.0, cw, 32.0);
+        let cr = (x + w - cw, y + 4.0, cw, 34.0);
         cancel.paint(cv, &mut self.text, cr, self.fx.get(Hit::Cancel));
-        self.hits.push((cr, Hit::Cancel));
+        self.hit_body(cr, Hit::Cancel);
         y + 44.0
     }
 
@@ -708,100 +740,55 @@ impl Store {
         let installed = self.installed.get(&pkg).cloned();
         let update = self.updates.iter().find(|u| u.name == pkg).cloned();
         let fit = entry.as_ref().map(|e| self.fit_of(e)).unwrap_or(Fit::Fine);
-        let mut y = y0 + 20.0;
-        // Head: icon, name, summary, developer, buttons.
-        let icon_s = if self.compact { 64.0 } else { 96.0 };
-        match &entry {
-            Some(e) => self.app_icon(cv, e, x + icon_s / 2.0, y + icon_s / 2.0, icon_s),
-            None => {
-                fill_rrect(cv, x, y, icon_s, icon_s, 18.0, theme::current().color("control.button_secondary"));
-                icon::draw(cv, "ui/puzzle", x + icon_s / 2.0, y + icon_s / 2.0, icon_s * 0.45, c.muted);
-            }
-        }
-        let tx = x + icon_s + 20.0;
-        let tw = w - icon_s - 20.0;
-        let big = if self.compact { 20.0 } else { 26.0 };
-        self.text.draw_fit(cv, &name, tx, y + big + 4.0, big, Weight::Medium, c.fg, tw);
-        let mut ty = y + big + 26.0;
-        if !summary.is_empty() {
-            self.text.draw_fit(cv, &summary, tx, ty, 14.0, Weight::Regular, c.muted, tw);
-            ty += 20.0;
-        }
-        if !developer.is_empty() {
-            self.text.draw_fit(cv, &developer, tx, ty, 12.5, Weight::Regular, c.muted, tw);
-            ty += 18.0;
-        }
-        match fit {
-            Fit::TooWeak => {
-                icon::draw(cv, "ui/warning", tx + 8.0, ty - 4.0, 14.0, c.warn);
-                let why = entry.as_ref().map(|e| self.weak_text(e)).unwrap_or_default();
-                self.text.draw_fit(cv, why, tx + 22.0, ty, 12.5, Weight::Medium, c.warn, tw - 22.0);
-                ty += 18.0;
-            }
-            Fit::Slow => {
-                icon::draw(cv, "ui/info", tx + 8.0, ty - 4.0, 14.0, c.muted);
-                self.text.draw_fit(cv, i18n::t("store.fit.slow"), tx + 22.0, ty, 12.5, Weight::Regular, c.muted, tw - 22.0);
-                ty += 18.0;
-            }
-            Fit::Fine => {}
-        }
-        y = (y + icon_s).max(ty) + 16.0;
-        // The operation on this app, or its buttons.
         let mine = self.op.as_ref().is_some_and(|o| o.names.contains(&pkg) || (o.kind == OpKind::Update && o.names.is_empty() && update.is_some()));
+        let launch = installed.as_ref().and_then(|_| self.launch_id(&pkg, &launchable));
+        // The head: the first screenshot, the app's texts, what can be done with it.
+        let mut actions = Vec::new();
+        let mut hits = Vec::new();
+        if !mine {
+            let mut act = |icon: &'static str, key: &'static str, h: Hit| {
+                let name = i18n::t(key).to_string();
+                actions.push(if hits.is_empty() { HeadAction::Pill(icon, name) } else { HeadAction::Round(icon, name, false) });
+                hits.push(h);
+            };
+            match (&installed, &update) {
+                (None, _) => act("ui/download", "store.install", Hit::Install),
+                (Some(_), Some(_)) => act("ui/download", "store.update", Hit::Update),
+                _ => {}
+            }
+            if launch.is_some() {
+                act("ui/play", "store.open", Hit::Open);
+            }
+            if installed.is_some() {
+                act("ui/trash", "store.remove", Hit::Remove);
+            }
+        }
+        if let Some(id) = &launch {
+            actions.push(HeadAction::Round("ui/pin", i18n::t("store.keepInDock").into(), self.pinned.contains(id)));
+            hits.push(Hit::Pin);
+        }
+        let homepage = detail.as_ref().map(|d| d.homepage.clone()).filter(|h| !h.is_empty()).or_else(|| pk.as_ref().map(|p| p.url.clone())).unwrap_or_default();
+        if homepage.starts_with("http") {
+            actions.push(HeadAction::Round("ui/globe", i18n::t("store.website").into(), false));
+            hits.push(Hit::Website);
+        }
+        let warning = match fit {
+            Fit::TooWeak => entry.as_ref().map(|e| self.weak_text(e)).unwrap_or_default(),
+            Fit::Slow => i18n::t("store.fit.slow"),
+            Fit::Fine => "",
+        };
+        let sub = [summary.as_str(), warning].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
+        let category = entry.as_ref().and_then(|e| CATEGORIES.iter().enumerate().find(|(k, _)| e.cats & (1 << k) != 0)).map(|(_, (id, _))| i18n::tn("store.cat", id).to_string());
+        let eyebrow = category.into_iter().chain((!developer.is_empty()).then(|| developer.clone())).collect::<Vec<_>>().join(" · ");
+        let kind = if self.shot().is_some() { head::Kind::Right } else { head::Kind::Plain };
+        let content = Content { kind, eyebrow: &eyebrow, title: &name, sub: &sub, actions, min_height: APP_H, ..Content::default() };
+        let mut y = self.app_head(cv, y0, entry.as_ref(), &content, &hits) + 14.0;
         if mine {
             let op = self.op.as_ref().expect("op");
             let label = self.stage_label(op.kind, &op.progress.stage);
             let frac = op.progress.percent.map(|p| p as f32 / 100.0);
             let can = op.progress.can_cancel && !op.cancelling;
-            y = self.progress_block(cv, x, y, w.min(560.0), &label, frac, can) + 10.0;
-        } else {
-            let busy = self.busy();
-            let mut bx = x;
-            let mut buttons: Vec<(Button, Hit)> = Vec::new();
-            match (&installed, &update) {
-                (Some(_), Some(u)) => {
-                    let _ = u;
-                    buttons.push((Button::new(i18n::t("store.update"), ButtonKind::Primary).icon(icons::download), Hit::Update));
-                }
-                (Some(_), None) => {}
-                (None, _) => buttons.push((Button::new(i18n::t("store.install"), ButtonKind::Primary).icon(icons::download), Hit::Install)),
-            }
-            let launch = installed.as_ref().and_then(|_| self.launch_id(&pkg, &launchable));
-            if launch.is_some() {
-                let kind = if update.is_some() { ButtonKind::Secondary } else { ButtonKind::Primary };
-                buttons.push((Button::new(i18n::t("store.open"), kind).icon(icons::play), Hit::Open));
-            }
-            if installed.is_some() {
-                buttons.push((Button::new(i18n::t("store.remove"), ButtonKind::Secondary).icon(icons::trash), Hit::Remove));
-            }
-            for (b, hit) in buttons {
-                let disabled = busy && hit != Hit::Open;
-                let b = b.disabled(disabled);
-                let bw = b.width(&self.text).max(110.0);
-                let r = (bx, y, bw, 36.0);
-                b.paint(cv, &mut self.text, r, self.fx.get(hit));
-                if !disabled {
-                    self.hit_body(r, hit);
-                }
-                bx += bw + 10.0;
-            }
-            // Keep in the dock: a switch, once the app has a launcher entry.
-            if let Some(id) = launch {
-                let on = self.pinned.contains(&id);
-                let label = i18n::t("store.keepInDock");
-                let lw = self.text.width(label, 13.0, Weight::Regular);
-                let (rx, rw) = if self.compact || bx + lw + 70.0 > x + w { (x, lw + 64.0) } else { (x + w - lw - 64.0, lw + 64.0) };
-                let ry = if self.compact || bx + lw + 70.0 > x + w { y + 46.0 } else { y };
-                let r = (rx, ry, rw, 36.0);
-                widgets::highlight(cv, r, 10.0, 0.06, self.fx.get(Hit::Pin));
-                widgets::switch(cv, r.0 + 8.0, r.1 + 8.0, if on { 1.0 } else { 0.0 });
-                self.text.draw(cv, label, r.0 + 54.0, r.1 + 23.0, 13.0, Weight::Regular, c.fg);
-                self.hit_body(r, Hit::Pin);
-                if ry > y {
-                    y += 46.0;
-                }
-            }
-            y += 52.0;
+            y = self.progress_block(cv, x, y, w.min(560.0), &label, frac, can) + 14.0;
         }
         // Screenshots.
         if let (Some(d), Some(Target::Entry(i))) = (&detail, Some(t)) {
@@ -817,18 +804,18 @@ impl Store {
                     }
                     let r = (sx, y, sw, sh);
                     let src = if s.thumb.is_empty() { s.url.clone() } else { s.thumb.clone() };
-                    let got = self.images.as_mut().and_then(|im| im.get((src, sw as u32, sh as u32, 10)));
+                    let got = self.images.as_mut().and_then(|im| im.get((src, sw as u32, sh as u32, 15)));
                     match got {
                         Some(pm) => {
                             let (pw, ph) = (pm.width() as f32, pm.height() as f32);
                             lite_ui::canvas::blend_pixmap_px(cv, pm.as_ref().as_ref(), 0, 0, pm.width(), pm.height(), (r.0 + (sw - pw) / 2.0).round() as i32, (r.1 + (sh - ph) / 2.0).round() as i32);
                         }
                         None => {
-                            fill_rrect(cv, r.0, r.1, r.2, r.3, 10.0, theme::current().color("control.button_secondary"));
+                            fill_rrect(cv, r.0, r.1, r.2, r.3, 15.0, theme::current().color("palette.soft"));
                             icon::draw(cv, "ui/image", r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, 28.0, c.muted);
                         }
                     }
-                    widgets::highlight(cv, r, 10.0, 0.08, self.fx.get(Hit::Shot(k as u8)));
+                    widgets::highlight(cv, r, 15.0, 0.08, self.fx.get(Hit::Shot(k as u8)));
                     self.hit_body(r, Hit::Shot(k as u8));
                     let _ = i;
                     sx += sw + 12.0;
@@ -836,20 +823,23 @@ impl Store {
                 y += sh + 24.0;
             }
         }
-        // The description.
+        // The description, and the facts beside it where there is room.
+        let two = w >= TWO_COLUMNS;
+        let facts_w = if two { 300.0 } else { w };
+        let text_w = if two { (w - facts_w - 40.0).min(760.0) } else { w };
+        let below = y;
         let description = detail.as_ref().map(|d| d.description.clone()).filter(|d| !d.is_empty()).or_else(|| pk.as_ref().map(|p| p.description.clone())).unwrap_or_default();
         if !description.is_empty() {
-            y = self.paragraphs(cv, x, y, w.min(760.0), &description) + 12.0;
+            y = self.paragraphs(cv, x, y, text_w, &description) + 12.0;
         }
         // What's new.
         if let Some(r) = detail.as_ref().and_then(|d| d.releases.first().cloned()) {
             if !r.notes.is_empty() {
-                y = self.shelf_head(cv, x, y, w, &i18n::tf("store.whatsNew", &[("version", &r.version)]), None);
-                y = self.paragraphs(cv, x, y - 8.0, w.min(760.0), &r.notes) + 12.0;
+                y = self.shelf_head(cv, x, y, text_w, &i18n::tf("store.whatsNew", &[("version", &r.version)]), None);
+                y = self.paragraphs(cv, x, y, text_w, &r.notes) + 12.0;
             }
         }
         // Facts.
-        y = self.shelf_head(cv, x, y, w, i18n::t("store.about"), None);
         let mut facts: Vec<(&str, String)> = Vec::new();
         let version = pk.as_ref().map(|p| p.version.clone()).filter(|v| !v.is_empty()).or_else(|| entry.as_ref().map(|e| e.version.clone())).unwrap_or_default();
         if !version.is_empty() {
@@ -882,24 +872,13 @@ impl Store {
         if let Some((_, d, _)) = &self.backend {
             facts.push(("store.infoSource", d.clone()));
         }
-        let (cols, cw) = media::grid(w, 220.0, 16.0);
-        for (k, (label, value)) in facts.iter().enumerate() {
-            let fx = x + (k % cols) as f32 * (cw + 16.0);
-            let fy = y + (k / cols) as f32 * 48.0;
-            self.text.draw_fit(cv, i18n::t(label), fx, fy + 14.0, 12.0, Weight::Regular, c.muted, cw);
-            self.text.draw_fit(cv, value, fx, fy + 34.0, 13.5, Weight::Medium, c.fg, cw);
-        }
-        y += facts.len().div_ceil(cols) as f32 * 48.0 + 8.0;
-        let homepage = detail.as_ref().map(|d| d.homepage.clone()).filter(|h| !h.is_empty()).or_else(|| pk.as_ref().map(|p| p.url.clone())).unwrap_or_default();
-        if homepage.starts_with("http") {
-            let b = Button::new(i18n::t("store.website"), ButtonKind::Ghost).icon(icons::link).size(13.0);
-            let bw = b.width(&self.text);
-            let r = (x - 6.0, y, bw, 32.0);
-            b.paint(cv, &mut self.text, r, self.fx.get(Hit::Website));
-            self.hit_body(r, Hit::Website);
-            y += 40.0;
-        }
-        y
+        let list: Vec<(&str, &str)> = facts.iter().map(|(k, v)| (i18n::t(k), v.as_str())).collect();
+        let row = 29.3;
+        let r = (if two { x + w - facts_w } else { x }, if two { below } else { y }, facts_w, parts::TILE_TITLED + list.len() as f32 * theme::line(row) + 8.0);
+        parts::tile(cv, r);
+        parts::tile_title(cv, &mut self.text, r, i18n::t("store.about"));
+        parts::pairs(cv, &mut self.text, r.0 + parts::TILE_X, r.1 + parts::TILE_TITLED, r.2 - 2.0 * parts::TILE_X, row, &list);
+        y.max(r.1 + r.3)
     }
 
     /// Plain text with blank lines between paragraphs and "• " items.

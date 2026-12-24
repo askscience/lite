@@ -93,5 +93,6 @@
   "store.notify.more.one": "{names} in še {count}",
   "store.notify.more.other": "{names} in še {count}",
   "store.auth.noAgent": "Poziv za geslo se ne izvaja, zato ni bilo nič spremenjeno. Odjavite se in znova prijavite, nato poskusite znova.",
-  "store.auth.timeout": "Geslo ni bilo vneseno pravočasno, zato ni bilo nič spremenjeno."
+  "store.auth.timeout": "Geslo ni bilo vneseno pravočasno, zato ni bilo nič spremenjeno.",
+  "store.back": "Nazaj"
 }

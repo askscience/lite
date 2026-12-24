@@ -93,5 +93,6 @@
   "store.notify.more.one": "{names} und {count} weitere",
   "store.notify.more.other": "{names} und {count} weitere",
   "store.auth.noAgent": "Die Passwortabfrage läuft nicht, daher wurde nichts geändert. Melde dich ab und wieder an und versuche es dann erneut.",
-  "store.auth.timeout": "Das Passwort wurde nicht rechtzeitig eingegeben, daher wurde nichts geändert."
+  "store.auth.timeout": "Das Passwort wurde nicht rechtzeitig eingegeben, daher wurde nichts geändert.",
+  "store.back": "Zurück"
 }

@@ -93,5 +93,6 @@
   "store.notify.more.one": "{names} și încă {count}",
   "store.notify.more.other": "{names} și încă {count}",
   "store.auth.noAgent": "Solicitarea parolei nu rulează, așa că nu s-a schimbat nimic. Deconectați-vă, conectați-vă din nou, apoi încercați iar.",
-  "store.auth.timeout": "Parola nu a fost introdusă la timp, așa că nu s-a schimbat nimic."
+  "store.auth.timeout": "Parola nu a fost introdusă la timp, așa că nu s-a schimbat nimic.",
+  "store.back": "Înapoi"
 }

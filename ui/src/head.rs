@@ -261,6 +261,11 @@ impl Head {
         self.over(cv, text, top, self.square.is_none() && made.is_some(), hover);
     }
 
+    /// Where its texts begin, from its top: over them there is room for an app's icon.
+    pub fn texts(&self) -> f32 {
+        self.eyebrow.0
+    }
+
     /// Where it is on the surface with its top at `top`: all there is to paint again when
     /// its graph has a new value.
     pub fn rect(&self, top: f32) -> R {
