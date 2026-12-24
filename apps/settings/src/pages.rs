@@ -8,21 +8,18 @@ use lite_core::settings::{WindowMenu, GAP_DEFAULT, GAP_MAX};
 use lite_core::theme::{accent, app_icon, c, dim, fg, n};
 use lite_core::wallpaper;
 use lite_ui::canvas::{blend_pixmap_px, fill_circle, fill_ring, fill_rrect, round_corners};
-use lite_ui::dots::{now_ms, Effect, React};
 use lite_ui::field::CONTROL_H;
 use lite_ui::layout::{self, Placed, Pos, Row, GROUP_GAP, PAD_X};
 use lite_ui::tiny_skia::{Pixmap, PixmapPaint, Transform};
 use lite_ui::widgets::{self, SWITCH_H, SWITCH_W};
 use lite_ui::menu::Select;
-use lite_ui::{data, i18n, icon, icons, orb, theme, Canvas, Weight, R};
+use lite_ui::{data, i18n, icon, icons, theme, Canvas, Weight, R};
 
 use crate::{Hit, MenuKind, Slider, Switch, View, LANGUAGES, SWITCHES};
 
 /// The glyphs a set's preview shows: app identities, a folder, a line icon.
 const PREVIEW: [&str; 4] = ["apps/notes", "ui/folder", "apps/calendar", "ui/settings"];
 const PREVIEW_PX: u32 = 22;
-/// Size of the AI button in the preview (the dock's medium icons).
-const ORB_PREVIEW: f32 = 44.0;
 /// The space between two choices of a row.
 const CHIP_GAP: f32 = 6.0;
 const SLIDER_H: f32 = 26.0;
@@ -254,24 +251,7 @@ impl View {
         y = self.slider_row(cv, x, y, w, "settings.appearance.windowOpacity", i18n::t("lite.settings.window_opacity.desc"), (op - 0.5) / 0.5, Slider::Opacity, &pct(op), Pos::Only) + GROUP_GAP;
 
         // Background.
-        y = self.wallpapers(cv, x, y, w) + GROUP_GAP;
-
-        // The AI button (LiteAura's Settings › Appearance, voice bar).
-        y = self.heading(cv, x, y, w, "lite.settings.orb_heading");
-        y = self.orb_preview(cv, x, y, w);
-        self.titled = false;
-        let seg = |v: &View, words: &[&str], prefix: &str| -> Vec<&'static str> {
-            let _ = v;
-            words.iter().map(|wd| i18n::tn(prefix, wd)).collect()
-        };
-        let styles = seg(self, orb::STYLES, "lite.settings.orb.style");
-        y = self.seg_row(cv, x, y, w, "lite.settings.orb_style", "", &styles, choice_index("orb.style", orb::STYLES), Hit::OrbStyle, Pos::Middle);
-        let effects = seg(self, Effect::NAMES, "lite.settings.orb.effect");
-        y = self.seg_row(cv, x, y, w, "lite.settings.orb_effect", "", &effects, choice_index("orb.effect", Effect::NAMES), Hit::OrbEffect, Pos::Middle);
-        let reacts = seg(self, React::NAMES, "lite.settings.orb.react");
-        y = self.seg_row(cv, x, y, w, "lite.settings.orb_react", "", &reacts, choice_index("orb.react", React::NAMES), Hit::OrbReact, Pos::Middle);
-        let radius = th.num("orb.radius") / 50.0;
-        self.slider_row(cv, x, y, w, "lite.settings.orb_radius", "", radius, Slider::OrbRadius, &pct(radius), Pos::Last)
+        self.wallpapers(cv, x, y, w)
     }
 
     /// The icon set row: its title and one tile per set with a few glyphs.
@@ -375,17 +355,6 @@ impl View {
         let was = (self.kept, self.film);
         (self.kept, self.film) = now;
         was != now
-    }
-
-    /// The AI button's live preview, on a strip like the dock.
-    fn orb_preview(&mut self, cv: &mut Canvas, x: f32, y: f32, w: f32) -> f32 {
-        let h = ORB_PREVIEW + 24.0;
-        layout::group_card(cv, (x, y, w, h), Pos::Middle);
-        let r = ((x + (w - ORB_PREVIEW) / 2.0).round(), (y + 12.0).round(), ORB_PREVIEW, ORB_PREVIEW);
-        self.orb.resize(r.2, r.3, now_ms());
-        self.orb.paint(cv, r, now_ms());
-        self.orb_at = Some(r);
-        y + h
     }
 
     // ---------- Desktop ----------

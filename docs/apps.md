@@ -385,7 +385,7 @@ starts it with no window.
 
 | Category | What it holds |
 |---|---|
-| Appearance | Color from the content (grey, soft, full), animations, blur (where the graphics card does it, or off; always on is in the theme editor); Text size (80% to 160%, every app at once); Theme & colours (theme, theme editor, icon set, accent-tinted icons); window opacity; Background (Add photo, the picture kept from before, Night, Dawn, Forest; Animated for one that moves); the assistant button (plate, effect, what the dots react to, roundness) |
+| Appearance | Color from the content (grey, soft, full), animations, blur (where the graphics card does it, or off; always on is in the theme editor); Text size (80% to 160%, every app at once); Theme & colours (theme, theme editor, icon set, accent-tinted icons); window opacity; Background (Add photo, the picture kept from before, Night, Dawn, Forest; Animated for one that moves) |
 | Desktop | Layout (windows or tiling), Gap, Window menu (menu bar, one item, off), Dock (show it, intellihide, icon size), Apps in the dock (click to pin or unpin), Widgets (arrange, add: they open lite-widgets) |
 | Mouse & touchpad | Of the devices there are: the touchpad's and the mouse's speed, scroll direction, tapping, typing guard, left hand |
 | Keyboard | The physical keyboard's layout, a second one, repeat delay and rate |
