@@ -12,7 +12,7 @@ use resvg::tiny_skia::Color;
 use crate::access::{self, Info};
 use crate::canvas::{fill_circle, fill_rrect, Canvas};
 use crate::color::{fade, mix, rgba};
-use crate::geom::R;
+use crate::geom::{inflate, R};
 use crate::icon;
 use crate::icons::IconFn;
 use crate::text::{Metrics, Text, Weight};
@@ -355,7 +355,9 @@ impl<'a> IconButton<'a> {
 
     /// Paints it centered in `r`. `hover` goes from 0 to 1.
     pub fn paint(&self, cv: &mut Canvas, r: R, hover: f32) {
-        if !cv.visible(r.0, r.1, r.2, r.3) {
+        // A key button's shadow reaches further than itself.
+        let all = if matches!(self.face, Face::Key) { inflate(r, KEY_REACH) } else { r };
+        if !cv.visible(all.0, all.1, all.2, all.3) {
             return;
         }
         access::add(cv, r, || Info::button("").icon(if let Glyph::Name(n) = self.glyph { n } else { "" }).on(self.active).disabled(self.disabled));
@@ -426,6 +428,9 @@ pub fn play_solid(cv: &mut Canvas, cx: f32, cy: f32, px: f32, color: Color) {
         cv.fill_path(&p, &crate::canvas::paint(color), resvg::tiny_skia::FillRule::Winding, resvg::tiny_skia::Transform::identity(), None);
     }
 }
+
+/// How far the shadow of a key button reaches, grown under the pointer too.
+const KEY_REACH: f32 = 24.0;
 
 /// The soft shadow a key button stands on.
 fn key_shadow(cv: &mut Canvas, th: &theme::Theme, r: R, radius: f32) {

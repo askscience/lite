@@ -336,11 +336,13 @@ impl Empty {
     }
 
     fn paint_with(&self, cv: &mut Canvas, text: &mut Text, r: R, icon: impl FnOnce(&mut Canvas, f32, f32, Color), title: &str, body: &str) {
-        if !cv.visible(r.0, r.1, r.2, r.3) {
+        let cx = r.0 + r.2 / 2.0;
+        // Its light starts over the icon.
+        let over = HALO.min(r.2 / 2.0);
+        if !cv.visible(r.0, r.1 + DISC / 2.0 - over, r.2, r.3.max(over) + over) {
             return;
         }
         let th = theme::current();
-        let cx = r.0 + r.2 / 2.0;
         if th.content_color() > 0.0 {
             halo(cv, r, th.color("palette.tone"));
         }
