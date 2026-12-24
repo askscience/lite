@@ -208,7 +208,7 @@ is lite-happywalk's and lite-oorbit's ([games.md](games.md)).
 | Part | What |
 |---|---|
 | tabs | Explore, Installed, Updates (a badge with the count) |
-| Explore | notices (no package service, no catalogue, Lite's repository), today's featured app with its first screenshot, Lite's apps, picks for this machine; the categories are behind the tags button beside the search, the ones the user pins (and saved searches) in a line at the top |
+| Explore | notices (no package service, no catalogue, Lite's repository), a featured app (one of Lite's that is not installed, else a known one with screenshots), Lite's apps, picks for this machine; the categories are behind the tags button beside the search, the ones the user pins (and saved searches) in a line at the top |
 | search | the index by name, summary, keywords and package, then the backend's plain matches not in the catalogue |
 | app page | icon, name, summary, developer, fit warnings; Install, Update, Open, Remove; Keep in the dock; screenshots (a click shows them large); description; What's new; About (version, installed, download and installed size, license, category, package, source); Website |
 | Installed | the installed apps that have catalogue entries, with Open or Remove |

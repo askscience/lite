@@ -30,7 +30,7 @@ const TOOLS_FROM: f32 = 560.0;
 const TABS_H: f32 = 44.0;
 const RULER_H: f32 = 24.0;
 const HEAD_W: f32 = 200.0;
-const HEAD_NARROW: f32 = 132.0;
+const HEAD_NARROW: f32 = 156.0;
 const TOOL: f32 = 28.0;
 /// The strip under the last track where a dropped media makes new ones.
 const NEW_H: f32 = 34.0;

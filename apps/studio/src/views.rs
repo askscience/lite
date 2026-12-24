@@ -47,6 +47,26 @@ fn body_icon(b: Body) -> (&'static str, &'static str) {
     }
 }
 
+/// The names for the strip: short ones, so that the pages all show theirs.
+fn body_short(b: Body) -> &'static str {
+    match b {
+        Body::Arranger => t("plugin.studio.mixer.arranger"),
+        Body::Launcher => t("plugin.studio.mixer.launcher"),
+        Body::Split => t("plugin.studio.toolbar.splitLabel"),
+        Body::SynthMe => "SynthMe",
+        Body::WaveMe => "WaveMe",
+    }
+}
+
+/// "Add track" under the track heads: only its plus where they are narrow.
+fn add_track(b: &mut Build, y: f32, hw: f32) {
+    if hw < 150.0 {
+        b.icon(((hw - 30.0) / 2.0, y, 30.0, 30.0), Hit::AddTrack, "ui/plus", false);
+    } else {
+        b.button((8.0, y, hw - 16.0, 30.0), Hit::AddTrack, bare(t("plugin.studio.arranger.addTrack")), Some("ui/plus"), ButtonKind::Secondary);
+    }
+}
+
 /// Labels written "+ Something" for the web's plus: the icon says it here.
 pub fn bare(s: &str) -> &str {
     s.trim_start_matches('+').trim_start()
@@ -138,7 +158,6 @@ impl Studio {
 
     /// All the window's commands, for its menu: transport first, then views, then files.
     pub fn actions(&self) -> Vec<Action<'static, Hit>> {
-        let compact = self.compact();
         let on = self.is_sounding();
         let mut v = vec![Action::named(Hit::Play, if on { "ui/stop" } else { "ui/play" }, t(if on { "plugin.studio.toolbar.stop" } else { "plugin.studio.toolbar.play" })).active(on)];
         v.push(Action::named(Hit::Loop, "ui/loop", t("plugin.studio.toolbar.loop")).active(self.looped));
@@ -169,8 +188,8 @@ impl Studio {
 
     pub fn pages(&self) -> [(Hit, &'static str, &'static str); BODIES.len()] {
         std::array::from_fn(|i| {
-            let (icon, label) = body_icon(BODIES[i]);
-            (Hit::View(i as u8), t(label), icon)
+            let icon = body_icon(BODIES[i]).0;
+            (Hit::View(i as u8), body_short(BODIES[i]), icon)
         })
     }
 
@@ -344,7 +363,7 @@ impl Studio {
             }
         }
         let end = self.lane_y(n);
-        b.zone(Zone::Left).button((8.0, end + 10.0, hw - 16.0, 30.0), Hit::AddTrack, bare(t("plugin.studio.arranger.addTrack")), Some("ui/plus"), ButtonKind::Secondary);
+        add_track(b.zone(Zone::Left), end + 10.0, hw);
         b.zone(Zone::Main);
         for (i, c) in self.arr.clips.iter().enumerate() {
             let Some(tr) = edit::track_of(&self.arr, c) else { continue };
@@ -399,7 +418,7 @@ impl Studio {
             }
         }
         let end = n as f32 * CELL_H;
-        b.zone(Zone::Left).button((8.0, end + 8.0, hw - 16.0, 30.0), Hit::AddTrack, bare(t("plugin.studio.arranger.addTrack")), Some("ui/plus"), ButtonKind::Secondary);
+        add_track(b.zone(Zone::Left), end + 8.0, hw);
         self.views[V::Lch as usize].set(area, (hw, 26.0), ((scenes + 1) as f32 * CELL_W, end + 46.0), b.items);
     }
 

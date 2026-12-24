@@ -327,7 +327,11 @@ impl Traveler {
             Source::Manual => 2,
         };
         c.heading(t("settings.source"));
-        c.segment(&self.text, &[(t("gps.source.auto"), None, Hit::Origin(0)), (t("gps.source.host"), None, Hit::Origin(1)), (t("gps.source.manual"), None, Hit::Origin(2))], src);
+        // Rows: these names are too long to stand beside each other.
+        for (i, (icon, name)) in [("ui/locate", "gps.source.auto"), ("ui/monitor", "gps.source.host"), ("ui/pin", "gps.source.manual")].into_iter().enumerate() {
+            c.row(icon, t(name), "", i == src, Some(Hit::Origin(i as u8)));
+        }
+        c.gap(6.0);
         c.para(&self.text, self.gps_text(), Ink::Text);
         match &self.set.manual {
             Some(p) => c.para(&self.text, &i18n::tf("plugin.traveler.settings.manualAt", &[("place", &p.name)]), Ink::Muted),

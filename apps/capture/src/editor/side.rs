@@ -509,7 +509,7 @@ impl Editor {
         if self.section(c, Sec::Clip, "plugin.capture.insp.clip") {
             if x.hold <= 0.0 && m.info.kind != "image" {
                 c.para(text, &format!("{} \u{00d7}", tr("plugin.capture.editor.speed")), Ink::Muted);
-                let names = SPEEDS.map(|v| v.to_string());
+                let names = SPEEDS.map(|v| if v == 0.25 { "\u{bc}".into() } else if v == 0.5 { "\u{bd}".into() } else { v.to_string() });
                 let list: Vec<_> = names.iter().enumerate().map(|(i, n)| (n.as_str(), None, Ed::Speed(i as u8))).collect();
                 // A speed of the assistant's may be none of them.
                 c.segment(text, &list, SPEEDS.iter().position(|v| *v == x.speed).unwrap_or(usize::MAX));

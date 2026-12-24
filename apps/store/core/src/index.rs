@@ -128,6 +128,14 @@ pub struct Detail {
     pub categories: Vec<String>,
 }
 
+/// Packages most people have heard of, by the names the distributions give them: they
+/// come first where the Store shows a few apps big.
+const KNOWN: [&str; 44] = [
+    "ardour", "audacity", "blender", "calibre", "chromium", "darktable", "digikam", "dolphin-emu", "element-desktop", "evince", "filezilla", "firefox", "firefox-esr", "foliate", "freecad", "gimp",
+    "gnome-maps", "godot", "handbrake", "hydrogen", "inkscape", "kdenlive", "keepassxc", "kicad", "kodi", "krita", "libreoffice", "lmms", "minetest", "mpv", "mumble", "musescore", "obs-studio",
+    "openttd", "qbittorrent", "rawtherapee", "scummvm", "shotcut", "stellarium", "supertux", "supertuxkart", "thunderbird", "transmission-gtk", "vlc",
+];
+
 #[derive(Debug, Default)]
 pub struct Index {
     pub entries: Vec<Entry>,
@@ -536,8 +544,8 @@ impl Index {
         v
     }
 
-    /// Apps worth showing big: with screenshots and an icon, turning with the
-    /// day so the home is not always the same.
+    /// Apps worth showing big: with screenshots and an icon, the ones people know
+    /// first, turning with the day so the home is not always the same.
     pub fn featured(&self, day: u64, n: usize, skip: impl Fn(&Entry) -> bool) -> Vec<usize> {
         let mut pool: Vec<usize> = (0..self.entries.len())
             .filter(|&i| {
@@ -548,7 +556,10 @@ impl Index {
         if pool.is_empty() {
             return pool;
         }
-        pool.sort_by_key(|&i| crate::fetch::fnv(self.entries[i].id.as_bytes()) ^ day.wrapping_mul(0x9e3779b97f4a7c15));
+        pool.sort_by_cached_key(|&i| {
+            let e = &self.entries[i];
+            (!KNOWN.contains(&e.pkgname.as_str()), crate::fetch::fnv(e.id.as_bytes()) ^ day.wrapping_mul(0x9e3779b97f4a7c15))
+        });
         pool.truncate(n);
         pool
     }
