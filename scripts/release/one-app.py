@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Says what a single package release publishes, from its tag.
 
-    scripts/release/one-app.py lite-studio-v0.2.6 [--published SITE]
+    scripts/release/one-app.py lite-studio-v0.2.6 [MORE-TAGS...] [--published SITE]
+
+Several packages named together are built, tried and published once, not once each.
 
 Prints `app=`, `version=` and `kind=` (how it is built) for the workflow. The tag
 must name the version the source has. Nothing is registered: a new folder under
@@ -49,16 +51,12 @@ def published(site):
     return out
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("tag")
-    ap.add_argument("--published")
-    args = ap.parse_args()
-    m = re.fullmatch(r"(lite-[a-z0-9-]+)-v(\d+\.\d+\.\d+)", args.tag)
+def one(tag, packages):
+    """(package, version) of a tag, checked against the source."""
+    m = re.fullmatch(r"(lite-[a-z0-9-]+)-v(\d+\.\d+\.\d+)", tag)
     if not m:
         sys.exit("a tag like lite-studio-v0.2.6, please")
     app, version = m.groups()
-    packages = toml("packaging/packages.toml")["package"]
     if app == "lite-desktop":
         sys.exit("lite-desktop is the whole release: tag v<version>")
     if packages.get(app, {}).get("hold"):
@@ -66,18 +64,34 @@ def main():
     path, found = version_of(app)
     if found != version:
         sys.exit(f"the tag says {version}, {path} says {found}")
-    print(f"app={app}\nversion={version}\nkind={KINDS.get(app, 'static')}")
+    return app, version
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("tags", nargs="+")
+    ap.add_argument("--published")
+    args = ap.parse_args()
+    packages = toml("packaging/packages.toml")["package"]
+    named = [one(t, packages) for t in args.tags]
+    apps = [a for a, _ in named]
+    kinds = {KINDS.get(a, "static") for a in apps}
+    if len(apps) > 1 and not kinds <= {"static", "voice"}:
+        sys.exit("lite-browser and the games are built per distribution: one tag each")
+    kind = "voice" if "voice" in kinds else kinds.pop()
+    print(f"app={' '.join(apps)}\nversion={' '.join(v for _, v in named)}\nkind={kind}")
     if not args.published:
         return
     there = published(args.published)
-    only = [app]
+    only = list(apps)
     # What lite-desktop pulls in: every app but servers and the per-distribution ones.
     desktop = {f"lite-{p.parent.name}" for p in (ROOT / "apps").glob("*/Cargo.toml")} - {a for a, k in KINDS.items() if k != "voice"}
     desktop = {a for a in desktop if not packages.get(a, {}).get("hold") and not packages.get(a, {}).get("server")}
-    if app not in there and app in desktop:
-        missing = sorted(desktop - set(there) - {app})
+    new = [a for a in apps if a not in there and a in desktop]
+    if new:
+        missing = sorted(desktop - set(there) - set(apps))
         if missing:
-            sys.exit(f"also never published: {', '.join(missing)}. Publish those first, or release all of Lite")
+            sys.exit(f"also never published: {', '.join(missing)}. Publish those too, or release all of Lite")
         source = packages["lite-desktop"]["version"]
         old, release = there["lite-desktop"]
         if source != old:

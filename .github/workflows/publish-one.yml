@@ -2,12 +2,13 @@
 # into the published repositories in place of the one there, installs from them and
 # publishes. Every other package stays byte for byte; only a package never published
 # before also renews lite-desktop, which then asks for it.
-# A branch rehearse/<tag> does the same without publishing. See docs/packaging.md.
+# A branch rehearse/<tag> does the same without publishing. A tag batch-<when>, whose
+# message lists package tags, does several in one round. See docs/packaging.md.
 name: publish one package
 
 on:
   push:
-    tags: ["lite-*-v[0-9]*"]
+    tags: ["lite-*-v[0-9]*", "batch-*"]
     branches: ["rehearse/**"]
 
 permissions:
@@ -38,7 +39,16 @@ jobs:
 
       - name: What the tag asks for
         id: meta
-        run: python3 scripts/release/one-app.py "${GITHUB_REF_NAME#rehearse/}" | tee -a "$GITHUB_OUTPUT"
+        run: |
+          set -eu
+          tags=${GITHUB_REF_NAME#rehearse/}
+          case $tags in
+            batch-*)  # checkout leaves the tag without its message
+              git fetch -q -f origin "refs/tags/$tags:refs/tags/$tags"
+              tags=$(git tag -l --format='%(contents)' "$tags") ;;
+          esac
+          # shellcheck disable=SC2086
+          python3 scripts/release/one-app.py $tags | tee -a "$GITHUB_OUTPUT"
 
   browser:
     needs: plan
@@ -249,7 +259,7 @@ jobs:
           CARGO_TARGET_DIR: ${{ github.workspace }}/target
           CPU: ${{ matrix.cpu }}
           APP: ${{ needs.plan.outputs.app }}
-        run: scripts/package.sh ${CPU:+-c "$CPU"} -p /usr "$APP"
+        run: scripts/package.sh ${CPU:+-c "$CPU"} -p /usr $APP
 
       - name: Run it on an old processor
         env:
@@ -323,12 +333,15 @@ jobs:
 
       - name: Write the nfpm configs
         env:
-          TAG: ${{ needs.plan.outputs.app }}-v${{ needs.plan.outputs.version }}
+          APPS: ${{ needs.plan.outputs.app }}
+          VERSIONS: ${{ needs.plan.outputs.version }}
           KIND: ${{ needs.plan.outputs.kind }}
           FORMAT: ${{ matrix.format }}
         run: |
           set -eu
-          python3 scripts/release/one-app.py "$TAG" --published work/base | tee work/plan.env
+          tags=$(python3 -c 'import os; print(*(f"{a}-v{v}" for a, v in zip(os.environ["APPS"].split(), os.environ["VERSIONS"].split())))')
+          # shellcheck disable=SC2086
+          python3 scripts/release/one-app.py $tags --published work/base | tee work/plan.env
           only=$(sed -n 's/^only=//p' work/plan.env)
           release=$(sed -n 's/^release=//p' work/plan.env)
           per_distro=

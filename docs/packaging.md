@@ -312,6 +312,10 @@ its version or release.
 
 ## One package on its own
 
+Several at once go in one round: an annotated tag `batch-<when>` whose message lists their tags
+(`lite-lock-v0.1.3 lite-music-v0.3.0`) builds them together and writes, tries and publishes the repositories once.
+lite-browser and the games keep a tag each.
+
 [`publish-one.yml`](../.github/workflows/publish-one.yml) publishes a single package without releasing all of Lite:
 
 ```sh
