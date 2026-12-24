@@ -1,6 +1,6 @@
 # lite-launcher
 
-A full-screen panel with a search field and the grid of installed apps. Typing filters, arrows move, Enter opens, Esc or a click outside closes. A dot marks the apps that run: opening one goes to its window, a middle click or Shift+Enter opens another. A right click pins an app to the dock or unpins it.
+The whole screen in the tone of the window in use: a search in large words, the running apps, then all the others. Typing filters, arrows move, Enter opens, Esc or a click outside closes. A dot marks the apps that run: opening one goes to its window, a middle click or Shift+Enter opens another. A right click pins an app to the dock or unpins it.
 
 Part of the Lite shell; it runs on its own and can be packaged on its own.
 
