@@ -830,6 +830,9 @@ def theme(s):
     time.sleep(0.6)
     s.shot("theme-narrow-back")
     s.key(1)
+    # The size the other parts count on.
+    s.sway.msg(f"output HEADLESS-1 mode --custom {round(s.w * s.scale)}x{round(s.h * s.scale)}")
+    time.sleep(0.6)
 
 
 def keys(s):
