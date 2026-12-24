@@ -151,21 +151,28 @@ keys of `session/sway-config` run these ([session.md](session.md#gestures)).
 
 ## lite-dock
 
-The AI button first (when lite-chat is installed), then the pinned apps in the
-user's order, then running apps that are not pinned. Under a running app, one dot
-per window (up to three), blue when it has the focus.
+One strip in the tone of the window in use, with bare icons. From the left: the
+assistant's dots melting into the strip (when lite-chat is installed), the pinned
+apps in the user's order, the running apps that are not pinned, and what plays. The
+app in use shows its name in the accent, the other open ones have a dot; under the
+pointer an icon grows and its name shows over the strip.
+
+The tone is the one the window in use wears, asked from its app
+([lite-ui.md](lite-ui.md#tone)); with a sober app, another program's window or no
+window it is the theme's own.
 
 | Input | Action |
 |---|---|
 | left click | open the app; if it runs, focus it; if focused, go to its next window |
 | middle click | open a new window of the app |
-| right click | the app's menu (LiteAura's tray menu): its name, Open (New window when it runs), Keep in the dock (checked when pinned), then Full screen (Exit full screen) and Close window for its focused window, Close all windows when it has several |
+| drag a pinned app | give it another place in the row (kept at the release) |
+| right click | the app's menu (LiteAura's tray menu): a picture of its window with a close button (only its name when it is not open), Open (New window when it runs), Keep in the dock (checked when pinned), then Full screen (Exit full screen) and Close window for its focused window, Close all windows when it has several |
 
-### The AI button
+### The assistant's dots
 
-LiteAura's sphere, icon-sized and round (lite-ui `orb`, [lite-ui.md](lite-ui.md#orb-and-dots)):
-a plate in the `orb.style` of the theme with the dots of LiteAura's voice bar on
-it. The gestures follow LiteAura (primary button only):
+A field of dots with a wave through it (lite-ui `assistant`,
+[lite-ui.md](lite-ui.md#assistant)), without a text or a button. The gestures follow
+LiteAura (primary button only):
 
 | Input | Action |
 |---|---|
@@ -178,18 +185,30 @@ What it shows, from lite-chat's `ai ...` messages:
 
 | State | Look |
 |---|---|
-| disabled, warming | muted dots at 45% |
-| idle | one still frame of faint dots, then no frames at all |
-| listening, conversation, speaking | the audio look: the dots follow `ai level` |
-| processing | three hopping dots, or the glyph of the running tool (`ai step`) |
-| error | the error color for two seconds, then idle |
-| the assistant asks (`ai asks 1`) | an accent ring that breathes (still under reduced motion) |
+| idle | a calm wave, 10 steps a second (6 on a machine with two cores or fewer) |
+| under the pointer, or the assistant waits for an answer (`ai asks 1`) | a livelier wave |
+| listening, conversation, processing, speaking | the full wave |
+| disabled, warming | faint dots that do not move |
+| error | the danger color for two seconds, then idle |
 
-Pressed, it shrinks a little and sinks one pixel. Listening and speaking are
-lite-chat's, through the voice daemon ([lite-voice](#lite-voice)); without it a
-listen request opens the chat, says voice is unavailable, and turns the button
-red for two seconds. lite-settings sets the plate, effect, what the dots react to and the
-roundness under Appearance, Assistant, with a live preview.
+The wave stands still while the dock is hidden, the screen is off, a window is full
+screen or motion is reduced. Listening and speaking are lite-chat's, through the voice
+daemon ([lite-voice](#lite-voice)); without it a listen request opens the chat, says
+voice is unavailable, and the dots turn red for two seconds.
+
+### What plays
+
+Lite Music, or another player on the session bus (MPRIS): the pause button, the title and
+the artist, and the cover melting into the strip. A click beside the button opens Lite
+Music when it is the one that plays. Nothing plays: nothing is there. The dock reads
+covers from files only; of a cover from the network it shows the copy Lite Music keeps.
+
+### Room
+
+The strip is as wide as what is on it. On a screen up to 1240 px, and while the chat is
+open, the music has no title; up to 1100 px the ends are narrower; when it still does not
+fit, the whole strip gets smaller. The three sizes in Settings are the same strip smaller
+and larger.
 
 With intellihide on, the dock slides away 0.7 s after a window starts to cover it,
 and comes back when the pointer touches the bottom edge. It slides by its layer
@@ -197,8 +216,9 @@ margin, so sway moves the picture and nothing is repainted. Hidden, it is a
 transparent strip along the bottom edge that catches the pointer.
 
 - Messages: `reload` (settings or installed apps changed); `ai ...` from
-  lite-chat ([messages.md](messages.md)). Sends `ai sync` to lite-chat at start and
-  the button's commands (`show`, `new`, `listen single`, ...).
+  lite-chat, `player ...` from Music's player, `tone is ...` from the window in use
+  ([messages.md](messages.md)). Sends `ai sync` to lite-chat at start and
+  the gestures' commands (`show`, `new`, `listen single`, ...).
 - Reads: `settings.conf` (`dock`, `intellihide`, `dock_size`, `pinned`), desktop
   entries, sway's window list and events.
 - Writes: `settings.conf` (pins), then sends `reload` to the others.
@@ -384,7 +404,7 @@ starts it with no window.
 
 | Category | What it holds |
 |---|---|
-| Appearance | Theme & colours (theme, theme editor, icon set, accent-tinted icons), Window surface (glass blur Automatic/On/Off, window opacity), Background (Add photo, the picture kept from before, Night, Dawn, Forest; Animated for one that moves), the assistant button (plate, effect, what the dots react to, roundness) |
+| Appearance | Theme & colours (theme, theme editor, icon set, accent-tinted icons), Window surface (glass blur Automatic/On/Off, window opacity), Background (Add photo, the picture kept from before, Night, Dawn, Forest; Animated for one that moves) |
 | Desktop | Layout (windows or tiling), Gap, Window menu (menu bar, one item, off), Dock (show it, intellihide, icon size), Apps in the dock (click to pin or unpin), Widgets (arrange, add: they open lite-widgets) |
 | Mouse, touchpad, keyboard | Of the devices there are: the touchpad's and the mouse's speed, scroll direction, tapping, typing guard, left hand; the physical keyboard's layout, a second one, repeat delay and rate |
 | Display | Screen brightness (the backlight); Text size (80% to 160%, every app at once); for each screen its scale with the room it leaves, resolution, refresh rate, on or off, and a map to drag them into place when there are several ([session.md](session.md#screens)) |
@@ -535,11 +555,9 @@ lite-chat ask <text>             # open the panel and send <text>
 lite-chat new                    # also: history, stop, think on|off, listen single, ...
 ```
 
-It keeps lite-dock's AI button up to date: panel open or not, working, the tool
-it runs, a card waiting while closed, thinking on, off or unsupported, the
+It keeps the assistant's dots in lite-dock up to date: panel open or not, working, a card waiting while closed, thinking on, off or unsupported, the
 assistant's name ([messages.md](messages.md)). Voice goes through lite-voice:
-`listen` asks the daemon to listen once (the dots follow its levels, relayed as
-`ai level`), the words heard are the question, and the answer is read aloud
+`listen` asks the daemon to listen once (the dots show the full wave), the words heard are the question, and the answer is read aloud
 after a spoken question (or always, or never: Settings › Voice). Without
 lite-voice installed `listen` says voice is unavailable; `wake-word` is
 ignored for now ([voice.md](voice.md#the-chat-and-the-dock)).

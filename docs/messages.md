@@ -40,13 +40,13 @@ printf reload | socat - UNIX-SENDTO:$XDG_RUNTIME_DIR/lite/lite-dock.sock
 | lite-bar | `keyboard <0\|1\|off>` | the on-screen keyboard is hidden or shown (its button, lit while shown), or off (no button) | lite-keyboard |
 | lite-bar | `notifications <unread> <dnd>` | the bell's dot and do-not-disturb icon (`dnd` is 0 or 1) | lite-notifications |
 | lite-dock | `reload` | settings or installed apps changed | settings, launcher |
-| lite-dock | `ai state <disabled\|warming\|idle\|listening\|conversation\|processing\|speaking\|error>` | the assistant's state, drawn by the AI button (an error turns back to idle after two seconds by itself) | lite-chat |
-| lite-dock | `ai step <action>`, `ai step` | the tool the assistant runs (its glyph on the button), or none | lite-chat |
-| lite-dock | `ai asks <0\|1>` | the assistant waits for an answer while the chat is closed: the button's ring breathes | lite-chat |
+| lite-dock | `ai state <disabled\|warming\|idle\|listening\|conversation\|processing\|speaking\|error>` | the assistant's state, drawn by the assistant's dots (an error turns back to idle after two seconds by itself) | lite-chat |
+| lite-dock | `ai asks <0\|1>` | the assistant waits for an answer while the chat is closed: the dots are livelier | lite-chat |
 | lite-dock | `ai open <0\|1>` | the chat panel is shown or hidden (the menu's Close chat) | lite-chat |
 | lite-dock | `ai think <on\|off\|unsupported>` | the menu's Thinking switch | lite-chat |
 | lite-dock | `ai name <text>` | the assistant's name, the menu's heading | lite-chat |
-| lite-dock | `ai level <0..1> <pan>` | the voice level (and pan, -1..1) for the dots while listening or speaking | lite-chat |
+| lite-dock | `player <json>` | what plays, for the right end of the dock ([The music player](#the-music-player)) | lite-music-player |
+| lite-dock | `tone is <app> <hue> <chroma>`, `tone is <app> none` | the tone of an app's window, the answer to `tone watch` or `ask` ([The tone of a window](#the-tone-of-a-window)) | any lite-ui window app |
 | lite-launcher | `open`, `close`, `toggle` | show or hide | bar, sway keys |
 | lite-launcher | `up`, `down` | the three-finger swipes: `up` closes it or opens lite-overview, `down` closes lite-overview or opens it | sway gestures and keys |
 | lite-overview | `open`, `close`, `toggle` | show or hide | sway keys, lite-launcher |
@@ -74,13 +74,13 @@ printf reload | socat - UNIX-SENDTO:$XDG_RUNTIME_DIR/lite/lite-dock.sock
 | lite-models | an `Ask` as JSON (`{"add": …}`, `{"pause": ID}`, `{"resume": ID}`, `{"cancel": ID}`), `ping` | the downloads of YuE2 and Qwen3-TTS ([ai.md](ai.md#downloads)); nothing (is it running?) | lite-settings (Assistant and Voice pages) |
 | lite-ollama | `quit`, `ping` | stop Lite's Ollama and its supervisor; nothing (is it running?) | lite-settings (Assistant page) |
 | lite-tailscale | `quit`, `ping` | stop the private Tailscale and its supervisor; nothing (is it running?) | lite-settings (Tailscale page) |
-| lite-chat | `toggle`, `show`, `hide` (`open`, `close`) | show or hide | bar, sway keys, AI button |
-| lite-chat | `new`, `history` | start a new chat, show the chat history | AI button menu |
-| lite-chat | `think <on\|off>` | thinking on or off (ignored when the service refuses it) | AI button menu |
+| lite-chat | `toggle`, `show`, `hide` (`open`, `close`) | show or hide | bar, sway keys, the assistant's dots |
+| lite-chat | `new`, `history` | start a new chat, show the chat history | the menu of the assistant's dots |
+| lite-chat | `think <on\|off>` | thinking on or off (ignored when the service refuses it) | the menu of the assistant's dots |
 | lite-chat | `ask <text>` | show the panel and send `<text>` (steers the running turn if one works) | `lite-chat ask`, any app |
-| lite-chat | `listen <single\|wake>`, `stop-listening` | start listening once (or for the wake word), stop listening; no voice yet: the chat shows itself, says voice is unavailable and answers `ai state error` | AI button |
-| lite-chat | `stop` | stop the running answer | AI button (double tap during an answer) |
-| lite-chat | `wake-word <on\|off>` | the wake word switch (ignored until there is voice) | AI button menu |
+| lite-chat | `listen <single\|wake>`, `stop-listening` | start listening once (or for the wake word), stop listening; no voice yet: the chat shows itself, says voice is unavailable and answers `ai state error` | the assistant's dots |
+| lite-chat | `stop` | stop the running answer | the assistant's dots (double tap during an answer) |
+| lite-chat | `wake-word <on\|off>` | the wake word switch (ignored until there is voice) | the menu of the assistant's dots |
 | lite-chat | `reload` | the assistant's settings changed: read `ai.json` again | lite-settings (Assistant page) |
 | lite-chat | `ai sync` | the dock (re)started: send it the whole `ai ...` state again | lite-dock |
 | lite-theme | `open`, `close`, `toggle` | show or hide | settings, desktop entry |
@@ -93,7 +93,7 @@ printf reload | socat - UNIX-SENDTO:$XDG_RUNTIME_DIR/lite/lite-dock.sock
 | lite-files-share | `wake`, `restart`, `quit` | start Gokapi now, stop it so the next request starts it with a new config, stop the share daemon | lite-files (window) |
 | lite-studio | `show`, `open <id>`, `play`, `stop`, `track <id>`, `changed <id>`, `refresh`, `song <id>`, `provider` | raise the window, open a project, play or stop it, put a saved pattern on a new track, take in a project the assistant changed (asks first when there are unsaved edits), read the lists again, take in an AI song that moved on or ended, read who writes AI songs | its widget, its MCP server, its own `--song-job` process, lite-settings (Assistant page) |
 | lite-music | `show`, `open <path>`, `refresh`, `refresh recent`, `scan`, `scan full`, `roots`, `debug …` | raise the window, play a file, read the library again, scan (`roots`: the folders changed), tests | its widget, its MCP server, the player |
-| lite-music, lite-music-widgets | `player <json>` | the player's state changed (see below) | lite-music-player |
+| lite-music, lite-music-widgets, lite-dock | `player <json>` | the player's state changed (see below) | lite-music-player |
 | lite-music-player | the commands below | play, pause, queue, tune in | lite-music, its widget, its MCP server, lite-feeds |
 | lite-videos | `show`, `refresh`, `scan`, `scan full`, `open <json paths>`, `play <json>`, `control <json>`, `debug …` | raise the window, read the library again, scan, play files, play videos by id (`video_ids`, `start`, `start_at_s`, `fullscreen`), a player command (`command`, `value`: the `videos_control` commands), tests | its widget, its MCP server |
 | lite-store | `search <q>`, `app <id>`, `updates`, `installed`, `reload` | search, show an app (package or AppStream id), show a tab; read the installed packages, updates and catalogue again | `lite-store` on the command line, its MCP server |
@@ -101,8 +101,9 @@ printf reload | socat - UNIX-SENDTO:$XDG_RUNTIME_DIR/lite/lite-dock.sock
 | lite-notifications | `notify <json>`, `withdraw <app> <key>` | show a notification (replacing the one with the same `app` and `key`), take one back ([notifications.md](notifications.md#from-lite-apps)) | lite-store `--check-updates`, lite-contacts `--check-birthdays`, lite-mail |
 | lite-notifications | `toggle [x w]`, `open [x w]`, `close`, `dnd on\|off\|toggle`, `hold <pid>\|off`, `clear`, `state`, `check <name>` | the center under the bell at `x` (width `w`), do not disturb, no banners while that process records the screen (lite-capture sends it; urgent ones still show), clear the history, send the bar its state, run a periodic check now | lite-bar, the command line |
 | any lite-ui window app | `app-menu ask\|watch <reply-to>`, `app-menu unwatch`, `app-menu run <n>` | send the focused window's menus to `<reply-to>` (`watch`: again whenever they change); run row `n` ([Window menus](#window-menus)) | lite-bar |
+| any lite-ui window app | `tone ask\|watch <reply-to>`, `tone unwatch <reply-to>` | send the tone of the window to `<reply-to>` (`watch`: again whenever it changes) ([The tone of a window](#the-tone-of-a-window)) | lite-dock |
 | `<app>-widgets` | `reload`, `refresh` | layout or data changed | lite-widgets, the app |
-| lite-voice | `listen <app>`, `speak <app> <text>`, `stop`, `preload`, `download <app> <lang> [small\|large]`, `remove <app> <lang> [small\|large]`, `download <app> piper <voice>`, `remove <app> piper <voice>`, `status <app>`, `unload`, `reload`, `state`, `ping`, `quit` | listen once, speak, stop, load the model, download or delete one, report the status, free the model, read the settings | lite-chat (for the dock's AI button), lite-settings (Voice), `lite-voice` on the command line |
+| lite-voice | `listen <app>`, `speak <app> <text>`, `stop`, `preload`, `download <app> <lang> [small\|large]`, `remove <app> <lang> [small\|large]`, `download <app> piper <voice>`, `remove <app> piper <voice>`, `status <app>`, `unload`, `reload`, `state`, `ping`, `quit` | listen once, speak, stop, load the model, download or delete one, report the status, free the model, read the settings | lite-chat (for the assistant's dots in the dock), lite-settings (Voice), `lite-voice` on the command line |
 | `<app>` | `voice state <s>`, `voice level <0..1>`, `voice partial <text>`, `voice text <text>`, `voice none`, `voice spoken`, `voice download <pct>`, `voice status`, `voice error <code> <message>` | what the voice daemon does for the app that asked (below) | lite-voice |
 
 Each panel, when it opens, sends `close` to the other panels: one panel is open
@@ -146,7 +147,7 @@ runtime folder the player reads and deletes).
 
 On every change (track, state, a seek, volume, modes, the queue, a station's
 title) the player writes `$XDG_RUNTIME_DIR/lite/music-player.json` and sends
-`player <json>` to `lite-music`, `lite-music-widgets` and the subscribers:
+`player <json>` to `lite-music`, `lite-music-widgets`, `lite-dock` and the subscribers:
 
 ```json
 {"state":"playing","kind":"track","track_id":"…","title":"…","artist":"…","album":"…",
@@ -177,7 +178,7 @@ except `listen`, which stops speaking first.
 | `listen <app>` | listen once in the voice language; `<app>` gets the answers |
 | `speak <app> <text>`, `speak <app> @<file>` | speak (Markdown is fine); a long text in a file of the runtime folder, read and removed |
 | `stop` | stop listening or speaking within 50 ms (`voice error cancelled`) |
-| `preload` | load the Vosk model now if it is on disk (a press of the AI button: the words come next) |
+| `preload` | load the Vosk model now if it is on disk (a press on the assistant's dots: the words come next) |
 | `download <app> <lang> [small\|large]` | download a model with `voice download <pct>` to `<app>` |
 | `remove <app> <lang> [small\|large]` | delete a model (unloaded first), then the status to `<app>` |
 | `download <app> piper <voice>` | download a Piper voice (`it_IT-paola-medium`; the engine too the first time) with `voice download <pct>` to `<app>` |
@@ -190,7 +191,7 @@ Answers, to `<app>`'s own socket:
 | Answer | Meaning |
 |---|---|
 | `voice state <s>` | `downloading`, `loading`, `listening`, `processing`, `speaking`, then `idle` at the end of every job |
-| `voice level <0..1>` | the voice level for the dots, about 15 times a second while listening or speaking |
+| `voice level <0..1>` | the voice level for the dots, about 15 times a second while listening or speaking (the chat does not use it) |
 | `voice partial <text>` | the words so far (Vosk), about three times a second |
 | `voice text <text>` | the words heard: listening ended |
 | `voice none` | nothing was said within the wait |
@@ -223,6 +224,22 @@ lite-sync ([sync.md](sync.md)) runs only while sync is on, so `on` is sent with
 | `undo N` | bring back what a change from elsewhere replaced |
 | `now` | look for the others now |
 | `status` | write the state again |
+
+## The tone of a window
+
+The dock stands in the tone of the window in use. A Lite window app tells its own through
+the runtime of lite-ui, only to who asked:
+
+```
+lite-dock ──tone watch lite-dock──► lite-music           (its window takes the focus)
+lite-music ──tone is lite-music 25 0.075──► lite-dock    (a hue in degrees and a chroma, OKLCH)
+lite-music ──tone is lite-music 160 0.06──► lite-dock    (another cover: another tone)
+lite-dock ──tone unwatch lite-dock──► lite-music         (another app has the focus)
+```
+
+`tone is <app> none` is a window in the theme's own tone; no answer means the same.
+`tone ask <reply-to>` gets one answer and no more (the menu of an app that does not have
+the focus). The asking side is `lite_ui::tone` ([lite-ui.md](lite-ui.md#tone)).
 
 ## Window menus
 
@@ -288,15 +305,14 @@ lite-dock writes settings.conf
 lite-dock ──reload──► lite-dock, lite-background, lite-settings
 ```
 
-**The AI button**
+**The assistant's dots**
 
 ```
 lite-dock starts ──ai sync──► lite-chat         (if it runs; else nothing)
-lite-chat ──ai think on|off|unsupported, ai name Lite, ai step, ai asks 0, ai open 0|1, ai state idle──► lite-dock
+lite-chat ──ai think on|off|unsupported, ai name Lite, ai asks 0, ai open 0|1, ai state idle──► lite-dock
 tap:         lite-dock ──show──► lite-chat       (started as "lite-chat show" if not running)
 lite-chat ──ai open 1──► lite-dock
 a question:  lite-chat ──ai state processing──► lite-dock   ... ──ai state idle (or error)──►
-a tool:      lite-chat ──ai step notes_create──► lite-dock  ... ──ai step──►   (none)
 an approval while closed: lite-chat ──ai asks 1──► lite-dock  ... answered ──ai asks 0──►
 double tap:  lite-dock ──stop (during an answer), listen single──► lite-chat
 lite-chat ──ai state error──► lite-dock          (no voice yet: red for two seconds)

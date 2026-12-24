@@ -422,6 +422,8 @@ pub struct Cx<A: App> {
     pub(crate) awake: crate::awake::Awake,
     /// Who follows the window menu, while somebody does ([`chrome`]).
     menu_watch: Option<MenuWatch>,
+    /// The programs that follow the window's tone ([`crate::tone`]).
+    tone_watch: crate::tone::Watchers,
     /// The windows' edges ([`crate::edges`]).
     pub(crate) edges: crate::edges::Edges,
     /// The keyboard moving from control to control ([`crate::nav`]).
@@ -1165,6 +1167,18 @@ impl<A: App> Runtime<A> {
         }
     }
 
+    /// The tint of the window in use, for who stands in its tone ([`crate::tone`]).
+    fn window_tint(&self) -> Option<crate::tint::Tint> {
+        self.menu_window().and_then(|id| self.cx.tint(id))
+    }
+
+    fn follow_tone(&mut self, name: &str) {
+        if !self.cx.tone_watch.is_empty() {
+            let tint = self.window_tint();
+            self.cx.tone_watch.update(name, tint);
+        }
+    }
+
     pub(crate) fn id_of(&self, s: &WlSurface) -> Option<Id> {
         self.cx.wins.iter().position(|w| w.as_ref().is_some_and(|w| &w.ui.wl == s))
     }
@@ -1388,6 +1402,7 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
             lock: Default::default(),
             awake: Default::default(),
             menu_watch: None,
+            tone_watch: Default::default(),
             edges: Default::default(),
             nav: Default::default(),
         },
@@ -1429,6 +1444,7 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
         if rt.nav_turn() {
             continue;
         }
+        rt.follow_tone(name);
         // Input and messages that wake the loop see the real time.
         crate::anim::end_turn();
         queue.flush().ok();
@@ -1513,7 +1529,8 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
             let mut buf = [0u8; chrome::MAX_MESSAGE];
             while let Ok(n) = sock.recv(&mut buf) {
                 let msg = String::from_utf8_lossy(&buf[..n]).trim().to_string();
-                if !rt.window_menu(name, &msg) {
+                let tint = rt.window_tint();
+                if !rt.window_menu(name, &msg) && !rt.cx.tone_watch.message(name, &msg, || tint) {
                     rt.with(|app, cx| app.message(cx, &msg));
                     rt.cx.menu_changed();
                 }

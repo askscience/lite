@@ -1,4 +1,4 @@
-//! The AI button's side of lite-chat (the button lives in lite-dock): the
+//! The dock's side of lite-chat (the assistant's dots are in lite-dock): the
 //! commands its gestures and menu send, and what the chat reports back. Only
 //! changes are sent. The messages are listed in docs/messages.md.
 
@@ -60,8 +60,6 @@ pub struct Status {
     pub busy: bool,
     /// The last turn failed (read as the turn ends).
     pub failed: bool,
-    /// The tool that runs, by its name (`notes_create`); empty for none.
-    pub step: String,
     /// A card waits for the user while the panel is closed.
     pub asks: bool,
     /// Thinking on or off; `None` when the service cannot think.
@@ -100,9 +98,6 @@ impl Link {
         }
         if fresh || old.name != st.name {
             send(format!("ai name {}", st.name.trim()).trim_end());
-        }
-        if fresh || old.step != st.step {
-            send(format!("ai step {}", st.step).trim_end());
         }
         if fresh || old.asks != st.asks {
             send(if st.asks { "ai asks 1" } else { "ai asks 0" });

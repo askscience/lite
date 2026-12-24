@@ -169,6 +169,7 @@ mod tests {
         v.iter()
             .map(|e| match e {
                 Entry::Heading(s) => format!("# {s}"),
+                Entry::Picture(p) => format!("# {}", p.title),
                 Entry::Separator => "-".into(),
                 Entry::Item(i) => format!("{}{}{}", if i.checked { "*" } else { "" }, i.label, if i.disabled { " (off)" } else { "" }),
                 Entry::Submenu(i, l) => format!("{} > {}", i.label, labels(l).join(", ")),

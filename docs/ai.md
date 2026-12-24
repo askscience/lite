@@ -16,7 +16,7 @@ The same fields as LiteAura's, in the same order:
 | Field | What it does |
 |---|---|
 | AI | On or off (LiteAura's "No slop"). Off: the chat is not ready and the page shows nothing else |
-| Assistant name | Up to 32 characters; the chat and the AI button's menu use it |
+| Assistant name | Up to 32 characters; the chat and the menu of the assistant's dots use it |
 | Saved setups | Save the current provider, endpoint, key and model under a name (suggested `model · host`), apply one, delete it. The chosen one shows its context window (Automatic, or 512 to 10,000,000 tokens, "about N pages"); a setup on this machine also shows its start and stop commands and the idle time after which Lite stops it |
 | Model for summaries | Any model of any saved setup, or the chat's own |
 | Thinking | Off, Low, Medium, High (the chat's brain button turns it off and back to the last level) |
