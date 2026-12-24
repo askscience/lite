@@ -27,7 +27,6 @@
   "panel": { "backdrop": "@shade/12%", "settings_backdrop": "@shade/25%" },
   "power": { "poweroff": "#d23c3c" },
   "chat": {
-    "user_bubble": "#d7e4fb",
     "error_bubble": "#d23c3c/15%",
     "error_text": "#9c1f1f",
     "code_text": "#1f4f9e",

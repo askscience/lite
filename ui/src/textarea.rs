@@ -1154,7 +1154,7 @@ impl TextArea {
         let mut body = |cv: &mut Canvas| {
             if self.is_empty() {
                 let y = r.1 + st.pad.1 - off;
-                draw_wrapped(cv, text, placeholder, x0, y + base_dy, r.2 - 2.0 * st.pad.0, st, th.color("palette.faint"));
+                draw_wrapped(cv, text, placeholder, x0, y + base_dy, r.2 - 2.0 * st.pad.0, st, th.color("palette.muted"));
             }
             let total = self.rows();
             let first = (((off - st.pad.1) / st.row_h()).floor().max(0.0) as u32).min(total.saturating_sub(1));
