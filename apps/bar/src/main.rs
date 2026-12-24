@@ -325,6 +325,9 @@ impl App for Bar {
     }
 
     fn message(&mut self, cx: &mut Cx<Self>, msg: &str) {
+        if self.wmenu.take_tone(cx, msg) {
+            return;
+        }
         if let Some(titles) = self.wmenu.message(cx, &self.text, msg) {
             if titles {
                 cx.mark(0);

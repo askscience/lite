@@ -20,7 +20,8 @@
 
 use lite_core::apps::{self, App as DesktopApp};
 use lite_core::settings::WindowMenu as Mode;
-use lite_core::theme::{app_icon, c, n};
+use lite_core::theme::{app_icon, c, n, BAR_H};
+use lite_core::tone::Borrowed;
 use lite_core::{bus, sway, Settings};
 use lite_ui::app::{self, Anchor, App, Cx, Id, KeyboardInteractivity, Layer, LayerSpec, Pointer};
 use lite_ui::chrome::{self, BarMenu, MenuEntry, Title};
@@ -97,6 +98,8 @@ pub struct WindowMenu {
     slots: Vec<(R, Slot)>,
     hover: Option<Slot>,
     open: Option<Open>,
+    /// The tone of the window, for its menus.
+    tone: Borrowed,
 }
 
 fn focus_of(w: sway::Win) -> Focus {
@@ -122,6 +125,7 @@ impl WindowMenu {
             slots: Vec::new(),
             hover: None,
             open: None,
+            tone: Borrowed::default(),
         };
         m.follow(true);
         m
@@ -430,8 +434,18 @@ impl WindowMenu {
             margin: (0, 0, 0, 0),
             keyboard: KeyboardInteractivity::Exclusive,
         });
+        cx.set_tint(id, self.tone.over(self.focus.as_ref().map(|f| f.app_id.as_str()), bus::BAR));
         self.hover = None;
         self.open = Some(Open { id, slot, menu: None, bounds: (0.0, 0.0) });
+        true
+    }
+
+    /// Reads a message: whether it was the tone of the window. Only its menus stand in it.
+    pub fn take_tone<A: App>(&mut self, cx: &mut Cx<A>, msg: &str) -> bool {
+        let Some(tint) = self.tone.message(msg) else { return msg.starts_with("tone is ") };
+        if let Some(o) = &self.open {
+            cx.set_tint(o.id, tint);
+        }
         true
     }
 
@@ -470,7 +484,7 @@ impl WindowMenu {
         let Some((slot, bounds)) = self.open.as_ref().map(|o| (o.slot, o.bounds)) else { return };
         let (rows, anchor) = (self.rows(slot), self.rect_of(slot));
         let Some(o) = self.open.as_mut() else { return };
-        o.menu = anchor.filter(|_| !rows.is_empty() && bounds.0 > 0.0).map(|a| ContextMenu::open(text, rows, a, bounds));
+        o.menu = anchor.filter(|_| !rows.is_empty() && bounds.0 > 0.0).map(|a| ContextMenu::bar(text, rows, a.0 - 6.0, BAR_H as f32 + 6.0, bounds));
     }
 
     /// Goes to the menu under `slot` with one open.
@@ -536,9 +550,9 @@ impl WindowMenu {
                     return self.go(cx, text, to);
                 }
                 let Some(m) = self.open.as_mut().and_then(|o| o.menu.as_mut()) else { return };
-                let before = m.area();
+                let (before, lit) = (m.area(), m.lit());
                 if m.pointer(text, x, y) {
-                    cx.mark_area(id, geom::union(before, m.area()));
+                    moved(cx, id, m, before, lit);
                 }
             }
             Pointer::Press { x, y, .. } => {
@@ -577,10 +591,12 @@ impl WindowMenu {
             }
             return;
         };
-        let before = m.area();
+        let (before, lit) = (m.area(), m.lit());
+        let scrolled = m.scrolls();
         match m.key(text, key) {
             Nav::Item(action) => self.choose(cx, action),
-            Nav::Moved => cx.mark_area(id, geom::union(before, m.area())),
+            Nav::Moved if scrolled => cx.mark_area(id, geom::union(before, m.area())),
+            Nav::Moved => moved(cx, id, m, before, lit),
             n @ (Nav::Before | Nav::After) => {
                 let slot = o.slot;
                 let len = self.slots.len();
@@ -617,6 +633,17 @@ impl WindowMenu {
         if let Some(ipc) = self.ipc.as_mut() {
             ipc.command(cmd);
         }
+    }
+}
+
+/// Another row of `m` is lit: paints the two rows, or all of it with its submenu when that
+/// came or went. `before` and `lit`: what it covered and which row was.
+fn moved<A: App>(cx: &mut Cx<A>, id: Id, m: &ContextMenu, before: R, lit: Option<R>) {
+    if m.area() != before {
+        return cx.mark_area(id, geom::union(before, m.area()));
+    }
+    for r in [lit, m.lit()].into_iter().flatten() {
+        cx.mark_area(id, r);
     }
 }
 
