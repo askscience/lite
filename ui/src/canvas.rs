@@ -200,7 +200,39 @@ impl<'a> Canvas<'a> {
             return;
         }
         let t = self.shift(t);
-        self.pm.fill_path(path, paint, rule, t, mask);
+        if mask.is_some() {
+            return self.pm.fill_path(path, paint, rule, t, mask);
+        }
+        self.whole(path, t, 1.0, |pm, t| pm.fill_path(path, paint, rule, t, None));
+    }
+
+    /// Runs `draw` with room for all of `path` when it is small and reaches past the
+    /// canvas: the rasterizer cuts a curve at the edge of the pixels it has, and the cut
+    /// moves its edge by a hair, so a part painted alone would not be the same as in a
+    /// whole paint.
+    fn whole(&mut self, path: &Path, t: Transform, pad: f32, draw: impl FnOnce(&mut PixmapMut, Transform)) {
+        const MOST: i32 = 256 * 256;
+        let (pw, ph) = (self.pm.width() as i32, self.pm.height() as i32);
+        let Some(b) = path.bounds().transform(t) else { return draw(&mut self.pm, t) };
+        let (x0, y0) = ((b.left() - pad).floor() as i32, (b.top() - pad).floor() as i32);
+        let (w, h) = ((b.right() + pad).ceil() as i32 - x0, (b.bottom() + pad).ceil() as i32 - y0);
+        let inside = x0 >= 0 && y0 >= 0 && x0 + w <= pw && y0 + h <= ph;
+        if inside || w <= 0 || h <= 0 || w.saturating_mul(h) > MOST {
+            return draw(&mut self.pm, t);
+        }
+        let Some(mut room) = Pixmap::new(w as u32, h as u32) else { return };
+        let (l, r) = (x0.max(0), (x0 + w).min(pw));
+        let n = (r - l).max(0) as usize * 4;
+        let spans = |y: i32| ((y * pw + l) as usize * 4, ((y - y0) * w + l - x0) as usize * 4);
+        for y in y0.max(0)..(y0 + h).min(ph) {
+            let (at, to) = spans(y);
+            room.data_mut()[to..to + n].copy_from_slice(&self.pm.data_mut()[at..at + n]);
+        }
+        draw(&mut room.as_mut(), t.post_translate(-x0 as f32, -y0 as f32));
+        for y in y0.max(0)..(y0 + h).min(ph) {
+            let (at, to) = spans(y);
+            self.pm.data_mut()[at..at + n].copy_from_slice(&room.data()[to..to + n]);
+        }
     }
 
     pub fn stroke_path(&mut self, path: &Path, paint: &Paint, stroke: &Stroke, t: Transform, mask: Option<&Mask>) {
@@ -208,7 +240,11 @@ impl<'a> Canvas<'a> {
             return;
         }
         let t = self.shift(t);
-        self.pm.stroke_path(path, paint, stroke, t, mask);
+        if mask.is_some() {
+            return self.pm.stroke_path(path, paint, stroke, t, mask);
+        }
+        let pad = (stroke.width * self.s).max(1.0) * stroke.miter_limit.clamp(1.0, 4.0);
+        self.whole(path, t, pad, |pm, t| pm.stroke_path(path, paint, stroke, t, None));
     }
 
     /// Draws `src` (one pixel per logical pixel) at logical (`x`, `y`). On a
@@ -619,6 +655,9 @@ pub fn fill_ring(cv: &mut Canvas, outer: (f32, f32, f32, f32, f32), inner: (f32,
     if !cv.visible(x - 1.0, y - 1.0, w + 2.0, h + 2.0) {
         return;
     }
+    if ring_parts(cv, outer, inner, color) {
+        return;
+    }
     let mut pb = PathBuilder::new();
     for (x, y, w, h, r) in [outer, inner] {
         if let Some(p) = rrect_path(x, y, w, h, r) {
@@ -628,6 +667,40 @@ pub fn fill_ring(cv: &mut Canvas, outer: (f32, f32, f32, f32, f32), inner: (f32,
     if let Some(path) = pb.finish() {
         cv.fill_path(&path, &paint(color), FillRule::EvenOdd, Transform::identity(), None);
     }
+}
+
+/// The band of a large box on whole pixels, corner by corner with rectangles between
+/// them: nothing as large as the box goes through the rasterizer. False when the ring is
+/// not such a box.
+fn ring_parts(cv: &mut Canvas, (x, y, w, h, r): (f32, f32, f32, f32, f32), inner: (f32, f32, f32, f32, f32), color: Color) -> bool {
+    let d = inner.0 - x;
+    let ri = r - d;
+    let whole = [x, y, w, h, r, d, cv.scale()].iter().all(|v| v.fract() == 0.0);
+    if !whole || d <= 0.0 || ri <= 0.0 || inner != (x + d, y + d, w - 2.0 * d, h - 2.0 * d, ri) || w < 4.0 * r || h < 4.0 * r {
+        return false;
+    }
+    for (x, y, w, h) in [(x + r, y, w - 2.0 * r, d), (x + r, y + h - d, w - 2.0 * r, d), (x, y + r, d, h - 2.0 * r), (x + w - d, y + r, d, h - 2.0 * r)] {
+        fill_rect(cv, x, y, w, h, color);
+    }
+    const K: f32 = 0.447_715;
+    for (cx, cy, sx, sy) in [(x + r, y + r, -1.0, -1.0), (x + w - r, y + r, 1.0, -1.0), (x + r, y + h - r, -1.0, 1.0), (x + w - r, y + h - r, 1.0, 1.0)] {
+        if !cv.visible(cx.min(cx + sx * r), cy.min(cy + sy * r), r, r) {
+            continue;
+        }
+        let at = |a: f32, b: f32| (cx + sx * a, cy + sy * b);
+        let mut pb = PathBuilder::new();
+        let ((ax, ay), (bx, by), (px, py), (qx, qy)) = (at(r, 0.0), at(r, r * (1.0 - K)), at(r * (1.0 - K), r), at(0.0, r));
+        pb.move_to(ax, ay);
+        pb.cubic_to(bx, by, px, py, qx, qy);
+        let ((ax, ay), (bx, by), (px, py), (qx, qy)) = (at(0.0, ri), at(ri * (1.0 - K), ri), at(ri, ri * (1.0 - K)), at(ri, 0.0));
+        pb.line_to(ax, ay);
+        pb.cubic_to(bx, by, px, py, qx, qy);
+        pb.close();
+        if let Some(path) = pb.finish() {
+            cv.fill_path(&path, &paint(color), FillRule::Winding, Transform::identity(), None);
+        }
+    }
+    true
 }
 
 /// A soft drop shadow around a rounded rectangle, sized as `layers` stacked
@@ -879,6 +952,28 @@ mod tests {
         let p = pm.pixel(0, 0).unwrap();
         assert_eq!(p.alpha(), 255);
         assert!((p.red() as i32 - 128).abs() <= 1);
+    }
+
+    /// A shape cut by the edge of a part has the pixels it has in a whole paint, and the
+    /// edge of a window comes out the same from its corners as in one piece.
+    #[test]
+    fn parts_are_painted_as_the_whole() {
+        let draw = |cv: &mut Canvas| {
+            cv.fill(Color::from_rgba8(30, 34, 44, 255));
+            fill_circle(cv, 40.0, 50.5, 27.0, Color::WHITE);
+            fill_rrect(cv, 60.5, 30.0, 70.0, 44.0, 13.0, Color::from_rgba8(200, 90, 40, 190));
+            fill_ring(cv, (0.0, 0.0, 160.0, 120.0, 18.0), (1.0, 1.0, 158.0, 118.0, 17.0), Color::from_rgba8(255, 255, 255, 40));
+        };
+        let mut all = Pixmap::new(160, 120).unwrap();
+        draw(&mut Canvas::new(all.as_mut(), 0, 0, 160, 120));
+        for (x, y, w, h) in [(0u32, 0u32, 160u32, 54u32), (0, 41, 160, 9), (33, 0, 3, 120), (150, 7, 10, 90)] {
+            let mut part = Pixmap::new(w, h).unwrap();
+            draw(&mut Canvas::new(part.as_mut(), x, y, 160, 120));
+            for (i, p) in part.pixels().iter().enumerate() {
+                let i = i as u32;
+                assert_eq!(Some(*p), all.pixel(x + i % w, y + i / w), "{x} {y} {w} {h} at {i}");
+            }
+        }
     }
 
     /// The integer blend matches tiny-skia within one step per channel.
