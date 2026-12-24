@@ -10,6 +10,7 @@ use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::OnceLock;
 
 use lite_compat::Db;
 use lite_reader_core::discover::{self, arxiv, gutenberg, opds::NavLink, store as shelf, Item as Offer, Query, Results};
@@ -61,18 +62,30 @@ pub enum Answer {
 /// A cover at its size on screen: address, catalogue, width, height, corner radius.
 type CoverKey = (String, Option<String>, u32, u32, u32);
 
-/// A worker's own connection and runtime, made with its first request.
+/// The runtime both workers' requests run in, on a thread of its own from the first one
+/// on. One for both: the connections kept open are shared, and one opened in a runtime
+/// that nobody drives any more never answers.
+fn runtime() -> Option<tokio::runtime::Handle> {
+    static RT: OnceLock<Option<tokio::runtime::Handle>> = OnceLock::new();
+    RT.get_or_init(|| {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().ok()?;
+        let handle = rt.handle().clone();
+        std::thread::Builder::new().name("reader-net".into()).spawn(move || rt.block_on(std::future::pending::<()>())).ok()?;
+        Some(handle)
+    })
+    .clone()
+}
+
+/// A worker's own connection to the library, made with its first request.
 #[derive(Default)]
 struct Net {
     db: OnceCell<Option<Db>>,
-    rt: OnceCell<Option<tokio::runtime::Runtime>>,
 }
 
 impl Net {
     fn run<T>(&self, f: impl AsyncFnOnce(&Db) -> Result<T, String>) -> Result<T, String> {
         let db = self.db.get_or_init(|| data::open_db().ok()).as_ref().ok_or("no store")?;
-        let rt = self.rt.get_or_init(|| tokio::runtime::Builder::new_current_thread().enable_all().build().ok()).as_ref().ok_or("no runtime")?;
-        rt.block_on(f(db))
+        runtime().ok_or("no runtime")?.block_on(f(db))
     }
 }
 
