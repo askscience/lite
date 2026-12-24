@@ -122,7 +122,8 @@ impl Scroll {
         }
         crate::slide::fixed(cv, (r.0 + r.2 - 5.0, r.1, 3.0, r.3), false);
         let th = (r.3 * self.view / self.content).max(24.0);
-        let y = r.1 + (r.3 - th) * (self.pos.value() / self.max()).clamp(0.0, 1.0);
+        // Where the page is painted: a glide's last fraction of a pixel moves neither.
+        let y = r.1 + (r.3 - th) * (self.offset() / self.max()).clamp(0.0, 1.0);
         fill_rrect(cv, r.0 + r.2 - 5.0, y, 3.0, th, 1.5, theme::current().color("control.scrollbar"));
     }
 }
