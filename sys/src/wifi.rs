@@ -70,7 +70,7 @@ pub struct Connection {
 pub struct Status {
     /// A manager answers.
     pub available: bool,
-    /// Why not, when not.
+    /// Why not, when not; empty when there is no manager.
     pub reason: String,
     /// "NetworkManager", "iwd" or "wpa_supplicant".
     pub backend: &'static str,
@@ -693,7 +693,8 @@ impl Wpa {
         Err(if denied {
             "wpa_supplicant: no access to its control socket (ctrl_interface_group)".into()
         } else {
-            "no network manager (NetworkManager, iwd or wpa_supplicant)".into()
+            // No manager at all: the menu says so in the person's language.
+            String::new()
         })
     }
 

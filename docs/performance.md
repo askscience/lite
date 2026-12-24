@@ -68,7 +68,7 @@ A panel keeps its buffers while hidden, so opening it costs no allocation.
 | large card with shadow | 56 ms | 3.2 ms |
 | one icon | 0.154 ms | 0.031 ms |
 | buffer upload to sway | 10 ms | 3.3 ms |
-| launcher, full | 28 ms | 7 to 11 ms |
+| launcher, full (up to 0.1.9; [now](#launcher-and-the-bars-menus-020)) | 28 ms | 7 to 11 ms |
 | quick panel, full | 62 ms | 8.5 ms |
 | settings, full | 94 ms | 15 to 29 ms |
 | chat, per key typed | | 2.5 to 7 ms |
@@ -558,6 +558,37 @@ program of its own at low priority that ends with it, while the still is already
 
 - **The canvas is whole pixels.** Copying one pixel as four bytes went through `memcpy` for
   each: 38.8 % for what now takes 5 to 6 %.
+
+## Launcher and the bar's menus, 0.2.0
+
+Netbook, headless sway at 1024x600, 2026-12-23, the same test for every build:
+from the request to the first frame, median of eight openings after the first.
+"Tone" is `style.content_color` `full`, "greys" is `grey`.
+
+| | 0.1.9 | Tone | Greys |
+|---|---|---|---|
+| launcher opens (first time) | 65 (130) ms | 67 (104) ms | 67 (110) ms |
+| a letter typed in it | 43.5 ms, 5 frames | 39.7 ms, 1 frame | 38.9 ms, 1 frame |
+| an arrow in it | 7.9 ms | 8.9 ms | 8.8 ms |
+| sound menu | 94 ms | 99 ms | 96 ms |
+| calendar menu | 36 ms | 41.5 ms | 37.5 ms |
+| network menu | 48 ms | 55 ms | 49 ms |
+| weather menu | 43 ms | 52 ms | 46 ms |
+| launcher, resident (its own) | 13.0 (3.4) MB | 13.9 (3.3) MB | 13.9 (3.3) MB |
+| lite-quick, resident (its own) | 14.0 (3.1) MB | 15.6 (4.1) MB | 15.3 (3.8) MB |
+
+- **A panel opens in one frame, and nothing is drawn at rest**: no frame and no
+  clock tick in 6 s, open or closed. Only the calendar draws while open: its
+  figure, once a second, about 4 ms.
+- **The wide shadow of a menu** reaches 68 px and cost more than the menu itself
+  (sound 126 ms, calendar 66, network 82, weather 80 in the first build).
+  `widgets::popup_shadow` computes it once around a small body, then copies the
+  corners and repeats a row and a column. At a fractional scale it is still
+  computed whole.
+- **The tone is not waited for.** The menu opens in the tone that window had the
+  last time, or in none, and takes the answer in the fade.
+- **About half of the sound menu's time** passes before it draws: with a sound
+  server it asks `pactl` four times, as in 0.1.9 (here a stand-in script).
 
 ## Top bar and status menus (lite-bar, lite-quick)
 

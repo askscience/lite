@@ -40,6 +40,7 @@ impl Device {
 pub struct Status {
     /// BlueZ answers.
     pub available: bool,
+    /// Why not, when not; empty when BlueZ does not run.
     pub reason: String,
     /// An adapter exists.
     pub present: bool,
@@ -197,7 +198,7 @@ impl Bluez {
         }
         let mut bus = Bus::system().map_err(|e| Status { reason: e.to_string(), ..Default::default() })?;
         if !bus.has_owner(BLUEZ) {
-            return Err(Status { reason: "BlueZ is not running".into(), ..Default::default() });
+            return Err(Status::default());
         }
         let _ = bus.add_match(&format!("type='signal',sender='{BLUEZ}'"));
         Ok(Bluez { bus })
