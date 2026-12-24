@@ -193,7 +193,8 @@ cx.mark_area(id, self.lay.body);
 not move with something else: a flat page, or a head that scrolls with it. `Top`,
 `PlayerBar`, the scrollbar, the window's own buttons and every menu or dialog tell of
 themselves; what an app paints over the page by itself needs
-`slide::fixed(cv, r, solid)`. What cannot be moved is painted whole, without a word: a
+`slide::fixed(cv, r, solid)`; a tone that stays under a list is `head::still_tone`, and
+a `SideColumn` does all of it with `side.mark(cx, id)`. What cannot be moved is painted whole, without a word: a
 menu over the page, the keyboard's ring, glass over the wallpaper copy, a scale with a
 fraction, more than 70% of the view at once.
 
