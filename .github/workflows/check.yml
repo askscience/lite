@@ -138,6 +138,8 @@ jobs:
           CARGO_PROFILE_RELEASE_STRIP=none cargo build --release -p lite-ui --example typebot --example clickbot --example controls
           cp "target/$TARGET"/release/examples/typebot "target/$TARGET"/release/examples/clickbot "target/$TARGET"/release/examples/controls test-bin/examples/
           strip test-bin/lite-lock test-bin/examples/*bot
+          CARGO_PROFILE_RELEASE_STRIP=none cargo build --release -p lite-music
+          cp "target/$TARGET/release/lite-music" test-bin/lite-music-sym
 
       - uses: actions/upload-artifact@v4
         if: contains(env.BUILD, 'lite-lock')
