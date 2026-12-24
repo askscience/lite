@@ -1338,7 +1338,7 @@ impl Feeds {
             hits.push((r, Hit::Search));
             hits.extend(field::search_parts(r, !self.search.is_empty()).clear.map(|c| (c, Hit::SearchClear)));
         }
-        if !cv.visible(0.0, 0.0, self.w, top::H) {
+        if !cv.visible(0.0, 0.0, self.w, top::H + lite_ui::button::KEY_REACH) {
             return;
         }
         let bar = self.barred();
