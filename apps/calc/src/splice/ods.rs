@@ -7,7 +7,7 @@ use lite_calc_core::engine::{self, Pos, Value};
 use lite_calc_core::ods_chart::{self, Lines};
 use lite_calc_core::ods_io::{self, OdsStyles};
 use lite_calc_core::workbook::{hidden_rows, unseen_rows, CellFormat, Chart, Freeze, Sheet, Workbook, MAX_SHEETS};
-use lite_office::xml::{attrs, declare, escape, escape_attr, set_attr, unescape, Edits, Xml, NONE};
+use lite_office::xml::{attrs, declare, escape, set_attr, unescape, Edits, Xml, NONE};
 
 use crate::floats::{self, Geo};
 

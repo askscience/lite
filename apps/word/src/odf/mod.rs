@@ -12,7 +12,7 @@ pub mod sections;
 pub mod write;
 
 use lite_office::keep;
-use lite_office::xml::Xml;
+use lite_office::xml::{Edits, Xml};
 use wordcraft_doc::para::NoteKind;
 use wordcraft_doc::props::{CharProps, VertAlign};
 use wordcraft_doc::{Block, Document, InlineObject, PartKind};
