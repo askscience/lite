@@ -42,7 +42,7 @@ use lite_ui::field::search_bar;
 use lite_ui::field::TextField;
 use lite_ui::head::{self, Content, Head, HeadAction, Kind};
 use lite_ui::keys::{code, Key};
-use lite_ui::media;
+use lite_ui::media as cards;
 use lite_ui::menu::{Click, ContextMenu, Entry, Item};
 use lite_ui::panes::{self, Frame as PaneFrame, PaneStack};
 use lite_ui::parts::{self, ROW_PAD, SIDE_PAD};
@@ -1395,7 +1395,7 @@ impl Recorder {
         if self.shown.segs.is_empty() {
             self.text.draw_fit(cv, &name, l.x, l.title - off, 14.0, Weight::Regular, muted, l.w);
         } else {
-            media::heading(cv, &mut self.text, l.x, l.title - off, &name, l.w);
+            cards::heading(cv, &mut self.text, l.x, l.title - off, &name, l.w);
         }
         let line = theme::line(LINE);
         let mut y = l.lines - off;

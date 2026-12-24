@@ -11,7 +11,7 @@ use lite_ui::column::{Column, Ink, FIELD_H, PAD};
 use lite_ui::media::{self as cards, Shape};
 use lite_ui::textarea::{TaStyle, TextArea};
 use lite_ui::timeline::{self, timecode};
-use lite_ui::{i18n, swatches, theme, Canvas, Text, R};
+use lite_ui::{i18n, swatches, Canvas, Text, R};
 use serde_json::json;
 
 use super::load::{Made, Want, STRIP};

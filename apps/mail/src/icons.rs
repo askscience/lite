@@ -5,7 +5,7 @@ use lite_ui::tiny_skia::Color;
 use lite_ui::Canvas;
 
 pub use lite_ui::icons::{
-    archive, check, close, download, file, forward, info, link, list, list_ordered, mail, message, more, pencil, plus, refresh,
+    archive, check, close, file, forward, info, link, list, list_ordered, mail, message, more, pencil, plus, refresh,
     send, star, trash, upload, user,
 };
 

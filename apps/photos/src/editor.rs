@@ -28,7 +28,7 @@ use lite_ui::dial::{self, Dial};
 use lite_ui::geom::inside;
 use lite_ui::imageview::{paint_scaled, ImageView, Quality};
 use lite_ui::tiny_skia::Pixmap;
-use lite_ui::{icon, icons, keys::code, rgba, theme, widgets, Canvas, Key, Text, Weight, R};
+use lite_ui::{icon, keys::code, rgba, theme, widgets, Canvas, Key, Text, Weight, R};
 
 use crate::thumbs::Thumbs;
 use crate::{t, Act, BarId, Hit, Photos};
