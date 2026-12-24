@@ -936,11 +936,13 @@ face.paint(cv, r, radius, face.ink(accent));   // at the left of r, as high as r
 - At rest it takes 10 steps a second, 6 on a machine with two cores or fewer; 25 while
   livelier. With reduced motion `tick` is true only when the state changes. Off or warming
   up it is faint and still.
-- It is `REACH` wide for a height of 62 px, and scales with the height. Mark that part only,
+- In plain greys (`tint::grey()`) it is one still picture at rest and moves only when
+  `level()` is higher; it is 150 px wide and ends there without fading.
+- It is `reach()` wide for a height of 62 px, and scales with the height. Mark that part only,
   and keep a copy of the ground under it if the ground costs something (lite-dock does).
 - After each step call `ui.pace(true)` and take no other while `ui.frame_pending()`: on a
   screen that is off no frame is ever shown, so nothing runs.
-- `sync_theme()` reads reduced motion again (call it from `theme_changed`).
+- `sync_theme()` reads reduced motion and the grey choice again (call it from `theme_changed`).
 
 `Gestures` is LiteAura's sphere input: `press(now)` on the primary button,
 `release(now)` and `poll(now)` give a `Gesture` (`Tap` 500 ms after a release

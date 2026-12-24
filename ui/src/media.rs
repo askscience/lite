@@ -356,13 +356,18 @@ pub struct ShelfParts {
     pub next: Option<R>,
 }
 
+/// The line of a shelf's title in its row `r`: at the top, with room to the pictures.
+fn shelf_line(r: R) -> (f32, f32) {
+    (r.1, theme::line(HEADING * 1.45).min(r.3))
+}
+
 /// Where a shelf's paging buttons go in its title row `r`.
 pub fn shelf_parts(r: R, can_prev: bool, can_next: bool) -> ShelfParts {
     if !can_prev && !can_next {
         return ShelfParts::default();
     }
     let s = 34.0;
-    let y = r.1 + (r.3 - s) / 2.0;
+    let y = shelf_line(r).0 + (shelf_line(r).1 - s) / 2.0;
     ShelfParts { prev: Some((r.0 + r.2 - 2.0 * s - 4.0, y, s, s)), next: Some((r.0 + r.2 - s, y, s, s)) }
 }
 
@@ -391,7 +396,8 @@ pub fn shelf_head(cv: &mut Canvas, text: &mut Text, r: R, title: &str, parts: &S
     }
     let th = theme::current();
     let room = parts.prev.map(|p| p.0 - r.0 - 8.0).unwrap_or(r.2);
-    heading(cv, text, r.0, baseline(r.1, r.3, HEADING), title, room);
+    let line = shelf_line(r);
+    heading(cv, text, r.0, baseline(line.0, line.1, HEADING), title, room);
     for (i, (p, on)) in [(parts.prev, can.0), (parts.next, can.1)].into_iter().enumerate() {
         let Some(p) = p else { continue };
         let c = if on { th.color("palette.text") } else { faded(th.color("palette.muted"), 0.45) };

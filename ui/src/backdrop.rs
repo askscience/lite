@@ -378,7 +378,35 @@ pub fn cover_at(pm: &Pixmap, w: u32, h: u32, at: f32) -> Option<Pixmap> {
     let k = (fw / pm.width() as f32).max(fh / pm.height() as f32);
     let (dw, dh) = (pm.width() as f32 * k, pm.height() as f32 * k);
     let mut cv = Canvas::new(out.as_mut(), 0, 0, w, h);
+    let small = shrink(pm, (1.0 / k) as usize);
+    let pm = small.as_ref().unwrap_or(pm);
     imageview::paint_scaled(&mut cv, pm.as_ref(), ((fw - dw) * at, (fh - dh) * at, dw, dh), (0.0, 0.0, fw, fh), Quality::Best);
+    Some(out)
+}
+
+/// `pm` made `n` times smaller, every pixel the average of `n` x `n`, so that a large
+/// picture shown small is not full of holes. `None`: it need not be.
+fn shrink(pm: &Pixmap, n: usize) -> Option<Pixmap> {
+    let (w, h) = (pm.width() as usize, pm.height() as usize);
+    if n < 2 || w < n || h < n {
+        return None;
+    }
+    let mut out = Pixmap::new((w / n) as u32, (h / n) as u32)?;
+    let src = pm.data();
+    let all = (n * n) as u32;
+    for (y, line) in out.data_mut().chunks_exact_mut(w / n * 4).enumerate() {
+        for (x, d) in line.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            let mut sum = [all / 2; 4];
+            for row in y * n..(y + 1) * n {
+                for p in src[(row * w + x * n) * 4..(row * w + (x + 1) * n) * 4].as_chunks::<4>().0 {
+                    for (s, v) in sum.iter_mut().zip(p) {
+                        *s += *v as u32;
+                    }
+                }
+            }
+            *d = sum.map(|s| (s / all) as u8);
+        }
+    }
     Some(out)
 }
 
