@@ -605,7 +605,7 @@ fn paint_days(c: &mut Cal, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
         let label = i18n::t("plugin.calendar.event.allDay");
         let shown = c.text.fit(label, 12.0, Weight::Regular, g.gutter - 14.0);
         c.text.draw_right(cv, &shown, g.gutter - 10.0, baseline(sy + 4.0, LANE_H, 12.0), 12.0, Weight::Regular, muted);
-        fill_rect(cv, g.gutter, sy + g.strip_h - 1.0, g.col_w * g.days.len() as f32, 1.0, th.color("palette.soft2"));
+        fill_rect(cv, g.gutter, g.hours_top() - 1.0, g.col_w * g.days.len() as f32, 1.0, th.color("palette.soft2"));
     }
     for (k, b) in g.bars.iter().enumerate() {
         let y = sy + 4.0 + b.lane as f32 * (LANE_H + 3.0);
