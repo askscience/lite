@@ -101,7 +101,8 @@ impl ScanPrint {
 
     fn device_page(&self, c: &mut Column<Hit>) {
         let Some(d) = self.current() else {
-            if self.devices.as_ref().is_some_and(|l| !l.is_empty()) {
+            // Also with none added yet, when the list has some to add.
+            if self.devices.is_some() && !self.no_printer() {
                 c.empty(&self.text, icons::printer, t("devices.pick"), "");
             }
             return;
