@@ -1,6 +1,6 @@
 [package]
 name = "lite-terminal"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
 description = "A native terminal: tabs, splits, scrollback search and shell integration over a PTY"
 license = "GPL-3.0-only"
