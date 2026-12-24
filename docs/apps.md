@@ -1088,7 +1088,7 @@ AppStream catalogues, Lite's repository and what each distribution needs:
 [store.md](store.md).
 
 - Explore: notices (no package service, no catalogue, Lite's repository to
-  add), today's featured app, Lite's apps first, picks that fit
+  add), today's featured app as the head, Lite's apps first, picks that fit
   this machine (lite-hw tiers); the categories behind the tags button, the ones
   the user pins in a line. Installed and Updates (Update all, Check for
   updates) are tabs; progress shows on the page with Cancel.

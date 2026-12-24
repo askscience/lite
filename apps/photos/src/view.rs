@@ -367,7 +367,7 @@ pub fn layout(p: &mut Photos) {
         }
     }
     // The pinned tags; the one in use is among them only when it is pinned: the head says it.
-    let active = p.active_tags().into_iter().filter(|t| p.tags.has(&t.id)).collect();
+    let active = p.active_tags().into_iter().filter(|t| p.tags.pins.has(&t.id)).collect();
     p.tags.set_active(active);
     let row = if p.selecting { 0.0 } else { p.tags.row_h() };
     p.tags.place(&p.text, (x0, y, if row > 0.0 { cw } else { 0.0 }, row));
