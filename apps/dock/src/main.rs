@@ -1410,7 +1410,7 @@ mod tests {
         let near = |a: Color, b: Color| [a.red() - b.red(), a.green() - b.green(), a.blue() - b.blue(), a.alpha() - b.alpha()].iter().all(|d| d.abs() < 0.005);
         let none = Skin::of(None);
         assert!(near(none.ground, fade(theme::current().color("palette.tone"), 0.9)));
-        let warm = Skin::of(Some(Tint::new(25.0, 0.075)));
+        let warm = Skin::of(Some(Tint::new(25.0, 0.05)));
         assert!(warm.ground != none.ground && warm.accent != none.accent);
         // Half way is neither, and the text is ahead of the ground.
         let half = Skin::mix(&none, &warm, 0.5);
