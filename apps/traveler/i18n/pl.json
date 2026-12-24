@@ -151,5 +151,6 @@
   "lite.traveler.months": "sty,lut,mar,kwi,maj,cze,lip,sie,wrz,paź,lis,gru",
   "lite.traveler.ago.minutes": "{n} min temu",
   "lite.traveler.ago.hours": "{n} godz. temu",
-  "lite.traveler.ago.days": "{n} dni temu"
+  "lite.traveler.ago.days": "{n} dni temu",
+  "plugin.traveler.explore.categories": "Kategorie"
 }

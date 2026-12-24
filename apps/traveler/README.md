@@ -43,8 +43,8 @@ Guidance follows the route, asks for a new one after a detour and turns the map
 in steps of 5 degrees; the turns are spoken by lite-voice when it is installed
 and Voice guidance is on.
 
-The categories (restaurants, cafes, fuel...) are in the menu of the button
-beside the search and in "Nearby" on a place's card; the one in use shows as a
+The categories (restaurants, cafes, fuel...) are in the menu of the filter button
+in the top and in "Nearby" on a place's card; the one in use shows as a
 chip that a press removes. The user pins those to keep at hand and can save a
 search ("bakery") among them (`lite_ui::pinned`, in
 `~/.config/lite/pins/lite-traveler.json`). At rest the panel shows the position,

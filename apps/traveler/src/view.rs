@@ -6,21 +6,29 @@ use lite_ui::button::{Button, ButtonKind, IconButton};
 use lite_ui::canvas::{clipped, fill_circle, fill_rect, fill_rrect, paint};
 use lite_ui::color::fade;
 use lite_ui::compact::{self, Action};
-use lite_ui::field::{search_bar, SEARCH_H};
+use lite_ui::field::search_bar;
+use lite_ui::head;
 use lite_ui::panes::{self, Frame};
-use lite_ui::tabs::{self, Tab};
+use lite_ui::parts;
+use lite_ui::tabs::Tab;
 use lite_ui::tiny_skia::{Color, FillRule, PathBuilder, Transform};
+use lite_ui::tint::Tint;
+use lite_ui::top::{self, Fill};
 use lite_ui::{chrome, icon, inside, theme, widgets, Canvas, Weight, R};
 
 use crate::panel::{maneuver_icon, step_text};
 use crate::{fmt, icons, render, t, Ask2, Hit, Page, Pane, Traveler};
 
-pub const BAR: f32 = 52.0;
+/// The app's own tint: of the sea on its map.
+pub const OWN: Tint = Tint::new(220.0, 0.05);
+pub const BAR: f32 = top::H;
 /// The panel's own header, for a page or in a narrow window.
 const HEAD: f32 = 46.0;
 const CTRL: f32 = 38.0;
 /// Narrower than this the search is a magnifier until used.
-const SEARCH_ICON_BELOW: f32 = 620.0;
+const SEARCH_ICON_BELOW: f32 = 940.0;
+/// The buttons of a section of the strip: what, icon.
+const SECTIONS: [&str; 4] = ["ui/compass", "ui/route", "ui/flag", "ui/star"];
 
 fn grow(r: R, d: f32) -> R {
     lite_ui::geom::inflate(r, d)
@@ -48,16 +56,39 @@ impl Traveler {
         if self.nav.is_some() {
             let mut v = Vec::new();
             if lite_voice::client::installed() {
-                v.push(Action::icon(Hit::Voice, icons::volume, t("nav.voice")).active(self.set.voice).keep());
+                v.push(Action::named(Hit::Voice, "ui/volume", t("nav.voice")).active(self.set.voice));
             }
-            v.push(Action::icon(Hit::Overview, icons::route, t("nav.overview")).keep());
-            v.push(Action::button(Hit::End, t("nav.end"), ButtonKind::Danger).with_icon(icons::close).keep());
+            v.push(Action::named(Hit::Overview, "ui/route", t("nav.overview")));
             return v;
         }
-        vec![
-            Action::icon(Hit::Style, icons::layers, t("action.mapStyle")).keep(),
-            Action::icon(Hit::Settings, icons::settings, t("settings.title")).active(self.page == Page::Settings).keep(),
-        ]
+        let mut v = Vec::new();
+        if self.takes_tags() {
+            v.push(Action::named(Hit::Tags, "ui/filter", t("explore.categories")).active(self.tags.is_open()));
+        }
+        v.push(Action::named(Hit::Style, "ui/layers", t("action.mapStyle")));
+        v
+    }
+
+    /// What the top has: the four sections, the search, the map's look and Settings;
+    /// while navigating what a trip needs, with End as its button.
+    pub fn fill<'a>(&self, pages: &'a [(Hit, &'a str, &'a str)]) -> Fill<'a, Hit> {
+        if self.nav.is_some() {
+            return Fill { actions: self.actions(), new: Some((Hit::End, "ui/close", t("nav.end"))), ..Fill::default() };
+        }
+        Fill {
+            pages,
+            page: self.set.section,
+            search: Some((Hit::SearchOpen, t("search.placeholder"))),
+            searching: self.search_open || self.w >= SEARCH_ICON_BELOW,
+            actions: self.actions(),
+            settings: Some((Hit::Settings, t("settings.title"))),
+            ..Fill::default()
+        }
+    }
+
+    pub fn pages(&self) -> [(Hit, &'static str, &'static str); 4] {
+        let tabs = self.tabs();
+        std::array::from_fn(|i| (Hit::Section(i as u8), tabs[i].label, SECTIONS[i]))
     }
 
     pub fn menu_list(&self) -> Vec<(Hit, chrome::MenuEntry)> {
@@ -66,11 +97,13 @@ impl Traveler {
             v = chrome::from_tabs(&self.tabs(), self.set.section, |i| Hit::Section(i as u8));
         }
         v.extend(chrome::from_actions(&self.actions()));
+        let last = if self.nav.is_some() { Action::named(Hit::End, "ui/close", t("nav.end")) } else { Action::named(Hit::Settings, "ui/settings", t("settings.title")) };
+        v.extend(chrome::from_actions(&[last]));
         use chrome::{Spot, Title};
         chrome::arrange(v, |h| match h {
             Hit::Settings => Spot::new(Title::App),
             Hit::Voice | Hit::Overview | Hit::End => Spot::new(Title::Go),
-            Hit::Style => Spot::new(Title::View).line(),
+            Hit::Style | Hit::Tags => Spot::new(Title::View).line(),
             _ => Spot::new(Title::View),
         })
     }
@@ -104,42 +137,11 @@ impl Traveler {
             return;
         }
         self.panes.resize(self.w);
-        let compact = self.compact();
-        let cy = BAR / 2.0;
-        // The bar: sections, search, tools; the tools end it.
-        (self.bar.gap, self.bar.icon_w, self.bar.icon_size) = (2.0, 34.0, 18.0);
-        let acts = self.actions();
-        let tools: f32 = if self.nav.is_some() { if compact { 114.0 } else { 260.0 } } else { 72.0 };
-        self.bar.layout(&self.text, &acts, (self.w - tools - 10.0, cy - 16.0, tools, 32.0), compact);
-        let end = self.w - tools - 16.0;
-        let x = chrome::INSET;
-        let searching = self.w < SEARCH_ICON_BELOW;
-        (self.search_r, self.search_btn) = (None, None);
+        let pages = self.pages();
+        let fill = self.fill(&pages);
+        self.strip.layout(&self.text, self.w, &fill);
+        self.search_r = self.strip.field;
         self.tags.button = R::default();
-        if self.nav.is_none() {
-            let btn = if searching { 78.0 } else { 40.0 };
-            let room = (end - x - btn).max(0.0);
-            let tabs = self.tabs();
-            let full: f32 = 4.0 * tabs.iter().map(|t| self.text.width(t.label, 13.0, Weight::Medium)).fold(0.0, f32::max) + 4.0 * 44.0;
-            let labels = !compact && full + 200.0 <= room;
-            let w = if labels { full } else { (4.0 * 40.0f32).min(room) };
-            self.tabs_r = (x, cy - 16.0, w.round(), 32.0);
-            self.tabs_labels = labels;
-            if searching {
-                if self.search_open {
-                    self.search_r = Some((x, cy - SEARCH_H / 2.0, end - x - 36.0, SEARCH_H));
-                    self.tags.button = (end - 34.0, cy - 17.0, 34.0, 34.0);
-                } else {
-                    self.search_btn = Some((x + w + 4.0, cy - 17.0, 34.0, 34.0));
-                    self.tags.button = (x + w + 38.0, cy - 17.0, 34.0, 34.0);
-                }
-            } else {
-                let sx = x + w + 12.0;
-                let sw = (end - sx - 38.0).min(420.0);
-                self.search_r = Some((sx, cy - SEARCH_H / 2.0, sw, SEARCH_H));
-                self.tags.button = (sx + sw + 3.0, cy - 17.0, 34.0, 34.0);
-            }
-        }
         // The tags: over the panel's list, or under the bar for both panes.
         let tags = self.active_tags();
         self.tags.set_active(tags);
@@ -150,9 +152,9 @@ impl Traveler {
         if self.panes.is_stacked() {
             (self.panel_r, self.map_r) = (body, body);
         } else {
-            let pw = self.set.panel.min(self.w - 320.0).max(260.0).round();
+            let pw = self.set.panel.min(self.w - 320.0).max(parts::SIDE_W).round();
             self.panel_r = (0.0, BAR, pw, body.3);
-            self.map_r = (pw + 1.0, BAR, self.w - pw - 1.0, body.3);
+            self.map_r = (pw, BAR, self.w - pw, body.3);
         }
         let pad = lite_ui::column::PAD;
         let w = if self.panes.is_stacked() { self.w } else { self.panel_r.2 } - 2.0 * pad;
@@ -235,21 +237,12 @@ impl Traveler {
             };
         }
         if y < BAR {
-            if let Some((_, k)) = self.bar.hits().find(|(r, _)| inside(*r, x, y)) {
+            if let Some((_, k)) = self.strip.hits().find(|(r, _)| inside(*r, x, y)) {
                 return Some(k.unwrap_or(Hit::More));
-            }
-            if self.nav.is_some() {
-                return None;
             }
             if let Some(r) = self.search_r.filter(|r| inside(*r, x, y)) {
                 let parts = lite_ui::field::search_parts(r, !self.search.is_empty() || self.search_open);
                 return Some(if parts.clear.is_some_and(|c| inside(c, x, y)) { Hit::SearchClear } else { Hit::Search });
-            }
-            if self.search_btn.is_some_and(|r| inside(r, x, y)) {
-                return Some(Hit::SearchOpen);
-            }
-            if inside(self.tabs_r, x, y) && !self.search_open {
-                return (0..4).find(|&i| inside(tabs::rect(self.tabs_r, 4, i), x, y)).map(|i| Hit::Section(i as u8));
             }
             return None;
         }
@@ -267,16 +260,14 @@ impl Traveler {
 
     pub fn rect_of(&self, h: Hit) -> Option<R> {
         match h {
-            Hit::Section(i) => Some(tabs::rect(self.tabs_r, 4, i as usize)),
             Hit::Search | Hit::SearchClear => self.search_r,
-            Hit::SearchOpen => self.search_btn,
             Hit::DlgOk => self.prompt.as_ref().map(|p| p.ok_r).or(self.confirm.as_ref().map(|c| c.0.ok_r)),
             Hit::DlgCancel => self.prompt.as_ref().map(|p| p.cancel_r).or(self.confirm.as_ref().map(|c| c.0.cancel_r)),
-            Hit::More => self.bar.area(),
-            Hit::MoreRow(i) => self.bar.menu_rows().find(|(_, j)| *j == i as usize).map(|(r, _)| r),
+            Hit::More => self.strip.bar.area(),
+            Hit::MoreRow(i) => self.strip.bar.menu_rows().find(|(_, j)| *j == i as usize).map(|(r, _)| r),
             Hit::Edge => Some((self.panel_r.2 - 3.0, BAR, 6.0, self.panel_r.3)),
             Hit::Map => None,
-            k => self.hits.iter().find(|(_, x)| *x == k).map(|(r, _)| *r).or_else(|| self.bar.rect_of(k)).or_else(|| self.col.rect_of(k)),
+            k => self.hits.iter().find(|(_, x)| *x == k).map(|(r, _)| *r).or_else(|| self.strip.rect_of(k)).or_else(|| self.col.rect_of(k)),
         }
     }
 
@@ -291,7 +282,12 @@ impl Traveler {
         };
         if !map_only {
             lite_ui::glass::fill_window(cv, th.color("palette.panel"));
-            self.paint_bar(cv);
+            if self.panes.is_stacked() {
+                head::tone_down(cv, (0.0, 0.0, self.w, 190.0));
+            } else {
+                parts::side_ground(cv, (0.0, 0.0, self.panel_r.2, self.h));
+            }
+            self.paint_top(cv);
         }
         self.tags.paint_row(cv, &mut self.text);
         let body = (0.0, self.top, self.w, (self.h - self.top).max(0.0));
@@ -310,12 +306,15 @@ impl Traveler {
         } else {
             self.paint_pane(cv, Pane::Panel);
             let edge = self.fx.get(Hit::Edge);
-            fill_rect(cv, self.panel_r.2, BAR, 1.0, body.3, lite_ui::color::mix(th.color("control.separator"), th.color("palette.accent"), edge));
             self.paint_pane(cv, Pane::Map);
+            if edge > 0.0 {
+                fill_rect(cv, self.panel_r.2 - 1.0, BAR, 2.0, body.3, fade(th.color("palette.accent"), edge));
+            }
         }
-        if self.bar.menu_open() {
-            let (fx, acts) = (&self.fx, self.actions());
-            self.bar.paint_menu(cv, &mut self.text, &acts, |i| fx.get(Hit::MoreRow(i as u8)));
+        if self.strip.bar.menu_open() {
+            let pages = self.pages();
+            let (fx, fill) = (&self.fx, self.fill(&pages));
+            self.strip.paint_menu(cv, &mut self.text, &fill, |i| fx.get(Hit::MoreRow(i as u8)));
         }
         self.ac.paint(cv, &mut self.text);
         self.tags.paint_menu(cv, &mut self.text);
@@ -336,31 +335,21 @@ impl Traveler {
         }
     }
 
-    fn paint_bar(&mut self, cv: &mut Canvas) {
-        let th = theme::current();
+    fn paint_top(&mut self, cv: &mut Canvas) {
         if !cv.visible(0.0, 0.0, self.w, BAR) {
             return;
         }
-        let acts = self.actions();
-        let (tabs, fx) = (self.tabs(), &self.fx);
-        self.bar.paint(cv, &mut self.text, &acts, |k| fx.get(k), fx.get(Hit::More));
+        let pages = self.pages();
+        let (fx, fill) = (&self.fx, self.fill(&pages));
+        self.strip.paint(cv, &mut self.text, &fill, None, self.nav.is_some(), |k| fx.get(k), fx.get(Hit::More));
         if let Some(n) = &self.nav {
-            let x = chrome::INSET + 4.0;
-            let room = self.bar.hits().map(|(r, _)| r.0).fold(self.w, f32::min) - x - 12.0;
-            self.text.draw_fit(cv, &n.session.destination.name, x, BAR / 2.0 + 5.0, 14.0, Weight::Medium, th.color("palette.text"), room);
-        } else {
-            if !(self.search_open && self.search_btn.is_none() && self.search_r.is_some_and(|r| r.0 < self.tabs_r.0 + self.tabs_r.2)) {
-                tabs::paint(cv, &mut self.text, self.tabs_r, &tabs, if self.page == Page::Settings { usize::MAX } else { self.set.section }, self.tabs_labels, |i| fx.get(Hit::Section(i as u8)));
-            }
-            if let Some(r) = self.search_r {
-                search_bar(cv, &mut self.text, r, &self.search, t("search.placeholder"), fx.get(Hit::Search), fx.get(Hit::SearchClear));
-            }
-            if let Some(r) = self.search_btn {
-                lite_ui::button::tool_button(cv, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, r.2, icons::search, th.color("palette.muted"), fx.get(Hit::SearchOpen));
-            }
+            let x = chrome::inset(self.w) + 10.0;
+            let room = self.strip.hits().map(|(r, _)| r.0).fold(self.w, f32::min) - x - 12.0;
+            self.text.draw_fit(cv, &n.session.destination.name, x, lite_ui::text::baseline(0.0, BAR, 15.0), 15.0, Weight::Bold, theme::current().color("palette.text"), room);
         }
-        self.tags.paint_button(cv);
-        fill_rect(cv, 0.0, BAR - 1.0, self.w, 1.0, th.color("control.separator"));
+        if let Some(r) = self.search_r {
+            search_bar(cv, &mut self.text, r, &self.search, t("search.placeholder"), fx.get(Hit::Search), fx.get(Hit::SearchClear));
+        }
     }
 
     fn paint_pane(&mut self, cv: &mut Canvas, p: Pane) {
@@ -384,7 +373,7 @@ impl Traveler {
             panes::back_button(cv, b.0 + b.2 / 2.0, b.1 + b.3 / 2.0, self.fx.get(Hit::Back));
             let title = self.page_title();
             let title = if title.is_empty() { self.tabs()[self.set.section].label.to_string() } else { title.to_string() };
-            self.text.draw_fit(cv, &title, b.0 + b.2 + 6.0, p.1 + 29.0, 16.0, Weight::Medium, th.color("palette.text"), p.2 - 64.0);
+            self.text.draw_fit(cv, &title, b.0 + b.2 + 6.0, p.1 + 29.0, 18.0, Weight::Bold, th.color("palette.text"), p.2 - 64.0);
         }
         let (fx, from, to) = (&self.fx, &self.from, &self.to);
         self.col.paint(
@@ -503,8 +492,8 @@ impl Traveler {
             IconButton::new(name).size(20.0).active(*h == Hit::Recenter).paint(cv, *r, self.fx.get(*h));
         }
         if let (Some(r), Some(p)) = (self.peek_r(), self.place.clone()) {
-            plate(cv, r, 14.0);
-            widgets::highlight(cv, r, 14.0, 0.04, self.fx.get(Hit::Peek));
+            plate(cv, r, 16.0);
+            widgets::highlight(cv, r, 16.0, 0.04, self.fx.get(Hit::Peek));
             let go = self.hits.iter().find(|(_, h)| *h == Hit::PeekGo).map_or(r, |(r, _)| *r);
             let room = go.0 - r.0 - 26.0;
             self.text.draw_fit(cv, &p.name, r.0 + 16.0, r.1 + 28.0, 15.0, Weight::Medium, fg, room);
@@ -544,7 +533,7 @@ impl Traveler {
         let then = route.steps.get(at + 1).filter(|x| n.arrived.is_none() && !n.session.rerouting && x.kind != "arrive" && step.is_some_and(|s| s.distance_m < 250.0));
         let h = 46.0 + lines.len() as f32 * lite_ui::theme::line(19.0) + if then.is_some() { 24.0 } else { 0.0 };
         let r = (m.0 + 10.0, m.1 + 10.0, w, h.max(64.0));
-        plate(cv, r, 14.0);
+        plate(cv, r, 16.0);
         icon::draw(cv, icon_name, r.0 + 38.0, r.1 + 34.0, 38.0, ink);
         let x = r.0 + 74.0;
         self.text.draw_fit(cv, &big, x, r.1 + 30.0, 22.0, Weight::Medium, fg, w - 88.0);
@@ -570,7 +559,7 @@ impl Traveler {
         let widths: Vec<f32> = stats.iter().map(|(v, l)| self.text.width(v, 18.0, Weight::Medium).max(self.text.width(l, 11.5, Weight::Regular)) + 22.0).collect();
         let w = (widths.iter().sum::<f32>() + 14.0).min(m.2 - CTRL - 30.0);
         let r = (m.0 + 10.0, m.1 + m.3 - 68.0, w, 58.0);
-        plate(cv, r, 14.0);
+        plate(cv, r, 16.0);
         let mut x = r.0 + 16.0;
         for ((v, l), w) in stats.iter().zip(widths) {
             let y = if l.is_empty() { r.1 + 35.0 } else { r.1 + 28.0 };
