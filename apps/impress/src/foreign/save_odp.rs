@@ -17,7 +17,7 @@ use super::bit::Bit;
 use super::odp::{self, chain_of, density, inner_list, is_shape, level_of, notes_of, pages, prop, room, At, Sheets, PT};
 use super::paint::outline;
 use super::save_pptx::{near, space_near, told, Save as Pptx};
-use super::{linked, Parts};
+use super::{change, linked, timing, Parts};
 use crate::deck::{Pictures, State};
 
 const GRAPHIC: &str = "style:graphic-properties";
@@ -356,6 +356,13 @@ impl<'a> Save<'a> {
     // ---------- Styles ----------
 
     fn put(b: &mut Bit, group: &'static str, name: &str, value: Option<&str>) {
+        if name == "presentation:sound" {
+            let i = b.kids().iter().position(|k| k.0 == group);
+            let mut g = Bit::of(i.map_or("", |i| b.kids()[i].1.as_str()), group);
+            g.set(&["presentation:sound"], &["style:background-image"], value.unwrap_or_default());
+            Self::group(b, i, group, &g.done());
+            return;
+        }
         if let Some(inner) = name.strip_prefix("columns/") {
             let i = b.kids().iter().position(|k| k.0 == group);
             let mut g = Bit::of(i.map_or("", |i| b.kids()[i].1.as_str()), group);
@@ -1565,19 +1572,23 @@ impl<'a> Save<'a> {
         Some(element("object-ole", &format!("./{name}")))
     }
 
-    /// The film or sound of an object: the element that plays it.
-    fn film(&mut self, from: &str) -> Option<String> {
+    /// A film or a sound of the other file, in this one: where it is.
+    fn brought(&mut self, from: &str) -> Option<String> {
         let name = from.rsplit(['/', '\\']).next()?;
-        let at = match self.films.and_then(|p| p.get(from)) {
+        match self.films.and_then(|p| p.get(from)) {
             Some(data) => {
                 let part = format!("Media/{name}");
                 self.files.push((part.clone(), super::save_pptx::film_type(&name.rsplit_once('.').map_or("", |p| p.1).to_ascii_lowercase()).0.into()));
                 self.parts.insert(part.clone(), data.clone());
-                part
+                Some(part)
             }
-            None if super::beyond(from) => from.to_string(),
-            None => return None,
-        };
+            None => super::beyond(from).then(|| from.to_string()),
+        }
+    }
+
+    /// The film or sound of an object: the element that plays it.
+    fn film(&mut self, from: &str) -> Option<String> {
+        let at = self.brought(from)?;
         Some(format!("<draw:plugin xlink:href=\"{}\" xlink:type=\"simple\" xlink:show=\"embed\" xlink:actuate=\"onLoad\" draw:mime-type=\"application/vnd.sun.star.media\"/>", escape_attr(&at)))
     }
 
@@ -1813,29 +1824,30 @@ impl<'a> Save<'a> {
         if a.as_ref().map_or(b.hidden, |a| a.hidden != b.hidden) {
             out.set(PAGE, "presentation:visibility", if b.hidden { "hidden" } else { "visible" });
         }
+        let c = change::wanted(b.change.as_deref(), &now.base.transition);
         if was.map_or("none", |w| w.base.transition.as_str()) != now.base.transition {
-            let kind = match now.base.transition.as_str() {
-                "fade" => Some(("fade", "crossfade")),
-                "slide" => Some(("slideWipe", "fromLeft")),
-                "push" => Some(("pushWipe", "fromLeft")),
-                "zoom" => Some(("zoom", "rotateIn")),
-                _ => None,
-            };
             for n in ["presentation:transition-style", "smil:direction", "smil:fadeColor"] {
                 out.off(PAGE, n);
             }
-            match kind {
-                Some((k, s)) => {
-                    out.set(PAGE, "presentation:transition-speed", "medium");
-                    out.set(PAGE, "smil:type", k);
-                    out.set(PAGE, "smil:subtype", s);
+            if c.kind.is_empty() {
+                out.off(PAGE, "smil:type");
+                out.off(PAGE, "smil:subtype");
+                out.set(PAGE, "presentation:transition-style", "none");
+            } else {
+                out.set(PAGE, "presentation:transition-speed", change::speed(&c));
+                out.set(PAGE, "smil:type", c.kind.as_str());
+                out.set(PAGE, "smil:subtype", c.sub.as_str());
+                if c.back {
+                    out.set(PAGE, "smil:direction", "reverse");
                 }
-                None => {
-                    out.off(PAGE, "smil:type");
-                    out.off(PAGE, "smil:subtype");
-                    out.set(PAGE, "presentation:transition-style", "none");
+                if !c.color.is_empty() {
+                    out.set(PAGE, "smil:fadeColor", c.color.as_str());
                 }
             }
+        }
+        if let Some(s) = c.after.filter(|_| was.is_none()) {
+            out.set(PAGE, "presentation:transition-type", "automatic");
+            out.set(PAGE, "presentation:duration", change::duration(s));
         }
         out
     }
@@ -1857,6 +1869,17 @@ impl<'a> Save<'a> {
             let from = x.attr(page, "draw:style-name");
             let n = self.derive("drawing-page", from.as_deref(), &props, None);
             tag = set_attr(&tag, "draw:style-name", n.as_deref());
+        }
+        // Programs go by the times of the change, where they are there.
+        if was.base.transition != s.base.transition {
+            if let Some(p) = change::filter(x, page) {
+                let c = change::wanted(s.more.as_ref().and_then(|m| m.change.as_deref()), &s.base.transition);
+                match x.children(p).find(|e| x.name(*e) == "anim:transitionFilter") {
+                    Some(_) if c.kind.is_empty() && x.children(p).count() == 1 => ed.put(x.range(p).0, x.range(p).1, ""),
+                    Some(f) => ed.put(x.range(f).0, x.range(f).1, change::odp_filter(&c)),
+                    None => {}
+                }
+            }
         }
         let looks = |s: &DeckSlide| s.more.as_ref().map(|m| m.look);
         if looks(was) != looks(s) {
@@ -2013,11 +2036,25 @@ impl<'a> Save<'a> {
         let now = self.now;
         let s = now.slides.get(i)?;
         let look = self.base.design.as_ref()?.looks.get(s.more.as_ref()?.look)?;
-        let props = self.page_props(None, s);
+        let mut props = self.page_props(None, s);
+        let change = change::wanted(s.more.as_ref().and_then(|m| m.change.as_deref()), &s.base.transition);
+        let heard = change.sound.as_deref().and_then(|from| self.brought(from));
+        if let Some(at) = &heard {
+            props.set(PAGE, "presentation:sound", format!("<presentation:sound xlink:href=\"{}\" xlink:type=\"simple\" xlink:show=\"new\" xlink:actuate=\"onRequest\"/>", escape_attr(at)));
+        }
         let style = self.derive("drawing-page", None, &props, None).unwrap_or_default();
         let mut shapes = String::new();
         let builds: &[Vec<(usize, Option<usize>)>] = s.more.as_ref().map_or(&[], |m| &m.builds);
-        let mut ids: HashMap<(usize, Option<usize>), String> = HashMap::new();
+        let moves = s.more.as_ref().and_then(|m| m.timing.clone());
+        // What the steps act on has a name.
+        let mut aims: Vec<Aim> = Vec::new();
+        match &moves {
+            Some(t) => timing::aims(&t.root, &mut aims),
+            None => aims.extend(builds.iter().flatten().map(|b| Aim { what: b.0, para: b.1, group: false })),
+        }
+        aims.sort();
+        aims.dedup();
+        let mut ids: HashMap<Aim, String> = HashMap::new();
         let mut group = NEW;
         for (k, e) in s.elements.iter().enumerate() {
             let new = e.more.as_ref().is_none_or(|m| m.src == NEW);
@@ -2025,25 +2062,30 @@ impl<'a> Save<'a> {
             let unit = e.more.as_ref().filter(|_| new).map_or(NEW, |m| m.unit);
             if unit != group {
                 shapes.push_str(if group != NEW { "</draw:g>" } else { "" });
-                shapes.push_str(if unit != NEW { "<draw:g>" } else { "" });
+                match aims.iter().find(|a| a.group && a.what == unit) {
+                    Some(a) => {
+                        self.ids += 1;
+                        let id = format!("liteid{}", self.ids);
+                        shapes.push_str(&format!("<draw:g xml:id=\"{id}\" draw:id=\"{id}\">"));
+                        ids.insert(*a, id);
+                    }
+                    None => shapes.push_str(if unit != NEW { "<draw:g>" } else { "" }),
+                }
                 group = unit;
             }
             let t = if new { None } else { self.copy(e, full, list) };
             let mut t = t.unwrap_or_else(|| self.made(e, Some(look)));
-            // What a step brings in has a name.
-            let parts: BTreeMap<Option<usize>, ()> = builds.iter().flatten().filter(|b| b.0 == k).map(|b| (b.1, ())).collect();
-            for part in parts.into_keys() {
+            for a in aims.iter().filter(|a| !a.group && a.what == k) {
                 self.ids += 1;
                 let id = format!("liteid{}", self.ids);
-                if let Some(s) = marked(&t, part, &id) {
+                if let Some(s) = marked(&t, a.para, &id) {
                     t = s;
-                    ids.insert((k, part), id);
+                    ids.insert(*a, id);
                 }
             }
             shapes.push_str(&t);
         }
         shapes.push_str(if group != NEW { "</draw:g>" } else { "" });
-        shapes.push_str(&steps(builds, &ids));
         for e in s.more.iter().flat_map(|m| &m.unseen) {
             shapes.push_str(&self.made(e, None).replacen(" draw:layer=\"layout\"", " draw:layer=\"layout\" draw:display=\"none\"", 1));
         }
@@ -2052,10 +2094,19 @@ impl<'a> Save<'a> {
             let date = if c.date.is_empty() { String::new() } else { format!("<dc:date>{}</dc:date>", escape(&c.date)) };
             shapes.push_str(&format!("<office:annotation svg:x=\"{}\" svg:y=\"{}\"><dc:creator>{}</dc:creator>{date}{lines}</office:annotation>", self.cm(c.x), self.cm(c.y), escape(&c.author)));
         }
+        let times = match &moves {
+            Some(t) => timing::odp(&t.root, &|a| ids.get(a).cloned(), &mut |from| self.brought(from)),
+            None => steps(builds, &ids),
+        };
+        self.ids += 1;
+        let id = format!("liteid{}", self.ids);
+        let all = change::odp(&change, &id, heard.as_deref(), &times);
+        let known = if all == times { String::new() } else { format!(" xml:id=\"{id}\" draw:id=\"{id}\"") };
+        shapes.push_str(&all);
         let notes = if s.base.notes.is_empty() { String::new() } else { self.new_notes(self.s.styles, &look.part, i, &s.base.notes) };
         let name = self.free("page");
         let master = if look.part.is_empty() { String::new() } else { format!(" draw:master-page-name=\"{}\"", escape_attr(&look.part)) };
-        Some(format!("<draw:page draw:name=\"{name}\" draw:style-name=\"{style}\"{master}>{shapes}{notes}</draw:page>"))
+        Some(format!("<draw:page draw:name=\"{name}\" draw:style-name=\"{style}\"{master}{known}>{shapes}{notes}</draw:page>"))
     }
 
     /// The masters of a deck: the styles they stand on, what they need of their own, and
@@ -2133,6 +2184,13 @@ impl<'a> Save<'a> {
             for (k, v, _) in attrs(x.tag(e)).filter(|a| IDS.contains(&a.0) || REFS.contains(&a.0)) {
                 if let Some(n) = new.get(&*unescape(v)) {
                     tag = set_attr(&tag, k, Some(n));
+                }
+            }
+            // What waits for something on the page, or for the page itself.
+            for k in ["smil:begin", "smil:end"] {
+                let v = x.attr(e, k).unwrap_or_default();
+                if let Some(n) = v.split_once('.').and_then(|(id, event)| Some(format!("{}.{event}", new.get(id)?))) {
+                    tag = set_attr(&tag, k, Some(&n));
                 }
             }
             if e == 0 {
@@ -2335,11 +2393,11 @@ fn marked(text: &str, part: Option<usize>, id: &str) -> Option<String> {
 }
 
 /// The steps of a new page: each click shows what it brings in.
-fn steps(builds: &[Vec<(usize, Option<usize>)>], ids: &HashMap<(usize, Option<usize>), String>) -> String {
+fn steps(builds: &[Vec<(usize, Option<usize>)>], ids: &HashMap<Aim, String>) -> String {
     let mut out = String::new();
     for b in builds {
         let mut inner = String::new();
-        for id in b.iter().filter_map(|b| ids.get(b)) {
+        for id in b.iter().filter_map(|b| ids.get(&Aim { what: b.0, para: b.1, group: false })) {
             let how = if inner.is_empty() { "on-click" } else { "with-previous" };
             inner.push_str(&format!("<anim:par smil:begin=\"0s\" smil:fill=\"hold\" presentation:node-type=\"{how}\" presentation:preset-class=\"entrance\" presentation:preset-id=\"ooo-entrance-appear\"><anim:set smil:begin=\"0s\" smil:dur=\"0.001s\" smil:fill=\"hold\" smil:targetElement=\"{id}\" smil:attributeName=\"visibility\" smil:to=\"visible\"/></anim:par>"));
         }

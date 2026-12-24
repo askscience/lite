@@ -777,12 +777,13 @@ the other two have the same folder under `calc/` and `impress/`.
 Spreadsheets, ported from LiteAura's Calc plugin
 ([apps/calc/README.md](../apps/calc/README.md)).
 
-- `.xlsx`, `.ods` and CSV; formulas, number formats in the user's language,
-  borders and colors, sort, filter, frozen panes, charts, several sheets.
+- `.xlsx`, `.ods` and CSV; formulas with 436 functions, number formats in the user's
+  language, borders and colors, sort, filter, frozen panes, charts, several sheets.
 - Shows what files carry: notes, links, lists of allowed values, conditional formats,
   sparklines, table looks, pictures, shapes, tab colors, sheets from right to left; prints with their page setup.
 - A save changes only what was edited inside the original file; saving in the other
   format names what that one cannot hold before writing.
+- Workbooks with a password open after asking for it and are saved with it.
 - Only the cells on screen are laid out and painted.
 
 ```sh
@@ -800,7 +801,8 @@ Presentations, ported from LiteAura's Impress plugin
   shapes with handles and guides, notes, transitions, lists point by point.
 - Full screen with F5; PDF export, a page a slide.
 - A deck of another program keeps its design: it is edited in its own file, or
-  written with its masters and layouts in the other format.
+  written with its masters, layouts and effects in the other format.
+- Decks with a password open after asking for it and are saved with it.
 
 ```sh
 lite-impress [FILE]       # the window
