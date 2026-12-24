@@ -1274,7 +1274,11 @@ fn paint_card(cv: &mut Canvas, size: (u32, u32), buf: &mut Vec<u8>, look: Window
     // the card instead ([`crate::glass::window_base`]).
     let off = ((x0 - cx0) as u32, (y0 - cy0) as u32);
     if !crate::glass::window_base(area, lw, lh, off, s, look.at, m, t.color("palette.panel")) {
-        fill_base(area, t.color("palette.panel"), t.window_opacity());
+        let (page, a) = (t.color("palette.panel"), t.window_opacity());
+        fill_base(area, page, a);
+        if a >= 1.0 && page.alpha() >= 1.0 {
+            crate::glass::window_filled(page, lw, lh);
+        }
     }
     if let Some(pm) = resvg::tiny_skia::PixmapMut::from_bytes(area, lw, lh) {
         // The card is off the surface's corner: its controls say where they are.

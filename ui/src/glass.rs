@@ -206,12 +206,22 @@ pub fn fill(cv: &mut Canvas, kind: Kind, r: R, radius: f32, color: Color) {
     }
 }
 
+/// The runtime filled the `w` x `h` device pixels of the window being painted with the
+/// opaque `color`: [`fill_window`] need not do it again.
+pub(crate) fn window_filled(color: Color, w: u32, h: u32) {
+    BASE.with(|b| b.set(Some((color.to_color_u8(), w, h))));
+}
+
 /// Paints a window's whole body (what apps did with `cv.fill(panel)`): under
 /// real blur `color` at `style.window_opacity`, replacing the runtime's base of
 /// the same opacity; over the wallpaper copy nothing (the runtime laid it with
 /// the body, [`window_base`]); otherwise `color` over the opaque base.
 pub fn fill_window(cv: &mut Canvas, color: Color) {
     let c = body(Kind::Window, color);
+    // The runtime has just filled it with this very color.
+    if BASE.with(Cell::take) == Some((c.to_color_u8(), cv.raw_width(), cv.raw_height())) {
+        return;
+    }
     // Only under real blur does the body replace the runtime's base (which is
     // then at the same opacity); otherwise a translucent theme color is laid
     // over the opaque base, so no window shows the desktop through it.
@@ -239,6 +249,8 @@ pub fn card(cv: &mut Canvas, kind: Kind, r: R, radius: f32, color: Color) {
 // ---------- windows over the wallpaper copy ----------
 
 thread_local! {
+    /// What the window being painted was just filled with, and the size of its canvas.
+    static BASE: Cell<Option<(resvg::tiny_skia::ColorU8, u32, u32)>> = const { Cell::new(None) };
     /// The window being painted got the frosted base ([`window_base`]).
     static WINDOW_BASE: Cell<bool> = const { Cell::new(false) };
     static TRACKER: RefCell<Option<Tracker>> = const { RefCell::new(None) };
@@ -324,6 +336,7 @@ pub fn window_base(area: &mut [u8], lw: u32, lh: u32, off: (u32, u32), scale: f3
 
 /// The window base of the last [`window_base`] is done with.
 pub fn window_painted() {
+    BASE.with(Cell::take);
     WINDOW_BASE.with(|b| b.set(false));
 }
 
