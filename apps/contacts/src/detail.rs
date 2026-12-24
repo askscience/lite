@@ -118,6 +118,8 @@ fn work_line(c: &Contact) -> String {
     }
     let org = [c.company.as_str(), c.department.as_str()].iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join(", ");
     let city = c.addresses.iter().map(|a| a.city.trim()).find(|s| !s.is_empty()).unwrap_or_default();
+    // A company called like its town says both.
+    let city = if city.to_lowercase() == org.trim().to_lowercase() { "" } else { city };
     v.extend([c.title.as_str(), &org, city].into_iter().filter(|s| !s.is_empty()).map(str::to_string));
     v.join(" · ")
 }
