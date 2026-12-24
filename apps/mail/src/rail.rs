@@ -92,11 +92,12 @@ impl Mail {
             }
         }
         hits.push((self.lay.account, Hit::AccountMenu));
+        self.rail_scroll.pane(cv, a);
         if !cv.visible(side.0, side.1, side.2, side.3) {
             return;
         }
         if self.lay.stacked {
-            head::tone_down(cv, (side.0, side.1, side.2, 190.0));
+            head::still_tone(cv, (side.0, side.1, side.2, 190.0));
         }
         let muted = theme::current().color("palette.muted");
         // The account.

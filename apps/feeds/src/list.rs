@@ -325,6 +325,7 @@ impl Feeds {
                 hits.extend(cut((r.0 + r.2 - 34.0, r.1 + 3.0, 34.0, 34.0)).map(|r| (r, Hit::Suggest(i as u16))));
             }
         }
+        self.list_scroll.pane(cv, b);
         if !cv.visible(b.0, b.1, b.2, b.3) {
             return;
         }

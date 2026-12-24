@@ -653,6 +653,7 @@ fn paint_body(p: &mut Videos, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>, want: &
     let p2 = &mut *p;
     p2.tags.view = open;
     p2.tags.shift_to(body.1 + p2.lay.tags_y - p2.scroll.offset());
+    p2.scroll.pane(cv, body);
     clipped(cv, body, |cv| {
         paint_blocks(p2, cv, &items, &arts);
         p2.tags.paint_row(cv, &mut p2.text);

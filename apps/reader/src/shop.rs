@@ -714,6 +714,7 @@ impl Reader {
 
     pub fn paint_shop(&mut self, cv: &mut Canvas) {
         let body = self.lay.body;
+        self.shop.scroll.pane(cv, body);
         if !cv.visible(body.0, body.1, body.2, body.3) {
             return;
         }

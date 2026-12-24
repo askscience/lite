@@ -312,11 +312,11 @@ impl Videos {
                 if let Some(b) = strip.filter(|b| self.strips.get_mut(*b).is_some_and(|s| s.wheel(dy))) {
                     cx.mark_area(self.id, view::strip_view(self, b));
                 } else if self.lay.rail.2 > 0.0 && self.side.wheel(x, y, dy) {
-                    cx.mark_area(self.id, self.lay.rail);
+                    self.side.mark(cx, self.id);
                 } else if view::views_line(self) && inside(view::views_view(self), x, y) && self.views.wheel(dy) {
                     cx.mark_area(self.id, view::views_view(self));
                 } else if inside(self.lay.body, x, y) && self.scroll.by(dy) {
-                    self.mark_page(cx);
+                    self.mark_scrolled(cx);
                 }
             }
             _ => {}
@@ -1211,13 +1211,13 @@ impl Videos {
             code::PAGE_DOWN | code::DOWN => {
                 let d = if k.code == code::DOWN { 60.0 } else { self.lay.body.3 * 0.9 };
                 if self.scroll.by(d) {
-                    self.mark_page(cx);
+                    self.mark_scrolled(cx);
                 }
             }
             code::PAGE_UP | code::UP => {
                 let d = if k.code == code::UP { 60.0 } else { self.lay.body.3 * 0.9 };
                 if self.scroll.by(-d) {
-                    self.mark_page(cx);
+                    self.mark_scrolled(cx);
                 }
             }
             _ => {
@@ -1332,7 +1332,7 @@ impl Videos {
             }
             "scroll" => {
                 if self.scroll.by(arg.parse().unwrap_or(400.0)) {
-                    self.mark_page(cx);
+                    self.mark_scrolled(cx);
                 }
             }
             "hero" => {

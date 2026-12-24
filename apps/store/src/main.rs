@@ -286,6 +286,15 @@ impl Store {
         }
     }
 
+    /// The page scrolled, or is on its way: its pixels move.
+    fn mark_scrolled(&mut self, cx: &mut Cx<Self>) {
+        if top::scrolled(self.scroll.offset()) == self.barred {
+            cx.mark_scroll(self.id, self.body(), &self.scroll);
+        } else {
+            self.mark_page(cx);
+        }
+    }
+
     fn push(&mut self, cx: &mut Cx<Self>, p: Page) {
         if let Some(top) = self.stacks[self.tab].last_mut() {
             top.1 = self.scroll.offset();
@@ -925,7 +934,7 @@ impl App for Store {
                 }
                 let (x, y) = self.pointer;
                 if inside(self.body(), x, y) && self.scroll.by(dy) {
-                    self.mark_page(cx);
+                    self.mark_scrolled(cx);
                 }
             }
             _ => {}
@@ -985,22 +994,22 @@ impl App for Store {
             keys::code::ESC | keys::code::BACKSPACE => self.back(cx),
             keys::code::PAGE_DOWN => {
                 if self.scroll.by(body.3 * 0.8) {
-                    self.mark_page(cx);
+                    self.mark_scrolled(cx);
                 }
             }
             keys::code::PAGE_UP => {
                 if self.scroll.by(-body.3 * 0.8) {
-                    self.mark_page(cx);
+                    self.mark_scrolled(cx);
                 }
             }
             keys::code::DOWN => {
                 if self.scroll.by(48.0) {
-                    self.mark_page(cx);
+                    self.mark_scrolled(cx);
                 }
             }
             keys::code::UP => {
                 if self.scroll.by(-48.0) {
-                    self.mark_page(cx);
+                    self.mark_scrolled(cx);
                 }
             }
             _ => {
@@ -1036,9 +1045,7 @@ impl App for Store {
                 cx.mark_area(self.id, inflate(r, 14.0));
             }
         }
-        if self.scroll.running() {
-            self.mark_page(cx);
-        }
+        self.mark_scrolled(cx);
         // The spinner of an operation whose progress is unknown.
         if self.op.as_ref().is_some_and(|o| o.progress.percent.is_none()) {
             if let Some(r) = self.rect_of(Hit::Cancel) {

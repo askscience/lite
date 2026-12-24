@@ -224,7 +224,7 @@ fn scroll(me: &mut Reader, cx: &mut Cx<Reader>, dy: f32) {
     let stacked_panel = me.nav.is_stacked() && me.panel.is_some() && me.nav.top() == Pane::Panel;
     if me.panel.is_some() && inside(me.lay.panel, x, y) && (!me.nav.is_stacked() || stacked_panel) {
         if me.panel_scroll.by(dy) {
-            cx.mark_area(me.id, me.lay.panel);
+            cx.mark_scroll(me.id, me.lay.panel_list, &me.panel_scroll);
         }
         return;
     }
@@ -241,10 +241,7 @@ fn scroll(me: &mut Reader, cx: &mut Cx<Reader>, dy: f32) {
         }
         return;
     }
-    let Some(o) = me.open.as_mut() else { return };
-    if o.scroll_by(&g, dy) {
-        me.moved(cx);
-    }
+    me.scroll_book(cx, dy);
 }
 
 /// Turns a page forwards or back.
@@ -1152,12 +1149,7 @@ pub fn key(me: &mut Reader, cx: &mut Cx<Reader>, k: Key) {
 }
 
 fn scroll_lines(me: &mut Reader, cx: &mut Cx<Reader>, dy: f32) {
-    let g = me.lay.page;
-    if let Some(o) = me.open.as_mut() {
-        if o.scroll_by(&g, dy) {
-            me.moved(cx);
-        }
-    }
+    me.scroll_book(cx, dy);
 }
 
 /// Pasted text: into the focused field.

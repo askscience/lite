@@ -105,13 +105,14 @@ impl Mail {
                 hits.push(((r.0, top, r.2, bottom - top), Hit::Row(i as u32)));
             }
         }
+        self.list_scroll.pane(cv, b);
         if !cv.visible(l.0, l.1, l.2, l.3) {
             return;
         }
         let th = theme::current();
         let (fg, muted, accent) = (th.color("palette.text"), th.color("palette.muted"), th.accent_ink());
         if self.lay.stacked || self.open.is_none() {
-            head::tone_down(cv, (l.0, l.1, l.2, 280.0));
+            head::still_tone(cv, (l.0, l.1, l.2, 280.0));
         }
         self.list.title.paint(cv, &mut self.text, 0.0);
         if self.rows.is_empty() {

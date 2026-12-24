@@ -222,6 +222,7 @@ impl Feeds {
                 _ => hits.push(((r.0, top, r.2, bottom - top), Hit::Side(i as u16))),
             }
         }
+        self.side_scroll.pane(cv, a);
         if !cv.visible(a.0, a.1, a.2, a.3) {
             return;
         }

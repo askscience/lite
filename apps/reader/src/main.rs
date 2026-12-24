@@ -333,6 +333,8 @@ pub struct Reader {
     pub reflowing: Option<(BookRow, usize, usize, Instant)>,
     pub panel: Option<Tab>,
     pub panel_scroll: Scroll,
+    /// Where the text of a book in one long column is ([`Reader::flows`]).
+    pub flow: Scroll,
     pub find: TextField,
     pub find_due: Option<Instant>,
     pub nav: PaneStack<Pane>,
@@ -399,6 +401,7 @@ impl Reader {
             reflowing: None,
             panel: None,
             panel_scroll: Scroll::default(),
+            flow: Scroll::default(),
             find: TextField::new(""),
             find_due: None,
             nav: PaneStack::new(&[Pane::Book, Pane::Panel]),
@@ -783,6 +786,38 @@ impl Reader {
 
     /// The place moved: repaint the book, keep the neighbours laid out, save soon.
     pub fn moved(&mut self, cx: &mut Cx<Self>) {
+        self.went_on();
+        self.mark_book(cx);
+    }
+
+    /// Whether the open book shows as one long column; [`Reader::flow`] is where it is then.
+    pub fn flows(&mut self) -> bool {
+        let g = self.lay.page;
+        let Some((o, l)) = self.open.as_ref().filter(|_| !g.paged).and_then(|o| Some((o, o.cur()?))) else { return false };
+        self.flow.layout(l.layout.height + 2.0 * reading::VPAD, g.area.3);
+        self.flow.jump(o.scroll);
+        true
+    }
+
+    /// Scrolls a book in one long column: inside a chapter its pixels move.
+    pub fn scroll_book(&mut self, cx: &mut Cx<Self>, dy: f32) {
+        let g = self.lay.page;
+        let over = self.footnote.is_some();
+        let Some(o) = self.open.as_mut() else { return };
+        let was = (o.chapter, o.sel.is_some());
+        if !o.scroll_by(&g, dy) {
+            return;
+        }
+        if over || was != (o.chapter, false) || !self.flows() {
+            return self.moved(cx);
+        }
+        self.went_on();
+        cx.mark_scroll(self.id, g.area, &self.flow);
+        self.mark_around(cx);
+    }
+
+    /// The place in the book is another one.
+    fn went_on(&mut self) {
         self.footnote = None;
         // Another page than the one read aloud: the user went on alone.
         self.stop_aloud();
@@ -793,11 +828,15 @@ impl Reader {
         if self.panel == Some(Tab::Contents) {
             self.relayout_panel();
         }
-        self.mark_book(cx);
     }
 
     pub fn mark_book(&mut self, cx: &mut Cx<Self>) {
         cx.mark_area(self.id, self.lay.page.area);
+        self.mark_around(cx);
+    }
+
+    /// What says where the book is: the footer, the top and the contents.
+    fn mark_around(&mut self, cx: &mut Cx<Self>) {
         cx.mark_area(self.id, self.lay.footer);
         cx.mark_area(self.id, self.lay.header);
         if self.panel.is_some() {
@@ -1370,14 +1409,13 @@ impl App for Reader {
         let now = Instant::now();
         for k in self.fx.running() {
             if let Some(r) = view::rect_of(self, k) {
-                cx.mark_area(self.id, inflate(r, 2.0));
+                cx.mark_area(self.id, inflate(r, 4.0));
             }
         }
-        if self.open.is_none() && (self.lib_scroll.running() || self.shop.scroll.running()) {
+        if self.open.is_none() {
             self.scrolled(cx);
-        }
-        if self.panel_scroll.running() {
-            cx.mark_area(self.id, self.lay.panel);
+        } else if self.panel.is_some() {
+            cx.mark_scroll(self.id, self.lay.panel_list, &self.panel_scroll);
         }
         if self.nav.tick() {
             cx.mark_area(self.id, self.lay.body);

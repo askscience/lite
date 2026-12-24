@@ -302,8 +302,14 @@ impl Reader {
 
     /// Repaints the page after a scroll.
     pub fn scrolled(&mut self, cx: &mut Cx<Self>) {
-        self.was_barred = self.barred();
-        cx.mark_area(self.id, self.lay.body);
+        if self.barred() != self.was_barred {
+            self.was_barred = self.barred();
+            cx.mark_area(self.id, self.lay.body);
+        } else if self.in_shop() {
+            cx.mark_scroll(self.id, self.lay.body, &self.shop.scroll);
+        } else {
+            cx.mark_scroll(self.id, self.lay.body, &self.lib_scroll);
+        }
     }
 
     pub fn relayout(&mut self, cx: &mut Cx<Self>) {
@@ -840,6 +846,7 @@ fn paint_head(me: &mut Reader, cv: &mut Canvas, off: f32) {
 
 fn paint_library(me: &mut Reader, cv: &mut Canvas) {
     let body = me.lay.body;
+    me.lib_scroll.pane(cv, body);
     if !cv.visible(body.0, body.1, body.2, body.3) {
         return;
     }
@@ -936,6 +943,9 @@ fn paint_book(me: &mut Reader, cv: &mut Canvas) {
     let th = theme::current();
     let g = me.lay.page;
     let area = g.area;
+    if me.flows() {
+        me.flow.pane(cv, area);
+    }
     // The reflow note.
     let note = me.lay.note;
     if note.3 > 0.0 && cv.visible(note.0, note.1, note.2, note.3) {
@@ -1010,7 +1020,7 @@ fn paint_book(me: &mut Reader, cv: &mut Canvas) {
                     draw(cv, (x, g.top - y0), clip);
                 }
             } else {
-                draw(cv, (g.x0, g.top - o.scroll), area);
+                draw(cv, (g.x0, g.top - me.flow.offset()), area);
             }
         } else {
             feedback::spinner(cv, area.0 + area.2 / 2.0, area.1 + area.3 / 2.0, 24.0, feedback::spinner_angle(o.started.elapsed()), look.muted);
@@ -1077,6 +1087,9 @@ fn paint_footer(me: &mut Reader, cv: &mut Canvas, look: &BookLook) {
 
 fn paint_panel(me: &mut Reader, cv: &mut Canvas) {
     let p = me.lay.panel;
+    if me.panel.is_some() {
+        me.panel_scroll.pane(cv, me.lay.panel_list);
+    }
     if !cv.visible(p.0, p.1, p.2, p.3) {
         return;
     }

@@ -203,6 +203,9 @@ view that two scrolls want at two places in one frame is painted whole, and a sc
 rest whose view shows another one gets one paint and is not heard again until it moves or
 shows. The app comes to rest whatever it marks.
 
+A step paints a strip of the page only: an app that asks for the pictures it misses while it
+paints asks for those of the whole view, not of the strip.
+
 Check an app with `LITE_UI_CHECK_SCROLL=/some/folder`: every frame must be "the same".
 Anything else is something painted over the page that did not say so, or a
 change nobody marked.

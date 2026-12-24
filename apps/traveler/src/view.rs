@@ -283,7 +283,7 @@ impl Traveler {
         if !map_only {
             lite_ui::glass::fill_window(cv, th.color("palette.panel"));
             if self.panes.is_stacked() {
-                head::tone_down(cv, (0.0, 0.0, self.w, 190.0));
+                head::still_tone(cv, (0.0, 0.0, self.w, 190.0));
             } else {
                 parts::side_ground(cv, (0.0, 0.0, self.panel_r.2, self.h));
             }
@@ -364,6 +364,7 @@ impl Traveler {
 
     fn paint_panel(&mut self, cv: &mut Canvas) {
         let p = self.panel_r;
+        self.col.scroll.pane(cv, self.col.view());
         if !cv.visible(p.0, p.1, p.2, p.3) {
             return;
         }

@@ -452,6 +452,8 @@ struct Capturer {
     note: Vec<(usize, usize)>,
     note_r: R,
     scroll: Scroll,
+    /// The top of the library was a bar when the window was laid out or scrolled.
+    barred: bool,
     side: Column<Hit>,
     /// The picture of the source; under it the buttons, and the texts beside them.
     stage: R,
@@ -825,6 +827,17 @@ impl Capturer {
         }
     }
 
+    /// The library scrolled, or is on its way: its pixels move.
+    fn mark_shelf(&mut self, cx: &mut Cx<Self>) {
+        let Some(id) = self.win else { return };
+        let bar = self.is_barred();
+        if std::mem::replace(&mut self.barred, bar) == bar {
+            cx.mark_scroll(id, self.list, &self.scroll);
+        } else {
+            cx.mark(id);
+        }
+    }
+
     /// Which parts glide now, as in `gliding`.
     fn glides(&self) -> [bool; 5] {
         let (panel, tracks) = self.editor.as_ref().filter(|_| self.view == View::Edit).map_or((false, false), Editor::gliding);
@@ -833,6 +846,7 @@ impl Capturer {
 
     fn relayout(&mut self, cx: &mut Cx<Self>) {
         self.layout();
+        self.barred = self.is_barred();
         if let Some(id) = self.win {
             cx.set_tint(id, Some(self.tint()));
             cx.mark(id);
@@ -1763,7 +1777,7 @@ impl App for Capturer {
                     View::Edit => self.editor_wheel(cx, dy),
                     View::Library => {
                         if self.scroll.by(dy) {
-                            self.mark(cx, self.list);
+                            self.mark_shelf(cx);
                         }
                     }
                 }
@@ -1900,10 +1914,13 @@ impl App for Capturer {
         // A wheel's glide is drawn frame by frame, and once more where it ends.
         let glides = self.glides();
         for (i, was) in std::mem::replace(&mut self.gliding, glides).into_iter().enumerate() {
-            if was || glides[i] {
+            if i == 1 {
+                if self.view == View::Library {
+                    self.mark_shelf(cx);
+                }
+            } else if was || glides[i] {
                 let r = match i {
                     0 => self.side.view(),
-                    1 => self.list,
                     2 => (0.0, 0.0, self.w, self.h),
                     3 => self.editor.as_ref().map_or(self.list, Editor::side),
                     _ => self.editor.as_ref().map_or(self.list, Editor::timeline),
@@ -2091,6 +2108,7 @@ fn main() {
             note: Vec::new(),
             note_r: (0.0, 0.0, 0.0, 0.0),
             scroll: Scroll::default(),
+            barred: false,
             side: Column::default(),
             stage: (0.0, 0.0, 0.0, 0.0),
             stats_r: (0.0, 0.0, 0.0, 0.0),

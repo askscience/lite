@@ -619,6 +619,15 @@ impl Videos {
         }
     }
 
+    /// The page scrolled, or is on its way: its pixels move.
+    pub fn mark_scrolled(&mut self, cx: &mut Cx<Self>) {
+        if view::barred(self) == self.barred {
+            cx.mark_scroll(self.id, self.lay.body, &self.scroll);
+        } else {
+            self.mark_page(cx);
+        }
+    }
+
     /// The picture of the head is there: the window takes its tint.
     fn head_ready(&mut self, cx: &mut Cx<Self>) {
         if self.backs.as_mut().is_some_and(Backdrops::take) {
@@ -928,9 +937,9 @@ impl Videos {
         let margin = self.margin(cx);
         let rects: Vec<R> = self.hits.iter().filter(|(_, hh)| *hh == h).map(|(r, _)| *r).collect();
         for r in rects {
-            cx.mark_area(self.id, inflate(r, 2.0));
+            cx.mark_area(self.id, inflate(r, 4.0));
             if let Hit::P(_) = h {
-                self.player.mark_overlay(inflate(r, 2.0), margin);
+                self.player.mark_overlay(inflate(r, 4.0), margin);
             }
         }
     }
@@ -1190,12 +1199,8 @@ impl App for Videos {
         if let Some(r) = self.tags.tick(&self.text, (self.w, self.h)) {
             cx.mark_area(self.id, r);
         }
-        if self.side.running() {
-            cx.mark_area(self.id, self.side.area());
-        }
-        if self.scroll.running() {
-            self.mark_page(cx);
-        }
+        self.side.mark(cx, self.id);
+        self.mark_scrolled(cx);
         if self.views.running() {
             cx.mark_area(self.id, view::views_view(self));
         }

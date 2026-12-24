@@ -70,7 +70,7 @@ use lite_ui::tint::Tint;
 use lite_ui::top::{self, Top};
 use lite_ui::{i18n, Canvas, Text, R};
 
-use ui::{Hit, Owner, View, F, M, S};
+use ui::{Hit, Owner, View, Zone, F, M, S};
 use work::{Measure, Worker};
 
 pub const APP: &str = "lite-studio";
@@ -517,6 +517,18 @@ impl Studio {
         cx.mark_area(self.win, lite_ui::geom::inflate(r, 4.0));
     }
 
+    /// View `v` scrolled, or is on its way. The browser is a list: its pixels move.
+    pub fn mark_view(&self, cx: &mut Cx<Self>, v: V) {
+        let view = self.view(v);
+        if v == V::Browser && !view.sx.running() {
+            if view.is_shown() {
+                cx.mark_scroll(self.win, view.zone_rect(Zone::Main), &view.sy);
+            }
+        } else {
+            self.mark(cx, view.area);
+        }
+    }
+
     pub fn say(&mut self, cx: &mut Cx<Self>, msg: impl Into<String>, error: bool) {
         self.toast.show(msg.into(), error);
         cx.mark(self.win);
@@ -605,8 +617,8 @@ impl App for Studio {
             cx.mark(self.win);
         }
         for v in VIEWS {
-            if self.view(v).running() {
-                self.mark(cx, self.view(v).area);
+            if self.view(v).running() || v == V::Browser {
+                self.mark_view(cx, v);
             }
         }
         if self.toast.expire(now) {

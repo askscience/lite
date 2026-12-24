@@ -269,8 +269,7 @@ impl Studio {
         let across = shift != wide || !view.sy.scrolls();
         let moved = if across { view.sx.by(dy) } else { view.sy.by(dy) };
         if moved {
-            let a = view.area;
-            self.mark(cx, a);
+            self.mark_view(cx, v);
         }
     }
 
