@@ -1254,9 +1254,7 @@ impl App for Music {
         if self.side.running() {
             cx.mark_area(self.id, self.side.area());
         }
-        if self.scroll.running() {
-            self.mark_scrolled(cx);
-        }
+        self.mark_scrolled(cx);
         if self.views.running() {
             cx.mark_area(self.id, view::views_view(self));
         }

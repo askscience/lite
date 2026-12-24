@@ -218,9 +218,10 @@ pub(crate) fn layer(cv: &Canvas, r: R, radius: f32) {
     }
 }
 
-/// Whether the page painted now shows `view` as far as `offset`.
-pub(crate) fn shows(view: R, offset: f32) -> bool {
-    STAGE.with(|s| s.borrow().pane(view).is_some_and(|p| p.offset == offset))
+/// Whether the page painted now is scrolled elsewhere than its pixels, which are at `was`,
+/// and `areas` were not all of it.
+pub(crate) fn went_on(was: &Pane, areas: &[IRect], s: f32) -> bool {
+    STAGE.with(|st| st.borrow().pane(was.view).is_some_and(|p| p.offset != was.offset)) && covered(was.view, areas, s) < 0.999
 }
 
 /// The entry of a navigation list that is chosen: another one means another page.
@@ -576,6 +577,10 @@ impl Stage {
             return Some(p);
         }
         None
+    }
+
+    pub(crate) fn panes(&self) -> &[Pane] {
+        &self.panes
     }
 
     /// The pane of `view` as it was painted last.

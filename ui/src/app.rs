@@ -711,16 +711,22 @@ impl<A: App> Cx<A> {
     /// The part `view` of surface `id` scrolled, or is on its way: repaints it on the next
     /// frame, moving the pixels that are there already where it can ([`crate::slide`]).
     /// The page calls [`crate::scroll::Scroll::pane`] with the same `view` while it is
-    /// painted. A change of what the page shows is still [`Cx::mark_area`].
+    /// painted, and this with every tick: at rest it does nothing. A change of what the page
+    /// shows is still [`Cx::mark_area`].
     pub fn mark_scroll(&mut self, id: Id, view: R, scroll: &crate::scroll::Scroll) {
         // The wallpaper under a window stays, the ring of the keyboard has its own place.
         let moves = !self.nav.active() && crate::glass::mode() != crate::glass::Mode::Wallpaper;
         let Some(w) = self.win(id) else { return };
-        let Some(role) = w.window.as_ref().filter(|_| moves) else { return self.mark_area(id, view) };
+        let Some(role) = w.window.as_ref().filter(|_| moves) else {
+            if scroll.running() || w.ui.scrolled(view, scroll.offset()) {
+                self.mark_area(id, view);
+            }
+            return;
+        };
         let m = role.margin() as f32;
         let round = if role.fullscreen { 0.0 } else { crate::theme::current().num("style.radius").round() + 1.0 };
         let rows = (m + round, m + role.size.1 as f32 - round);
-        w.ui.scroll((view.0 + m, view.1 + m, view.2, view.3), scroll.offset(), rows);
+        w.ui.scroll((view.0 + m, view.1 + m, view.2, view.3), scroll.offset(), scroll.running(), rows);
     }
 
     /// The size of surface `id` as the app sees it (a window's card).

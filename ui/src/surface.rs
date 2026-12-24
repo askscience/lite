@@ -297,9 +297,18 @@ impl Surface {
 
     /// The part `view` scrolls and is `offset` far now: repaints it, moving what it shows
     /// already. `rows`: from where to where the card has no round corners.
-    pub(crate) fn scroll(&mut self, view: R, offset: f32, rows: (f32, f32)) {
+    pub(crate) fn scroll(&mut self, view: R, offset: f32, running: bool, rows: (f32, f32)) {
+        // At rest there is nothing to do, once its last step is on the surface.
+        if !running && self.stage.pane(view).is_none_or(|p| p.offset == offset) {
+            return;
+        }
         self.slides.retain(|s| s.view != view);
         self.slides.push(Slide { view, offset, rows });
+    }
+
+    /// Whether `view` (without a margin) was painted at another place than `offset`.
+    pub(crate) fn scrolled(&self, view: R, offset: f32) -> bool {
+        self.stage.panes().iter().any(|p| (p.view.2, p.view.3) == (view.2, view.3) && p.offset != offset)
     }
 
     /// Moves in the back buffer what scrolled, and marks what is left to paint. What must
@@ -308,7 +317,8 @@ impl Surface {
         let mut moved = Vec::new();
         for Slide { view, offset, rows } in std::mem::take(&mut self.slides) {
             let size = (self.dw, self.dh);
-            let step = self.stage.pane(view).and_then(|p| {
+            let pane = self.stage.pane(view);
+            let step = pane.and_then(|p| {
                 let fixed = self.stage.fixed_over(view)?;
                 crate::slide::step(p, offset, self.s, size, rows, &fixed, &self.damage)
             });
@@ -319,7 +329,7 @@ impl Surface {
             crate::slide::shift(&mut self.back, self.dw as usize * 4, step.area, step.up);
             self.stage.slide(view, step.up as f32 / self.s);
             if step.up != 0 {
-                moved.push((step.area, view, offset));
+                moved.push((step.area, pane.map_or(view, |p| p.view), offset));
             }
             for d in step.paint {
                 add_area(&mut self.damage, d);
@@ -501,15 +511,21 @@ impl Surface {
             add_area(&mut merged, d);
         }
         if !merged.is_empty() {
+            let mut panes = self.stage.panes().to_vec();
+            for (_, view, offset) in &moved {
+                panes.iter_mut().filter(|p| p.view == *view).for_each(|p| p.offset = *offset);
+            }
             self.stage.begin();
             motion::enter(&mut self.stage);
             for d in &merged {
                 self.paint_area(*d, &mut paint);
             }
-            // Painted as far as it was asked for, or it is painted whole.
-            for (area, view, offset) in &moved {
-                if !motion::shows(*view, *offset) {
-                    self.paint_area(*area, &mut paint);
+            // A page that went further than its pixels (a step nobody marked) is painted whole.
+            for p in panes.iter().filter(|p| motion::went_on(p, &merged, self.s)) {
+                let s = self.s;
+                if let Some(d) = IRect::cover((p.view.0 * s, p.view.1 * s, p.view.2 * s, p.view.3 * s), self.dw, self.dh) {
+                    self.paint_area(d, &mut paint);
+                    add_area(&mut merged, d);
                 }
             }
             if !moved.is_empty() && crate::slide::check() {
