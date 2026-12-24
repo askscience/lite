@@ -37,5 +37,6 @@
   "plugin.calculator.widget.error.invalid": "Zkontrolujte výraz",
   "plugin.calculator.widget.calculator.name": "Kalkulačka",
   "plugin.calculator.widget.calculator.description": "Kapesní kalkulačka přímo na ploše; klepnutím na displej pokračujete v okně",
-  "plugin.calculator.widget.open": "Otevřít v Kalkulačce"
+  "plugin.calculator.widget.open": "Otevřít v Kalkulačce",
+  "common.back": "Zpět"
 }

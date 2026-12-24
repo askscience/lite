@@ -37,5 +37,6 @@
   "plugin.calculator.widget.error.invalid": "Ausdruck überprüfen",
   "plugin.calculator.widget.calculator.name": "Rechner",
   "plugin.calculator.widget.calculator.description": "Ein Taschenrechner direkt auf dem Desktop; tippe auf die Anzeige, um im Fenster weiterzurechnen",
-  "plugin.calculator.widget.open": "Im Rechner öffnen"
+  "plugin.calculator.widget.open": "Im Rechner öffnen",
+  "common.back": "Zurück"
 }

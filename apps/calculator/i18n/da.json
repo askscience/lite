@@ -37,5 +37,6 @@
   "plugin.calculator.widget.error.invalid": "Tjek udtrykket",
   "plugin.calculator.widget.calculator.name": "Lommeregner",
   "plugin.calculator.widget.calculator.description": "En lommeregner direkte på skrivebordet; tryk på displayet for at fortsætte i vinduet",
-  "plugin.calculator.widget.open": "Åbn i Lommeregner"
+  "plugin.calculator.widget.open": "Åbn i Lommeregner",
+  "common.back": "Tilbage"
 }

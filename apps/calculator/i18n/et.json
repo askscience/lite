@@ -37,5 +37,6 @@
   "plugin.calculator.widget.error.invalid": "Kontrolli avaldist",
   "plugin.calculator.widget.calculator.name": "Kalkulaator",
   "plugin.calculator.widget.calculator.description": "Taskukalkulaator otse töölaual; puuduta ekraani, et aknas jätkata",
-  "plugin.calculator.widget.open": "Ava kalkulaatoris"
+  "plugin.calculator.widget.open": "Ava kalkulaatoris",
+  "common.back": "Tagasi"
 }
