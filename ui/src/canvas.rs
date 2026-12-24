@@ -290,11 +290,14 @@ impl<'a> Canvas<'a> {
         self.pm.draw_pixmap(dx - self.ox as i32, dy - self.oy as i32, src, paint, Transform::identity(), None);
     }
 
-    /// `ink`, or white where it is a dark one and what is painted at (`x`, `y`) is nearly
-    /// black: the controls every window has stay readable over a player or a photo, which
-    /// are dark in a light theme too.
-    pub fn ink_over(&self, x: f32, y: f32, ink: Color) -> Color {
-        let (px, py) = (self.dev(x) - self.ox as i32, self.dev(y) - self.oy as i32);
+    /// `ink`, or white where it is a dark one and what is painted under the control at `r` is
+    /// nearly black: the controls every window has stay readable over a player or a photo,
+    /// which are dark in a light theme too. Looks at the first point of `r` on this canvas, so
+    /// a part of the control painted again has the ink of the rest; call it before anything
+    /// of the control is painted.
+    pub fn ink_over(&self, r: R, ink: Color) -> Color {
+        let first = |a: f32, len: f32, o: f32| (self.dev(a + 1.0) - o as i32).max(0).min(self.dev(a + len) - o as i32 - 1);
+        let (px, py) = (first(r.0, r.2, self.ox), first(r.1, r.3, self.oy));
         if px < 0 || py < 0 {
             return ink;
         }
@@ -914,13 +917,29 @@ mod tests {
         let mut pm = Pixmap::new(20, 20).unwrap();
         let mut cv = Canvas::new(pm.as_mut(), 0, 0, 20, 20);
         let (black, white) = (Color::BLACK, Color::WHITE);
-        assert_eq!(cv.ink_over(5.0, 5.0, black), black, "nothing painted");
+        let at = |x: f32, y: f32| (x, y, 8.0, 8.0);
+        assert_eq!(cv.ink_over(at(4.0, 4.0), black), black, "nothing painted");
         fill_rect(&mut cv, 0.0, 0.0, 20.0, 10.0, black);
-        assert!(cv.ink_over(5.0, 5.0, black).red() > 0.9);
-        assert_eq!(cv.ink_over(5.0, 5.0, white), white);
+        assert!(cv.ink_over(at(4.0, 4.0), black).red() > 0.9);
+        assert_eq!(cv.ink_over(at(4.0, 4.0), white), white);
         fill_rect(&mut cv, 0.0, 0.0, 20.0, 20.0, white);
-        assert_eq!(cv.ink_over(5.0, 5.0, black), black);
-        assert_eq!(cv.ink_over(-5.0, 50.0, black), black);
+        assert_eq!(cv.ink_over(at(4.0, 4.0), black), black);
+        assert_eq!(cv.ink_over(at(-9.0, 50.0), black), black, "not on the canvas");
+    }
+
+    #[test]
+    fn a_part_of_a_button_has_the_ink_of_the_whole() {
+        // The area painted again starts inside the button, or ends in it.
+        let button = (10.0, 10.0, 34.0, 34.0);
+        for (ox, oy) in [(0, 0), (20, 25), (0, 30), (43, 43)] {
+            for scale in [1.0, 2.0] {
+                let mut pm = Pixmap::new(40, 40).unwrap();
+                let k = scale as u32;
+                let mut cv = Canvas::scaled(pm.as_mut(), ox * k, oy * k, 100, 100, scale);
+                fill_rect(&mut cv, 0.0, 0.0, 100.0, 100.0, Color::BLACK);
+                assert!(cv.ink_over(button, Color::BLACK).red() > 0.9, "{ox} {oy} {scale}");
+            }
+        }
     }
 
     #[test]

@@ -163,6 +163,8 @@ pub struct Backdrop {
     pub tones: Tones,
     /// Of a head: the tint of its picture.
     pub tint: Option<crate::tint::Tint>,
+    /// Of a head: the ink of the small line over its title.
+    pub eyebrow: Color,
 }
 
 impl Backdrop {
@@ -343,7 +345,7 @@ pub fn compose(picture: &Pixmap, spec: &Spec) -> Option<Backdrop> {
     if spec.radius > 0.0 {
         round_corners(&mut out, spec.radius * k);
     }
-    Some(Backdrop { pixmap: out, tones, tint: None })
+    Some(Backdrop { pixmap: out, tones, tint: None, eyebrow: tones.accent })
 }
 
 /// A picture made of a color alone, for what has none of its own: a slanting
