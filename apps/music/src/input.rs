@@ -22,7 +22,7 @@ use crate::model::{self, Block, CardKind, ChipAct};
 use crate::net::{Job, Then};
 use crate::{bar, indexer, proto, t, view, Act, ConfirmFor, DHit, Detail, Dialog, Drag, FolderRow, Hit, LibView, MenuFor, Music, PHit, PromptFor, RadioList, Section, Settings, LIB_VIEWS, SEARCH_DELAY, SECTIONS, USER};
 
-const ALL: [Act; 24] = [
+const ALL: [Act; 26] = [
     Act::Rescan,
     Act::FullRescan,
     Act::Settings,
@@ -47,6 +47,8 @@ const ALL: [Act; 24] = [
     Act::QueueUp,
     Act::QueueDown,
     Act::QueueClear,
+    Act::Tags,
+    Act::PageMore,
 ];
 
 fn act_of(id: u32) -> Option<Act> {
@@ -64,6 +66,8 @@ const PLAYLIST_ID: u32 = 1000;
 /// Menu ids of the countries (the first is "Worldwide").
 const COUNTRY_ID: u32 = 2000;
 const SOURCE_ID: u32 = 3000;
+/// The library's views in one line, among the rows of chips.
+const VIEWS: u16 = u16::MAX;
 
 /// Opens a link in the desktop's browser.
 fn open_link(url: &str) {
@@ -90,7 +94,7 @@ impl Music {
                 return;
             }
         }
-        let free = self.menu.is_none() && self.dialog.is_none() && !self.top_bar.menu_open() && !self.now_open;
+        let free = self.menu.is_none() && self.dialog.is_none() && !self.top.bar.menu_open() && !self.now_open;
         let over = self.queue_open && inside(self.lay.queue, self.pointer.0, self.pointer.1);
         if self.tags.is_open() || free && !over {
             let took = self.tags.pointer(&self.text, ev, Some(self.pointer), (self.w, self.h));
@@ -99,8 +103,8 @@ impl Music {
             }
         }
         if let (Pointer::Motion { x, .. }, Some((b, _))) = (ev, self.strip_press) {
-            if self.strips.get_mut(b as usize).is_some_and(|s| s.drag(x)) {
-                cx.mark_area(self.id, view::strip_view(self, b as usize));
+            if self.strip(b).is_some_and(|s| s.drag(x)) {
+                cx.mark_area(self.id, self.strip_area(b));
             }
         }
         match ev {
@@ -113,9 +117,11 @@ impl Music {
             Pointer::Release { button: BTN_LEFT, x, y } => {
                 // A chip acts on release, unless its row was dragged.
                 if let Some((b, chip)) = self.strip_press.take() {
-                    let dragged = self.strips.get_mut(b as usize).is_some_and(|s| s.release());
-                    if let (false, Some(i)) = (dragged, chip) {
-                        self.chip(cx, b as usize, i as usize, x, y);
+                    let dragged = self.strip(b).is_some_and(|s| s.release());
+                    match (dragged, chip) {
+                        (false, Some(i)) if b == VIEWS => self.set_lib_view(cx, LIB_VIEWS[i as usize % LIB_VIEWS.len()].0),
+                        (false, Some(i)) => self.chip(cx, b as usize, i as usize, x, y),
+                        _ => {}
                     }
                 }
                 if let Some(Drag::Seek(_)) = self.drag {
@@ -131,14 +137,15 @@ impl Music {
                 self.drag = None;
             }
             Pointer::Press { button: button @ (BTN_LEFT | BTN_RIGHT), x, y } => {
-                if self.top_bar.menu_open() {
-                    let acts = view::top_actions(self);
-                    let chosen = self.top_bar.menu_rows().find(|(r, _)| inside(*r, x, y)).and_then(|(_, i)| self.top_bar.menu_action(&acts, i));
-                    if let Some(r) = self.top_bar.close_menu() {
+                if self.top.bar.menu_open() {
+                    let pages = view::pages();
+                    let fill = view::fill(self, &pages);
+                    let chosen = self.top.bar.menu_rows().find(|(r, _)| inside(*r, x, y)).and_then(|(_, i)| self.top.menu_action(&fill, i));
+                    if let Some(r) = self.top.bar.close_menu() {
                         cx.mark_area(self.id, inflate(r, 16.0));
                     }
-                    if let Some(a) = chosen {
-                        self.act(cx, a);
+                    if let Some(h) = chosen {
+                        self.press(cx, h, x, y, BTN_LEFT);
                     }
                     return;
                 }
@@ -169,12 +176,18 @@ impl Music {
                         return;
                     }
                 }
-                match self.hit_at(x, y) {
-                    Some(h) => self.press(cx, h, x, y, button),
-                    None if y < crate::BAR && self.dialog.is_none() && !self.now_open => {
+                let hit = self.hit_at(x, y);
+                if self.vol_open && !matches!(hit, Some(Hit::P(PHit::Loud | PHit::Mute | PHit::Volume | PHit::Ground))) {
+                    self.vol_open = false;
+                    cx.mark(self.id);
+                }
+                match hit {
+                    // The page under the floating top moves the window, as the top does.
+                    Some(Hit::Modal) | None if y < lite_ui::top::H && self.dialog.is_none() => {
                         self.blur_search(cx);
                         cx.begin_move(id);
                     }
+                    Some(h) => self.press(cx, h, x, y, button),
                     None => self.blur_search(cx),
                 }
             }
@@ -185,11 +198,12 @@ impl Music {
                 }
                 // Over a chip row that is wider than the window: sideways.
                 let strip = self.hits.iter().rev().find_map(|(r, h)| match h {
-                    Hit::Strip(b) if inside(*r, x, y) => Some(*b as usize),
+                    Hit::Strip(b) if inside(*r, x, y) => Some(*b),
+                    Hit::ViewStrip if inside(*r, x, y) => Some(VIEWS),
                     _ => None,
                 });
-                if let Some(b) = strip.filter(|b| self.strips.get_mut(*b).is_some_and(|s| s.wheel(dy))) {
-                    cx.mark_area(self.id, view::strip_view(self, b));
+                if let Some(b) = strip.filter(|b| self.strip(*b).is_some_and(|s| s.wheel(dy))) {
+                    cx.mark_area(self.id, self.strip_area(b));
                 } else if inside(self.lay.queue, x, y) {
                     if self.qscroll.by(dy) {
                         cx.mark_area(self.id, self.lay.queue);
@@ -197,7 +211,7 @@ impl Music {
                 } else if self.lay.rail.2 > 0.0 && self.side.wheel(x, y, dy) {
                     cx.mark_area(self.id, self.lay.rail);
                 } else if inside(self.lay.body, x, y) && self.scroll.by(dy) {
-                    cx.mark_area(self.id, self.lay.body);
+                    self.mark_page(cx);
                 }
             }
             _ => {}
@@ -212,44 +226,56 @@ impl Music {
             }
             return;
         }
-        let h = self.hit_at(x, y).filter(|h| !matches!(h, Hit::Modal | Hit::P(PHit::Seek)));
+        let h = self.hit_at(x, y).filter(|h| !matches!(h, Hit::Modal | Hit::ViewStrip | Hit::P(PHit::Seek | PHit::Ground)));
         let h = if self.dialog.is_some() { h.filter(|h| matches!(h, Hit::Dlg(_))) } else { h };
         for c in self.fx.hover(h) {
             self.mark_hit(cx, c);
-            // A row's star and menu light the row too.
-            if let Hit::RowFav(b, i) | Hit::RowMenu(b, i) = c {
-                self.mark_hit(cx, Hit::Row(b, i));
+            // A row's buttons light the row too, a card's play button the card.
+            match c {
+                Hit::RowFav(b, i) | Hit::RowMenu(b, i) => self.mark_hit(cx, Hit::Row(b, i)),
+                Hit::CardPlay(b, i) => self.mark_hit(cx, Hit::Card(b, i)),
+                _ => {}
             }
         }
     }
 
     fn drag_to(&mut self, cx: &mut Cx<Self>, d: Drag, x: f32) {
-        let parts = if self.now_open { bar::now_parts(self) } else { bar::bar_parts(self) };
         match d {
             Drag::Seek(_) => {
-                let s = parts.seek;
-                let f = ((x - s.0) / s.2.max(1.0)).clamp(0.0, 1.0);
+                let f = if self.now_open {
+                    let s = bar::now_parts(self).seek;
+                    ((x - s.0) / s.2.max(1.0)).clamp(0.0, 1.0)
+                } else {
+                    self.bar.frac(x)
+                };
                 self.drag = Some(Drag::Seek(f));
                 for r in bar::progress_areas(self) {
                     cx.mark_area(self.id, r);
                 }
             }
             Drag::Volume => {
-                if let Some(v) = parts.volume {
+                if let Some(v) = bar::volume_rect(self) {
                     let f = ((x - v.0 - 8.0) / (v.2 - 16.0).max(1.0)).clamp(0.0, 1.0);
                     let n = (f * 100.0).round() as u32;
                     if n != self.ps.volume || self.ps.muted {
                         self.ps.volume = n;
                         self.ps.muted = false;
                         proto::send(&format!("volume {n}"));
-                        cx.mark_area(self.id, inflate(v, 4.0));
-                        if let Some(m) = parts.mute {
-                            cx.mark_area(self.id, m);
-                        }
+                        // The mute button at its left with it.
+                        cx.mark_area(self.id, (v.0 - 44.0, v.1 - 6.0, v.2 + 48.0, v.3 + 12.0));
                     }
                 }
             }
         }
+    }
+
+    /// A row of chips by its block, or the library's views ([`VIEWS`]).
+    fn strip(&mut self, b: u16) -> Option<&mut lite_ui::chipstrip::ChipStrip> {
+        if b == VIEWS { Some(&mut self.views) } else { self.strips.get_mut(b as usize) }
+    }
+
+    fn strip_area(&self, b: u16) -> R {
+        if b == VIEWS { view::views_view(self) } else { view::strip_view(self, b as usize) }
     }
 
     pub fn blur_search(&mut self, cx: &mut Cx<Self>) {
@@ -267,7 +293,7 @@ impl Music {
         if button == BTN_RIGHT {
             match h {
                 Hit::Row(b, i) | Hit::RowMenu(b, i) => self.song_menu(cx, b, i, (x, y, 1.0, 1.0)),
-                Hit::Card(b, i) => self.card_menu(cx, b, i, (x, y, 1.0, 1.0)),
+                Hit::Card(b, i) | Hit::CardPlay(b, i) => self.card_menu(cx, b, i, (x, y, 1.0, 1.0)),
                 Hit::QRow(i) => self.queue_menu(cx, i, (x, y, 1.0, 1.0)),
                 _ => {}
             }
@@ -278,6 +304,15 @@ impl Music {
                 if let Some((s, _, _)) = SECTIONS.get(i as usize) {
                     self.set_section(cx, *s);
                 }
+            }
+            // In a line of chips it acts on release.
+            Hit::LibView(i) if view::views_line(self) => {
+                self.strip_press = Some((VIEWS, Some(i as u16)));
+                self.views.press(x);
+            }
+            Hit::ViewStrip => {
+                self.strip_press = Some((VIEWS, None));
+                self.views.press(x);
             }
             Hit::LibView(i) => {
                 if let Some((v, _, _)) = LIB_VIEWS.get(i as usize) {
@@ -301,8 +336,9 @@ impl Music {
             }
             Hit::Act(a) => self.act(cx, a),
             Hit::More => {
-                let acts = view::top_actions(self);
-                if let Some(r) = self.top_bar.toggle_menu(&self.text, &acts, (self.w, self.h)) {
+                let pages = view::pages();
+                let fill = view::fill(self, &pages);
+                if let Some(r) = self.top.toggle_menu(&self.text, &fill, (self.w, self.h)) {
                     cx.mark_area(self.id, inflate(r, 16.0));
                 }
             }
@@ -319,8 +355,9 @@ impl Music {
                 }
             }
             Hit::Card(b, i) => self.card(cx, b as usize, i as usize),
+            Hit::CardPlay(b, i) => self.menu_command(cx, Act::Play as u32, MenuFor::Card(b, i)),
             Hit::ShelfPrev(b) | Hit::ShelfNext(b) => {
-                let cols = self.lay.shelf_cols;
+                let cols = self.lay.cols;
                 if let Some(Block::Shelf { first, cards, .. }) = self.blocks.get_mut(b as usize) {
                     *first = if matches!(h, Hit::ShelfPrev(_)) { first.saturating_sub(cols) } else { (*first + cols).min(cards.len().saturating_sub(1)) };
                     cx.mark_area(self.id, view::block_rect(self, b as usize));
@@ -339,8 +376,9 @@ impl Music {
                 }
             }
             Hit::HeroDot(b, i) => {
+                let _ = b;
                 self.hero = i as usize;
-                cx.mark_area(self.id, view::block_rect(self, b as usize));
+                self.relayout(cx);
             }
             Hit::Row(b, i) => {
                 if let Some((list, disc)) = model::block_songs(self, b as usize) {
@@ -375,7 +413,11 @@ impl Music {
             Hit::PageAct(b, i) => {
                 if let Some(Block::Page { acts, .. }) = self.blocks.get(b as usize) {
                     if let Some(a) = acts.get(i as usize).copied() {
-                        self.act(cx, a);
+                        if a == Act::PageMore {
+                            self.page_menu(cx, i);
+                        } else {
+                            self.act(cx, a);
+                        }
                     }
                 }
             }
@@ -419,7 +461,13 @@ impl Music {
                 self.queue_open = !self.queue_open;
                 self.relayout(cx);
             }
+            PHit::Loud => {
+                self.vol_open = !self.vol_open;
+                cx.mark(self.id);
+            }
+            PHit::Ground => {}
             PHit::Open => {
+                self.vol_open = false;
                 self.now_open = true;
                 self.fx.reset();
                 self.relayout(cx);
@@ -496,6 +544,17 @@ impl Music {
         self.reload(cx);
     }
 
+    /// What else can be done with all the songs of the page, under its button.
+    fn page_menu(&mut self, cx: &mut Cx<Self>, button: u8) {
+        let anchor = self.hits.iter().find(|(_, h)| *h == Hit::PageAct(0, button)).map(|(r, _)| *r).unwrap_or_default();
+        let mut e = vec![item(Act::PlayNext), item(Act::AddToQueue)];
+        if !model::page_songs(self).is_some_and(|s| s.1) {
+            e.push(Entry::Submenu(Item::new(Act::AddToPlaylist as u32, Act::AddToPlaylist.label(), Act::AddToPlaylist.icon()), self.playlist_entries()));
+        }
+        self.menu = Some((ContextMenu::open(&self.text, e, anchor, (self.w, self.h)), MenuFor::Page));
+        cx.mark(self.id);
+    }
+
     /// What the tags control says: opens its menu, applies or clears a tag.
     fn tags_did(&mut self, cx: &mut Cx<Self>, took: Took) -> bool {
         if let Some(r) = took.mark {
@@ -504,7 +563,8 @@ impl Music {
         match took.event {
             Some(TagEvent::Open) => {
                 self.blur_search(cx);
-                self.tags.open(&self.text, (self.w, self.h), None, model::tag_groups(self.saved.section), &self.query);
+                let at = self.top.rect_of(Hit::Act(Act::Tags)).or_else(|| self.top.bar.hits().find(|(_, k)| k.is_none()).map(|(r, _)| r)).unwrap_or((self.w - 60.0, 10.0, 34.0, 34.0));
+                self.tags.open(&self.text, (self.w, self.h), Some(at), model::tag_groups(self.saved.section), &self.query);
                 cx.mark(self.id);
             }
             Some(TagEvent::Apply(t)) => self.use_tag(cx, &t, true),
@@ -536,7 +596,6 @@ impl Music {
             CardKind::Artist => self.open_detail(cx, Detail::Artist(c.key)),
             CardKind::Genre => self.open_detail(cx, Detail::Genre(c.key)),
             CardKind::Playlist => self.open_detail(cx, Detail::Playlist { id: c.key, name: c.title }),
-            CardKind::NewPlaylist => self.prompt_new_playlist(cx, Vec::new()),
             CardKind::Station => {
                 if let Some(s) = c.station {
                     self.play_station(&s);
@@ -571,6 +630,7 @@ impl Music {
                     _ => (Vec::new(), false),
                 }
             }
+            MenuFor::Page => model::page_songs(self).unwrap_or_default(),
             _ => (Vec::new(), false),
         }
     }
@@ -627,7 +687,6 @@ impl Music {
                 e.push(item(Act::Play));
                 e.push(item(if fav { Act::Unfavorite } else { Act::Favorite }));
             }
-            CardKind::NewPlaylist => return,
             CardKind::DTrack => {
                 e.extend([item(Act::Play), item(Act::PlayNext), item(Act::AddToQueue), item(Act::Favorite)]);
                 if let Some(d) = self.dtracks.iter().find(|d| d.id == c.key) {
@@ -846,6 +905,20 @@ impl Music {
                 }
             }
             Act::NewPlaylist => self.prompt_new_playlist(cx, Vec::new()),
+            Act::Tags => {
+                self.tags_did(cx, Took { used: true, event: Some(TagEvent::Open), mark: None });
+            }
+            // On a page's head: all its songs.
+            Act::Favorite => {
+                if let Some((ids, disc)) = model::page_songs(self) {
+                    if disc {
+                        self.resolve(ids, Then::Favorite(true));
+                    } else {
+                        let on = !model::all_fav(self);
+                        self.set_favorite(cx, &ids, on);
+                    }
+                }
+            }
             Act::RenamePlaylist | Act::DeletePlaylist => {
                 if let Some(Detail::Playlist { id, name }) = self.trail.last().cloned() {
                     self.playlist_act(cx, a, id, name);
@@ -1119,6 +1192,10 @@ impl Music {
         }
         let ctrl = cx.modifiers().0;
         match k.code {
+            code::ESC if self.vol_open => {
+                self.vol_open = false;
+                cx.mark(self.id);
+            }
             code::ESC | code::BACKSPACE => {
                 self.back(cx);
             }
@@ -1131,13 +1208,13 @@ impl Music {
             code::PAGE_DOWN | code::DOWN => {
                 let d = if k.code == code::DOWN { 60.0 } else { self.lay.body.3 * 0.9 };
                 if self.scroll.by(d) {
-                    cx.mark_area(self.id, self.lay.body);
+                    self.mark_page(cx);
                 }
             }
             code::PAGE_UP | code::UP => {
                 let d = if k.code == code::UP { 60.0 } else { self.lay.body.3 * 0.9 };
                 if self.scroll.by(-d) {
-                    cx.mark_area(self.id, self.lay.body);
+                    self.mark_page(cx);
                 }
             }
             _ => {
@@ -1233,7 +1310,7 @@ impl Music {
             }
             "scroll" => {
                 if self.scroll.by(arg.parse().unwrap_or(400.0)) {
-                    cx.mark_area(self.id, self.lay.body);
+                    self.mark_page(cx);
                 }
             }
             "click" | "rclick" => {
@@ -1266,7 +1343,7 @@ impl Music {
             }
             "hero" => {
                 self.hero = arg.parse().unwrap_or(0);
-                cx.mark(self.id);
+                self.relayout(cx);
             }
             _ => {}
         }

@@ -547,7 +547,7 @@ window's tones. Read colors there too (`theme::current().color("palette.muted")`
 
 ### Tones
 
-`tint::Tint` is a hue (degrees, OKLCH) and a chroma, at most 0.075. `Tint::new`,
+`tint::Tint` is a hue (degrees, OKLCH) and a chroma, at most 0.05. `Tint::new`,
 `Tint::of_picture` (the hue most of its colored pixels are near; looks at 4,096 of them, so call
 it where the picture is decoded, or take `Backdrops::tint`), `Tint::of_color`.
 

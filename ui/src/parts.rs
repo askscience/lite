@@ -258,8 +258,8 @@ mod tests {
         let mut text = Text::new();
         ring(&mut Canvas::new(pm.as_mut(), 0, 0, 104, 104), &mut text, (0.0, 0.0, RING, RING), 0.25, "", "");
         let a = |x: u32, y: u32| pm.pixel(x, y).unwrap().alpha();
-        assert!(a(89, 15) > 240, "the first quarter is filled");
-        assert!((10..120).contains(&a(15, 89)), "the rest is its track");
+        assert!(a(85, 18) > 240, "the first quarter is filled");
+        assert!((10..120).contains(&a(18, 85)), "the rest is its track");
         assert_eq!(a(52, 30), 0);
     }
 

@@ -37,19 +37,23 @@ use lite_music_core::library::{self, ScanStatus};
 use lite_music_core::store::StationInfo;
 use lite_music_core::MIGRATIONS;
 use lite_ui::anim::Fades;
+use lite_ui::backdrop::Backdrops;
 use lite_ui::app::{self, App, Cx, Id, Pointer, WindowSpec};
-use lite_ui::compact::{Align, Toolbar};
 use lite_ui::dialog::{Confirm, Prompt};
 use lite_ui::feedback::{Empty, Toast};
 use lite_ui::field::{TextField, ToggleRow};
 use lite_ui::filechooser::FileChooser;
 use lite_ui::geom::inflate;
+use lite_ui::head::Head;
 use lite_ui::menu::ContextMenu;
 use lite_ui::chipstrip::ChipStrip;
 use lite_ui::pinned::Pinned;
+use lite_ui::playerbar::PlayerBar;
 use lite_ui::overlay::Modal;
 use lite_ui::scroll::Scroll;
 use lite_ui::sidecolumn::SideColumn;
+use lite_ui::tint::Tint;
+use lite_ui::top::{self, Top};
 use lite_ui::{i18n, Canvas, Key, Text, R};
 use serde::{Deserialize, Serialize};
 
@@ -60,10 +64,6 @@ use proto::{PlayerState, QueueFile};
 pub const USER: &str = "local";
 pub const APP: &str = "lite-music";
 
-pub const BAR: f32 = 50.0;
-pub const RAIL_OPEN: f32 = 190.0;
-pub const RAIL_ICONS: f32 = 56.0;
-pub const PAD: f32 = 14.0;
 pub const SEARCH_DELAY: Duration = Duration::from_millis(300);
 /// The progress bar moves at most this often.
 pub const PROGRESS_EVERY: Duration = Duration::from_millis(250);
@@ -164,7 +164,7 @@ pub const LIB_VIEWS: [(LibView, &str, &str); 8] = [
     (LibView::Genres, "ui/list", "plugin.music.view.genres"),
     (LibView::Folders, "ui/folder", "plugin.music.view.folders"),
     (LibView::Playlists, "ui/list-ordered", "plugin.music.view.playlists"),
-    (LibView::Favorites, "ui/star", "plugin.music.view.favorites"),
+    (LibView::Favorites, "ui/heart", "plugin.music.view.favorites"),
     (LibView::Recent, "ui/history", "plugin.music.view.recent"),
 ];
 
@@ -257,6 +257,10 @@ pub enum Act {
     QueueUp,
     QueueDown,
     QueueClear,
+    /// The tags of the page shown.
+    Tags,
+    /// What else can be done with all the songs of the page.
+    PageMore,
 }
 
 impl Act {
@@ -286,6 +290,8 @@ impl Act {
             Act::QueueUp => "plugin.music.queue.moveUp",
             Act::QueueDown => "plugin.music.queue.moveDown",
             Act::QueueClear => "plugin.music.queue.clear",
+            Act::Tags => "plugin.music.view.genres",
+            Act::PageMore => "plugin.music.action.more",
         })
     }
 
@@ -293,7 +299,7 @@ impl Act {
         match self {
             Act::Rescan | Act::FullRescan => "ui/refresh",
             Act::Settings => "ui/settings",
-            Act::Queue => "ui/list-ordered",
+            Act::Queue => "ui/list",
             Act::PlayAll | Act::Play => "ui/play",
             Act::ShuffleAll => "ui/shuffle",
             Act::NewPlaylist | Act::AddToPlaylist => "ui/plus",
@@ -303,11 +309,13 @@ impl Act {
             Act::AddToQueue => "ui/list",
             Act::GoAlbum => "ui/grid",
             Act::GoArtist => "ui/user",
-            Act::Favorite | Act::Unfavorite => "ui/star",
+            Act::Favorite | Act::Unfavorite => "ui/heart",
             Act::Download => "ui/download",
             Act::SourcePage => "ui/link",
             Act::QueueUp => "ui/chevron-up",
             Act::QueueDown => "ui/chevron-down",
+            Act::Tags => "ui/filter",
+            Act::PageMore => "ui/more",
         }
     }
 
@@ -329,9 +337,13 @@ pub enum PHit {
     Volume,
     Mute,
     Queue,
+    /// The volume button of the bar: opens the slider over it.
+    Loud,
     /// The cover and titles: open the now-playing page.
     Open,
     Close,
+    /// The bar or the volume's card itself: takes the presses that hit nothing in it.
+    Ground,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -346,7 +358,11 @@ pub enum Hit {
     Chip(u16, u16),
     /// A chip row (a press there may start a sideways drag).
     Strip(u16),
+    /// The library's views in one line.
+    ViewStrip,
     Card(u16, u32),
+    /// The play button of a card.
+    CardPlay(u16, u32),
     ShelfPrev(u16),
     ShelfNext(u16),
     HeroAct(u16, u8),
@@ -416,10 +432,11 @@ pub enum Dialog {
 pub enum MenuFor {
     Song(u16, u32),
     Card(u16, u32),
-    Folded,
     Queue(u32),
     Country,
     Source,
+    /// All the songs of the page.
+    Page,
     /// The views of a narrow window's chip row.
     Views(Vec<model::ChipAct>),
 }
@@ -428,16 +445,14 @@ pub enum MenuFor {
 #[derive(Default, Debug)]
 pub struct Lay {
     pub compact: bool,
-    pub bar: R,
-    pub sections: Vec<R>,
     pub search: R,
     /// Where the line of tags is in the page.
     pub tags_y: f32,
     pub rail: R,
     pub views: Vec<R>,
     pub status: R,
-    pub main: R,
-    pub back: Option<R>,
+    /// Where the line of the library's views is in the page.
+    pub views_y: f32,
     pub body: R,
     /// Each block's top and height, in content coordinates.
     pub blocks: Vec<(f32, f32)>,
@@ -446,8 +461,6 @@ pub struct Lay {
     pub content_h: f32,
     pub cols: usize,
     pub card_w: f32,
-    pub shelf_cols: usize,
-    pub shelf_w: f32,
     pub player: R,
     pub queue: R,
 }
@@ -493,7 +506,19 @@ pub struct Music {
     /// The library's rail.
     pub side: SideColumn,
     pub qscroll: Scroll,
-    pub top_bar: Toolbar<Act>,
+    pub top: Top<Hit>,
+    /// The head of the page and its picture, which gives the window its tint.
+    pub head: Head,
+    pub backs: Option<Backdrops>,
+    head_shown: String,
+    /// The tint of the playing cover, by its URL.
+    pub now_tint: Option<(String, Tint)>,
+    /// Whether the top was a bar at the last repaint of a scroll.
+    pub barred: bool,
+    pub bar: PlayerBar,
+    pub vol_open: bool,
+    /// The library's views in a narrow window.
+    pub views: ChipStrip,
     pub covers: Option<covers::Covers>,
     pub wanted: u64,
     pub indexer: Option<indexer::Indexer>,
@@ -574,7 +599,15 @@ impl Music {
             scroll: Scroll::default(),
             side: SideColumn::default(),
             qscroll: Scroll::default(),
-            top_bar: Toolbar::new(Align::End),
+            top: Top::default(),
+            head: Head::default(),
+            backs: Backdrops::new().ok(),
+            head_shown: String::new(),
+            now_tint: None,
+            barred: false,
+            bar: PlayerBar::default(),
+            vol_open: false,
+            views: ChipStrip::default(),
             covers: covers::Covers::new(),
             wanted: 0,
             indexer: None,
@@ -617,8 +650,12 @@ impl Music {
         self.ps.active() || !self.queue.items.is_empty() || !self.ps.title.is_empty()
     }
 
-    /// Repaints the scan's progress; the whole rail when that takes or gives back room.
+    /// Repaints the scan's progress; more when that takes or gives back room.
     pub fn mark_scan(&mut self, cx: &mut Cx<Self>) {
+        if view::views_line(self) {
+            // It has a line of the page.
+            return if (self.lay.status.3 > 0.0) == self.scan.running { cx.mark_area(self.id, self.lay.body) } else { self.relayout(cx) };
+        }
         let was = self.side.area();
         view::layout_rail(self);
         cx.mark_area(self.id, if self.side.area() == was { self.lay.status } else { self.lay.rail });
@@ -626,7 +663,38 @@ impl Music {
 
     pub fn relayout(&mut self, cx: &mut Cx<Self>) {
         view::layout(self);
+        self.barred = view::barred(self);
+        self.retint(cx);
         cx.mark(self.id);
+    }
+
+    /// Gives the window the tint of what it shows.
+    pub fn retint(&mut self, cx: &mut Cx<Self>) {
+        let art = view::head_art(self);
+        if art != self.head_shown {
+            // Another page: its picture, not the last one while that is on its way.
+            self.head_shown = art.to_string();
+            if let Some(b) = &mut self.backs {
+                b.forget(0);
+            }
+        }
+        if self.now_open && self.now_tint.as_ref().is_none_or(|n| n.0 != self.ps.cover) {
+            let url = self.ps.cover.clone();
+            let art = view::cover(&mut self.covers, &mut Vec::new(), &url, lite_ui::playerbar::ART, lite_ui::media::Shape::Square);
+            self.now_tint = art.map(|pm| (url, Tint::of_picture(&pm)));
+        }
+        let tint = view::tint(self);
+        cx.set_tint(self.id, Some(tint));
+    }
+
+    /// Repaints the page after a scroll; all of the window when its head became a bar.
+    pub fn mark_page(&mut self, cx: &mut Cx<Self>) {
+        let bar = view::barred(self);
+        if std::mem::replace(&mut self.barred, bar) == bar {
+            cx.mark_area(self.id, self.lay.body);
+        } else {
+            cx.mark(self.id);
+        }
     }
 
     /// Reads the content of the page shown again, keeping the scroll.
@@ -730,7 +798,12 @@ impl Music {
         if shape_changed || self.now_open || self.queue_open || current_changed || old.queue_gen != self.ps.queue_gen {
             self.relayout(cx);
         } else {
-            cx.mark_area(self.id, self.lay.player);
+            // The time may have got longer.
+            bar::layout_bar(self);
+            cx.mark_area(self.id, self.bar.area());
+            if let Some(v) = bar::volume_parts(self) {
+                cx.mark_area(self.id, inflate(v.0, 16.0));
+            }
         }
         self.progress_due = self.ps.playing().then(|| Instant::now() + PROGRESS_EVERY);
     }
@@ -858,6 +931,9 @@ impl Music {
             if let Some(c) = &mut self.covers {
                 c.retry();
             }
+            if let Some(b) = &mut self.backs {
+                b.retry();
+            }
             notify_widgets();
             if matches!(self.saved.section, Section::Library | Section::Home) {
                 self.reload(cx);
@@ -918,6 +994,17 @@ impl Music {
     fn covers_ready(&mut self, cx: &mut Cx<Self>) {
         if self.covers.as_mut().is_some_and(|c| c.take()) {
             self.wanted = 0;
+            if self.now_open {
+                self.retint(cx);
+            }
+            cx.mark(self.id);
+        }
+    }
+
+    /// The picture of the head is there: the window takes its tint.
+    fn head_ready(&mut self, cx: &mut Cx<Self>) {
+        if self.backs.as_mut().is_some_and(Backdrops::take) {
+            self.retint(cx);
             cx.mark(self.id);
         }
     }
@@ -925,7 +1012,7 @@ impl Music {
     pub fn mark_hit(&self, cx: &mut Cx<Self>, h: Hit) {
         for (r, hh) in &self.hits {
             if *hh == h {
-                cx.mark_area(self.id, inflate(*r, 2.0));
+                cx.mark_area(self.id, inflate(*r, 4.0));
             }
         }
     }
@@ -966,7 +1053,7 @@ fn main() {
     picture_friendly_malloc();
     app::run(APP, |cx: &mut Cx<Music>| {
         let id = cx.open_window(WindowSpec { app_id: APP, title: t("plugin.music.title").to_string(), size: (980, 640), min_size: (320, 400) });
-        cx.set_window_controls(id, Some(BAR / 2.0));
+        cx.set_window_controls(id, Some(top::CY));
         let mut me = Music::new(id, home.clone(), db, db_path());
         me.indexer = indexer::Indexer::start(me.db_path.clone(), home.clone());
         me.net = net::Net::new(me.db_path.clone(), home.clone());
@@ -996,7 +1083,7 @@ impl Music {
             .iter()
             .map(|(s, icon, key)| (MenuKey::Section(*s), MenuEntry::section(0, t(key), Some(icon), self.saved.section == *s)))
             .collect();
-        for (a, mut e) in lite_ui::chrome::from_actions(&view::top_actions(self)) {
+        for (a, mut e) in lite_ui::chrome::from_actions(&view::menu_actions(self)) {
             e.icon = Some(a.icon().to_string());
             v.push((MenuKey::Act(a), e));
         }
@@ -1154,7 +1241,10 @@ impl App for Music {
             cx.mark_area(self.id, self.side.area());
         }
         if self.scroll.running() {
-            cx.mark_area(self.id, self.lay.body);
+            self.mark_page(cx);
+        }
+        if self.views.running() {
+            cx.mark_area(self.id, view::views_view(self));
         }
         for b in 0..self.strips.len() {
             if self.strips[b].running() {
@@ -1171,7 +1261,7 @@ impl App for Music {
     }
 
     fn animating(&self, _id: Id) -> bool {
-        self.fx_running || self.scroll.running() || self.side.running() || self.tags.animating() || self.strips.iter().any(ChipStrip::running) || self.qscroll.running() || self.chooser.as_ref().is_some_and(|fc| fc.animating())
+        self.fx_running || self.scroll.running() || self.side.running() || self.tags.animating() || self.views.running() || self.strips.iter().any(ChipStrip::running) || self.qscroll.running() || self.chooser.as_ref().is_some_and(|fc| fc.animating())
     }
 
     fn wake_in(&self) -> Option<Duration> {
@@ -1190,6 +1280,9 @@ impl App for Music {
         if let Some(n) = &self.net {
             v.push(n.fd());
         }
+        if let Some(b) = &self.backs {
+            v.push(b.fd());
+        }
         v
     }
 
@@ -1207,8 +1300,14 @@ impl App for Music {
             }
             i -= 1;
         }
-        if self.net.is_some() && i == 0 {
-            self.net_ready(cx);
+        if self.net.is_some() {
+            if i == 0 {
+                return self.net_ready(cx);
+            }
+            i -= 1;
+        }
+        if self.backs.is_some() && i == 0 {
+            self.head_ready(cx);
         }
     }
 

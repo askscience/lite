@@ -195,5 +195,7 @@
   "plugin.music.widget.radio": "Ραδιόφωνο",
   "plugin.music.widget.upNext": "Ακολουθούν",
   "plugin.music.widget.empty": "Δεν έχει παίξει τίποτα ακόμα",
-  "plugin.music.widget.open": "Άνοιγμα Μουσικής"
+  "plugin.music.widget.open": "Άνοιγμα Μουσικής",
+  "lite.music.album": "Άλμπουμ",
+  "lite.music.similar": "Παρόμοια"
 }

@@ -69,6 +69,13 @@ struct Sheet {
     italian: bool,
 }
 
+/// The picture in the middle of a disc 44 px wide.
+fn disc(pm: &Pixmap) -> Option<Pixmap> {
+    let mut d = lite_ui::backdrop::cover(pm, 44, 44)?;
+    lite_ui::canvas::round_corners(&mut d, 22.0);
+    Some(d)
+}
+
 fn decode(file: &str) -> Option<Pixmap> {
     Pixmap::decode_png(&std::fs::read(file).ok()?).ok()
 }
@@ -185,7 +192,8 @@ impl Sheet {
         // Fields.
         let at = if two { y0 + 182.4 } else { at + 156.4 + 26.0 };
         self.heading(cv, pad, at, self.say("Fields", "Campi"));
-        field::search_bar(cv, &mut self.text, (pad, (at + 39.5).round(), col, 40.0), &self.search, self.say("Search", "Cerca"), 0.0, 0.0);
+        let hint = self.say("Search", "Cerca");
+        field::search_bar(cv, &mut self.text, (pad, (at + 39.5).round(), col, 40.0), &self.search, hint, 0.0, 0.0);
         self.name.paint(cv, &mut self.text, (pad, (at + 89.5).round(), col, 40.0), 14.0, "");
         // Menu.
         let my = if two { at } else { at + 129.5 + 26.0 };
@@ -465,6 +473,10 @@ impl App for Sheet {
 
 fn main() {
     let files: Vec<String> = std::env::args().skip(1).collect();
+    // The themes of the desktop, which its apps get from lite-core.
+    for (id, json) in [("night", include_str!("../../core/themes/night.json")), ("light", include_str!("../../core/themes/light.json"))] {
+        theme::add_builtin(id, json);
+    }
     let (mut small, mut tints) = (Vec::new(), Vec::new());
     for f in &files {
         let Some(pm) = decode(f) else {
@@ -472,7 +484,7 @@ fn main() {
             std::process::exit(1);
         };
         tints.push(Tint::of_picture(&pm));
-        if let (Some(a), Some(b)) = (lite_ui::backdrop::cover(&pm, 88, 88), lite_ui::backdrop::cover(&pm, 360, 360)) {
+        if let (Some(a), Some(b)) = (disc(&pm), lite_ui::backdrop::cover(&pm, 360, 360)) {
             small.push((a, b));
         }
     }
@@ -484,7 +496,7 @@ fn main() {
     app::run("lite-controls-demo", move |cx: &mut Cx<Sheet>| {
         let id = cx.open_window(WindowSpec { app_id: "lite-controls-demo", title: "Controls".into(), size: (1180, 760), min_size: (320, 400) });
         // The hue of the design's sheet.
-        cx.set_tint(id, Some(Tint::new(300.0, 0.075)));
+        cx.set_tint(id, Some(Tint::new(300.0, 0.05)));
         let mut name = TextField::new(if std::env::var_os("LITE_SHEET_IT").is_some() { "Luce lenta" } else { "Slow light" });
         name.focused = true;
         Sheet {

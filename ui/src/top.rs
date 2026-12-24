@@ -196,7 +196,8 @@ impl<K: Copy + PartialEq> Top<K> {
         // The actions, then the search before them; what does not fit goes under More.
         let acts = self.acts(fill);
         let find = if self.folded.0 { 0.0 } else { find };
-        let left = x + find;
+        // Room for More at least, whatever else is there.
+        let left = (x + find).min(right - more).max(x);
         self.bar.layout(m, &acts, (left, y, (right - left).max(0.0), ICON), true);
         if let Some(a) = self.bar.area() {
             right = a.0 - GAP;

@@ -15,9 +15,10 @@
 use std::hash::Hasher;
 use std::time::{Duration, Instant};
 
-use resvg::tiny_skia::{Color, LineCap, PathBuilder, Stroke, Transform};
+use resvg::tiny_skia::{Color, FillRule, GradientStop, LineCap, PathBuilder, Point, RadialGradient, SpreadMode, Stroke, Transform};
 
-use crate::canvas::{fill_rrect, paint, Canvas};
+use crate::canvas::{fill_rrect, paint, rrect_path, Canvas};
+use crate::color::fade;
 use crate::geom::R;
 use crate::icons::IconFn;
 use crate::motion::{self, Follow};
@@ -333,6 +334,7 @@ impl Empty {
         }
         let th = theme::current();
         let cx = r.0 + r.2 / 2.0;
+        halo(cv, r, th.color("palette.tone"), th.round(18.0));
         fill_rrect(cv, cx - DISC / 2.0, r.1, DISC, DISC, th.round(24.0), th.color("palette.soft2"));
         icon(cv, cx, r.1 + DISC / 2.0, th.accent_ink());
         let mut y = r.1 + DISC + DISC_GAP;
@@ -357,6 +359,20 @@ impl Empty {
             y += theme::line(LINE);
         }
     }
+}
+
+/// The light an empty state stands in: the page's tone round its icon, gone before the
+/// foot (a button may stand there).
+fn halo(cv: &mut Canvas, r: R, tone: Color, radius: f32) {
+    let b = (r.0, r.1 - 40.0, r.2, r.3 + 136.0);
+    let (cx, cy) = (b.0 + b.2 / 2.0, b.1 + b.3 * 0.2);
+    let reach = (b.2 / 2.0).hypot(b.3 * 0.8);
+    let stops = vec![GradientStop::new(0.0, tone), GradientStop::new(0.72, fade(tone, 0.0))];
+    let at = Point::from_xy(cx, cy);
+    let (Some(shader), Some(path)) = (RadialGradient::new(at, at, reach, stops, SpreadMode::Pad, Transform::identity()), rrect_path(b.0, b.1, b.2, b.3, radius)) else { return };
+    let mut p = paint(tone);
+    p.shader = shader;
+    cv.fill_path(&path, &p, FillRule::Winding, Transform::identity(), None);
 }
 
 #[cfg(test)]

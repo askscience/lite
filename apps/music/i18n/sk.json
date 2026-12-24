@@ -203,5 +203,7 @@
   "plugin.music.widget.radio": "Rádio",
   "plugin.music.widget.upNext": "Ďalej",
   "plugin.music.widget.empty": "Zatiaľ nič nehralo",
-  "plugin.music.widget.open": "Otvoriť Hudbu"
+  "plugin.music.widget.open": "Otvoriť Hudbu",
+  "lite.music.album": "Album",
+  "lite.music.similar": "Podobné"
 }

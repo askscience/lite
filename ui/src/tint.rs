@@ -36,7 +36,7 @@ pub fn strength(word: &str) -> f32 {
 }
 
 /// The strongest chroma a page takes, whatever the picture.
-pub const STRONGEST: f32 = 0.075;
+pub const STRONGEST: f32 = 0.05;
 /// The share of a picture's or a color's own chroma that goes into a page.
 const SHARE: f32 = 0.68;
 
@@ -142,7 +142,7 @@ impl Tint {
     /// The colors of a page of this tint, in a dark or a light theme, with `k` of its
     /// chroma ([`strength`]).
     pub fn palette(&self, dark: bool, k: f32) -> Palette {
-        let (h, c) = (self.hue, self.chroma * k);
+        let (h, c) = (self.hue, self.chroma.min(STRONGEST) * k);
         if dark {
             Palette {
                 page: oklch(0.215, c * 0.45 + 0.012, h),

@@ -831,7 +831,10 @@ pub fn baseline(top: f32, h: f32, size: f32) -> f32 {
     // Larger text (`style.text_scale`) grows from its middle: see [`Text::draw_spaced`].
     // Roboto's ascent and descent, in whole pixels.
     let (up, down) = ((size * 0.927_734).round(), (size * 0.244_141).round());
-    (top + (h - up - down) / 2.0 + up).round()
+    // The room over the letters of a line is whole pixels too; the line itself stands in
+    // the middle of a taller box.
+    let line = h.min(crate::theme::line(size * 1.45));
+    (top + (h - line) / 2.0 + ((line - up - down) / 2.0).floor() + up).round()
 }
 
 /// [`wrap`] with lines about as long as each other: as many as `max` needs, none
