@@ -760,6 +760,7 @@ impl<A: Copy + Eq + Hash> Shell<A> {
     /// A key: the open popup takes it, else it is the document's ([`Ev::Pass`]).
     pub fn key<T: App>(&mut self, cx: &mut Cx<T>, k: Key) -> Ev<A> {
         let id = self.id;
+        let open = self.menu_open() || self.tools.panel().is_some();
         match &mut self.popup {
             Some(Popup::Files(f, tag)) => {
                 if k.ctrl && k.letter == Some('v') {
@@ -798,7 +799,7 @@ impl<A: Copy + Eq + Hash> Shell<A> {
                 }
                 Ev::Done
             }
-            None if k.code == code::ESC && (self.menu_open() || self.tools.panel().is_some()) => {
+            None if k.code == code::ESC && open => {
                 self.close_menu();
                 self.tools.close_panel();
                 cx.mark(id);

@@ -105,6 +105,10 @@ in `.ods`. What the other format has no place for is named in a question first:
 
 Strict Open XML files open as the usual kind.
 
+A formula that no program can read (`=SUM(A1:`, a sheet that is not there, too few values
+for a function) is written into an `.xlsx` as text: Excel would call the file damaged and
+drop it. An `.ods` keeps it as it is typed. One the file brought itself stays a formula.
+
 CSV keeps values only and says so. Protected files are opened with their password and stay protected. Saves are
 atomic, with versions and recovery copies as in
 [lite-word](../word/README.md#what-a-save-keeps).
