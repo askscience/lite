@@ -127,5 +127,7 @@
   "plugin.notes.date.months": "Ean,Feabh,Márta,Aib,Beal,Meith,Iúil,Lún,MFómh,DFómh,Samh,Noll",
   "plugin.notes.toast.exported": "Sábháilte go {path}",
   "plugin.notes.confirm.cancel": "Cealaigh",
-  "plugin.notes.view.pinned": "Prionáilte"
+  "plugin.notes.view.pinned": "Prionáilte",
+  "lite.notes.back": "Ar ais",
+  "lite.notes.edited.today": "Curtha in eagar inniu ag {time}"
 }

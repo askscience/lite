@@ -127,5 +127,7 @@
   "plugin.notes.date.months": "jan,feb,mar,apr,mai,jūn,jūl,aug,sep,okt,nov,dec",
   "plugin.notes.toast.exported": "Saglabāts {path}",
   "plugin.notes.confirm.cancel": "Atcelt",
-  "plugin.notes.view.pinned": "Piespraustās"
+  "plugin.notes.view.pinned": "Piespraustās",
+  "lite.notes.back": "Atpakaļ",
+  "lite.notes.edited.today": "Rediģēts šodien plkst. {time}"
 }

@@ -127,5 +127,7 @@
   "plugin.notes.date.months": "січ,лют,бер,кві,тра,чер,лип,сер,вер,жов,лис,гру",
   "plugin.notes.toast.exported": "Збережено до {path}",
   "plugin.notes.confirm.cancel": "Скасувати",
-  "plugin.notes.view.pinned": "Закріплені"
+  "plugin.notes.view.pinned": "Закріплені",
+  "lite.notes.back": "Назад",
+  "lite.notes.edited.today": "Змінено сьогодні о {time}"
 }

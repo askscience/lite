@@ -127,5 +127,7 @@
   "plugin.notes.date.months": "Jan,Feb,Mär,Apr,Mai,Jun,Jul,Aug,Sep,Okt,Nov,Dez",
   "plugin.notes.toast.exported": "Gespeichert unter {path}",
   "plugin.notes.confirm.cancel": "Abbrechen",
-  "plugin.notes.view.pinned": "Angeheftet"
+  "plugin.notes.view.pinned": "Angeheftet",
+  "lite.notes.back": "Zurück",
+  "lite.notes.edited.today": "Heute um {time} bearbeitet"
 }

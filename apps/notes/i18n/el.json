@@ -127,5 +127,7 @@
   "plugin.notes.date.months": "Ιαν,Φεβ,Μαρ,Απρ,Μαΐ,Ιουν,Ιουλ,Αυγ,Σεπ,Οκτ,Νοε,Δεκ",
   "plugin.notes.toast.exported": "Αποθηκεύτηκε στο {path}",
   "plugin.notes.confirm.cancel": "Άκυρο",
-  "plugin.notes.view.pinned": "Καρφιτσωμένες"
+  "plugin.notes.view.pinned": "Καρφιτσωμένες",
+  "lite.notes.back": "Πίσω",
+  "lite.notes.edited.today": "Επεξεργασία σήμερα στις {time}"
 }

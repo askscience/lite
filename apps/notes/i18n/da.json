@@ -127,5 +127,7 @@
   "plugin.notes.date.months": "jan,feb,mar,apr,maj,jun,jul,aug,sep,okt,nov,dec",
   "plugin.notes.toast.exported": "Gemt i {path}",
   "plugin.notes.confirm.cancel": "Annuller",
-  "plugin.notes.view.pinned": "Fastgjort"
+  "plugin.notes.view.pinned": "Fastgjort",
+  "lite.notes.back": "Tilbage",
+  "lite.notes.edited.today": "Redigeret i dag kl. {time}"
 }

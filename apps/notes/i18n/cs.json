@@ -127,5 +127,7 @@
   "plugin.notes.date.months": "led,úno,bře,dub,kvě,čen,čec,srp,zář,říj,lis,pro",
   "plugin.notes.toast.exported": "Uloženo do {path}",
   "plugin.notes.confirm.cancel": "Zrušit",
-  "plugin.notes.view.pinned": "Připnuté"
+  "plugin.notes.view.pinned": "Připnuté",
+  "lite.notes.back": "Zpět",
+  "lite.notes.edited.today": "Upraveno dnes v {time}"
 }

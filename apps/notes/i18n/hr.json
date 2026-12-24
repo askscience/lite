@@ -127,5 +127,7 @@
   "plugin.notes.date.months": "sij,velj,ožu,tra,svi,lip,srp,kol,ruj,lis,stu,pro",
   "plugin.notes.toast.exported": "Spremljeno u {path}",
   "plugin.notes.confirm.cancel": "Odustani",
-  "plugin.notes.view.pinned": "Prikvačeno"
+  "plugin.notes.view.pinned": "Prikvačeno",
+  "lite.notes.back": "Natrag",
+  "lite.notes.edited.today": "Uređeno danas u {time}"
 }

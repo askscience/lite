@@ -127,5 +127,7 @@
   "plugin.notes.date.months": "яну,фев,мар,апр,май,юни,юли,авг,сеп,окт,ное,дек",
   "plugin.notes.toast.exported": "Запазено в {path}",
   "plugin.notes.confirm.cancel": "Отказ",
-  "plugin.notes.view.pinned": "Закачени"
+  "plugin.notes.view.pinned": "Закачени",
+  "lite.notes.back": "Назад",
+  "lite.notes.edited.today": "Редактирано днес в {time}"
 }

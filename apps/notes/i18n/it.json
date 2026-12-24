@@ -127,5 +127,7 @@
   "plugin.notes.date.months": "gen,feb,mar,apr,mag,giu,lug,ago,set,ott,nov,dic",
   "plugin.notes.toast.exported": "Salvata in {path}",
   "plugin.notes.confirm.cancel": "Annulla",
-  "plugin.notes.view.pinned": "Fissate"
+  "plugin.notes.view.pinned": "Fissate",
+  "lite.notes.back": "Indietro",
+  "lite.notes.edited.today": "Modificata oggi alle {time}"
 }

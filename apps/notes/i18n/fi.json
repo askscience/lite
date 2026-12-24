@@ -127,5 +127,7 @@
   "plugin.notes.date.months": "tammi,helmi,maalis,huhti,touko,kesä,heinä,elo,syys,loka,marras,joulu",
   "plugin.notes.toast.exported": "Tallennettu kohteeseen {path}",
   "plugin.notes.confirm.cancel": "Peruuta",
-  "plugin.notes.view.pinned": "Kiinnitetyt"
+  "plugin.notes.view.pinned": "Kiinnitetyt",
+  "lite.notes.back": "Takaisin",
+  "lite.notes.edited.today": "Muokattu tänään klo {time}"
 }

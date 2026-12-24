@@ -127,5 +127,7 @@
   "plugin.notes.date.months": "ian,feb,mar,apr,mai,iun,iul,aug,sep,oct,nov,dec",
   "plugin.notes.toast.exported": "Salvat în {path}",
   "plugin.notes.confirm.cancel": "Anulează",
-  "plugin.notes.view.pinned": "Fixate"
+  "plugin.notes.view.pinned": "Fixate",
+  "lite.notes.back": "Înapoi",
+  "lite.notes.edited.today": "Editat astăzi la {time}"
 }

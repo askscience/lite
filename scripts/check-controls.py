@@ -54,7 +54,6 @@ REVIEWED = {
     ("apps/music/src/widget.rs", "ic_radio", "name"): "an icon",
     ("apps/music/src/widget.rs", "art", "button"): "the placeholder of a cover",
     ("apps/music/src/widget.rs", "paint_progress_line", "name"): "a progress in the ink of the cover under it",
-    ("apps/notes/src/main.rs", "paint_note", "button"): "the color shown in a toolbar button",
     ("apps/pdf/src/view.rs", "paint_empty", "name"): "lite-ui's Empty, then the recent files",
     ("apps/photos/src/view.rs", "paint_grid", "button"): "badges on a photo",
     ("apps/photos/src/view.rs", "paint_albums", "button"): "an album's cover",
