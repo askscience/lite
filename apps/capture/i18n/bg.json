@@ -188,6 +188,8 @@
   "plugin.capture.tool.slide": "Slide (U): премества клип между съседите му",
   "plugin.capture.editor.range": "Начало – Край",
   "plugin.capture.track.rename": "Щракнете двукратно за преименуване",
+  "lite.capture.track.graphics": "Графика",
+  "lite.capture.track.captions": "Субтитри",
   "plugin.capture.track.name": "Име на пистата",
   "plugin.capture.track.solo": "Соло",
   "plugin.capture.track.lock": "Заключване",

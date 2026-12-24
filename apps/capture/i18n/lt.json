@@ -188,6 +188,8 @@
   "plugin.capture.tool.slide": "Slide (U): perkelkite klipą tarp kaimynų",
   "plugin.capture.editor.range": "Pradžia – Pabaiga",
   "plugin.capture.track.rename": "Dukart spustelėkite, kad pervadintumėte",
+  "lite.capture.track.graphics": "Grafika",
+  "lite.capture.track.captions": "Subtitrai",
   "plugin.capture.track.name": "Takelio pavadinimas",
   "plugin.capture.track.solo": "Solo",
   "plugin.capture.track.lock": "Užrakinti",

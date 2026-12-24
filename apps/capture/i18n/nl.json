@@ -188,6 +188,8 @@
   "plugin.capture.tool.slide": "Slide (U): verplaats een clip tussen zijn buren",
   "plugin.capture.editor.range": "In – Uit",
   "plugin.capture.track.rename": "Dubbelklik om te hernoemen",
+  "lite.capture.track.graphics": "Graphics",
+  "lite.capture.track.captions": "Ondertitels",
   "plugin.capture.track.name": "Naam van het spoor",
   "plugin.capture.track.solo": "Solo",
   "plugin.capture.track.lock": "Vergrendelen",

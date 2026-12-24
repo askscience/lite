@@ -188,6 +188,8 @@
   "plugin.capture.tool.slide": "Slide (U): nihuta klippi naabrite vahel",
   "plugin.capture.editor.range": "Algus – Lõpp",
   "plugin.capture.track.rename": "Topeltklõpsa ümbernimetamiseks",
+  "lite.capture.track.graphics": "Graafika",
+  "lite.capture.track.captions": "Subtiitrid",
   "plugin.capture.track.name": "Raja nimi",
   "plugin.capture.track.solo": "Soolo",
   "plugin.capture.track.lock": "Lukusta",

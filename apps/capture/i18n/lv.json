@@ -188,6 +188,8 @@
   "plugin.capture.tool.slide": "Slide (U): pārvieto klipu starp kaimiņiem",
   "plugin.capture.editor.range": "Sākums – Beigas",
   "plugin.capture.track.rename": "Veiciet dubultklikšķi, lai pārdēvētu",
+  "lite.capture.track.graphics": "Grafika",
+  "lite.capture.track.captions": "Subtitri",
   "plugin.capture.track.name": "Celiņa nosaukums",
   "plugin.capture.track.solo": "Solo",
   "plugin.capture.track.lock": "Bloķēt",

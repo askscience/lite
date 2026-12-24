@@ -188,6 +188,8 @@
   "plugin.capture.tool.slide": "Slide (U): einen Clip zwischen seinen Nachbarn verschieben",
   "plugin.capture.editor.range": "In – Out",
   "plugin.capture.track.rename": "Doppelklicken zum Umbenennen",
+  "lite.capture.track.graphics": "Grafik",
+  "lite.capture.track.captions": "Untertitel",
   "plugin.capture.track.name": "Spurname",
   "plugin.capture.track.solo": "Solo",
   "plugin.capture.track.lock": "Sperren",

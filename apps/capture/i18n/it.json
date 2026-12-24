@@ -188,6 +188,8 @@
   "plugin.capture.tool.slide": "Scorrimento (U): sposta una clip tra le vicine",
   "plugin.capture.editor.range": "Attacco – Stacco",
   "plugin.capture.track.rename": "Doppio clic per rinominare",
+  "lite.capture.track.graphics": "Grafica",
+  "lite.capture.track.captions": "Sottotitoli",
   "plugin.capture.track.name": "Nome della traccia",
   "plugin.capture.track.solo": "Solo",
   "plugin.capture.track.lock": "Blocca",

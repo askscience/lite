@@ -188,6 +188,8 @@
   "plugin.capture.tool.slide": "Slide (U): flyt et klip mellem naboerne",
   "plugin.capture.editor.range": "Ind – Ud",
   "plugin.capture.track.rename": "Dobbeltklik for at omdøbe",
+  "lite.capture.track.graphics": "Grafik",
+  "lite.capture.track.captions": "Undertekster",
   "plugin.capture.track.name": "Sporets navn",
   "plugin.capture.track.solo": "Solo",
   "plugin.capture.track.lock": "Lås",
