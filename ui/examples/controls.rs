@@ -185,7 +185,8 @@ impl Sheet {
         // Fields.
         let at = if two { y0 + 182.4 } else { at + 156.4 + 26.0 };
         self.heading(cv, pad, at, self.say("Fields", "Campi"));
-        field::search_bar(cv, &mut self.text, (pad, (at + 39.5).round(), col, 40.0), &self.search, self.say("Search", "Cerca"), 0.0, 0.0);
+        let hint = self.say("Search", "Cerca");
+        field::search_bar(cv, &mut self.text, (pad, (at + 39.5).round(), col, 40.0), &self.search, hint, 0.0, 0.0);
         self.name.paint(cv, &mut self.text, (pad, (at + 89.5).round(), col, 40.0), 14.0, "");
         // Menu.
         let my = if two { at } else { at + 129.5 + 26.0 };

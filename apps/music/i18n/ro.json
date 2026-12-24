@@ -199,5 +199,7 @@
   "plugin.music.widget.radio": "Radio",
   "plugin.music.widget.upNext": "Urmează",
   "plugin.music.widget.empty": "Nimic redat încă",
-  "plugin.music.widget.open": "Deschide Muzica"
+  "plugin.music.widget.open": "Deschide Muzica",
+  "lite.music.album": "Album",
+  "lite.music.similar": "Similare"
 }

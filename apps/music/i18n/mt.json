@@ -207,5 +207,7 @@
   "plugin.music.widget.radio": "Radju",
   "plugin.music.widget.upNext": "Li jmiss",
   "plugin.music.widget.empty": "Għadu ma daqq xejn",
-  "plugin.music.widget.open": "Iftaħ Mużika"
+  "plugin.music.widget.open": "Iftaħ Mużika",
+  "lite.music.album": "Album",
+  "lite.music.similar": "Simili"
 }

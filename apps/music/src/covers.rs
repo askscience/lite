@@ -27,6 +27,8 @@ use lite_ui::tiny_skia::{IntSize, Pixmap};
 
 /// Widest copy kept on disk.
 const DISK_MAX: u32 = 320;
+/// The largest side of a picture for the head of a page.
+const WHOLE_MAX: u32 = 1200;
 /// Pixels a source may have before decoding is refused.
 const MAX_PIXELS: u64 = 40_000_000;
 /// Bytes a network picture may have.
@@ -239,6 +241,16 @@ fn original(src: &str) -> Option<Vec<u8>> {
     std::fs::read(path).ok()
 }
 
+/// A picture from the network.
+fn fetch(url: &str) -> Option<Vec<u8>> {
+    let resp = lite_audio::http::get(url, 0, false).ok()?;
+    let ct = resp.content_type();
+    if ct.contains("svg") || ct.starts_with("text/") {
+        return None;
+    }
+    resp.bytes(MAX_BYTES).ok()
+}
+
 /// The source picture, from the disk copy, the cover cache or the network
 /// (then kept on disk at most `DISK_MAX` wide).
 fn source(dir: &Path, src: &str) -> Option<DynamicImage> {
@@ -246,16 +258,7 @@ fn source(dir: &Path, src: &str) -> Option<DynamicImage> {
     if let Some(img) = std::fs::read(dir.join(&name)).ok().and_then(|b| image::load_from_memory(&b).ok()) {
         return Some(img);
     }
-    let bytes = if src.starts_with("http://") || src.starts_with("https://") {
-        let resp = lite_audio::http::get(src, 0, false).ok()?;
-        let ct = resp.content_type();
-        if ct.contains("svg") || ct.starts_with("text/") {
-            return None;
-        }
-        resp.bytes(MAX_BYTES).ok()?
-    } else {
-        original(src)?
-    };
+    let bytes = if src.starts_with("http://") || src.starts_with("https://") { fetch(src)? } else { original(src)? };
     let img = decode(&bytes, DISK_MAX)?;
     store(dir, &name, &img);
     Some(img)
@@ -323,6 +326,27 @@ fn trim_disk(dir: &Path) {
             total -= len;
         }
     }
+}
+
+/// The whole picture `src` at most [`WHOLE_MAX`] px a side, for the head of a page; one
+/// from the network is kept on disk at that size too. Runs on the heads' own worker.
+pub fn whole(src: &str) -> Option<Pixmap> {
+    crate::indexer::low_priority();
+    let dir = paths::cache_dir(&crate::home_dir()).join("thumbs");
+    let img = if src.starts_with("http") {
+        let name = format!("{:016x}-w", fnv(src));
+        match std::fs::read(dir.join(&name)).ok().and_then(|b| image::load_from_memory(&b).ok()) {
+            Some(img) => img,
+            None => {
+                let img = decode(&fetch(src)?, WHOLE_MAX)?;
+                store(&dir, &name, &img);
+                img
+            }
+        }
+    } else {
+        decode(&original(src)?, WHOLE_MAX)?
+    };
+    premultiplied(img.to_rgba8(), 0.0)
 }
 
 /// The picture `src` cut and scaled to `w` x `h`, from the disk copy when it is large

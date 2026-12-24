@@ -195,5 +195,7 @@
   "plugin.music.widget.radio": "Radio",
   "plugin.music.widget.upNext": "À suivre",
   "plugin.music.widget.empty": "Rien écouté pour l’instant",
-  "plugin.music.widget.open": "Ouvrir Musique"
+  "plugin.music.widget.open": "Ouvrir Musique",
+  "lite.music.album": "Album",
+  "lite.music.similar": "Similaires"
 }

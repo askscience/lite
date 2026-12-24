@@ -203,5 +203,7 @@
   "plugin.music.widget.radio": "Radio",
   "plugin.music.widget.upNext": "Sledi",
   "plugin.music.widget.empty": "Predvajano še ni bilo nič",
-  "plugin.music.widget.open": "Odpri Glasbo"
+  "plugin.music.widget.open": "Odpri Glasbo",
+  "lite.music.album": "Album",
+  "lite.music.similar": "Podobno"
 }
