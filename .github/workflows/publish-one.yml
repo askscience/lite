@@ -1,0 +1,315 @@
+# One app on its own: its tag (lite-studio-v0.2.6) builds that app alone, puts it
+# into the published repositories in place of the one there, installs from them and
+# publishes. Every other package stays byte for byte, lite-desktop's version too.
+# A branch rehearse/<tag> does the same without publishing. See docs/packaging.md.
+name: publish one app
+
+on:
+  push:
+    tags: ["lite-*-v[0-9]*"]
+    branches: ["rehearse/**"]
+
+permissions:
+  contents: read
+
+# The same group as a whole release: never two writers of the published site.
+concurrency:
+  group: lite-publish
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  # nfpm writes the deb, rpm and apk packages; pinned, checked against this sum
+  # (checksums.txt of the release).
+  NFPM_VERSION: "2.49.2"
+  NFPM_SHA256: 494554fc9105c0bcea5c5e8e6cb9b4ac155ff5b22f27501c9e9e8d8803ca1c15
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      app: ${{ steps.meta.outputs.app }}
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: What the tag asks for
+        id: meta
+        run: python3 scripts/release/one-app.py "${GITHUB_REF_NAME#rehearse/}" | tee -a "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      matrix:
+        include:
+          - cpu: ""
+            archives: one-archives
+          - cpu: bonnell
+            archives: one-archives-atom
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the musl C compiler
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends musl-tools
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl
+
+      # The dependencies compiled by the last whole release.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: lite-release-v2${{ matrix.cpu }}
+          save-if: false
+
+      - name: Build the archive
+        env:
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target
+          CPU: ${{ matrix.cpu }}
+          APP: ${{ needs.plan.outputs.app }}
+        run: scripts/package.sh ${CPU:+-c "$CPU"} -p /usr "$APP"
+
+      - name: Run it on an old processor
+        env:
+          CPU: ${{ matrix.cpu }}
+        run: |
+          set -eu
+          sudo apt-get install -y -qq --no-install-recommends qemu-user >/dev/null
+          python3 scripts/release/cpu-test.py dist "${CPU:-x86-64}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.archives }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  repo:
+    needs: [plan, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      matrix:
+        include:
+          - format: deb
+            image: debian:13
+          - format: rpm
+            image: fedora:latest
+          - format: apk
+            image: alpine:3.24
+          # The Atom builds, for Alpine only: the netbooks they are for run it,
+          # and a second set for every format would not fit on GitHub Pages.
+          - format: apk
+            image: alpine:3.24
+            cpu: atom
+            suffix: -atom
+            dir: /atom
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: one-archives${{ matrix.suffix }}
+          path: dist
+
+      - name: The site as published
+        run: |
+          set -eu
+          git clone -q --depth 1 https://github.com/askscience/lite-packages.git work/base
+          rm -rf work/base/.git
+          cp -a work/base work/site
+
+      - name: Fetch nfpm
+        run: |
+          set -eu
+          curl -fsSLo "$RUNNER_TEMP/nfpm.tar.gz" \
+            "https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VERSION}/nfpm_${NFPM_VERSION}_Linux_x86_64.tar.gz"
+          echo "${NFPM_SHA256}  $RUNNER_TEMP/nfpm.tar.gz" | sha256sum -c -
+          mkdir -p work/bin
+          tar -xzf "$RUNNER_TEMP/nfpm.tar.gz" -C work/bin nfpm
+
+      - name: Write the nfpm config
+        env:
+          APP: ${{ needs.plan.outputs.app }}
+        run: python3 scripts/release/nfpm-configs.py --dist dist --out "$PWD/work/nfpm" --only "$APP" ${{ matrix.cpu && format('--cpu {0}', matrix.cpu) || '' }}
+
+      # Only the key this format needs, in a folder deleted right after use.
+      - name: Signing key
+        env:
+          LITE_GPG_PRIVATE_KEY: ${{ secrets.LITE_GPG_PRIVATE_KEY }}
+          LITE_APK_PRIVATE_KEY: ${{ secrets.LITE_APK_PRIVATE_KEY }}
+          FORMAT: ${{ matrix.format }}
+        run: |
+          set -eu
+          install -d -m 0700 "$RUNNER_TEMP/keys"
+          if [ "$FORMAT" = apk ]; then
+            [ -n "$LITE_APK_PRIVATE_KEY" ] || { echo "::error::The LITE_APK_PRIVATE_KEY secret is not set."; exit 1; }
+            printf '%s\n' "$LITE_APK_PRIVATE_KEY" > "$RUNNER_TEMP/keys/key"
+          else
+            [ -n "$LITE_GPG_PRIVATE_KEY" ] || { echo "::error::The LITE_GPG_PRIVATE_KEY secret is not set."; exit 1; }
+            printf '%s\n' "$LITE_GPG_PRIVATE_KEY" > "$RUNNER_TEMP/keys/key"
+          fi
+          chmod 0600 "$RUNNER_TEMP/keys/key"
+
+      - name: Put it into the ${{ matrix.format }} repository in ${{ matrix.image }}
+        env:
+          IMAGE: ${{ matrix.image }}
+          FORMAT: ${{ matrix.format }}
+          DIR: ${{ matrix.dir }}
+        run: |
+          set -eu
+          k="$RUNNER_TEMP/keys/key"
+          docker run --rm -v "$PWD:$PWD" -v "$RUNNER_TEMP/keys:$RUNNER_TEMP/keys:ro" -w "$PWD" \
+            -e LITE_NFPM="$PWD/work/bin/nfpm" -e LITE_NFPM_DIR="$PWD/work/nfpm" -e LITE_SITE="$PWD/work/site$DIR" \
+            -e LITE_BASE="$PWD/work/base$DIR" \
+            -e LITE_GPG_KEY_FILE="$k" -e LITE_APK_KEY_FILE="$k" -e HOST_UID="$(id -u)" \
+            "$IMAGE" "$PWD/scripts/release/build-repo.sh" "$FORMAT"
+
+      - name: Remove the signing key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/keys"
+
+      - name: Install test in a fresh ${{ matrix.image }}
+        env:
+          IMAGE: ${{ matrix.image }}
+          FORMAT: ${{ matrix.format }}
+          DIR: ${{ matrix.dir }}
+        run: |
+          set -eu
+          python3 -m http.server 8000 --bind 127.0.0.1 --directory work/site >/dev/null 2>&1 &
+          sleep 1
+          # Fedora: the oldest supported release too, whose libraries differ.
+          [ "$FORMAT" != rpm ] || IMAGE="$IMAGE fedora:43"
+          for i in $IMAGE; do
+            echo "== $i"
+            docker run --rm --network host -v "$PWD:$PWD:ro" -w "$PWD" "$i" \
+              "$PWD/scripts/release/smoke-test.sh" "$FORMAT" "http://127.0.0.1:8000$DIR" "$PWD/work/site$DIR"
+          done
+
+      - name: The repository alone
+        env:
+          FORMAT: ${{ matrix.format }}
+          DIR: ${{ matrix.dir }}
+        run: |
+          set -eu
+          r=apk
+          [ "$FORMAT" != deb ] || r=apt
+          [ "$FORMAT" != rpm ] || r=rpm
+          mkdir -p "work/out$DIR"
+          mv "work/site$DIR/$r" "work/out$DIR/$r"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: one-${{ matrix.format }}${{ matrix.suffix }}
+          path: work/out
+          if-no-files-found: error
+          retention-days: 5
+          compression-level: 0
+
+  publish:
+    needs: [plan, repo]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: one-{deb,rpm,apk,apk-atom}
+          path: work/new
+          merge-multiple: true
+
+      - name: The site as published, with the new repositories
+        run: |
+          set -eu
+          git clone -q --depth 1 https://github.com/askscience/lite-packages.git work/site
+          rm -rf work/site/.git work/site/voice
+          for r in apt rpm apk atom/apk; do
+            [ -d "work/new/$r" ] || { echo "::error::No new $r."; exit 1; }
+            rm -rf "work/site/$r"
+            mv "work/new/$r" "work/site/$r"
+          done
+
+      # Piper's helper, which lite-voice downloads with the first Piper voice.
+      # Built once by voice/native/piper.sh and kept as a release asset: the
+      # same bytes every time, since voice/src/piper.rs pins their SHA-256.
+      # The site is replaced on each release, so it goes in again here.
+      - name: Add the Piper helper
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          v=$(sed -n 's/^PIPER_VERSION=//p' voice/native/piper.sh)
+          name="lite-voice-piper-$v-x86_64-musl.zip"
+          pin=$(sed -n 's/^const HELPER_ZIP_SHA256: &str = "\([0-9a-f]*\)";$/\1/p' voice/src/piper.rs)
+          [ -n "$pin" ] || { echo "::error::No SHA-256 pin in voice/src/piper.rs."; exit 1; }
+          mkdir -p work/site/voice
+          gh release download "piper-helper-$v" -p "$name" -p 'LICENSE*' -p 'ThirdPartyNotices*' -D work/site/voice
+          echo "$pin  work/site/voice/$name" | sha256sum -c
+          # The helper before it stays too: installs not updated yet ask for it.
+          old=$((v - 1))
+          if [ "$old" -ge 1 ]; then
+            n="lite-voice-piper-$old-x86_64-musl.zip"
+            gh release download "piper-helper-$old" -p "$n" -p "$n.sha256" -D work/helper
+            (cd work/helper && sha256sum -c "$n.sha256")
+            mv "work/helper/$n" work/site/voice/
+          fi
+
+      # The engine of Qwen3-TTS, which Settings downloads with its model: built
+      # by check.yml ([build: qwen-tts], voice/native/qwen-tts.sh) and kept the
+      # same way; ai/src/qwen_tts.rs pins the SHA-256.
+      - name: Add the engine of Qwen3-TTS
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          v=$(sed -n 's/^QWEN_TTS_VERSION=//p' voice/native/qwen-tts.sh)
+          mkdir -p work/site/voice
+          gh release download "qwen-tts-$v" -p 'lite-qwen-tts-*.tar.gz' -p 'LICENSE-qwen-tts.txt' -D work/site/voice
+          for libc in gnu musl; do
+            name="lite-qwen-tts-$v-x86_64-$libc.tar.gz"
+            pin=$(sed -n "s/.*Archive { file: \"$name\".*sha256: \"\([0-9a-f]*\)\".*/\1/p" ai/src/qwen_tts.rs)
+            [ -n "$pin" ] || { echo "::error::No SHA-256 pin of $name in ai/src/qwen_tts.rs."; exit 1; }
+            echo "$pin  work/site/voice/$name" | sha256sum -c
+          done
+
+      - name: Complete the site
+        run: |
+          set -eu
+          v=$(python3 -c 'import tomllib; print(tomllib.load(open("packaging/packages.toml", "rb"))["package"]["lite-desktop"]["version"])')
+          scripts/release/site.sh work/site "$v"
+
+      - name: Push to askscience/lite-packages
+        env:
+          DEPLOY_KEY: ${{ secrets.LITE_PACKAGES_DEPLOY_KEY }}
+          VERSION: ${{ needs.plan.outputs.app }} ${{ needs.plan.outputs.version }}
+        run: |
+          set -eu
+          [ -n "$DEPLOY_KEY" ] || { echo "::error::The LITE_PACKAGES_DEPLOY_KEY secret is not set."; exit 1; }
+          install -d -m 0700 ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/lite-packages
+          chmod 0600 ~/.ssh/lite-packages
+          # GitHub's published host key, not whatever answers.
+          echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' >> ~/.ssh/known_hosts
+          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/lite-packages -o IdentitiesOnly=yes"
+          remote=git@github.com:askscience/lite-packages.git
+          git config --global user.name "Lite publish"
+          git config --global user.email "askscience@users.noreply.github.com"
+          git config --global init.defaultBranch main
+
+          # The site: a single commit, replacing the previous one.
+          cd work/site
+          git init -q
+          git add -A
+          git commit -q -m "$VERSION"
+          git push -q --force "$remote" HEAD:main
+          cd "$GITHUB_WORKSPACE"
+          rm -f ~/.ssh/lite-packages
