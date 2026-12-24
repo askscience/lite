@@ -9,6 +9,7 @@ use lite_ui::field;
 use lite_ui::head;
 use lite_ui::parts::{self, ROW_PAD, SIDE_PAD};
 use lite_ui::pinned::{TagGroup, Tag};
+use lite_ui::slide;
 use lite_ui::{theme, Canvas, Weight, R};
 
 use crate::model::{self, Filter, Row, Section};
@@ -210,7 +211,7 @@ impl Contacts {
         let th = theme::current();
         let (fg, muted, accent) = (th.color("palette.text"), th.color("palette.muted"), th.accent_ink());
         if self.lay.stacked {
-            head::tone_down(cv, (l.0, l.1, l.2, 190.0));
+            head::still_tone(cv, (l.0, l.1, l.2, 190.0));
         } else {
             parts::side_ground(cv, l);
         }
@@ -238,6 +239,7 @@ impl Contacts {
             }
             return;
         }
+        self.list_scroll.pane(cv, body);
         let off = self.list_scroll.offset();
         let first = self.list.first_at(off);
         let rail = self.lay.rail;
@@ -291,9 +293,11 @@ impl Contacts {
             }
         });
         if let Some((k, y)) = top {
+            slide::fixed(cv, (body.0, body.1, body.2, HEAD_H), false);
             clipped(cv, (body.0, body.1, body.2, HEAD_H), |cv| paint_head(cv, text, rx, y, &list.secs[k], muted));
         }
         if let Some(r) = rail {
+            slide::fixed(cv, r, false);
             let n = model::INDEX_LETTERS.len() as f32;
             let step = r.3 / n;
             let present: Vec<char> = self.list.secs.iter().filter(|s| !s.favorites).map(|s| s.letter).collect();

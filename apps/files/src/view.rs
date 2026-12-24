@@ -429,9 +429,10 @@ fn paint_places(f: &mut Files, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
     if !f.lay.stacked {
         parts::side_ground(cv, s);
     }
-    if !cv.visible(s.0, s.1, s.2, s.3) {
+    if !cv.visible(f.lay.side_view.0, f.lay.side_view.1, f.lay.side_view.2, f.lay.side_view.3) {
         return lite_ui::geom::keep_hits(hits, &f.prev_hits, s);
     }
+    f.side_scroll.pane(cv, f.lay.side_view);
     let open = f.lay.stacked || f.places_open;
     let off = f.side_scroll.offset();
     let view = f.lay.side_view;
@@ -517,6 +518,7 @@ fn paint_folder(f: &mut Files, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>, want: 
     let th = theme::current();
     let body = f.lay.body;
     hits.push((body, Hit::Content));
+    f.scroll.pane(cv, body);
     paint_crumbs(f, cv, hits);
     if f.view == ViewMode::List {
         paint_cols(f, cv, hits);

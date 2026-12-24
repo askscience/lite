@@ -313,6 +313,8 @@ pub struct Cal {
     title_text: String,
     search: TextField,
     panes: PaneStack<Pane>,
+    /// Whether the top was a bar when it was painted last.
+    was_barred: bool,
     month: views::MonthLay,
     detail: views::ListLay,
     agenda: views::ListLay,
@@ -1041,6 +1043,7 @@ impl Cal {
         let fill = self.fill(&pages);
         hits.extend(self.top.hits().map(|(r, k)| (r, k.unwrap_or(Hit::More))));
         let bar = self.barred();
+        self.was_barred = bar;
         let fx = &self.fx;
         self.top.paint(cv, &mut self.text, &fill, Some(Mini { picture: None, title: &self.title_text }), bar, |h| fx.get(h), fx.get(Hit::More));
         if let Some(r) = self.top.field {
@@ -1520,17 +1523,22 @@ impl Cal {
         }
     }
 
-    /// What a scroll moves: the hours, the coming days, or the page with its top.
+    /// What a scroll moves: the hours, the coming days, or the page. The top is painted
+    /// too when its bar comes or goes.
     fn mark_scrolled(&self, cx: &mut Cx<Self>) {
-        let area = if !self.lists() && matches!(self.view, View::Week | View::Day) {
-            views::hours_area(self)
-        } else if self.over() || self.detail_scroll.running() && !self.scroll.running() && !self.panes.is_stacked() {
-            let x = if self.panes.is_stacked() { 0.0 } else { self.main_w() };
-            (x, 0.0, self.w - x, self.h)
-        } else {
-            (0.0, 0.0, self.w, self.h)
-        };
-        self.mark_area(cx, area);
+        let Some(id) = self.id else { return };
+        if self.barred() != self.was_barred {
+            return self.mark_area(cx, (0.0, 0.0, self.w, self.h));
+        }
+        if !self.lists() && matches!(self.view, View::Week | View::Day) {
+            return cx.mark_scroll(id, views::hours_area(self), &self.grid_scroll);
+        }
+        if !self.over() {
+            cx.mark_scroll(id, (0.0, 0.0, self.main_w(), self.h), &self.scroll);
+        }
+        if !self.lists() {
+            cx.mark_scroll(id, views::side_view(self), &self.detail_scroll);
+        }
     }
 
     fn layer_scrolling(&self) -> bool {
@@ -1868,7 +1876,7 @@ impl App for Cal {
         }
         if self.layer_scrolling() {
             self.mark_area(cx, all);
-        } else if self.scroll.running() || self.grid_scroll.running() || self.detail_scroll.running() {
+        } else {
             self.mark_scrolled(cx);
         }
         if let Some((fc, _)) = &mut self.chooser {
@@ -1981,6 +1989,7 @@ fn main() {
             title_text: String::new(),
             search: TextField::new(""),
             panes: PaneStack::new(&[Pane::Month, Pane::Day]).max_width(chrome::NARROW),
+            was_barred: false,
             month: views::MonthLay::default(),
             detail: views::ListLay::default(),
             agenda: views::ListLay::default(),

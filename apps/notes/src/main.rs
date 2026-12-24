@@ -53,7 +53,7 @@ use lite_ui::color::{fade, oklch, rgba, to_oklch};
 use lite_ui::feedback::{Empty, Toast};
 use lite_ui::field;
 use lite_ui::geom::inflate;
-use lite_ui::head::tone_down;
+use lite_ui::head::{still_tone, tone_down};
 use lite_ui::menu::{self, Click, ContextMenu, Nav};
 use lite_ui::parts::{self, PageTitle};
 use lite_ui::scroll::Scroll;
@@ -1446,7 +1446,7 @@ impl Notes {
     /// Repaints the note after a scroll, and the top when its bar comes or goes.
     fn mark_scrolled(&mut self, cx: &mut Cx<Self>) {
         if let Some(r) = self.lay.preview {
-            cx.mark_area(self.id, r);
+            cx.mark_scroll(self.id, r, &self.preview_scroll);
         }
         let bar = self.is_barred();
         if std::mem::replace(&mut self.barred, bar) != bar {
@@ -1780,7 +1780,7 @@ impl Notes {
     fn paint_list(&mut self, cv: &mut Canvas) {
         let l = self.lay.list;
         if self.panes.is_stacked() {
-            tone_down(cv, (l.0, l.1, l.2, 190.0));
+            still_tone(cv, (l.0, l.1, l.2, 190.0));
         } else {
             parts::side_ground(cv, l);
         }
@@ -1802,6 +1802,7 @@ impl Notes {
             self.empty.paint_in(cv, &mut self.text, area, self.view.icon(), i18n::t(title), i18n::t(body));
             return;
         }
+        self.list_scroll.pane(cv, area);
         let off = self.list_scroll.offset();
         let first = (off / parts::ROW_TWO) as usize;
         let row = |i: usize| (area.0 + parts::SIDE_PAD, area.1 + i as f32 * parts::ROW_TWO - off, area.2 - 2.0 * parts::SIDE_PAD, parts::ROW_TWO);
@@ -1883,7 +1884,12 @@ impl Notes {
     }
 
     fn paint_note(&mut self, cv: &mut Canvas, n: R) {
-        tone_down(cv, (n.0, n.1, n.2, TONE_H));
+        // The tone goes with the page; under a note that is written it stays.
+        if self.reading() {
+            tone_down(cv, (n.0, n.1 - self.page_off(), n.2, TONE_H));
+        } else {
+            still_tone(cv, (n.0, n.1, n.2, TONE_H));
+        }
         if self.cur.is_none() {
             let area = (n.0, n.1 + top::H, n.2, n.3 - top::H);
             self.empty_note.paint_in(cv, &mut self.text, area, "ui/pencil", i18n::t("plugin.notes.empty.noNote"), i18n::t("plugin.notes.empty.noNoteBody"));
@@ -1947,6 +1953,7 @@ impl Notes {
         if !cv.visible(r.0, r.1, r.2, r.3) {
             return;
         }
+        self.preview_scroll.pane(cv, r);
         let at = self.text_origin();
         let maxw = self.lay.text_w.max(60.0);
         let Notes { preview, text, .. } = self;
@@ -2530,7 +2537,7 @@ impl App for Notes {
                 }
                 if inside(self.lay.list, x, y) && self.pane_live(Pane::List) {
                     if self.list_scroll.by(dy) {
-                        cx.mark_area(id, self.lay.rows);
+                        cx.mark_scroll(id, self.lay.rows, &self.list_scroll);
                     }
                     return;
                 }
@@ -2707,12 +2714,8 @@ impl App for Notes {
                 cx.mark_area(self.id, inflate(r, 2.0));
             }
         }
-        if self.list_scroll.running() {
-            cx.mark_area(self.id, self.lay.rows);
-        }
-        if self.preview_scroll.running() {
-            self.mark_scrolled(cx);
-        }
+        cx.mark_scroll(self.id, self.lay.rows, &self.list_scroll);
+        self.mark_scrolled(cx);
         let id = self.id;
         for f in [Focus::Search, Focus::Title, Focus::Body] {
             let ta = self.editor_mut(f);
