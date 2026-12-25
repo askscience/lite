@@ -1,0 +1,18 @@
+{
+  "releases": [
+    {
+      "version": "0.2.1",
+      "date": "2026-12-25",
+      "changes": {
+        "en": [
+          "Over a full screen window, hold the pointer at the top edge: the bar comes and the window moves below it.",
+          "With the blur on, the bar's menus are frosted glass too."
+        ],
+        "it": [
+          "Con una finestra a tutto schermo, tieni il puntatore sul bordo alto: arriva la barra e la finestra si sposta sotto.",
+          "Con la sfocatura attiva anche i menu della barra sono in vetro."
+        ]
+      }
+    }
+  ]
+}

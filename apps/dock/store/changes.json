@@ -1,0 +1,16 @@
+{
+  "releases": [
+    {
+      "version": "0.2.1",
+      "date": "2026-12-25",
+      "changes": {
+        "en": [
+          "Over a full screen window, the dock comes when the pointer touches the bottom edge."
+        ],
+        "it": [
+          "Con una finestra a tutto schermo, la dock compare quando il puntatore tocca il bordo basso."
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "releases": [
+    {
+      "version": "0.5.1",
+      "date": "2026-12-25",
+      "changes": {
+        "en": [
+          "The toolbar no longer stays black until the window is resized.",
+          "Menus blur what is under them when the blur is on."
+        ],
+        "it": [
+          "La barra degli strumenti non resta più nera finché non si ridimensiona la finestra.",
+          "I menu sfocano quello che hanno sotto quando la sfocatura è attiva."
+        ]
+      }
+    }
+  ]
+}

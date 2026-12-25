@@ -1,0 +1,16 @@
+{
+  "releases": [
+    {
+      "version": "0.2.1",
+      "date": "2026-12-25",
+      "changes": {
+        "en": [
+          "The desktop's menu blurs what is under it when the blur is on."
+        ],
+        "it": [
+          "Il menu del desktop sfoca quello che ha sotto quando la sfocatura è attiva."
+        ]
+      }
+    }
+  ]
+}

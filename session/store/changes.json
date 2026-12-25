@@ -1,0 +1,18 @@
+{
+  "releases": [
+    {
+      "version": "0.2.1",
+      "date": "2026-12-25",
+      "changes": {
+        "en": [
+          "A window takes the focus on a click, not when the pointer passes over it.",
+          "With the blur on, the desktop's menu and the bar's menus are blurred too."
+        ],
+        "it": [
+          "Una finestra prende il focus al click, non quando il puntatore ci passa sopra.",
+          "Con la sfocatura attiva sono sfocati anche il menu del desktop e quelli della barra."
+        ]
+      }
+    }
+  ]
+}
