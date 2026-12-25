@@ -34,6 +34,7 @@ import re
 import subprocess
 import sys
 import tarfile
+import textwrap
 import tomllib
 from pathlib import Path
 
@@ -101,9 +102,15 @@ def long_description(pkg, fallback):
 
 def papers(cfg, pkg, version, release, licence, out, day):
     """What deb and rpm policy ask of every package: its changelog and, for deb, its copyright."""
-    log = [{"semver": f"{r['version']}-{release if r['version'] == version else 1}", "date": f"{r['date']}T12:00:00Z", "packager": MAINTAINER,
-            "deb": {"urgency": "medium", "distributions": ["lite"]},
-            "changes": [{"note": line} for line in r["changes"]["en"]]} for r in changes.releases(pkg, version, day)]
+    found = changes.releases(pkg, version, day)
+    log = []
+    for i, r in enumerate(found):
+        # Two releases of one day need two times: policy wants every entry newer than the last.
+        minute = sum(older["date"] == r["date"] for older in found[i + 1:])
+        log.append({"semver": f"{r['version']}-{release if r['version'] == version else 1}", "date": f"{r['date']}T12:{minute:02}:00Z",
+                    "packager": MAINTAINER, "deb": {"urgency": "medium", "distributions": ["lite"]},
+                    # Debian's changelog lines stay under 80 columns, their rest indented.
+                    "changes": [{"note": textwrap.fill(line, 74, subsequent_indent="    ")} for line in r["changes"]["en"]]})
     (out / f"{pkg}.changelog.yaml").write_text(json.dumps(log, indent=1) + "\n")
     cfg["changelog"] = str(out / f"{pkg}.changelog.yaml")
     text = ("Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/\n"
