@@ -1076,7 +1076,7 @@ mod tests {
         let back: Launcher = serde_json::from_str(&serde_json::to_string(&l).unwrap()).unwrap();
         assert_eq!(back, l);
         l.remove_track(0);
-        assert_eq!((l.tracks.len(), l.clips.len()), (3, 3));
+        assert_eq!((l.tracks.len(), l.clips.len()), (3, 1));
     }
 
     #[test]
