@@ -28,6 +28,7 @@ mod assistant;
 mod defaults;
 mod display;
 mod download;
+mod first;
 mod input;
 mod lock;
 mod nav;
@@ -1871,6 +1872,10 @@ fn main() {
     }
     if arg == Some(lite_ai::downloads::jobs::FLAG) {
         std::process::exit(lite_ai::downloads::jobs::run());
+    }
+    if arg == Some(lite_ai::first::COMMAND) {
+        lite_ai::http::enable_https();
+        std::process::exit(first::run());
     }
     // The settings by name, for the launcher's search.
     if arg == Some("index") {

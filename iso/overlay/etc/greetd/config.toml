@@ -1,0 +1,11 @@
+# The live session signs in by itself; the installer writes the installed system's own.
+[terminal]
+vt = 7
+
+[initial_session]
+command = "/usr/local/lib/lite-live/session"
+user = "user"
+
+[default_session]
+command = "/usr/local/lib/lite-live/session"
+user = "user"

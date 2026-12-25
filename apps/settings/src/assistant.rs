@@ -1356,7 +1356,7 @@ impl Page {
                 Some(NoDownload::Arch) => lines.push((i18n::t("lite.settings.ai.noArch").into(), false)),
                 None => {
                     lines.push((ts("notInstalled").into(), false));
-                    let gb = lite_ai::ollama::install::asset().map_or(0.0, |a| a.size as f64 / 1e9);
+                    let gb = lite_ai::ollama::asset().map_or(0.0, |a| a.size as f64 / 1e9);
                     lines.push((i18n::tf("lite.settings.ai.downloadSize", &[("size", &format!("{gb:.1}"))]), false));
                     buttons.push((AiHit::OllamaInstall, ts("install"), icons::download, ButtonKind::Secondary));
                 }

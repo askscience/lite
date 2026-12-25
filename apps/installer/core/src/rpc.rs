@@ -145,12 +145,17 @@ impl Service {
                     std::thread::sleep(std::time::Duration::from_millis(350));
                     if running.cancel.load(Ordering::SeqCst) { Err("cancelled".to_string()) } else { Ok(()) }
                 })
+                .map(|()| None)
             } else {
                 engine::apply(&plan, &mut RealSystem, &Paths::default(), &running.cancel, &mut progress)
             };
             update(&|s| {
                 s.done = true;
                 s.success = result.is_ok();
+                if let Ok(Some(why)) = &result {
+                    s.no_driver = true;
+                    s.log.push(format!("NVIDIA: {why}"));
+                }
                 s.error = result.as_ref().err().cloned();
                 s.stage = if s.success { "done" } else { "failed" }.into();
                 if let Some(e) = &s.error {

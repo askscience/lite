@@ -160,6 +160,8 @@ include /etc/lite/sway-$LITE_COMPOSITOR.conf
 #     when it is on (Settings > Sync; docs/sync.md); quits at once otherwise.
 #   lite-keyboard --daemon keeps the on-screen keyboard ready when it is on
 #     (by itself where there is a touch screen); quits at once otherwise.
+# The AI chosen in the installer, downloaded at the first sign-in.
+exec sh -c '[ ! -e "${XDG_CONFIG_HOME:-$HOME/.config}/lite/first-ai.json" ] || exec lite-settings first-ai'
 exec sh -c 'lite-background fix-outputs; \
     lite-background & lite-bar & lite-dock & lite-launcher & lite-quick & \
     lite-power & lite-settings & lite-chat & lite-theme & lite-widgets & \

@@ -1,0 +1,14 @@
+[Unit]
+Description=Wi-Fi and Bluetooth firmware from this Mac's own macOS (T2)
+After=local-fs.target systemd-udev-trigger.service
+Before=NetworkManager.service bluetooth.service greetd.service
+ConditionPathExists=/usr/libexec/get-apple-firmware
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/lite-t2/firmware
+RemainAfterExit=yes
+TimeoutStartSec=60
+
+[Install]
+WantedBy=multi-user.target

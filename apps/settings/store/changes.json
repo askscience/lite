@@ -1,6 +1,18 @@
 {
   "releases": [
     {
+      "version": "0.2.3",
+      "date": "2026-12-25",
+      "changes": {
+        "en": [
+          "The AI chosen while installing Lite is set up at the first sign-in: Settings opens on the Assistant and shows the downloads."
+        ],
+        "it": [
+          "L'AI scelta durante l'installazione di Lite viene preparata al primo accesso: le Impostazioni si aprono su Assistente e mostrano i download."
+        ]
+      }
+    },
+    {
       "version": "0.2.2",
       "date": "2026-12-25",
       "changes": {

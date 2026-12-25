@@ -1,0 +1,36 @@
+# What the live image holds besides Lite, and so what an installed system starts with:
+# Debian packages, no recommended ones. Lite's own come from its repository (build.sh).
+
+# Boot, the live session and its account
+systemd-sysv systemd-timesyncd dbus dbus-user-session udev kmod libpam-systemd
+live-boot live-config live-config-systemd user-setup sudo
+linux-image-amd64 initramfs-tools zstd
+
+# Language and keyboard
+locales tzdata console-setup keyboard-configuration
+
+# Graphics, sound
+libgl1-mesa-dri mesa-vulkan-drivers
+pipewire pipewire-pulse wireplumber libspa-0.2-bluetooth rtkit alsa-ucm-conf alsa-utils pulseaudio-utils
+
+# Network and Bluetooth
+network-manager wpasupplicant iw wireless-regdb rfkill bluez ca-certificates curl
+
+# Disks, power, administrator rights
+udisks2 upower polkitd pkexec ntfs-3g exfatprogs
+
+# The login screen and what Lite's session recommends
+greetd sway foot xdg-utils xdg-desktop-portal-wlr wl-clipboard libnotify-bin
+fonts-noto-color-emoji packagekit appstream
+
+# Firmware and processor updates
+firmware-linux-free firmware-misc-nonfree firmware-amd-graphics firmware-intel-graphics
+firmware-intel-misc firmware-intel-sound firmware-sof-signed firmware-nvidia-graphics
+firmware-iwlwifi firmware-realtek firmware-atheros firmware-brcm80211 firmware-mediatek
+firmware-libertas firmware-cirrus bluez-firmware intel-microcode amd64-microcode
+
+# What the installer runs, and the installed system boots with
+parted rsync dosfstools e2fsprogs grub-efi-amd64-bin grub2-common os-prober efibootmgr
+
+# To look after the machine from a terminal
+procps psmisc iproute2 iputils-ping pciutils usbutils less nano bash-completion

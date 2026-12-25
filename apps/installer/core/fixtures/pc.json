@@ -4,6 +4,8 @@
   "product": "Laptop 14",
   "board": "A14",
   "uefi": true,
+  "nvidia": "NVIDIA GeForce RTX 4060",
+  "hybrid": true,
   "live_medium": "/dev/sdb1"
  },
  "lsblk": {

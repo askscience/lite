@@ -6,5 +6,7 @@ description = "The logic of lite-installer: disks, layouts, plan checks and the 
 license = "GPL-3.0-only"
 
 [dependencies]
+# What the first sign-in does with the AI chosen here.
+lite-ai = { path = "../../../ai", version = "0.1.0" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

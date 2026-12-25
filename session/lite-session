@@ -48,6 +48,8 @@ else
     SWAY=sway
 fi
 export LITE_COMPOSITOR="$COMPOSITOR"
+# sway does not start on NVIDIA's own driver unless it is told to.
+[ -e /proc/driver/nvidia/version ] && set -- --unsupported-gpu "$@"
 # The same session on every distribution: seatd where it runs (Alpine),
 # otherwise libseat finds systemd-logind by itself (Debian, Fedora).
 [ -S /run/seatd.sock ] && export LIBSEAT_BACKEND=seatd

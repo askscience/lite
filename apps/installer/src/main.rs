@@ -16,25 +16,28 @@ use std::os::fd::BorrowedFd;
 use std::time::{Duration, Instant};
 
 use lite_installer_core::layout::Sizes;
-use lite_installer_core::plan::{JobStatus, Mode, Role, PROFILE_GENERIC, PROFILE_T2};
+use lite_installer_core::plan::{Assistant, JobStatus, Mode, Role, PROFILE_GENERIC, PROFILE_T2};
 use lite_installer_core::rpc::{Helper, Request, Response};
 use lite_installer_core::sim;
 use lite_installer_core::wizard::{Field, Step, Wizard};
 use lite_ui::anim::Fades;
 use lite_ui::app::{self, App, Cx, Id, Pointer, WindowSpec, BTN_LEFT};
-use lite_ui::autocomplete::{AcKey, Autocomplete, Suggestion};
 use crate::diskmap::{DiskMap, MapHit};
 use lite_ui::feedback::Empty;
 use lite_ui::field::{FieldEvent, TextField};
 use lite_ui::geom::inflate;
-use lite_ui::parts::PageTitle;
+use lite_ui::head::Head;
 use lite_ui::scroll::Scroll;
+use lite_ui::tint::Tint;
 use lite_ui::top::{self, Top};
 use lite_ui::{i18n, inside, keys, Canvas, Key, Text, R};
 
 use worker::Worker;
 
 pub const APP: &str = "lite-installer";
+
+/// The tone of the window.
+const OWN: Tint = Tint::new(262.0, 0.07);
 
 /// How often the progress of an install is asked for.
 const POLL: Duration = Duration::from_millis(600);
@@ -50,15 +53,27 @@ pub const USERNAME: usize = 4;
 pub const HOSTNAME: usize = 5;
 pub const PASSWORD: usize = 6;
 pub const PASSWORD2: usize = 7;
+/// The sizes of the new partitions, in GiB.
+pub const SIZE_SWAP: usize = 8;
+pub const SIZE_HOME: usize = 9;
+pub const SIZE_ROOT: usize = 10;
+const FIELDS: usize = 11;
+/// The scrolling part that is NVIDIA's license, after the three lists.
+pub const LICENSE: usize = 3;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Hit {
     Step(u8),
-    Back,
     Next,
     Refresh,
     More,
     Field(u8),
+    /// Empties the search of a list.
+    Clear(u8),
+    /// A row of the languages, the layouts or the time zones.
+    Pick(u8, u16),
+    /// The head's action.
+    Head,
     Disk(u8),
     Intent(Mode),
     /// The bar of the disk as it is, or as it will be.
@@ -70,7 +85,18 @@ pub enum Hit {
     Confirm,
     Swap,
     Home,
+    ResetSizes,
     Profile(bool),
+    /// NVIDIA's own driver, or the open one.
+    Nvidia(bool),
+    License,
+    Assistant(Assistant),
+    /// What the first sign-in downloads: speech recognition, voices, songs.
+    Listen,
+    Speak,
+    Songs,
+    /// The exact sizes, shown or not.
+    Exact,
     Ack,
     Install,
     Cancel,
@@ -112,16 +138,27 @@ pub struct Installer {
     pub job: JobStatus,
     polled: Instant,
     cancelling: bool,
-    pub fields: [TextField; 8],
+    pub fields: [TextField; FIELDS],
     pub focus: Option<usize>,
-    pub list: Autocomplete,
-    matches: Vec<String>,
+    /// The languages, the layouts and the time zones: where each list is scrolled, where
+    /// it is on the window, and its rows (name, code) that match its search.
+    pub lists: [Scroll; 4],
+    pub views: [R; 4],
+    pub found: [Vec<(String, String)>; 3],
+    /// Names of the languages and layouts, by code.
+    names: std::collections::BTreeMap<String, String>,
     /// Next was pressed on a step that is not done: say what is missing.
     pub show_errors: bool,
     pub top: Top<Hit>,
-    pub title: PageTitle,
+    pub head: Head,
     pub empty: Empty,
     pub scroll: Scroll,
+    /// The exact sizes are shown.
+    pub exact: bool,
+    /// What the top showed when the page was last painted: a bar, the way on.
+    pub topped: (bool, bool),
+    /// Lists that were moving at the last step: their last picture is still to come.
+    gliding: [bool; 4],
     pub hits: Vec<(R, Hit)>,
     pub fx: Fades<Hit>,
     fx_running: bool,
@@ -148,7 +185,7 @@ enum Asked {
 
 impl Installer {
     fn new(id: Id) -> Installer {
-        let fields = std::array::from_fn(|i| if i >= PASSWORD { TextField::password(128) } else { TextField::new("") });
+        let fields = std::array::from_fn(|i| if i == PASSWORD || i == PASSWORD2 { TextField::password(128) } else { TextField::new("") });
         Installer {
             id,
             w: 960.0,
@@ -164,13 +201,18 @@ impl Installer {
             cancelling: false,
             fields,
             focus: None,
-            list: Autocomplete::new(""),
-            matches: Vec::new(),
+            lists: Default::default(),
+            views: Default::default(),
+            found: Default::default(),
+            names: Default::default(),
             show_errors: false,
             top: Top::default(),
-            title: PageTitle::default(),
+            head: Head::default(),
             empty: Empty::default(),
             scroll: Scroll::default(),
+            exact: false,
+            topped: (false, false),
+            gliding: [false; 4],
             hits: Vec::new(),
             fx: Fades::default(),
             fx_running: false,
@@ -206,7 +248,6 @@ impl Installer {
         self.job = JobStatus::default();
         self.cancelling = false;
         self.focus = None;
-        self.list.close();
         for f in &mut self.fields {
             f.wipe();
             f.focused = false;
@@ -239,15 +280,18 @@ impl Installer {
             (Asked::Options, Response::Options(o)) => {
                 let var = |name: &str| std::env::var(name).unwrap_or_default();
                 self.wizard.set_options(o, &var("LANG"), &var("XKB_DEFAULT_LAYOUT"));
-                for (i, v) in [(LOCALE, &self.wizard.locale), (KEYBOARD, &self.wizard.keyboard), (TIMEZONE, &self.wizard.timezone)] {
-                    self.fields[i].set(v);
+                self.names = lite_core::input::layouts().into_iter().collect();
+                self.names.extend(self.wizard.options.locales.iter().filter_map(|l| Some((l.clone(), lite_installer_core::probe::locale_name(l)?))));
+                for i in [LOCALE, KEYBOARD, TIMEZONE] {
+                    self.filter(i);
+                    self.reveal(i, false);
                 }
                 self.fields[HOSTNAME].set(&self.wizard.hostname);
             }
             (Asked::Probe, Response::Probe(p)) => {
                 self.wizard.set_probe(p);
                 if self.screen == Screen::Loading {
-                    self.screen = Screen::Steps(Step::Region);
+                    self.screen = Screen::Steps(Step::Language);
                 }
             }
             (Asked::Check, Response::Validation(v)) => self.wizard.checked = Some(v),
@@ -329,13 +373,40 @@ impl Installer {
         }
     }
 
-    /// The matches of what is typed in a list field.
+    /// What a person calls a language, a layout or a time zone.
+    fn name_of(&self, value: &str) -> String {
+        self.names.get(value).cloned().unwrap_or_else(|| value.replace('_', " "))
+    }
+
+    pub fn region_name(&self, field: usize) -> String {
+        self.name_of(self.region_value(field))
+    }
+
+    /// The rows of a list that match its search, by name or by code.
     fn filter(&mut self, field: usize) {
-        let typed = self.fields[field].text().to_lowercase().replace(' ', "_");
-        self.matches = self.options(field).iter().filter(|o| o.to_lowercase().contains(&typed)).cloned().collect();
-        self.list.set(self.matches.iter().map(|m| Suggestion { avatar: String::new(), ..Suggestion::new(m, "") }).collect());
-        if typed.is_empty() {
-            self.list.active = self.matches.iter().position(|m| m == self.region_value(field)).unwrap_or(0);
+        let typed = self.fields[field].text().to_lowercase();
+        let code = typed.replace(' ', "_");
+        let mut found: Vec<(String, String)> = self.options(field).iter().map(|o| (self.name_of(o), o.clone())).filter(|(name, o)| name.to_lowercase().contains(&typed) || o.to_lowercase().contains(&code)).collect();
+        found.sort_by_key(|(name, _)| name.to_lowercase());
+        self.found[field] = found;
+        self.lists[field].reset();
+    }
+
+    /// Which row of a list is the chosen one.
+    pub fn chosen(&self, field: usize) -> Option<usize> {
+        self.found[field].iter().position(|(_, code)| code == self.region_value(field))
+    }
+
+    /// Scrolls a list to its choice.
+    fn reveal(&mut self, field: usize, glide: bool) {
+        let Some(i) = self.chosen(field) else { return };
+        let (list, row, seen) = (&mut self.lists[field], view::LIST_ROW, self.views[field].3.max(view::LIST_ROW * 5.0));
+        list.layout(self.found[field].len() as f32 * row, seen);
+        let y = i as f32 * row;
+        if glide {
+            list.reveal(y, y + row);
+        } else {
+            list.jump(y - (seen - row) / 2.0);
         }
     }
 
@@ -346,33 +417,59 @@ impl Installer {
         self.blur();
         self.focus = Some(field);
         self.fields[field].focused = true;
-        if field <= TIMEZONE {
-            self.fields[field].set("");
-            self.filter(field);
-        }
     }
 
     fn blur(&mut self) {
         if let Some(i) = self.focus.take() {
             self.fields[i].focused = false;
-            if i <= TIMEZONE {
-                let value = self.region_value(i).to_string();
-                self.fields[i].set(&value);
+            if let Some(role) = size_role(i) {
+                if let Ok(gib) = self.fields[i].text().parse() {
+                    // Only when it was changed: the size may not be a whole number.
+                    if gib != view::whole_gib(self.size_of(role)) {
+                        self.wizard.set_gib(role, gib);
+                    }
+                }
             }
         }
-        self.list.close();
     }
 
-    fn pick(&mut self, i: usize) {
-        let (Some(field), Some(value)) = (self.focus, self.matches.get(i).cloned()) else { return };
-        match field {
-            LOCALE => self.wizard.locale = value,
-            KEYBOARD => self.wizard.keyboard = value,
-            TIMEZONE => self.wizard.timezone = value,
-            _ => return,
+    /// The page scrolled, or is on its way: its pixels move, unless the top changes.
+    fn mark_scrolled(&self, cx: &mut Cx<Self>) {
+        if self.top_state() == self.topped {
+            cx.mark_scroll(self.id, (0.0, 0.0, self.w, self.h), &self.scroll);
+        } else {
+            cx.mark(self.id);
         }
-        self.wizard.touch();
-        self.blur();
+    }
+
+    /// Whether the top is a bar, and whether the way on is in it: the one of the head is gone.
+    pub fn top_state(&self) -> (bool, bool) {
+        let off = self.scroll.offset();
+        (lite_ui::top::scrolled(off), self.head.actions.first().is_some_and(|r| r.1 - off < lite_ui::top::H))
+    }
+
+    pub fn size_of(&self, role: Role) -> u64 {
+        let s = self.wizard.fitted();
+        match role {
+            Role::Swap => s.swap,
+            Role::Home => s.home,
+            _ => s.root,
+        }
+    }
+
+    fn pick(&mut self, field: usize, i: usize) {
+        let Some((_, value)) = self.found[field].get(i).cloned() else { return };
+        match field {
+            LOCALE => {
+                let zones = std::fs::read_to_string("/usr/share/zoneinfo/zone.tab").unwrap_or_default();
+                self.wizard.choose_locale(&value, |country| lite_installer_core::probe::zone_of(&zones, country));
+                // What the language brought along is shown in its list.
+                self.reveal(KEYBOARD, false);
+                self.reveal(TIMEZONE, false);
+            }
+            KEYBOARD => self.wizard.choose_keyboard(&value),
+            _ => self.wizard.choose_timezone(&value),
+        }
     }
 
     fn typed(&mut self, field: usize) {
@@ -380,9 +477,21 @@ impl Installer {
             self.filter(field);
             return;
         }
+        if let Some(role) = size_role(field) {
+            let digits: String = self.fields[field].text().chars().filter(char::is_ascii_digit).take(6).collect();
+            if digits != self.fields[field].text() {
+                self.fields[field].set(&digits);
+            }
+            // Taken when the field is left: half a number would move the others about.
+            let _ = role;
+            return;
+        }
         let which = [Field::FullName, Field::Username, Field::Hostname, Field::Password, Field::Password2][field - FULL_NAME];
         self.wizard.set(which, self.fields[field].text());
-        if field == USERNAME {
+        if field == FULL_NAME {
+            self.fields[USERNAME].set(&self.wizard.username);
+        }
+        if field == FULL_NAME || field == USERNAME {
             self.fields[HOSTNAME].set(&self.wizard.hostname);
         }
     }
@@ -393,7 +502,7 @@ impl Installer {
     }
 
     fn press(&mut self, cx: &mut Cx<Self>, hit: Hit) {
-        if !matches!(hit, Hit::Field(_)) {
+        if !matches!(hit, Hit::Field(_) | Hit::Clear(_)) {
             self.blur();
         }
         match hit {
@@ -401,13 +510,30 @@ impl Installer {
                 if let Some(&s) = self.wizard.steps().get(i as usize) {
                     if self.reachable(i as usize) {
                         self.go(s);
+                    } else if let Some(&s) = self.wizard.steps().iter().find(|s| !self.wizard.step_done(**s)) {
+                        // Something before it is missing: there, with what is.
+                        self.go(s);
+                        self.show_errors = true;
                     }
                 }
             }
-            Hit::Back => self.shift(-1),
             Hit::Next => self.shift(1),
             Hit::Refresh => self.ask(Asked::Probe, Request::Probe),
             Hit::Field(i) => self.focus_field(i as usize),
+            Hit::Clear(i) => {
+                self.fields[i as usize].set("");
+                self.filter(i as usize);
+                self.reveal(i as usize, false);
+                self.focus_field(i as usize);
+            }
+            Hit::Pick(field, i) => self.pick(field as usize, i as usize),
+            Hit::Head => match self.screen {
+                Screen::Steps(_) => self.shift(1),
+                Screen::Down => return self.press(cx, Hit::Retry),
+                Screen::Progress if self.job.success => return self.press(cx, Hit::Restart),
+                Screen::Progress if self.job.done => return self.press(cx, Hit::ToReview),
+                _ => {}
+            },
             Hit::Disk(i) => {
                 if let Some(path) = self.disk_path(i) {
                     self.wizard.choose_disk(&path);
@@ -440,6 +566,31 @@ impl Installer {
                 self.wizard.set_sizes(sizes);
                 self.handle = None;
             }
+            Hit::ResetSizes => self.wizard.reset_sizes(),
+            Hit::Nvidia(own) => {
+                self.wizard.nvidia = own;
+                self.wizard.touch();
+            }
+            Hit::License => {
+                self.wizard.nvidia_license = !self.wizard.nvidia_license;
+                self.wizard.touch();
+            }
+            Hit::Assistant(choice) => {
+                // Pressed again: not chosen.
+                self.wizard.ai.assistant = if self.wizard.ai.assistant == choice { Assistant::Later } else { choice };
+                self.wizard.touch();
+            }
+            Hit::Listen | Hit::Speak | Hit::Songs => {
+                let ai = &mut self.wizard.ai;
+                let on = match hit {
+                    Hit::Listen => &mut ai.listen,
+                    Hit::Speak => &mut ai.speak,
+                    _ => &mut ai.songs,
+                };
+                *on = !*on;
+                self.wizard.touch();
+            }
+            Hit::Exact => self.exact = !self.exact,
             Hit::Profile(t2) => {
                 self.wizard.profile = if t2 { PROFILE_T2 } else { PROFILE_GENERIC }.into();
                 self.wizard.touch();
@@ -528,6 +679,16 @@ impl Installer {
     }
 }
 
+/// The partition a size field is about.
+fn size_role(field: usize) -> Option<Role> {
+    match field {
+        SIZE_SWAP => Some(Role::Swap),
+        SIZE_HOME => Some(Role::Home),
+        SIZE_ROOT => Some(Role::Root),
+        _ => None,
+    }
+}
+
 impl App for Installer {
     fn targets(&self, _id: Id, out: &mut lite_ui::nav::Targets) {
         out.hits(&self.hits);
@@ -578,9 +739,6 @@ impl App for Installer {
                     cx.mark(id);
                     return;
                 }
-                if self.list.is_open() && self.list.pointer(x, y) {
-                    cx.mark_area(id, self.list.area());
-                }
                 let h = self.hit_at(x, y);
                 self.fx.hover(h);
             }
@@ -594,13 +752,6 @@ impl App for Installer {
             }
             Pointer::Press { button: BTN_LEFT, x, y } => {
                 self.pointer = (x, y);
-                if self.list.contains(x, y) {
-                    if let Some(i) = self.list.press(x, y) {
-                        self.pick(i);
-                    }
-                    cx.mark(id);
-                    return;
-                }
                 match self.hit_at(x, y) {
                     Some(Hit::Map(after)) => self.map_press(cx, after, x, y),
                     Some(Hit::Field(i)) => {
@@ -629,12 +780,18 @@ impl App for Installer {
                 }
             }
             Pointer::Scroll { dy } => {
-                if self.list.contains(self.pointer.0, self.pointer.1) {
-                    if self.list.scroll(dy) {
-                        cx.mark_area(id, self.list.area());
-                    }
-                } else if self.scroll.by(dy) {
-                    cx.mark(id);
+                let (x, y) = self.pointer;
+                let over = match self.step() {
+                    Some(Step::Language) => Some(LOCALE).filter(|i| inside(self.views[*i], x, y)),
+                    Some(Step::Keyboard) => [KEYBOARD, TIMEZONE].into_iter().find(|i| inside(self.views[*i], x, y)),
+                    Some(Step::Driver) if self.wizard.nvidia => Some(LICENSE).filter(|i| inside(self.views[*i], x, y)),
+                    _ => None,
+                };
+                match over {
+                    // At its end the page goes on.
+                    Some(i) if self.lists[i].by(dy) => cx.mark_area(id, self.views[i]),
+                    _ if self.scroll.by(dy) => self.mark_scrolled(cx),
+                    _ => {}
                 }
             }
             _ => {}
@@ -643,33 +800,42 @@ impl App for Installer {
 
     fn key(&mut self, cx: &mut Cx<Self>, k: Key) {
         if let Some(i) = self.focus {
-            match self.list.key(&k) {
-                AcKey::Pick(m) => {
-                    self.pick(m);
-                    cx.mark(self.id);
-                    return;
-                }
-                AcKey::Moved | AcKey::Closed => {
-                    cx.mark(self.id);
-                    return;
-                }
-                AcKey::Ignored => {}
+            if i <= TIMEZONE && matches!(k.code, keys::code::UP | keys::code::DOWN) {
+                let last = self.found[i].len().saturating_sub(1);
+                let to = match self.chosen(i) {
+                    None => 0,
+                    Some(at) if k.code == keys::code::UP => at.saturating_sub(1),
+                    Some(at) => (at + 1).min(last),
+                };
+                self.pick(i, to);
+                self.reveal(i, true);
+                cx.mark(self.id);
+                return;
             }
             match k.code {
                 keys::code::ESC => self.blur(),
                 keys::code::TAB => {
-                    let last = if i <= TIMEZONE { TIMEZONE } else { PASSWORD2 };
-                    let first = if i <= TIMEZONE { LOCALE } else { FULL_NAME };
-                    let next = if k.shift { if i == first { last } else { i - 1 } } else if i == last { first } else { i + 1 };
-                    self.focus_field(next);
+                    // The fields of this page, in order: some sizes may not be there.
+                    let mut shown: Vec<usize> = self.hits.iter().filter_map(|(_, h)| if let Hit::Field(f) = h { Some(*f as usize) } else { None }).collect();
+                    shown.sort_unstable();
+                    if let Some(at) = shown.iter().position(|f| *f == i) {
+                        let n = shown.len();
+                        self.focus_field(shown[if k.shift { (at + n - 1) % n } else { (at + 1) % n }]);
+                    }
                 }
                 _ => match self.fields[i].key(k) {
                     FieldEvent::Changed => self.typed(i),
+                    FieldEvent::Submit if i <= TIMEZONE => {
+                        // What was searched is chosen when it is not already there.
+                        if self.chosen(i).is_none() {
+                            self.pick(i, 0);
+                        }
+                        self.blur();
+                    }
+                    FieldEvent::Submit if i >= SIZE_SWAP => self.blur(),
                     FieldEvent::Submit => {
                         self.blur();
-                        if i > TIMEZONE {
-                            self.shift(1);
-                        }
+                        self.shift(1);
                     }
                     FieldEvent::Moved | FieldEvent::Ignored => {}
                 },
@@ -697,7 +863,7 @@ impl App for Installer {
             _ => return,
         };
         if self.scroll.by(by) {
-            cx.mark(self.id);
+            self.mark_scrolled(cx);
         }
     }
 
@@ -709,8 +875,12 @@ impl App for Installer {
                 cx.mark_area(self.id, inflate(*r, 6.0));
             }
         }
-        if self.scroll.running() {
-            cx.mark(self.id);
+        self.mark_scrolled(cx);
+        for (i, list) in self.lists.iter().enumerate() {
+            if list.running() || self.gliding[i] {
+                cx.mark_area(self.id, self.views[i]);
+            }
+            self.gliding[i] = list.running();
         }
         if self.installing() && self.polled.elapsed() >= POLL && !self.asked.contains(&Asked::Status) && !self.asked.contains(&Asked::Apply) {
             self.polled = Instant::now();
@@ -719,7 +889,7 @@ impl App for Installer {
     }
 
     fn animating(&self, _id: Id) -> bool {
-        self.fx_running || self.scroll.running()
+        self.fx_running || self.scroll.running() || self.gliding.contains(&true) || self.lists.iter().any(Scroll::running)
     }
 
     fn wake_in(&self) -> Option<Duration> {
@@ -768,6 +938,7 @@ fn main() {
         let title = i18n::t("plugin.installer.chrome.installer").to_string();
         let id = cx.open_window(WindowSpec { app_id: APP, title, size: (960, 640), min_size: (340, 420) });
         cx.set_window_controls(id, Some(top::CY));
+        cx.set_tint(id, Some(OWN));
         let mut app = Installer::new(id);
         // Without the live medium there is nothing to install, and nothing is probed.
         if machine.is_some() || std::path::Path::new("/run/live/medium").exists() {

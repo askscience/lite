@@ -1,6 +1,18 @@
 {
   "releases": [
     {
+      "version": "0.2.2",
+      "date": "2026-12-25",
+      "changes": {
+        "en": [
+          "The desktop and the login screen start with NVIDIA's own driver too."
+        ],
+        "it": [
+          "Il desktop e la schermata di accesso partono anche con il driver originale di NVIDIA."
+        ]
+      }
+    },
+    {
       "version": "0.2.1",
       "date": "2026-12-25",
       "changes": {

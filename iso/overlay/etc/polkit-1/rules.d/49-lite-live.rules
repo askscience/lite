@@ -1,0 +1,7 @@
+// Only in the live session: its user installs Lite without a password. The installer
+// leaves this file out of the installed system.
+polkit.addRule(function (action, subject) {
+    if (action.id == "org.lite.installer.install" && subject.user == "user" && subject.local) {
+        return polkit.Result.YES;
+    }
+});

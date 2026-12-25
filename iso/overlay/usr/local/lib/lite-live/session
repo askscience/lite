@@ -1,0 +1,11 @@
+#!/bin/sh
+# Lite in the live session, with the installer open and first in the dock.
+C=$HOME/.config/lite
+if [ ! -e "$C/sway-config" ]; then
+    mkdir -p "$C"
+    printf 'include /etc/lite/sway-config\nexec lite-installer\n' > "$C/sway-config"
+    # No lock: nobody was told this session's password, and an install must not stop at one.
+    printf '%s\n' pinned=lite-installer,lite-files,lite-settings,lite-terminal \
+        lock_after=0 screen_off_after=0 lock_on_suspend=0 > "$C/settings.conf"
+fi
+exec lite-session

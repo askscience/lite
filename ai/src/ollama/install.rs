@@ -22,35 +22,7 @@ use std::time::Duration;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
-use super::{Layout, VERSION};
-
-/// One official archive: Go's name for the processor, its SHA-256 and size.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Asset {
-    pub arch: &'static str,
-    pub sha256: &'static str,
-    pub size: u64,
-}
-
-const ASSETS: [Asset; 2] = [
-    Asset { arch: "amd64", sha256: "48dae470e2cf4a5d42d36dcf8a9364facef4bd277bf2a7a5e7518a9991d4ef99", size: 1_756_992_961 },
-    Asset { arch: "arm64", sha256: "cdc2e8b70f6550fc42979eafc2dc1b8d1d2ed9343f430660696bb0a81027c373", size: 1_822_796_688 },
-];
-
-/// The archive for a Rust `target_arch` name.
-pub fn asset_for(rust_arch: &str) -> Option<Asset> {
-    let go = match rust_arch {
-        "x86_64" => "amd64",
-        "aarch64" => "arm64",
-        _ => return None,
-    };
-    ASSETS.iter().copied().find(|a| a.arch == go)
-}
-
-/// This machine's archive.
-pub fn asset() -> Option<Asset> {
-    asset_for(std::env::consts::ARCH)
-}
+use super::{asset, Asset, Layout, VERSION};
 
 pub fn url(a: &Asset) -> String {
     format!("https://github.com/ollama/ollama/releases/download/v{VERSION}/ollama-linux-{}.tar.zst", a.arch)
@@ -310,6 +282,7 @@ pub fn unpack(reader: impl Read, layout: &Layout, cuda: bool, cancel: &AtomicBoo
 
 #[cfg(test)]
 mod tests {
+    use super::super::{asset_for, ASSETS};
     use super::*;
     use crate::testing::Server;
 

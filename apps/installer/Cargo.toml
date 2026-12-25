@@ -16,4 +16,7 @@ path = "src/helper.rs"
 [dependencies]
 lite-ui = { path = "../../ui", version = "0.1.0" }
 lite-core = { path = "../../core", version = "0.1.0" }
+# What each AI takes, and whether this computer can run it.
+lite-ai = { path = "../../ai", version = "0.1.0" }
+lite-voice = { path = "../../voice", version = "0.1.0", default-features = false }
 lite-installer-core = { path = "core", version = "0.1.0" }

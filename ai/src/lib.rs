@@ -42,6 +42,7 @@ pub mod config;
 pub mod context;
 pub mod daemon;
 pub mod downloads;
+pub mod first;
 mod gguf;
 pub mod http;
 pub mod launch;

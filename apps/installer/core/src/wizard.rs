@@ -8,10 +8,18 @@ const P: &str = "plugin.installer.account.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Step {
-    Region,
+    Language,
+    /// And the time zone.
+    Keyboard,
     Disk,
+    /// Which part of the disk, and how much.
+    Space,
     Account,
-    Profile,
+    Assistant,
+    /// Voice and music.
+    Extras,
+    /// NVIDIA's driver, the kernel of a T2 Mac.
+    Driver,
     Review,
 }
 
@@ -19,10 +27,14 @@ impl Step {
     /// The catalogue's name for the step (`plugin.installer.steps.<key>`).
     pub fn key(self) -> &'static str {
         match self {
-            Step::Region => "region",
+            Step::Language => "language",
+            Step::Keyboard => "keyboard",
             Step::Disk => "disk",
+            Step::Space => "space",
             Step::Account => "account",
-            Step::Profile => "profile",
+            Step::Assistant => "assistant",
+            Step::Extras => "extras",
+            Step::Driver => "driver",
             Step::Review => "review",
         }
     }
@@ -46,8 +58,12 @@ pub struct Wizard {
     pub locale: String,
     pub keyboard: String,
     pub timezone: String,
+    /// They were chosen, and do not follow the language any more.
+    own_keyboard: bool,
+    own_timezone: bool,
     pub full_name: String,
     pub username: String,
+    username_typed: bool,
     pub hostname: String,
     hostname_typed: bool,
     pub password: String,
@@ -62,10 +78,45 @@ pub struct Wizard {
     /// The partition [`Mode::Existing`] formats.
     pub root: Option<String>,
     pub root_confirmed: bool,
+    pub ai: First,
+    /// NVIDIA's own driver, and its license accepted.
+    pub nvidia: bool,
+    pub nvidia_license: bool,
     /// The last page's "I understand".
     pub ack: bool,
     /// The helper's answer about the plan as it is now.
     pub checked: Option<ValidationResult>,
+}
+
+/// The account name proposed for a person: the first name, in the letters accounts can have.
+fn username_from(full_name: &str) -> String {
+    let first = full_name.split_whitespace().next().unwrap_or("").to_lowercase();
+    let plain = |c: char| match c {
+        'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' | 'ā' | 'ă' | 'ą' => 'a',
+        'ç' | 'ć' | 'č' => 'c',
+        'ď' | 'đ' => 'd',
+        'è' | 'é' | 'ê' | 'ë' | 'ē' | 'ė' | 'ę' | 'ě' => 'e',
+        'ğ' | 'ģ' => 'g',
+        'ì' | 'í' | 'î' | 'ï' | 'ī' | 'į' | 'ı' => 'i',
+        'ķ' => 'k',
+        'ĺ' | 'ļ' | 'ľ' | 'ł' => 'l',
+        'ñ' | 'ń' | 'ņ' | 'ň' => 'n',
+        'ò' | 'ó' | 'ô' | 'õ' | 'ö' | 'ø' | 'ō' | 'ő' => 'o',
+        'ŕ' | 'ř' => 'r',
+        'ś' | 'ş' | 'š' | 'ș' => 's',
+        'ť' | 'ţ' | 'ț' => 't',
+        'ù' | 'ú' | 'û' | 'ü' | 'ū' | 'ů' | 'ű' | 'ų' => 'u',
+        'ý' | 'ÿ' => 'y',
+        'ź' | 'ż' | 'ž' => 'z',
+        c => c,
+    };
+    let name: String = first.chars().map(plain).filter(|c| c.is_ascii_lowercase() || c.is_ascii_digit()).take(32).collect();
+    // A name in another alphabet, or one no account may have, is left to the person.
+    if valid_username(&name) && name != "root" { name } else { String::new() }
+}
+
+fn listed(v: &str, list: &[String]) -> bool {
+    !v.is_empty() && (list.is_empty() || list.iter().any(|l| l == v))
 }
 
 impl Wizard {
@@ -85,6 +136,34 @@ impl Wizard {
         self.keyboard = pick(&options.keyboards, layout.split(',').next().unwrap_or(""), &options.default_keyboard);
         self.timezone = options.default_timezone.clone();
         self.options = options;
+        self.touch();
+    }
+
+    /// Chooses the language, and with it the keyboard and the time zone of its country,
+    /// each until it was chosen on its own. `zone` gives a country's.
+    pub fn choose_locale(&mut self, locale: &str, zone: impl Fn(&str) -> Option<String>) {
+        self.locale = locale.to_string();
+        if let Some((language, country)) = crate::probe::locale_parts(locale) {
+            let layout = crate::probe::layout_for(language, country);
+            if !self.own_keyboard && self.options.keyboards.contains(&layout) {
+                self.keyboard = layout;
+            }
+            if let Some(zone) = zone(country).filter(|z| !self.own_timezone && self.options.timezones.contains(z)) {
+                self.timezone = zone;
+            }
+        }
+        self.touch();
+    }
+
+    pub fn choose_keyboard(&mut self, layout: &str) {
+        self.keyboard = layout.to_string();
+        self.own_keyboard = true;
+        self.touch();
+    }
+
+    pub fn choose_timezone(&mut self, zone: &str) {
+        self.timezone = zone.to_string();
+        self.own_timezone = true;
         self.touch();
     }
 
@@ -108,12 +187,15 @@ impl Wizard {
     }
 
     pub fn steps(&self) -> Vec<Step> {
-        let mut steps = vec![Step::Region, Step::Disk, Step::Account];
-        if self.hardware.is_t2 {
-            steps.push(Step::Profile);
+        let mut v = vec![Step::Language, Step::Keyboard, Step::Disk, Step::Space, Step::Account, Step::Assistant];
+        if self.ai.assistant != Assistant::Off {
+            v.push(Step::Extras);
         }
-        steps.push(Step::Review);
-        steps
+        if self.hardware.nvidia.is_some() || self.hardware.is_t2 {
+            v.push(Step::Driver);
+        }
+        v.push(Step::Review);
+        v
     }
 
     fn live(&self) -> Option<&str> {
@@ -261,6 +343,31 @@ impl Wizard {
         }
     }
 
+    /// The size of a new partition in whole GiB, held to the room there is; 0 takes the
+    /// optional ones away.
+    pub fn set_gib(&mut self, role: Role, gib: u64) {
+        let (s, bytes) = (self.sizes, gib.saturating_mul(GIB));
+        let sizes = match role {
+            Role::Swap => Sizes { swap: bytes, root: 0, ..s },
+            Role::Home => Sizes { home: bytes, root: 0, ..s },
+            Role::Root => Sizes { root: bytes.max(MIN_ROOT_BYTES), ..s },
+            Role::Esp => s,
+        };
+        let sizes = sizes.fit(self.usable());
+        // Typed back to all that is left: it follows the others again.
+        let whole = Sizes { root: 0, ..sizes }.fit(self.usable()).root;
+        self.set_sizes(if role != Role::Root || sizes.root + GIB > whole { Sizes { root: 0, ..sizes } } else { sizes });
+    }
+
+    /// The sizes as they will be made.
+    pub fn fitted(&self) -> Sizes {
+        self.sizes.fit(self.usable())
+    }
+
+    pub fn reset_sizes(&mut self) {
+        self.set_sizes(Sizes::recommended(self.usable()));
+    }
+
     pub fn now_spans(&self) -> Vec<Span> {
         self.disk_info().map(layout::now).unwrap_or_default()
     }
@@ -283,12 +390,15 @@ impl Wizard {
         *target = value.to_string();
         match field {
             Field::Hostname => self.hostname_typed = true,
-            Field::Username if !self.hostname_typed => {
-                let name = self.username.trim().replace('_', "-");
-                let name = name.trim_matches('-');
-                self.hostname = if name.is_empty() { "lite".into() } else { format!("{name}-lite") };
-            }
+            // Emptied again: it follows the full name once more.
+            Field::Username => self.username_typed = !self.username.trim().is_empty(),
+            Field::FullName if !self.username_typed => self.username = username_from(&self.full_name),
             _ => {}
+        }
+        if matches!(field, Field::FullName | Field::Username) && !self.hostname_typed {
+            let name = self.username.trim().replace('_', "-");
+            let name = name.trim_matches('-');
+            self.hostname = if name.is_empty() { "lite".into() } else { format!("{name}-lite") };
         }
         self.touch();
     }
@@ -313,13 +423,13 @@ impl Wizard {
 
     pub fn step_done(&self, step: Step) -> bool {
         match step {
-            Step::Region => {
-                let ok = |v: &str, list: &[String]| !v.is_empty() && (list.is_empty() || list.iter().any(|l| l == v));
-                ok(&self.locale, &self.options.locales) && ok(&self.keyboard, &self.options.keyboards) && ok(&self.timezone, &self.options.timezones)
-            }
-            Step::Disk => self.disk_done(),
+            Step::Language => listed(&self.locale, &self.options.locales),
+            Step::Keyboard => listed(&self.keyboard, &self.options.keyboards) && listed(&self.timezone, &self.options.timezones),
+            Step::Disk => self.disk_info().is_some_and(|d| self.refused(d).is_empty()),
+            Step::Space => self.disk_done(),
             Step::Account => [Field::FullName, Field::Username, Field::Hostname, Field::Password, Field::Password2].iter().all(|f| self.problem(*f).is_none()),
-            Step::Profile => true,
+            Step::Assistant | Step::Extras => true,
+            Step::Driver => !self.nvidia || self.nvidia_license,
             Step::Review => self.ack && self.checked.as_ref().is_some_and(|c| c.ok),
         }
     }
@@ -355,6 +465,9 @@ impl Wizard {
             username: self.username.trim().to_string(),
             password: self.password.clone(),
             hostname: self.hostname.trim().to_string(),
+            ai: self.ai,
+            nvidia: self.nvidia && self.hardware.nvidia.is_some(),
+            nvidia_license: self.nvidia_license,
         })
     }
 }
@@ -379,17 +492,63 @@ mod tests {
     }
 
     #[test]
+    fn the_language_brings_its_keyboard_and_time_zone() {
+        let mut w = Wizard::new();
+        let list = |v: &[&str]| v.iter().map(|s| s.to_string()).collect();
+        w.options.keyboards = list(&["us", "it", "gb", "latam"]);
+        w.options.timezones = list(&["UTC", "Europe/Rome", "America/Mexico_City"]);
+        let zone = |c: &str| crate::probe::zone_of("IT\t+4154+01229\tEurope/Rome\nMX\t+1924-09909\tAmerica/Mexico_City\n", c);
+        w.choose_locale("it_IT.UTF-8", zone);
+        assert_eq!((w.keyboard.as_str(), w.timezone.as_str()), ("it", "Europe/Rome"));
+        w.choose_keyboard("us");
+        w.choose_locale("es_MX.UTF-8", zone);
+        assert_eq!((w.keyboard.as_str(), w.timezone.as_str()), ("us", "America/Mexico_City"));
+        assert_eq!(crate::probe::layout_for("en", "CA"), "us");
+        assert_eq!(crate::probe::layout_for("es", "MX"), "latam");
+    }
+
+    #[test]
+    fn typed_sizes_are_held_to_the_room() {
+        let mut w = wizard("pc");
+        w.set_gib(Role::Swap, 16);
+        assert_eq!(w.fitted().swap, 16 * GIB);
+        w.set_gib(Role::Root, 40);
+        assert_eq!(w.fitted().root, 40 * GIB);
+        w.set_gib(Role::Root, 9999);
+        assert_eq!(w.sizes.root, 0, "all that is left");
+        w.set_gib(Role::Home, 9999);
+        assert!(w.fitted().root >= MIN_ROOT_BYTES && !w.sizes.specs(w.usable()).is_empty());
+        w.set_gib(Role::Swap, 0);
+        assert_eq!(w.fitted().swap, 0);
+        w.reset_sizes();
+        assert_eq!(w.sizes, Sizes::recommended(w.usable()));
+    }
+
+    #[test]
+    fn nvidias_driver_needs_its_license_and_a_card() {
+        let mut w = wizard("pc");
+        assert!(w.hardware.nvidia.is_some());
+        w.nvidia = true;
+        assert!(!w.step_done(Step::Driver));
+        w.nvidia_license = true;
+        assert!(w.step_done(Step::Driver) && w.plan().unwrap().nvidia);
+        let mut w = wizard("blank");
+        w.nvidia = true;
+        assert!(!w.plan().unwrap().nvidia);
+    }
+
+    #[test]
     fn the_session_preselects_language_and_keyboard() {
         let w = wizard("pc");
         assert_eq!((w.locale.as_str(), w.keyboard.as_str()), ("it_IT.UTF-8", "it"));
-        assert!(w.step_done(Step::Region));
+        assert!(w.step_done(Step::Language) && w.step_done(Step::Keyboard));
     }
 
     #[test]
     fn defaults_lose_nothing() {
         let w = wizard("pc");
         assert_eq!((w.disk.as_deref(), w.mode), (Some("/dev/nvme0n1"), Mode::Manual));
-        assert!(w.step_done(Step::Disk));
+        assert!(w.step_done(Step::Disk) && w.step_done(Step::Space));
         assert_eq!(w.shown_disks().len(), 2, "the USB stick is hidden");
         let w = wizard("blank");
         assert_eq!((w.disk.as_deref(), w.mode), (Some("/dev/nvme0n1"), Mode::Erase));
@@ -397,7 +556,11 @@ mod tests {
         let w = wizard("mac");
         assert_eq!(w.mode, Mode::Manual);
         assert!(!w.offers(w.disk_info().unwrap(), Mode::Erase), "macOS is never erased");
-        assert_eq!(w.steps().len(), 5);
+        assert!(w.steps().contains(&Step::Driver), "a T2 Mac has a kernel to choose");
+        let mut w = wizard("blank");
+        assert!(!w.steps().contains(&Step::Driver) && w.steps().contains(&Step::Extras));
+        w.ai.assistant = Assistant::Off;
+        assert!(!w.steps().contains(&Step::Extras));
     }
 
     #[test]
@@ -435,6 +598,21 @@ mod tests {
         w.set(Field::Username, "bob");
         assert_eq!(w.hostname, "engine");
         assert!(w.problem(Field::Password).unwrap().ends_with("password.short"));
+    }
+
+    #[test]
+    fn the_username_follows_the_full_name_until_typed() {
+        let mut w = Wizard::new();
+        w.set(Field::FullName, "José María");
+        assert_eq!((w.username.as_str(), w.hostname.as_str()), ("jose", "jose-lite"));
+        w.set(Field::FullName, "Анна");
+        assert_eq!((w.username.as_str(), w.hostname.as_str()), ("", "lite"));
+        w.set(Field::Username, "ann");
+        w.set(Field::FullName, "Bob");
+        assert_eq!(w.username, "ann");
+        w.set(Field::Username, "");
+        w.set(Field::FullName, "Bob B");
+        assert_eq!(w.username, "bob");
     }
 
     #[test]

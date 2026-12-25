@@ -1,12 +1,13 @@
 # lite-installer
 
-Puts Lite on a disk from the live USB stick: language and keyboard, disk,
-account, on a T2 Mac the system version, review, progress. LiteAura's installer
-plugin and its root helper, ported.
+Puts Lite on a disk from the live USB stick, one thing a page: language,
+keyboard and time zone, disk, how to use it, account, assistant, voice and
+music, drivers (NVIDIA's cards and T2 Macs only), review, progress. LiteAura's
+installer plugin and its root helper, ported.
 
-**State:** on hold in `packaging/packages.toml`. The window, the plan's rules
-and the order of commands are tested; the engine has never written to a real
-disk, and the Lite live image does not exist yet.
+**State:** on hold in `packaging/packages.toml`. The live image is made by
+[`iso/`](../../iso) and installs itself on the blank disk of a virtual machine;
+no real computer has been installed yet.
 
 **Debian only.** It copies a Debian live system (live-boot) and sets it up with
 Debian's tools (dpkg, mkinitramfs, grub-install). There is no Fedora or Alpine
@@ -59,7 +60,20 @@ stick. `lite-installer-helper --dry-run` walks the stages without writing.
 - `/etc/polkit-1/rules.d/49-lite-live.rules`, letting the live user run
   `org.lite.installer.install` without a password. The engine removes it from
   the installed system.
-- On a T2 Mac, the Wi-Fi firmware read from macOS in `/lib/firmware/brcm`.
+- On a T2 Mac, the Wi-Fi firmware read from macOS in `/lib/firmware/brcm`
+  (`iso/overlay/usr/local/lib/lite-t2/firmware`); it is copied to the disk.
+
+## The assistant
+
+Nothing is chosen beforehand. The pages save `~/.config/lite/first-ai.json` in
+the new account ([docs/ai.md](../../docs/ai.md)); no model is downloaded during
+the installation.
+
+## NVIDIA's own driver
+
+Offered when the computer has one of its cards, off by default, and only after
+its licence (`data/nvidia-license.txt`) is accepted. It is downloaded while
+installing, so it needs the internet; without it, the open driver stays.
 
 The installed system gets the account (with `sudo`), locale, keyboard, time
 zone, host name, Lite's login screen through greetd, new machine id and SSH

@@ -4016,15 +4016,18 @@ dependencies = [
 name = "lite-installer"
 version = "0.1.0"
 dependencies = [
+ "lite-ai",
  "lite-core",
  "lite-installer-core",
  "lite-ui",
+ "lite-voice",
 ]
 
 [[package]]
 name = "lite-installer-core"
 version = "0.1.0"
 dependencies = [
+ "lite-ai",
  "serde",
  "serde_json",
 ]
@@ -4496,7 +4499,7 @@ dependencies = [
 
 [[package]]
 name = "lite-settings"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "libc",
  "lite-ai",

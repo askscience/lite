@@ -1,0 +1,82 @@
+#!/bin/bash
+# Wi-Fi and Bluetooth firmware for Macs with the T2 chip, taken from this Mac's own macOS.
+#
+# Apple's firmware is proprietary, so neither the image nor a package of Lite carries it.
+# On a T2 Mac without it this reads it, early at boot, from
+#   1. macOS on the internal disk (APFS, mounted read-only);
+#   2. a copy on the EFI partition (firmware-raw.tar.gz, made in macOS by
+#      `get-apple-firmware copy_to_efi`).
+# The Python part of get-apple-firmware (apple-firmware-script, from the T2 repository; MIT,
+# from Asahi Linux) gives the files their Linux names; its own command for that only runs in
+# macOS, so the part is taken out of the script. In the live session they are in memory:
+# the installer copies them to the disk, so macOS may be erased. On the installed system
+# this ends at once when they are there.
+#
+# To see what it did: journalctl -u lite-t2-firmware
+set -u
+FW=${LITE_T2_FIRMWARE:-/lib/firmware/brcm}
+RENAME=/usr/libexec/get-apple-firmware
+
+t2() {
+    local d
+    [ -z "${LITE_T2_TEST:-}" ] || return 0
+    for d in /sys/bus/pci/devices/*; do
+        case "$(cat "$d/vendor" "$d/device" 2>/dev/null | tr '\n' ' ')" in
+            "0x106b 0x1801 "|"0x106b 0x1802 "|"0x106b 0x1803 ") return 0 ;;
+        esac
+    done
+    return 1
+}
+t2 || exit 0
+if compgen -G "$FW/brcmfmac*apple*" >/dev/null; then echo "already there"; exit 0; fi
+[ -r "$RENAME" ] || { echo "$RENAME is missing"; exit 0; }
+
+WORK=$(mktemp -d)
+MNT=$WORK/mnt
+mkdir "$MNT"
+trap 'umount "$MNT" 2>/dev/null; rm -rf "$WORK"' EXIT
+sed -n "/^python3 - \"\$@\" <<'EOF'\$/,/^EOF\$/p" "$RENAME" | sed '1d;$d' > "$WORK/rename.py"
+[ -s "$WORK/rename.py" ] || { echo "$RENAME has changed: its renamer was not found"; exit 0; }
+
+# take FOLDER: with wifi/ and bluetooth/ in it, as macOS keeps them.
+take() {
+    python3 "$WORK/rename.py" "$1" "$WORK/firmware.tar" && [ -s "$WORK/firmware.tar" ] || return 1
+    mkdir -p "$FW" && tar -xC "$FW" -f "$WORK/firmware.tar"
+}
+
+from_macos() {
+    local dev vol
+    modprobe apfs || { echo "no APFS driver for the kernel $(uname -r)"; return 1; }
+    for dev in $(lsblk -rno PATH,FSTYPE | awk '$2 == "apfs" {print $1}'); do
+        for vol in 0 1 2 3 4 5 6 7; do
+            mount -t apfs -o "ro,vol=$vol" "$dev" "$MNT" 2>/dev/null || continue
+            if [ -d "$MNT/usr/share/firmware/wifi" ] && take "$MNT/usr/share/firmware"; then
+                echo "taken from macOS on $dev, volume $vol"
+                umount "$MNT"
+                return 0
+            fi
+            umount "$MNT"
+        done
+    done
+    return 1
+}
+
+from_copy() {
+    local dev
+    for dev in $(lsblk -rno PATH,FSTYPE | awk '$2 == "vfat" {print $1}'); do
+        mount -o ro "$dev" "$MNT" 2>/dev/null || continue
+        if [ -s "$MNT/firmware-raw.tar.gz" ] && mkdir -p "$WORK/raw" \
+            && tar --warning=no-unknown-keyword -xzf "$MNT/firmware-raw.tar.gz" -C "$WORK/raw" && take "$WORK/raw"; then
+            echo "taken from the copy on $dev"
+            umount "$MNT"
+            return 0
+        fi
+        umount "$MNT"
+    done
+    return 1
+}
+
+from_macos || from_copy || { echo "neither macOS nor a copy found: Wi-Fi and Bluetooth stay off until get-apple-firmware is run"; exit 0; }
+for m in brcmfmac_wcc brcmfmac hci_bcm4377; do modprobe -r $m 2>/dev/null; done
+for m in brcmfmac hci_bcm4377; do modprobe $m 2>/dev/null; done
+exit 0

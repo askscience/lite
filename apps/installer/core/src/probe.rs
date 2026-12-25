@@ -161,7 +161,10 @@ pub fn probe() -> Result<ProbeResponse, String> {
 }
 
 pub fn hardware() -> HardwareInfo {
+    let (nvidia, hybrid) = graphics();
     HardwareInfo {
+        nvidia,
+        hybrid,
         vendor: read("/sys/class/dmi/id/sys_vendor"),
         product: read("/sys/class/dmi/id/product_name"),
         board: read("/sys/class/dmi/id/board_name"),
@@ -172,6 +175,27 @@ pub fn hardware() -> HardwareInfo {
         uefi: Path::new("/sys/firmware/efi").exists(),
         live_medium: live_medium_device(),
     }
+}
+
+/// The NVIDIA card, and whether another one draws beside it.
+fn graphics() -> (Option<String>, bool) {
+    let cards: Vec<(String, String)> = fs::read_dir("/sys/bus/pci/devices")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| read(e.path().join("class")).starts_with("0x03"))
+        .map(|e| (read(e.path().join("vendor")), e.file_name().to_string_lossy().into_owned()))
+        .collect();
+    let nvidia = cards.iter().find(|c| c.0 == "0x10de").map(|(_, slot)| output("lspci", &["-s", slot]).and_then(|l| card_name(&l)).unwrap_or_else(|| "NVIDIA".into()));
+    let hybrid = nvidia.is_some() && cards.iter().any(|c| c.0 != "0x10de");
+    (nvidia, hybrid)
+}
+
+/// The name of a card in a line of `lspci`: what people call it is in brackets.
+pub fn card_name(line: &str) -> Option<String> {
+    let name = line.lines().next()?.split_once(": ")?.1.split(" (rev").next()?.trim();
+    let short = name.rsplit_once('[').and_then(|(_, n)| n.split_once(']')).map(|(n, _)| format!("NVIDIA {n}"));
+    Some(short.unwrap_or_else(|| name.to_string())).filter(|n| !n.is_empty())
 }
 
 /// The Apple T2 bridge on the PCI bus.
@@ -254,6 +278,48 @@ pub fn system_options() -> SystemOptions {
     }
 }
 
+/// The language and the country of a locale: `it_IT.UTF-8` is `it` and `IT`.
+pub fn locale_parts(locale: &str) -> Option<(&str, &str)> {
+    locale.split(['.', '@']).next()?.split_once('_')
+}
+
+/// The keyboard layout most used with a language in a country.
+pub fn layout_for(language: &str, country: &str) -> String {
+    match (language, country) {
+        ("en", "GB") => "gb",
+        ("en", "IE") => "ie",
+        ("en", _) => "us",
+        ("es", c) if c != "ES" => "latam",
+        ("ar", _) => "ara",
+        _ => return country.to_lowercase(),
+    }
+    .to_string()
+}
+
+/// The first time zone of a country in the text of `zone.tab`: the most populous.
+pub fn zone_of(table: &str, country: &str) -> Option<String> {
+    table.lines().filter(|l| !l.starts_with('#')).map(|l| l.split('\t')).find_map(|mut l| (l.next() == Some(country)).then(|| l.nth(1)).flatten()).map(str::to_string)
+}
+
+/// "Italian (Italy)" for it_IT.UTF-8, as glibc's own description of the locale names it.
+pub fn locale_name(locale: &str) -> Option<String> {
+    let (name, _) = locale.split_once('.').unwrap_or((locale, ""));
+    let safe = !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || "_@".contains(c));
+    locale_title(&fs::read_to_string(Path::new("/usr/share/i18n/locales").join(name)).ok().filter(|_| safe)?)
+}
+
+fn locale_title(text: &str) -> Option<String> {
+    let field = |key: &str| {
+        let value = text.lines().find_map(|l| l.strip_prefix(key).filter(|r| r.starts_with([' ', '\t'])))?.trim().trim_matches('"');
+        (!value.is_empty()).then(|| value.to_string())
+    };
+    let language = field("language")?;
+    Some(match field("territory") {
+        Some(place) => format!("{language} ({place})"),
+        None => language,
+    })
+}
+
 /// Checks `plan` against a fresh probe. Everything refused here is refused
 /// whatever the window showed.
 pub fn validate(plan: &InstallPlan, probe: &ProbeResponse) -> ValidationResult {
@@ -300,6 +366,9 @@ pub fn validate(plan: &InstallPlan, probe: &ProbeResponse) -> ValidationResult {
             None => errors.push("the chosen free space is no longer available; refresh the disk list".into()),
         },
     }
+    if plan.nvidia && probe.hardware.nvidia.is_none() {
+        errors.push("the NVIDIA driver was asked for on a machine without an NVIDIA card".into());
+    }
     if plan.is_t2() && !probe.hardware.is_t2 {
         errors.push("the T2 profile was requested on a machine without the T2 chip".into());
     }
@@ -317,6 +386,13 @@ mod tests {
         assert_eq!(t.starts.get(&1), Some(&1_048_576));
         assert_eq!(t.free.len(), 1, "alignment slivers are left out");
         assert_eq!(t.free[0].start_bytes, 537_919_488);
+    }
+
+    #[test]
+    fn cards_are_called_what_people_call_them() {
+        assert_eq!(card_name("01:00.0 VGA compatible controller: NVIDIA Corporation AD107M [GeForce RTX 4060 Max-Q / Mobile] (rev a1)").as_deref(), Some("NVIDIA GeForce RTX 4060 Max-Q / Mobile"));
+        assert_eq!(card_name("01:00.0 3D controller: NVIDIA Corporation Device 2d04 (rev a1)").as_deref(), Some("NVIDIA Corporation Device 2d04"));
+        assert_eq!(card_name(""), None);
     }
 
     #[test]

@@ -18,14 +18,30 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use crate::plan::*;
 
 /// The stages of an install and the percentage each starts at.
-pub const STAGES: [(&str, u8); 7] = [("prepare", 3), ("partition", 10), ("format", 22), ("unpack", 35), ("configure", 72), ("bootloader", 88), ("finish", 96)];
+/// `driver` only when NVIDIA's is asked for.
+pub const STAGES: [(&str, u8); 8] = [("prepare", 3), ("partition", 10), ("format", 22), ("unpack", 35), ("configure", 72), ("driver", 78), ("bootloader", 88), ("finish", 96)];
 
 /// Packages of the live session that the installed system must not keep.
 const LIVE_PACKAGES: &[&str] = &["live-boot", "live-boot-initramfs-tools", "live-boot-doc", "live-config", "live-config-systemd", "live-tools", "lite-installer"];
 /// The account's groups besides `sudo` (the only one it cannot do without).
 const GROUPS: &[&str] = &["video", "audio", "input", "netdev", "bluetooth", "lpadmin", "scanner"];
-/// The polkit rule the live image gives its user (README).
-const LIVE_RULE: &str = "etc/polkit-1/rules.d/49-lite-live.rules";
+/// What the live image adds for its own session (iso/overlay): the rule that lets its
+/// user install without a password, how it signs in, live-config's answers.
+const LIVE_FILES: &[&str] = &["etc/polkit-1/rules.d/49-lite-live.rules", "usr/local/lib/lite-live/session", "usr/local/lib/lite-live", "etc/live/config.conf", "etc/live"];
+/// What the live image adds for Macs with the T2 chip (iso/t2.list, iso/overlay), off again
+/// on any other computer.
+const T2_PACKAGES: &[&str] = &["linux-t2-lts", "apfs-dkms", "apple-firmware-script", "tiny-dfr", "t2fanrd", "apple-t2-audio-config"];
+const T2_FILES: &[&str] = &[
+    "etc/apt/sources.list.d/t2.list",
+    "usr/share/keyrings/t2-ubuntu-repo.gpg",
+    "usr/share/initramfs-tools/modules.d/lite-t2",
+    "etc/systemd/system/multi-user.target.wants/lite-t2-firmware.service",
+    "etc/systemd/system/lite-t2-firmware.service",
+    "usr/local/lib/lite-t2/firmware",
+    "usr/local/lib/lite-t2",
+];
+const NVIDIA_SOURCES: &str = "etc/apt/sources.list.d/nvidia.list";
+const NVIDIA_OPTIONS: &str = "etc/modprobe.d/lite-nvidia.conf";
 const LIVE_FIRMWARE: &str = "lib/firmware/brcm";
 
 pub trait System {
@@ -115,7 +131,7 @@ impl Drop for Cleanup<'_> {
 /// Installs `plan`, which the caller has checked against a fresh probe.
 /// Cancelling is honoured between stages; once partitioning starts the disk is
 /// changed either way.
-pub fn apply(plan: &InstallPlan, system: &mut dyn System, paths: &Paths, cancel: &AtomicBool, progress: &mut dyn FnMut(&str, u8)) -> Result<(), String> {
+pub fn apply(plan: &InstallPlan, system: &mut dyn System, paths: &Paths, cancel: &AtomicBool, progress: &mut dyn FnMut(&str, u8)) -> Result<Option<String>, String> {
     let mut stage = |name: &str| {
         if cancel.load(Ordering::SeqCst) {
             return Err("cancelled".to_string());
@@ -186,13 +202,82 @@ pub fn apply(plan: &InstallPlan, system: &mut dyn System, paths: &Paths, cancel:
     let _ = cleanup.mount(&["-t", "efivarfs", "efivarfs"], &target.join("sys/firmware/efi/efivars"));
     configure(plan, cleanup.system, paths)?;
 
+    // Without it the computer still works, on the open driver: no reason to stop.
+    let mut warning = None;
+    if plan.nvidia {
+        stage("driver")?;
+        warning = nvidia(cleanup.system, paths).err();
+    }
+
     stage("bootloader")?;
     bootloader(plan, cleanup.system, &target)?;
 
     stage("finish")?;
     cleanup.system.run("sync", &[], None)?;
     drop(cleanup);
-    Ok(())
+    Ok(warning)
+}
+
+/// NVIDIA's driver from Debian, over the live session's network. When anything fails
+/// what was put in is taken out again.
+fn nvidia(system: &mut dyn System, paths: &Paths) -> Result<(), String> {
+    let target = paths.target.as_path();
+    let root = target.to_string_lossy().into_owned();
+    let mut chroot = |args: &[&str]| {
+        let mut all = vec![root.as_str()];
+        all.extend_from_slice(args);
+        system.run("chroot", &all, None)
+    };
+    let (resolv, kept) = (target.join("etc/resolv.conf"), target.join("etc/resolv.conf.lite"));
+    let had = fs::rename(&resolv, &kept).is_ok();
+    // The names of the live session's network, and no service started meanwhile.
+    let names = fs::read_to_string(paths.root.join("etc/resolv.conf")).unwrap_or_default();
+    let release = fs::read_to_string(target.join("etc/os-release")).unwrap_or_default();
+    let suite = release.lines().find_map(|l| l.strip_prefix("VERSION_CODENAME=")).unwrap_or("trixie").trim_matches('"');
+    let mut work = || -> Result<(), String> {
+        write(target, "etc/resolv.conf", &names)?;
+        write(target, "usr/sbin/policy-rc.d", "#!/bin/sh\nexit 101\n")?;
+        let _ = fs::set_permissions(target.join("usr/sbin/policy-rc.d"), fs::Permissions::from_mode(0o755));
+        write(target, NVIDIA_SOURCES, &format!("deb http://deb.debian.org/debian {suite} contrib non-free\ndeb http://deb.debian.org/debian {suite}-updates contrib non-free\n"))?;
+        chroot(&["apt-get", "-q", "-o", "Acquire::Retries=3", "update"])?;
+        chroot(&["apt-get", "-q", "-y", "install", "--no-install-recommends", "nvidia-detect"])?;
+        // A card older or newer than this driver would be left without a picture.
+        let advice = chroot(&["nvidia-detect"])?;
+        if !advice.lines().any(|l| l.trim() == "nvidia-driver") {
+            return Err(format!("Debian's driver does not cover this card: {}", advice.lines().last().unwrap_or("").trim()));
+        }
+        // The kernel with its headers: newer ones may be out since the image was made.
+        write(target, NVIDIA_OPTIONS, "options nvidia-drm modeset=1 fbdev=1\n")?;
+        chroot(&["apt-get", "-q", "-y", "install", "linux-image-amd64", "linux-headers-amd64", "nvidia-driver", "nvidia-smi", "libcuda1"])?;
+        let built = chroot(&["dkms", "status"])?;
+        if !built.lines().any(|l| l.contains("nvidia") && l.contains("installed")) {
+            return Err(format!("the driver was not built for this kernel: {built}"));
+        }
+        chroot(&["update-initramfs", "-u", "-k", "all"]).map(drop)
+    };
+    let done = work();
+    if done.is_err() {
+        let _ = chroot(&["apt-get", "-q", "-y", "purge", "nvidia-driver", "nvidia-kernel-dkms", "nvidia-kernel-common", "nvidia-alternative", "nvidia-detect"]);
+        let _ = fs::remove_file(target.join(NVIDIA_OPTIONS));
+        let _ = fs::remove_file(target.join(NVIDIA_SOURCES));
+        let _ = chroot(&["update-initramfs", "-u", "-k", "all"]);
+    }
+    let _ = chroot(&["apt-get", "clean"]);
+    let _ = fs::remove_file(target.join("usr/sbin/policy-rc.d"));
+    let _ = fs::remove_file(&resolv);
+    if had {
+        let _ = fs::rename(&kept, &resolv);
+    }
+    done
+}
+
+/// What the first sign-in finds, where lite-ai and lite-voice read it.
+fn assistant_files(ai: First) -> Vec<(&'static str, String)> {
+    if ai.assistant == Assistant::Off {
+        return vec![("ai.json", "{\"enabled\":false}\n".into()), ("voice.json", "{\"stt\":\"off\",\"tts\":\"off\"}\n".into())];
+    }
+    let text = serde_json::to_string(&ai).unwrap_or_default();
+    if ai.waits() { vec![(lite_ai::first::FILE, text)] } else { Vec::new() }
 }
 
 /// Partition numbers on a disk now.
@@ -296,8 +381,7 @@ fn unwanted(installed: &str, t2: bool) -> Vec<String> {
         .lines()
         .filter(|p| {
             let kernel = p.starts_with("linux-image-") || p.starts_with("linux-headers-");
-            // The T2 kernel's own meta packages and versioned ones.
-            let t2_package = *p == "linux-t2" || (kernel && p.contains("-t2"));
+            let t2_package = T2_PACKAGES.contains(p) || (kernel && p.contains("-t2"));
             LIVE_PACKAGES.contains(p) || if t2 { kernel && !p.contains("-t2") } else { t2_package }
         })
         .map(str::to_string)
@@ -328,6 +412,17 @@ fn configure(plan: &InstallPlan, system: &mut dyn System, paths: &Paths) -> Resu
     }
     chroot(system, &["chpasswd"], Some(&format!("{}:{}\n", plan.username, plan.password)))?;
 
+    let files = assistant_files(plan.ai);
+    for (name, text) in &files {
+        let file = format!("home/{}/.config/lite/{name}", plan.username);
+        write(target, &file, text)?;
+        let _ = fs::set_permissions(target.join(&file), fs::Permissions::from_mode(0o600));
+    }
+    if !files.is_empty() {
+        let owner = format!("{0}:{0}", plan.username);
+        chroot(system, &["chown", "-R", &owner, &format!("/home/{}/.config", plan.username)], None)?;
+    }
+
     write(target, "etc/default/locale", &format!("LANG={}\n", plan.locale))?;
     write(target, "etc/locale.conf", &format!("LANG={}\n", plan.locale))?;
     let mut gen = fs::read_to_string(target.join("etc/locale.gen")).unwrap_or_default();
@@ -347,9 +442,13 @@ fn configure(plan: &InstallPlan, system: &mut dyn System, paths: &Paths) -> Resu
     write(target, "etc/greetd/config.toml", "[terminal]\nvt = 7\n\n[default_session]\ncommand = \"lite-greeter\"\nuser = \"_greetd\"\n")?;
     chroot(system, &["systemctl", "enable", "--force", "greetd.service"], None)?;
     chroot(system, &["systemctl", "set-default", "graphical.target"], None)?;
-    let _ = fs::remove_file(target.join(LIVE_RULE));
-
     let t2 = plan.is_t2();
+    for file in LIVE_FILES.iter().chain(if t2 { &[] } else { T2_FILES }) {
+        let path = target.join(file);
+        // A folder only once it is empty.
+        let _ = if path.is_dir() { fs::remove_dir(&path) } else { fs::remove_file(&path) };
+    }
+
     // Keep both flavours rather than none when the image lacks the chosen one.
     let version = kernels(target, t2).pop();
     let installed = chroot(system, &["dpkg-query", "-W", "-f", "${Package}\\n"], None)?;
@@ -359,6 +458,10 @@ fn configure(plan: &InstallPlan, system: &mut dyn System, paths: &Paths) -> Resu
         let mut args = vec!["dpkg", "--purge"];
         args.extend(purge.iter().map(String::as_str));
         chroot(system, &args, None)?;
+    }
+    if purge.iter().any(|p| T2_PACKAGES.contains(&p.as_str())) {
+        // What only they needed: the compiler that made their driver. Nothing breaks if it stays.
+        let _ = chroot(system, &["apt-get", "autoremove", "--purge", "-y"], None);
     }
 
     // Identity of the live image: the installed system makes its own.

@@ -38,9 +38,16 @@ pub struct HardwareInfo {
     /// (read from this Mac's macOS; never shipped).
     pub wireless_firmware: bool,
     pub uefi: bool,
+    /// The model of an NVIDIA card, when there is one.
+    pub nvidia: Option<String>,
+    /// Another card draws too (a laptop).
+    pub hybrid: bool,
     /// Device behind `/run/live/medium`.
     pub live_medium: Option<String>,
 }
+
+/// The AI the new account starts with. All of it can be changed later in Settings.
+pub use lite_ai::first::{Assistant, First};
 
 /// One `lsblk` node: a whole disk, its partitions in `children`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -312,6 +319,10 @@ pub struct InstallPlan {
     pub username: String,
     pub password: String,
     pub hostname: String,
+    pub ai: First,
+    /// NVIDIA's own driver, downloaded from Debian. Needs `nvidia_license`.
+    pub nvidia: bool,
+    pub nvidia_license: bool,
 }
 
 impl InstallPlan {
@@ -375,6 +386,9 @@ impl InstallPlan {
                     None => errors.push("manual mode requires the chosen free space".into()),
                 }
             }
+        }
+        if self.nvidia && !self.nvidia_license {
+            errors.push("the NVIDIA driver license must be accepted".into());
         }
         for (name, value) in [("locale", &self.locale), ("keyboard", &self.keyboard), ("timezone", &self.timezone), ("full name", &self.full_name), ("username", &self.username), ("hostname", &self.hostname)] {
             if value.trim().is_empty() {
@@ -530,6 +544,8 @@ pub struct JobStatus {
     pub done: bool,
     pub success: bool,
     pub error: Option<String>,
+    /// The system is installed, but not NVIDIA's driver.
+    pub no_driver: bool,
     pub log: Vec<String>,
 }
 

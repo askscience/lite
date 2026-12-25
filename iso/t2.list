@@ -1,0 +1,5 @@
+# For Intel Macs with the T2 chip, from the T2 repository (iso/t2-ubuntu-repo.gpg): their
+# kernel (the long-term one: the newest may come before the APFS driver knows it) with its headers, the driver that reads the disk of macOS, the program that renames
+# Apple's Wi-Fi firmware, the Touch Bar, the fans, the sound card's profile. The installer
+# takes all of it off again on any other computer (T2_PACKAGES in its engine.rs).
+linux-t2-lts apfs-dkms apple-firmware-script tiny-dfr t2fanrd apple-t2-audio-config

@@ -231,6 +231,9 @@ share daemon quits at once when file sharing is off; when it is on it holds only
 a small gate on the share port and starts Gokapi on the first request (see
 [apps/files/README.md](../apps/files/README.md#share-links)). Without it, the
 links answer only after Files has shared or listed links in the session.
+When NVIDIA's own driver is loaded, `lite-session` and `lite-greeter` start sway
+with `--unsupported-gpu`, without which it refuses to run on it.
+
 `lite-settings --tailscale-daemon` keeps Lite's private Tailscale running
 when the user started it in Settings > Tailscale (it supervises a user-level
 `tailscaled`, see [tailscale/README.md](../tailscale/README.md)); it quits at

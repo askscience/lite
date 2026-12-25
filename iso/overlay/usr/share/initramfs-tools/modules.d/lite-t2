@@ -1,0 +1,6 @@
+# What the kernel of a T2 Mac needs before the disk is there: the bridge to the T2 chip
+# (its name depends on the version; those a kernel does not have are passed over).
+t2bce_dma
+t2bce_core
+t2bce_vhci
+apple_bce

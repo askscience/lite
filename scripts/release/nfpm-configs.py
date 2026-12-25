@@ -229,7 +229,7 @@ def main():
 
     spec = tomllib.loads((ROOT / "packaging/packages.toml").read_text())
     system, defaults, pkgs = spec["system"], spec.get("defaults", {}), spec["package"]
-    apps = [a for a in app_packages() if not pkgs.get(a, {}).get("hold")]
+    apps = [a for a in app_packages() if not pkgs.get(a, {}).get("hold") or a in (args.only or [])]
     extras = sorted(EXTRA_PROGRAMS)
     unknown = set(pkgs) - set(app_packages()) - set(extras) - set(PER_FORMAT) - {LIBRARY, "lite-session", "lite-icons", "lite-archive-keyring", "lite-desktop"}
     if unknown:

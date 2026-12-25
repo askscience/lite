@@ -266,6 +266,15 @@ Whisper, Piper and GPU engines are in [voice.md](voice.md). A remote voice
 names a saved setup (or the chat's own service) in `voice.json`; the URL and
 key stay in `ai.json`.
 
+## The choice made while installing
+
+lite-installer writes `~/.config/lite/first-ai.json` (`lite_ai::first`): who
+answers (Ollama, an online service, nobody), and whether to have speech
+recognition, spoken answers and songs. The session runs `lite-settings
+first-ai` while that file exists: it waits for the internet, starts the
+downloads as the page's own buttons do, opens Settings › Assistant and removes
+the file. For "No AI" the installer writes the assistant and the voice off itself.
+
 ## Images (not in Lite)
 
 LiteAura downloads Z-Image and Qwen-Image for `sd-cli`. Nothing in Lite makes
