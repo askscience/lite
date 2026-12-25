@@ -38,6 +38,25 @@ fn wav() -> Vec<u8> {
     w
 }
 
+/// The whole request: closing with a part of it unread resets the connection, and the
+/// answer is lost with it.
+fn request(c: &mut std::net::TcpStream) -> String {
+    let (mut raw, mut part) = (Vec::new(), [0u8; 4096]);
+    loop {
+        let text = String::from_utf8_lossy(&raw);
+        if let Some((head, body)) = text.split_once("\r\n\r\n") {
+            let long = head.lines().filter_map(|l| l.split_once(':')).find(|(k, _)| k.eq_ignore_ascii_case("content-length"));
+            if body.len() >= long.and_then(|(_, v)| v.trim().parse().ok()).unwrap_or(0) {
+                return text.into_owned();
+            }
+        }
+        match c.read(&mut part) {
+            Ok(n) if n > 0 => raw.extend_from_slice(&part[..n]),
+            _ => return String::from_utf8_lossy(&raw).into_owned(),
+        }
+    }
+}
+
 fn fake() -> Fake {
     let l = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", l.local_addr().unwrap());
@@ -45,23 +64,26 @@ fn fake() -> Fake {
     let (s, r) = (seen.clone(), ready.clone());
     std::thread::spawn(move || {
         for mut c in l.incoming().flatten() {
-            let mut raw = vec![0u8; 65536];
-            let n = c.read(&mut raw).unwrap_or(0);
-            let head = String::from_utf8_lossy(&raw[..n]).to_string();
-            let line = head.lines().next().unwrap_or("").to_string();
-            assert!(head.contains(&format!("Authorization: Bearer {KEY}")));
-            s.lock().unwrap().push(line.clone());
-            let body = if line.contains("result=1") {
-                wav()
-            } else if line.starts_with("POST /yue2/synth") {
-                br#"{"id":"5"}"#.to_vec()
-            } else if r.load(Ordering::SeqCst) {
-                br#"{"status":"done"}"#.to_vec()
-            } else {
-                br#"{"status":"running"}"#.to_vec()
-            };
-            let _ = write!(c, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", body.len());
-            let _ = c.write_all(&body);
+            let (s, r) = (s.clone(), r.clone());
+            // Each on its own: a connection that says nothing holds up no other.
+            std::thread::spawn(move || {
+                let head = request(&mut c);
+                let line = head.lines().next().unwrap_or("").to_string();
+                assert!(head.contains(&format!("Authorization: Bearer {KEY}")), "{line}");
+                s.lock().unwrap().push(line.clone());
+                let body = if line.contains("result=1") {
+                    wav()
+                } else if line.starts_with("POST /yue2/synth") {
+                    br#"{"id":"5"}"#.to_vec()
+                } else if r.load(Ordering::SeqCst) {
+                    br#"{"status":"done"}"#.to_vec()
+                } else {
+                    br#"{"status":"running"}"#.to_vec()
+                };
+                let mut answer = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", body.len()).into_bytes();
+                answer.extend_from_slice(&body);
+                let _ = c.write_all(&answer);
+            });
         }
     });
     Fake { url, seen, ready }
@@ -107,6 +129,19 @@ fn until(what: &str, mut f: impl FnMut() -> bool) {
     }
 }
 
+/// Waits for the service's ticket in the job's file; else says how far it got.
+fn ticket(file: &std::path::Path, f: &Fake) {
+    let end = Instant::now() + Duration::from_secs(40);
+    loop {
+        let text = std::fs::read_to_string(file).unwrap();
+        if text.contains("\"ticket\": {") {
+            return;
+        }
+        assert!(Instant::now() < end, "no ticket; the server heard {:?}; the job: {text}", f.seen.lock().unwrap());
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 fn done(mut p: Child) -> i32 {
     until("the process ends", || p.try_wait().unwrap().is_some());
     p.wait().unwrap().code().unwrap_or(-1)
@@ -118,7 +153,7 @@ fn a_song_is_written_with_the_window_closed() {
     let (d, id) = setup("song-closed", &f.url);
     let file = job(&d, &id, json!({}));
     let p = run(&d, &["--song-job", "j1"]).spawn().unwrap();
-    until("the ticket is kept", || std::fs::read_to_string(&file).unwrap().contains("\"ticket\": {"));
+    ticket(&file, &f);
     let text = std::fs::read_to_string(&file).unwrap();
     assert!(!text.contains(KEY));
     // Started twice, it is still written once.
@@ -153,7 +188,7 @@ fn a_stop_reaches_the_server() {
     let (d, id) = setup("song-stop", &f.url);
     let file = job(&d, &id, json!({}));
     let p = run(&d, &["--song-job", "j1"]).spawn().unwrap();
-    until("it is asked", || std::fs::read_to_string(&file).unwrap().contains("\"ticket\": {"));
+    ticket(&file, &f);
     // SAFETY: a signal to the child started above.
     unsafe { libc::kill(p.id() as i32, libc::SIGTERM) };
     assert_eq!(done(p), 0);
