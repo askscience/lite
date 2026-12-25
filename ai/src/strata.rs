@@ -16,8 +16,7 @@
 //! - offers every quantization of the model that is there ([`Ctx::variants`]:
 //!   Q4, Q3, Q2 side by side in one folder), one server that is started again
 //!   with the one a request asks for;
-//! - installs both on Debian 13 ([`crate::strata_install`]); elsewhere says there is no
-//!   ready-made engine. It never builds Strata.
+//! - installs both ([`crate::strata_install`]). It never builds Strata.
 //!
 //! The server listens on `127.0.0.1:8092` (LiteAura's port), starts unloaded
 //! (`--lazy`): the model loads with the first request and unloads after the
@@ -79,6 +78,7 @@ impl Ctx {
         let env = |k: &str| std::env::var(k).ok().filter(|v| !v.trim().is_empty());
         let data = env("LITE_STRATA_DATA").map(PathBuf::from).unwrap_or_else(|| crate::paths::data_dir("strata"));
         let mut engines: Vec<PathBuf> = env("LITE_STRATA_DIR").map(|v| vec![PathBuf::from(v)]).unwrap_or_default();
+        engines.push(data.join("engine"));
         engines.push(PathBuf::from("/usr/lib/liteaura-strata"));
         // A build of the user's own, with its models beside it.
         let own = crate::paths::home().join("strata");
@@ -106,6 +106,12 @@ impl Ctx {
     /// The first folder with a complete engine.
     pub fn engine(&self) -> Option<PathBuf> {
         self.engines.iter().find(|d| program(d).is_some() && d.join("terminal/serve/server.py").is_file()).cloned()
+    }
+
+    /// The Python of an engine: the one beside it (Lite's archive, a build of the user's
+    /// own), else the system's.
+    pub fn python_of(&self, engine: &Path) -> PathBuf {
+        Some(engine.join(".venv-tools/bin/python")).filter(|p| p.is_file()).unwrap_or_else(|| self.python.clone())
     }
 
     /// The quantizations there are, the largest first, one of each.
@@ -384,9 +390,7 @@ pub fn start(ctx: &Ctx, idle_minutes: u32, name: &str) -> Result<(), String> {
     crate::paths::write_private(&ctx.config(), cfg.to_string().as_bytes()).map_err(|e| e.to_string())?;
     let log = std::fs::OpenOptions::new().create(true).append(true).open(ctx.data.join("server.log")).map_err(|e| e.to_string())?;
     let log2 = log.try_clone().map_err(|e| e.to_string())?;
-    // A build of the user's own has its Python packages beside it.
-    let python = Some(engine.join(".venv-tools/bin/python")).filter(|p| p.is_file()).unwrap_or_else(|| ctx.python.clone());
-    let mut cmd = Command::new(python);
+    let mut cmd = Command::new(ctx.python_of(&engine));
     cmd.current_dir(engine.join("terminal"))
         .env("PYTHONDONTWRITEBYTECODE", "1")
         .args(["-m", "serve.server", "--engine", "strata", "--config"])
@@ -494,7 +498,7 @@ pub fn status(ctx: &Ctx) -> Status {
         server,
         base_url: base_url(),
         model: MODEL_NAME,
-        portable: crate::strata_install::offered(&ctx.sys_root),
+        portable: crate::strata_install::offered(),
     }
 }
 
@@ -584,7 +588,7 @@ mod tests {
         w(m.join(PROFILE), "x");
         w(m.join(SHARD2), "abcd");
         let st = status(&c);
-        assert!(st.relevant() && st.ready() && !st.portable);
+        assert!(st.relevant() && st.ready());
         assert_eq!(st.model_dir, Some(m.clone()));
         let v = c.variants();
         assert_eq!((v.len(), v[0].name.as_str(), v[0].shard2.clone()), (1, MODEL_NAME, m.join(SHARD2)));

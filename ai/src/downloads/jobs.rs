@@ -88,8 +88,6 @@ pub enum Phase {
     Download,
     Check,
     Unpack,
-    /// A system package, the password included.
-    Package,
     /// Its step is in [`Job::file`].
     Convert,
 }
@@ -103,8 +101,8 @@ pub struct Job {
     /// What the page calls it.
     pub title: String,
     pub items: Vec<Item>,
-    /// The local model: its engine's package first, and the chat's model at the end.
-    pub engine: bool,
+    /// The chat uses the local model once it is there.
+    pub chat: bool,
     pub state: State,
     pub phase: Phase,
     /// Bytes on the disk of all its files.
@@ -357,11 +355,6 @@ mod work {
         fn work(&self, job: &Job, patience: Patience) -> Result<(), Fail> {
             let client = fetch::client()?;
             let stop = || self.order.load(Ordering::SeqCst) != GO;
-            if job.engine {
-                self.change(&job.id, |j| j.phase = Phase::Package);
-                crate::strata_install::package().map_err(|e| (Failure::Engine, e))?;
-                self.change(&job.id, |j| j.phase = Phase::Download);
-            }
             // The whole of it must fit, not each file alone.
             let missing: u64 = job.items.iter().filter(|i| !i.ready).map(|i| i.want.size.saturating_sub(fetch::have(&i.want))).sum();
             // A conversion writes its file again.
@@ -425,7 +418,7 @@ mod work {
                     }
                 });
             }
-            if job.engine {
+            if job.chat {
                 crate::strata_install::done().map_err(|e| (Failure::Engine, e))?;
             }
             Ok(())

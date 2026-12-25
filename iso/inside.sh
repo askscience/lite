@@ -4,6 +4,9 @@ set -eu
 export DEBIAN_FRONTEND=noninteractive LC_ALL=C
 MIRROR=http://deb.debian.org/debian
 R=/work/rootfs
+# On the cache's disk (some 6 GB), left empty.
+rm -rf --one-file-system /work/*
+trap 'rm -rf --one-file-system /work/* 2>/dev/null' EXIT
 say() { printf '\n== %s ==\n' "$*"; }
 
 say "tools"

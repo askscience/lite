@@ -246,18 +246,14 @@ LiteAura's hardware reasons when it cannot run (VRAM, RAM, disk).
   before that, "Use it" and "Start now" take the one picked. The chat's model
   picker has them too. A saved setup whose start command names its models
   (`{model:a,b,c}`) offers those there.
-- **Installed as LiteAura does, on Debian 13.** Install on the card: the engine is LiteAura's package
-  `liteaura-strata-rdna1` (its repository is added when apt does not know it;
-  polkit asks the password), then 35 GB come from Hugging Face (checked,
-  resumed, files already there reused) and the engine's own tools convert them.
-  59 GB must be free meanwhile, 36 stay. The downloads' process does it all
-  (`lite_ai::strata_install`), so Settings can be closed, and at the end the
-  chat uses the model.
-- **Elsewhere the card says there is no ready-made engine**, and points to what
-  does run here: Ollama or a local server (LM Studio, llama.cpp, vLLM). The
-  package needs Debian 13's ROCm libraries. A portable one would take a build
-  against an old glibc with the HIP runtime, HSA and the compiler library
-  beside it, and could not run on musl.
+- **Installed on any distribution**, without a password: Install on the card
+  gets the engine (one archive with the Radeon libraries, the Python and the C
+  library it needs, [packaging/strata](../packaging/strata/README.md)) and 35 GB
+  from Hugging Face (checked, resumed, files already there reused), and the
+  engine's own tools convert them. 59 GB must be free meanwhile, 36 stay. The
+  downloads' process does it all (`lite_ai::strata_install`), so Settings can be
+  closed, and at the end the chat uses the model. Lite never installs it by
+  itself, and the installer does not offer it.
 
 ## Voice
 

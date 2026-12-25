@@ -1399,7 +1399,6 @@ impl Page {
                 if st.portable {
                     lines.push((i18n::tf("settings.assistant.local.about", &[("gb", &(strata_install::DOWNLOAD / 1_000_000_000).to_string())]), false));
                     if job.is_none() {
-                        lines.push((l("passwordNote").into(), false));
                         buttons.push((AiHit::StrataGet, l("install"), icons::download, ButtonKind::Secondary));
                     }
                 } else {
@@ -1579,7 +1578,7 @@ mod tests {
             "providerOpenai", "aiModel", "modelsHint", "noModels", "ollamaOffline", "baseUrl", "apiKey", "model", "openaiModelHint", "endpointReachable",
             "endpointUnreachable", "modelsFound.one", "modelsFound.other", "local.title", "local.idle", "local.idleMin", "local.idleNever", "local.use",
             "local.start", "local.stop", "local.stopped", "local.unloaded", "local.loaded", "local.phaseChecking", "local.resume",
-            "local.about", "local.passwordNote", "local.install", "local.phasePackage", "local.phaseConvert",
+            "local.about", "local.install", "local.phaseConvert",
         ] {
             assert!(en.get(format!("settings.assistant.{k}")).is_some(), "{k}");
         }

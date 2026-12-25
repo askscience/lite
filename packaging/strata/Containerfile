@@ -1,0 +1,7 @@
+# Debian 13 with the engine LiteAura builds from Strata's source (its packaging/strata: the
+# pinned commit and the RDNA1 patches) and the libraries it was built against.
+FROM docker.io/library/debian:13
+RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates curl binutils patchelf pigz
+RUN curl -fsSLo /strata.deb https://askscience.github.io/liteaura/apt/pool/main/p/liteaura-strata-rdna1/liteaura-strata-rdna1_0.0~git20261212.68d642d-1_amd64.deb \
+    && echo "e0fa93a075ae092aca61051447d5c6eafd6090bc459d94a6620c9424cbc087dc  /strata.deb" | sha256sum -c - \
+    && apt-get install -y -qq --no-install-recommends /strata.deb && rm /strata.deb

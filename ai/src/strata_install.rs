@@ -1,72 +1,35 @@
-//! Installing the local model, as LiteAura does: the engine is LiteAura's Debian package
-//! (`liteaura-strata-rdna1`, from LiteAura's apt repository; polkit asks the password),
-//! the model comes from Hugging Face (Unsloth's UD-Q4_K_M of Qwen4-35B-A3B, Apache-2.0, a
-//! fixed revision) through [`crate::downloads::jobs`] and is converted with the engine's own
-//! tools: byte slices, nothing is quantized again.
-//!
-//! Only on Debian 13: the engine is built against its ROCm libraries.
+//! Installing the local model, on any distribution: the engine is one archive
+//! (`packaging/strata`) with the Radeon libraries, the Python and the C library it needs, so
+//! nothing of the system is used or changed and no password is asked; the model comes from
+//! Hugging Face (Unsloth's UD-Q4_K_M of Qwen4-35B-A3B, Apache-2.0, a fixed revision) through
+//! [`crate::downloads::jobs`] and is converted with the engine's own tools: byte slices,
+//! nothing is quantized again.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use serde::{Deserialize, Serialize};
 
-use crate::downloads::jobs::{After, Item, Job, Want};
+use crate::downloads::jobs::{After, Item, Job, Program, Want};
 use crate::strata::{Ctx, PACK, PROFILE, SHARD2, SHARD2_SIZE, TRUNK};
 
 pub const FAMILY: &str = "strata";
-pub const PACKAGE: &str = "liteaura-strata-rdna1";
 const HUB: &str = "https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/UD-Q4_K_M";
 const SHARD1: &str = "Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf";
 const SHARD1_SIZE: u64 = 23_664_328_800;
 const SHARD1_SHA: &str = "d37d19099ff3c2eebc58c0bea9e0919fb4a1a4697d61e6081660762489b5f433";
 const SHARD2_SHA: &str = "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4";
 /// What comes from the network.
-pub const DOWNLOAD: u64 = SHARD1_SIZE + SHARD2_SIZE;
+pub const DOWNLOAD: u64 = SHARD1_SIZE + SHARD2_SIZE + ENGINE_SIZE;
 
-const KEY: &str = include_str!("../data/liteaura-archive.gpg.b64");
-const REPOSITORY: &str = "https://askscience.github.io/liteaura/apt/";
+/// The engine for these cards, made by `packaging/strata`.
+const ENGINE: &str = "https://github.com/askscience/lite/releases/download/strata-rdna1-1/strata-rdna1-x86_64.tar.gz";
+const ENGINE_SIZE: u64 = 318_726_365;
+const ENGINE_SHA: &str = "82132fd06fba34b6103290f2c75341b6cbf950b9560695fd4f927b16c4d63d59";
 
-/// Whether the engine's package fits this system: Debian 13 on a PC.
-pub fn offered(root: &Path) -> bool {
-    let text = std::fs::read_to_string(root.join("etc/os-release")).unwrap_or_default();
-    let field = |k: &str| text.lines().find_map(|l| l.strip_prefix(k)?.strip_prefix('=')).map(|v| v.trim_matches('"').to_string());
-    cfg!(target_arch = "x86_64") && field("ID").as_deref() == Some("debian") && field("VERSION_ID").as_deref() == Some("13")
-}
-
-/// What root runs: LiteAura's repository when apt does not know the package, then the package.
-pub fn script() -> String {
-    format!(
-        "set -e
-export DEBIAN_FRONTEND=noninteractive
-if ! apt-cache show {PACKAGE} >/dev/null 2>&1; then
-    echo {} | base64 -d > /usr/share/keyrings/liteaura-archive.gpg
-    echo 'deb [arch=amd64 signed-by=/usr/share/keyrings/liteaura-archive.gpg] {REPOSITORY} liteaura main' > /etc/apt/sources.list.d/liteaura.list
-    apt-get update -qq
-fi
-apt-get install -y -q --no-install-recommends {PACKAGE}
-",
-        KEY.trim()
-    )
-}
-
-/// Installs the engine when none is there. The error is apt's last line.
-pub fn package() -> Result<(), String> {
-    if Ctx::from_env().engine().is_some() {
-        return Ok(());
-    }
-    // SAFETY: a plain system call.
-    let mut cmd = if unsafe { libc::geteuid() } == 0 { Command::new("/bin/sh") } else { Command::new("pkexec") };
-    // SAFETY: as above.
-    if unsafe { libc::geteuid() } != 0 {
-        cmd.arg("/bin/sh");
-    }
-    let out = cmd.args(["-c", &script()]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).output().map_err(|e| format!("pkexec: {e}"))?;
-    if !out.status.success() {
-        let text = String::from_utf8_lossy(&out.stderr);
-        return Err(text.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("the engine was not installed").to_string());
-    }
-    Ctx::from_env().engine().map(|_| ()).ok_or(format!("{PACKAGE} is installed but its files are missing"))
+/// Whether there is an engine for this computer's processor.
+pub fn offered() -> bool {
+    cfg!(target_arch = "x86_64")
 }
 
 /// The first file of the model made into what the engine reads.
@@ -81,7 +44,7 @@ impl Convert {
     pub fn run(&self, from: &Path, tell: &mut dyn FnMut(&str), stop: &dyn Fn() -> bool) -> Result<(), String> {
         let ctx = Ctx::from_env();
         let engine = ctx.engine().ok_or("the Strata engine is not installed")?;
-        self.with(&ctx.python, &engine.join("terminal"), from, tell, stop)
+        self.with(&ctx.python_of(&engine), &engine.join("terminal"), from, tell, stop)
     }
 
     fn with(&self, python: &Path, tools: &Path, from: &Path, tell: &mut dyn FnMut(&str), stop: &dyn Fn() -> bool) -> Result<(), String> {
@@ -132,7 +95,8 @@ impl Convert {
 
 /// The engine and the model, whatever of them is missing.
 pub fn job() -> Job {
-    let dir = Ctx::from_env().data.join("qwen4");
+    let ctx = Ctx::from_env();
+    let dir = ctx.data.join("qwen4");
     let home = crate::paths::home();
     let places = [home.join("strata/models/qwen4"), home.join("Downloads"), home.join("models")];
     let item = |name: &str, size: u64, sha: &str, after: After| Item {
@@ -141,11 +105,22 @@ pub fn job() -> Job {
         after,
         ..Item::default()
     };
+    let mut items = Vec::new();
+    if ctx.engine().is_none() {
+        // Tried with its Python: without a card the engine itself may crash as it ends.
+        let program = Program { to: ctx.data.join("engine"), inside: "engine".into(), leave: Vec::new(), exe: ".venv-tools/bin/python".into() };
+        items.push(Item {
+            want: Want { url: ENGINE.into(), sha256: ENGINE_SHA.into(), size: ENGINE_SIZE, to: ctx.data.join("engine.tar.gz") },
+            after: After::Unpack(program),
+            ..Item::default()
+        });
+    }
+    items.extend([item(SHARD2, SHARD2_SIZE, SHARD2_SHA, After::Keep), item(SHARD1, SHARD1_SIZE, SHARD1_SHA, After::Convert(Convert { dir: dir.clone() }))]);
     Job {
         id: format!("{FAMILY}/qwen4"),
         title: "Qwen4 35B · Strata".into(),
-        items: vec![item(SHARD2, SHARD2_SIZE, SHARD2_SHA, After::Keep), item(SHARD1, SHARD1_SIZE, SHARD1_SHA, After::Convert(Convert { dir: dir.clone() }))],
-        engine: true,
+        items,
+        chat: true,
         ..Job::default()
     }
 }
@@ -159,18 +134,6 @@ pub fn done() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn only_debian_13_is_offered_the_package() {
-        let d = tempfile::tempdir().unwrap();
-        std::fs::create_dir(d.path().join("etc")).unwrap();
-        let mut is = |text: &str| {
-            std::fs::write(d.path().join("etc/os-release"), text).unwrap();
-            offered(d.path())
-        };
-        assert!(is("ID=debian\nVERSION_ID=\"13\"\n"));
-        assert!(!is("ID=fedora\nVERSION_ID=45\n") && !is("ID=debian\nVERSION_ID=\"12\"\n"));
-    }
 
     #[test]
     fn the_first_file_becomes_the_engines() {
@@ -196,13 +159,5 @@ mod tests {
         std::fs::write(tools.join("qwen4_split_gguf.py"), "exec sleep 5").unwrap();
         assert_eq!(c.with(Path::new("/bin/sh"), &d.path().join("terminal"), &from, &mut |_| {}, &|| true), Err(String::new()));
         assert!(from.exists());
-    }
-
-    #[test]
-    fn root_adds_the_repository_only_when_it_is_missing() {
-        let s = script();
-        assert!(s.starts_with("set -e") && s.contains("if ! apt-cache show liteaura-strata-rdna1"));
-        // Nothing in the key ends the word it is.
-        assert!(KEY.trim().chars().all(|c| c.is_ascii_alphanumeric() || "+/=".contains(c)));
     }
 }

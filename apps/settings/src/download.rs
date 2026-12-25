@@ -81,14 +81,13 @@ fn why(f: Failure) -> &'static str {
 fn line(j: &Job) -> (String, bool) {
     let amount = format!("{} / {}", size(j.done), size(j.total()));
     match (j.state, j.phase) {
-        // What the package manager or the converter said.
-        (State::Failed, _) if j.engine && j.failure == Some(Failure::Engine) && !j.detail.is_empty() => (j.detail.clone(), true),
+        // What the converter said.
+        (State::Failed, _) if j.chat && j.failure == Some(Failure::Engine) && !j.detail.is_empty() => (j.detail.clone(), true),
         (State::Failed, _) => (why(j.failure.unwrap_or(Failure::Network)).to_string(), true),
         (State::Paused, _) => (format!("{} · {amount}", t("paused")), false),
         (State::Queued, _) => (format!("{} · {}", t("queued"), size(j.total())), false),
         (State::Done, _) => (size(j.total()), false),
         (_, Phase::Check) => (i18n::tf("settings.assistant.local.phaseChecking", &[("file", &j.file)]), false),
-        (_, Phase::Package) => (i18n::t("settings.assistant.local.phasePackage").to_string(), false),
         (_, Phase::Convert) => (i18n::tf("settings.assistant.local.phaseConvert", &[("step", &j.file)]), false),
         (_, Phase::Unpack) => (i18n::t("lite.settings.ai.unpacking").to_string(), false),
         _ => {
