@@ -31,6 +31,13 @@ pub const FILTER_NOT_SOURCE: u64 = 1 << 21;
 pub const ONLY_TRUSTED: u64 = 1 << 1;
 
 pub const INFO_INSTALLED: u32 = 1;
+/// Held back (a pin, a hold, a conflict): listed by `GetUpdates`, not installable.
+pub const INFO_BLOCKED: u32 = 9;
+
+/// The low half of a package's info is what it is; newer PackageKit adds the severity above it.
+fn blocked(info: u32) -> bool {
+    info & 0xffff == INFO_BLOCKED
+}
 pub const EXIT_SUCCESS: u32 = 1;
 pub const EXIT_CANCELLED: u32 = 3;
 pub const EXIT_CANCELLED_PRIORITY: u32 = 9;
@@ -298,6 +305,7 @@ impl Backend for PackageKit {
         let mut v: Vec<Update> = out
             .packages
             .iter()
+            .filter(|(info, _, _)| !blocked(*info))
             .map(|(_, id, _)| {
                 let (n, ver, _, _) = split_id(id);
                 Update { name: n.to_string(), from: installed.get(n).cloned().unwrap_or_default(), to: ver.to_string(), size: 0 }
@@ -383,7 +391,7 @@ impl Backend for PackageKit {
         self.fresh(progress, |pk, progress| {
             progress(&Progress { stage: Stage::Resolving, can_cancel: false, ..Default::default() });
             let out = pk.run("GetUpdates", vec![Value::U64(FILTER_NONE)], None)?;
-            let ids: Vec<String> = out.packages.into_iter().map(|p| p.1).filter(|id| names.is_empty() || names.iter().any(|n| n == split_id(id).0)).collect();
+            let ids: Vec<String> = out.packages.into_iter().filter(|p| !blocked(p.0)).map(|p| p.1).filter(|id| names.is_empty() || names.iter().any(|n| n == split_id(id).0)).collect();
             if ids.is_empty() {
                 return Ok(());
             }

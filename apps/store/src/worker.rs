@@ -144,7 +144,11 @@ fn state(b: &mut dyn Backend, out: &mut Out) {
         Err(e) => eprintln!("lite-store: installed packages: {e}"),
     }
     match b.updates() {
-        Ok(u) => out.send(Event::Updates(u)),
+        Ok(u) => {
+            // The notification never says more than the list does.
+            crate::check::reconcile(&u, false);
+            out.send(Event::Updates(u));
+        }
         Err(e) => eprintln!("lite-store: updates: {e}"),
     }
 }

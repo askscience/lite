@@ -4195,7 +4195,7 @@ dependencies = [
 
 [[package]]
 name = "lite-notifications"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "chrono",
  "lite-core",
@@ -4495,13 +4495,14 @@ dependencies = [
 
 [[package]]
 name = "lite-store"
-version = "0.1.9"
+version = "0.2.0"
 dependencies = [
  "image 0.24.9",
  "libc",
  "lite-core",
  "lite-mcp",
  "lite-store-core",
+ "lite-sys",
  "lite-ui",
  "serde_json",
  "wayland-client",

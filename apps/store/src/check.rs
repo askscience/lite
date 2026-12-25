@@ -47,39 +47,92 @@ pub fn notification(list: &[Update]) -> serde_json::Value {
     })
 }
 
+/// What to tell the daemon, given what was last announced and what is there now.
+#[derive(Debug, PartialEq)]
+pub enum Say {
+    Nothing,
+    /// The updates are gone: take the notification away.
+    Withdraw,
+    /// Fewer than announced: correct the notification, without showing it again.
+    Correct,
+    /// Something new: show it.
+    Announce,
+}
+
+/// `announce`: false in the Store's window, where the user already sees the list.
+pub fn what_to_say(before: &str, now: &str, announce: bool) -> Say {
+    if now == before {
+        return Say::Nothing;
+    }
+    if now.is_empty() {
+        return Say::Withdraw;
+    }
+    let known: std::collections::HashSet<&str> = before.lines().collect();
+    if now.lines().all(|l| known.contains(l)) {
+        Say::Correct
+    } else if announce {
+        Say::Announce
+    } else if before.is_empty() {
+        Say::Nothing
+    } else {
+        Say::Correct
+    }
+}
+
+/// Makes the notification agree with `list`.
+pub fn reconcile(list: &[Update], announce: bool) {
+    let path = seen_path();
+    let print = fingerprint(list);
+    let before = std::fs::read_to_string(&path).unwrap_or_default();
+    // Remembered only once said: with no daemon running, the next run tries again.
+    match what_to_say(&before, &print, announce) {
+        Say::Nothing => return,
+        Say::Withdraw => {
+            if lite_core::bus::send(SERVICE, &format!("withdraw {APP} {KEY}")) {
+                let _ = std::fs::remove_file(&path);
+            }
+        }
+        Say::Correct => {
+            if lite_core::bus::send(SERVICE, &format!("update {}", notification(list))) {
+                let _ = lite_core::paths::write_atomic(&path, print.as_bytes());
+            }
+        }
+        Say::Announce => {
+            if lite_core::bus::send(SERVICE, &format!("notify {}", notification(list))) {
+                let _ = lite_core::paths::write_atomic(&path, print.as_bytes());
+            }
+        }
+    }
+}
+
 /// Checks once; the exit status.
 pub fn run() -> i32 {
     let mut b = backend::detect();
-    let list = match b.updates() {
-        Ok(l) => l,
+    match b.updates() {
+        Ok(list) => {
+            reconcile(&list, true);
+            0
+        }
         Err(e) => {
             eprintln!("{APP}: updates: {e}");
-            return 1;
+            1
         }
-    };
-    let path = seen_path();
-    let print = fingerprint(&list);
-    let before = std::fs::read_to_string(&path).unwrap_or_default();
-    if list.is_empty() {
-        if !before.is_empty() {
-            lite_core::bus::send(SERVICE, &format!("withdraw {APP} {KEY}"));
-            let _ = std::fs::remove_file(&path);
-        }
-        return 0;
     }
-    if print == before {
-        return 0;
-    }
-    // Remembered only once shown: with no daemon running, the next run tries again.
-    if lite_core::bus::send(SERVICE, &format!("notify {}", notification(&list))) {
-        let _ = lite_core::paths::write_atomic(&path, print.as_bytes());
-    }
-    0
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn says_only_what_changed() {
+        assert_eq!(what_to_say("", "a 2", true), Say::Announce);
+        assert_eq!(what_to_say("a 2", "a 2", true), Say::Nothing);
+        assert_eq!(what_to_say("a 2\nb 3", "b 3", true), Say::Correct);
+        assert_eq!(what_to_say("a 2", "a 2\nc 1", true), Say::Announce);
+        assert_eq!(what_to_say("a 2", "", false), Say::Withdraw);
+        assert_eq!(what_to_say("", "a 2", false), Say::Nothing);
+    }
 
     fn up(n: &str) -> Update {
         Update { name: n.into(), from: "1".into(), to: "2".into(), size: 0 }

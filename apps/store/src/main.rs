@@ -132,6 +132,9 @@ pub struct Op {
     pub cancelling: bool,
 }
 
+/// How often the updates page looks whether packages changed.
+const PACKAGES_EVERY: Duration = Duration::from_secs(5);
+
 pub struct Store {
     pub id: Id,
     pub w: f32,
@@ -144,6 +147,8 @@ pub struct Store {
     pub machine: Option<Machine>,
     pub installed: HashMap<String, String>,
     pub updates: Vec<Update>,
+    /// The package databases' stamp and when it was looked at.
+    packages_seen: (u64, Instant),
     pub repo: Option<bool>,
     pub found: (String, Vec<Package>),
     pub details: HashMap<String, Option<Package>>,
@@ -850,7 +855,14 @@ impl App for Store {
                 self.push(cx, Page::App(t));
             }
             "pins" => self.tags.reload(),
-            "updates" => self.show_tab(cx, UPDATES),
+            // Asked for again, maybe long after: read what is installed now.
+            "show" => self.worker.send(Cmd::Reload),
+            "updates" => {
+                if self.tab == UPDATES {
+                    self.worker.send(Cmd::Reload);
+                }
+                self.show_tab(cx, UPDATES)
+            }
             "installed" => self.show_tab(cx, INSTALLED),
             _ => {}
         }
@@ -1030,6 +1042,13 @@ impl App for Store {
             self.tint = Some(tint);
             cx.set_tint(self.id, Some(tint));
         }
+        if self.tab == UPDATES && now.duration_since(self.packages_seen.1) >= PACKAGES_EVERY {
+            let stamp = lite_sys::packages::changed();
+            if stamp != self.packages_seen.0 && self.packages_seen.0 != 0 {
+                self.worker.send(Cmd::Reload);
+            }
+            self.packages_seen = (stamp, now);
+        }
         if let Some(r) = self.tags.tick(&self.text, (self.w, self.h)) {
             cx.mark_area(self.id, r);
         }
@@ -1060,7 +1079,9 @@ impl App for Store {
 
     fn wake_in(&self) -> Option<Duration> {
         let toast = self.toast.deadline().map(|t| t.saturating_duration_since(Instant::now()));
-        toast.into_iter().chain(self.tags.wake_in()).min()
+        // On the updates page, a terminal may be updating beside it.
+        let packages = (self.tab == UPDATES).then_some(PACKAGES_EVERY);
+        toast.into_iter().chain(self.tags.wake_in()).chain(packages).min()
     }
 
     fn fds(&self) -> Vec<BorrowedFd<'_>> {
@@ -1137,6 +1158,7 @@ fn main() {
             machine: None,
             installed: HashMap::new(),
             updates: Vec::new(),
+            packages_seen: (lite_sys::packages::changed(), Instant::now()),
             repo: None,
             found: (String::new(), Vec::new()),
             details: HashMap::new(),

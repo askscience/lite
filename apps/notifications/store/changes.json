@@ -1,0 +1,16 @@
+{
+  "releases": [
+    {
+      "version": "0.1.7",
+      "date": "2026-12-25",
+      "changes": {
+        "en": [
+          "The updates notification follows what gets installed, also from a terminal."
+        ],
+        "it": [
+          "L'avviso degli aggiornamenti segue ciò che viene installato, anche da terminale."
+        ]
+      }
+    }
+  ]
+}

@@ -39,6 +39,31 @@ pub struct Checks {
     due: Vec<Instant>,
     running: Vec<Child>,
     on: bool,
+    packages: PackageWatch,
+}
+
+/// How often the package databases are looked at, while an updates notification is up.
+const PACKAGES_EVERY: Duration = Duration::from_secs(30);
+
+/// Tells when an installation or update has happened and settled.
+#[derive(Default)]
+struct PackageWatch {
+    /// None while nothing is watched.
+    next: Option<Instant>,
+    seen: u64,
+    moving: bool,
+}
+
+impl PackageWatch {
+    /// `stamp` as [`lite_sys::packages::changed`] gives it: true once, after it changed
+    /// and then stayed the same for one look.
+    fn settled(&mut self, stamp: u64) -> bool {
+        if stamp != self.seen {
+            (self.seen, self.moving) = (stamp, true);
+            return false;
+        }
+        std::mem::take(&mut self.moving)
+    }
 }
 
 /// Whether `prog` is on the `PATH`.
@@ -51,7 +76,7 @@ impl Checks {
         let on = std::env::var("LITE_NOTIFY_CHECKS").map_or(true, |v| v != "off" && v != "0");
         let delay = std::env::var("LITE_NOTIFY_CHECK_DELAY").ok().and_then(|v| v.parse().ok()).map(Duration::from_secs);
         let now = Instant::now();
-        Checks { due: CHECKS.iter().map(|c| now + delay.unwrap_or(c.first)).collect(), running: Vec::new(), on }
+        Checks { due: CHECKS.iter().map(|c| now + delay.unwrap_or(c.first)).collect(), running: Vec::new(), on, packages: PackageWatch::default() }
     }
 
     /// How long until the next check (or a running one may have ended).
@@ -59,12 +84,45 @@ impl Checks {
         if !self.on {
             return None;
         }
-        let next = self.due.iter().min().map(|t| t.saturating_duration_since(now));
+        let next = self.due.iter().chain(&self.packages.next).min().map(|t| t.saturating_duration_since(now));
         // A running check is reaped within a few seconds of its end.
         if self.running.is_empty() {
             next
         } else {
             Some(next.map_or(Duration::from_secs(5), |n| n.min(Duration::from_secs(5))))
+        }
+    }
+
+    /// While the updates notification is up (`outstanding`), a change of the installed
+    /// packages runs the check again, so it does not go on offering what is installed.
+    pub fn watch_packages(&mut self, now: Instant, outstanding: bool) {
+        if !self.on || !outstanding {
+            self.packages = PackageWatch::default();
+            return;
+        }
+        match self.packages.next {
+            // The notification just came up: what is installed now is the start.
+            None => (self.packages.seen, self.packages.next) = (lite_sys::packages::changed(), Some(now + PACKAGES_EVERY)),
+            Some(at) if at <= now => {
+                self.packages.next = Some(now + PACKAGES_EVERY);
+                if self.packages.settled(lite_sys::packages::changed()) {
+                    if let Some(i) = CHECKS.iter().position(|c| c.name == "updates") {
+                        self.spawn(&CHECKS[i]);
+                        self.due[i] = now + CHECKS[i].every;
+                    }
+                }
+            }
+            Some(_) => {}
+        }
+    }
+
+    fn spawn(&mut self, c: &Check) {
+        if !installed(c.argv[0]) {
+            return;
+        }
+        match Command::new(c.argv[0]).args(&c.argv[1..]).stdin(Stdio::null()).stdout(Stdio::null()).spawn() {
+            Ok(child) => self.running.push(child),
+            Err(e) => eprintln!("lite-notifications: the {} check: {e}", c.name),
         }
     }
 
@@ -84,13 +142,7 @@ impl Checks {
                 continue;
             }
             self.due[i] = now + c.every;
-            if !installed(c.argv[0]) {
-                continue;
-            }
-            match Command::new(c.argv[0]).args(&c.argv[1..]).stdin(Stdio::null()).stdout(Stdio::null()).spawn() {
-                Ok(child) => self.running.push(child),
-                Err(e) => eprintln!("lite-notifications: the {} check: {e}", c.name),
-            }
+            self.spawn(c);
         }
     }
 
@@ -102,5 +154,20 @@ impl Checks {
             self.run_due(now);
             self.on = on;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_change_of_packages_counts_once_it_settles() {
+        let mut w = PackageWatch { seen: 1, ..Default::default() };
+        assert!(!w.settled(1));
+        assert!(!w.settled(2));
+        assert!(!w.settled(3));
+        assert!(w.settled(3));
+        assert!(!w.settled(3));
     }
 }

@@ -617,6 +617,19 @@ impl Notifications {
                 Some(e) => self.post(cx, e),
                 None => eprintln!("{APP}: a notification with nothing to show"),
             },
+            // The same notification with new words, without showing it again.
+            "update" => {
+                if let Some(e) = model::from_json(rest, now_secs()).and_then(|e| self.hist.correct(e)) {
+                    if let Some(i) = self.shown.iter().position(|s| s.e.id == e.id) {
+                        self.shown[i] = self.shown_of(e);
+                    } else if let Some(q) = self.queue.iter_mut().find(|q| q.id == e.id) {
+                        *q = e;
+                    }
+                    self.save();
+                    self.relayout(cx);
+                    self.update_center(cx);
+                }
+            }
             "withdraw" => {
                 let (app, key) = rest.split_once(' ').unwrap_or((rest, ""));
                 let ids: Vec<u32> = self.hist.entries.iter().filter(|e| e.app_id == app && e.key == key).map(|e| e.id).collect();
@@ -785,6 +798,8 @@ impl App for Notifications {
                 self.unshow(cx, id, Some(Closed::Expired));
             }
         }
+        let outstanding = self.hist.entries.iter().any(|e| e.app_id == "lite-store" && e.key == "updates");
+        self.checks.watch_packages(now, outstanding);
         self.checks.run_due(now);
         // Hover fades.
         let b = self.bfx.running();

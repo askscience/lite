@@ -1,0 +1,20 @@
+{
+  "releases": [
+    {
+      "version": "0.2.0",
+      "date": "2026-12-25",
+      "changes": {
+        "en": [
+          "The updates notification goes away, or is corrected, as soon as the updates are installed, also from a terminal.",
+          "Packages the system holds back are no longer offered as updates.",
+          "The updates page reads again what is installed when you come back to it."
+        ],
+        "it": [
+          "L'avviso degli aggiornamenti sparisce, o si corregge, appena sono installati, anche da terminale.",
+          "I pacchetti che il sistema trattiene non vengono più proposti come aggiornamenti.",
+          "La pagina degli aggiornamenti rilegge cosa è installato quando ci torni."
+        ]
+      }
+    }
+  ]
+}

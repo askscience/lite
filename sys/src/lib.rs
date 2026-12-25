@@ -20,6 +20,7 @@ pub mod helper;
 pub mod link;
 pub mod media;
 pub mod mixer;
+pub mod packages;
 pub mod power;
 pub mod profiles;
 pub mod rfkill;

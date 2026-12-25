@@ -23,7 +23,7 @@ fn reads_the_generated_catalogue() {
     std::fs::remove_dir_all(&out).unwrap();
 
     let it = xml::read_all(&text, &Lang::new("it_IT.UTF-8"), "lite").unwrap();
-    let notes = it.iter().find(|c| c.id == "lite-notes").expect("lite-notes");
+    let notes = it.iter().find(|c| c.pkgname == "lite-notes").expect("lite-notes");
     assert_eq!(notes.pkgname, "lite-notes");
     assert_eq!(notes.lite_tier, "minimal");
     assert_eq!(notes.lite_icon, "apps/notes");
@@ -31,11 +31,11 @@ fn reads_the_generated_catalogue() {
     assert!(notes.summary.contains("note"), "Italian summary: {}", notes.summary);
     assert!(!notes.description.is_empty());
     assert!(!notes.releases.is_empty());
-    let store = it.iter().find(|c| c.id == "lite-store").expect("lite-store");
+    let store = it.iter().find(|c| c.pkgname == "lite-store").expect("lite-store");
     assert_eq!(store.summary, "Trova, installa e aggiorna le app");
 
     let en = xml::read_all(&text, &Lang::new("C"), "lite").unwrap();
-    assert_eq!(en.iter().find(|c| c.id == "lite-store").unwrap().summary, "Find, install and update apps");
+    assert_eq!(en.iter().find(|c| c.pkgname == "lite-store").unwrap().summary, "Find, install and update apps");
     assert_eq!(en.len(), it.len());
     assert!(en.iter().all(|c| !c.summary.contains(": ")), "summaries without the name prefix");
 }

@@ -294,6 +294,15 @@ impl History {
         (id, old)
     }
 
+    /// Puts `e`'s words in the place of the entry with its app and key, which keeps its
+    /// id, time and whether it was read. None when there is none: the user dismissed it.
+    pub fn correct(&mut self, mut e: Entry) -> Option<Entry> {
+        let old = self.entries.iter_mut().find(|x| !e.key.is_empty() && x.key == e.key && x.app_id == e.app_id)?;
+        (e.id, e.at, e.read, e.app) = (old.id, old.at, old.read, old.app.clone());
+        *old = e.clone();
+        Some(e)
+    }
+
     pub fn get(&self, id: u32) -> Option<&Entry> {
         self.entries.iter().find(|e| e.id == id)
     }
