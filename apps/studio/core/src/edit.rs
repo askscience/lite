@@ -811,12 +811,11 @@ pub struct Launcher {
 }
 
 impl Default for Launcher {
-    /// Four tracks with a clip each in the first scene.
+    /// Four empty tracks.
     fn default() -> Launcher {
         let mut l = Launcher { bpm: 120.0, tracks: Vec::new(), scenes: 8, clips: BTreeMap::new() };
         for (i, (name, color, level, pan)) in [("Drums", 0, 0.85, 0.0), ("Bass", 3, 0.7, -0.1), ("Lead", 4, 0.55, 0.2), ("Pad", 5, 0.5, 0.3)].into_iter().enumerate() {
             let id = format!("lt{i}");
-            l.clips.entry(id.clone()).or_default().insert(0, default_pattern(i, true));
             l.tracks.push(ArrangementTrack { id, name: name.into(), color, level, pan, ..ArrangementTrack::default() });
         }
         l
@@ -948,8 +947,8 @@ mod tests {
     #[test]
     fn a_clip_sent_to_the_launcher_finds_its_track() {
         let mut l = Launcher::default();
-        assert_eq!(l.send("bass", bass_pattern()), (1, 1));
-        assert_eq!(l.send("Low end", bass_pattern()), (1, 2));
+        assert_eq!(l.send("bass", bass_pattern()), (1, 0));
+        assert_eq!(l.send("Low end", bass_pattern()), (1, 1));
         assert_eq!(l.send("Keys", simple_pattern("ep")), (4, 0));
     }
 
@@ -1069,8 +1068,9 @@ mod tests {
     #[test]
     fn the_launcher_hands_the_player_what_plays() {
         let mut l = Launcher::default();
+        l.set(0, 0, Some(lead_pattern()));
         l.set(1, 9, Some(lead_pattern()));
-        assert_eq!((l.scenes, l.free_scene(0), l.free_scene(1)), (10, 1, 1));
+        assert_eq!((l.scenes, l.free_scene(0), l.free_scene(1)), (10, 1, 0));
         let s = l.set_for(&[Some(0), Some(9), Some(4), None]);
         assert_eq!(s.loops.iter().map(|x| x.as_ref().map(|x| x.0)).collect::<Vec<_>>(), [Some(0), Some(9), None, None]);
         let back: Launcher = serde_json::from_str(&serde_json::to_string(&l).unwrap()).unwrap();
