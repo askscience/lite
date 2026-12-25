@@ -55,7 +55,7 @@ on.
 bell still counts. Critical notifications still show.
 
 The history keeps the last 100 notifications, with the Do not disturb switch,
-in `$XDG_DATA_HOME/lite-notifications/history.json` (written when it
+in `$XDG_DATA_HOME/lite/lite-notifications/history.json` (written when it
 changes). Notifications from bus clients are kept but their actions are not
 offered after a restart: the client that would answer is gone.
 

@@ -2,17 +2,19 @@
 
 Word processor: opens and saves OpenDocument (`.odt`) and Word (`.docx`)
 documents, reads `.rtf`, Markdown, HTML and plain text, exports PDF.
+Ported from LiteAura's `word` plugin: see [PORTING.md](PORTING.md).
 
-Ported from LiteAura's `word` plugin: see PORTING.md.
+Part of the Lite shell; it runs on its own and can be packaged on its own.
 
 ```sh
 lite-word                 # the window, on the recent files
 lite-word FILE            # with this file (a running window opens it)
+lite-word new             # with a new document
 lite-word --widgets       # the Recent documents widget process
 lite-word --mcp           # the MCP server
 ```
 
-## The window
+## Use
 
 - **Pages**: the real pages, laid out by WordCraft (`wordcraft-engine`,
   `wordcraft-layout`), so what you type on is what the PDF prints: footnotes,
@@ -46,11 +48,17 @@ lite-word --mcp           # the MCP server
   the text or Esc goes back.
 - **Drag and drop**: pictures go into the page where they are let go, a document
   opens.
-- **Keys**: Ctrl+S, Shift+S, O, N, F, Z, Y, B, I, U, K, L, E, R, J, A, C, X, V,
-  Ctrl+arrows by word and paragraph, Ctrl+Enter for a new page, F3 to the next
-  match, Ctrl+wheel to zoom.
+- **Keys**: Ctrl with S (Shift+S: save as), O, N, F, H (replace), Z, Y, B, I, U,
+  K (link), L, E, R, J (alignment), A, C, X, V, P, W or Q (close); Ctrl and 0, +, -
+  or the wheel to zoom; Ctrl+Alt with 1, 2, 3 (headings), 0 (normal text), F
+  (footnote), D (endnote), M (comment); Ctrl+arrows by word and paragraph,
+  Ctrl+Enter for a new page, Shift+Enter for a new line, F3 to the next match,
+  Ctrl+click follows a link.
+- **Touch**: a tap is a click, a finger held still and lifted is a right click, a
+  swipe up or down scrolls, a sideways drag (or holding before moving) drags. There
+  is no pinch yet ([lite-ui](../../docs/lite-ui.md#touch-screens)).
 
-## What a save keeps
+### What a save keeps
 
 Everything. The file that was opened stays, and only the bytes of what was
 edited change in it: the model as opened is compared with the one now, letter by
@@ -93,22 +101,38 @@ halfway, opens with what is left of it as a new document; the file itself is
 not touched. When only its list of parts is gone everything is still there and
 the save keeps it all.
 
-## Not here
+### Not here
 
 The picture generator in the insert menu. Setting a password on a document that
 has none, or taking it off (save as Markdown or text does, after asking). Files
 closed with a certificate, or with a password by programs from before Office
 2007.
 
-## Data
+## Files and settings
 
 `~/.local/share/lite/word/`: `recent.json`, `versions/<file>/` (8 a file, 64 MB
 in all), `recovery/`,
 `pages/` (pictures of the recent files, readable by the user alone; none of a file
 with a password). Documents are ordinary files, by default in Documents.
 
-## MCP server
+## Messages
 
-`doc_create`, `doc_read`, `doc_edit` and 14 more: [docs/mcp.md](../../docs/mcp.md).
-A change that could not be written without removing content is refused until the
-tool is called with `allow_loss`.
+Single instance on the bus name `lite-word`: `show`, `new`, `open <path>`, `changed <path>` (the MCP server wrote it: reload) and `debug …` (headless tests).
+
+## MCP
+
+`lite-word --mcp`: 17 tools (`doc_create`, `doc_read`, `doc_edit`, …), each in [docs/mcp.md](../../docs/mcp.md). A change that could not be written without removing content is refused until the tool is called with `allow_loss`.
+
+## Needs
+
+Installed with it: fonts and `lite-icons`; the document fonts are in the binary. Optional: `lite-scanprint` (Print) and `xdg-open` (links) ([packaging/packages.toml](../../packaging/packages.toml)). The assistant button uses `lite-chat` where installed.
+
+## Build
+
+```sh
+cargo build --release -p lite-word
+cargo test -p lite-word -p lite-word-core -p lite-office
+scripts/package.sh lite-word
+```
+
+See [docs/apps.md](../../docs/apps.md#lite-word). Licensed under GPL-3.0, like LiteAura.

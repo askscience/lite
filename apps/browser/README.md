@@ -1,9 +1,20 @@
 # lite-browser
 
-The web browser of Lite: web pages drawn by Qt WebEngine (Chromium) in a
-window whose tabs, address bar, menus, panels and start page are drawn by
-lite-ui in the Lite theme. Ported from LiteAura's `browser` plugin (see
-PORTING.md for the module by module account).
+The web browser of Lite: web pages drawn by Qt WebEngine (Chromium) in a window whose tabs,
+address bar, menus, panels and start page are drawn by lite-ui in the Lite theme. Qt owns the
+window, so this is the one app built per distribution.
+
+Part of the Lite shell; it runs on its own and can be packaged on its own.
+
+```sh
+lite-browser [URL]            # the window (a second start hands the URL to it)
+lite-browser open URL
+lite-browser search WORDS     # a search with the chosen engine
+lite-browser --mcp            # the MCP server
+lite-browser --render-graphic # draws a Capture project's HTML graphic (run by lite-capture)
+```
+
+## Use
 
 - Two rows: the window controls and the open pages; back, forward, reload, the address
   field (suggestions from history, bookmarks and the search engine (`suggest`), inline
@@ -47,7 +58,79 @@ PORTING.md for the module by module account).
   offscreen, frame by frame, to stdout (`src/graphic.rs`, `qt/graphic.cpp`); no window,
   no network, a throw-away profile. three.js is in `vendor/`.
 
-## How it is built
+| Keys | Does |
+|---|---|
+| Ctrl+L, Alt+D, F6 | the address field |
+| Ctrl+T / Ctrl+Shift+N or Ctrl+Shift+P | new tab / new private tab |
+| Ctrl+W | close the tab |
+| Ctrl+Tab, Ctrl+Shift+Tab | next, previous tab |
+| Ctrl+1 to Ctrl+8, Ctrl+9 | that tab, the last one |
+| Alt+Left, Alt+Right | back, forward |
+| Ctrl+R, F5 | reload |
+| Ctrl+F; Ctrl+G, F3 (with Shift: backwards) | find; next match |
+| Ctrl+= / Ctrl+- / Ctrl+0 | zoom in, out, reset |
+| Ctrl+D | bookmark |
+| Ctrl+H, Ctrl+J | history, downloads |
+| Ctrl+P | print to a PDF |
+| F11 | full screen |
+| Esc | close find, leave full screen, stop loading |
+
+A middle click on a bookmark of the start page opens it in a tab behind.
+
+## Files and settings
+
+| Path | What |
+|---|---|
+| `~/.local/share/lite/browser/browser.db` | history, bookmarks, downloads, settings, zoom levels, the password vault (sealed by the login password) |
+| `~/.local/share/lite/browser/session.json` | the open tabs (not the incognito ones) |
+| `~/.local/share/lite/browser/qtwebengine/` | cookies and storage of the profile |
+| `~/.local/share/lite/browser/adfilter/` | the compiled filter (`engine.dat`), refreshed after 4 days |
+| `~/.local/share/lite/browser/icons/` | tab icons |
+| `~/.local/share/lite/browser/widevine/` | the Widevine module, when on |
+| `~/.cache/lite/browser/` | the HTTP cache |
+
+The command line's switches that start with `--` go to Chromium (after Qt's `--webEngineArgs`,
+with the browser's own), for example `--proxy-server=...`. Qt ignores them all while
+`QTWEBENGINE_CHROMIUM_FLAGS` is set; then the browser adds its switches to that variable
+instead.
+
+| Variable | Effect |
+|---|---|
+| `LITE_BROWSER_SOFTWARE=1` | software rendering even with a GPU |
+| `LITE_BROWSER_SINGLE_PROCESS=1` | Chromium's single process mode |
+| `LITE_BROWSER_DEBUG=1` | the Chromium switches and every page event on stderr |
+| `QTWEBENGINE_CHROMIUM_FLAGS` | Chromium switches; when set, the command line's are ignored (Qt's rule) |
+| `ADFILTER_DIR` | where the compiled filter is kept |
+| `WIDEVINE_DIR` | where the Widevine module is kept |
+| `SEARXNG_URL` | searches go to this SearXNG instance |
+
+## Messages
+
+A second start hands its request to the running window over the app socket: `open URL`,
+`search WORDS`, `find TEXT`, `find-back TEXT`, `zoom in|out|reset|PERCENT`, `zoom-refresh`,
+`print`, `refresh`, `raise`.
+
+## MCP
+
+`lite-browser --mcp` serves `browser_open`, `browser_search`, `browser_read`, `browser_find`,
+`browser_zoom` and `browser_print` ([docs/mcp.md](../../docs/mcp.md#lite-browser)).
+
+## Needs
+
+The distribution's Qt 6 WebEngine and its Wayland platform plugin (about 300 MB with
+Chromium); not part of `lite-desktop`. Widevine is downloaded on demand. The dependencies come
+from the per distribution build ([docs/packaging.md](../../docs/packaging.md#browser)).
+
+## Build
+
+```sh
+packaging/browser/build.sh    # in the distribution's container
+cargo test -p lite-browser -p lite-browser-core
+```
+
+`scripts/browser-test.py` checks it end to end in a private headless sway.
+
+### How it is built
 
 ```
 apps/browser/
@@ -112,7 +195,7 @@ window (only `--mcp` works): the static musl pipeline keeps building the
 whole workspace. `LITE_BROWSER_NO_QT=1` forces that; `LITE_BROWSER_REQUIRE_QT=1`
 makes a missing Qt an error (the per distribution build).
 
-## Built per distribution
+### Built per distribution
 
 Qt WebEngine is Chromium inside Qt: never static, never musl from glibc, and
 each distribution builds it against its own Qt. So lite-browser is the one app
@@ -121,7 +204,7 @@ container (Debian 13, Fedora, Alpine), like lite-swayfx
 ([docs/packaging.md](../../docs/packaging.md#browser)). It links the system's
 Qt 6 (6.8 on Debian 13) and is not part of `lite-desktop`.
 
-## Memory and small machines
+### Memory and small machines
 
 | Where | What |
 |---|---|
@@ -134,36 +217,5 @@ Qt 6 (6.8 on Debian 13) and is not part of `lite-desktop`.
 
 The measured sizes and memory are in PORTING.md.
 
-## Files
-
-| Path | What |
-|---|---|
-| `~/.local/share/lite/browser/browser.db` | history, bookmarks, downloads, settings, zoom levels, the password vault (sealed by the login password) |
-| `~/.local/share/lite/browser/session.json` | the open tabs (not the incognito ones) |
-| `~/.local/share/lite/browser/qtwebengine/` | cookies and storage of the profile |
-| `~/.local/share/lite/browser/adfilter/` | the compiled filter (`engine.dat`), refreshed after 4 days |
-| `~/.local/share/lite/browser/icons/` | tab icons |
-| `~/.local/share/lite/browser/widevine/` | the Widevine module, when on |
-| `~/.cache/lite/browser/` | the HTTP cache |
-
-## Command line and messages
-
-`lite-browser [URL]`, `lite-browser open URL`, `lite-browser search WORDS`. A
-second start hands its request to the running window over the app socket
-(`open URL`, `search WORDS`, `find TEXT`, `find-back TEXT`,
-`zoom in|out|reset|PERCENT`, `zoom-refresh`, `print`, `refresh`, `raise`).
-Switches that start with `--` go to Chromium (after Qt's `--webEngineArgs`,
-with the browser's own switches), for example `--proxy-server=...`. Qt ignores
-them all while `QTWEBENGINE_CHROMIUM_FLAGS` is set; then the browser adds its
-switches to that variable instead.
-`lite-browser --mcp` serves the MCP tools.
-
-| Variable | Effect |
-|---|---|
-| `LITE_BROWSER_SOFTWARE=1` | software rendering even with a GPU |
-| `LITE_BROWSER_SINGLE_PROCESS=1` | Chromium's single process mode |
-| `LITE_BROWSER_DEBUG=1` | the Chromium switches and every page event on stderr |
-| `QTWEBENGINE_CHROMIUM_FLAGS` | Chromium switches; when set, the command line's are ignored (Qt's rule) |
-| `ADFILTER_DIR` | where the compiled filter is kept |
-| `WIDEVINE_DIR` | where the Widevine module is kept |
-| `SEARXNG_URL` | searches go to this SearXNG instance |
+See [docs/apps.md](../../docs/apps.md#lite-browser). Ported from LiteAura's `browser`
+plugin: see PORTING.md. Licensed under GPL-3.0, like LiteAura.

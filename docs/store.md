@@ -368,4 +368,4 @@ is why everything heavy is on threads and cached:
 | PSS, warm start, home page | 19.7 MB; 32 MB right after a cold build |
 | idle CPU | 0 ticks in 10 s; 3 threads (UI, worker, idle image thread ends after 30 s) |
 | lite-polkit-agent idle | 2.1 MB PSS, one thread, no wake-ups |
-| MCP server | starts in 3 ms, 4.1 MB RSS, 6 tools, ~580 tokens |
+| MCP server | starts in 3 ms, 4.1 MB RSS, 7 tools; ~580 tokens before `store_pins` |

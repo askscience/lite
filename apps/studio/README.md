@@ -1,9 +1,10 @@
 # lite-studio
 
-A music studio: patterns on steps or on a piano roll, 27 instruments, modular
-patches, songs on a timeline or as loops, a mixer, a master, WAV export.
+A music studio: patterns on steps or on a piano roll, 27 instruments, modular patches, songs on
+a timeline or as loops, a mixer, a master, WAV export and AI songs written by whoever the user
+chooses. A real-time engine in Rust plays what the export is rendered with.
 
-Ported from LiteAura's `studio` plugin: see PORTING.md.
+Part of the Lite shell; it runs on its own and can be packaged on its own.
 
 ```sh
 lite-studio                 # the window
@@ -13,11 +14,9 @@ lite-studio --widgets       # the desktop widget process
 lite-studio --mcp           # the MCP server
 ```
 
-A running copy takes the command (`lite_core::bus`).
+## Use
 
-## The window
-
-The five views in the top's strip, then the project's title, the browser (search), the
+The window opens on a new, empty project (`open <id>` opens a saved one). The five views in the top's strip, then the project's title, the browser (search), the
 commands (more of them under More) and the button for a new project. The player is at the
 foot: play, loop, metronome, time, tempo, the audio load, and what is under the pointer.
 Narrow, the body, the detail panel (its button is in the player) and the browser are one
@@ -53,7 +52,83 @@ A project with a name saves itself 3 seconds after the last edit. Undo
 (Ctrl+Z) and redo (Ctrl+Shift+Z) keep 100 steps, the assistant's changes among
 them.
 
-## The engine
+Keys: Space play and stop, Enter back to the start, L loop, C cut, Z fit the zoom, M and S mute
+and solo the selected clip's track (arranger), Delete or Backspace delete, Ctrl+S save, Ctrl+Z
+undo, Ctrl+Shift+Z or Ctrl+Y redo, Ctrl+E split at the playhead, Ctrl+Shift+E export, Ctrl+D
+duplicate, Ctrl+N new project, Ctrl+O open, Ctrl+F search the browser, Esc close or go back.
+
+Touch: a tap clicks, a finger held still and lifted is the right click, a swipe up or down
+scrolls, and a sideways move (or holding, then moving) drags
+([lite-ui](../../docs/lite-ui.md#touch-screens)).
+
+### AI songs
+
+The browser's AI song page: style, words, title, length. Who writes them is
+chosen in Settings, Assistant, Music ([docs/ai.md](../../docs/ai.md#music));
+until then the page is one line and a button to choose. A song that costs
+money is confirmed first, with the service's name and the price.
+
+Each song is written by a process of its own (`lite-studio --song-job ID`), so
+closing the window does not lose it. The song is saved in `Music/Generated/`
+as WAV and lands on a new track of its project, open or not, with the style,
+words and service kept in the clip (`audio.made`); a notification says so.
+After a restart a song the service still knows is taken up again, without
+asking or paying twice; ElevenLabs, Google and MiniMax answer only on the
+connection that asked, so theirs is lost with the computer. Stopping a song
+tells the service where it can be told; it may be charged anyway.
+
+`tests/song.rs` runs the process against a fake server.
+
+### Widget
+
+"Studio" (`data/widgets.json`), 2x2 and 4x2: the last export, playable in place, and the latest
+projects.
+
+### Different from LiteAura
+
+- `grid` voices play their notes; LiteAura plays only their rhythm.
+- SynthMe's mix and detune knobs change the sound.
+- The piano roll names the octave that sounds.
+- The wheel scrolls; Ctrl+wheel turns a knob.
+- AI songs are written by whoever the user chooses, not only by a local
+  model ([below](#ai-songs)).
+- All clips of a track start their noise and oscillators alike, so copies
+  sound the same (LiteAura counts the clips).
+- SoundFonts follow every tuning (LiteAura rounds to the nearest key).
+
+## Files and settings
+
+- `~/.local/share/lite/studio/studio.db`: LiteAura's tables (patterns,
+  projects, presets).
+- `~/.local/share/lite/studio/launcher.json`: the launcher.
+- `~/.local/share/lite/studio/soundfonts/*.sf2`: SoundFonts for `sfkit`.
+- `~/.local/share/lite/studio/songs/*.json`: AI songs under way (0600, no key).
+- `~/Music/Studio/*.wav`: exports. `~/Music/Generated/*.wav`: AI songs.
+
+## Messages
+
+`show`, `open <id>`, `play`, `stop`; from the MCP server `track <id>`, `changed <id>` and
+`refresh`; from a song's process `song`; `provider` when the service for songs changes.
+
+## MCP
+
+`lite-studio --mcp` serves LiteAura's 20 tools ([docs/mcp.md](../../docs/mcp.md#lite-studio));
+they render and measure, and never play.
+
+## Needs
+
+The package depends on the fonts (Roboto, DejaVu) and `lite-icons`; `alsa-utils` is recommended. The engine is in the
+binary.
+
+## Build
+
+```sh
+cargo build --release -p lite-studio
+cargo test -p lite-studio -p lite-studio-core
+scripts/package.sh lite-studio
+```
+
+### The engine
 
 LiteAura renders on its server and the browser mixes the finished stems. Here
 `lite-studio-core` plays live, and an export is made of the same parts:
@@ -89,7 +164,7 @@ Threads:
 The window reads position, peaks and load from atomics; it cannot make the
 audio wait.
 
-### Rendering ahead
+#### Rendering ahead
 
 A song is always played at full quality. When it asks for more than the
 machine can synthesize live, parts of it are played from recordings made just
@@ -122,7 +197,7 @@ before:
 in the middle, and compares with the export: difference 0. It also slows the
 engine down on purpose, at the start and while it plays.
 
-### Speed
+#### Speed
 
 The DJ effects for 16 tracks take 0.1% of a core at rest and 7.8% with all of
 them on (i3-4130; not measured on the netbook).
@@ -133,52 +208,7 @@ tangent. They are within -65 dB of LiteAura's, sample by sample. The bar shows
 the load, the share of real time the engine takes: orange from 60%, red from
 85%.
 
-## Different from LiteAura
-
-- `grid` voices play their notes; LiteAura plays only their rhythm.
-- SynthMe's mix and detune knobs change the sound.
-- The piano roll names the octave that sounds.
-- The wheel scrolls; Ctrl+wheel turns a knob.
-- AI songs are written by whoever the user chooses, not only by a local
-  model ([below](#ai-songs)).
-- All clips of a track start their noise and oscillators alike, so copies
-  sound the same (LiteAura counts the clips).
-- SoundFonts follow every tuning (LiteAura rounds to the nearest key).
-
-## AI songs
-
-The browser's AI song page: style, words, title, length. Who writes them is
-chosen in Settings, Assistant, Music ([docs/ai.md](../../docs/ai.md#music));
-until then the page is one line and a button to choose. A song that costs
-money is confirmed first, with the service's name and the price.
-
-Each song is written by a process of its own (`lite-studio --song-job ID`), so
-closing the window does not lose it. The song is saved in `Music/Generated/`
-as WAV and lands on a new track of its project, open or not, with the style,
-words and service kept in the clip (`audio.made`); a notification says so.
-After a restart a song the service still knows is taken up again, without
-asking or paying twice; ElevenLabs, Google and MiniMax answer only on the
-connection that asked, so theirs is lost with the computer. Stopping a song
-tells the service where it can be told; it may be charged anyway.
-
-`tests/song.rs` runs the process against a fake server.
-
-## Files
-
-- `~/.local/share/lite/studio/studio.db`: LiteAura's tables (patterns,
-  projects, presets).
-- `~/.local/share/lite/studio/launcher.json`: the launcher.
-- `~/.local/share/lite/studio/soundfonts/*.sf2`: SoundFonts for `sfkit`.
-- `~/.local/share/lite/studio/songs/*.json`: AI songs under way (0600, no key).
-- `~/Music/Studio/*.wav`: exports. `~/Music/Generated/*.wav`: AI songs.
-
-## Widget and MCP server
-
-"Studio" (`data/widgets.json`), 2x2 and 4x2: the last export, playable in
-place, and the latest projects. `lite-studio --mcp` serves LiteAura's 20 tools
-([docs/mcp.md](../../docs/mcp.md)); they render and measure, and never play.
-
-## Measured
+### Measured
 
 Netbook (Atom N2600, 1 GB), static `bonnell` build, sound to a sink that keeps
 real time, `core/tests/data/song.json` (five tracks, a pad with 5 oscillators a
@@ -205,3 +235,6 @@ grant real time priority; nothing was late without it.
 
 Laptop (i9-9980HK), before this: the same song took 50 to 65% of a core at its
 lowest clock.
+
+See [docs/apps.md](../../docs/apps.md#lite-studio). Ported from LiteAura's `studio`
+plugin: see PORTING.md. Licensed under GPL-3.0, like LiteAura.

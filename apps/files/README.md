@@ -1,8 +1,8 @@
 # lite-files
 
-File browser: browse, preview and manage your home folders
+File browser: browse, search, preview, manage and share the files of your home folder and drives.
 
-Ported from LiteAura's `files` plugin: see PORTING.md.
+Part of the Lite shell; it runs on its own and can be packaged on its own.
 
 ```sh
 lite-files              # the window, in the home folder
@@ -12,7 +12,7 @@ lite-files --mcp        # the MCP server
 lite-files --share-daemon   # keeps share links reachable (the session starts it)
 ```
 
-## The window
+## Use
 
 The window is one of the sober ones: neutral greys and the accent, no colour taken
 from what it shows (docs/lite-ui.md, "The look of an app").
@@ -75,7 +75,9 @@ from what it shows (docs/lite-ui.md, "The look of an app").
   a name jumps to it.
 - The folder on screen follows changes made elsewhere (inotify, 150 ms debounce).
 
-## Share links
+Touch: a tap is a click, a finger held still is a right click, a finger moved up or down scrolls, moved sideways it drags.
+
+### Share links
 
 "Share link…" in the context menu (one file or folder) makes a public
 download link, as in LiteAura: expiry (1 day, 7 days, 30 days, never), a
@@ -122,7 +124,7 @@ window is closed:
 Gokapi refuses uploads when the disk holding its data is short of space
 ("not enough space on server").
 
-## Narrow windows
+### Narrow windows
 
 The window opens at 1000 x 660 px and can be made as small as 320 x 360 px. At
 640 px and under the panes are a stack: the folder is on top, its Back button
@@ -131,17 +133,7 @@ stands over it. The list drops its Modified column. The share dialogs fill
 the width, put their paired fields one under the other when narrow, and scroll
 when the window is short.
 
-## Thumbnails
-
-Made in a worker thread, only for the items on screen (the queue is replaced as
-the view scrolls). JPEGs are decoded at a reduced DCT scale with their EXIF
-orientation, pictures over 50 megapixels are skipped, video frames come from
-ffmpeg and PDF pages from `pdftoppm` when installed. Each is stored once at
-256, 384 or 1024 px in `~/.cache/lite/thumbnails` (JPEG, PNG when
-transparent), named after the file's path, size and time, so a changed file
-gets a new one; the window keeps 10 MB of them in memory.
-
-## Widgets
+### Widgets
 
 One widget, Recent (LiteAura's `recent`), in three sizes: 2 x 2 (the latest
 files, one row each with the thumbnail or glyph and the folder), 4 x 2 (a strip
@@ -153,35 +145,7 @@ opens the window. `lite-files --widgets` reads the list again on `refresh`
 (sent by the window and the MCP server after a change) and every two minutes;
 it shares the thumbnail cache with the window.
 
-## Messages
-
-Single instance on the bus name `lite-files`: `open <path>` shows a folder, or
-a file selected in its folder (home-relative, `~/…` or absolute), `look <path>`
-also opens the quick look on it, `refresh` lists the folder, the pinned folders
-and the drives again. `debug …` messages drive the window for the screenshot
-tests (see `Files::debug` in `src/input.rs`).
-
-## MCP server
-
-`lite-files --mcp` serves the home folder to AI clients over MCP (stdio, see
-docs/mcp.md): `file_list`, `file_read`, `file_write`, `file_mkdir`,
-`file_move`, `file_copy`, `file_delete`, `file_restore`, `file_search`,
-`file_info`, `file_compress`, `file_extract`, `file_archive_contents`,
-`file_bookmarks`. Write, move, copy, delete and bookmarks are marked
-destructive. After a change the window and the widgets get `refresh`.
-
-## Files
-
-- `~/.local/share/lite/files/settings.json`: view, hidden files, sort, names of the places.
-- `~/.local/share/lite/files/files.db`: the folders pinned to the sidebar and
-  the share links made (`file_shares`).
-- `~/.local/share/lite/gokapi/` (`LITE_GOKAPI_DIR`): the Gokapi binaries
-  (`bin/`), its config, database and uploaded copies, `lite.json` (port, API
-  key, public URL, mode), `gokapi.log`.
-- `~/.Trash`: the Trash (LiteAura's); Restore puts an item back in the home.
-- `~/.cache/lite/thumbnails`: thumbnails.
-
-## How the preview works
+### How the preview works
 
 `src/look/`: `mod.rs` is the state, `load.rs` reads, `paint.rs` draws with
 lite-ui's `preview`, `transport`, `imageview`, `code`, `richtext`, `waveform` and
@@ -198,3 +162,57 @@ lite-ui's `preview`, `transport`, `imageview`, `code`, `richtext`, `waveform` an
   renderer's code and memory stay out of the file manager.
 - Zoomed pictures are decoded again, finer, 200 ms after the last step.
 - `lite-files "debug preview state"` prints what it does on stderr (tests).
+
+### Thumbnails
+
+Made in a worker thread, only for the items on screen (the queue is replaced as
+the view scrolls). JPEGs are decoded at a reduced DCT scale with their EXIF
+orientation, pictures over 50 megapixels are skipped, video frames come from
+ffmpeg and PDF pages from `pdftoppm` when installed. Each is stored once at
+256, 384 or 1024 px in `~/.cache/lite/thumbnails` (JPEG, PNG when
+transparent), named after the file's path, size and time, so a changed file
+gets a new one; the window keeps 10 MB of them in memory.
+
+## Files and settings
+
+- `~/.local/share/lite/files/settings.json`: view, hidden files, sort, names of the places.
+- `~/.local/share/lite/files/files.db`: the folders pinned to the sidebar and
+  the share links made (`file_shares`).
+- `~/.local/share/lite/gokapi/` (`LITE_GOKAPI_DIR`): the Gokapi binaries
+  (`bin/`), its config, database and uploaded copies, `lite.json` (port, API
+  key, public URL, mode), `gokapi.log`.
+- `~/.Trash`: the Trash (LiteAura's); Restore puts an item back in the home.
+- `~/.cache/lite/thumbnails`: thumbnails.
+
+## Messages
+
+Single instance on the bus name `lite-files`: `open <path>` shows a folder, or
+a file selected in its folder (home-relative, `~/…` or absolute), `look <path>`
+also opens the quick look on it, `refresh` lists the folder, the pinned folders
+and the drives again. `debug …` messages drive the window for the screenshot
+tests (see `Files::debug` in `src/input.rs`).
+
+## MCP
+
+`lite-files --mcp` serves the home folder to AI clients over MCP (stdio, see
+docs/mcp.md): `file_list`, `file_read`, `file_write`, `file_mkdir`,
+`file_move`, `file_copy`, `file_delete`, `file_restore`, `file_search`,
+`file_info`, `file_compress`, `file_extract`, `file_archive_contents`,
+`file_bookmarks`. Write, move, copy, delete and bookmarks are marked
+destructive. After a change the window and the widgets get `refresh`.
+
+## Needs
+
+Installed with it: fonts and `lite-icons`. Optional ([packaging/packages.toml](../../packaging/packages.toml)): `xdg-open`, `pdftoppm` (poppler: PDF pictures when `lite-pdf` is not there) and `ffmpeg` (video frames, previews and facts).
+
+At run time, where present: `lite-pdf` (PDF pages), udisks2 and `lsblk` (drives), `lite-tailscale` (Tailscale Funnel links). Gokapi is downloaded on first use of share links.
+
+## Build
+
+```sh
+cargo build --release -p lite-files
+cargo test -p lite-files -p lite-files-core
+scripts/package.sh lite-files
+```
+
+See [docs/apps.md](../../docs/apps.md#lite-files). Ported from LiteAura's `files` plugin: see [PORTING.md](PORTING.md). Licensed under GPL-3.0, like LiteAura.

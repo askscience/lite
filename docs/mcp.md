@@ -73,7 +73,8 @@ carries them, so both are kept short:
 
 `lite-mcp size` prints, per installed app, the index and the full size in
 characters (about four per token); `scripts/mcp-bench.py` measures the built
-binaries. On LiteAura 0.6.2's tools, ported:
+binaries. On LiteAura 0.6.2's tools, ported (measured before the `*_pins`
+tools: an app with pinned tags now has one tool more than its row says):
 
 | App | Tools | Instructions | Full (instructions + tools/list) | Index (tool names) |
 |---|---|---|---|---|
@@ -996,7 +997,8 @@ index (built or loaded on the first call) and the package service. The three
 that change the system are not read only, so lite-chat asks before each;
 polkit then asks the password through lite-polkit-agent, and a refusal
 returns `cancelled`. After a change the server tells a running window to
-`reload`. 6 tools, 434 characters of instructions, ~580 tokens in full; it
+`reload`. 7 tools, 434 characters of instructions; about 580 tokens in full, measured
+before `store_pins`. It
 starts in 3 ms (4.1 MB RSS).
 
 | Tool | Arguments (`?` optional) | Hints | What it does |

@@ -3,20 +3,22 @@
 PDF viewer: read any PDF, comment on it (highlight, underline, strike, notes,
 text boxes, drawing, shapes, links), add a header and footer or a watermark,
 organise its pages, undo every change.
+Ported from LiteAura's `pdf` plugin: see [PORTING.md](PORTING.md).
 
-Ported from LiteAura's `pdf` plugin: see PORTING.md.
+Part of the Lite shell; it runs on its own and can be packaged on its own.
 
 ```sh
 lite-pdf                    # the window (the empty state lists the recent PDFs)
 lite-pdf FILE.pdf           # with this file (a running window opens it)
 lite-pdf --widgets          # the Recent PDFs widget process
 lite-pdf --mcp              # the MCP server
+lite-pdf --page N PX FILE   # one page's pixels on stdout, N from 0 (Files previews with it)
 lite-pdf --bench FILE [N]   # times reading, page sizes and rendering of N pages
 ```
 
-The desktop entry opens `application/pdf` (`%f`, `file://` URIs work too).
+## Use
 
-## The window
+The desktop entry opens `application/pdf` (`%f`, `file://` URIs work too).
 
 - **Columns**: the thumbnails or the bookmarks at the left and the comments at the
   right go from the window's top to its foot, as in every app of Lite; the pages lie
@@ -65,9 +67,22 @@ The desktop entry opens `application/pdf` (`%f`, `file://` URIs work too).
 
 Keyboard: Ctrl+O, Ctrl+S, Ctrl+Shift+S, Ctrl+F, Ctrl+Z, Ctrl+Y (Ctrl+Shift+Z),
 Ctrl+=, Ctrl+-, Ctrl+0 (fit width), Ctrl+C, Ctrl+A, Page Up and Down, Space,
-Home and End, the arrows, C T D R L, Escape (selection, tool, find, pane).
+Home and End, the arrows, F3 and Shift+F3, Ctrl+P, Ctrl+W or Ctrl+Q (close),
+C T D R L, Escape (selection, tool, find, pane).
 
-## Rendering
+**Touch**: a tap is a click, a finger held still and lifted is a right click, a
+swipe up or down scrolls, a sideways drag (or holding before moving) drags. There is
+no pinch yet ([lite-ui](../../docs/lite-ui.md#touch-screens)). Dragging the empty
+part of the header moves the window.
+
+### Widget
+
+"Recent PDFs" (2x2, 4x2, 4x4): the PDFs opened last with their page count
+(and folder on wide cards); at 4x4 the latest one's first page, drawn once by
+the same renderer about 480 px wide and kept until the file changes. A row
+opens its PDF, the head the window.
+
+### Rendering
 
 PdfCraft's renderer (`pdfcraft-render`, the hayro interpreter on vello_cpu)
 draws the pages on a pool of worker threads (two on the Atom, three at most)
@@ -86,7 +101,18 @@ comments and marks come from workers after. The window polls the pool every
 8 ms only while something is wanted; idle it sleeps, and the workers' scratch
 memory goes back to the system (`malloc_trim`).
 
-## Files
+### Not yet
+
+- Password-protected PDFs (the renderer takes a password; the window does not
+  ask for one).
+- Editing text in place (LiteAura's "Change text" line editor and "Add text"
+  mode) and the "New PDF" composer; find and replace covers changing text.
+- Moving a comment by dragging it on the page (the core has `move_comment`).
+- `pdf_to_word` (LiteAura's old built-in editor kept the text of the PDFs it
+  wrote; files here have none).
+- Dropping files onto the window.
+
+## Files and settings
 
 - `~/.local/share/lite/pdf/recent.json`: the PDFs opened lately (the
   documents menu, the empty state, the widget, `pdf_list`).
@@ -103,28 +129,24 @@ clean copy), `refresh` (the recent list), `debug …` for headless tests:
 `menu <doc|page|zoom|more>`, `dialog <hf|replace|watermark|open>`,
 `edit <rotate|highlight|watermark>`, `undo`, `save`, `close`, `stats`, `quit`.
 
-## Widget
-
-"Recent PDFs" (2x2, 4x2, 4x4): the PDFs opened last with their page count
-(and folder on wide cards); at 4x4 the latest one's first page, drawn once by
-the same renderer about 480 px wide and kept until the file changes. A row
-opens its PDF, the head the window.
-
 ## MCP
 
 `lite-pdf --mcp`: `pdf_list`, `pdf_read`, `pdf_rotate`, `pdf_delete_pages`,
 `pdf_reorder`, `pdf_merge`, `pdf_delete` (to the Trash), `pdf_replace_text`,
 `pdf_annotate`, `pdf_add_note`, `pdf_watermark`, `pdf_undo`. A `pdf_id` is
 the file's path (or a recent PDF's title); without one the tools use the PDF
-opened last. See [docs/mcp.md](../../docs/mcp.md).
+opened last. Each tool is in [docs/mcp.md](../../docs/mcp.md#lite-pdf).
 
-## Not yet
+## Needs
 
-- Password-protected PDFs (the renderer takes a password; the window does not
-  ask for one).
-- Editing text in place (LiteAura's "Change text" line editor and "Add text"
-  mode) and the "New PDF" composer; find and replace covers changing text.
-- Moving a comment by dragging it on the page (the core has `move_comment`).
-- `pdf_to_word` (LiteAura's old built-in editor kept the text of the PDFs it
-  wrote; files here have none).
-- Dropping files onto the window.
+Installed with it: fonts and `lite-icons`. Optional: `lite-scanprint` (Print) and `xdg-open` (links) ([packaging/packages.toml](../../packaging/packages.toml)). The PDF engine (PdfCraft) is built into the binary.
+
+## Build
+
+```sh
+cargo build --release -p lite-pdf
+cargo test -p lite-pdf -p lite-pdf-core
+scripts/package.sh lite-pdf
+```
+
+See [docs/apps.md](../../docs/apps.md#lite-pdf). Licensed under GPL-3.0, like LiteAura.

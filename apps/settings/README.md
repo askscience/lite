@@ -1,32 +1,46 @@
 # lite-settings
 
-Lite's settings, as an ordinary window: the categories with their icons at the side (Appearance, Desktop, Display, Sound, Network, Sync, Assistant, Voice, Mouse and touchpad, Keyboard, Language, Default apps, Updates, About), the chosen one's page beside them as cards of rows (title, description, control; `lite_ui::layout`), and a search in the window's top that finds any setting and jumps to it. Up to 640 px it is a pane stack (the list, then a page with back). Every change is saved at once and announced to the dock and the background.
-
-Settings > Tailscale is LiteAura's Tailscale setup assistant (system Tailscale or a private copy for this user, sign-in with a QR code, Funnel for an app's port), drawn natively on [lite-tailscale](../../tailscale/README.md); see [docs/apps.md](../../docs/apps.md#tailscale).
-
-Settings > Assistant is LiteAura's Settings > Assistant: AI on or off, the assistant's name, saved setups (context window, start and stop commands), the model for summaries, thinking, the provider (Ollama, the machine's or a private copy Lite downloads and supervises; a known service such as OpenAI, DeepSeek, OpenRouter, Groq, Mistral, Gemini, xAI, Together, or LM Studio, llama.cpp, vLLM on this computer; or any OpenAI-compatible endpoint, offered by hardware class), the model picked from the endpoint's list and the local model's card where the hardware can run it. The logic is [lite-ai](../../ai/README.md); see [docs/ai.md](../../docs/ai.md).
-
-Settings > Voice is LiteAura's Settings > Voice for Lite's engines: the language, speech recognition (engine, the language's Vosk models with download and delete, a saved setup as the service, how long to wait) and speech output (engine, service, speed, when the chat reads replies aloud). It writes `voice.json` and asks the voice daemon what it chose ([lite-voice](../../voice/README.md), [docs/voice.md](../../docs/voice.md#settings)).
-
-Settings > Assistant > Tools lists the MCP servers the assistant may use: Lite's apps with a switch each, and servers of the user's own (a command or an address, also from pasted JSON) with a test, sign-in and removal. The list is [lite-mcp](../../mcp/README.md)'s; see [docs/mcp.md](../../docs/mcp.md#the-users-servers).
+Lite's settings, an ordinary window: the categories at the side, the chosen page beside them as cards of rows, and a search that finds any setting. Every change is saved at once.
 
 Part of the Lite shell; it runs on its own and can be packaged on its own.
 
 ```sh
-lite-settings [open|close|toggle] [CATEGORY]
-lite-settings tailscale [PORT[:HTTPS_PORT][/PATH]]   # the Tailscale page, with the Funnel switch for that port
-lite-settings --tailscale-daemon                     # the private Tailscale's supervisor (session, Start)
-lite-settings assistant                              # the Assistant page
-lite-settings tools                                  # the assistant's tools (MCP servers)
-lite-settings voice                                  # the Voice page
-lite-settings --ollama-daemon                        # the supervisor of the Ollama Lite downloaded (Start, the chat)
-lite-settings --models-daemon                        # downloads of YuE2 and Qwen3-TTS, while there are any
+lite-settings [open|close|toggle] [CATEGORY]         # appearance desktop display sound network sync assistant
+                                                     # voice input keyboard language apps updates about
+lite-settings assistant|tools|voice|music|background # that page or setting
+lite-settings tailscale [PORT[:HTTPS_PORT][/PATH]]   # the Tailscale page, with Funnel for that port
+lite-settings index                                  # the settings by name (for the launcher's search)
+lite-settings --tailscale-daemon                     # the private Tailscale's supervisor
+lite-settings --ollama-daemon                        # the supervisor of the Ollama Lite downloaded
+lite-settings --models-daemon                        # song and speech model downloads
 ```
 
-- **Messages** (on `$XDG_RUNTIME_DIR/lite/lite-settings.sock`): `open [CATEGORY]`, `close`, `toggle [CATEGORY]`, `reload` (pins changed from the dock or the launcher), `tailscale [TARGET]` (the Tailscale page), `assistant` (the Assistant page; it sends lite-chat `reload` after each change), `tools` (the MCP servers), `voice` (the Voice page), `voice ...` (the voice daemon's answers to that page), `debug cat NAME|search TEXT|click X Y|scroll DY|type TEXT|key enter|esc|backspace|tab` (screenshot tests in a headless sway, which has no pointer).
-- **Translations:** `i18n/`, the shell's own keys plus LiteAura's `settings.remote.ts.*` and the `settings.remote.*` keys the Tailscale page shows, and `settings.assistant.*`, `settings.models.*`, `common.*` for the Assistant page, with the same keys and texts (the Install hint names Lite). The few lines Lite adds (`lite.settings.ai.*`: no glibc, no build for this processor, a machine too slow or with too little RAM, the local model's engine not portable yet) are in all 26 languages; so are the Voice page's (`settings.voice.*` from LiteAura, `lite.settings.voice.*` added).
-- **Needs at run time:** a Wayland compositor (sway); for the Tailscale and Assistant pages nothing more (the private copies are downloaded on request), `xdg-open` to open links in a browser.
-- **Build:** `cargo build --release -p lite-settings`
-- **Package:** `scripts/package.sh lite-settings`
+## Use
+
+- Ctrl+F, or just type, to search. Up to 640 px wide the list and the page are one at a time; Esc goes back.
+- Pages: Appearance, Desktop (layout, window menu, dock, clipboard history, widgets), Mouse and touchpad, Keyboard, Display (brightness, screens, lock screen), Sound, Network ([Tailscale](../../docs/apps.md#tailscale)), Sync ([docs/sync.md](../../docs/sync.md)), Assistant ([docs/ai.md](../../docs/ai.md)) with its tools (MCP servers, [docs/mcp.md](../../docs/mcp.md#the-users-servers)), Voice ([docs/voice.md](../../docs/voice.md#settings)), Language, Default apps, Updates, About.
+- On a touch screen a tap is a click and a finger held still and lifted is a right click.
+
+## Files and settings
+
+Writes in `~/.config/lite`: `settings.conf`, `theme.json`, `ai.json`, `voice.json`, `language`, `input.conf`, `displays.conf`, `weather.conf`; default apps go to `~/.config/mimeapps.list`. It tells the other parts with `reload`.
+
+Translations (`i18n/`) are the shell's own keys plus LiteAura's `settings.*` and `common.*` keys for the pages taken from it; lines Lite adds are `lite.settings.*`, in all 26 languages.
+
+## Messages
+
+On `$XDG_RUNTIME_DIR/lite/lite-settings.sock`: `open [CATEGORY]`, `close`, `toggle [CATEGORY]`, `reload`, `assistant`, `tools`, `voice`, `music`, `background`, `tailscale [TARGET]`, `sync status`, the voice daemon's `voice ...` answers, and `debug cat|search|click|scroll|type|key ...` (screenshot tests).
+
+## Needs
+
+A Wayland compositor (sway); `curl` (trying and signing in to MCP servers); lite-sync for the Sync page; `xdg-open` to open links. Tailscale and Ollama private copies are downloaded on request.
+
+## Build
+
+```sh
+cargo build --release -p lite-settings
+cargo test -p lite-settings
+scripts/package.sh lite-settings
+```
 
 See [docs/apps.md](../../docs/apps.md#lite-settings). Licensed under GPL-3.0, like LiteAura.

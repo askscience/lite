@@ -1,68 +1,64 @@
 # lite-monitor
 
-Monitor: CPU, memory, GPU and processes
+CPU, memory, GPU, temperatures, disks, network, batteries and processes.
 
-Ported from LiteAura's `monitor` plugin: see PORTING.md.
+Part of the Lite shell; it runs on its own and can be packaged on its own.
 
-Two views on one window bar: Overview (cards with live histories: processor,
-memory, graphics, temperatures, disks, network, batteries, local AI and the
-busiest processes) and Processes (a sortable list or tree with search, and a
-detail pane that can end a process after a confirmation). A card the machine
-has nothing for is left out: with no readable GPU (an Intel GMA 3600, say)
-there is no graphics card and no GPU figure anywhere.
+```sh
+lite-monitor              # the window (a second start reads again)
+lite-monitor --widgets    # the System widget
+lite-monitor --mcp        # the MCP server
+```
 
-## Readings
+## Use
+
+- **Overview**: the processor's live graph, tiles for the rest of the machine
+  (including local AI) and the busiest processes. A tile with nothing to read is
+  left out.
+- **Processes**: a sortable list or tree with search, and the chosen process
+  beside it. It can be ended (or force quit, from the menu) after a
+  confirmation; the shell, the session, system and other users' processes are
+  refused.
+- Pause stops the readings. Keys: Ctrl+F search, Ctrl+R or F5 read now, Up,
+  Down, PageUp and PageDown in the list, Enter and Esc in the confirmation, Esc
+  goes back. A right click on a column head lists the sort orders.
+- Narrow: at 640 px and under list and detail are a pane stack. Minimum
+  320 x 400 px.
+- **Widget** System (2x1, 4x1, 4x2): CPU and memory; 4x2 adds disk, CPU
+  temperature, network and battery (or GPU). Figures turn warm from 75 % and hot
+  from 90 %. A tap opens the window.
 
 The window reads `/proc` and `/sys` once a second in Overview and every two
-seconds in Processes, only while it is on screen: a reading waits until the
-compositor has shown the frame of the previous one, and sway sends nothing to
-a window on a hidden workspace, so a hidden window reads nothing and uses no
-CPU. Pause stops the readings; Refresh (also Ctrl+R and F5) reads now. Processes
-reads no disks, network or sensors; the guard's verdict on each process is kept
-until its command line changes; sensor names are read once (again every 30 s).
+seconds in Processes, only while it is on screen; the widget every three seconds
+while shown. Measured on an i9-9980HK: Overview 2.1 % of one core, Processes
+0.8 %, hidden 0.
 
-Measured on an i9-9980HK (Mac with a T2 chip), 30 s with the window open:
-Overview 2.1 % of one core (two thirds of it in the kernel, mostly reading the
-SMC's 57 sensors), Processes 0.8 %, hidden 0. The view, the sort and the tree
-choice are kept in `~/.local/share/lite/monitor/prefs`.
+## Files and settings
 
-## Narrow windows
+`~/.local/share/lite/monitor/prefs`: the page, the sort and the tree choice.
 
-The window can be made as small as 320 x 400 px. Up to 700 px wide the bar is
-compact: the two views show their icons alone, the search takes the room left,
-Pause stays and Tree and Refresh go into the More menu. Processes is then a pane
-stack: the list fills the window with each row's user and PID under its name,
-choosing a process slides its detail in, and Back (or Escape) slides it out.
-Wider, list and detail are side by side. The overview's cards fall into one
-column.
+## Messages
 
-## Widgets
+Bus name `lite-monitor`: `show` and `refresh` (both read again), `debug …`
+(tests).
 
-`lite-monitor --widgets` draws the "System" widget (`data/widgets.json`): one
-resident process for every placed one, started by the desktop.
+## MCP
 
-- 2x1: CPU and memory, the figure and a meter;
-- 4x1: the figures beside bars of the last readings;
-- 4x2: taller bars, and under them disk use of `/`, the CPU temperature,
-  network down and up, and the battery (or the GPU when there is no battery).
+`lite-monitor --mcp`: `monitor_status` (with `findings`; `detail` adds
+temperatures, disks or network), `monitor_processes`, `monitor_kill`
+(destructive: the MCP client asks the user, and the same guard applies).
+Readings are taken only during a call. Instructions in `mcp/instructions.md`.
 
-Figures turn warm from 75 % and hot from 90 %. The widget reads every three
-seconds while it is shown, CPU and memory alone unless a 4x2 is placed (then
-disks, network and sensors too, never the processes). A tap opens the window.
+## Needs
 
-## MCP server
+`fonts`, `lite-icons`. Optional: `nvidia-smi` for NVIDIA's proprietary driver.
 
-`lite-monitor --mcp` serves live readings to AI clients over MCP (stdio, see
-docs/mcp.md). Ported from LiteAura's agent tools:
+## Build
 
-- `monitor_status`: CPU, memory, GPUs, temperatures, fans, battery, top and
-  local AI processes, and plain `findings`; `detail` adds sensors, disks or
-  network (read only)
-- `monitor_processes`: the top processes, sorted and filtered (read only)
-- `monitor_kill`: end one of the user's processes by pid or name (destructive)
+```sh
+cargo build --release -p lite-monitor
+cargo test -p lite-monitor -p lite-monitor-core
+scripts/package.sh lite-monitor
+```
 
-Readings are taken only during a call. Unlike LiteAura, `monitor_kill` does not
-ask on screen: the MCP client asks the user before a destructive tool, and the
-guard refuses the shell, the session, system and other users' processes. After
-it, the window and the widgets get `refresh`. The instructions are in
-`mcp/instructions.md`.
+See [docs/apps.md](../../docs/apps.md#lite-monitor). The port from LiteAura is described in PORTING.md. Licensed under GPL-3.0, like LiteAura.

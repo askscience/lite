@@ -1,9 +1,10 @@
 # lite-recorder
 
-Recorder: voice memos with a live waveform, a player, trimming, export and
-searchable transcripts.
+Recorder: voice memos with a live waveform, a player, trimming, export and searchable
+transcripts. The FLAC file is written while recording, so a crash loses at most the last
+second.
 
-Ported from LiteAura's `recorder` plugin: see PORTING.md.
+Part of the Lite shell; it runs on its own and can be packaged on its own.
 
 ```sh
 lite-recorder                 # the window
@@ -15,9 +16,16 @@ lite-recorder --widgets       # the desktop widget process
 lite-recorder --mcp           # the MCP server
 ```
 
-A running copy takes the command (`lite_core::bus`).
+## Use
 
-## Recording
+Keys: Space records from the recorder page, or plays and pauses a recording; Ctrl+F searches;
+Delete removes the selected recording (asking first); Esc goes back.
+
+Touch: a tap clicks, a finger held still and lifted is the right click, a swipe up or down
+scrolls, and a sideways move (or holding, then moving) drags
+([lite-ui](../../docs/lite-ui.md#touch-screens)).
+
+### Recording
 
 The microphone is lite-audio's capture, the one the voice bar uses
 (`LITE_AUDIO_IN`, else `source =` in `~/.config/lite/audio.conf`, else the
@@ -35,7 +43,7 @@ peak buckets 20 a second, the same `{rate, min, max}` int8 peaks LiteAura
 stores) and a level meter on a dB scale. While recording the window repaints
 10 times a second, only the live area.
 
-## The window
+### The window
 
 The recordings are the column on the left (search over titles and transcripts,
 newest first, a red dot on a recording in progress); the page beside it is the
@@ -57,7 +65,7 @@ open, rename, transcribe, delete.
   from the decoder; on its own thread with progress in the row. New
   recordings are transcribed when `auto_transcribe` is on.
 
-## Widget
+### Widget
 
 "Record" (`data/widgets.json`): 1x1 the big red button (stop while
 recording); 2x2 the button and, under it, the time while recording or the
@@ -68,7 +76,23 @@ window (starting it); the last memo opens in the player. The live state is
 by the window on changes; the widget's time moves once a second only while
 recording.
 
-## MCP server
+## Files and settings
+
+- `~/.local/share/lite/recorder/recorder.db`: LiteAura's tables (recordings,
+  transcripts, search index, settings).
+- `~/Recordings/` (the `folder` setting): the FLAC files; exports go to
+  `~/Music` (`export_folder`).
+
+Transcripts come from a Whisper server over plain HTTP at `WHISPER_URL` (default
+`http://127.0.0.1:7789`), which Lite does not ship. The microphone is `LITE_AUDIO_IN`, else
+`source =` in `~/.config/lite/audio.conf`. `$XDG_RUNTIME_DIR/lite/recorder.live` holds the live
+state for the widget.
+
+## Messages
+
+`show`, `record`, `stop`, `pause`, `arm [TITLE]`, `open <id>`, `refresh`.
+
+## MCP
 
 `lite-recorder --mcp` serves LiteAura's agent tools with the same names,
 parameters and results: `recorder_list`, `recorder_search`, `recorder_get`
@@ -77,16 +101,25 @@ parameters and results: `recorder_list`, `recorder_search`, `recorder_get`
 `recorder_settings`, and `recorder_record`, which only opens the window ready
 to record (`arm`): the user presses the button.
 
-## Files
+## Needs
 
-- `~/.local/share/lite/recorder/recorder.db`: LiteAura's tables (recordings,
-  transcripts, search index, settings).
-- `~/Recordings/` (the `folder` setting): the FLAC files; exports go to
-  `~/Music` (`export_folder`).
+A microphone through the sound server or ALSA. `ffmpeg` (recommended) only for exporting WebM,
+Ogg, MP3 and M4A. A Whisper server for transcripts.
 
-## Measured
+## Build
+
+```sh
+cargo build --release -p lite-recorder
+cargo test -p lite-recorder -p lite-recorder-core
+scripts/package.sh lite-recorder
+```
+
+### Measured
 
 Laptop (i9-9980HK), release build, private headless sway at 1024x600,
 recording a WAV through `LITE_AUDIO_IN=file:`: 18.8 MB resident while
 recording, about 4% of one core (22 ticks in 5 s); idle after stopping 0
 ticks in 10 s, 20 MB resident. The netbook is not measured yet.
+
+See [docs/apps.md](../../docs/apps.md#lite-recorder). Ported from LiteAura's `recorder`
+plugin: see PORTING.md. Licensed under GPL-3.0, like LiteAura.

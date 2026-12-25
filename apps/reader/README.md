@@ -2,23 +2,25 @@
 
 Reader: EPUB e-books, plain text, Markdown and comics (CBZ), PDFs converted to
 text, with bookmarks, highlights and notes.
+Ported from LiteAura's `reader` plugin: see [PORTING.md](PORTING.md).
 
-Ported from LiteAura's `reader` plugin: see PORTING.md.
+Part of the Lite shell; it runs on its own and can be packaged on its own.
 
 ```sh
 lite-reader                  # the window (the library)
 lite-reader FILE             # with this book (a running window opens it)
 lite-reader open ID [LOC]    # a library book, at a location (chapter:offset)
+lite-reader library | store  # on that page
 lite-reader --widgets        # the Reading widget process
 lite-reader --mcp            # the MCP server
 ```
+
+## Use
 
 The desktop entry opens EPUB (`application/epub+zip`), CBZ and Markdown.
 PDFs and plain text stay with lite-pdf and lite-editor, but `lite-reader
 FILE.pdf` and `FILE.txt` work: a PDF asks whether to convert it to text
 (reflow, once, cached) or to open it in the PDF app.
-
-## The window
 
 - **Library**: the book being read is the head of the page: its cover, title,
   author and chapter, how far it is and the hours left, with Continue, Contents
@@ -45,8 +47,13 @@ FILE.pdf` and `FILE.txt` work: a PDF asks whether to convert it to text
   LiteAura's spread) or scrolling (a 44em column). Click or tap the left 30%
   for the previous page, the right 30% for the next; wheel, arrows, Page
   Up/Down, Space and Shift+Space, Home and End (chapter start and end), Esc
-  (back to the library). The footer shows the progress line (click to seek),
-  the chapter, page of pages in the chapter and the percent of the book.
+  (closes a popup, the selection or the panel, then goes back to the library),
+  Ctrl+F (search), Ctrl+D (bookmark), Ctrl+C (copy), Ctrl+O (import). The footer
+  shows the progress line (click to seek), the chapter, page of pages in the
+  chapter and the percent of the book.
+- **Touch**: a tap on the left or right of the page turns it, a swipe up or
+  down turns or scrolls, a sideways drag selects text, a finger held still and
+  lifted is a right click. No pinch.
 - **Appearance**: theme (auto, light, sepia, dark), font (book, serif, sans,
   monospace), size, line spacing, margins (narrow, normal, wide), justified
   text, publisher styles on or off, paginated or scrolling.
@@ -69,8 +76,9 @@ FILE.pdf` and `FILE.txt` work: a PDF asks whether to convert it to text
   Reading widget refreshes. A book reopens where it was left.
 - At 700 px and under the header keeps the main buttons (the rest in More)
   and the panel covers the book (pane stack with Back).
+- Dragging the empty part of the header moves the window.
 
-## Netbook first
+### Netbook first
 
 - Only the current chapter and its neighbours are laid out, on a worker
   thread; at most three chapters are kept. The next page is always ready, and
@@ -87,26 +95,48 @@ on screen 15 to 43 ms after the click, a page turn painted in 1.9 ms (median,
 at most 6.5 ms), PSS 20 to 23 MB with the library and 22 to 25 MB with the
 big book open, no CPU while idle.
 
-## Messages
+### Not ported
 
-`show` (the library), `open <id> [<chapter:offset>]`, `open <absolute path>`,
-`path <file>`, `refresh` (reload the library or the marks after an MCP
-change), `debug …` (headless tests: `next`, `prev`, `goto`, `seek`,
-`set <key> <json>`, `panel`, `find`, `select`, `highlight`, `bookmark`,
-`appearance`, `menu`, `note`, `open <i>`, `library`, `filter`, `query`,
-`import`, `rescan`, `ok`, `cancel`, `close`, `stats`, `quit`).
-
-## Files
-
-`~/.local/share/lite/reader/reader.db` (books, places, bookmarks,
-highlights, settings, catalogues), `~/.cache/lite/reader` (covers, reflowed
-PDFs), `~/Books` (imports and downloads).
-
-## Not ported
-
-- Discover (Gutenberg, Standard Ebooks, OPDS catalogues, arXiv) has no page in
-  the window: the core works standalone and the MCP tools `reader_discover`,
-  `reader_download`, `reader_catalogs` and `reader_arxiv` use it.
-- Read aloud (needs LiteAura's text-to-speech); the tool says so.
 - Hyphenation, double click to select a word, drag and drop import, an
   inotify watch on the library folders.
+
+## Files and settings
+
+`~/.local/share/lite/reader/reader.db` (books, places, bookmarks, highlights,
+settings, catalogues), `~/.cache/lite/reader` (covers, chapter lengths, reflowed
+PDFs). The library is `~/Books` and the `Books` folder in Documents
+(`XDG_DOCUMENTS_DIR`); imports and downloads go into `~/Books`, arXiv papers into
+`~/Books/Papers`.
+
+## Messages
+
+Single instance on the bus name `lite-reader`: `show` (the library), `library`,
+`store`, `open <id> [<chapter:offset>]`, `open <absolute path>`, `path <file>`,
+`refresh` (or `reload`: the library or the marks after an MCP change), `voice …`
+(from lite-voice, while reading aloud) and `debug …` (headless tests: `next`,
+`prev`, `goto`, `seek`, `set <key> <json>`, `panel`, `find`, `select`,
+`highlight`, `bookmark`, `appearance`, `menu`, `note`, `open <i>`, `library`,
+`filter`, `query`, `import`, `rescan`, `ok`, `cancel`, `close`, `stats`, `quit`).
+
+## MCP
+
+`lite-reader --mcp`: `reader_library`, `reader_open`, `reader_read`,
+`reader_search`, `reader_bookmarks`, `reader_highlights`, `reader_finished`,
+`reader_remove`, `reader_settings`, `reader_discover`, `reader_download`,
+`reader_catalogs`, `reader_arxiv` and `reader_read_aloud` (which only answers that
+it is not available: reading aloud is in the window). See
+[docs/mcp.md](../../docs/mcp.md#lite-reader).
+
+## Needs
+
+Installed with it: fonts and `lite-icons`. Optional: `xdg-open` (web links) and a serif font ([packaging/packages.toml](../../packaging/packages.toml)). At run time it uses, where installed, `lite-voice` (Read aloud), `lite-pdf` (a PDF as it is) and `lite-chat` (Ask the assistant).
+
+## Build
+
+```sh
+cargo build --release -p lite-reader
+cargo test -p lite-reader -p lite-reader-core
+scripts/package.sh lite-reader
+```
+
+See [docs/apps.md](../../docs/apps.md#lite-reader). Licensed under GPL-3.0, like LiteAura.

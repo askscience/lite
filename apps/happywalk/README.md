@@ -1,17 +1,51 @@
 # lite-happywalk
 
-Happy Walk: a detective story in a procedural voxel city. Clients come to the
-office with small absurd crimes, the suspects are in their shops and homes, and
-you question them in a chat where your own AI plays each person.
+Happy Walk: a detective story in a procedural voxel city. Clients come to the office with small
+absurd crimes, the suspects are in their shops and homes, and you question them in a chat where
+your own AI plays each person. LiteAura's game, native ([docs/games.md](../../docs/games.md)).
 
-LiteAura's game, native: see [docs/games.md](../../docs/games.md) and PORTING.md.
-Needs a graphics card with Vulkan (or GL ES 3).
+Part of the Lite shell; it runs on its own and can be packaged on its own.
 
 ```sh
-lite-happywalk               # the game
-lite-happywalk --widgets     # the desktop widget
-lite-happywalk --import      # take the game over from LiteAura
+lite-happywalk [show]          # the game (a second start brings it forward)
+lite-happywalk --widgets       # the desktop widget (Play)
+lite-happywalk --import [FILE] # take the game over from LiteAura
 ```
+
+## Use
+
+Keys: arrows or WASD to walk, Shift to run, H waves, B the bike, M the car, P photo mode,
+C records the game (needs lite-capture), F11 full screen, F3 timings. A click or a tap on the
+ground walks there; on a touch screen there is also a joystick. Drag the top edge to move the
+window.
+
+## Files and settings
+
+`~/.local/share/lite/happywalk/save.json`. The model is the one of Settings › Assistant.
+Environment switches for measuring are in [docs/games.md](../../docs/games.md#measuring-and-tests).
+
+## Messages
+
+`show` brings the window forward.
+
+## Needs
+
+A graphics card with Vulkan (or GL ES 3). Optional: `lite-voice` (dictation) and
+`lite-capture` (recording).
+
+## Build
+
+It has its own Cargo workspace: build and test from this folder.
+
+```sh
+cargo build --release
+cargo test
+../../packaging/games/build.sh glibc OUT happywalk   # packages: in debian:13 (musl: alpine)
+```
+
+`scripts/games-test.py` plays it in a headless sway.
+
+### Parts
 
 | Part | What |
 |---|---|
@@ -24,4 +58,5 @@ lite-happywalk --import      # take the game over from LiteAura
 | `src/save.rs` | what is kept, and taking it over from LiteAura |
 | `src/widget.rs` | the desktop widget |
 
-Its own Cargo workspace: build and test from this folder.
+See [docs/apps.md](../../docs/apps.md#lite-happywalk-and-lite-oorbit). Ported from LiteAura's `happywalk`
+plugin: see PORTING.md. Licensed under GPL-3.0, like LiteAura.

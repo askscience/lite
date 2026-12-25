@@ -1,6 +1,6 @@
 # lite-chat
 
-Lite's AI assistant: a chat with any OpenAI-compatible service (OpenAI, DeepSeek, OpenRouter, a local server) that acts through every Lite app's MCP tools. Docked on the left edge, where it pushes windows aside, or detached as a window with the chats beside the open one. Answers stream in as full Markdown (pulldown-cmark); tool calls show as one line of steps, results as rows with their picture; destructive tools ask for approval; questions, plans and choices come as cards; thinking goes into a fold; chats are kept by day and can be searched.
+Lite's AI assistant: a chat with any OpenAI-compatible service that acts through every Lite app's MCP tools. Docked on the left edge, or detached as a window with the list of chats. See [docs/chat.md](../../docs/chat.md).
 
 Part of the Lite shell; it runs on its own and can be packaged on its own.
 
@@ -10,13 +10,38 @@ lite-chat ask <text>           # show the panel and send <text>
 lite-chat new                  # also: history, stop, think on|off, listen single|wake, stop-listening, wake-word on|off
 ```
 
-- **Messages** (on `$XDG_RUNTIME_DIR/lite/lite-chat.sock`): the commands above, `ai sync` from lite-dock and `reload` from lite-settings (the shared settings changed). It sends `ai open`, `ai state`, `ai asks`, `ai think`, `ai name` to lite-dock ([docs/messages.md](../../docs/messages.md)); `src/ai.rs` holds all of it. The voice daemon's answers (`voice ...`) arrive here too.
-- **Voice:** `listen` asks [lite-voice](../../voice/README.md) to listen once; the words heard are the question and the answer is read aloud after a spoken question (or always, or never: Settings › Voice). `src/voice.rs` holds it; lite-voice is linked without its engines, so the binary still has no audio or TLS code.
-- **Service:** the one chosen in Settings › Assistant (`~/.config/lite/ai.json`, shared through [lite-ai](../../ai/README.md); an older `chat.conf` is imported once). The settings button opens that page; a small form of its own is left for systems without lite-settings. A local server Lite knows how to start is started before a turn and stopped when idle ([docs/ai.md](../../docs/ai.md)).
-- **Tools:** the apps' MCP servers (`lite-<app> --mcp`), found through their desktop entries, started on first use and stopped after 60 s idle ([docs/mcp.md](../../docs/mcp.md)).
-- **Needs at run time:** a wlr-layer-shell compositor (sway), curl (requests go through it: no TLS stack in the binary); wl-clipboard is not needed.
-- **Build:** `cargo build --release -p lite-chat`
-- **Test:** `cargo test -p lite-chat` (needs python3 for `tests/fake_openai.py`; build the apps first for the MCP test)
-- **Package:** `scripts/package.sh lite-chat`
+## Use
 
-See [docs/chat.md](../../docs/chat.md) and [docs/apps.md](../../docs/apps.md#lite-chat). Licensed under GPL-3.0, like LiteAura.
+- `Super+C`, or the dots in the dock.
+- Enter sends, Shift+Enter a new line, Ctrl+V pastes, Ctrl+N new chat, Ctrl+F searches the chats, Page Up/Down scroll. Esc closes menus and lists, then stops an answer, then hides the chat.
+- The plus attaches files; pictures also reach models that can see them. A right click copies a message.
+- Destructive tools ask for approval; questions, plans and choices come as cards.
+- On a touch screen a tap is a click and a finger held still and lifted is a right click.
+
+## Files and settings
+
+The service is the one of Settings > Assistant (`~/.config/lite/ai.json`). `~/.config/lite/chat.conf` keeps the open chat and whether it is detached; the chats are in `~/.local/share/lite/chat/` ([docs/chat.md](../../docs/chat.md#files)).
+
+## Messages
+
+On `$XDG_RUNTIME_DIR/lite/lite-chat.sock`: the commands above, `ai sync` from lite-dock, `reload` from lite-settings, and the voice daemon's `voice ...` answers. It sends `ai open|state|asks|think|name` to lite-dock ([docs/messages.md](../../docs/messages.md)).
+
+## MCP
+
+The chat is a client: the apps' servers (`lite-<app> --mcp`) are found through their desktop entries, started on first use and stopped after 60 s idle ([docs/mcp.md](../../docs/mcp.md)).
+
+## Needs
+
+A wlr-layer-shell compositor (sway); `curl` (requests go through it, so the binary has no TLS stack); lite-voice to listen and read aloud; `xdg-open` for links.
+
+## Build
+
+```sh
+cargo build --release -p lite-chat
+cargo test -p lite-chat
+scripts/package.sh lite-chat
+```
+
+The tests need python3 (`tests/fake_openai.py`); build the apps first for the MCP test.
+
+See [docs/apps.md](../../docs/apps.md#lite-chat). Licensed under GPL-3.0, like LiteAura.
