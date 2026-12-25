@@ -1,19 +1,43 @@
 {
   "releases": [
     {
+      "version": "0.2.2",
+      "date": "2026-12-25",
+      "changes": {
+        "en": [
+          "The file chooser shows thumbnails of pictures and PDFs, and a preview of the selected file.",
+          "On touch screens: tap, long press for the menu, and scrolling with a finger."
+        ],
+        "it": [
+          "La scelta dei file mostra le miniature di immagini e PDF e un'anteprima del file selezionato.",
+          "Sugli schermi touch: tocco, pressione lunga per il menu e scorrimento col dito."
+        ]
+      }
+    },
+    {
       "version": "0.2.1",
       "date": "2026-12-25",
       "changes": {
-        "en": ["In full screen the buttons of the control bar work again.", "The wheel over the subtitles or speed menu scrolls the list instead of changing the volume."],
-        "it": ["A schermo intero i tasti della barra di controllo funzionano di nuovo.", "La rotella sul menu dei sottotitoli o della velocità scorre la lista invece di cambiare il volume."]
+        "en": [
+          "In full screen the buttons of the control bar work again.",
+          "The wheel over the subtitles or speed menu scrolls the list instead of changing the volume."
+        ],
+        "it": [
+          "A schermo intero i tasti della barra di controllo funzionano di nuovo.",
+          "La rotella sul menu dei sottotitoli o della velocità scorre la lista invece di cambiare il volume."
+        ]
       }
     },
     {
       "version": "0.2.0",
       "date": "2026-12-25",
       "changes": {
-        "en": ["Home shows that it is loading instead of saying there is nothing to show."],
-        "it": ["La Home mostra che sta caricando invece di dire che non c'è niente."]
+        "en": [
+          "Home shows that it is loading instead of saying there is nothing to show."
+        ],
+        "it": [
+          "La Home mostra che sta caricando invece di dire che non c'è niente."
+        ]
       }
     }
   ]

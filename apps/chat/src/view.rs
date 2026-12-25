@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use lite_core::theme::c;
+use lite_ui::attachments;
 use lite_ui::backdrop::{self, Backdrop, Backdrops, Fade, Spec};
 use lite_ui::button::{ButtonKind, IconButton};
 use lite_ui::canvas::{clipped, fill_rect, fill_rrect};
@@ -16,10 +17,13 @@ use lite_ui::chat::{self, AskOption, AskSpec, AskView, PictureRow, ResultRow, St
 use lite_ui::color::oklch;
 use lite_ui::field::TextField;
 use lite_ui::text::{self, baseline, Text, Weight};
+use lite_ui::thumbs::{Thumb, Want};
 use lite_ui::tiny_skia::{Color, IntSize, Pixmap};
 use lite_ui::{i18n, Canvas, R};
 use serde_json::Value;
 
+use crate::attach;
+use crate::files::Files;
 use crate::md;
 use crate::store::{Kind, Row};
 
@@ -76,6 +80,11 @@ pub enum Hit {
     Open(u32),
     /// The button of its picture.
     Play(u32),
+    /// File `.1` of the message of row `.0`.
+    File(u32, u16),
+    /// A file over the box one writes in, and the button that takes it away.
+    Attached(u16),
+    Unattach(u16),
     /// Button `.1` of the ask card of row `.0`.
     AskButton(u32, u8),
     AskOption(u32, u8),
@@ -115,7 +124,7 @@ impl Hit {
         match self {
             Hit::Close | Hit::Detach | Hit::History | Hit::Think | Hit::New | Hit::Settings | Hit::Back | Hit::More | Hit::DeleteChat => Zone::Top,
             Hit::Side | Hit::Search | Hit::SearchClear | Hit::Chat(_) | Hit::Trash(_) => Zone::Side,
-            Hit::Composer | Hit::Send | Hit::Stop | Hit::Model | Hit::Attach | Hit::Continue => Zone::Composer,
+            Hit::Composer | Hit::Send | Hit::Stop | Hit::Model | Hit::Attach | Hit::Continue | Hit::Attached(_) | Hit::Unattach(_) => Zone::Composer,
             Hit::MoreRow(_) | Hit::MenuRow(_) | Hit::Form(_) | Hit::ConfirmOk | Hit::ConfirmCancel | Hit::Block => Zone::Over,
             _ => Zone::Thread,
         }
@@ -750,7 +759,8 @@ impl AskLook {
 }
 
 pub enum Body {
-    User { lines: Vec<(usize, usize)>, w: f32 },
+    /// The files over the bubble; no bubble (`w` 0) when there are only files.
+    User { lines: Vec<(usize, usize)>, w: f32, files: Files },
     Answer { md: Md, stopped: bool },
     Error { lines: Vec<(usize, usize)> },
     Steps(Steps),
@@ -844,7 +854,9 @@ impl Thread {
                     let maxw = w * USER_SHARE - 2.0 * BUBBLE.0;
                     let lines = wrap(text, &r.text, SIZE, maxw);
                     let widest = lines.iter().map(|&(a, b)| text.width(r.text[a..b].trim_end(), SIZE, Weight::Regular)).fold(0.0f32, f32::max);
-                    Body::User { lines, w: (widest + 2.0 * BUBBLE.0).ceil().clamp(44.0, w * USER_SHARE) }
+                    let files = Files::message(&attach::paths(&r.data), w * USER_SHARE, true);
+                    let bw = if r.text.is_empty() && !files.is_empty() { 0.0 } else { (widest + 2.0 * BUBBLE.0).ceil().clamp(44.0, w * USER_SHARE) };
+                    Body::User { lines, w: bw, files }
                 }
                 Kind::Assistant => Body::Answer { md: md_layout(text, &r.text, w), stopped: r.stopped },
                 Kind::Error => Body::Error { lines: wrap(text, &r.text, SIZE, w - 2.0 * BUBBLE.0) },
@@ -868,7 +880,11 @@ impl Thread {
             });
             let mut b = Block { row: i, rows: n, y, h: 0.0, fold, body };
             let body_h = match &b.body {
-                Body::User { lines, .. } | Body::Error { lines } => lines.len() as f32 * lite_ui::theme::line(LH) + 2.0 * BUBBLE.1,
+                Body::User { lines, w: bw, files } => {
+                    let bubble = if *bw > 0.0 { lines.len() as f32 * lite_ui::theme::line(LH) + 2.0 * BUBBLE.1 } else { 0.0 };
+                    files.height + bubble + if *bw > 0.0 && !files.is_empty() { attachments::GAP } else { 0.0 }
+                }
+                Body::Error { lines } => lines.len() as f32 * lite_ui::theme::line(LH) + 2.0 * BUBBLE.1,
                 Body::Answer { md, stopped } => md.height + ANSWER_FOOT + if *stopped { 16.0 } else { 0.0 },
                 Body::Steps(s) => s.height(),
                 Body::Ask { view, .. } => view.height,
@@ -918,6 +934,8 @@ pub struct PaintCx<'a> {
     pub live: Option<(&'a str, f32)>,
     /// The pictures of the results.
     pub picture: &'a dyn Fn(u64, &Path, &Spec) -> Option<Rc<Backdrop>>,
+    /// The thumbnails of the files of messages.
+    pub thumb: &'a dyn Fn(&Want) -> Option<Rc<Thumb>>,
     /// Inert: a chat read from the history (nothing but its folds opens).
     pub inert: bool,
 }
@@ -946,9 +964,20 @@ impl Thread {
                 by += FOLD_GAP;
             }
             match &b.body {
-                Body::User { lines, w: bw } => {
+                Body::User { lines, w: bw, files } => {
+                    let mut by = by;
+                    if !files.is_empty() {
+                        let fx = x + w - w * USER_SHARE;
+                        files.paint(cv, text, (fx, by), p.thumb, &|i| (p.hover)(Hit::File(row, i as u16)), None);
+                        if !p.inert {
+                            hits.extend(files.rects(fx, by).enumerate().map(|(i, r)| (r, Hit::File(row, i as u16))));
+                        }
+                        by += files.height + attachments::GAP;
+                    }
                     let bx = x + w - bw;
-                    chat::bubble(cv, (bx, by, *bw, b.h), c("chat.user_bubble"));
+                    if *bw > 0.0 {
+                        chat::bubble(cv, (bx, by, *bw, lines.len() as f32 * lite_ui::theme::line(LH) + 2.0 * BUBBLE.1), c("chat.user_bubble"));
+                    }
                     let src = &p.rows[b.row].text;
                     let mut ly = by + BUBBLE.1;
                     for &(a, e) in lines {

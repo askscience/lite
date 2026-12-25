@@ -18,7 +18,9 @@
 
 mod agent;
 mod ai;
+mod attach;
 mod conf;
+mod files;
 mod math;
 mod md;
 mod net;
@@ -29,7 +31,8 @@ mod voice;
 use std::cell::RefCell;
 use std::collections::{HashSet, VecDeque};
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -37,6 +40,7 @@ use std::time::{Duration, Instant};
 use lite_core::theme::c;
 use lite_ui::backdrop::{Backdrops, Spec};
 use lite_ui::anim::{self, Anim, Ease, Fades};
+use lite_ui::attachments;
 use lite_ui::app::{self, Anchor, App, Cx, Id, KeyboardInteractivity, Layer, LayerSpec, Pointer, WindowSpec, BTN_LEFT, BTN_RIGHT};
 use lite_ui::button::{Button, ButtonKind, IconButton, KEY_SMALL, PILL_H};
 use lite_ui::canvas::fill_rect;
@@ -47,6 +51,7 @@ use lite_ui::dialog::{Confirm, DialogEvent, Form};
 use lite_ui::feedback::{self, Empty, Toast};
 use lite_ui::field::{self, TextField};
 use lite_ui::filechooser::{Event as ChooserEvent, FileChooser, Options};
+use lite_ui::thumbs::{Thumb, Thumbs, Want};
 use lite_ui::geom::inflate;
 use lite_ui::keys::code;
 use lite_ui::menu::Menu;
@@ -60,7 +65,8 @@ use lite_ui::top::{self, Fill, Mini, Top};
 use lite_ui::{chat, chrome, data, head, i18n, icons, inside, Canvas, Key, Text, Weight, R};
 use serde_json::json;
 
-use agent::{context, AskKind, AskReq, Ctl, Ev, Outbox, Reply, SharedPool, Step, TurnEnd, TurnInput};
+use agent::{context, AskKind, AskReq, Ctl, Ev, Outbox, Reply, SharedPool, Steer, Step, TurnEnd, TurnInput};
+use files::Files;
 use conf::Conf;
 use net::Cancel;
 use store::{Conversation, Entry, Kind, Row};
@@ -136,7 +142,7 @@ struct Live {
     dirty: bool,
     laid_at: Instant,
     /// What the user wrote meanwhile, not yet read by the model.
-    queued: Vec<String>,
+    queued: Vec<Steer>,
     ctl: Sender<Ctl>,
     cancel: Cancel,
     stopping: bool,
@@ -201,6 +207,12 @@ struct Chat {
     follow: bool,
     composer: TextArea,
     composer_h: f32,
+    /// The files that go with the next message, and how they are laid out
+    /// over the box.
+    attached: Vec<PathBuf>,
+    strip: Files,
+    /// Their pictures, and those of the messages.
+    thumbs: Option<Thumbs>,
     ask_field: TextField,
     ask_focus: bool,
     has_keyboard: bool,
@@ -253,10 +265,19 @@ struct Chat {
     rx: Receiver<Ev>,
     wake_rd: OwnedFd,
     wake_wr: Arc<OwnedFd>,
-    steer: Arc<Mutex<VecDeque<String>>>,
+    steer: Arc<Mutex<VecDeque<Steer>>>,
     pool: SharedPool,
     reap_at: Option<Instant>,
     last_spin: Instant,
+}
+
+/// A message of the user's, with its files.
+fn user_row(text: &str, files: &[PathBuf]) -> Row {
+    let mut r = Row::new(Kind::User, text);
+    if !files.is_empty() {
+        r.data = json!({ attach::KEY: attach::to_json(files) });
+    }
+    r
 }
 
 fn t(key: &str) -> &str {
@@ -319,13 +340,28 @@ impl Chat {
     fn box_rect(&self) -> R {
         let a = self.area();
         let w = (a.2 - 2.0 * BOX_PAD).min(BOX_W);
-        let h = BOX_TEXT.1 + self.composer_h + 9.0 + KEY_SMALL + 9.0;
+        let h = self.strip_h() + BOX_TEXT.1 + self.composer_h + 9.0 + KEY_SMALL + 9.0;
         (a.0 + ((a.2 - w) / 2.0).floor(), self.h - BOX_PAD - h, w, h)
     }
 
     fn composer_rect(&self) -> R {
         let b = self.box_rect();
-        (b.0 + BOX_TEXT.0, b.1 + BOX_TEXT.1, b.2 - 2.0 * BOX_TEXT.0, self.composer_h)
+        (b.0 + BOX_TEXT.0, b.1 + self.strip_h() + BOX_TEXT.1, b.2 - 2.0 * BOX_TEXT.0, self.composer_h)
+    }
+
+    /// The room of the attached files in the box.
+    fn strip_h(&self) -> f32 {
+        if self.strip.is_empty() {
+            0.0
+        } else {
+            self.strip.height + BOX_TEXT.1
+        }
+    }
+
+    /// Lays the attached files out, as wide as the box's words.
+    fn layout_strip(&mut self) {
+        let w = (self.area().2 - 2.0 * BOX_PAD).min(BOX_W) - 2.0 * BOX_TEXT.0;
+        self.strip = Files::composer(&self.attached, w.max(1.0));
     }
 
     fn send_rect(&self) -> R {
@@ -410,6 +446,7 @@ impl Chat {
     /// Lays everything out for the card's size.
     fn layout(&mut self) {
         let w = self.content_w();
+        self.layout_strip();
         self.composer_h = self.composer.style.row_h();
         let c = self.composer_rect();
         self.composer.set_rect((c.0, 0.0, c.2, 400.0), &self.text);
@@ -449,8 +486,13 @@ impl Chat {
             return;
         };
         for q in &live.queued {
-            let lines = view::wrap(&self.text, q, view::SIZE, w * 0.82 - 2.0 * BUBBLE.0);
-            y += lines.len() as f32 * lite_ui::theme::line(view::LH) + 2.0 * BUBBLE.1 + GAP;
+            if !q.files.is_empty() {
+                y += Files::message(&q.files, w * 0.82, true).height + if q.text.is_empty() { GAP } else { attachments::GAP };
+            }
+            if !q.text.is_empty() {
+                let lines = view::wrap(&self.text, &q.text, view::SIZE, w * 0.82 - 2.0 * BUBBLE.0);
+                y += lines.len() as f32 * lite_ui::theme::line(view::LH) + 2.0 * BUBBLE.1 + GAP;
+            }
         }
         g.fold = y;
         if !live.thinking.trim().is_empty() {
@@ -677,7 +719,7 @@ impl Chat {
 
     fn send(&mut self, cx: &mut Cx<Self>) {
         let text = self.composer.text().trim().to_string();
-        if text.is_empty() {
+        if text.is_empty() && self.attached.is_empty() {
             return;
         }
         if self.live.is_none() {
@@ -688,12 +730,19 @@ impl Chat {
             return;
         }
         self.composer.set_text("", &self.text);
+        let files = std::mem::take(&mut self.attached);
+        self.layout_strip();
         self.check_composer(cx);
-        self.ask_text(cx, text);
+        self.ask_with(cx, text, files);
     }
 
     /// Sends `text`: a new turn, or a message for the running one.
     fn ask_text(&mut self, cx: &mut Cx<Self>, text: String) {
+        self.ask_with(cx, text, Vec::new());
+    }
+
+    /// [`Chat::ask_text`] with files.
+    fn ask_with(&mut self, cx: &mut Cx<Self>, text: String, files: Vec<PathBuf>) {
         // Settings › Assistant may have changed the service since.
         if self.live.is_none() && self.conf.reload() {
             self.update_link();
@@ -705,19 +754,20 @@ impl Chat {
         self.follow = true;
         if let Some(live) = self.live.as_mut() {
             // Steering: the model reads it before its next step.
-            live.queued.push(text.clone());
+            let steer = Steer { text, files };
+            live.queued.push(steer.clone());
             if let Ok(mut q) = self.steer.lock() {
-                q.push_back(text);
+                q.push_back(steer);
             }
             self.relayout_live(false);
             self.fit_scroll(true);
             self.damage_all(cx);
             return;
         }
-        self.conv.rows.push(Row::new(Kind::User, text.clone()));
+        self.conv.rows.push(user_row(&text, &files));
         self.conv.save();
         self.remember_current();
-        self.start_turn(text);
+        self.start_turn(text, files);
         let from = self.conv.rows.len() - 1;
         self.thread.update(&self.text, &self.conv.rows, self.content_w(), &self.open, from);
         self.relayout_live(true);
@@ -726,7 +776,7 @@ impl Chat {
         self.update_link();
     }
 
-    fn start_turn(&mut self, text: String) {
+    fn start_turn(&mut self, text: String, files: Vec<PathBuf>) {
         let (ctl_tx, ctl_rx) = mpsc::channel();
         let cancel = Cancel::new();
         let voice = self.voice.by_voice();
@@ -748,6 +798,7 @@ impl Chat {
             apps: self.conv.apps.clone(),
             allow_all: self.conv.allow_all,
             text,
+            files,
             context: context_block(),
             voice,
             consent,
@@ -800,7 +851,7 @@ impl Chat {
             self.set_outcome(row, t("lite.chat.approval.expired"), false);
         }
         // What the user wrote too late for this turn is the next question.
-        let late: Vec<String> = self.steer.lock().map(|mut q| q.drain(..).collect()).unwrap_or_default();
+        let late: Vec<Steer> = self.steer.lock().map(|mut q| q.drain(..).collect()).unwrap_or_default();
         // A turn stopped before it wrote anything still says it stopped.
         if !end.reply.trim().is_empty() || (end.stopped && end.error.is_none()) {
             let mut r = Row::new(Kind::Assistant, end.reply.trim());
@@ -849,10 +900,11 @@ impl Chat {
             }
         } else if !late.is_empty() {
             for q in &late {
-                self.conv.rows.push(Row::new(Kind::User, q.clone()));
+                self.conv.rows.push(user_row(&q.text, &q.files));
             }
             self.conv.save();
-            self.start_turn(late.join("\n\n"));
+            let text = late.iter().map(|q| q.text.as_str()).filter(|t| !t.is_empty()).collect::<Vec<_>>().join("\n\n");
+            self.start_turn(text, late.iter().flat_map(|q| q.files.clone()).collect());
             self.thread.update(&self.text, &self.conv.rows, self.content_w(), &self.open, self.conv.rows.len() - late.len());
             self.relayout_live(true);
             self.fit_scroll(true);
@@ -927,10 +979,10 @@ impl Chat {
             Ev::Steered(n) => {
                 if let Some(l) = self.live.as_mut() {
                     let n = n.min(l.queued.len());
-                    let taken: Vec<String> = l.queued.drain(..n).collect();
+                    let taken: Vec<Steer> = l.queued.drain(..n).collect();
                     let from = self.conv.rows.len();
                     for q in taken {
-                        self.conv.rows.push(Row::new(Kind::User, q));
+                        self.conv.rows.push(user_row(&q.text, &q.files));
                     }
                     self.rows_changed(cx, from);
                 }
@@ -1397,7 +1449,7 @@ impl Chat {
 
     // ---------- files ----------
 
-    /// Chooses files for the message: their paths, that the apps' tools read.
+    /// Chooses files for the next message.
     fn attach(&mut self, cx: &mut Cx<Self>) {
         let home = std::env::var("HOME").unwrap_or_else(|_| "/".into());
         let mut fc = FileChooser::open(Options::open(true).title(t("lite.chat.attach")).start(home));
@@ -1420,15 +1472,12 @@ impl Chat {
             }
             ChooserEvent::Chosen(paths) => {
                 self.chooser = None;
-                let mut s = String::new();
-                for p in &paths {
-                    s.push_str(&p.to_string_lossy());
-                    s.push('\n');
+                for p in paths {
+                    if !self.attached.contains(&p) {
+                        self.attached.push(p);
+                    }
                 }
-                if !self.composer.is_blank() && !self.composer.text().ends_with('\n') {
-                    s.insert(0, '\n');
-                }
-                self.composer.insert(&s, &self.text);
+                self.layout_strip();
                 self.composer.focused = self.has_keyboard;
                 self.check_composer(cx);
                 self.damage_all(cx);
@@ -1549,6 +1598,25 @@ impl Chat {
                 }
             }
             Hit::Attach => self.attach(cx),
+            Hit::Attached(i) => {
+                if let Some(p) = self.strip.path(i as usize) {
+                    lite_core::open::later(p.to_string_lossy());
+                }
+            }
+            Hit::Unattach(i) => {
+                if (i as usize) < self.attached.len() {
+                    self.attached.remove(i as usize);
+                    self.layout_strip();
+                    self.fx.reset();
+                    self.check_composer(cx);
+                    self.damage_all(cx);
+                }
+            }
+            Hit::File(row, i) => {
+                if let Some(p) = self.conv.rows.get(row as usize).and_then(|r| attach::paths(&r.data).into_iter().nth(i as usize)) {
+                    lite_core::open::later(p.to_string_lossy());
+                }
+            }
             Hit::Search => self.focus_find(cx, true),
             Hit::SearchClear => {
                 self.chats.find.set("");
@@ -1960,6 +2028,18 @@ impl Chat {
         lite_ui::canvas::fill_rrect(cv, b.0, b.1, b.2, b.3, BOX_R, c("palette.tone"));
         self.hits.push((b, Hit::Composer));
         self.composer.paint(cv, &mut self.text, t("lite.chat.placeholder"));
+        if !self.strip.is_empty() {
+            let at = (b.0 + BOX_TEXT.0, b.1 + BOX_TEXT.1);
+            let fx = &self.fx;
+            let thumbs = self.thumbs.as_mut().map(RefCell::new);
+            let thumb = |w: &Want| thumbs.as_ref()?.borrow_mut().get(w);
+            let remove = |i: usize| fx.get(Hit::Unattach(i as u16));
+            self.strip.paint(cv, &mut self.text, at, &thumb, &|i| fx.get(Hit::Attached(i as u16)), Some(&remove));
+            for (i, r) in self.strip.rects(at.0, at.1).enumerate() {
+                self.hits.push((r, Hit::Attached(i as u16)));
+                self.hits.push((attachments::remove_rect(r), Hit::Unattach(i as u16)));
+            }
+        }
         let ar = self.attach_rect();
         IconButton::new("ui/plus").paint(cv, ar, self.fx.get(Hit::Attach));
         self.hits.push((ar, Hit::Attach));
@@ -2022,7 +2102,9 @@ impl Chat {
         let live = self.live.as_ref().filter(|_| self.geom.merged).map(|l| (label.as_str(), feedback::spinner_angle(l.spin_at.elapsed())));
         let pictures = self.pictures.as_mut().map(RefCell::new);
         let picture = |slot: u64, file: &Path, spec: &Spec| view::picture(&mut pictures.as_ref()?.borrow_mut(), slot, file, spec);
-        let p = PaintCx { rows: &self.conv.rows, x, top, clip: a, hover: &hover, hover_row: self.hover_row, field, live, picture: &picture, inert: false };
+        let thumbs = self.thumbs.as_mut().map(RefCell::new);
+        let thumb = |w: &Want| -> Option<Rc<Thumb>> { thumbs.as_ref()?.borrow_mut().get(w) };
+        let p = PaintCx { rows: &self.conv.rows, x, top, clip: a, hover: &hover, hover_row: self.hover_row, field, live, picture: &picture, thumb: &thumb, inert: false };
         self.thread.paint(cv, &mut self.text, &p, &mut hits);
         if let Some(l) = &self.live {
             let g = self.geom;
@@ -2030,6 +2112,15 @@ impl Chat {
             // Messages typed while it works, waiting for the model.
             let mut y = top + g.queued;
             for q in &l.queued {
+                if !q.files.is_empty() {
+                    let files = Files::message(&q.files, w * 0.82, true);
+                    files.paint(cv, &mut self.text, (x + w - w * 0.82, y), &thumb, &|_| 0.0, None);
+                    y += files.height + if q.text.is_empty() { GAP } else { attachments::GAP };
+                }
+                let q = &q.text;
+                if q.is_empty() {
+                    continue;
+                }
                 let lines = view::wrap(&self.text, q, view::SIZE, w * 0.82 - 2.0 * BUBBLE.0);
                 let widest = lines.iter().map(|&(s, e)| self.text.width(q[s..e].trim_end(), view::SIZE, Weight::Regular)).fold(0.0f32, f32::max);
                 let bw = (widest + 2.0 * BUBBLE.0).ceil().clamp(44.0, w * 0.82);
@@ -2092,7 +2183,9 @@ impl Chat {
         let hover = |h: Hit| own(h).map_or(0.0, |h| fx.get(h));
         let pictures = self.pictures.as_mut().map(RefCell::new);
         let picture = |slot: u64, file: &Path, spec: &Spec| view::picture(&mut pictures.as_ref()?.borrow_mut(), slot, file, spec);
-        let p = PaintCx { rows: &pk.conv.rows, x, top: TALK_TOP - pk.scroll.offset(), clip: a, hover: &hover, hover_row: None, field: None, live: None, picture: &picture, inert: true };
+        let thumbs = self.thumbs.as_mut().map(RefCell::new);
+        let thumb = |w: &Want| -> Option<Rc<Thumb>> { thumbs.as_ref()?.borrow_mut().get(w) };
+        let p = PaintCx { rows: &pk.conv.rows, x, top: TALK_TOP - pk.scroll.offset(), clip: a, hover: &hover, hover_row: None, field: None, live: None, picture: &picture, thumb: &thumb, inert: true };
         let mut found = Vec::new();
         pk.thread.paint(cv, text, &p, &mut found);
         hits.extend(found.into_iter().filter_map(|(r, h)| own(h).map(|h| (r, h))));
@@ -2894,6 +2987,7 @@ impl App for Chat {
     fn fds(&self) -> Vec<BorrowedFd<'_>> {
         let mut v = vec![self.wake_rd.as_fd()];
         v.extend(self.pictures.as_ref().map(Backdrops::fd));
+        v.extend(self.thumbs.as_ref().map(Thumbs::fd));
         v.extend(self.kb_watch.as_ref().map(|w| w.events.as_fd()));
         if let Some(c) = &self.clip {
             v.push(c.fd());
@@ -2903,10 +2997,20 @@ impl App for Chat {
     }
 
     fn fd_ready(&mut self, cx: &mut Cx<Self>, index: usize) {
-        // The pictures' comes after the turns', when there is one.
+        // The pictures' and the thumbnails' come after the turns', when there are.
         let index = match (index, self.pictures.as_mut()) {
             (1, Some(p)) => {
                 if p.take() {
+                    self.damage_page(cx);
+                }
+                return;
+            }
+            (i, Some(_)) if i > 1 => i - 1,
+            (i, _) => i,
+        };
+        let index = match (index, self.thumbs.as_mut()) {
+            (1, Some(t)) => {
+                if t.take() {
                     self.damage_page(cx);
                 }
                 return;
@@ -3016,6 +3120,9 @@ fn main() {
             follow: true,
             composer,
             composer_h: 20.0,
+            attached: Vec::new(),
+            strip: Files::default(),
+            thumbs: Thumbs::new().ok(),
             ask_field: TextField::default(),
             ask_focus: false,
             has_keyboard: false,

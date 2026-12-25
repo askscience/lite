@@ -558,8 +558,11 @@ a window with the list of chats beside the open one; dragging its top moves it. 
   goes on with it. The bin on a row deletes it after a confirmation.
 - The box one writes in grows to six lines; Enter sends, Shift+Enter starts a new
   line, Ctrl+V pastes, Ctrl+N starts a new chat, Ctrl+F searches the chats, Page
-  Up and Down scroll. The plus attaches files: their paths go into the message,
-  for the apps' tools to read. The model's name opens the service's model list,
+  Up and Down scroll. The plus attaches files: they show over the box as
+  pictures or cards, each with a button that takes it away, and in the chat
+  over the message's bubble; a click opens one. The model reads their paths, and
+  a model that sees pictures gets them too ([chat.md](chat.md#attached-files)).
+  The model's name opens the service's model list,
   and a gauge comes up when the model's context window fills.
 - A right click copies a message; the copy button copies an answer.
 - The settings button opens Settings › Assistant, where the service, model,

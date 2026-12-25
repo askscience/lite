@@ -22,6 +22,9 @@ The window side (panel, detach, Markdown, settings) is in
 | `apps/chat/src/agent/context.rs` | fitting the window: clipping old results, the summary of older turns |
 | `apps/chat/src/agent/parse.rs` | tool calls written as text (JSON or markup), for models without native calls |
 | `apps/chat/src/agent/stream.rs` | server-sent events into an answer (text, reasoning, calls, usage) |
+| `apps/chat/src/agent/sees.rs` | whether the model in use is given pictures |
+| `apps/chat/src/attach.rs` | attached files for the model: the list of paths, pictures made small, content parts |
+| `apps/chat/src/files.rs` | attached files on screen (lite-ui's `attachments` and `thumbs`) |
 | `apps/chat/src/net.rs` | `curl` requests, streaming, cancel |
 | `apps/chat/src/store.rs` | conversations on disk |
 | `apps/chat/src/ai.rs` | the link with the assistant's dots in lite-dock |
@@ -120,6 +123,29 @@ button to pause; a server the user added cannot show one. A tool counts as such 
 marks it read-only. The grouping is computed from the stored rows
 (`view.rs`, `Steps`), so an old conversation shows the same without a migration,
 and a closed line lays out nothing of what is in it.
+
+### Attached files
+
+The words of a message with files end in `## Attached files`, one line each with
+the full path, type and size: every model gets this, so the apps' tools can work
+on the file. A message of the log keeps the paths (`files`), never the pictures.
+
+PNG, JPEG, GIF, WebP and BMP pictures also go to a model that sees them, as
+`image_url` content parts holding a JPEG data URL (long side at most 1536 px,
+turned as the camera held it). The newest 8 go with each request (3 on Groq),
+the older ones stay as paths. Whether the model sees them
+(`lite_ai::vision`, `agent/sees.rs`):
+
+1. what the service documents: Gemini and most of OpenAI's models do; DeepSeek's
+   Flash models do, its Pro models do not;
+2. else what the server says: `input_modalities` or `capabilities.vision` in
+   `GET /models` (OpenRouter, Mistral), and for a server nearby `/props`
+   (llama.cpp), `/api/show` (Ollama) and `/api/v0/models` (LM Studio);
+3. else (Groq, xAI, Together, vLLM and others) the pictures are sent, and when
+   the service answers with an error the request goes again without them. The
+   answer is remembered while the chat runs.
+
+Mistral takes `image_url` as a string, the others as `{"url": ...}`.
 
 ### Approvals
 

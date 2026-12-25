@@ -1,0 +1,18 @@
+{
+  "releases": [
+    {
+      "version": "0.2.3",
+      "date": "2026-12-25",
+      "changes": {
+        "en": [
+          "The file chooser shows thumbnails of pictures and PDFs, and a preview of the selected file.",
+          "On touch screens: tap, long press for the menu, and scrolling with a finger."
+        ],
+        "it": [
+          "La scelta dei file mostra le miniature di immagini e PDF e un'anteprima del file selezionato.",
+          "Sugli schermi touch: tocco, pressione lunga per il menu e scorrimento col dito."
+        ]
+      }
+    }
+  ]
+}
