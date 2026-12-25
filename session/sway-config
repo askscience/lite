@@ -24,6 +24,9 @@ exec_always lite-background input
 
 # Thin borders, small gaps, no title bars: lite-bar is the only bar.
 default_border pixel 2
+
+# A window takes the focus on a click, not when the pointer only passes over it.
+focus_follows_mouse no
 # Wide enough to take hold of: the border is what resizes them with the mouse.
 default_floating_border pixel 4
 # Lite windows draw their own rounded card and shadow: no sway border around them,

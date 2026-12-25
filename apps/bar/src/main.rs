@@ -18,6 +18,7 @@
 //! `lite-bar tiling on|off|toggle` is the setting for a key.
 
 mod appmenu;
+mod peek;
 mod seams;
 mod status;
 mod tiling;
@@ -92,6 +93,8 @@ struct Bar {
     wmenu: appmenu::WindowMenu,
     /// What drags the gaps between tiles.
     strips: seams::Strips,
+    /// The bar over a full screen window.
+    peek: peek::Peek,
     /// The SwayFX commands last sent for the theme's blur.
     glass_sent: String,
     /// lite-notifications is installed: the bell shows.
@@ -152,7 +155,7 @@ impl App for Bar {
     }
 
     fn paint(&mut self, id: Id, cv: &mut Canvas) {
-        if self.strips.has(id) {
+        if self.strips.has(id) || self.peek.is_strip(id) {
             return; // See-through.
         }
         // The bar and its menu surface both start at the screen's corner.
@@ -254,7 +257,13 @@ impl App for Bar {
     }
 
     fn pointer(&mut self, cx: &mut Cx<Self>, id: Id, ev: Pointer) {
+        if self.peek.is_strip(id) {
+            return self.peek.strip_pointer(&ev);
+        }
         if self.wmenu.is_menu(id) {
+            if matches!(ev, Pointer::Enter { .. }) {
+                self.peek.bar_pointer(true);
+            }
             self.wmenu.pointer(cx, &self.text, ev);
             if !self.wmenu.is_open() {
                 cx.mark(0);
@@ -271,6 +280,11 @@ impl App for Bar {
             return;
         }
         let at = |b: &Bar, x: f32, y: f32| b.buttons.iter().find(|(r, _)| inside(*r, x, y)).map(|(_, b)| *b);
+        match ev {
+            Pointer::Enter { .. } => self.peek.bar_pointer(true),
+            Pointer::Leave => self.peek.bar_pointer(false),
+            _ => {}
+        }
         match ev {
             Pointer::Enter { x, y } | Pointer::Motion { x, y } => {
                 self.hover = at(self, x, y);
@@ -386,6 +400,9 @@ impl App for Bar {
 
     fn tick(&mut self, cx: &mut Cx<Self>) {
         self.pull_seam();
+        let held = self.wmenu.is_open() || self.open.is_some();
+        self.wmenu.peek(&mut self.peek, held);
+        self.peek.watch(cx, self.wmenu.fullscreen().is_some());
         if let Some(seams) = self.wmenu.seams() {
             self.strips.show(cx, seams);
         }
@@ -423,6 +440,7 @@ impl App for Bar {
 
     fn closed(&mut self, cx: &mut Cx<Self>, id: Id) {
         self.strips.closed(id);
+        self.peek.closed(id);
         if self.wmenu.is_menu(id) {
             self.wmenu.close(cx);
             cx.mark(0);
@@ -474,7 +492,7 @@ impl App for Bar {
         let now = Local::now();
         let ms = (60 - now.second() as u64) * 1000 - now.timestamp_subsec_millis().min(999) as u64 + 20;
         let minute = Duration::from_millis(ms);
-        Some(self.wmenu.wake_in().map_or(minute, |d| d.min(minute)))
+        Some([self.wmenu.wake_in(), self.peek.wake_in()].into_iter().flatten().fold(minute, Duration::min))
     }
 }
 
@@ -536,6 +554,7 @@ fn main() {
                 minute: u32::MAX,
                 wmenu: appmenu::WindowMenu::new(),
                 strips: seams::Strips::default(),
+                peek: peek::Peek::default(),
                 bell: installed(bus::NOTIFICATIONS),
                 keyboard: None,
                 recording: capture_live(),

@@ -79,6 +79,12 @@ lite-background png FILE [W H [PRESET]]  # export preset 0, 1 or 2 as a PNG and 
 
 The top bar, 30 px high, kept free of windows. Laid out as LiteAura's.
 
+Over a full screen window, the pointer held at the top edge brings the bar: the
+window leaves full screen and sits below it (a tile in its place, a floating
+window fitted to the room under the bar), and takes the screen again half a
+second after the pointer has left the bar and its menus. The program sees the
+change: a video full screen inside another browser may not come back to it.
+
 - Left: the launcher button, then the focused window's name and menus.
 - Center: the date and time (repainted once a minute); a click opens the clock
   menu. The weather after it: icon and temperature, a click opens the forecast.
@@ -218,6 +224,8 @@ With intellihide on, the dock slides away 0.7 s after a window starts to cover i
 and comes back when the pointer touches the bottom edge. It slides by its layer
 margin, so sway moves the picture and nothing is repainted. Hidden, it is a
 transparent strip along the bottom edge that catches the pointer.
+With a full screen window on show the dock waits in the same way on the overlay
+layer, so that it comes over the window.
 
 - Messages: `reload` (settings or installed apps changed); `ai ...` from
   lite-chat, `player ...` from Music's player, `tone is ...` from the window in use
@@ -330,8 +338,8 @@ process hosts them and shows one at a time, under the bar button that asked; a
 click outside or Esc closes it. Each is a list of lite-ui's `hudmenu` parts (a large
 figure with a line under it and a switch or round buttons beside it, small headings,
 sliders, rows, the chosen one filled), so they look alike, and only the parts that
-changed are painted again. They stand in the tone of the window in use, opaque; with
-the glass turned on (`style.blur`) what is behind them shows through.
+changed are painted again. They stand in the tone of the window in use; where the
+blur is in use (`style.blur`) they are glass and what is behind them shows through.
 
 - **calendar**: the time now with its seconds, the day and the zone, the month with today
   filled and a dot on days with events, the chosen day's events in their calendars'

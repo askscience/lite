@@ -101,7 +101,7 @@ impl Overlay {
                 // paints, as SwayFX's layer_effects do (the whole surface; the
                 // backdrop is clear where nothing dims it).
                 let all = [((0.0, 0.0, 1.0e5, 1.0e5), 0.0)];
-                lite_ui::glass::set_region(cx, id, if lite_ui::glass::blurs(self.layer) { &all } else { &[] });
+                lite_ui::glass::set_region(cx, id, if lite_ui::glass::blurs() { &all } else { &[] });
                 id
             }
         };

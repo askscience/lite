@@ -98,6 +98,9 @@ bodies (`ui/src/glass.rs`); what it draws depends on the machine and on
   at scale 2). On a compositor with
   `ext-background-effect-v1` the bar and the dock ask for their exact areas
   (rounded corners as small steps) and the panels for their whole surface.
+- **Menus inside a window.** The compositor cannot blur what an app painted
+  itself, so lite-ui blurs the pixels under a menu before painting it
+  (`glass::frost_under`, at a quarter of the size; nothing with the blur off).
 - **The wallpaper copy** (no GPU compositor, `style.blur` on). The wallpaper
   is painted once at a quarter of the screen size, blurred as much as SwayFX
   would and written to `~/.cache/lite/glass/frost-v1-w<wallpaper>-<w>x<h>-r<radius>-p<passes>.rgba`

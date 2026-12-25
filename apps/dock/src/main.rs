@@ -196,6 +196,8 @@ struct Dock {
     /// 0 shown, 1 hidden below the screen edge.
     slide: Anim,
     up: bool,
+    /// Its surface is over a full screen window.
+    over: bool,
     margin: i32,
     /// The tone of the window in use.
     tone: tone::Follower,
@@ -520,12 +522,23 @@ impl Dock {
         let h = (HEAD + strip::HEIGHT * k + strip::BOTTOM).ceil() as u32;
         let (body, _) = self.body(w as f32, 1.0, true);
 
-        let covered = self.settings.intellihide && {
+        // sway draws a full screen window above the top layer: the dock waits on the
+        // overlay one then, away until the pointer is at the edge.
+        let full_screen = self.windows.iter().any(|w| w.visible && w.fullscreen);
+        if full_screen != self.over {
+            self.over = full_screen;
+            if let Some(id) = self.id.take() {
+                cx.destroy(id);
+                self.geom = None;
+                self.region = None;
+            }
+        }
+        let covered = full_screen || self.settings.intellihide && {
             let s = self.screen_rect(w, h);
             let r = (s.0 + body.0 - CLEAR, s.1 + body.1 - CLEAR, body.2 + 2.0 * CLEAR, s.3 - body.1 + CLEAR);
             self.windows.iter().any(|win| {
                 win.visible
-                    && (win.fullscreen || overlaps(r, (win.rect.0 as f32, win.rect.1 as f32, win.rect.2 as f32, win.rect.3 as f32)))
+                    && overlaps(r, (win.rect.0 as f32, win.rect.1 as f32, win.rect.2 as f32, win.rect.3 as f32))
             })
         };
         // An open menu holds the dock up, as the pointer on it does.
@@ -559,7 +572,7 @@ impl Dock {
                 self.geom = None;
                 self.region = None;
                 let id = cx.create_kept(LayerSpec {
-                    layer: Layer::Top,
+                    layer: if full_screen { Layer::Overlay } else { Layer::Top },
                     namespace: "lite-dock",
                     anchor: Anchor::Bottom,
                     size: (geom.w, geom.h),
@@ -1523,6 +1536,7 @@ fn main() {
                 hide_at: None,
                 slide: Anim::new(0.0),
                 up: true,
+                over: false,
                 margin: 0,
                 tone: tone::Follower::new(bus::DOCK),
                 skins: (skin, skin),

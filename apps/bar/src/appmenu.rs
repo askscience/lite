@@ -84,6 +84,10 @@ pub struct WindowMenu {
     tiler: Tiler,
     mode: Mode,
     pub focus: Option<Focus>,
+    /// The window out of full screen while the bar is over it: its menu still says full.
+    peeking: Option<i64>,
+    /// "Exit full screen" was chosen while peeking.
+    leave: bool,
     /// Desktop entries found by app id (`None`: the app id has no file of its
     /// own), a few, kept for their names and rendered icons.
     found: Vec<(String, Option<DesktopApp>)>,
@@ -117,6 +121,8 @@ impl WindowMenu {
             tiler,
             mode: s.window_menu,
             focus,
+            peeking: None,
+            leave: false,
             found: Vec::new(),
             apps: None,
             watched: None,
@@ -476,7 +482,7 @@ impl WindowMenu {
     /// The rows of the menu under `slot`.
     fn rows(&mut self, slot: Slot) -> Vec<Entry> {
         let name = self.name();
-        let full = self.focus.as_ref().is_some_and(|f| f.fullscreen);
+        let full = self.focus.as_ref().is_some_and(|f| f.fullscreen || self.peeking == Some(f.con));
         let sub = |m: &BarMenu| Entry::Submenu(Item { label: m.title.label(), ..Item::default() }, m.rows.clone());
         match slot {
             Slot::Menu(i) => self.menus.get(i).map(|m| m.rows.clone()).unwrap_or_default(),
@@ -624,6 +630,8 @@ impl WindowMenu {
         let entry = action.checked_sub(APP).and_then(|i| self.own.get(i as usize)).map(|e| e.id);
         self.close(cx);
         match action {
+            // Leaving full screen while the bar is over the window: as it was, windowed.
+            FULLSCREEN if self.peeking == Some(focus.con) => self.leave = true,
             FULLSCREEN => self.sway(&format!("[con_id={}] fullscreen toggle", focus.con)),
             // sway asks the window to close: the app's own close path runs.
             CLOSE => self.sway(&format!("[con_id={}] kill", focus.con)),
@@ -633,6 +641,22 @@ impl WindowMenu {
                 }
             }
         }
+    }
+
+    /// The focused window, when it is full screen.
+    pub fn fullscreen(&self) -> Option<i64> {
+        self.focus.as_ref().filter(|f| f.fullscreen).map(|f| f.con)
+    }
+
+    /// Runs the bar's peek over a full screen window on this sway connection.
+    pub fn peek(&mut self, peek: &mut crate::peek::Peek, held: bool) {
+        let (full, focused) = (self.fullscreen(), self.focus.as_ref().map(|f| f.con));
+        let Some(ipc) = self.ipc.as_mut() else { return };
+        if std::mem::take(&mut self.leave) {
+            peek.give_back(ipc, false);
+        }
+        peek.tick(ipc, full, focused, held);
+        self.peeking = peek.window();
     }
 
     fn sway(&mut self, cmd: &str) {

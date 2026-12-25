@@ -106,13 +106,14 @@ pub fn covers(r: R) -> R {
 }
 
 /// The ground of a popup at `r`: `from` at the top going over to `to`, on a wide soft
-/// shadow. Opaque, unless the person turned the glass on ([`crate::glass::menus`]).
+/// shadow. Opaque, unless the blur is in use ([`crate::glass::menus`]).
 pub fn ground(cv: &mut Canvas, r: R, radius: f32, from: Color, to: Color) {
     let c = covers(r);
     if !cv.visible(c.0, c.1, c.2, c.3) {
         return;
     }
     access::card(cv, r);
+    crate::glass::frost_under(cv, r, radius);
     shadow(cv, r, radius);
     body(cv, r, radius, from, to);
 }

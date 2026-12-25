@@ -27,7 +27,7 @@
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 
-use resvg::tiny_skia::{Color, Pixmap, PixmapPaint};
+use resvg::tiny_skia::{BlendMode, Color, FillRule, FilterQuality, Paint, Pattern, Pixmap, PixmapPaint, SpreadMode, Transform};
 use wayland_client::protocol::wl_region::WlRegion;
 use wayland_client::{Connection, Dispatch, QueueHandle};
 use wayland_protocols::ext::background_effect::v1::client::ext_background_effect_manager_v1::{self, ExtBackgroundEffectManagerV1};
@@ -89,11 +89,8 @@ pub const ENTRIES: &[Entry] = &[
 
 /// The layer namespaces SwayFX blurs (`layer_effects` in sway-swayfx.conf).
 pub const LAYER_NAMESPACES: &[&str] =
-    &["lite-bar", "lite-bar-menu", "lite-dock", "lite-dock-menu", "lite-quick", "lite-power", "lite-launcher", "lite-settings", "lite-theme", "lite-chat", "lite-notifications", "lite-notifications-center", "lite-keyboard", "lite-clipboard", "lite-widgets"];
+    &["lite-bar", "lite-bar-menu", "lite-dock", "lite-dock-menu", "lite-quick", "lite-power", "lite-launcher", "lite-settings", "lite-theme", "lite-chat", "lite-notifications", "lite-notifications-center", "lite-keyboard", "lite-clipboard", "lite-widgets", "lite-desktop-menu"];
 
-/// Those whose panels stand in an opaque tone ([`crate::hudmenu::ground`], the launcher):
-/// what is behind them is blurred only for a person who turned the glass on.
-const OPAQUE_NAMESPACES: &[&str] = &["lite-bar-menu", "lite-quick", "lite-power", "lite-launcher", "lite-notifications-center", "lite-clipboard"];
 
 // ---------- mode ----------
 
@@ -138,15 +135,14 @@ pub fn mode() -> Mode {
     }
 }
 
-/// Whether the menus of the bar are glass too: only when the person says so
-/// (`style.blur` `on`), else they stand in their tone.
+/// Whether menus and the bar's popups are glass: whenever the blur is in use.
 pub fn menus() -> bool {
-    theme::current().choice("style.blur") == "on"
+    mode() != Mode::Off
 }
 
-/// Whether the compositor blurs what is under the layer surfaces of `namespace`.
-pub fn blurs(namespace: &str) -> bool {
-    mode() == Mode::Compositor && (menus() || !OPAQUE_NAMESPACES.contains(&namespace))
+/// Whether the compositor blurs what is under the layer surfaces.
+pub fn blurs() -> bool {
+    mode() == Mode::Compositor
 }
 
 /// How `kind` is drawn (the same for every kind; a window whose place on the
@@ -255,10 +251,72 @@ pub fn fill_window(cv: &mut Canvas, color: Color) {
 pub fn card(cv: &mut Canvas, kind: Kind, r: R, radius: f32, color: Color) {
     if kind == Kind::Menu {
         crate::motion::layer(cv, r, radius);
+        frost_under(cv, r, radius);
     }
     if crate::widgets::card_shell(cv, r, radius) {
         fill(cv, kind, r, radius, color);
     }
+}
+
+/// A menu drawn inside a surface: the compositor cannot blur what the app itself
+/// painted under it, so that is blurred here, before the menu's shadow and body.
+/// Nothing to do over a clear surface (the compositor's part) or with the blur off.
+pub(crate) fn frost_under(cv: &mut Canvas, r: R, radius: f32) {
+    if mode() != Mode::Compositor {
+        return;
+    }
+    let t = theme::current();
+    let sigma = t.num("style.blur_radius") * t.num("style.blur_passes") * 0.8;
+    soften(cv, r, radius, sigma);
+}
+
+/// Blurs the pixels of `r` (corners `radius`) in place, at a quarter of the size.
+fn soften(cv: &mut Canvas, r: R, radius: f32, sigma: f32) {
+    const Q: usize = 4;
+    let s = cv.scale();
+    let (ox, oy) = cv.origin();
+    let (cw, ch) = (cv.raw_width() as i32, cv.raw_height() as i32);
+    let x0 = ((r.0 * s).floor() as i32 - ox).clamp(0, cw) as usize;
+    let y0 = ((r.1 * s).floor() as i32 - oy).clamp(0, ch) as usize;
+    let x1 = (((r.0 + r.2) * s).ceil() as i32 - ox).clamp(0, cw) as usize;
+    let y1 = (((r.1 + r.3) * s).ceil() as i32 - oy).clamp(0, ch) as usize;
+    let (w, h) = (x1 - x0, y1 - y0);
+    let Some(mut small) = Pixmap::new(w.div_ceil(Q) as u32, h.div_ceil(Q) as u32) else { return };
+    let stride = cw as usize * 4;
+    let data = cv.data_mut();
+    let (sw, mut painted) = (small.width() as usize, false);
+    for (i, out) in small.data_mut().chunks_exact_mut(4).enumerate() {
+        let (bx, by) = (x0 + i % sw * Q, y0 + i / sw * Q);
+        let mut sum = [0u32; 4];
+        let mut n = 0;
+        for y in by..(by + Q).min(y1) {
+            for p in data[y * stride + bx * 4..y * stride + (bx + Q).min(x1) * 4].chunks_exact(4) {
+                for c in 0..4 {
+                    sum[c] += p[c] as u32;
+                }
+                n += 1;
+            }
+        }
+        for c in 0..4 {
+            out[c] = (sum[c] / n.max(1)) as u8;
+        }
+        painted |= sum[3] > 0;
+    }
+    if !painted {
+        return;
+    }
+    blur(&mut small, sigma * s / Q as f32);
+    // The small picture's corner, where the canvas has it.
+    let at = Transform::from_row(Q as f32, 0.0, 0.0, Q as f32, x0 as f32, y0 as f32);
+    let paint = Paint {
+        shader: Pattern::new(small.as_ref(), SpreadMode::Pad, FilterQuality::Bilinear, 1.0, at),
+        blend_mode: BlendMode::Source,
+        anti_alias: true,
+        ..Paint::default()
+    };
+    let to_device = Transform::from_row(s, 0.0, 0.0, s, -ox as f32, -oy as f32);
+    let Some(path) = crate::canvas::rrect_path(r.0, r.1, r.2, r.3, radius).and_then(|p| p.transform(to_device)) else { return };
+    cv.pixmap_mut().fill_path(&path, &paint, FillRule::Winding, Transform::identity(), None);
 }
 
 // ---------- windows over the wallpaper copy ----------
@@ -925,7 +983,7 @@ pub fn swayfx_commands() -> Vec<String> {
     v.push(format!("shadow_color {color}"));
     v.push(format!("shadow_inactive_color {color}"));
     for ns in LAYER_NAMESPACES {
-        let state = word(blurs(ns));
+        let state = word(blurs());
         v.push(format!("layer_effects \"{ns}\" \"blur {state}\""));
     }
     v
@@ -1105,5 +1163,27 @@ mod tests {
         assert_eq!(out.data()[0], 0);
         assert_eq!(out.data()[3], 255);
     }
-}
 
+    #[test]
+    fn a_menu_softens_what_is_under_it() {
+        // Stripes of 2 pixels, as letters under a menu.
+        let mut pm = Pixmap::new(80, 60).unwrap();
+        for (i, p) in pm.data_mut().chunks_exact_mut(4).enumerate() {
+            p.copy_from_slice(if i % 80 % 4 < 2 { &[0, 0, 0, 255] } else { &[255, 255, 255, 255] });
+        }
+        let mut cv = Canvas::new(pm.as_mut(), 0, 0, 80, 60);
+        soften(&mut cv, (8.0, 8.0, 64.0, 44.0), 6.0, 8.0);
+        let red = |x: usize, y: usize| pm.data()[(y * 80 + x) * 4];
+        // Inside: an even grey; outside: the stripes as they were.
+        assert!((100..=155).contains(&red(40, 30)) && (100..=155).contains(&red(42, 30)), "{} {}", red(40, 30), red(42, 30));
+        assert_eq!((red(0, 30), red(2, 30)), (0, 255));
+    }
+
+    #[test]
+    fn a_clear_surface_stays_clear() {
+        let mut pm = Pixmap::new(40, 40).unwrap();
+        let mut cv = Canvas::new(pm.as_mut(), 0, 0, 40, 40);
+        soften(&mut cv, (0.0, 0.0, 40.0, 40.0), 8.0, 8.0);
+        assert!(pm.data().iter().all(|&b| b == 0));
+    }
+}
