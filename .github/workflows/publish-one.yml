@@ -15,6 +15,7 @@ on:
 
 permissions:
   contents: read
+  actions: read  # the archives of a rehearsal
 
 # The same group as a whole release: never two writers of the published site.
 concurrency:
@@ -225,24 +226,37 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: What a rehearsal already built
+        id: again
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP: ${{ needs.plan.outputs.app }}
+        run: |
+          # shellcheck disable=SC2086
+          if python3 scripts/release/reuse-build.py ${{ matrix.archives }} dist $APP; then echo "done=1" >> "$GITHUB_OUTPUT"; else rm -rf dist; fi
+
       - name: Install the musl C compiler
+        if: steps.again.outputs.done != '1'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends musl-tools
 
       - uses: dtolnay/rust-toolchain@stable
+        if: steps.again.outputs.done != '1'
         with:
           targets: x86_64-unknown-linux-musl
 
       # The dependencies compiled by the last whole release.
       - uses: Swatinem/rust-cache@v2
+        if: steps.again.outputs.done != '1'
         with:
           shared-key: lite-release-v2${{ matrix.cpu }}
           save-if: false
 
       # lite-voice links Vosk and eSpeak NG, built once by a whole release.
       - name: Voice engines
-        if: needs.plan.outputs.kind == 'voice'
+        if: needs.plan.outputs.kind == 'voice' && steps.again.outputs.done != '1'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -257,12 +271,14 @@ jobs:
 
       # What scripts/shared-build.sh has compiled for the shared library and its apps.
       - uses: actions/cache@v4
+        if: steps.again.outputs.done != '1'
         with:
           path: ~/.cache/lite-shared
           key: lite-shared-v1${{ matrix.cpu }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: lite-shared-v1${{ matrix.cpu }}-
 
       - name: Build the archive
+        if: steps.again.outputs.done != '1'
         env:
           CC_x86_64_unknown_linux_musl: musl-gcc
           CARGO_TARGET_DIR: ${{ github.workspace }}/target
@@ -271,6 +287,7 @@ jobs:
         run: scripts/package.sh ${CPU:+-c "$CPU"} -p /usr $APP
 
       - name: Run it on an old processor
+        if: steps.again.outputs.done != '1'
         env:
           CPU: ${{ matrix.cpu }}
         run: |

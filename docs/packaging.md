@@ -355,6 +355,9 @@ It builds that package (with its Atom build), takes the published site, replaces
 apk and Atom repositories, signs their indexes again, installs Lite from them on the distributions of a whole
 release and publishes. The other packages stay as they are.
 
+After a rehearsal the publication compiles nothing again: `scripts/release/reuse-build.py` takes the
+rehearsal's archives when only files that reach no archive changed since (they are kept for a day).
+
 Any package can go this way: every app under `apps/` without being listed anywhere, lite-browser, the games,
 lite-voice, lite-session and lite-icons. A package never published before also gets a new revision of
 `lite-desktop` (same version), so installed systems receive it. A change in a shared library (`ui/`, `core/`)
