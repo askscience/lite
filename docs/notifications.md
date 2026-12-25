@@ -130,11 +130,9 @@ battery, a low-power platform profile, or power-profiles-daemon's
   list the package service already has (nothing is downloaded), and posts
   "N updates available" with the first names and an Update action that opens
   Store's Updates tab, only when the list changed since the last one
-  announced. When nothing is left to update it withdraws it.
-
-While that notification is up, the daemon looks every 30 seconds whether the
-package database changed (an installation from a terminal) and, once it has
-settled, runs the update check again.
+  announced. When nothing is left to update it withdraws it. While that notification is up, the daemon looks
+  every 30 seconds whether the package database changed (an installation from a
+  terminal) and, once it has settled, runs the update check again.
 - **Birthdays**: from 8:00, each birthday of the day once a year
   ("Birthday today: Ann turns 40"); a click opens the contact.
 - **Mail** posts from the running Mail when new messages arrive.
