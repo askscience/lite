@@ -1374,8 +1374,8 @@ impl App for Pdf {
         }
         if self.view.running() {
             self.sync_page(cx);
-            cx.mark_area(self.id, self.lay.pages);
         }
+        self.view.mark_scrolled(cx, self.id);
         if self.strip.running() {
             cx.mark_area(self.id, self.lay.strip);
             self.want();

@@ -34,6 +34,8 @@ The desktop entry opens `application/pdf` (`%f`, `file://` URIs work too).
   pointer, Shift+wheel or the arrows scroll sideways when the page is wider,
   middle drag pans. Links are followed (pages inside the document, web and
   mail addresses in the default app).
+  Scrolling moves the pixels already on screen and draws only what came into
+  view (`PageView::shows`, `PageView::mark_scrolled`).
 - **Rail** (`lite_ui::pagestrip::PageStrip`): thumbnails with the document's
   page labels down the side, across the top when narrow; a click goes to the
   page, a drag moves it (one undo step), right click opens the page menu.

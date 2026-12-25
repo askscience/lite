@@ -874,12 +874,7 @@ fn scroll(me: &mut Word, cx: &mut Cx<Word>, dy: f32) {
         let moved = if shift { me.view.scroll_by(dy, 0.0) } else { me.view.scroll_by(0.0, dy) };
         if moved {
             me.marks = view::marks(me);
-            // Sideways there are no pixels to move: painted whole.
-            if shift {
-                cx.mark_area(me.sh.id, me.lay_page);
-            } else {
-                cx.mark_scroll(me.sh.id, me.lay_page, me.view.scroller());
-            }
+            me.view.mark_scrolled(cx, me.sh.id);
             me.sync(cx);
         }
     } else if lite_ui::inside(me.lay_outline, x, y) && (!me.nav.is_stacked() || me.nav.top() == Pane::Outline) {
@@ -1054,7 +1049,7 @@ fn drag(me: &mut Word, cx: &mut Cx<Word>, x: f32, y: f32, clicks: u8) {
     // Past the top or the bottom the pages scroll along.
     let dy = if y < v.1 + 12.0 { -40.0 } else if y > v.1 + v.3 - 12.0 { 40.0 } else { 0.0 };
     if dy != 0.0 && me.view.scroll_by(0.0, dy) {
-        cx.mark_area(me.sh.id, v);
+        me.view.mark_scrolled(cx, me.sh.id);
     }
     let story = me.d.s.sel.anchor.story;
     let Some(p) = me.lay.hit(page, px, py, story) else { return };
@@ -1236,7 +1231,7 @@ pub fn key(me: &mut Word, cx: &mut Cx<Word>, k: Key) {
             _ => return,
         };
         if me.view.scroll_by(0.0, dy) {
-            cx.mark_area(me.sh.id, me.lay_page);
+            me.view.mark_scrolled(cx, me.sh.id);
         }
         return;
     }

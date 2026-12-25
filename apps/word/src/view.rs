@@ -412,9 +412,7 @@ fn pane(me: &mut Word, cv: &mut Canvas, p: Pane) {
 
 fn paint_pages(me: &mut Word, cv: &mut Canvas) {
     let v = me.lay_page;
-    // With every paint, so that a scroll moves the pixels it has.
-    me.view.pane(cv);
-    if !cv.visible(v.0, v.1, v.2, v.3) {
+    if !me.view.shows(cv) {
         return;
     }
     let th = theme::current();

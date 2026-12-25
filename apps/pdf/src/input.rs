@@ -239,7 +239,7 @@ fn scroll(me: &mut Pdf, cx: &mut Cx<Pdf>, dy: f32) {
             let moved = if shift { me.view.scroll_by(dy, 0.0) } else { me.view.scroll_by(0.0, dy) };
             if moved {
                 me.sync_page(cx);
-                cx.mark_area(me.id, me.lay.pages);
+                me.view.mark_scrolled(cx, me.id);
             }
         }
         _ => {}
@@ -500,7 +500,7 @@ fn drag_to(me: &mut Pdf, cx: &mut Cx<Pdf>, x: f32, y: f32) {
         Drag::Pan { last } => {
             if me.view.scroll_by(last.0 - x, last.1 - y) {
                 me.sync_page(cx);
-                cx.mark_area(me.id, me.lay.pages);
+                me.view.mark_scrolled(cx, me.id);
             }
             me.drag = Some(Drag::Pan { last: (x, y) });
         }
@@ -519,7 +519,7 @@ fn edge_scroll(me: &mut Pdf, cx: &mut Cx<Pdf>, y: f32) {
     };
     if me.view.scroll_by(0.0, d) {
         me.sync_page(cx);
-        cx.mark_area(me.id, me.lay.pages);
+        me.view.mark_scrolled(cx, me.id);
     }
 }
 
@@ -1037,7 +1037,7 @@ pub fn key(me: &mut Pdf, cx: &mut Cx<Pdf>, k: Key) {
     let scroll = |me: &mut Pdf, cx: &mut Cx<Pdf>, dx: f32, dy: f32| {
         if me.view.scroll_by(dx, dy) {
             me.sync_page(cx);
-            cx.mark_area(me.id, me.lay.pages);
+            me.view.mark_scrolled(cx, me.id);
         }
     };
     let cur = me.view.current();

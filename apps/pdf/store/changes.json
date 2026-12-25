@@ -1,6 +1,20 @@
 {
   "releases": [
     {
+      "version": "0.5.2",
+      "date": "2026-12-25",
+      "changes": {
+        "en": [
+          "Pages are drawn in the right place while you scroll past their top.",
+          "Scrolling a document uses less processor."
+        ],
+        "it": [
+          "Le pagine sono disegnate al posto giusto quando si scorre oltre il loro inizio.",
+          "Lo scorrimento di un documento usa meno il processore."
+        ]
+      }
+    },
+    {
       "version": "0.5.1",
       "date": "2026-12-25",
       "changes": {

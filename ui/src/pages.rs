@@ -40,11 +40,13 @@ pub struct PageView {
     view: R,
     y: Scroll,
     x: f32,
+    /// `x` as it was painted last.
+    painted_x: std::cell::Cell<f32>,
 }
 
 impl Default for PageView {
     fn default() -> PageView {
-        PageView { sizes: Vec::new(), zoom: 1.0, gap: 12.0, pad: 12.0, tops: Vec::new(), content_w: 0.0, content_h: 0.0, view: (0.0, 0.0, 0.0, 0.0), y: Scroll::default(), x: 0.0 }
+        PageView { sizes: Vec::new(), zoom: 1.0, gap: 12.0, pad: 12.0, tops: Vec::new(), content_w: 0.0, content_h: 0.0, view: (0.0, 0.0, 0.0, 0.0), y: Scroll::default(), x: 0.0, painted_x: Default::default() }
     }
 }
 
@@ -286,15 +288,26 @@ impl PageView {
         self.y.running()
     }
 
-    /// The up and down scroll, for [`crate::app::Cx::mark_scroll`].
-    pub fn scroller(&self) -> &Scroll {
-        &self.y
+    /// Call with every paint, also one of another area: says how far the view is
+    /// scrolled, so that the next step can move the pixels instead of drawing the
+    /// pages again. Whether anything of the view is to be painted now.
+    pub fn shows(&self, cv: &Canvas) -> bool {
+        let v = self.view;
+        self.painted_x.set(self.x);
+        self.y.pane(cv, v);
+        v.2 > 0.0 && cv.visible(v.0, v.1, v.2, v.3)
     }
 
-    /// Says while painting how far the view is scrolled ([`Scroll::pane`]), so that the
-    /// next step can move the pixels instead of drawing the pages again.
-    pub fn pane(&self, cv: &Canvas) {
-        self.y.pane(cv, self.view);
+    /// Call after anything that scrolls the view, and with every tick: repaints what the
+    /// scroll needs, and nothing at rest. A change of what the pages show is still
+    /// [`crate::app::Cx::mark_area`].
+    pub fn mark_scrolled<A: crate::app::App>(&self, cx: &mut crate::app::Cx<A>, id: crate::app::Id) {
+        if self.painted_x.replace(self.x) == self.x {
+            cx.mark_scroll(id, self.view, &self.y);
+        } else {
+            // Sideways there are no pixels to move: painted whole.
+            cx.mark_area(id, self.view);
+        }
     }
 
     /// Paints the visible pages: shadow, white paper, then `page(cv, i, rect)`
@@ -345,7 +358,8 @@ pub fn blit(cv: &mut Canvas, src: PixmapRef, x: f32, y: f32, clip: R) {
     let w = (c.2.floor() as u32).min(src.width().saturating_sub(sx));
     let h = (c.3.floor() as u32).min(src.height().saturating_sub(sy));
     if w > 0 && h > 0 {
-        canvas::blend_pixmap_px(cv, src, sx, sy, w, h, (x as u32 + sx) as i32, (y as u32 + sy) as i32);
+        // Signed: the source may start above or left of the surface.
+        canvas::blend_pixmap_px(cv, src, sx, sy, w, h, x as i32 + sx as i32, y as i32 + sy as i32);
     }
 }
 
@@ -505,5 +519,23 @@ mod tests {
         assert_eq!(dst.pixel(0, 0).unwrap().alpha(), 0);
         assert_eq!(dst.pixel(7, 7).unwrap().red(), 255);
         assert_eq!(dst.pixel(15, 15).unwrap().alpha(), 0);
+    }
+
+    #[test]
+    fn a_picture_past_the_top_left_keeps_its_place() {
+        use crate::canvas::Canvas;
+        use resvg::tiny_skia::{Pixmap, PixmapMut};
+        // Each source pixel says where it comes from.
+        let mut src = Pixmap::new(40, 40).unwrap();
+        for (i, p) in src.data_mut().chunks_exact_mut(4).enumerate() {
+            p.copy_from_slice(&[(i % 40) as u8, (i / 40) as u8, 0, 255]);
+        }
+        let mut px = vec![0; 30 * 30 * 4];
+        let mut cv = Canvas::scaled(PixmapMut::from_bytes(&mut px, 30, 30).unwrap(), 0, 0, 30, 30, 1.0);
+        blit(&mut cv, src.as_ref(), -10.0, -7.0, (0.0, 5.0, 30.0, 25.0));
+        let at = |x: usize, y: usize| (px[(y * 30 + x) * 4], px[(y * 30 + x) * 4 + 1], px[(y * 30 + x) * 4 + 3]);
+        assert_eq!(at(0, 5), (10, 12, 255));
+        assert_eq!(at(29, 29), (39, 36, 255));
+        assert_eq!(at(0, 4).2, 0);
     }
 }

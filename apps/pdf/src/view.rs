@@ -811,7 +811,7 @@ fn paint_mode(me: &mut Pdf, cv: &mut Canvas) {
 /// The pages and what lies over them.
 fn paint_pages(me: &mut Pdf, cv: &mut Canvas) {
     let v = me.lay.pages;
-    if v.2 <= 0.0 || !cv.visible(v.0, v.1, v.2, v.3) {
+    if !me.view.shows(cv) {
         return;
     }
     let th = theme::current();

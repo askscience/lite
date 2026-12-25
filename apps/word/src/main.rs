@@ -974,8 +974,7 @@ impl App for Word {
             self.marks = view::marks(self);
             self.sync(cx);
         }
-        // Every tick: the last step of a glide counts too, and at rest it does nothing.
-        cx.mark_scroll(self.sh.id, self.lay_page, self.view.scroller());
+        self.view.mark_scrolled(cx, self.sh.id);
         if self.outline_scroll.running() {
             cx.mark_area(self.sh.id, self.lay_outline);
         }
