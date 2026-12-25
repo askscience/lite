@@ -2,7 +2,7 @@
 name = "lite-login"
 version = "0.1.1"
 edition = "2021"
-description = "Login screen for greetd, with the look of the lock screen: user, password, session, restart and shut down"
+description = "Login screen: user, password, session, restart and shut down, with the look of the lock screen (for greetd)"
 license = "GPL-3.0-only"
 
 [[bin]]
