@@ -65,7 +65,11 @@ one announced last (`announced-updates` in the store's cache folder) sends
 "N updates available" with the first names and an Update action to
 lite-notifications; the action and a click open `lite-store updates` on the
 Updates tab. When there are no updates any more it withdraws the
-notification. It runs no window and exits; lite-notifications starts it 3
+notification; when the set only got shorter it corrects it (`update`), without
+showing it again. The Store's window does the same whenever it reads the list,
+and reads it again on coming back to the Updates tab or when the package
+database changes. Packages the system holds back (PackageKit's `blocked`) are
+not updates. It runs no window and exits; lite-notifications starts it 3
 minutes after login and every 6 hours, never while the battery saver is on
 ([notifications.md](notifications.md#periodic-checks)).
 

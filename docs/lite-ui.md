@@ -454,6 +454,14 @@ bridge needs no word from the apps.
 
 `LITE_UI_TRACE_INPUT=1` prints the tree with the keyboard's place marked `>`.
 
+## Touch screens
+
+`touch.rs` turns the first finger into the pointer events apps already handle:
+a tap is a left click, a finger held still and lifted a right click; moving up
+or down scrolls (and coasts), moving sideways, holding before moving or starting
+in the header drags. There is no pinch yet. With `LITE_UI_TRACE` set, tests can
+send `touch down X Y`, `touch move X Y` and `touch up` to the app's socket.
+
 ## Drawing
 
 Painting code uses surface coordinates and paints everything; the `Canvas` stands
