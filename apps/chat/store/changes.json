@@ -1,6 +1,18 @@
 {
   "releases": [
     {
+      "version": "0.2.3",
+      "date": "2026-12-25",
+      "changes": {
+        "en": [
+          "Starts the local model (Qwen4 on Strata) installed from Settings, on any distribution."
+        ],
+        "it": [
+          "Avvia il modello locale (Qwen4 su Strata) installato da Impostazioni, su qualsiasi distribuzione."
+        ]
+      }
+    },
+    {
       "version": "0.2.2",
       "date": "2026-12-25",
       "changes": {
