@@ -2,17 +2,19 @@
 
 Spreadsheets: opens and saves Excel (`.xlsx`), OpenDocument (`.ods`) and CSV,
 with formulas, formats, filters, frozen panes and charts.
+Ported from LiteAura's `calc` plugin: see [PORTING.md](PORTING.md).
 
-Ported from LiteAura's `calc` plugin: see PORTING.md.
+Part of the Lite shell; it runs on its own and can be packaged on its own.
 
 ```sh
 lite-calc                 # the window, on the recent files
 lite-calc FILE            # with this file (a running window opens it)
+lite-calc new             # with a new spreadsheet
 lite-calc --widgets       # the Recent spreadsheets widget process
 lite-calc --mcp           # the MCP server
 ```
 
-## The window
+## Use
 
 - **Start page** (`lite_office::start`): the recent files as cards with a picture of
   their first page, Open and New. The window opens on it, and its tab stays beside
@@ -78,10 +80,15 @@ lite-calc --mcp           # the MCP server
   page numbers. A sheet without one goes on A4, frozen rows on every page; a wide one
   turns the paper, shrinks to 60 %, then goes on over more pages. Rows a filter hides
   stay out.
-- **Keys**: Ctrl+S, Shift+S, O, N, Z, Y, B, I, U, A, C, X, V, arrows with Ctrl to
-  the edge of the data, Ctrl+PageUp and PageDown between sheets, F2 to edit.
+- **Keys**: Ctrl with S (Shift+S: save as), O, N, Z, Y, B, I, U, A, C, X, V, P,
+  W or Q (close), 0, +, - (zoom); arrows with Ctrl to the edge of the data, Shift to
+  select; Ctrl+PageUp and PageDown between sheets; Enter or F2 to edit; Delete
+  empties the cells (or removes the chosen chart); Alt+Down opens a cell's list.
+- **Touch**: a tap is a click, a finger held still and lifted is a right click, a
+  swipe up or down scrolls, a sideways drag (or holding before moving) drags. There
+  is no pinch yet ([lite-ui](../../docs/lite-ui.md#touch-screens)).
 
-## What a save keeps
+### What a save keeps
 
 A file made elsewhere is edited, not written anew: only the cells, styles, sheets and
 charts that changed get new XML inside the file as it was (`src/splice/`), and every
@@ -122,12 +129,29 @@ Not among the functions: complex numbers (`IM...`), Bessel functions, `FORECAST.
 A formula with a function Calc does not know keeps showing the value the file has for it,
 as long as the cells it reads stay the same.
 
-## Data
+## Files and settings
 
 `~/.local/share/lite/calc/`: `recent.json`, `versions/`, `recovery/`,
 `pages/` (pictures of the recent files, none of a file with a password).
 
-## MCP server
+## Messages
 
-`calc_create`, `calc_read`, `calc_write` and 11 more:
-[docs/mcp.md](../../docs/mcp.md).
+Single instance on the bus name `lite-calc`: `show`, `new`, `open <path>`, `changed <path>` (the MCP server wrote it: reload) and `debug …` (headless tests).
+
+## MCP
+
+`lite-calc --mcp`: 14 tools (`calc_create`, `calc_read`, `calc_write`, …), each in [docs/mcp.md](../../docs/mcp.md). A save that would remove content is refused until the tool is called with `allow_loss`.
+
+## Needs
+
+Installed with it: fonts and `lite-icons`. Optional: `lite-scanprint` (Print) ([packaging/packages.toml](../../packaging/packages.toml)).
+
+## Build
+
+```sh
+cargo build --release -p lite-calc
+cargo test -p lite-calc -p lite-calc-core -p lite-office
+scripts/package.sh lite-calc
+```
+
+See [docs/apps.md](../../docs/apps.md#lite-calc). Licensed under GPL-3.0, like LiteAura.

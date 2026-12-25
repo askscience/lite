@@ -94,7 +94,8 @@ change: a video full screen inside another browser may not come back to it.
   is installed: a dot for unread ones, bell-off during Do not disturb; a click
   opens the center), the on-screen keyboard's button (when it is on in its
   settings; lit while it shows), a red dot while lite-capture records the
-  screen (a pause sign while paused; a click stops and saves), then the power
+  screen (a pause sign while paused; a click stops and saves, a right click opens
+  the controls), then the power
   button. A chip shows only what
   the machine has: no Bluetooth chip without an adapter, the battery chip as a
   brightness button on a desktop with a backlight, nothing without either.
@@ -135,13 +136,15 @@ reading is 30 minutes old and a default route exists, and never while offline.
 
 ```sh
 lite-bar [status|weather]
-lite-bar workspace next|prev|new    # one step through sway, the bar need not run
+lite-bar workspace next|prev|new|remove   # one step through sway, the bar need not run
+lite-bar tiling on|off|toggle
 lite-bar-weather                   # one reading into ~/.cache/lite/weather.json
 ```
 
 `workspace next` goes as LiteAura's: past the last workspace a new one when the
 current holds windows (up to 9), else back to the first; `prev` from the first
-goes to the last. `new` opens the lowest free number. The touchpad gestures and
+goes to the last. `new` opens the lowest free number; `remove` moves the windows
+to the workspace before (else after) and goes there. The touchpad gestures and
 keys of `session/sway-config` run these ([session.md](session.md#gestures)).
 
 - Messages: `opened <app>`, `closed <app>` (from the panels; lite-quick also
@@ -149,7 +152,9 @@ keys of `session/sway-config` run these ([session.md](session.md#gestures)).
   them again), `weather` (a menu found the reading old: fetch one now if online),
   `notifications <unread> <dnd>` (the bell's state, from lite-notifications),
   `capture recording|paused|off` (from lite-capture; read from its live file
-  when the bar starts during a recording).
+  when the bar starts during a recording), `keyboard 0|1|off` (the keyboard's
+  button, from lite-keyboard), `reload` (the settings changed), `app-menu ...`
+  ([messages.md](messages.md#window-menus)).
 - Opens: lite-launcher, lite-quick, lite-power. The chat is the dock's AI
   button and Super+C.
 - Reads: `~/.config/lite/weather.conf`, `~/.cache/lite/weather.json`
@@ -255,6 +260,7 @@ them all), four on a narrow one.
 
 ```sh
 lite-launcher [open|close|toggle]
+lite-launcher up|down      # the three-finger swipes (up: the overview; each closes the other)
 ```
 
 Settings come from `lite-settings index`; a file opens with the app of its type, a
@@ -379,7 +385,7 @@ lite-quick keyboard up|down      # the keyboard's light
 ```
 
 ```sh
-lite-quick [open|close|toggle] [calendar|weather|network|bluetooth|sound|battery] [x w]
+lite-quick [open|close|toggle] [calendar|weather|network|bluetooth|sound|battery] [x w [app]]
 lite-quick refresh <menu>     # a worker thread finished: repaint that menu
 ```
 
@@ -404,11 +410,12 @@ Suspend, Log out, Restart, Shut down.
 - Restart and Shut down ask first. What the machine cannot do (sleep in a virtual
   machine) is not listed: the kernel's `/sys/power/state` and logind tell.
 - Up, Down and Enter work too.
-- Lock runs lite-lock ([lock.md](lock.md)), swaylock where it is not installed.
-- Suspend locks first, then suspends.
+- Lock runs lite-lock ([lock.md](lock.md)), swaylock where it is missing or fails.
+- Suspend locks first, unless Settings (Display, Lock screen) says not to.
 - Log out ends sway (`swaymsg exit`), so the login screen comes back.
-- Restart, Shut down and Suspend run `doas -n <prefix>/sbin/lite-powerctl`; the
-  doas rule of lite-session allows exactly that script without a password.
+- Restart, Shut down and Suspend run `systemctl` where systemd runs; elsewhere
+  `doas -n <prefix>/sbin/lite-powerctl` (else `sudo -n`): the doas rule of
+  lite-session allows exactly that script without a password.
 
 ```sh
 lite-power [open|close|toggle]
@@ -425,16 +432,17 @@ starts it with no window.
 | Category | What it holds |
 |---|---|
 | Appearance | Color from the content (grey, soft, full), animations, blur (where the graphics card does it, or off; always on is in the theme editor); Text size (80% to 160%, every app at once); Theme & colours (theme, theme editor, icon set, accent-tinted icons); window opacity; Background (Add photo, the picture kept from before, Night, Dawn, Forest; Animated for one that moves) |
-| Desktop | Layout (windows or tiling), Gap, Window menu (menu bar, one item, off), Dock (show it, intellihide, icon size), Apps in the dock (click to pin or unpin), Widgets (arrange, add: they open lite-widgets) |
+| Desktop | Layout (windows or tiling), Gap, Window menu (menu bar, one item, off), Dock (show it, intellihide, icon size), Apps in the dock (click to pin or unpin), Clipboard history (on, kept after logging out, size), Widgets (arrange, add: they open lite-widgets) |
 | Mouse & touchpad | Of the devices there are: the touchpad's and the mouse's speed, scroll direction, tapping, typing guard, left hand |
 | Keyboard | The physical keyboard's layout, a second one, repeat delay and rate |
-| Display | Screen brightness (the backlight); for each screen its scale with the room it leaves, resolution, refresh rate, on or off, and a map to drag them into place when there are several ([session.md](session.md#screens)) |
+| Display | Screen brightness (the backlight); for each screen its scale with the room it leaves, resolution, refresh rate, on or off, and a map to drag them into place when there are several ([session.md](session.md#screens)); Lock screen (when to lock, screens off, lock before sleep, music and notifications on it) |
 | Sound | Volume and mute (lite-sys mixer); Sound devices opens the quick menu's sound page |
 | Network | Wi-Fi and Bluetooth (links to the quick menu's pages), Remote: Tailscale and its public URL (below) |
 | Sync | Settings, themes, AI services and the browser the same on one's computers ([sync.md](sync.md)): the switch, this computer's name, the computers, the servers and adding one, the recovery code, what to sync, handing over sign-ins, how they find each other, what other computers replaced |
 | Assistant | AI providers and models ([ai.md](ai.md)), and a row to Voice |
 | Voice | Lite's speech engines ([voice.md](voice.md#settings)) |
 | Language | The interface language: Automatic (the system's) or one of the 26; the place of the weather |
+| Default apps | Which program opens each kind of file and link ([default-apps.md](default-apps.md)) |
 | Updates | Check for updates, open the Store (lite-store) |
 | About | Hardware class (lite-hw tier), processor, memory, graphics; system, kernel, compositor, version |
 
@@ -467,6 +475,9 @@ lite-settings --tailscale-daemon                     # the private Tailscale's s
 lite-settings assistant                              # the Assistant page
 lite-settings music                                  # who writes AI songs, on the Assistant page
 lite-settings voice                                  # the Voice page
+lite-settings tools                                  # the assistant's tools (MCP servers)
+lite-settings background                             # Appearance, at the background
+lite-settings index                                  # the settings by name, for the launcher's search
 lite-settings --ollama-daemon                        # the supervisor of the Ollama Lite downloaded
 lite-settings --models-daemon                        # downloads of YuE2 and Qwen3-TTS, while there are any
 lite-settings debug cat|search|click|scroll|type|key ...   # drives the window in screenshot tests
@@ -501,6 +512,7 @@ works the same on every distribution: no package manager, no init system.
   second while something moves, every three seconds otherwise), on a worker
   thread made the first time the page opens. Nothing runs while it is closed.
 
+## lite-theme
 
 The theme editor (see [theming.md](theming.md)). A panel:
 
@@ -509,7 +521,8 @@ The theme editor (see [theming.md](theming.md)). A panel:
   show a delete button on hover. The field at the bottom saves the current look,
   your changes included, as a new theme.
 - **One page per section of keys**, in the order the apps register them: Colors,
-  Style, Controls, Bar, Dock, Launcher, Panels, Power menu, Chat. Each key is a
+  Style, Controls, Chat, Icons, Glass, Bar, Dock, Panels, Windows, Lock screen,
+  Widget. Each key is a
   row: a color has a swatch and its value as written (`@accent/22%`), a number a
   slider, a switch a switch. A changed key shows its value in full color and a
   reset button; the header counts the changes and has a button to reset them all.
@@ -596,6 +609,19 @@ Requests go through `curl`, so the binary has no TLS stack. The API key is passe
 in a private header file, never on a command line. Files: see
 [configuration.md](configuration.md) and [chat.md](chat.md#files).
 
+## lite-clock
+
+Alarms, timers, stopwatch and world clock, ported from LiteAura's Clock plugin.
+What rings shows at the top of every tab with Snooze and Stop; closing the window
+keeps the process while something is left to ring. It has a desktop widget,
+Alarms & timers. Keys, files and MCP tools: [apps/clock](../apps/clock).
+
+```sh
+lite-clock [show [alarms|timers|stopwatch|world]]
+lite-clock background    # no window, only to ring
+lite-clock --mcp         # clock_alarm, clock_timer, clock_world, clock_time_in
+```
+
 ## lite-calculator
 
 A basic and scientific calculator, ported from LiteAura's Calculator plugin
@@ -674,8 +700,8 @@ fetches, full-text extraction, OPML, the SQLite store) and translations.
 - The article is drawn with `lite_ui::richtext`: headings, lists,
   quotes, code, links, pictures decoded in a worker and cached on disk.
 - Add a feed by address or site, feed settings, folders, mark read and starred,
-  search, OPML import and export with the file chooser. Folders, feeds and saved
-  searches also sit behind the tags button; the ones the user pins stay in a line.
+  search, OPML import and export with the file chooser. In Sources, folders and
+  feeds also sit behind the topics button; the ones the user pins stay in a line.
 - Feeds refresh on worker threads on their schedule (ETag and Last-Modified);
   nothing else runs while idle. Audio episodes play in Music's player
   (`lite-music --player`), videos in the system's player.
@@ -687,10 +713,11 @@ lite-feeds --widgets      # the Headlines widget
 lite-feeds --mcp          # the MCP server: feeds_items, feeds_read, feeds_subscribe, ...
 ```
 
-- Messages: `show`, `open <id>`, `refresh`, `download <id>`, `debug …` (tests).
+- Messages: `show`, `open <id>`, `refresh`, `download <id>`, `pins`, `debug …`
+  (tests).
 
 Files: `~/.local/share/lite/feeds/feeds.db` and `settings.json`,
-`~/.cache/lite/feeds/images`, `~/Podcasts`.
+`~/.cache/lite/feeds/images`, `~/Podcasts`, `~/.config/lite/pins/`.
 
 ## lite-mail
 
@@ -710,19 +737,76 @@ translations.
 - Account setup with the provider presets (Gmail, Outlook, Yahoo, iCloud, Zoho,
   Fastmail, Proton Bridge, other), signatures.
 - Network on a small worker runtime; IMAP IDLE on INBOX while the window runs.
+  New mail raises a notification through lite-notifications.
 
 ```sh
 lite-mail                 # the window
 lite-mail compose         # with a new message
+lite-mail mailto:ADDRESS  # from a mail link
 lite-mail --widgets       # the Inbox widget
 lite-mail --mcp           # the MCP server: mail_list, mail_read, mail_send, ...
 ```
 
 - Messages: `show`, `open <account> <folder> <id>`, `folder <account> <folder>`,
-  `compose`, `refresh`, `debug …` (tests).
+  `compose`, `mailto:…`, `refresh`, `debug …` (tests).
 
 Files: `~/.local/share/lite/mail/mail.db`, `mail.key` (0600) and
 `settings.json`, `~/.cache/lite/mail/images`.
+
+## lite-tasks
+
+To-dos with due dates, repeats, subtasks, priorities and lists, and a quick-add
+field that reads English and Italian. Reminders show while the window is open.
+Ported from LiteAura's Tasks plugin (`lite-tasks-core`, the same tables).
+([apps/tasks/README.md](../apps/tasks/README.md))
+
+```sh
+lite-tasks              # the window
+lite-tasks --widgets    # the To do widget
+lite-tasks --mcp        # the MCP server: tasks_add, tasks_list, tasks_complete, ...
+```
+
+- Messages: `show`, `open <task id>`, `refresh`.
+
+Files: `~/.local/share/lite/tasks/tasks.db`.
+
+## lite-contacts
+
+The address book: groups, favourites, birthdays, duplicates, vCard import and
+export, CardDAV accounts. Ported from LiteAura's Contacts plugin
+(`lite-contacts-core`, the same tables). Mail takes recipients from it.
+([apps/contacts/README.md](../apps/contacts/README.md))
+
+```sh
+lite-contacts                     # the window (FILE.vcf imports it)
+lite-contacts --widgets           # the Favourites widget
+lite-contacts --check-birthdays   # run hourly by lite-notifications
+lite-contacts --mcp               # the MCP server: contacts_search, contacts_create, ...
+```
+
+- Messages: `show`, `open <id>`, `new`, `import <path>`, `refresh`, `pins`.
+
+Files: `~/.local/share/lite/contacts/contacts.db`, `contacts.key` and `settings.json`.
+
+## lite-calendar
+
+Month, week, day and agenda views, repeating events, reminders that fire with
+the window closed, `.ics` import and export, CalDAV accounts. Ported from
+LiteAura's Calendar plugin (`lite-calendar-core`, the same tables). The bar's
+calendar menu reads its events.
+([apps/calendar/README.md](../apps/calendar/README.md))
+
+```sh
+lite-calendar                    # the window (FILE.ics imports it)
+lite-calendar open ID [DATE]     # with an event open
+lite-calendar remind             # due reminders, no window
+lite-calendar --widgets          # the Today widget
+lite-calendar --mcp              # the MCP server: calendar_create, calendar_list, ...
+```
+
+- Messages: `show`, `open <event id> [date]`, `import <path>`, `refresh`, `remind`.
+
+Files: `~/.local/share/lite/calendar/calendar.db`, `calendar.key` and `view`.
 
 ## lite-editor
 
@@ -758,6 +842,29 @@ lite-editor --mcp         # the MCP server: editor_open, editor_read, editor_pat
 Files: `~/.local/share/lite/editor/editor.db` (tabs, drafts, recent files,
 the open queue) and `prefs.json` (wrap, text size, preview).
 
+## lite-notes
+
+Notes in Markdown with checklists, tags, colours and full-text search, ported
+from LiteAura's Notes plugin (`lite-notes-core`, the same tables).
+([apps/notes/README.md](../apps/notes/README.md))
+
+- A column of notes and the open note as a page of its colour; a note opens
+  rendered and a press on the text writes there (or, under More, every note
+  opens in its source). Views: notes, pinned, archive, trash. Import of `.md`
+  and `.txt`, save as Markdown. Pictures are not shown.
+- Two widgets: one note (its boxes tick in place) and the recent notes.
+- At 640 px and under the list and the note are a pane stack.
+
+```sh
+lite-notes [new | open ID]   # the window
+lite-notes --widgets         # the Note and Recent notes widgets
+lite-notes --mcp             # the MCP server: notes_create, notes_search, notes_update, ...
+```
+
+- Messages: `show`, `new`, `open <id>`, `refresh`, `pins`.
+
+Files: `~/.local/share/lite/notes/notes.db` and `settings.json`.
+
 ## lite-pdf
 
 The PDF viewer and editor, ported from LiteAura's PDF plugin
@@ -779,6 +886,8 @@ control, the thumbnail rail `pagestrip`.
   shows page 1 in about 50 ms on the laptop.
 - At 700 px and under the toolbar keeps its main buttons (the rest in More),
   the side panes cover the pages.
+- Print (Ctrl+P) with lite-scanprint installed. Password-protected PDFs do not
+  open yet.
 
 ```sh
 lite-pdf [FILE]           # the window (a running one opens the file)
@@ -838,7 +947,7 @@ Spreadsheets, ported from LiteAura's Calc plugin
 - Only the cells on screen are laid out and painted.
 
 ```sh
-lite-calc [FILE]          # the window
+lite-calc [FILE]          # the window (a running one opens the file)
 lite-calc --widgets       # the Recent spreadsheets widget
 lite-calc --mcp           # the MCP server: calc_create, calc_read, calc_write, ...
 ```
@@ -856,7 +965,7 @@ Presentations, ported from LiteAura's Impress plugin
 - Decks with a password open after asking for it and are saved with it.
 
 ```sh
-lite-impress [FILE]       # the window
+lite-impress [FILE]       # the window (a running one opens the file)
 lite-impress --widgets    # the Recent presentations widget
 lite-impress --mcp        # the MCP server: slide_create, slide_read, slide_edit, ...
 ```
@@ -872,8 +981,8 @@ editor's dials `dial`.
 
 - Timeline by day, month or year, Recent, Favourites, Videos, Albums, Places
   and Trash; search over names, folders, cameras, places, albums and dates;
-  selection with favourite, album, rotate, copy, trash; import with the file
-  chooser. Albums, places and saved searches also sit behind the filters button;
+  selection with favourite, album, export, trash; import with the file
+  chooser. Albums, places and saved searches also sit behind the tags button;
   the ones the user pins stay in a line. The newest photo, or an album's cover,
   is the head of the page and gives the window its tint; Places and Albums are
   pages of cards; while photos are chosen the top is their bar.
@@ -889,12 +998,13 @@ editor's dials `dial`.
 
 ```sh
 lite-photos               # the window
+lite-photos FILE          # that picture in the viewer
 lite-photos --widgets     # the Photo frame widget
 lite-photos --mcp         # the MCP server: photos_search, photos_show, ...
 ```
 
-- Messages: `show`, `open <id>`, `view <json>` (from `photos_show`),
-  `refresh`, `scan`, `debug …` (tests).
+- Messages: `show`, `open <id>`, `file <path>`, `view <json>` (from
+  `photos_show`), `refresh`, `scan`, `pins`, `debug …` (tests).
 
 Files: `~/.local/share/lite/photos/photos.db` (index, albums, places, edit
 recipes, settings) and `settings.json` (the timeline's size).
@@ -1054,6 +1164,24 @@ Files: `~/.local/share/lite/terminal/settings.json` (font size, palette,
 scrollback), `last-run.json` (the Command widget's last run), `agent-cwd` (the
 MCP shell's directory).
 
+## lite-monitor
+
+CPU, memory, GPU, temperatures, disks, network, batteries and processes: an
+overview and a sortable list or tree where a process of yours can be ended.
+Reads only while on screen. Ported from LiteAura's Monitor plugin
+(`lite-monitor-core`).
+([apps/monitor/README.md](../apps/monitor/README.md))
+
+```sh
+lite-monitor              # the window
+lite-monitor --widgets    # the System widget
+lite-monitor --mcp        # the MCP server: monitor_status, monitor_processes, monitor_kill
+```
+
+- Messages: `show`, `refresh`, `debug …` (tests).
+
+Files: `~/.local/share/lite/monitor/prefs`.
+
 ## lite-voice
 
 Speech for the whole desktop: a daemon with no window
@@ -1115,11 +1243,11 @@ lite-store app PKG|ID      # one app's page
 lite-store updates         # the Updates tab
 lite-store installed       # the Installed tab
 lite-store --check-updates # post "N updates available" to lite-notifications and exit
-lite-store --mcp           # the MCP server: store_search, store_app, store_updates, store_install, store_update, store_remove
+lite-store --mcp           # the MCP server: store_search, store_app, store_updates, store_install, store_update, store_remove, store_pins
 ```
 
-- Messages: `search <q>`, `app <id>`, `updates`, `installed`, `reload` (the
-  MCP server changed something).
+- Messages: `search <q>`, `app <id>`, `updates`, `installed`, `show` (reads
+  again what is installed), `pins`, `reload` (the MCP server changed something).
 
 Files: `~/.cache/lite/store/` (the catalogue index, Lite's catalogue,
 screenshots), pins in `~/.config/lite/settings.json`; without a package
@@ -1149,6 +1277,28 @@ the periodic checks (Store updates, Contacts birthdays)
 ```sh
 lite-notifications                    # the daemon
 lite-notifications post TITLE [BODY]  # post one from a shell
+```
+
+## lite-lock
+
+The lock screen, the idle lock and turning the screens off ([lock.md](lock.md)).
+
+```sh
+lite-lock [--daemon|--status|--check]
+```
+
+## lite-login
+
+The login screen in front of greetd, run by lite-session's `lite-greeter`
+([session.md](session.md#login-screen), [apps/login](../apps/login)).
+
+## lite-widgets
+
+The desktop widget manager: starts the widgets of the apps and edits where they
+are ([widgets.md](widgets.md)).
+
+```sh
+lite-widgets [start|edit|add|done]
 ```
 
 ## lite-browser
@@ -1237,7 +1387,8 @@ Voice memos, LiteAura's Recorder plugin: lite-audio's microphone capture
 written as FLAC while recording (pure Rust, synced every second, repaired
 after a crash), a live waveform and meter (`lite_ui::waveform`), the player
 on lite-audio's engine, trimming and export (FLAC and WAV without ffmpeg),
-searchable Whisper transcripts, tags. Widget "Record" (1x1, 2x2, 4x2).
+searchable Whisper transcripts (from a Whisper server at
+`WHISPER_URL`, which Lite does not ship), tags. Widget "Record" (1x1, 2x2, 4x2).
 Details: [apps/recorder](../apps/recorder/README.md).
 
 ```sh
@@ -1254,7 +1405,7 @@ inserts, sends and a master, WAV export to `~/Music/Studio`, and AI songs
 written by whoever the user chooses ([ai.md](ai.md#music)): nobody at first. LiteAura renders
 on its server and plays the result in the browser; here a real-time engine in
 Rust plays the same instruments and effects the export is rendered with,
-sample for sample. A song too heavy to synthesize live is played from
+sample for sample. The window opens on a new, empty project. A song too heavy to synthesize live is played from
 recordings of its clips and tracks rendered just before, at full quality; how
 much is decided by the measured load, on every machine. The player at the foot shows it.
 Stopped, it uses no CPU.
@@ -1343,3 +1494,18 @@ lite-oorbit [show] | --widgets | --import [SHINY_DB]
 - Files: `~/.local/share/lite/happywalk/save.json`;
   `~/.local/share/lite/oorbit/` (`planet.json`, `prefs.json`, the engine's own
   cache in `engine/`).
+
+## lite-sync
+
+Settings, themes, AI services, bookmarks, history and passwords the same on a
+person's own computers, directly from one to the other, with no account. A
+service with no window: Settings, Sync is where it is used; off until it is
+switched on there. How it works, what travels and who sees what:
+[sync.md](sync.md) ([apps/sync/README.md](../apps/sync/README.md)).
+
+## lite-sync-server
+
+Keeps the sealed documents of lite-sync for computers that are not on together;
+it cannot read them. For any machine, without a desktop, and not part of
+`lite-desktop`: [sync-server.md](sync-server.md)
+([apps/sync-server/README.md](../apps/sync-server/README.md)).

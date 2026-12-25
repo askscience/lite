@@ -51,9 +51,9 @@ nothing built until it is shown, and a cost measured on the netbook
 | Clipboard menu (`clipboardMenu.js`) | done | a panel by key (Super+V), see [Clipboard](#clipboard) | |
 | Theme switch (light/dark) | done | Settings, Appearance | |
 | Bar position (top, bottom, left, right, split) and styles (`hudDock.js`, `barStyles.css`) | missing | layer-shell anchors; a vertical layout of the same chips | M |
-| Bar autohide and intellihide, fullscreen bubble (`fullscreenBubble.js`) | missing | the dock's intellihide (window rects from sway) applied to the bar; a fullscreen window already covers it in sway | M |
+| Bar autohide and intellihide, fullscreen bubble (`fullscreenBubble.js`) | missing | the dock's intellihide (window rects from sway) applied to the bar; over a full screen window the top edge already brings the bar (the window leaves full screen meanwhile) | M |
 | Hairline dividers between groups (`hudDivider.js`) | missing | a thin separator between the workspaces and the chips | S |
-| Live updates of chips through the server stream (`hudStream.js`) | done | each chip has its own event source; see [performance.md](performance.md#top-bar-and-status-menus) | |
+| Live updates of chips through the server stream (`hudStream.js`) | done | each chip has its own event source; see [performance.md](performance.md#top-bar-and-status-menus-lite-bar-lite-quick) | |
 | Phone status bar and control center (`controlCenter.js`, `phoneShell.js`) | n/a | Lite targets laptops and netbooks; sway has no phone shell | |
 
 ## Workspaces and windows

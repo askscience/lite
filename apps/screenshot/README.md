@@ -1,9 +1,9 @@
 # lite-screenshot
 
-Screenshot: capture the whole screen, a region or a window, annotate the shot,
-copy it or save it.
+Screenshot: capture the whole screen, a region or a window, annotate the shot, copy it or save
+it. The screen is read straight from the compositor (wlr-screencopy): no grim or slurp.
 
-Ported from LiteAura's `screenshot` plugin: see PORTING.md.
+Part of the Lite shell; it runs on its own and can be packaged on its own.
 
 ```sh
 lite-screenshot                    # the window (history and editor)
@@ -16,12 +16,17 @@ lite-screenshot --widgets          # the desktop widget process
 lite-screenshot --mcp              # the MCP server
 ```
 
-A running copy takes the command (`lite_core::bus`); otherwise a quick shot
-runs without a window and quits when done. The session binds the keys
-(`session/sway-config`): Print takes the whole screen, Shift+Print a region,
-Alt+Print the focused window.
+## Use
 
-## Capturing
+The session binds Print (whole screen), Shift+Print (region) and Alt+Print (focused window). In
+the region and window picker, drag an area or click a window; Enter takes the selection, Esc or
+a right click cancels.
+
+Touch: a tap clicks, a finger held still and lifted is the right click, a swipe up or down
+scrolls, and a sideways move (or holding, then moving) drags
+([lite-ui](../../docs/lite-ui.md#touch-screens)).
+
+### Capturing
 
 The screen is read straight from the compositor with **wlr-screencopy**
 (`crates/shiny-wlcapture`, pure Rust, LiteAura's crate): no grim or slurp.
@@ -46,7 +51,7 @@ handled: such a layout is cut as if it had one scale.
   `prefs`): a small round countdown at the top of the screen, a click or Esc
   cancels; it leaves the screen 120 ms before the grab.
 
-## The window
+### The window
 
 The history on the left (newest first, at most 100: thumbnail, what was
 captured, when, size, saved), the editor on the right; on a narrow window the
@@ -63,7 +68,7 @@ the last change. The picture shown is rendered by the core's rasteriser (the
 one that exports), so what you see is what is saved. Ctrl+C copies, Ctrl+S
 saves, Delete removes the shot (asking first).
 
-## Widget
+### Widget
 
 "Screenshot" (`data/widgets.json`): 1x1 one capture button (`config.mode`:
 full, region or window); 2x2 the last shot's thumbnail over three capture
@@ -71,7 +76,21 @@ buttons; 4x2 the thumbnail, what and when, and the buttons. The thumbnail
 opens the shot in the editor. It reads the history again on `refresh` (sent
 by the window and the MCP tools); it has no timer.
 
-## MCP server
+## Files and settings
+
+- `~/.local/share/lite/screenshot/screenshot.db`: the history (LiteAura's
+  `screenshot_shots` table).
+- `~/.local/share/lite/screenshot/local/`: the originals (fast PNG
+  compression) and 360 px thumbnails.
+- `~/.local/share/lite/screenshot/prefs`: the delay.
+- `~/Pictures/Screenshots/`: saved shots (never overwritten).
+
+## Messages
+
+The command line's words, sent to a running copy (`show`, `full`, `region`, `window`, `focused`,
+each with an optional `delay N`, and `edit <id>`), plus `refresh`.
+
+## MCP
 
 `lite-screenshot --mcp` serves LiteAura's agent tools, with the same names,
 parameters and results:
@@ -84,18 +103,22 @@ parameters and results:
   or the saved PNG in the default app), `screenshot_delete {shot_id,
   delete_file?}` (destructive).
 
-## Files
+## Needs
 
-- `~/.local/share/lite/screenshot/screenshot.db`: the history (LiteAura's
-  `screenshot_shots` table).
-- `~/.local/share/lite/screenshot/local/`: the originals (fast PNG
-  compression) and 360 px thumbnails.
-- `~/.local/share/lite/screenshot/prefs`: the delay.
-- `~/Pictures/Screenshots/`: saved shots (never overwritten).
-
-## Runtime
+A wlroots compositor (wlr-screencopy; layer-shell for the picker).
 
 `wl-copy` (wl-clipboard) for copying pictures; `notify-send` optional; a TTF
 font (DejaVu, Liberation, Noto) for text annotations in the export,
 `LITE_SCREENSHOT_FONT` to choose one. Idle, the window uses no CPU: it wakes
 only for the countdown, a pending save and toasts.
+
+## Build
+
+```sh
+cargo build --release -p lite-screenshot
+cargo test -p lite-screenshot -p lite-screenshot-core
+scripts/package.sh lite-screenshot
+```
+
+See [docs/apps.md](../../docs/apps.md#lite-screenshot). Ported from LiteAura's `screenshot`
+plugin: see PORTING.md. Licensed under GPL-3.0, like LiteAura.

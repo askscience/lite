@@ -312,10 +312,6 @@ its version or release.
 
 ## One package on its own
 
-Several at once go in one round: an annotated tag `batch-<when>` whose message lists their tags
-(`lite-lock-v0.1.3 lite-music-v0.3.0`) builds them together and writes, tries and publishes the repositories once.
-lite-browser and the games keep a tag each.
-
 [`publish-one.yml`](../.github/workflows/publish-one.yml) publishes a single package without releasing all of Lite:
 
 ```sh
@@ -332,6 +328,10 @@ Any package can go this way: every app under `apps/` without being listed anywhe
 lite-voice, lite-session and lite-icons. A package never published before also gets a new revision of
 `lite-desktop` (same version), so installed systems receive it. A change in a shared library (`ui/`, `core/`)
 reaches only the packages that are built again: publish each, or release all of Lite.
+
+Several at once go in one round: an annotated tag `batch-<when>` whose message lists their tags
+(`lite-lock-v0.1.3 lite-music-v0.3.0`) builds them together and writes, tries and publishes the repositories once.
+lite-browser and the games keep a tag each.
 
 ## SwayFX
 

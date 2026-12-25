@@ -2,17 +2,19 @@
 
 Presentations: opens and saves OpenDocument (`.odp`) and PowerPoint (`.pptx`)
 decks, presents full screen, exports PDF.
+Ported from LiteAura's `impress` plugin: see [PORTING.md](PORTING.md).
 
-Ported from LiteAura's `impress` plugin: see PORTING.md.
+Part of the Lite shell; it runs on its own and can be packaged on its own.
 
 ```sh
 lite-impress                 # the window, on the recent files
 lite-impress FILE            # with this file (a running window opens it)
+lite-impress new             # with a new presentation
 lite-impress --widgets       # the Recent presentations widget process
 lite-impress --mcp           # the MCP server
 ```
 
-## The window
+## Use
 
 - **Start page** (`lite_office::start`): the recent files as cards with a picture of
   their first page, Open and New. The window opens on it, and its tab stays beside
@@ -39,13 +41,19 @@ lite-impress --mcp           # the MCP server
 - **Present** (F5, Shift+F5 from this slide): full screen, arrows, Space, click
   or wheel, Escape ends. Transitions follow the theme's animation speed.
 - **Print** (Ctrl+P, with lite-scanprint installed): a page a slide.
-- **Keys**: Ctrl+S, Shift+S, O, N, M (new slide), D (duplicate), Z, Y, C, X, V,
-  arrows move an object by 1 or, with Shift, 10; Tab goes to the next object.
+- **Keys**: Ctrl with S (Shift+S: save as), O, N, M (new slide), D (duplicate),
+  Z, Y, C, X, V, B, I, U (on the chosen object), P, W or Q (close). Arrows move
+  the chosen object by 1 or, with Shift, 10; with none chosen they change slide
+  (also Page Up and Down, Home, End). Tab goes to the next object, Enter or F2
+  writes in it, Delete removes the object or, with none chosen, the slide.
 
 - **Drag and drop**: pictures go on the slide where they are let go, a deck
   opens.
+- **Touch**: a tap is a click, a finger held still and lifted is a right click, a
+  swipe up or down scrolls, a sideways drag (or holding before moving) drags. There
+  is no pinch yet ([lite-ui](../../docs/lite-ui.md#touch-screens)).
 
-## What a save keeps
+### What a save keeps
 
 Everything, for a deck made here and for one of another program.
 
@@ -77,17 +85,34 @@ Saves are atomic, with versions, recovery copies, passwords and repair of
 damaged files as in [lite-word](../word/README.md#what-a-save-keeps).
 `scripts/office-corpus.py` runs the edits over a folder of files.
 
-## Not here
+### Not here
 
 The picture generator (Lite makes no pictures). Films do not play. 3D scenes and
 form controls of `.odp` files show only their outline; they are kept in the file.
 
-## Data
+## Files and settings
 
 `~/.local/share/lite/impress/`: `recent.json`, `versions/`, `recovery/`,
 `pages/` (pictures of the recent files, none of a file with a password).
 
-## MCP server
+## Messages
 
-`slide_create`, `slide_read`, `slide_edit` and 9 more:
-[docs/mcp.md](../../docs/mcp.md).
+Single instance on the bus name `lite-impress`: `show`, `new`, `open <path>`, `changed <path>` (the MCP server wrote it: reload) and `debug …` (headless tests).
+
+## MCP
+
+`lite-impress --mcp`: 12 tools (`slide_create`, `slide_read`, `slide_edit`, …), each in [docs/mcp.md](../../docs/mcp.md). A save that would remove content is refused until the tool is called with `allow_loss`.
+
+## Needs
+
+Installed with it: fonts and `lite-icons`. Optional: `lite-scanprint` (Print) ([packaging/packages.toml](../../packaging/packages.toml)).
+
+## Build
+
+```sh
+cargo build --release -p lite-impress
+cargo test -p lite-impress -p lite-impress-core -p lite-office
+scripts/package.sh lite-impress
+```
+
+See [docs/apps.md](../../docs/apps.md#lite-impress). Licensed under GPL-3.0, like LiteAura.

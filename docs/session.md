@@ -82,7 +82,10 @@ compositors they look for `ext-background-effect-v1` instead.
 ## The sway config
 
 Looks: thin borders, small gaps, no title bars, no Xwayland, no swaybg (lite-background
-draws the background).
+draws the background). A window takes the focus on a click, not when the
+pointer passes over it (`focus_follows_mouse no`). Over a full screen window the
+top edge brings [lite-bar](apps.md#lite-bar) and the bottom edge the
+[dock](apps.md#lite-dock).
 
 | Keys | Action |
 |---|---|

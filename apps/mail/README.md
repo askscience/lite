@@ -1,16 +1,13 @@
 # lite-mail
 
-Mail: IMAP and SMTP accounts, a local cache that works offline, threads,
-search, compose with attachments and drafts.
+Mail client: IMAP and SMTP accounts, a local cache that works offline, threads, search, compose with attachments and drafts.
 
-Ported from LiteAura's `mail` plugin: see PORTING.md. The core
-(`lite-mail-core`: IMAP and SMTP sessions, the incremental sync, the SQLite
-cache with full-text search, compose, drafts, attachments, the encrypted
-account store) is the plugin's own.
+Part of the Lite shell; it runs on its own and can be packaged on its own.
 
 ```sh
 lite-mail                          # the window (a running one comes forward)
 lite-mail compose                  # the window with a new message
+lite-mail mailto:ADDRESS           # a new message from a mail link
 lite-mail open ACCOUNT FOLDER ID   # the window with that message open
 lite-mail folder ACCOUNT FOLDER    # the window on that folder
 lite-mail refresh                  # a running window reads the cache again
@@ -18,7 +15,7 @@ lite-mail --widgets                # the desktop widgets process (Inbox)
 lite-mail --mcp                    # the MCP server
 ```
 
-## The window
+## Use
 
 - **Top** (`lite_ui::top`): the search (the cache, 300 ms after the last key,
   then the server's folders not downloaded yet), unread only, starred only,
@@ -50,7 +47,9 @@ At 700 px and under, folders, list and message are a pane stack
 rest is the list, or while a message is open the message, with the list beside
 it from 960 px. The window opens at 1040 x 640 px.
 
-## HTML mail without a web engine
+Touch: a tap is a click, a finger held still is a right click, a finger moved up or down scrolls, moved sideways it drags.
+
+### HTML mail without a web engine
 
 The core's allow-list sanitizer runs first (no scripts, styles, forms,
 frames or event handlers; links only for http, https and mailto). The
@@ -68,7 +67,7 @@ cookies, no referrer, a size cap and never from a private address, decoded
 at the size drawn and kept in `~/.cache/lite/mail/images`. Inline `cid:`
 pictures are not shown yet.
 
-## Compose
+### Compose
 
 New message, reply, reply all, forward and drafts open the compose card:
 the sending account, To, Cc and Bcc with suggestions from Lite's Contacts
@@ -85,7 +84,7 @@ The formatting bar writes light markup into the text (`**bold**`,
 links): lite-ui's text area has no rich editing yet. The message goes out
 as HTML with its plain-text twin, as LiteAura's did.
 
-## Accounts
+### Accounts
 
 The add-account form takes a provider (Gmail, Outlook, Yahoo, iCloud,
 Zoho, Fastmail, Proton through its Bridge, or another), which fills the
@@ -99,7 +98,13 @@ are kept encrypted in the database (AES-256-GCM, the key in
 `~/.local/share/lite/mail/mail.key`, mode 0600); no part of the app prints
 or logs them.
 
-## Background work
+### Widget
+
+Inbox (2x1, 2x2, 4x2, 4x4): the unread count, the newest messages and a
+button for a new one, read from the cache (every two minutes and on
+`refresh`). A tap opens the message, the pencil opens the compose.
+
+### Background work
 
 - Network on a small Tokio runtime (one worker, up to four blocking
   threads): sync, send, attachments, account checks. Answers wake the window
@@ -110,16 +115,32 @@ or logs them.
 - A folder is synced when shown if its last sync is older than a minute.
   The first sync of a folder downloads its newest 300 messages; newer ones
   always come in, older ones arrive through search.
-- New mail builds a notification (sender and subject, or a count); Lite has
-  no notification service yet, see PORTING.md.
+- New mail raises a notification (sender and subject, or a count) through
+  `lite-notifications`; a click opens the message or the folder.
 
-## Widget
-
-Inbox (2x1, 2x2, 4x2, 4x4): the unread count, the newest messages and a
-button for a new one, read from the cache (every two minutes and on
-`refresh`). A tap opens the message, the pencil opens the compose.
-
-## Files
+## Files and settings
 
 `~/.local/share/lite/mail/mail.db` (accounts, cache, drafts, signatures),
 `mail.key` and `settings.json` there; `~/.cache/lite/mail/images`.
+
+## Messages
+
+`show`, `open <account> <folder> <id>`, `folder <account> <folder>`, `compose`, `mailto:…`, `refresh`, and `debug …` (screenshot tests).
+
+## MCP
+
+`lite-mail --mcp` ([docs/mcp.md](../../docs/mcp.md)): `mail_status`, `mail_list`, `mail_search`, `mail_read`, `mail_thread`, `mail_sync`, `mail_send`, `mail_reply`, `mail_drafts`, `mail_mark`, `mail_move`, `mail_archive`, `mail_delete`, `mail_save_attachment`.
+
+## Needs
+
+Installed with it: fonts and `lite-icons`, `ca-certificates` (TLS checks the server against them). Optional ([packaging/packages.toml](../../packaging/packages.toml)): `xdg-open` (links, attachments) and `lite-contacts` (recipient suggestions).
+
+## Build
+
+```sh
+cargo build --release -p lite-mail
+cargo test -p lite-mail -p lite-mail-core
+scripts/package.sh lite-mail
+```
+
+See [docs/apps.md](../../docs/apps.md#lite-mail). Ported from LiteAura's `mail` plugin: see [PORTING.md](PORTING.md). Licensed under GPL-3.0, like LiteAura.

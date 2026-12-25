@@ -1,35 +1,59 @@
 # lite-tasks
 
-Tasks: to-dos with due dates and reminders
+To-dos with due dates, repeats, subtasks, priorities, lists and reminders.
 
-Ported from LiteAura's `tasks` plugin: see PORTING.md.
+Part of the Lite shell; it runs on its own and can be packaged on its own.
 
-## Narrow windows
+```sh
+lite-tasks              # the window
+lite-tasks open ID      # with that task open
+lite-tasks --widgets    # the To do widget
+lite-tasks --mcp        # the MCP server
+```
 
-The window can be made as small as 320 x 400 px (in sway: Super and the right
-button drag). Up to 760 px wide (LiteAura's Tasks window uses the same width)
-the rail, the tasks and the open task are a pane stack: the window opens on the
-tasks, choosing a view in the rail slides the tasks in, opening a task slides
-its detail in, and the Back button at the top (or Escape) slides the top pane out;
-leaving the detail closes the task.
+## Use
 
-Wider, the layout is the one it always had: rail, tasks and detail side by side
-from 900 px, the detail in place of the tasks with a Back button below that.
+- Three panes: smart views with their counts and your lists; the tasks, grouped
+  by day, under the quick-add field; the open task, edited in place.
+- **Quick add** reads English and Italian: `buy milk tomorrow 9am !high
+  #shopping`, also repeats ("every 2 weeks") and "remind me to …".
+- Keys: Ctrl+N new task, Ctrl+F search, Ctrl+R reload, Up and Down open the
+  previous or next task, Alt+Up and Alt+Down reorder it in a list, Space
+  completes it, Delete deletes it, Esc closes what is open.
+- Drag the top of the window to move it.
+- Reminders show as cards at the top right with Done and "In 10 minutes",
+  **only while the window is open**.
+- Narrow: at 760 px and under the panes are a stack (Back or Esc to return);
+  below 900 px the open task takes the place of the list. Minimum 320 x 400 px.
+- **Widget** To do (2x2, 2x4, 4x2): open tasks, those due first; tick the box to
+  complete (again at once to undo), press a title to open it. `config.list`
+  limits it to one list.
 
-## MCP server
+## Files and settings
 
-`lite-tasks --mcp` serves the Tasks tools to AI clients over MCP on stdin and
-stdout (see `docs/mcp.md`); the desktop entry says so with `X-Lite-MCP=--mcp`.
-The tools are LiteAura's Tasks agent tools, with the same names, parameters and
-results, on the window's `tasks.db`. After a change the window and the widgets
-get `refresh`.
+`~/.local/share/lite/tasks/tasks.db`.
 
-- `tasks_add`: add a task or reminder (fields, `quick` words, or several `tasks`).
-- `tasks_list`: tasks by view, list, due dates or text, with today's date.
-- `tasks_complete`: mark done or reopen (`undo`); a repeating task gets its next one.
-- `tasks_update`: change fields, subtasks, position, snooze the reminder.
-- `tasks_delete`: delete for good, with `confirm: true` (destructive).
-- `tasks_lists`: list, create, update, delete (`confirm: true`) or reorder lists (destructive).
+## Messages
 
-The server's instructions are in `mcp/instructions.md`. Reminders still fire
-only while the window or its widgets run, as before.
+Bus name `lite-tasks`: `show`, `open <task id>`, `refresh`.
+
+## MCP
+
+`lite-tasks --mcp`: `tasks_add`, `tasks_list`, `tasks_complete`, `tasks_update`,
+`tasks_delete` (`confirm: true`), `tasks_lists` (deleting a list needs
+`confirm: true`). Instructions in `mcp/instructions.md`; see
+[docs/mcp.md](../../docs/mcp.md).
+
+## Needs
+
+`fonts`, `lite-icons`.
+
+## Build
+
+```sh
+cargo build --release -p lite-tasks
+cargo test -p lite-tasks -p lite-tasks-core
+scripts/package.sh lite-tasks
+```
+
+See [docs/apps.md](../../docs/apps.md#lite-tasks). The port from LiteAura is described in PORTING.md. Licensed under GPL-3.0, like LiteAura.

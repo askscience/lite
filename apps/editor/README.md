@@ -1,8 +1,8 @@
 # lite-editor
 
-Editor: plain text and code
+Text and code editor: tabs with their drafts kept, syntax highlighting, find and replace, Markdown preview.
 
-Ported from LiteAura's `editor` plugin: see PORTING.md.
+Part of the Lite shell; it runs on its own and can be packaged on its own.
 
 ```sh
 lite-editor                 # the window (the last session's tabs)
@@ -12,11 +12,7 @@ lite-editor --widgets       # the desktop widgets process
 lite-editor --mcp           # the MCP server
 ```
 
-A path is taken as given, then relative to the current folder, then to the
-home; `file://` URIs work too, so Files and the desktop entry (`%F`, MimeType
-for text, source, config and markup types) open files here.
-
-## The window
+## Use
 
 - **Tabs**: one per file, at most 30, in the window's top strip; a dot for
   unsaved changes, the close button on the active or hovered tab, middle click
@@ -65,7 +61,9 @@ for text, source, config and markup types) open files here.
   Ctrl+G, F3 and Shift+F3, Ctrl+= and Ctrl+- and Ctrl+0 (text size), Alt+Z
   (wrap), Ctrl+Shift+M (preview), Ctrl+Tab (next tab), Ctrl+/ (comment).
 
-## Narrow windows
+The mouse wheel scrolls; with Ctrl it changes the text size, with Shift it scrolls sideways. Touch: a tap is a click, a finger held still is a right click, a finger moved up or down scrolls, moved sideways it drags.
+
+### Narrow windows
 
 The window opens at 900 x 620 px and can be made as small as 320 x 360 px. The
 files and the toolbar share the top of the window: what does not fit beside the
@@ -75,7 +73,7 @@ preview; Save as, Recent, text size, New, Save all, Replace and Show in Files
 go into More. The preview covers the text, and the find bar puts its chips and
 buttons under the field when the field would be under 140 px.
 
-## Widgets
+### Widgets
 
 One widget, Recent files (LiteAura's `recent`), in three sizes: 2 x 2 (the
 files opened last: name and when it changed), 4 x 2 (two columns, with the
@@ -84,24 +82,37 @@ folder), 4 x 4 (the latest file's first 24 lines when it is a text up to
 or the empty state the window. It reads again on `refresh` (sent by the window
 and the MCP server), on `reload` and every minute.
 
-## MCP server
+A path on the command line is taken as given, then relative to the current folder, then to the home; `file://` URIs work too, so Files and the desktop entry (MIME types for text, source, config and markup) open files here.
 
-`editor_open`, `editor_read`, `editor_write`, `editor_patch`, `editor_find`,
-`editor_list_open`: LiteAura's six tools with their parameters and results
-([docs/mcp.md](../../docs/mcp.md#lite-editor)). The server works in the home
-only; the window learns of its changes through messages (`pending`,
-`changed <ranges> <path>`).
-
-## Data
+## Files and settings
 
 `~/.local/share/lite/editor/editor.db` (SQLite: tabs, drafts, recent files,
 the open queue, LiteAura's migrations) and `prefs.json` (`wrap`, `fontSize`,
 `preview`).
 
-## Tests
+## Messages
 
-`cargo test -p lite-editor` (syntax, highlighter, find, files, inotify,
-Markdown preview, widget labels; `tests/mcp.rs`: every tool through the real
-server) and `cargo test -p lite-editor-core`. `lite-editor "debug …"` drives a
-running window for screenshots (`find`, `replace`, `ctx`, `lang`, `goto`,
-`more`, `banner`, `keys N` for keystroke timings, ...).
+`show`, `new`, `open <path>[<TAB><line>]`, `pending` (open what the MCP server queued), `refresh` (check the open files on disk), `changed <start>-<end>,… <path>` (from the MCP server: reload and flash the lines), and `debug …` (tests and screenshots: `find`, `replace`, `ctx`, `lang`, `goto`, `more`, `banner`, `keys N`, …).
+
+## MCP
+
+`editor_open`, `editor_read`, `editor_write`, `editor_patch`, `editor_find`,
+`editor_list_open`: LiteAura's six tools with their parameters and results
+([docs/mcp.md](../../docs/mcp.md#lite-editor)). The server works in the home
+only.
+
+## Needs
+
+Installed with it: fonts and `lite-icons`. Optional ([packaging/packages.toml](../../packaging/packages.toml)): `xdg-open` (links in the preview).
+
+## Build
+
+```sh
+cargo build --release -p lite-editor
+cargo test -p lite-editor -p lite-editor-core
+scripts/package.sh lite-editor
+```
+
+The tests cover syntax, highlighter, find, files, inotify, the Markdown preview, widget labels and every MCP tool through the real server.
+
+See [docs/apps.md](../../docs/apps.md#lite-editor). Ported from LiteAura's `editor` plugin: see [PORTING.md](PORTING.md). Licensed under GPL-3.0, like LiteAura.
