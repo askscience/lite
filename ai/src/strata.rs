@@ -265,6 +265,11 @@ pub fn disk_free(p: &Path) -> u64 {
     s.f_bavail as u64 * s.f_frsize as u64
 }
 
+/// The device is there and this user may not open it: some distributions keep it to a group.
+fn denied(p: &Path) -> bool {
+    std::fs::OpenOptions::new().read(true).write(true).open(p).is_err_and(|e| e.kind() == std::io::ErrorKind::PermissionDenied)
+}
+
 pub fn hardware(ctx: &Ctx) -> Hardware {
     let gpu = rdna1_gpus(&ctx.sys_root).into_iter().max_by_key(|g| g.vram);
     let ram = crate::machine::mem_total(&ctx.sys_root);
@@ -278,6 +283,9 @@ pub fn hardware(ctx: &Ctx) -> Hardware {
         }
         None => problems.push("no AMD RDNA1 graphics card (Radeon RX 5000 / Pro 5000M series) found".into()),
         Some(g) if g.vram < MIN_VRAM => problems.push(format!("the graphics card has {:.1} GB of memory; 8 GB are needed", g.vram as f64 / 1e9)),
+        Some(_) if denied(&ctx.sys_root.join("dev/kfd")) => {
+            problems.push("this user may not use the graphics card for computing: add it to the group that owns /dev/kfd (usually render) and sign in again".into())
+        }
         _ => {}
     }
     if ram < MIN_RAM {
@@ -542,6 +550,21 @@ mod tests {
             shard2_size: 4,
             trunk_size: 3,
         }
+    }
+
+    #[test]
+    fn a_card_the_user_may_not_open_is_said() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        fake_sys(&dir.path().join("root"), 8_573_157_376, 32 * 1024 * 1024);
+        let kfd = dir.path().join("root/dev/kfd");
+        std::fs::create_dir_all(kfd.parent().unwrap()).unwrap();
+        std::fs::write(&kfd, "").unwrap();
+        let said = || hardware(&ctx(dir.path())).problems.iter().any(|p| p.contains("/dev/kfd"));
+        assert!(!said());
+        std::fs::set_permissions(&kfd, std::fs::Permissions::from_mode(0o000)).unwrap();
+        // Root opens anything.
+        assert!(said() || unsafe { libc::geteuid() } == 0);
     }
 
     #[test]

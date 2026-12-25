@@ -1513,12 +1513,14 @@ it cannot read them. For any machine, without a desktop, and not part of
 
 ## lite-installer
 
-Puts Lite on a disk from the live USB stick: language and keyboard, disk (the
-whole disk, free space or one partition, with the disk drawn before and
-after), account, the system version on a T2 Mac, review, progress. A root
-helper started with pkexec does the writing. Debian only, on hold until the
-live image exists and it has installed on real machines
-(`apps/installer/README.md`).
+Puts Lite on a disk from the live USB stick, one thing a page, with the steps in
+the top bar: language, keyboard and time zone, disk (the whole disk, free space
+or one partition, drawn before and after), how to use it, account, assistant,
+voice and music, drivers (NVIDIA cards and T2 Macs only), review, progress. What
+is chosen for the assistant is downloaded at the first sign-in. On a T2 Mac the
+Wi-Fi firmware comes from the Mac's own macOS. A root helper started with pkexec
+does the writing. Debian only, on hold until it has installed on real machines
+(`apps/installer/README.md`, live image in `iso/`).
 
 ```sh
 lite-installer                       # in the live session
