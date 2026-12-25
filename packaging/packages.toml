@@ -74,6 +74,10 @@ package-service = { deb = ["packagekit"], rpm = ["PackageKit"], apk = ["apk-polk
 polkit-agent = { deb = ["polkitd"], rpm = ["polkit"], apk = ["polkit", "polkit-elogind"] }
 appstream-data = { deb = ["appstream"], rpm = ["appstream-data"], apk = ["alpine-appstream-downloader"] }
 
+# What lite-installer's helper runs on the live system, and what the system it
+# installs needs (Debian's live image only: apps/installer/README.md).
+installer-tools = { deb = ["parted", "rsync", "dosfstools", "e2fsprogs", "grub-efi-amd64-bin", "grub2-common", "initramfs-tools", "pkexec", "polkitd", "sudo", "locales"] }
+
 # What every app package gets unless it says otherwise.
 [defaults]
 depends = ["fonts", "lite-icons"]
@@ -283,6 +287,14 @@ recommends = ["xdg-open"]
 # the password through lite-polkit-agent (docs/store.md).
 [package.lite-store]
 recommends = ["package-service", "polkit-agent", "appstream-data", "lite-polkit-agent"]
+
+# The installer of the live USB stick. Debian only (`formats`), not brought by
+# lite-desktop (`iso`), and held until it has installed on real machines.
+[package.lite-installer]
+hold = true
+iso = true
+formats = ["deb"]
+depends = ["installer-tools"]
 
 [package.lite-polkit-agent]
 recommends = ["polkit-agent"]

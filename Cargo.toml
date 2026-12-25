@@ -99,6 +99,8 @@ members = [
     "apps/sync/core",
     "apps/sync/net",
     "apps/sync-server",
+    "apps/installer",
+    "apps/installer/core",
 ]
 
 [profile.release]

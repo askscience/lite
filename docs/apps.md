@@ -1510,3 +1510,17 @@ Keeps the sealed documents of lite-sync for computers that are not on together;
 it cannot read them. For any machine, without a desktop, and not part of
 `lite-desktop`: [sync-server.md](sync-server.md)
 ([apps/sync-server/README.md](../apps/sync-server/README.md)).
+
+## lite-installer
+
+Puts Lite on a disk from the live USB stick: language and keyboard, disk (the
+whole disk, free space or one partition, with the disk drawn before and
+after), account, the system version on a T2 Mac, review, progress. A root
+helper started with pkexec does the writing. Debian only, on hold until the
+live image exists and it has installed on real machines
+(`apps/installer/README.md`).
+
+```sh
+lite-installer                       # in the live session
+lite-installer simulate pc           # a made-up computer, nothing written
+```

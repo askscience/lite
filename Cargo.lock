@@ -4013,6 +4013,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "lite-installer"
+version = "0.1.0"
+dependencies = [
+ "lite-core",
+ "lite-installer-core",
+ "lite-ui",
+]
+
+[[package]]
+name = "lite-installer-core"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "lite-keyboard"
 version = "0.2.1"
 dependencies = [

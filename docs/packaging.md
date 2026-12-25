@@ -141,6 +141,7 @@ The cost: no link-time optimization for these programs, and panics unwind.
 | lite-capture | binary, desktop entry, icon, widget | ffmpeg, fonts, lite-icons (libnotify, xdg-utils; pulseaudio-utils, lite-browser, lite-voice) |
 | lite-store | binary, desktop entry, icon, `libexec/lite/lite-store-repo`, its polkit action, the repository keys in `share/lite/store/keys/` | fonts, lite-icons (the package service, polkit, AppStream data, lite-polkit-agent) |
 | lite-keyboard | binary, desktop entry, icon | sway, ca-certificates (its dictionaries come over HTTPS), fonts, lite-icons |
+| lite-installer | binaries (window and `lite-installer-helper`), desktop entry, icon, its polkit action; on hold, deb only, live image only | `installer-tools` |
 | lite-polkit-agent | binary, desktop entry (hidden) | fonts, lite-icons (polkit) |
 | every other app | binary, desktop entry, icon | fonts, lite-icons (xdg-utils where it opens links) |
 | lite-voice | the speech daemon (Vosk and eSpeak NG linked in), eSpeak NG's data for 26 languages in `share/lite/voice/` | nothing (alsa-utils: `arecord` when a sound server holds the card) |
@@ -530,8 +531,9 @@ packaging/games/build.sh musl OUT [happywalk] [oorbit]    # as root in alpine:3.
 - `[package.<name>]`: `depends`, `recommends`, `suggests` (roles or
   `lite-*` names), `summary` where the package has no `Cargo.toml`, `version`
   for lite-desktop and lite-archive-keyring, `files` for packages made of
-  files from the source tree, `release`, `formats` (a package built per
-  distribution that does not exist in all of them), and `tier` and `memory` for
+  files from the source tree, `release`, `formats` (a package that does not
+  exist in all of them), `iso` (in the live image only: not brought by
+  lite-desktop), and `tier` and `memory` for
   lite-store's hardware check (only in the AppStream metainfo).
 
 Versions come from each app's `Cargo.toml`, `session/VERSION.toml` and

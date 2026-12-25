@@ -1,0 +1,100 @@
+{
+ "hardware": {
+  "vendor": "Apple Inc.",
+  "product": "MacBookPro16,1",
+  "board": "Mac-E1008331",
+  "uefi": true,
+  "is_t2": true,
+  "wireless_firmware": true,
+  "live_medium": "/dev/sdb1"
+ },
+ "lsblk": {
+  "blockdevices": [
+   {
+    "name": "nvme0n1",
+    "path": "/dev/nvme0n1",
+    "type": "disk",
+    "size": 1000555581440,
+    "model": "APPLE SSD AP1024N",
+    "serial": "0ba0123456",
+    "tran": "nvme",
+    "rm": false,
+    "ro": false,
+    "mountpoints": [],
+    "fstype": "",
+    "pttype": "gpt",
+    "children": [
+     {
+      "name": "nvme0n1p1",
+      "path": "/dev/nvme0n1p1",
+      "type": "part",
+      "size": 314572800,
+      "rm": false,
+      "ro": false,
+      "mountpoints": [],
+      "fstype": "vfat",
+      "pttype": "gpt",
+      "partuuid": "00001-nvme0n1p1",
+      "uuid": "fs-nvme0n1p1",
+      "label": "",
+      "parttypename": "EFI System",
+      "partflags": "boot,esp"
+     },
+     {
+      "name": "nvme0n1p2",
+      "path": "/dev/nvme0n1p2",
+      "type": "part",
+      "size": 644245094400,
+      "rm": false,
+      "ro": false,
+      "mountpoints": [],
+      "fstype": "apfs",
+      "pttype": "gpt",
+      "partuuid": "00002-nvme0n1p2",
+      "uuid": "fs-nvme0n1p2",
+      "label": "",
+      "parttypename": "Apple APFS",
+      "partflags": ""
+     }
+    ]
+   },
+   {
+    "name": "sdb",
+    "path": "/dev/sdb",
+    "type": "disk",
+    "size": 32000000000,
+    "model": "Cruzer Blade",
+    "serial": "4C5300012",
+    "tran": "usb",
+    "rm": true,
+    "ro": false,
+    "mountpoints": [],
+    "fstype": "",
+    "pttype": "dos",
+    "children": [
+     {
+      "name": "sdb1",
+      "path": "/dev/sdb1",
+      "type": "part",
+      "size": 3221225472,
+      "rm": false,
+      "ro": false,
+      "mountpoints": [
+       "/run/live/medium"
+      ],
+      "fstype": "iso9660",
+      "pttype": "gpt",
+      "partuuid": "00001-sdb1",
+      "uuid": "fs-sdb1",
+      "label": "",
+      "parttypename": "Basic data",
+      "partflags": ""
+     }
+    ]
+   }
+  ]
+ },
+ "parted": {
+  "/dev/nvme0n1": "BYT;\n/dev/nvme0n1:1000555581440B:scsi:512:512:gpt:Disk:;\n1:20480B:314593279B:314572800B:::;\n2:314593280B:644559687679B:644245094400B:::;\n1:644559687680B:1000554532863B:355994845184B:free;\n"
+ }
+}
