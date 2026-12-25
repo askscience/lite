@@ -42,8 +42,6 @@ pub struct HardwareInfo {
     pub nvidia: Option<String>,
     /// Another card draws too (a laptop).
     pub hybrid: bool,
-    /// A graphics card and memory for the local model (Qwen4 on Strata).
-    pub strata: bool,
     /// Device behind `/run/live/medium`.
     pub live_medium: Option<String>,
 }

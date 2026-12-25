@@ -98,14 +98,8 @@ pub fn run() -> i32 {
         done(&todo);
     }
     // Then its page: a model for Ollama, the key of a service.
-    let page = matches!(todo.assistant, Assistant::Online | Assistant::Ollama | Assistant::Strata);
-    let begun = match todo.assistant {
-        Assistant::Ollama => install_ollama(),
-        // It asks the password for its package, then goes on without Settings.
-        Assistant::Strata => jobs::ask(&Ask::Add(Box::new(lite_ai::strata_install::job()))).is_ok(),
-        _ => true,
-    };
-    if begun {
+    let page = matches!(todo.assistant, Assistant::Online | Assistant::Ollama);
+    if todo.assistant != Assistant::Ollama || install_ollama() {
         todo.assistant = Assistant::Later;
         done(&todo);
     }

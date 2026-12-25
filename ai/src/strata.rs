@@ -285,12 +285,6 @@ pub fn hardware(ctx: &Ctx) -> Hardware {
     Hardware { gpu, ram, disk_free, problems, warnings }
 }
 
-/// The card and the memory for it, whatever is on the disk (the installer asks from the
-/// live session).
-pub fn capable(root: &Path) -> bool {
-    rdna1_gpus(root).iter().any(|g| g.vram >= MIN_VRAM) && crate::machine::mem_total(root) >= MIN_RAM
-}
-
 /* ── engine config ────────────────────────────────────────────── */
 
 /// RAM left to the desktop: a third of it, between 6 and 16 GiB.

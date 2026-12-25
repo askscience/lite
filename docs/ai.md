@@ -246,8 +246,7 @@ LiteAura's hardware reasons when it cannot run (VRAM, RAM, disk).
   before that, "Use it" and "Start now" take the one picked. The chat's model
   picker has them too. A saved setup whose start command names its models
   (`{model:a,b,c}`) offers those there.
-- **Installed as LiteAura does, on Debian 13.** Install on the card, or
-  "Qwen4 · Strata" in the installer: the engine is LiteAura's package
+- **Installed as LiteAura does, on Debian 13.** Install on the card: the engine is LiteAura's package
   `liteaura-strata-rdna1` (its repository is added when apt does not know it;
   polkit asks the password), then 35 GB come from Hugging Face (checked,
   resumed, files already there reused) and the engine's own tools convert them.
@@ -272,8 +271,7 @@ key stay in `ai.json`.
 ## The choice made while installing
 
 lite-installer writes `~/.config/lite/first-ai.json` (`lite_ai::first`): who
-answers (Qwen4 on Strata where the card can run it, Ollama, an online service,
-nobody), and whether to have speech
+answers (Ollama, an online service, nobody), and whether to have speech
 recognition, spoken answers and songs. The session runs `lite-settings
 first-ai` while that file exists: it waits for the internet, starts the
 downloads as the page's own buttons do, opens Settings › Assistant and removes

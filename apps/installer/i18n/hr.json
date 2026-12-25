@@ -186,7 +186,6 @@
   "plugin.installer.ai.nonCommercial": "Samo za nekomercijalnu upotrebu (CC BY-NC 4.0).",
   "plugin.installer.ai.noModel": "Za ovaj jezik nema izvanmrežnog modela: sluša putem usluge.",
   "plugin.installer.ai.noVoice": "Nema Qwen3-TTS glasa za ovaj jezik.",
-  "plugin.installer.ai.strata": "Radi na ovom računalu, bez mreže. Oko 35 GB s Hugging Facea; datoteke koje već imate ponovno se koriste.",
   "plugin.installer.ai.ollamaSize": "Oko {size} za preuzimanje; modeli ostaju u mapi Litea.",
   "plugin.installer.steps.driver.title": "Sustav"
 }

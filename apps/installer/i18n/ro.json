@@ -186,7 +186,6 @@
   "plugin.installer.ai.nonCommercial": "Doar pentru uz necomercial (CC BY-NC 4.0).",
   "plugin.installer.ai.noModel": "Nu există un model offline pentru această limbă: ascultă printr-un serviciu.",
   "plugin.installer.ai.noVoice": "Nu există o voce Qwen3-TTS pentru această limbă.",
-  "plugin.installer.ai.strata": "Rulează pe acest computer, fără rețea. Aproximativ 35 GB de pe Hugging Face; fișierele pe care le ai deja sunt refolosite.",
   "plugin.installer.ai.ollamaSize": "Aproximativ {size} de descărcat; modelele rămân în dosarul Lite.",
   "plugin.installer.steps.driver.title": "Sistem"
 }

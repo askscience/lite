@@ -186,7 +186,6 @@
   "plugin.installer.ai.nonCommercial": "Csak nem kereskedelmi használatra (CC BY-NC 4.0).",
   "plugin.installer.ai.noModel": "Ehhez a nyelvhez nincs offline modell: szolgáltatáson keresztül figyel.",
   "plugin.installer.ai.noVoice": "Ehhez a nyelvhez nincs Qwen3-TTS-hang.",
-  "plugin.installer.ai.strata": "Ezen a gépen fut, hálózat nélkül. Kb. 35 GB a Hugging Face-ről; a meglévő fájlokat újrahasznosítja.",
   "plugin.installer.ai.ollamaSize": "Körülbelül {size} letöltése; a modellek a Lite mappájában maradnak.",
   "plugin.installer.steps.driver.title": "Rendszer"
 }

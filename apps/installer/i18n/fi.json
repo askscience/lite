@@ -186,7 +186,6 @@
   "plugin.installer.ai.nonCommercial": "Vain ei-kaupalliseen käyttöön (CC BY-NC 4.0).",
   "plugin.installer.ai.noModel": "Tälle kielelle ei ole offline-mallia: se kuuntelee palvelun kautta.",
   "plugin.installer.ai.noVoice": "Tälle kielelle ei ole Qwen3-TTS-ääntä.",
-  "plugin.installer.ai.strata": "Toimii tällä tietokoneella ilman verkkoa. Noin 35 Gt Hugging Facesta; jo olemassa olevat tiedostot käytetään uudelleen.",
   "plugin.installer.ai.ollamaSize": "Ladattavaa noin {size}; mallit pysyvät Liten kansiossa.",
   "plugin.installer.steps.driver.title": "Järjestelmä"
 }

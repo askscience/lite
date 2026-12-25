@@ -186,7 +186,6 @@
   "plugin.installer.ai.nonCommercial": "Le haghaidh úsáide neamhthráchtála amháin (CC BY-NC 4.0).",
   "plugin.installer.ai.noModel": "Níl aon samhail as líne don teanga seo: éisteann sí trí sheirbhís.",
   "plugin.installer.ai.noVoice": "Níl guth Qwen3-TTS ar fáil don teanga seo.",
-  "plugin.installer.ai.strata": "Ritheann sé ar an ríomhaire seo, as líne. Thart ar 35 GB ó Hugging Face; athúsáidtear comhaid atá agat cheana.",
   "plugin.installer.ai.ollamaSize": "Thart ar {size} le híoslódáil; fanann na múnlaí i bhfillteán Lite.",
   "plugin.installer.steps.driver.title": "Córas"
 }

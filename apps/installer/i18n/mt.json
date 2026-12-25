@@ -186,7 +186,6 @@
   "plugin.installer.ai.nonCommercial": "Għal użu mhux kummerċjali biss (CC BY-NC 4.0).",
   "plugin.installer.ai.noModel": "M'hemmx mudell offline għal din il-lingwa: tisma' permezz ta' servizz.",
   "plugin.installer.ai.noVoice": "M'hemmx vuċi Qwen3-TTS għal din il-lingwa.",
-  "plugin.installer.ai.strata": "Jaħdem fuq dan il-kompjuter, mingħajr netwerk. Madwar 35 GB minn Hugging Face; il-fajls li diġà għandek jerġgħu jintużaw.",
   "plugin.installer.ai.ollamaSize": "Madwar {size} biex jitniżżlu; il-mudelli jibqgħu fil-folder ta' Lite.",
   "plugin.installer.steps.driver.title": "Sistema"
 }

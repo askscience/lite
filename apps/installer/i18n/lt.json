@@ -186,7 +186,6 @@
   "plugin.installer.ai.nonCommercial": "Tik nekomerciniam naudojimui (CC BY-NC 4.0).",
   "plugin.installer.ai.noModel": "Šiai kalbai nėra neprisijungus veikiančio modelio: ji klausosi per paslaugą.",
   "plugin.installer.ai.noVoice": "Šiai kalbai nėra Qwen3-TTS balso.",
-  "plugin.installer.ai.strata": "Veikia šiame kompiuteryje be tinklo. Apie 35 GB iš Hugging Face; jau turimi failai naudojami pakartotinai.",
   "plugin.installer.ai.ollamaSize": "Atsisiųsti reikės apie {size}; modeliai lieka Lite aplanke.",
   "plugin.installer.steps.driver.title": "Sistema"
 }

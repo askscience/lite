@@ -186,7 +186,6 @@
   "plugin.installer.ai.nonCommercial": "Tikai nekomerciālai lietošanai (CC BY-NC 4.0).",
   "plugin.installer.ai.noModel": "Šai valodai nav bezsaistes modeļa: tā klausās caur pakalpojumu.",
   "plugin.installer.ai.noVoice": "Šai valodai nav Qwen3-TTS balss.",
-  "plugin.installer.ai.strata": "Darbojas šajā datorā bez tīkla. Apmēram 35 GB no Hugging Face; jau esošie faili tiek izmantoti atkārtoti.",
   "plugin.installer.ai.ollamaSize": "Lejupielādējami aptuveni {size}; modeļi paliek Lite mapē.",
   "plugin.installer.steps.driver.title": "Sistēma"
 }

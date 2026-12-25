@@ -6,7 +6,6 @@
   "uefi": true,
   "is_t2": true,
   "wireless_firmware": true,
-  "strata": true,
   "live_medium": "/dev/sdb1"
  },
  "lsblk": {

@@ -34,4 +34,5 @@ VERSION=$(sed -n '/^\[package.lite-desktop\]/,/^version/s/^version = "\(.*\)"/\1
 # no right over this computer.
 exec "$engine" run --rm --privileged --network host \
     -v "$ROOT":/src:ro -v "$DEBS":/debs:ro -v "$CACHE":/cache -v "$OUT":/out --tmpfs /tmp \
-    -e URL="$URL" -e VERSION="$VERSION" -e LEVEL="${LEVEL:-15}" docker.io/library/debian:trixie sh -eu /src/iso/inside.sh
+    -e URL="$URL" -e VERSION="$VERSION" -e LEVEL="${LEVEL:-15}" docker.io/library/debian:trixie \
+    sh -eu -c "$(cat "$ROOT/iso/inside.sh")"

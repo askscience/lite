@@ -186,7 +186,6 @@
   "plugin.installer.ai.nonCommercial": "Kun til ikke-kommerciel brug (CC BY-NC 4.0).",
   "plugin.installer.ai.noModel": "Der er ingen offline-model til dette sprog: det lytter via en tjeneste.",
   "plugin.installer.ai.noVoice": "Ingen Qwen3-TTS-stemme til dette sprog.",
-  "plugin.installer.ai.strata": "Kører på denne computer, offline. Ca. 35 GB fra Hugging Face; filer, du allerede har, genbruges.",
   "plugin.installer.ai.ollamaSize": "Omkring {size} at hente; modellerne bliver i Lites mappe.",
   "plugin.installer.steps.driver.title": "System"
 }

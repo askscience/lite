@@ -186,7 +186,6 @@
   "plugin.installer.ai.nonCommercial": "Μόνο για μη εμπορική χρήση (CC BY-NC 4.0).",
   "plugin.installer.ai.noModel": "Δεν υπάρχει μοντέλο εκτός σύνδεσης για αυτή τη γλώσσα: ακούει μέσω μιας υπηρεσίας.",
   "plugin.installer.ai.noVoice": "Δεν υπάρχει φωνή Qwen3-TTS για αυτή τη γλώσσα.",
-  "plugin.installer.ai.strata": "Τρέχει σε αυτόν τον υπολογιστή, χωρίς δίκτυο. Περίπου 35 GB από το Hugging Face· τα αρχεία που ήδη έχετε επαναχρησιμοποιούνται.",
   "plugin.installer.ai.ollamaSize": "Περίπου {size} για λήψη· τα μοντέλα μένουν στον φάκελο του Lite.",
   "plugin.installer.steps.driver.title": "Σύστημα"
 }

@@ -186,7 +186,6 @@
   "plugin.installer.ai.nonCommercial": "Nur für nichtkommerzielle Nutzung (CC BY-NC 4.0).",
   "plugin.installer.ai.noModel": "Für diese Sprache gibt es kein Offline-Modell: Sie hört über einen Dienst zu.",
   "plugin.installer.ai.noVoice": "Keine Qwen3-TTS-Stimme für diese Sprache.",
-  "plugin.installer.ai.strata": "Läuft auf diesem Computer, offline. Etwa 35 GB von Hugging Face; vorhandene Dateien werden wiederverwendet.",
   "plugin.installer.ai.ollamaSize": "Etwa {size} zum Herunterladen; die Modelle bleiben im Ordner von Lite.",
   "plugin.installer.steps.driver.title": "System"
 }

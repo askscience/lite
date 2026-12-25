@@ -28,8 +28,6 @@ pub enum Assistant {
     Online,
     /// Ollama, on this computer.
     Ollama,
-    /// Qwen4 on the Strata engine, on this computer ([`crate::strata_install`]).
-    Strata,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -47,7 +45,7 @@ pub struct First {
 impl First {
     /// Whether the first sign-in has something to do.
     pub fn waits(&self) -> bool {
-        matches!(self.assistant, Assistant::Online | Assistant::Ollama | Assistant::Strata) || self.listen || self.speak || self.songs
+        matches!(self.assistant, Assistant::Online | Assistant::Ollama) || self.listen || self.speak || self.songs
     }
 }
 

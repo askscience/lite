@@ -23,8 +23,6 @@ const SHARD1_SHA: &str = "d37d19099ff3c2eebc58c0bea9e0919fb4a1a4697d61e608166076
 const SHARD2_SHA: &str = "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4";
 /// What comes from the network.
 pub const DOWNLOAD: u64 = SHARD1_SIZE + SHARD2_SIZE;
-/// Room it needs while converting: both files and the converted one.
-pub const PEAK: u64 = 59_000_000_000;
 
 const KEY: &str = include_str!("../data/liteaura-archive.gpg.b64");
 const REPOSITORY: &str = "https://askscience.github.io/liteaura/apt/";
