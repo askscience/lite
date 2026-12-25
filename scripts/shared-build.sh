@@ -1,7 +1,9 @@
 #!/bin/sh
 # Builds Lite programs against the shared lite-ui library (docs/packaging.md).
 #
-#   scripts/shared-build.sh [-c CPU] -o OUTDIR PACKAGE...
+#   scripts/shared-build.sh [-c CPU] [-f FEATURES] -o OUTDIR PACKAGE...
+#
+# -f passes programs' own features to cargo (a test build of lite-lock).
 #
 # OUTDIR gets the programs, and in OUTDIR/lib what they load from /usr/lib/lite:
 # liblite_ui.so, Rust's libstd, and musl's loader and libgcc_s. The same files
@@ -15,15 +17,17 @@ IMAGE=docker.io/library/rust:1.100.1-alpine3.24
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 CPU=
 OUT=
-while getopts c:o: opt; do
+FEATURES=
+while getopts c:f:o: opt; do
     case $opt in
         c) CPU=$OPTARG ;;
         o) OUT=$OPTARG ;;
-        *) sed -n '2,13p' "$0"; exit 2 ;;
+        f) FEATURES=$OPTARG ;;
+        *) sed -n '2,16p' "$0"; exit 2 ;;
     esac
 done
 shift $((OPTIND - 1))
-[ -n "$OUT" ] && [ $# -gt 0 ] || { sed -n '2,13p' "$0"; exit 2; }
+[ -n "$OUT" ] && [ $# -gt 0 ] || { sed -n '2,16p' "$0"; exit 2; }
 mkdir -p "$OUT/lib"
 OUT=$(cd "$OUT" && pwd)
 CACHE=${LITE_SHARED_CACHE:-$HOME/.cache/lite-shared}
@@ -32,6 +36,7 @@ engine=$(command -v podman || command -v docker)
 
 pkgs=
 for p in "$@"; do pkgs="$pkgs -p $p"; done
+[ -z "$FEATURES" ] || pkgs="$pkgs --features $FEATURES"
 
 "$engine" run --rm -i \
     -v "$ROOT":/src:ro -v "$OUT":/out \
