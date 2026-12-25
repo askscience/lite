@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Keeps the shared lite-ui the same library whatever is built with it.
 
-    scripts/ui-features.py [--write]
+    scripts/ui-features.py [--write | --list]
 
 Cargo gives a dependency every feature that anything in the build asks for, and a
 crate built with other features has other symbols: one app built alone would get
@@ -9,6 +9,7 @@ a lite-ui that differs from the one built with all of them, and could not load t
 published one. So lite-ui asks itself for every feature that the whole set of
 apps turns on in its dependencies, in a block of ui/features/Cargo.toml that this
 script writes. Without --write it only checks, and fails when the block is out of date.
+--list prints the programs built against the shared library.
 """
 import json
 import os
@@ -88,6 +89,9 @@ def block(wanted):
 
 
 def main():
+    if "--list" in sys.argv:
+        print(*apps())
+        return
     if "--write" not in sys.argv:
         wrong = differing()
         if wrong:

@@ -384,7 +384,7 @@ jobs:
           echo "LITE_VOICE_NATIVE=$d/root" >> "$GITHUB_ENV"
 
       # What scripts/shared-build.sh has compiled for the shared library and its apps.
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4  # written by shared-cache.yml
         with:
           path: ~/.cache/lite-shared
           key: lite-shared-v1${{ matrix.cpu }}-${{ hashFiles('Cargo.lock') }}

@@ -1,0 +1,44 @@
+# Compiles every program on the shared lite-ui once, for master, so that the release of
+# one app finds its dependencies compiled. A tag sees the caches of master and its own only:
+# without this each publication would start from nothing. publish-one.yml and publish.yml read it.
+name: compiled dependencies
+
+on:
+  push:
+    branches: [master]
+    # What decides how the dependencies are compiled. A new version of an app does not.
+    paths: ["ui/Cargo.toml", "ui/features/**", "scripts/shared-build.sh", ".github/workflows/shared-cache.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shared-cache
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        cpu: ["", bonnell]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/lite-shared
+          key: lite-shared-v1${{ matrix.cpu }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: lite-shared-v1${{ matrix.cpu }}-
+
+      - name: Build
+        env:
+          CPU: ${{ matrix.cpu }}
+        run: |
+          set -eu
+          apps=$(python3 scripts/ui-features.py --list)
+          # shellcheck disable=SC2086
+          scripts/shared-build.sh ${CPU:+-c "$CPU"} -o out $apps
