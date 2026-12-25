@@ -347,6 +347,7 @@ its version or release.
 ```sh
 # The package's version raised (apps/<app>/Cargo.toml) and committed to master.
 git push origin HEAD:rehearse/lite-studio-v0.2.6   # optional: the same, publishing nothing
+# several: git tag -a rehearsal-1 -m "TAG TAG"; git push origin rehearsal-1 HEAD:rehearse/rehearsal-1
 git tag lite-studio-v0.2.6 && git push origin lite-studio-v0.2.6
 ```
 
