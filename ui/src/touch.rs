@@ -1,0 +1,227 @@
+//! Fingers on the screen, told to the app as the pointer events it already knows.
+//!
+//! - A tap is a left click; a finger held still and lifted is a right click.
+//! - A finger moved up or down scrolls, and the list keeps going when it is let go.
+//! - A finger moved sideways, held a moment before moving, or starting in the header
+//!   drags: sliders, the seek bar, moving the window.
+//!
+//! Only the first finger counts.
+
+use crate::app::Pointer;
+use std::time::{Duration, Instant};
+
+const BTN_LEFT: u32 = 0x110;
+const BTN_RIGHT: u32 = 0x111;
+/// How far a finger may wander and still be a tap.
+const SLOP: f32 = 10.0;
+/// Held this long before moving: it drags.
+const HOLD: Duration = Duration::from_millis(250);
+/// Held still this long: the right click.
+const LONG: Duration = Duration::from_millis(500);
+/// A finger starting this high is on a header, which never scrolls.
+const HEADER: f32 = 48.0;
+/// One step of the coasting after a flick.
+const STEP: Duration = Duration::from_millis(16);
+/// Speeds in pixels a second: a slower lift does not coast, and coasting ends below `STILL`.
+const FLICK: f32 = 250.0;
+const STILL: f32 = 40.0;
+/// What is left of the speed after one step.
+const KEEP: f32 = 0.95;
+
+#[derive(Clone, Copy, Default)]
+enum Phase {
+    #[default]
+    Idle,
+    /// Down and still: not yet known what it is.
+    Down { x: f32, y: f32, since: Instant },
+    Drag { x: f32, y: f32 },
+    /// `speed`: of the content, smoothed over the last moves.
+    Scroll { x: f32, y: f32, at: Instant, speed: f32 },
+    Coast { speed: f32, next: Instant },
+    /// Touched only to stop the coasting.
+    Stop,
+}
+
+/// The first finger's state.
+#[derive(Default)]
+pub(crate) struct Touch {
+    finger: Option<i32>,
+    phase: Phase,
+}
+
+pub(crate) type Events = Vec<Pointer>;
+
+impl Touch {
+    pub(crate) fn down(&mut self, finger: i32, x: f32, y: f32, now: Instant) -> Events {
+        if self.finger.is_some() {
+            return Vec::new();
+        }
+        self.finger = Some(finger);
+        if matches!(self.phase, Phase::Coast { .. }) {
+            self.phase = Phase::Stop;
+            return Vec::new();
+        }
+        self.phase = Phase::Down { x, y, since: now };
+        // Where the finger is, for what reads the pointer's place (the wheel's target).
+        vec![Pointer::Enter { x, y }, Pointer::Motion { x, y }]
+    }
+
+    pub(crate) fn motion(&mut self, finger: i32, x: f32, y: f32, now: Instant) -> Events {
+        if self.finger != Some(finger) {
+            return Vec::new();
+        }
+        match self.phase {
+            Phase::Down { x: x0, y: y0, since } => {
+                let (dx, dy) = (x - x0, y - y0);
+                if dx.abs().max(dy.abs()) < SLOP {
+                    Vec::new()
+                } else if now - since >= HOLD || dx.abs() > dy.abs() || y0 < HEADER {
+                    self.phase = Phase::Drag { x, y };
+                    vec![Pointer::Press { button: BTN_LEFT, x: x0, y: y0 }, Pointer::Motion { x, y }]
+                } else {
+                    let speed = -dy / (now - since).as_secs_f32().max(0.008);
+                    self.phase = Phase::Scroll { x, y, at: now, speed };
+                    vec![Pointer::Scroll { dy: -dy }]
+                }
+            }
+            Phase::Drag { .. } => {
+                self.phase = Phase::Drag { x, y };
+                vec![Pointer::Motion { x, y }]
+            }
+            Phase::Scroll { y: last, at, speed, .. } => {
+                let dy = last - y;
+                let speed = 0.6 * dy / (now - at).as_secs_f32().max(0.008) + 0.4 * speed;
+                self.phase = Phase::Scroll { x, y, at: now, speed };
+                if dy == 0.0 {
+                    Vec::new()
+                } else {
+                    vec![Pointer::Scroll { dy }]
+                }
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    pub(crate) fn up(&mut self, finger: i32, now: Instant) -> Events {
+        if self.finger != Some(finger) {
+            return Vec::new();
+        }
+        self.finger = None;
+        match std::mem::take(&mut self.phase) {
+            Phase::Down { x, y, since } => {
+                let button = if now - since >= LONG { BTN_RIGHT } else { BTN_LEFT };
+                vec![Pointer::Press { button, x, y }, Pointer::Release { button, x, y }, Pointer::Leave]
+            }
+            Phase::Drag { x, y } => vec![Pointer::Release { button: BTN_LEFT, x, y }, Pointer::Leave],
+            // A finger that rested before lifting does not coast.
+            Phase::Scroll { at, speed, .. } if speed.abs() >= FLICK && now - at < Duration::from_millis(80) => {
+                self.phase = Phase::Coast { speed, next: now + STEP };
+                Vec::new()
+            }
+            _ => vec![Pointer::Leave],
+        }
+    }
+
+    /// The compositor took the touch over (it is moving the window): nothing is clicked.
+    pub(crate) fn cancel(&mut self) -> Events {
+        self.finger = None;
+        match std::mem::take(&mut self.phase) {
+            Phase::Drag { .. } => vec![Pointer::Release { button: BTN_LEFT, x: -1.0, y: -1.0 }, Pointer::Leave],
+            Phase::Idle => Vec::new(),
+            _ => vec![Pointer::Leave],
+        }
+    }
+
+    /// When the coasting wants its next step.
+    pub(crate) fn due(&self) -> Option<Instant> {
+        match self.phase {
+            Phase::Coast { next, .. } => Some(next),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn tick(&mut self, now: Instant) -> Events {
+        let Phase::Coast { speed, next } = self.phase else { return Vec::new() };
+        if now < next {
+            return Vec::new();
+        }
+        let slower = speed * KEEP;
+        self.phase = if slower.abs() < STILL { Phase::Idle } else { Phase::Coast { speed: slower, next: now + STEP } };
+        vec![Pointer::Scroll { dy: speed * STEP.as_secs_f32() }]
+    }
+
+    /// Ends the coasting: another input came.
+    pub(crate) fn rest(&mut self) {
+        if matches!(self.phase, Phase::Coast { .. }) {
+            self.phase = Phase::Idle;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(start: Instant, ms: u64) -> Instant {
+        start + Duration::from_millis(ms)
+    }
+
+    fn scrolled(events: &Events) -> f32 {
+        events.iter().map(|e| if let Pointer::Scroll { dy } = e { *dy } else { 0.0 }).sum()
+    }
+
+    fn button(events: &Events) -> Option<u32> {
+        events.iter().find_map(|e| if let Pointer::Press { button, .. } = e { Some(*button) } else { None })
+    }
+
+    #[test]
+    fn a_tap_clicks_and_a_long_hold_clicks_the_other_button() {
+        let (mut t, s) = (Touch::default(), Instant::now());
+        assert_eq!(button(&t.down(1, 100.0, 300.0, s)), None);
+        assert_eq!(button(&t.up(1, at(s, 80))), Some(BTN_LEFT));
+        t.down(1, 100.0, 300.0, s);
+        assert!(t.motion(1, 103.0, 302.0, at(s, 40)).is_empty());
+        assert_eq!(button(&t.up(1, at(s, 700))), Some(BTN_RIGHT));
+    }
+
+    #[test]
+    fn moving_up_scrolls_and_clicks_nothing() {
+        let (mut t, s) = (Touch::default(), Instant::now());
+        t.down(1, 100.0, 300.0, s);
+        let a = t.motion(1, 101.0, 260.0, at(s, 30));
+        let b = t.motion(1, 101.0, 230.0, at(s, 60));
+        assert_eq!((button(&a), button(&b)), (None, None));
+        assert_eq!(scrolled(&a) + scrolled(&b), 70.0);
+        t.up(1, at(s, 70));
+        assert!(scrolled(&t.tick(at(s, 90))) > 0.0, "it coasts");
+        let mut now = 100;
+        while t.due().is_some() {
+            t.tick(at(s, now));
+            now += 16;
+            assert!(now < 10_000, "the coasting ends");
+        }
+    }
+
+    #[test]
+    fn sideways_a_hold_or_the_header_drag() {
+        let s = Instant::now();
+        for (y, to, when) in [(300.0, (140.0, 300.0), 30), (300.0, (100.0, 260.0), 400), (20.0, (100.0, 60.0), 30)] {
+            let mut t = Touch::default();
+            t.down(1, 100.0, y, s);
+            assert_eq!(button(&t.motion(1, to.0, to.1, at(s, when))), Some(BTN_LEFT));
+            assert!(matches!(t.up(1, at(s, when + 20))[0], Pointer::Release { .. }));
+        }
+    }
+
+    #[test]
+    fn a_touch_that_stops_the_coasting_clicks_nothing_and_a_second_finger_is_ignored() {
+        let (mut t, s) = (Touch::default(), Instant::now());
+        t.down(1, 100.0, 300.0, s);
+        t.motion(1, 100.0, 200.0, at(s, 30));
+        t.up(1, at(s, 40));
+        t.down(1, 100.0, 300.0, at(s, 60));
+        assert!(t.due().is_none());
+        assert!(t.down(2, 10.0, 10.0, at(s, 61)).is_empty());
+        assert_eq!(button(&t.up(1, at(s, 90))), None);
+    }
+}

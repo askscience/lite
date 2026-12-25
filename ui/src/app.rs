@@ -34,6 +34,7 @@ use wayland_client::globals::{registry_queue_init, GlobalListContents};
 use wayland_client::protocol::wl_compositor::WlCompositor;
 use wayland_client::protocol::wl_keyboard::{self, WlKeyboard};
 use wayland_client::protocol::wl_pointer::{self, WlPointer};
+use wayland_client::protocol::wl_touch::{self, WlTouch};
 use wayland_client::protocol::wl_region::WlRegion;
 use wayland_client::protocol::wl_registry::WlRegistry;
 use wayland_client::protocol::wl_seat::{self, WlSeat};
@@ -394,6 +395,10 @@ pub struct Cx<A: App> {
     wm: Option<XdgWmBase>,
     seat: WlSeat,
     serial: u32,
+    touch: Option<WlTouch>,
+    fingers: crate::touch::Touch,
+    /// The surface the finger came down on.
+    finger_on: Id,
     cursor_mgr: Option<WpCursorShapeManagerV1>,
     alpha_mgr: Option<AlphaManager>,
     /// HiDPI: fractional scales through a viewport; else integer buffer scales.
@@ -1498,6 +1503,9 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
             dnd: Default::default(),
             lock: Default::default(),
             awake: Default::default(),
+            touch: None,
+            fingers: Default::default(),
+            finger_on: 0,
             menu_watch: None,
             tone_watch: Default::default(),
             edges: Default::default(),
@@ -1560,6 +1568,10 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
         // stops sending them (a hidden output), so a motion still ends.
         if (0..rt.cx.wins.len()).any(|id| rt.cx.exists(id) && app.animating(id)) {
             timeout = if timeout < 0 { 40 } else { timeout.min(40) };
+        }
+        if let Some(at) = rt.cx.fingers.due() {
+            let ms = at.saturating_duration_since(Instant::now()).as_millis() as i32 + 1;
+            timeout = if timeout < 0 { ms } else { timeout.min(ms) };
         }
         if let Some((_, at)) = rt.cx.held {
             let ms = at.saturating_duration_since(Instant::now()).as_millis().min(i32::MAX as u128) as i32 + 1;
@@ -1631,6 +1643,10 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
                     rt.trace_tree();
                     continue;
                 }
+                if let Some(what) = msg.strip_prefix("touch ").filter(|_| crate::trace::on()) {
+                    rt.test_touch(&conn, what);
+                    continue;
+                }
                 let tint = rt.window_tint();
                 if !rt.window_menu(name, &msg) && !rt.cx.tone_watch.message(name, &msg, || tint) {
                     rt.with(|app, cx| app.message(cx, &msg));
@@ -1673,6 +1689,10 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
                 rt.with(|app, cx| app.fd_ready(cx, i));
                 rt.cx.menu_changed();
             }
+        }
+        if rt.cx.fingers.due().is_some() {
+            let events = rt.cx.fingers.tick(Instant::now());
+            rt.fingers_coast(&conn, events);
         }
         // A held key repeats once its time comes.
         if let Some((raw, at)) = rt.cx.held {
@@ -2067,6 +2087,16 @@ impl<A: App> Dispatch<WlSeat, ()> for Runtime<A> {
                 }
                 cx.pointer_on = None;
             }
+            let has_touch = caps.contains(wl_seat::Capability::Touch);
+            if has_touch && cx.touch.is_none() {
+                cx.touch = Some(seat.get_touch(qh, ()));
+            } else if !has_touch {
+                if let Some(t) = cx.touch.take() {
+                    if wayland_client::Proxy::version(&t) >= 3 {
+                        t.release();
+                    }
+                }
+            }
             let has_keyboard = caps.contains(wl_seat::Capability::Keyboard);
             if has_keyboard && cx.keyboard.is_none() {
                 cx.keyboard = Some(seat.get_keyboard(qh, ()));
@@ -2136,6 +2166,17 @@ impl<A: App> Dispatch<WlPointer, ()> for Runtime<A> {
             }
             _ => return,
         };
+        if !matches!(ev, Pointer::Motion { .. } | Pointer::Enter { .. } | Pointer::Leave) {
+            rt.cx.fingers.rest();
+        }
+        rt.deliver(conn, id, ev);
+    }
+}
+
+impl<A: App> Runtime<A> {
+    /// A pointer event of surface `id`, from the mouse or a finger.
+    fn deliver(&mut self, conn: &Connection, id: Id, ev: Pointer) {
+        let rt = self;
         rt.cx.stage_pointer(id, ev);
         if rt.window_edges(id, ev) {
             // The compositor pulls from where the pointer is when it hears of it: at
@@ -2158,6 +2199,112 @@ impl<A: App> Dispatch<WlPointer, ()> for Runtime<A> {
         rt.with(|app, cx| app.pointer(cx, id, ev));
         if matches!(ev, Pointer::Press { .. } | Pointer::Release { .. }) {
             rt.cx.menu_changed();
+        }
+    }
+}
+
+impl<A: App> Runtime<A> {
+    /// What the fingers did, given to the surface they are on. A finger is where the
+    /// pointer is, for what asks.
+    fn fingers(&mut self, conn: &Connection, id: Id, events: crate::touch::Events) {
+        for ev in events {
+            if !self.cx.exists(id) {
+                return;
+            }
+            if let Pointer::Enter { x, y } | Pointer::Motion { x, y } | Pointer::Press { x, y, .. } = ev {
+                self.cx.pointer_on = Some(id);
+                (self.cx.px, self.cx.py) = (x, y);
+            }
+            if matches!(ev, Pointer::Press { .. }) {
+                self.nav_stop();
+            }
+            if matches!(ev, Pointer::Release { .. }) {
+                self.cx.move_pending = None;
+            }
+            if let Pointer::Motion { x, y } = ev {
+                self.cx.follow_move(id, x, y);
+            }
+            self.deliver(conn, id, ev);
+            if ev == Pointer::Leave && self.cx.pointer_on == Some(id) {
+                self.cx.pointer_on = None;
+            }
+        }
+    }
+
+    /// The list keeps moving after the finger left: the wheel where it was.
+    fn fingers_coast(&mut self, conn: &Connection, events: crate::touch::Events) {
+        let id = self.cx.finger_on;
+        for ev in events {
+            if self.cx.exists(id) {
+                self.cx.pointer_on = Some(id);
+                self.deliver(conn, id, ev);
+                self.cx.pointer_on = None;
+            }
+        }
+    }
+
+    /// A finger came down on surface `id` at (`x`, `y`) of it.
+    fn finger_down(&mut self, conn: &Connection, id: Id, finger: i32, x: f32, y: f32) {
+        crate::glass::pointer(false);
+        let events = self.cx.fingers.down(finger, x, y, Instant::now());
+        if !events.is_empty() {
+            self.cx.finger_on = id;
+        }
+        self.fingers(conn, id, events);
+    }
+
+    fn finger_moved(&mut self, conn: &Connection, finger: i32, x: f32, y: f32) {
+        let events = self.cx.fingers.motion(finger, x, y, Instant::now());
+        self.fingers(conn, self.cx.finger_on, events);
+    }
+
+    fn finger_up(&mut self, conn: &Connection, finger: i32) {
+        let events = self.cx.fingers.up(finger, Instant::now());
+        self.fingers(conn, self.cx.finger_on, events);
+    }
+
+    /// `touch down X Y`, `touch move X Y`, `touch up` from the tests, on the first
+    /// window: the headless compositor has no touch screen. Only when tracing.
+    fn test_touch(&mut self, conn: &Connection, what: &str) {
+        let mut words = what.split_whitespace();
+        let kind = words.next().unwrap_or("");
+        let mut at = words.filter_map(|w| w.parse::<f32>().ok());
+        let (x, y) = (at.next().unwrap_or(0.0), at.next().unwrap_or(0.0));
+        let Some(id) = (0..self.cx.wins.len()).find(|&i| self.cx.exists(i)) else { return };
+        match kind {
+            "down" => self.finger_down(conn, id, 0, x, y),
+            "move" => self.finger_moved(conn, 0, x, y),
+            "up" => self.finger_up(conn, 0),
+            _ => {}
+        }
+    }
+}
+
+impl<A: App> Dispatch<WlTouch, ()> for Runtime<A> {
+    fn event(rt: &mut Self, _: &WlTouch, event: wl_touch::Event, _: &(), conn: &Connection, _: &QueueHandle<Self>) {
+        if tracing_input() && !matches!(event, wl_touch::Event::Frame) {
+            trace_input(format_args!("wl {event:?}"));
+        }
+        match event {
+            wl_touch::Event::Down { serial, surface, id: finger, x, y, .. } => {
+                let Some(id) = rt.id_of(&surface) else { return };
+                // Moving and resizing a window are asked with the touch's serial.
+                rt.cx.serial = serial;
+                let (x, y) = rt.local(id, x, y);
+                rt.finger_down(conn, id, finger, x, y);
+            }
+            wl_touch::Event::Motion { id: finger, x, y, .. } => {
+                if rt.cx.exists(rt.cx.finger_on) {
+                    let (x, y) = rt.local(rt.cx.finger_on, x, y);
+                    rt.finger_moved(conn, finger, x, y);
+                }
+            }
+            wl_touch::Event::Up { id: finger, .. } => rt.finger_up(conn, finger),
+            wl_touch::Event::Cancel => {
+                let events = rt.cx.fingers.cancel();
+                rt.fingers(conn, rt.cx.finger_on, events);
+            }
+            _ => {}
         }
     }
 }
