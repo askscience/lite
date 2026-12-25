@@ -3,7 +3,9 @@
 # publishes. Every other package stays byte for byte; only a package never published
 # before also renews lite-desktop, which then asks for it.
 # A branch rehearse/<tag> does the same without publishing. A tag batch-<when>, whose
-# message lists package tags, does several in one round. See docs/packaging.md.
+# message lists package tags, does several in one round (to rehearse one: a tag
+# rehearsal-<when>, which starts nothing, then the branch rehearse/rehearsal-<when>).
+# See docs/packaging.md.
 name: publish one package
 
 on:
@@ -43,7 +45,7 @@ jobs:
           set -eu
           tags=${GITHUB_REF_NAME#rehearse/}
           case $tags in
-            batch-*)  # checkout leaves the tag without its message
+            batch-*|rehearsal-*)  # checkout leaves the tag without its message
               git fetch -q -f origin "refs/tags/$tags:refs/tags/$tags"
               tags=$(git tag -l --format='%(contents)' "$tags") ;;
           esac
