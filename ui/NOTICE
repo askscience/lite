@@ -1,0 +1,7 @@
+The lite-ui package holds the lite-ui library (GPL-3.0-only, with the crates listed in
+LICENSES.crates.txt.gz) and, so that it loads the same on every distribution:
+
+- libstd, the Rust standard library: MIT or Apache-2.0, https://github.com/rust-lang/rust
+- ld-musl-x86_64.so.1, the musl C library and loader: MIT, https://musl.libc.org
+- libgcc_s.so.1, from GCC: GPL-3.0 with the GCC Runtime Library Exception,
+  https://gcc.gnu.org

@@ -1,0 +1,70 @@
+#!/bin/sh
+# Builds Lite programs against the shared lite-ui library (docs/packaging.md).
+#
+#   scripts/shared-build.sh [-c CPU] -o OUTDIR PACKAGE...
+#
+# OUTDIR gets the programs, and in OUTDIR/lib what they load from /usr/lib/lite:
+# liblite_ui.so, Rust's libstd, and musl's loader and libgcc_s. The same files
+# run on every distribution: the loader is ours.
+#
+# The build always runs in one pinned container, so that the library has the
+# same symbols wherever and whenever it is made. Changing IMAGE changes them:
+# every program must then be released again (scripts/release/ui-abi.py sees it).
+set -eu
+IMAGE=docker.io/library/rust:1.100.1-alpine3.24
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+CPU=
+OUT=
+while getopts c:o: opt; do
+    case $opt in
+        c) CPU=$OPTARG ;;
+        o) OUT=$OPTARG ;;
+        *) sed -n '2,13p' "$0"; exit 2 ;;
+    esac
+done
+shift $((OPTIND - 1))
+[ -n "$OUT" ] && [ $# -gt 0 ] || { sed -n '2,13p' "$0"; exit 2; }
+mkdir -p "$OUT/lib"
+OUT=$(cd "$OUT" && pwd)
+CACHE=${LITE_SHARED_CACHE:-$HOME/.cache/lite-shared}
+mkdir -p "$CACHE/target-${CPU:-generic}" "$CACHE/registry" "$CACHE/git"
+engine=$(command -v podman || command -v docker)
+
+pkgs=
+for p in "$@"; do pkgs="$pkgs -p $p"; done
+
+"$engine" run --rm -i \
+    -v "$ROOT":/src:ro -v "$OUT":/out \
+    -v "$CACHE/target-${CPU:-generic}":/target \
+    -v "$CACHE/registry":/usr/local/cargo/registry -v "$CACHE/git":/usr/local/cargo/git \
+    -e CPU="$CPU" -e IMAGE="$IMAGE" -e PKGS="$pkgs" -e OWNER="$(id -u):$(id -g)" -e ENGINE="${engine##*/}" \
+    "$IMAGE" sh -eu <<'IN'
+apk add -q musl-dev gcc make python3 >/dev/null
+# A copy with the same path everywhere (part of the symbols' names), where lite-ui
+# can be told to be a shared library without touching the real tree.
+mkdir /work
+tar -C /src --exclude=./target --exclude=./.git --exclude=./dist -cf - . | tar -C /work -xf -
+cd /work
+# What programs built now depend on in the library (before the flags below, which
+# are not for a tool that runs here).
+CARGO_TARGET_DIR=/target/abi cargo run -q --release --locked --manifest-path crates/ui-abi/Cargo.toml -- /work "$IMAGE" > /out/lib/abi
+printf '\n[lib]\ncrate-type = ["dylib"]\n' >> ui/Cargo.toml
+flags="-C prefer-dynamic -C target-feature=-crt-static -C linker=gcc -C link-self-contained=no"
+flags="$flags -C link-arg=-Wl,--dynamic-linker=/usr/lib/lite/ld-musl-x86_64.so.1 -C link-arg=-Wl,-rpath=/usr/lib/lite"
+[ -z "$CPU" ] || flags="$flags -C target-cpu=$CPU"
+export CFLAGS_x86_64_unknown_linux_musl="-march=${CPU:-x86-64} -mtune=${CPU:-generic}"
+export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=gcc RUSTFLAGS="$flags"
+# A shared library allows no link-time optimization and needs unwinding panics.
+export CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_PANIC=unwind CARGO_TARGET_DIR=/target
+# A dependency with other features in this build would give another lite-ui.
+python3 scripts/ui-features.py
+cargo build --release --locked --target x86_64-unknown-linux-musl $PKGS
+bin=/target/x86_64-unknown-linux-musl/release
+find "$bin" -maxdepth 1 -type f -perm -100 ! -name '*.so' -exec cp {} /out/ \;
+cp "$bin"/liblite_ui.so "$(rustc --print target-libdir --target x86_64-unknown-linux-musl)"/libstd-*.so /out/lib/
+cp /usr/lib/libgcc_s.so.1 /out/lib/
+cp /lib/ld-musl-x86_64.so.1 /out/lib/
+strip /out/lib/libstd-*.so /out/lib/liblite_ui.so
+# Rootful docker leaves root's files behind.
+[ "$ENGINE" = podman ] || chown -R "$OWNER" /out /target
+IN

@@ -67,6 +67,8 @@ BUILT_BY = {"lite-happywalk": "games", "lite-oorbit": "games"}
 
 # Programs outside apps/: package name -> source folder.
 EXTRA_PROGRAMS = {"lite-voice": "voice"}
+# The shared library the apps load: machine code, but no program.
+LIBRARY = "lite-ui"
 
 
 def source_of(name):
@@ -78,6 +80,8 @@ def source_of(name):
         return toml_field(ROOT / "session/VERSION.toml", "version"), None
     if name == "lite-icons":
         return toml_field(ROOT / "icons/VERSION.toml", "version"), None
+    if name == LIBRARY:
+        return toml_field(ROOT / "ui/Cargo.toml", "version"), toml_field(ROOT / "ui/Cargo.toml", "description")
     cargo = ROOT / "apps" / name.removeprefix("lite-") / "Cargo.toml"
     if not cargo.is_file():
         return None, None
@@ -226,10 +230,10 @@ def main():
     system, defaults, pkgs = spec["system"], spec.get("defaults", {}), spec["package"]
     apps = [a for a in app_packages() if not pkgs.get(a, {}).get("hold")]
     extras = sorted(EXTRA_PROGRAMS)
-    unknown = set(pkgs) - set(app_packages()) - set(extras) - set(PER_FORMAT) - {"lite-session", "lite-icons", "lite-archive-keyring", "lite-desktop"}
+    unknown = set(pkgs) - set(app_packages()) - set(extras) - set(PER_FORMAT) - {LIBRARY, "lite-session", "lite-icons", "lite-archive-keyring", "lite-desktop"}
     if unknown:
         die(f"packages.toml names packages that do not exist: {', '.join(sorted(unknown))}")
-    everything = apps + extras + ["lite-session", "lite-icons"]
+    everything = apps + extras + [LIBRARY, "lite-session", "lite-icons"]
     desktop = [n for n in everything if not pkgs.get(n, {}).get("server")]
 
     epoch = os.environ.get("SOURCE_DATE_EPOCH") or subprocess.run(
@@ -267,16 +271,22 @@ def main():
             contents.append({"src": str(ROOT / "LICENSE"), "dst": f"/usr/share/licenses/{name}/LICENSE", "file_info": {"mode": 0o644}})
 
         # Machine code only in the app packages; the rest is the same on any CPU.
-        arch = "amd64" if name in apps or name in extras else "all"
+        arch = "amd64" if name in apps or name in extras or name == LIBRARY else "all"
         release = int(p.get("release", 1))
         if name == "lite-desktop" and args.release:
             release = args.release
         # What every app needs (fonts, icons), then what this one adds: an app that names
         # its own dependencies still draws text.
         rel = {k: (defaults.get(k, []) if name in apps and name in desktop else []) + p.get(k, []) for k in ("depends", "recommends", "suggests")}
+        # The shared library by what the program was built against: a library that
+        # changed under an app is never installed beside it.
+        abi = next((Path(c["src"]).read_text().strip() for c in contents
+                    if c["dst"] in (f"/usr/share/lite/ui/built-against/{name}", "/usr/share/lite/ui/abi") and "src" in c), None)
         overrides = {}
         for fmt in FORMATS:
             o = {k: resolve(v, fmt, system, desktop) for k, v in rel.items()}
+            if abi and name != LIBRARY:
+                o["depends"] = list(dict.fromkeys(o["depends"] + [LIBRARY, f"lite-ui-abi-{abi}"]))
             if fmt == "apk":  # no weak dependencies in apk
                 o = {"depends": o["depends"]}
             overrides[fmt] = {k: v for k, v in o.items() if v}
@@ -299,6 +309,10 @@ def main():
             "overrides": overrides,
             "rpm": {"summary": summary, "group": "User Interface/Desktops"},
         }
+        if name == LIBRARY:
+            if not abi:
+                die(f"{name}: the archive names no compatibility id")
+            cfg["provides"] = [f"lite-ui-abi-{abi}"]
         if not args.unsigned:
             cfg["rpm"]["signature"] = {"key_file": "${LITE_RPM_KEY_FILE}"}
             cfg["apk"] = {"signature": {"key_file": "${LITE_APK_KEY_FILE}", "key_name": "lite-packages.rsa.pub"}}

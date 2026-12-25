@@ -23,7 +23,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 # How the packages that are not plain static programs are built.
 KINDS = {"lite-browser": "browser", "lite-happywalk": "games", "lite-oorbit": "games", "lite-voice": "voice"}
-FOLDERS = {"lite-voice": "voice/Cargo.toml", "lite-session": "session/VERSION.toml", "lite-icons": "icons/VERSION.toml"}
+FOLDERS = {"lite-voice": "voice/Cargo.toml", "lite-ui": "ui/Cargo.toml", "lite-session": "session/VERSION.toml", "lite-icons": "icons/VERSION.toml"}
 
 
 def toml(path):
@@ -86,7 +86,7 @@ def main():
     only = list(apps)
     # What lite-desktop pulls in: every app but servers and the per-distribution ones.
     desktop = {f"lite-{p.parent.name}" for p in (ROOT / "apps").glob("*/Cargo.toml")} - {a for a, k in KINDS.items() if k != "voice"}
-    desktop = {a for a in desktop if not packages.get(a, {}).get("hold") and not packages.get(a, {}).get("server")}
+    desktop = {a for a in desktop if not packages.get(a, {}).get("hold") and not packages.get(a, {}).get("server")} | {"lite-ui"}
     new = [a for a in apps if a not in there and a in desktop]
     if new:
         missing = sorted(desktop - set(there) - set(apps))

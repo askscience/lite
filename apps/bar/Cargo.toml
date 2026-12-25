@@ -1,6 +1,6 @@
 [package]
 name = "lite-bar"
-version = "0.2.1"
+version = "0.2.2"
 edition = "2021"
 description = "Lite shell top bar: launcher, window menu, clock and calendar, weather, workspaces, status chips and power"
 license = "GPL-3.0-only"

@@ -3,8 +3,9 @@
 Every app is its own package, and so is the session. A system can install only
 some of them: the shell works with whatever parts are there.
 
-Lite is built once for every distribution: each app is a static musl program
-for generic x86-64, the same file in the `.deb`, the `.rpm` and the `.apk`
+Lite is built once for every distribution: each app is a musl program for
+generic x86-64 that loads [lite-ui](#the-shared-library) from the `lite-ui`
+package, the same file in the `.deb`, the `.rpm` and the `.apk`
 (the two exceptions, built per distribution because they link the
 distribution's own libraries, are `lite-swayfx`, see [SwayFX](#swayfx), and
 `lite-browser`, see [Browser](#browser), and the games `lite-happywalk` and `lite-oorbit`,
@@ -79,6 +80,34 @@ in `/etc/apk/repositories` and run `apk upgrade --update-cache --available`.
 those instructions. Only Alpine has them: a second set of every format would not
 fit on GitHub Pages (1 GB).
 
+## The shared library
+
+The apps that draw with lite-ui load it from the `lite-ui` package, like GTK
+under GNOME: a correction of the library updates that package alone, and it is
+in memory once however many apps are open. `/usr/lib/lite/` holds
+`liblite_ui.so`, Rust's `libstd`, and musl's loader and `libgcc_s`; the programs
+name that loader, so the same files run on every distribution.
+
+[`scripts/shared-build.sh`](../scripts/shared-build.sh) builds them, always in
+one pinned container (`package.sh` calls it for the default target). Raising the
+compiler there changes the library's symbols: every app is then released again.
+The browser and the games, built against each distribution's libraries, keep
+lite-ui linked in, and so do builds for other targets (`LITE_SHARED=0`).
+
+**Compatibility.** A program holds copies of parts of the library: the layout of
+its types, and the code of generic and inline functions.
+[`crates/ui-abi`](../crates/ui-abi/src/main.rs) hashes exactly that, with the
+compiler and the library's dependencies. `lite-ui` provides
+`lite-ui-abi-<id>` and each app depends on the id it was built against, so a
+library that changed under an app is never installed beside it.
+
+| What changed in lite-ui | What to release |
+|---|---|
+| the inside of an ordinary function (same id) | `lite-ui` alone |
+| a type, a signature, a generic or inline function, a dependency (new id) | `lite-ui` and every app that uses it |
+
+The cost: no link-time optimization for these programs, and panics unwind.
+
 ## Packages
 
 | Package | Contents | Depends on (Recommends, Suggests) |
@@ -89,6 +118,7 @@ fit on GitHub Pages (1 GB).
 | lite-browser | binary (desktop entry, icon, translations, widget), built per distribution | Qt 6 WebEngine and Widgets, by soname (rpm, apk) or package (deb), Chromium's helper process and Qt's Wayland plugin; not in lite-desktop |
 | lite-happywalk | binary (desktop entry, icon, translations, widget), built per C library | the Wayland client library, the Vulkan loader and drivers, EGL, xkbcommon, certificates, fonts, lite-icons; not in lite-desktop |
 | lite-oorbit | binary (the same), Godot's engine and the game's data in `/usr/lib/lite/oorbit/` | the Wayland libraries, GL and EGL, xkbcommon, fontconfig, ALSA's library, certificates, fonts, lite-icons; not in lite-desktop |
+| lite-ui | the library the apps draw with, in `/usr/lib/lite/` ([above](#the-shared-library)); every app depends on it | nothing |
 | lite-icons | the icon library in `/usr/share/lite/icons/` | nothing |
 | lite-archive-keyring | the repository keys where apt, rpm and apk read them | nothing |
 | lite-background, lite-bar, lite-dock, lite-launcher, lite-settings, lite-theme, lite-widgets | binary (desktop entry, icon, translations, widgets where the app has them) | sway, fonts, lite-icons |

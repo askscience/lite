@@ -1,6 +1,6 @@
 [package]
 name = "lite-clipboard"
-version = "0.1.2"
+version = "0.1.3"
 edition = "2021"
 description = "Clipboard history: what was copied, text and pictures, to search, pin and copy again; kept in memory, never a password manager's secrets"
 license = "GPL-3.0-only"

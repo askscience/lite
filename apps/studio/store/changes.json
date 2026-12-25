@@ -1,6 +1,24 @@
 {
   "releases": [
     {
+      "version": "0.2.6",
+      "date": "2026-12-25",
+      "changes": {
+        "en": [
+          "Opens on an empty project; new tracks and clips are empty.",
+          "Save, export and errors are announced; Undo and Redo are always on the bar.",
+          "Clips of a track no longer overlap; Del in the editor removes only the note.",
+          "Uses the Lite UI library shared by all apps: a smaller download."
+        ],
+        "it": [
+          "Si apre con un progetto vuoto; nuove tracce e clip sono vuote.",
+          "Salvataggio, esportazione ed errori vengono segnalati; Annulla e Ripeti sono sempre in barra.",
+          "Le clip di una traccia non si sovrappongono più; Canc nell'editor toglie solo la nota.",
+          "Usa la libreria Lite UI comune a tutte le app: un download più piccolo."
+        ]
+      }
+    },
+    {
       "version": "0.2.5",
       "date": "2026-12-24",
       "changes": {

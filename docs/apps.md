@@ -1,6 +1,7 @@
 # The apps
 
-Every app is a single static binary (except lite-browser, which links the
+Every app is a program that loads lite-ui from the shared library
+([packaging.md](packaging.md#the-shared-library); except lite-browser, which links the
 distribution's Qt WebEngine: [lite-browser](#lite-browser), and the two games, which
 need the graphics card's drivers: [games.md](games.md)). It runs on its own, listens on
 `$XDG_RUNTIME_DIR/lite/<name>.sock` and can be packaged on its own

@@ -1,6 +1,6 @@
 [package]
 name = "lite-calculator"
-version = "0.2.7"
+version = "0.2.8"
 edition = "2021"
 description = "Scientific calculator: evaluate arithmetic and scientific expressions in the Calculator window"
 license = "GPL-3.0-only"

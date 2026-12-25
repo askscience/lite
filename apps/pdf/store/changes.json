@@ -6,11 +6,13 @@
       "changes": {
         "en": [
           "Pages are drawn in the right place while you scroll past their top.",
-          "Scrolling a document uses less processor."
+          "Scrolling a document uses less processor.",
+          "Uses the Lite UI library shared by all apps: a smaller download."
         ],
         "it": [
           "Le pagine sono disegnate al posto giusto quando si scorre oltre il loro inizio.",
-          "Lo scorrimento di un documento usa meno il processore."
+          "Lo scorrimento di un documento usa meno il processore.",
+          "Usa la libreria Lite UI comune a tutte le app: un download più piccolo."
         ]
       }
     },

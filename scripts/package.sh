@@ -47,9 +47,33 @@ APPS=$(for d in "$ROOT"/apps/*/Cargo.toml; do n=${d%/Cargo.toml}; printf 'lite-%
 # that system's target.
 PER_DISTRO="lite-browser lite-happywalk lite-oorbit"
 DEFAULT=$(for a in $APPS; do case " $PER_DISTRO " in *" $a "*) ;; *) printf '%s ' "$a" ;; esac; done)
-PACKAGES=${*:-$DEFAULT lite-session lite-icons lite-voice}
+PACKAGES=${*:-$DEFAULT lite-ui lite-session lite-icons lite-voice}
 ARCH=${TARGET%%-*}
 case " $PACKAGES " in *" lite-session "*) NEED_BG=1 ;; *) NEED_BG=0 ;; esac
+
+# Apps that draw with lite-ui load it from the lite-ui package (scripts/shared-build.sh),
+# so that a correction of the library updates the library alone. That build is for
+# 64-bit musl; other targets link it in. LITE_SHARED=0 does the same here.
+uses_ui() { grep -Eq '^lite-ui *=' "$ROOT/apps/${1#lite-}/Cargo.toml"; }
+SHARE=0
+[ "$TARGET" = x86_64-unknown-linux-musl ] && SHARE=${LITE_SHARED:-1}
+shared=""
+if [ "$SHARE" = 1 ]; then
+    for p in $PACKAGES; do
+        case " $APPS " in *" $p "*)
+            case " $PER_DISTRO " in *" $p "*) ;; *) uses_ui "$p" && shared="$shared $p" ;; esac ;;
+        esac
+    done
+    # lite-session's wallpaper is painted by lite-background, built for it here.
+    case " $PACKAGES " in *" lite-session "*)
+        case " $shared " in *" lite-background "*) ;; *) shared="$shared lite-background" ;; esac ;;
+    esac
+    # Asked alone, the library still needs a program to be built for.
+    case " $PACKAGES " in *" lite-ui "*) [ -n "$shared" ] || shared=" lite-background" ;; esac
+    # Its archive comes with every build against it (the programs are tried with
+    # it); only a release that names lite-ui publishes it.
+    case " $PACKAGES " in *" lite-ui "*) ;; *) [ -z "$shared" ] || PACKAGES="$PACKAGES lite-ui" ;; esac
+fi
 
 # One cargo call for every binary needed: the workspace shares the build.
 # An app with a workspace and a Cargo.lock of its own (lite-happywalk: Bevy) is
@@ -57,11 +81,12 @@ case " $PACKAGES " in *" lite-session "*) NEED_BG=1 ;; *) NEED_BG=0 ;; esac
 crates=""
 own=""
 for p in $PACKAGES; do
+    case " $shared " in *" $p "*) continue ;; esac
     case " $APPS " in *" $p "*)
         if grep -q '^\[workspace\]' "$ROOT/apps/${p#lite-}/Cargo.toml"; then own="$own $p"; else crates="$crates -p $p"; fi ;;
     esac
 done
-[ "$NEED_BG" = 1 ] && case "$crates" in *"-p lite-background"*) ;; *) crates="$crates -p lite-background" ;; esac
+[ "$NEED_BG" = 1 ] && [ "$SHARE" != 1 ] && case "$crates" in *"-p lite-background"*) ;; *) crates="$crates -p lite-background" ;; esac
 features=""
 case " $PACKAGES " in *" lite-voice "*)
     crates="$crates -p lite-voice"
@@ -113,6 +138,25 @@ if [ -n "$crates" ]; then
         cargo build --release --locked --target "$TARGET" $crates $features)
 fi
 BIN="$TARGET_DIR/$TARGET/release"
+SHARED="$TARGET_DIR/shared"
+if [ -n "$shared" ]; then
+    rm -rf "$SHARED"
+    # shellcheck disable=SC2086
+    "$ROOT/scripts/shared-build.sh" ${CPU:+-c "$CPU"} -o "$SHARED" $shared
+fi
+
+# Where the programs of a package are.
+bin_of() { case " $shared " in *" $1 "*) echo "$SHARED" ;; *) echo "$BIN" ;; esac; }
+# Runs a program built against the shared library before it is installed.
+run_built() {
+    if [ "$SHARE" = 1 ]; then
+        "$SHARED/lib/ld-musl-x86_64.so.1" --library-path "$SHARED/lib" "$SHARED/$1" "$2" "$3" "$4" "$5" "$6"
+    else
+        program=$1
+        shift
+        "$BIN/$program" "$@"
+    fi
+}
 
 version_of() { sed -n 's/^version = "\(.*\)"/\1/p' "$1" | head -1; }
 
@@ -179,7 +223,7 @@ for p in $PACKAGES; do
             put 644 "$S/system/90-lite-gpu-clock.rules" /etc/udev/rules.d/90-lite-gpu-clock.rules
             # The login screen's background: the Night preset at the netbook's size.
             mkdir -p "$STAGE$PREFIX/share/lite"
-            "$BIN/lite-background" png "$STAGE$PREFIX/share/lite/wallpaper.png" 1024 600 0 2>/dev/null ||
+            run_built lite-background png "$STAGE$PREFIX/share/lite/wallpaper.png" 1024 600 0 2>/dev/null ||
                 echo "note: $TARGET binaries do not run here, wallpaper.png left out" >&2
             put 644 "$S/README.md" "$PREFIX/share/doc/lite-session/README.md"
             finish
@@ -191,6 +235,20 @@ for p in $PACKAGES; do
             (cd "$ROOT/icons" && find base infinity infinity-dark frostedglass -type f \( -name '*.svg' -o -name '*.json' -o -name '*.md' \) | sort) |
                 while read -r f; do put 644 "$ROOT/icons/$f" "$PREFIX/share/lite/icons/$f"; done
             put 644 "$ROOT/icons/README.md" "$PREFIX/share/doc/lite-icons/README.md"
+            finish
+            ;;
+        lite-ui)
+            # The library every app draws with, and what it needs to load on any
+            # distribution. Programs name these paths, whatever the prefix.
+            stage lite-ui "$(version_of "$ROOT/ui/Cargo.toml")"
+            for f in "$SHARED"/lib/liblite_ui.so "$SHARED"/lib/libstd-*.so "$SHARED"/lib/libgcc_s.so.1; do
+                put 644 "$f" "/usr/lib/lite/${f##*/}"
+            done
+            put 755 "$SHARED/lib/ld-musl-x86_64.so.1" /usr/lib/lite/ld-musl-x86_64.so.1
+            put 644 "$SHARED/lib/abi" "$PREFIX/share/lite/ui/abi"
+            put 644 "$ROOT/ui/README.md" "$PREFIX/share/doc/lite-ui/README.md"
+            put 644 "$ROOT/ui/NOTICE" "$PREFIX/share/licenses/lite-ui/NOTICE"
+            crate_licenses "$ROOT/ui/Cargo.toml"
             finish
             ;;
         lite-voice)
@@ -214,11 +272,14 @@ for p in $PACKAGES; do
             dir="$ROOT/apps/${p#lite-}"
             [ -d "$dir" ] || { echo "unknown package: $p" >&2; exit 2; }
             stage "$p" "$(version_of "$dir/Cargo.toml")"
-            put 755 "$BIN/$p" "$PREFIX/bin/$p"
+            from=$(bin_of "$p")
+            put 755 "$from/$p" "$PREFIX/bin/$p"
+            # The library it was built against: nfpm-configs.py makes it depend on it.
+            [ "$from" = "$BIN" ] || put 644 "$SHARED/lib/abi" "$PREFIX/share/lite/ui/built-against/$p"
             crate_licenses "$dir/Cargo.toml"
             # Helper programs of the app (other [[bin]] targets, as lite-bar-weather).
             for b in $(sed -n 's/^name = "\(lite-[a-z0-9-]*\)"$/\1/p' "$dir/Cargo.toml" | sort -u); do
-                [ "$b" != "$p" ] && [ -e "$BIN/$b" ] && put 755 "$BIN/$b" "$PREFIX/bin/$b"
+                [ "$b" != "$p" ] && [ -e "$from/$b" ] && put 755 "$from/$b" "$PREFIX/bin/$b"
             done
             for f in "$dir"/data/*.desktop; do
                 [ -e "$f" ] && put_text 644 "$f" "$PREFIX/share/applications/$(basename "$f")"

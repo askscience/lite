@@ -1,6 +1,18 @@
 {
   "releases": [
     {
+      "version": "0.3.3",
+      "date": "2026-12-25",
+      "changes": {
+        "en": [
+          "Uses the Lite UI library shared by all apps: a smaller download."
+        ],
+        "it": [
+          "Usa la libreria Lite UI comune a tutte le app: un download più piccolo."
+        ]
+      }
+    },
+    {
       "version": "0.3.2",
       "date": "2026-12-25",
       "changes": {

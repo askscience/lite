@@ -339,16 +339,16 @@ jobs:
       - name: Packages
         run: |
           set -eu
-          scripts/package.sh -p /usr lite-lock lite-icons
+          scripts/package.sh -p /usr lite-lock lite-icons lite-ui
           CARGO_TARGET_DIR=target/package-generic cargo build --release --locked --target x86_64-unknown-linux-musl -p lite-ui --example typebot
           curl -fsSLo "$RUNNER_TEMP/nfpm.tar.gz" \
             "https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VERSION}/nfpm_${NFPM_VERSION}_Linux_x86_64.tar.gz"
           echo "${NFPM_SHA256}  $RUNNER_TEMP/nfpm.tar.gz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/nfpm.tar.gz" -C "$RUNNER_TEMP" nfpm
-          python3 scripts/release/nfpm-configs.py --out "$PWD/nfpm" --unsigned --only lite-lock lite-icons
+          python3 scripts/release/nfpm-configs.py --out "$PWD/nfpm" --unsigned --only lite-lock lite-icons lite-ui
           for f in deb rpm apk; do
             mkdir -p "lock/$f"
-            for p in lite-lock lite-icons; do "$RUNNER_TEMP/nfpm" package -f "nfpm/$p.yaml" -p "$f" -t "lock/$f/$p.$f"; done
+            for p in lite-lock lite-icons lite-ui; do "$RUNNER_TEMP/nfpm" package -f "nfpm/$p.yaml" -p "$f" -t "lock/$f/$p.$f"; done
           done
           cp target/package-generic/x86_64-unknown-linux-musl/release/examples/typebot lock/
       - uses: actions/upload-artifact@v4

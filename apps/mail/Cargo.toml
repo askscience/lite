@@ -1,6 +1,6 @@
 [package]
 name = "lite-mail"
-version = "0.3.1"
+version = "0.3.2"
 edition = "2021"
 description = "Mail client: IMAP inbox and SMTP compose, backed by io-email"
 license = "GPL-3.0-only"

@@ -253,6 +253,13 @@ jobs:
           tar --zstd -xf "$d"/lite-voice-native-*.tar.zst -C "$d/root"
           echo "LITE_VOICE_NATIVE=$d/root" >> "$GITHUB_ENV"
 
+      # What scripts/shared-build.sh has compiled for the shared library and its apps.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/lite-shared
+          key: lite-shared-v1${{ matrix.cpu }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: lite-shared-v1${{ matrix.cpu }}-
+
       - name: Build the archive
         env:
           CC_x86_64_unknown_linux_musl: musl-gcc

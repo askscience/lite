@@ -50,7 +50,7 @@ it is used ([docs/mcp.md](docs/mcp.md)). The library is [lite-mcp](mcp).
 ## Install
 
 Signed package repositories for Debian 13, Fedora and Alpine 3.24, built from
-one static build: <https://askscience.github.io/lite-packages/>.
+one build: <https://askscience.github.io/lite-packages/>.
 
 ```sh
 # Debian 13

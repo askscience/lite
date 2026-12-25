@@ -22,3 +22,6 @@ resvg = "0.45"
 # Joined emoji (the same version resvg uses for its text).
 rustybuzz = "0.20"
 kbvm = { version = "0.2", default-features = false }
+# The features the apps turn on in these dependencies, so that the shared library is
+# the same whatever is built with it (scripts/ui-features.py).
+lite-ui-features = { path = "features" }

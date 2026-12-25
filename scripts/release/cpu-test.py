@@ -85,6 +85,19 @@ def illegal(code, err):
     return "Illegal instruction" in err or code in (-4, 132)
 
 
+def loader(root, prog):
+    """How a program built against the shared library starts before it is installed:
+    by the loader of its own archive, which the program names under /usr/lib/lite."""
+    lib = root / "usr/lib/lite"
+    ld = lib / "ld-musl-x86_64.so.1"
+    with open(prog, "rb") as f:
+        shared = b"/usr/lib/lite/ld-musl" in f.read(4096)
+    if not shared:
+        return []
+    assert ld.is_file(), f"{prog.name} needs the lite-ui archive beside it"
+    return [str(ld), "--library-path", str(lib)]
+
+
 def main():
     dist, cpu = Path(sys.argv[1]), sys.argv[2]
     one = sys.argv[3:] == ["--one"]
@@ -102,7 +115,7 @@ def main():
         run.mkdir(parents=True, mode=0o700)
         env = {"HOME": str(home), "XDG_RUNTIME_DIR": str(run), "PATH": f"{tmp}/none:/usr/bin:/bin", "LITE_AUDIO": "null", "LANG": "C.UTF-8"}
         t0, note = time.time(), "starts"
-        s = Server(qemu + [str(prog), "--mcp"], env)
+        s = Server(qemu + loader(tmp / "root", prog) + [str(prog), "--mcp"], env)
         hello = {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "cpu-test", "version": "1"}}
         if s.ask(1, "initialize", hello, 40):
             served += 1

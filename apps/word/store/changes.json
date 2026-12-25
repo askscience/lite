@@ -6,11 +6,13 @@
       "changes": {
         "en": [
           "Scrolling a document uses much less processor.",
-          "The ruler at the side measures the page you are reading."
+          "The ruler at the side measures the page you are reading.",
+          "Uses the Lite UI library shared by all apps: a smaller download."
         ],
         "it": [
           "Lo scorrimento di un documento usa molto meno il processore.",
-          "Il righello a lato misura la pagina che si sta leggendo."
+          "Il righello a lato misura la pagina che si sta leggendo.",
+          "Usa la libreria Lite UI comune a tutte le app: un download più piccolo."
         ]
       }
     },

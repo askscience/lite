@@ -1,6 +1,6 @@
 [package]
 name = "lite-notifications"
-version = "0.1.7"
+version = "0.1.8"
 edition = "2021"
 description = "Lite shell notifications: banners at the top right, the notification center under the bar's bell, Do not disturb, org.freedesktop.Notifications for every app, and the background checks that notify (updates, birthdays)"
 license = "GPL-3.0-only"

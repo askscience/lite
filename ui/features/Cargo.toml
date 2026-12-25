@@ -1,0 +1,34 @@
+[package]
+name = "lite-ui-features"
+version = "0.1.0"
+edition = "2021"
+description = "The features lite-ui's dependencies always have"
+license = "GPL-3.0-only"
+publish = false
+
+# Written by scripts/ui-features.py: features the apps turn on in lite-ui's dependencies.
+[dependencies]
+arrayvec-0-7 = { package = "arrayvec", version = "0.7", default-features = false, features = ["default", "std"] }
+bytemuck-1-25 = { package = "bytemuck", version = "1.25", default-features = false, features = ["aarch64_simd", "bytemuck_derive", "derive", "extern_crate_alloc", "min_const_generics"] }
+flate2-1-1 = { package = "flate2", version = "1.1", default-features = false, features = ["any_impl", "any_zlib", "default", "miniz_oxide", "runtime_detection", "rust_backend", "zlib-rs"] }
+float-cmp-0-9 = { package = "float-cmp", version = "0.9", default-features = false, features = ["default", "num-traits", "ratio", "std"] }
+foldhash-0-2 = { package = "foldhash", version = "0.2", default-features = false, features = ["std"] }
+hashbrown-0-17 = { package = "hashbrown", version = "0.17", default-features = false, features = ["default-hasher", "raw-entry"] }
+indexmap-2-15 = { package = "indexmap", version = "2.15", default-features = false, features = ["default", "std"] }
+linux-raw-sys-0-12 = { package = "linux-raw-sys", version = "0.12", default-features = false, features = ["auxvec", "elf", "errno", "general", "if_ether", "ioctl", "net", "netlink", "no_std", "prctl", "system", "xdp"] }
+linux-raw-sys-0-4 = { package = "linux-raw-sys", version = "0.4", default-features = false, features = ["elf", "errno", "general", "ioctl", "no_std", "prctl"] }
+memchr-2-8 = { package = "memchr", version = "2.8", default-features = false, features = ["alloc", "default", "std"] }
+num-traits-0-2 = { package = "num-traits", version = "0.2", default-features = false, features = ["default", "i128", "std"] }
+rustix-0-38 = { package = "rustix", version = "0.38", default-features = false, features = ["alloc", "default", "event", "fs", "libc-extra-traits", "pipe", "process", "std", "time", "use-libc-auxv"] }
+rustix-1-1 = { package = "rustix", version = "1.1", default-features = false, features = ["alloc", "default", "event", "fs", "net", "pipe", "process", "std", "system", "time"] }
+serde-1-0 = { package = "serde", version = "1.0", default-features = false, features = ["alloc", "default", "derive", "rc", "serde_derive", "std"] }
+serde-core-1-0 = { package = "serde_core", version = "1.0", default-features = false, features = ["alloc", "rc", "result", "std"] }
+serde-json-1-0 = { package = "serde_json", version = "1.0", default-features = false, features = ["default", "float_roundtrip", "std"] }
+smallvec-1-16 = { package = "smallvec", version = "1.16", default-features = false, features = ["const_generics", "const_new", "serde", "union", "write"] }
+thiserror-2-0 = { package = "thiserror", version = "2.0", default-features = false, features = ["default", "std"] }
+unicode-properties-0-1 = { package = "unicode-properties", version = "0.1", default-features = false, features = ["default", "emoji", "general-category"] }
+unicode-width-0-2 = { package = "unicode-width", version = "0.2", default-features = false, features = ["cjk", "default"] }
+[build-dependencies]
+cc-1-15 = { package = "cc", version = "1.15", default-features = false, features = ["parallel"] }
+syn-3-0 = { package = "syn", version = "3.0", default-features = false, features = ["clone-impls", "default", "derive", "extra-traits", "fold", "full", "parsing", "printing", "proc-macro", "visit", "visit-mut"] }
+# End of scripts/ui-features.py.

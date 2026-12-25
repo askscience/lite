@@ -1,0 +1,18 @@
+{
+  "releases": [
+    {
+      "version": "0.1.0",
+      "date": "2026-12-25",
+      "changes": {
+        "en": [
+          "The library Lite's apps draw with is a package of its own: a correction to it updates this package alone.",
+          "Page views scroll by moving what is on screen, and pictures past the top are drawn in the right place."
+        ],
+        "it": [
+          "La libreria con cui le app di Lite disegnano è un pacchetto a sé: una sua correzione aggiorna solo questo.",
+          "Le viste a pagine scorrono spostando ciò che è a schermo, e le immagini oltre il bordo alto sono al posto giusto."
+        ]
+      }
+    }
+  ]
+}

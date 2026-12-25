@@ -1,6 +1,6 @@
 [package]
 name = "lite-calc"
-version = "0.1.9"
+version = "0.2.0"
 edition = "2021"
 description = "Spreadsheets: opens and saves .xlsx, .ods and CSV, with formulas, formats, filters and charts"
 license = "GPL-3.0-only"
