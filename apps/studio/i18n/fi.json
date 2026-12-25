@@ -451,6 +451,7 @@
   "lite.studio.song.ask": "{name} veloittaa tästä kappaleesta. Pyydetäänkö se?",
   "lite.studio.song.made": "Tekoälykappale: {name}",
   "lite.studio.dj.page": "DJ",
+  "lite.studio.hint.audio": "Säädä taso, aloitus ja häivytykset nupeista · rajaa vetämällä leikkeen reunoja sovitusnäkymässä",
   "lite.studio.undo": "Kumoa",
   "lite.studio.redo": "Tee uudelleen",
   "lite.studio.connect": "Yhdistä säädin viivaan",

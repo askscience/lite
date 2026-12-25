@@ -257,6 +257,8 @@ pub enum Hit {
     Song(SongHit),
     // Dialogs.
     Yes,
+    /// "Save" beside the question about unsaved work.
+    SaveFirst,
     No,
 }
 

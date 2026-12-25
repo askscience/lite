@@ -76,6 +76,7 @@ impl Studio {
         (self.arr, self.lch) = (arr, lch);
         (self.insert, self.connect, self.cut_at) = (None, None, None);
         self.sketches.borrow_mut().clear();
+        self.note = None;
         self.scenes.resize(self.lch.tracks.len(), None);
         self.check_selection();
         self.version += 1;
@@ -155,6 +156,9 @@ impl Studio {
             self.stop_pattern_preview();
             self.sel = sel;
             self.voice = 0;
+            self.note = None;
+            // The roll's scroll is not for an audio clip's page.
+            self.views[V::Detail as usize].sy.jump(0.0);
             self.check_selection();
             // Another track's knobs cannot take this line.
             if self.connect.is_some() && self.arr_clip().and_then(|c| edit::track_of(&self.arr, c)) != self.connect {
@@ -271,9 +275,8 @@ impl Studio {
     }
 
     pub fn ask(&mut self, cx: &mut Cx<Self>, msg: String, ok: &'static str, danger: bool, what: Ask) {
-        let mut d = Confirm::new(msg, ok, t("lite.studio.cancel"), danger);
-        d.layout(&self.text.borrow(), self.w, self.h);
-        self.ask = Some((d, what));
+        self.ask = Some((Confirm::new(msg, ok, t("lite.studio.cancel"), danger), what));
+        self.place_ask();
         cx.mark(self.win);
     }
 
@@ -317,6 +320,7 @@ impl Studio {
     /// The window on another project.
     fn begin(&mut self, cx: &mut Cx<Self>) {
         self.voice = 0;
+        (self.note, self.in_editor) = (None, false);
         self.insert = None;
         self.start_beat = 0.0;
         self.measure = None;
@@ -361,6 +365,22 @@ impl Studio {
         if self.save(cx) {
             let msg = i18n::tf("plugin.studio.project.savedAs", &[("name", &self.arr.title)]);
             self.say(cx, msg, false);
+        }
+    }
+
+    /// "Save" in the question about unsaved work: saved, then gone on.
+    pub fn save_first(&mut self, cx: &mut Cx<Self>) {
+        if !matches!(self.ask, Some((_, Ask::OpenProject(_) | Ask::NewProject))) {
+            return;
+        }
+        let Some((_, what)) = self.ask.take() else { return };
+        cx.mark(self.win);
+        if !self.save(cx) {
+            return;
+        }
+        match what {
+            Ask::OpenProject(id) => self.open_project(cx, &id, true),
+            _ => self.new_project(cx, true),
         }
     }
 
@@ -1041,6 +1061,7 @@ impl Studio {
     fn take_sound(&mut self, cx: &mut Cx<Self>, name: &str, p: TrackConfig, keep_sound: impl FnOnce(&mut VoiceConfig)) {
         match self.browse {
             Browse::AddTrack => {
+                let p = edit::emptied(p);
                 if self.body == Body::Launcher {
                     self.lch.add_track(name, p);
                 } else {
@@ -1061,7 +1082,7 @@ impl Studio {
                     return self.say(cx, t("plugin.studio.toast.maxVoices"), true);
                 }
                 let v = p.voices.into_iter().next();
-                self.with_pattern(|p| p.voices.extend(v.map(|v| VoiceConfig { rhythm: "x...".into(), notes: Vec::new(), ..v })));
+                self.with_pattern(|p| p.voices.extend(v.map(|v| VoiceConfig { rhythm: String::new(), notes: Vec::new(), ..v })));
                 self.voice = n;
                 self.close_browser(cx);
                 self.changed(cx);
@@ -1115,9 +1136,12 @@ impl Studio {
                         let name = f.name.trim_end_matches(".wav").to_string();
                         let i = edit::add_audio(&mut self.arr, &f.path, &name, start, None);
                         self.sel = Sel::Arr(i);
+                        self.views[V::Detail as usize].sy.jump(0.0);
                         if !self.shows_arranger() {
                             self.body = Body::Arranger;
                         }
+                        // The new track is not left under the browser.
+                        self.close_browser(cx);
                         self.changed(cx);
                         self.say(cx, i18n::tf("plugin.studio.toast.audioAdded", &[("name", &name)]), false);
                     }
@@ -1341,7 +1365,7 @@ impl Studio {
         }
     }
 
-    fn launcher_changed(&mut self, cx: &mut Cx<Self>) {
+    pub fn launcher_changed(&mut self, cx: &mut Cx<Self>) {
         self.check_selection();
         self.remember();
         self.player.sync_launcher(&self.lch.set_for(&self.scenes));
@@ -1380,6 +1404,12 @@ impl Studio {
                 self.changed(cx);
             }
         }
+    }
+
+    /// Whether Del is about the editor's notes: it was pressed in last and
+    /// is still on show.
+    pub fn editor_has_keys(&self) -> bool {
+        self.in_editor && self.page == Page::Editor && self.pattern().is_some() && if self.panes.is_stacked() { self.panes.top() == Pane::Detail } else { self.detail_open }
     }
 
     pub fn delete_selected(&mut self, cx: &mut Cx<Self>) {
@@ -1624,7 +1654,11 @@ impl Studio {
             }
             Hit::Cell(t, s) => {
                 if self.lch.clip(t as usize, s as usize).is_none() {
-                    self.lch.set(t as usize, s as usize, Some(edit::default_pattern(t as usize, true)));
+                    // Empty, with the instrument the track already plays.
+                    let has = self.lch.tracks.get(t as usize).and_then(|tr| self.lch.clips.get(&tr.id)?.values().next().cloned());
+                    let p = edit::emptied(has.unwrap_or_else(|| edit::default_pattern(t as usize, true)));
+                    self.lch.set(t as usize, s as usize, Some(p));
+                    self.remember();
                 }
                 self.select_clip(cx, Sel::Lch(t as usize, s as usize));
             }
@@ -1655,6 +1689,7 @@ impl Studio {
             }
             Hit::Voice(i) => {
                 self.voice = i as usize;
+                self.note = None;
                 if self.page == Page::Editor && self.is_roll() {
                     self.show_notes();
                 }
@@ -1686,11 +1721,13 @@ impl Studio {
                 }
             }
             Hit::Fill => {
+                self.note = None;
                 let (steps, (hits, rot)) = (self.pattern().map_or(16, |p| p.steps), self.fill);
                 self.with_voice(|v| edit::fill(v, hits, rot, steps));
                 self.changed(cx);
             }
             Hit::Clear => {
+                self.note = None;
                 let steps = self.pattern().map_or(16, |p| p.steps);
                 self.with_voice(|v| edit::clear(v, steps));
                 self.changed(cx);
@@ -1723,6 +1760,7 @@ impl Studio {
                     if let Some(a) = &mut c.audio {
                         a.offset = 0.0;
                     }
+                    self.sel = Sel::Arr(edit::make_room(&mut self.arr, i, &self.lens));
                     edit::fit_length(&mut self.arr, &self.lens);
                     self.changed(cx);
                 }
@@ -1863,6 +1901,7 @@ impl Studio {
             Hit::Row(n) => self.row(cx, n as usize, None),
             Hit::RowAction(n, a) => self.row(cx, n as usize, Some(a)),
             Hit::Yes => self.answer(cx, true),
+            Hit::SaveFirst => self.save_first(cx),
             Hit::No => {
                 self.prompt = None;
                 self.answer(cx, false);

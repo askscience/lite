@@ -236,7 +236,7 @@ pub fn tools() -> Vec<Tool> {
             })),
         Tool::new("studio_arrangement_edit", arrangement_edit)
             .title("Edit a project")
-            .description("Change an arrangement with up to 64 small operations, in order. op: set, add_track, update_track, remove_track, add_clip (without pattern or audio it plays the track's own instrument), update_clip, remove_clip, set_automation. Returns the updated summary.")
+            .description("Change an arrangement with up to 64 small operations, in order. op: set, add_track, update_track, remove_track, add_clip (without pattern or audio it is empty, with the track's own instrument), update_clip, remove_clip, set_automation. Returns the updated summary.")
             .aliases(&["edit_arrangement", "studio_edit"])
             .schema(json!({
                 "type": "object",

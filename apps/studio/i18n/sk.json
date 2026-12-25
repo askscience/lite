@@ -455,6 +455,7 @@
   "lite.studio.song.ask": "{name} si za túto skladbu účtuje peniaze. Požiadať o ňu?",
   "lite.studio.song.made": "Skladba AI: {name}",
   "lite.studio.dj.page": "DJ",
+  "lite.studio.hint.audio": "Gombíkmi nastavíte hlasitosť, začiatok a prelínanie · klip orežete ťahaním jeho okrajov v aranžéri",
   "lite.studio.undo": "Späť",
   "lite.studio.redo": "Znova",
   "lite.studio.connect": "Prepojiť gombík s čiarou",

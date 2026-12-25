@@ -451,6 +451,7 @@
   "lite.studio.song.ask": "{name} tar betalt för den här låten. Be om den?",
   "lite.studio.song.made": "AI-låt av {name}",
   "lite.studio.dj.page": "DJ",
+  "lite.studio.hint.audio": "Vrid på reglagen för nivå, start och toningar · dra i klippets kanter i arrangören för att beskära det",
   "lite.studio.undo": "Ångra",
   "lite.studio.redo": "Gör om",
   "lite.studio.connect": "Koppla ett vred till en linje",

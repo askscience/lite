@@ -457,19 +457,28 @@ pub fn add_track(a: &mut Arrangement, name: &str, p: TrackConfig) -> usize {
     a.clips.len() - 1
 }
 
-/// What a new clip on a track plays: its last clip's pattern, or with none
-/// left the instrument its name says.
+/// The same instruments with nothing written: what a new clip or track has.
+pub fn emptied(mut p: TrackConfig) -> TrackConfig {
+    for v in &mut p.voices {
+        v.notes.clear();
+        v.rhythm.clear();
+    }
+    p
+}
+
+/// What a new clip on a track has: the instrument of its last clip, or with
+/// none left the one its name says, with nothing written.
 pub fn track_pattern(a: &Arrangement, track: usize) -> Option<TrackConfig> {
     let t = a.tracks.get(track).filter(|t| t.kind != "audio")?;
     let last = a.clips.iter().filter(|c| c.track == t.id && c.audio.is_none()).max_by(|x, y| x.start.total_cmp(&y.start));
     if let Some(c) = last {
-        return Some(c.pattern.clone());
+        return Some(emptied(c.pattern.clone()));
     }
     let named = t.name.to_lowercase();
-    Some(match KINDS.iter().find(|k| named.starts_with(**k)) {
+    Some(emptied(match KINDS.iter().find(|k| named.starts_with(**k)) {
         Some(k) => simple_pattern(k),
         None => lead_pattern(),
-    })
+    }))
 }
 
 /// A clip with the track's own instrument on the bar at `beat`, or right
@@ -554,10 +563,83 @@ pub fn split(a: &mut Arrangement, i: usize, beat: f64, files: &Durations) -> boo
     true
 }
 
-/// A copy of a clip right after it. Its place.
+/// Where the other clips of clip `i`'s track are: start and end.
+fn others(a: &Arrangement, i: usize, files: &Durations) -> Vec<(f64, f64)> {
+    let track = a.clips.get(i).map_or("", |c| c.track.as_str());
+    a.clips.iter().enumerate().filter(|(j, c)| *j != i && c.track == track).map(|(_, c)| (c.start, c.start + clip_beats(c, a.bpm, files))).collect()
+}
+
+/// The beats between the start of clip `i` and the next one of its track.
+pub fn room_after(a: &Arrangement, i: usize, files: &Durations) -> Option<f64> {
+    let start = a.clips.get(i)?.start;
+    others(a, i, files).iter().map(|s| s.0 - start).filter(|r| *r > 1e-6).min_by(f64::total_cmp)
+}
+
+/// Clip `i` was put or stretched over others of its track: what it covers
+/// gives way (trimmed, cut in two or removed). Its new place.
+pub fn make_room(a: &mut Arrangement, mut i: usize, files: &Durations) -> usize {
+    const EPS: f64 = 1e-6;
+    let bpm = a.bpm;
+    let Some(c) = a.clips.get(i) else { return i };
+    let (track, from, to) = (c.track.clone(), c.start, c.start + clip_beats(c, bpm, files));
+    let mut j = 0;
+    while j < a.clips.len() {
+        let c = &a.clips[j];
+        let (start, end) = (c.start, c.start + clip_beats(c, bpm, files));
+        if j == i || c.track != track || end <= from + EPS || start >= to - EPS {
+            j += 1;
+            continue;
+        }
+        let (head, tail) = (from - start > EPS, end - to > EPS);
+        let rest = tail.then(|| {
+            let mut r = c.clone();
+            r.uid = 0;
+            r.start = to;
+            r.length_beats = Some(end - to);
+            match &mut r.audio {
+                Some(x) => {
+                    x.offset += (to - start) * 60.0 / bpm;
+                    x.fade_in = 0.005;
+                }
+                None => r.offset_beats += to - start,
+            }
+            r
+        });
+        if head {
+            let c = &mut a.clips[j];
+            c.length_beats = Some(from - start);
+            if let Some(x) = &mut c.audio {
+                x.fade_out = 0.005;
+            }
+            if let Some(r) = rest {
+                a.clips.insert(j + 1, r);
+                i += usize::from(i > j);
+                j += 1;
+            }
+            j += 1;
+        } else if let Some(r) = rest {
+            a.clips[j] = r;
+            j += 1;
+        } else {
+            a.clips.remove(j);
+            i -= usize::from(i > j);
+        }
+    }
+    i
+}
+
+/// A copy of a clip in the first free room after it. Its place.
 pub fn duplicate(a: &mut Arrangement, i: usize, files: &Durations) -> Option<usize> {
     let mut c = a.clips.get(i)?.clone();
-    c.start += clip_beats(&c, a.bpm, files);
+    let len = clip_beats(&c, a.bpm, files);
+    let mut spans = others(a, i, files);
+    spans.sort_by(|x, y| x.0.total_cmp(&y.0));
+    c.start += len;
+    for (from, to) in spans {
+        if from < c.start + len - 1e-6 && to > c.start + 1e-6 {
+            c.start = to;
+        }
+    }
     c.uid = 0;
     a.clips.push(c);
     fit_length(a, files);
@@ -774,6 +856,28 @@ impl Launcher {
         self.tracks.push(t);
     }
 
+    /// A clip sent from the arranger: in the first free scene of the track of
+    /// the same name, else of one with the same instrument, else on a new
+    /// track. The place it took.
+    pub fn send(&mut self, name: &str, p: TrackConfig) -> (usize, usize) {
+        let kind = |p: &TrackConfig| p.voices.first().map(|v| v.kind.clone());
+        let found = self.tracks.iter().position(|t| t.name.eq_ignore_ascii_case(name)).or_else(|| {
+            let want = kind(&p)?;
+            self.tracks.iter().position(|t| self.clips.get(&t.id).is_some_and(|row| row.values().any(|c| kind(c).as_ref() == Some(&want))))
+        });
+        match found {
+            Some(t) => {
+                let s = self.free_scene(t);
+                self.set(t, s, Some(p));
+                (t, s)
+            }
+            None => {
+                self.add_track(name, p);
+                (self.tracks.len() - 1, 0)
+            }
+        }
+    }
+
     pub fn remove_track(&mut self, i: usize) {
         if i < self.tracks.len() {
             let id = self.tracks.remove(i).id;
@@ -809,6 +913,44 @@ mod tests {
         a.clips.clear();
         let i = super::add_clip_at(&mut a, 0, 9.0, &files).unwrap();
         assert_eq!((a.clips[i].pattern.voices[0].kind.as_str(), a.clips[i].start), ("lead", 8.0));
+        let v = &a.clips[i].pattern.voices[0];
+        assert!(v.notes.is_empty() && v.rhythm.is_empty(), "a new clip is empty");
+    }
+
+    #[test]
+    fn clips_of_a_track_never_overlap() {
+        let files = files();
+        let mut a = blank("t");
+        add_track(&mut a, "Lead", lead_pattern());
+        a.clips[0].length_beats = Some(16.0);
+        // Dropped in the middle: the one under it is cut in two around it.
+        let mut c = a.clips[0].clone();
+        (c.start, c.length_beats) = (4.0, Some(4.0));
+        a.clips.push(c);
+        let i = make_room(&mut a, 1, &files);
+        let spans = |a: &Arrangement| a.clips.iter().map(|c| (c.start, clip_beats(c, a.bpm, &Durations::new()), c.offset_beats)).collect::<Vec<_>>();
+        assert_eq!(spans(&a), [(0.0, 4.0, 0.0), (8.0, 8.0, 8.0), (4.0, 4.0, 0.0)]);
+        assert_eq!(a.clips[i].start, 4.0);
+        // Stretched over its neighbours: one goes, the other starts later.
+        a.clips[i].start = 0.0;
+        a.clips[i].length_beats = Some(10.0);
+        let i = make_room(&mut a, i, &files);
+        assert_eq!(spans(&a), [(10.0, 6.0, 10.0), (0.0, 10.0, 0.0)]);
+        // A copy takes the first room that fits it.
+        a.clips[i].length_beats = Some(4.0);
+        let n = duplicate(&mut a, i, &files).unwrap();
+        assert_eq!(a.clips[n].start, 4.0);
+        let m = duplicate(&mut a, i, &files).unwrap();
+        assert_eq!(a.clips[m].start, 16.0);
+        assert_eq!(room_after(&a, i, &files), Some(4.0));
+    }
+
+    #[test]
+    fn a_clip_sent_to_the_launcher_finds_its_track() {
+        let mut l = Launcher::default();
+        assert_eq!(l.send("bass", bass_pattern()), (1, 1));
+        assert_eq!(l.send("Low end", bass_pattern()), (1, 2));
+        assert_eq!(l.send("Keys", simple_pattern("ep")), (4, 0));
     }
 
     use super::*;

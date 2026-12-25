@@ -455,6 +455,7 @@
   "lite.studio.song.ask": "{name} бере плату за цю пісню. Замовити її?",
   "lite.studio.song.made": "Пісня ШІ: {name}",
   "lite.studio.dj.page": "DJ",
+  "lite.studio.hint.audio": "Ручками задайте рівень, початок і згасання · щоб обрізати кліп, тягніть його краї в аранжувальнику",
   "lite.studio.undo": "Скасувати",
   "lite.studio.redo": "Повторити",
   "lite.studio.connect": "Зв’язати ручку з лінією",

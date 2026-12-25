@@ -455,6 +455,7 @@
   "lite.studio.song.ask": "{name} si za tuto skladbu účtuje peníze. Požádat o ni?",
   "lite.studio.song.made": "Skladba AI: {name}",
   "lite.studio.dj.page": "DJ",
+  "lite.studio.hint.audio": "Knoflíky nastavíte hlasitost, začátek a prolínání · tažením okrajů klipu v aranžéru ho oříznete",
   "lite.studio.undo": "Zpět",
   "lite.studio.redo": "Znovu",
   "lite.studio.connect": "Propojit knoflík s linkou",

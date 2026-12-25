@@ -455,6 +455,7 @@
   "lite.studio.song.ask": "{name} ima mokestį už šią dainą. Prašyti?",
   "lite.studio.song.made": "DI daina: {name}",
   "lite.studio.dj.page": "DJ",
+  "lite.studio.hint.audio": "Sukite rankenėles lygiui, pradžiai ir perėjimams · norėdami apkarpyti, tempkite klipo kraštus aranžuotėje",
   "lite.studio.undo": "Atšaukti",
   "lite.studio.redo": "Pakartoti",
   "lite.studio.connect": "Sujungti rankenėlę su linija",

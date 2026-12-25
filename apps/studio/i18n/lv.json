@@ -453,6 +453,7 @@
   "lite.studio.song.ask": "{name} prasa maksu par šo dziesmu. Vai lūgt?",
   "lite.studio.song.made": "MI dziesma: {name}",
   "lite.studio.dj.page": "DJ",
+  "lite.studio.hint.audio": "Grieziet pogas līmenim, sākumam un pārejām · lai apgrieztu, velciet klipa malas aranžētājā",
   "lite.studio.undo": "Atsaukt",
   "lite.studio.redo": "Atcelt atsaukšanu",
   "lite.studio.connect": "Savienot pogu ar līniju",

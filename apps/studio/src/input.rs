@@ -77,7 +77,9 @@ impl Studio {
     fn hit_at(&self, x: f32, y: f32) -> Option<Hit> {
         if self.prompt.is_some() || self.ask.is_some() {
             let (ok, no) = self.ask.as_ref().map(|a| (a.0.ok_r, a.0.cancel_r)).or(self.prompt.as_ref().map(|p| (p.ok_r, p.cancel_r)))?;
-            return if inside(ok, x, y) {
+            return if self.save_first_rect(&self.text.borrow()).is_some_and(|r| inside(r, x, y)) {
+                Some(Hit::SaveFirst)
+            } else if inside(ok, x, y) {
                 Some(Hit::Yes)
             } else {
                 inside(no, x, y).then_some(Hit::No)
@@ -100,6 +102,7 @@ impl Studio {
 
     pub fn mark_hit(&self, cx: &mut Cx<Self>, h: Hit) {
         let r = match h {
+            Hit::SaveFirst => self.save_first_rect(&self.text.borrow()),
             Hit::Yes => self.ask.as_ref().map(|a| a.0.ok_r).or(self.prompt.as_ref().map(|p| p.ok_r)),
             Hit::No => self.ask.as_ref().map(|a| a.0.cancel_r).or(self.prompt.as_ref().map(|p| p.cancel_r)),
             Hit::Row(i) if i & 0x8000 != 0 => self.select.as_ref().and_then(|(_, m)| m.row_rect((i & 0x7fff) as usize)),
@@ -362,6 +365,11 @@ impl Studio {
             }
             return;
         };
+        match self.item_at(x, y).map(|(v, _)| v) {
+            Some(V::Detail) => self.in_editor = self.page == Page::Editor,
+            Some(V::Arr | V::Lch | V::Build) => (self.in_editor, self.note) = (false, None),
+            _ => {}
+        }
         let now = Instant::now();
         let double = self.last_press.is_some_and(|(t, l)| l == h && now.duration_since(t) < DOUBLE);
         self.last_press = if double { None } else { Some((now, h)) };
@@ -542,6 +550,13 @@ impl Studio {
 
     fn chose(&mut self, cx: &mut Cx<Self>, s: S, i: usize) {
         let did = self.choose(s, i);
+        self.note = None;
+        // A longer pattern does not grow over the next clip.
+        if let (true, S::Steps, Sel::Arr(c)) = (did, s, self.sel) {
+            if let Some(room) = edit::room_after(&self.arr, c, &self.lens).filter(|r| *r < self.clip_beats(&self.arr.clips[c])) {
+                self.arr.clips[c].length_beats = Some(room);
+            }
+        }
         if did && Studio::is_project_choice(s) {
             self.changed(cx);
         } else if did {
@@ -686,6 +701,8 @@ impl Studio {
             Some(h @ (pianoroll::Hit::Note(i) | pianoroll::Hit::End(i))) => {
                 let Some(n) = self.voice().and_then(|v| v.notes.get(i)).cloned() else { return };
                 self.hear(Some(n.degree + os * n.octave), 0);
+                self.note = Some(i);
+                self.mark(cx, self.view(V::Detail).area);
                 self.drag = Some(Drag::Note { i, start: (x, y), before: n, stretch: matches!(h, pianoroll::Hit::End(_)) });
             }
             Some(pianoroll::Hit::Empty { step, pitch }) => {
@@ -694,6 +711,7 @@ impl Studio {
                 self.with_voice(|v| v.notes.push(n.clone()));
                 let i = self.voice().map_or(0, |v| v.notes.len().saturating_sub(1));
                 self.hear(Some(pitch), 0);
+                self.note = Some(i);
                 // Drawn on: a drag from here stretches the new note.
                 self.drag = Some(Drag::Note { i, start: (x, y), before: n, stretch: true });
                 self.last_press = None;
@@ -712,6 +730,7 @@ impl Studio {
             edit::rhythm_from_notes(v, steps);
         });
         self.hover_cell = None;
+        self.note = None;
         self.changed(cx);
     }
 
@@ -951,8 +970,9 @@ impl Studio {
             }
             Drag::Write(a) => self.songs.area(a).release(),
             Drag::Fader { p, .. } => self.settled(cx, p),
-            Drag::Clip { moved, .. } => {
+            Drag::Clip { i, moved, .. } => {
                 if moved {
+                    self.sel = Sel::Arr(edit::make_room(&mut self.arr, i, &self.lens));
                     edit::fit_length(&mut self.arr, &self.lens);
                     self.changed(cx);
                 } else if self.panes.is_stacked() {
@@ -960,8 +980,9 @@ impl Studio {
                     self.open_clip(cx);
                 }
             }
-            Drag::ClipStart { moved, .. } | Drag::ClipEnd { moved, .. } => {
+            Drag::ClipStart { i, moved, .. } | Drag::ClipEnd { i, moved, .. } => {
                 if moved {
+                    self.sel = Sel::Arr(edit::make_room(&mut self.arr, i, &self.lens));
                     edit::fit_length(&mut self.arr, &self.lens);
                     self.changed(cx);
                 }
@@ -1065,6 +1086,8 @@ impl Studio {
             Some(Hit::Roll) => {
                 if let Some((i, _)) = self.hover_cell(x, y) {
                     self.menu_at.1 = i;
+                    (self.in_editor, self.note) = (true, Some(i));
+                    self.mark(cx, self.view(V::Detail).area);
                     e.push(bad(DELETE_NOTE, "plugin.studio.ctx.deleteNote"));
                     e.push(Entry::Separator);
                 }
@@ -1092,15 +1115,11 @@ impl Studio {
             DUPLICATE => self.duplicate(cx),
             DELETE_CLIP => self.delete_selected(cx),
             TO_LAUNCHER => {
-                if let Some(p) = self.arr.clips.get(i).map(|c| c.pattern.clone()) {
-                    if self.lch.tracks.is_empty() {
-                        let name = p.title.clone();
-                        self.lch.add_track(&name, p);
-                    } else {
-                        let s = self.lch.free_scene(0);
-                        self.lch.set(0, s, Some(p));
-                    }
-                    self.relayout(cx);
+                if let Some(c) = self.arr.clips.get(i) {
+                    let name = edit::track_of(&self.arr, c).map_or_else(|| c.pattern.title.clone(), |t| self.arr.tracks[t].name.clone());
+                    let p = c.pattern.clone();
+                    self.lch.send(&name, p);
+                    self.launcher_changed(cx);
                     self.say(cx, t("plugin.studio.toast.sentToLauncher"), false);
                 }
             }
@@ -1232,6 +1251,8 @@ impl Studio {
             code::ESC => {
                 if self.close_popups(cx) {
                     self.set_cut(cx, None);
+                } else if self.note.take().is_some() {
+                    self.mark(cx, self.view(V::Detail).area);
                 } else if self.connect.is_some() || self.cutting {
                     self.set_cut(cx, None);
                     (self.connect, self.cutting) = (None, false);
@@ -1244,7 +1265,13 @@ impl Studio {
                     self.press(cx, Hit::Back, 0.0, 0.0);
                 }
             }
-            code::DELETE | code::BACKSPACE => self.delete_selected(cx),
+            code::DELETE | code::BACKSPACE => {
+                if !self.editor_has_keys() {
+                    self.delete_selected(cx);
+                } else if let Some(i) = self.note.filter(|i| self.voice().is_some_and(|v| *i < v.notes.len())) {
+                    self.delete_note(cx, i);
+                }
+            }
             code::ENTER => {
                 self.start_beat = 0.0;
                 if self.player.is_playing() {
