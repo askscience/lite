@@ -1,4 +1,5 @@
-//! The page's rulers: what the caret's paragraph and page have, what a drag changes.
+//! The page's rulers: across what the caret's paragraph has, down the page being read,
+//! and what a drag changes.
 //! A drag shows a line over the page and changes the document once, when it ends.
 
 use lite_ui::app::Cx;
@@ -13,7 +14,7 @@ use wordcraft_layout::{Placed, ViewMode};
 
 use crate::Word;
 
-/// Both rulers of the page the caret is on.
+/// Both rulers.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Rule {
     pub across: Ruler,
@@ -61,8 +62,11 @@ pub fn now(me: &Word) -> Option<Rule> {
     let v = me.lay_page;
     let px = r.2 / page.w.max(1.0);
     let b = &page.body;
+    // Down the side: the page being read, not one that has mostly scrolled away.
+    let j = me.view.current();
+    let (read, at) = (me.lay.pages.get(j)?, me.view.page_rect(j)?);
     let across = Ruler { r: (v.0, v.1 - SIZE, v.2, SIZE), upright: false, from: r.0, px, page: page.w, text: (b.x, b.x + b.w), inches: inches() };
-    let down = Ruler { r: (v.0 - SIZE, v.1, SIZE, v.3), upright: true, from: r.1, px, page: page.h, text: (b.y, b.y + b.h), inches: inches() };
+    let down = Ruler { r: (v.0 - SIZE, v.1, SIZE, v.3), upright: true, from: at.1, px, page: read.h, text: (read.body.y, read.body.y + read.body.h), inches: inches() };
     let doc = &me.d.s.doc;
     let rp = doc.styles.resolve_para(&doc.para_at(&me.d.s.sel.focus)?.props);
     let (x, w) = column(me, i).unwrap_or((b.x, b.w));

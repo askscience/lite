@@ -1,6 +1,20 @@
 {
   "releases": [
     {
+      "version": "0.2.4",
+      "date": "2026-12-25",
+      "changes": {
+        "en": [
+          "Scrolling a document uses much less processor.",
+          "The ruler at the side measures the page you are reading."
+        ],
+        "it": [
+          "Lo scorrimento di un documento usa molto meno il processore.",
+          "Il righello a lato misura la pagina che si sta leggendo."
+        ]
+      }
+    },
+    {
       "version": "0.2.3",
       "date": "2026-12-25",
       "changes": {

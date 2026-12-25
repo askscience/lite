@@ -286,6 +286,17 @@ impl PageView {
         self.y.running()
     }
 
+    /// The up and down scroll, for [`crate::app::Cx::mark_scroll`].
+    pub fn scroller(&self) -> &Scroll {
+        &self.y
+    }
+
+    /// Says while painting how far the view is scrolled ([`Scroll::pane`]), so that the
+    /// next step can move the pixels instead of drawing the pages again.
+    pub fn pane(&self, cv: &Canvas) {
+        self.y.pane(cv, self.view);
+    }
+
     /// Paints the visible pages: shadow, white paper, then `page(cv, i, rect)`
     /// for each, where `rect` is the page on screen; everything is cut to the view.
     pub fn paint(&self, cv: &mut Canvas, mut page: impl FnMut(&mut Canvas, usize, R)) {

@@ -874,7 +874,12 @@ fn scroll(me: &mut Word, cx: &mut Cx<Word>, dy: f32) {
         let moved = if shift { me.view.scroll_by(dy, 0.0) } else { me.view.scroll_by(0.0, dy) };
         if moved {
             me.marks = view::marks(me);
-            cx.mark_area(me.sh.id, me.lay_page);
+            // Sideways there are no pixels to move: painted whole.
+            if shift {
+                cx.mark_area(me.sh.id, me.lay_page);
+            } else {
+                cx.mark_scroll(me.sh.id, me.lay_page, me.view.scroller());
+            }
             me.sync(cx);
         }
     } else if lite_ui::inside(me.lay_outline, x, y) && (!me.nav.is_stacked() || me.nav.top() == Pane::Outline) {

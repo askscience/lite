@@ -720,9 +720,17 @@ impl Word {
         }
         let rule = rule::now(self);
         if rule != self.rule {
-            for r in [&self.rule, &rule].into_iter().flatten() {
-                cx.mark_area(self.sh.id, r.across.r);
-                cx.mark_area(self.sh.id, r.down.r);
+            // Each ruler only when it changed: a scroll moves only the one down the side.
+            let (old, new) = (self.rule.as_ref(), rule.as_ref());
+            if old.map(|r| (&r.across, &r.marks)) != new.map(|r| (&r.across, &r.marks)) {
+                for r in [old, new].into_iter().flatten() {
+                    cx.mark_area(self.sh.id, r.across.r);
+                }
+            }
+            if old.map(|r| &r.down) != new.map(|r| &r.down) {
+                for r in [old, new].into_iter().flatten() {
+                    cx.mark_area(self.sh.id, r.down.r);
+                }
             }
             self.rule = rule;
         }
@@ -965,9 +973,9 @@ impl App for Word {
         if self.view.running() {
             self.marks = view::marks(self);
             self.sync(cx);
-            cx.mark_area(self.sh.id, self.lay_page);
-            cx.mark_area(self.sh.id, self.sh.lay.status);
         }
+        // Every tick: the last step of a glide counts too, and at rest it does nothing.
+        cx.mark_scroll(self.sh.id, self.lay_page, self.view.scroller());
         if self.outline_scroll.running() {
             cx.mark_area(self.sh.id, self.lay_outline);
         }

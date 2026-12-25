@@ -40,7 +40,8 @@ lite-word --mcp           # the MCP server
   wide: drag the margins, the first line, the indents and the tab stops; a click
   sets a stop, a click on one changes its kind, dragging it off takes it away; a
   double click on a margin resets it. Ctrl leaves the small marks. On and off in
-  the zoom menu.
+  the zoom menu. The one at the side measures the page being read and moves with
+  it; scrolling moves the pixels already drawn instead of drawing the pages again.
 - **Headers and footers** in place: a double click above or below the text (or
   the right button) writes there, with the page number in the menu; a click on
   the text or Esc goes back.

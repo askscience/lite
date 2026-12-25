@@ -1,6 +1,6 @@
 [package]
 name = "lite-word"
-version = "0.2.3"
+version = "0.2.4"
 edition = "2021"
 description = "Word processor: opens and saves .odt and Word (.docx) documents, exports PDF"
 license = "GPL-3.0-only"
