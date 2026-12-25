@@ -107,6 +107,9 @@ struct Shown {
     attached: Option<WlBuffer>,
 }
 
+/// The overlay's number in the trace, away from the app's surfaces.
+const OVERLAY: usize = 1000;
+
 /// The picture and overlay subsurfaces of one window.
 pub struct VideoView {
     conn: Connection,
@@ -121,6 +124,8 @@ pub struct VideoView {
     overlay: Surface,
     overlay_sub: WlSubsurface,
     overlay_at: Option<R>,
+    /// The last `trace tree` this overlay answered ([`crate::trace`]).
+    traced: u32,
     target_taken: bool,
 }
 
@@ -207,6 +212,7 @@ impl VideoView {
             overlay,
             overlay_sub,
             overlay_at: None,
+            traced: 0,
             target_taken: false,
         })
     }
@@ -320,17 +326,39 @@ impl VideoView {
     /// Whether the overlay has damage left to paint (a draw that found no
     /// free buffer: try again on the next loop turn).
     pub fn overlay_dirty(&self) -> bool {
-        self.overlay_at.is_some() && self.overlay.dirty()
+        self.overlay_at.is_some() && (self.overlay.dirty() || crate::trace::asked() != self.traced)
     }
 
     /// Paints the overlay's damage with `paint` (overlay coordinates, cleared
     /// to transparent first) and shows it. False when nothing was drawn.
-    pub fn draw_overlay(&mut self, paint: impl FnMut(&mut Canvas)) -> bool {
-        if self.overlay_at.is_none() {
-            return false;
-        }
+    pub fn draw_overlay(&mut self, mut paint: impl FnMut(&mut Canvas)) -> bool {
+        let Some(at) = self.overlay_at else { return false };
         pump(&self.conn, &self.queue, None);
-        let drawn = self.overlay.draw(&self.shm, &self.qh, false, paint);
+        let asked = crate::trace::asked();
+        let gather = asked != self.traced;
+        if gather {
+            self.overlay.invalidate_all();
+        }
+        let traced = &mut self.traced;
+        let drawn = self.overlay.draw(&self.shm, &self.qh, false, |cv| {
+            let c = cv.clip();
+            let whole = c.0 <= 0.0 && c.1 <= 0.0 && c.2 >= cv.width() as f32 - 0.5 && c.3 >= cv.height() as f32 - 0.5;
+            if gather && whole {
+                crate::access::begin();
+                cv.ask(true);
+            }
+            paint(cv);
+            if gather && whole {
+                cv.ask(false);
+                let mut tree = crate::access::end();
+                tree.name();
+                crate::trace::tree(OVERLAY, (at.0, at.1), (cv.width() as f32, cv.height() as f32), &tree);
+                *traced = asked;
+            }
+            if crate::trace::on() {
+                crate::trace::painted(OVERLAY, cv.clip());
+            }
+        });
         if drawn {
             let _ = self.conn.flush();
         }

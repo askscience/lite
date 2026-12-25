@@ -78,6 +78,7 @@
 //! [`delegate_ui!`].
 
 pub mod access;
+mod trace;
 pub mod anim;
 pub mod app;
 pub mod assistant;

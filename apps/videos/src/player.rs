@@ -835,9 +835,10 @@ impl Player {
         self.lay = l;
     }
 
-    /// The window's hit zones of the page.
+    /// The window's hit zones of the page. A later zone wins: the stage comes first, since
+    /// in full screen it lies under the control bar.
     pub fn hits(&self) -> Vec<(R, PHit)> {
-        let mut v = Vec::new();
+        let mut v = vec![(self.lay.stage, PHit::Stage)];
         if self.controls_shown() {
             v.extend(self.lay.buttons.iter().copied());
             v.push(((self.lay.progress.0 - 6.0, self.lay.progress.1 - 4.0, self.lay.progress.2 + 12.0, self.lay.progress.3 + 8.0), PHit::Seek));
@@ -845,7 +846,6 @@ impl Player {
                 v.push((self.lay.volume, PHit::Volume));
             }
         }
-        v.push((self.lay.stage, PHit::Stage));
         v
     }
 
@@ -1120,6 +1120,12 @@ impl Player {
             Some(m) => m.menu_mut().pointer(text, x - s.0, y - s.1),
             None => false,
         }
+    }
+
+    /// The wheel over an open menu (window coordinates): whether it scrolled.
+    pub fn menu_wheel(&mut self, x: f32, y: f32, dy: f32) -> bool {
+        let s = self.lay.stage;
+        self.menu.as_mut().is_some_and(|m| m.menu_mut().scroll(x - s.0, y - s.1, dy))
     }
 
     /// The overlay needs painting (its damage was left for a free buffer).

@@ -658,8 +658,8 @@ impl Nav {
 
 /// Where an app tells of what it painted by itself ([`App::targets`]).
 pub struct Targets<'a> {
-    tree: &'a mut Tree,
-    size: (f32, f32),
+    pub(crate) tree: &'a mut Tree,
+    pub(crate) size: (f32, f32),
 }
 
 impl Targets<'_> {

@@ -81,8 +81,12 @@ pub fn tracing_input() -> bool {
 }
 
 /// Prints `what` on stderr when input tracing is on (`LITE_UI_TRACE_INPUT`):
-/// an app tells the click tests that a click acted (`acted <what>`).
+/// an app tells the click tests that a click acted (`acted <what>`). The same goes into
+/// `LITE_UI_TRACE`, where the explorer sees which control a press really reached.
 pub fn trace_input(what: std::fmt::Arguments) {
+    if crate::trace::on() {
+        crate::trace::line(|| serde_json::json!({ "t": "input", "what": what.to_string() }));
+    }
     if tracing_input() {
         eprintln!("lite-ui input: {what}");
     }
@@ -437,6 +441,8 @@ pub struct Cx<A: App> {
     pub(crate) edges: crate::edges::Edges,
     /// The keyboard moving from control to control ([`crate::nav`]).
     pub(crate) nav: crate::nav::Nav,
+    /// The surfaces whose controls the trace is waiting for, a bit each ([`crate::trace`]).
+    trace_asked: u64,
 }
 
 /// The program that shows the focused window's menus: it gets them again when
@@ -1230,6 +1236,17 @@ impl<A: App> Runtime<A> {
         self.cx.wins.iter().position(|w| w.as_ref().is_some_and(|w| &w.ui.wl == s))
     }
 
+    /// `trace tree`: every surface is painted whole again, saying what it holds.
+    fn trace_tree(&mut self) {
+        crate::trace::ask();
+        for (id, slot) in self.cx.wins.iter_mut().enumerate() {
+            if let Some(w) = slot.as_mut() {
+                w.ui.invalidate_all();
+                self.cx.trace_asked |= 1 << id.min(63);
+            }
+        }
+    }
+
     fn render(&mut self) {
         let Some(app) = self.app.as_mut() else { return };
         let (shm, qh) = (self.cx.shm.clone(), self.cx.qh.clone());
@@ -1258,9 +1275,32 @@ impl<A: App> Runtime<A> {
                 let controls = w.window.as_ref().and_then(|r| r.controls.map(|cy| (r.size.0 as f32, cy)));
                 // The window's tones, for all that is painted on it.
                 let _worn = crate::theme::wear(w.tint);
+                let asked = &mut self.cx.trace_asked;
                 let mut paint = |cv: &mut Canvas| {
                     nav.before(id, cv);
+                    // The keyboard's own use makes a tree already: the trace waits its turn.
+                    let bit = 1u64 << id.min(63);
+                    // One call per damaged area: the tree is made when the whole surface is painted.
+                    let c = cv.clip();
+                    let whole = c.0 <= 0.0 && c.1 <= 0.0 && c.2 >= cv.width() as f32 - 0.5 && c.3 >= cv.height() as f32 - 0.5;
+                    let gather = *asked & bit != 0 && whole && !nav.active();
+                    if gather {
+                        crate::access::begin();
+                        cv.ask(true);
+                    }
                     app.paint(id, cv);
+                    if gather {
+                        cv.ask(false);
+                        let mut tree = crate::access::end();
+                        let size = (cv.width() as f32, cv.height() as f32);
+                        app.targets(id, &mut crate::nav::Targets { tree: &mut tree, size });
+                        tree.name();
+                        crate::trace::tree(id, (0.0, 0.0), size, &tree);
+                        *asked &= !bit;
+                    }
+                    if crate::trace::on() {
+                        crate::trace::painted(id, cv.clip());
+                    }
                     nav.after(id, cv, controls, |t| app.targets(id, t));
                 };
                 match w.window.as_mut() {
@@ -1462,6 +1502,7 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
             tone_watch: Default::default(),
             edges: Default::default(),
             nav: Default::default(),
+            trace_asked: 0,
         },
     };
     rt.cx.bind_dnd(&globals);
@@ -1586,6 +1627,10 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
             let mut buf = [0u8; chrome::MAX_MESSAGE];
             while let Ok(n) = sock.recv(&mut buf) {
                 let msg = String::from_utf8_lossy(&buf[..n]).trim().to_string();
+                if crate::trace::on() && msg == crate::trace::ASK {
+                    rt.trace_tree();
+                    continue;
+                }
                 let tint = rt.window_tint();
                 if !rt.window_menu(name, &msg) && !rt.cx.tone_watch.message(name, &msg, || tint) {
                     rt.with(|app, cx| app.message(cx, &msg));
@@ -2107,6 +2152,9 @@ impl<A: App> Dispatch<WlPointer, ()> for Runtime<A> {
         if tracing_input() && !matches!(ev, Pointer::Motion { .. }) {
             trace_input(format_args!("app gets {ev:?} on {id}"));
         }
+        if !matches!(ev, Pointer::Motion { .. }) {
+            crate::trace::line(|| serde_json::json!({ "t": "pointer", "id": id, "ev": format!("{ev:?}") }));
+        }
         rt.with(|app, cx| app.pointer(cx, id, ev));
         if matches!(ev, Pointer::Press { .. } | Pointer::Release { .. }) {
             rt.cx.menu_changed();
@@ -2154,6 +2202,7 @@ impl<A: App> Dispatch<WlKeyboard, ()> for Runtime<A> {
                     w.ui.stage.key();
                 }
                 let k = rt.cx.keymap.press(key);
+                crate::trace::line(|| serde_json::json!({ "t": "key", "code": k.code, "text": k.text(), "ctrl": k.ctrl, "shift": k.shift }));
                 let repeat = rt.app.as_ref().is_some_and(|a| a.repeats(&k) || rt.cx.nav.active()) && k.repeats() && rt.cx.repeat.0 > 0;
                 rt.cx.held = repeat.then(|| (key, Instant::now() + Duration::from_millis(rt.cx.repeat.1.max(0) as u64)));
                 if !rt.nav_key(k) {

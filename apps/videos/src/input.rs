@@ -296,6 +296,14 @@ impl Videos {
                 if self.menu.is_some() || self.dialog.is_some() {
                     return;
                 }
+                if self.playing_page() && self.player.menu.is_some() {
+                    // The wheel is the menu's while one is open, also beside it.
+                    if self.player.menu_wheel(x, y, dy) {
+                        self.player.mark_overlay_all();
+                        self.place_video(cx);
+                    }
+                    return;
+                }
                 if self.playing_page() {
                     // The wheel over the picture sets the volume.
                     self.player.set_volume(self.player.volume - dy.signum() * 0.05);
