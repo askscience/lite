@@ -868,6 +868,8 @@ def keys(s):
 
 def settings(s):
     s.start("lite-settings")
+    # A word sent before the window is there would open one of its own, and wait with it.
+    s.check("settings opens", s.until(lambda: s.sway.window("lite-settings"), 20))
     time.sleep(0.6)
     for cat in ("desktop", "display", "language", "appearance"):
         s.tell("lite-settings", "open", cat)
