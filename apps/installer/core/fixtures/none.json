@@ -1,0 +1,48 @@
+{
+ "hardware": {
+  "vendor": "Acme",
+  "product": "Laptop 14",
+  "board": "A14",
+  "uefi": true,
+  "live_medium": "/dev/sdb1"
+ },
+ "lsblk": {
+  "blockdevices": [
+   {
+    "name": "sdb",
+    "path": "/dev/sdb",
+    "type": "disk",
+    "size": 32000000000,
+    "model": "Cruzer Blade",
+    "serial": "4C5300012",
+    "tran": "usb",
+    "rm": true,
+    "ro": false,
+    "mountpoints": [],
+    "fstype": "",
+    "pttype": "dos",
+    "children": [
+     {
+      "name": "sdb1",
+      "path": "/dev/sdb1",
+      "type": "part",
+      "size": 3221225472,
+      "rm": false,
+      "ro": false,
+      "mountpoints": [
+       "/run/live/medium"
+      ],
+      "fstype": "iso9660",
+      "pttype": "gpt",
+      "partuuid": "00001-sdb1",
+      "uuid": "fs-sdb1",
+      "label": "",
+      "parttypename": "Basic data",
+      "partflags": ""
+     }
+    ]
+   }
+  ]
+ },
+ "parted": {}
+}

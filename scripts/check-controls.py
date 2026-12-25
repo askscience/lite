@@ -45,6 +45,7 @@ REVIEWED = {
     ("apps/capture/src/widget.rs", "paint_surf", "button"): "the placeholder of a thumbnail",
     ("apps/editor/src/view.rs", "paint_empty", "name"): "lite-ui's Empty, then the recent files",
     ("apps/files/src/view.rs", "paint_look", "empty"): "over the dark ground of a preview",
+    ("apps/installer/src/view.rs", "paint_progress", "name"): "lite-ui's progress, then the list of stages",
     ("apps/mail/src/rail.rs", "paint_rail", "button"): "the pill at the end of the folders",
     ("apps/mail/src/reader.rs", "paint_reader", "button"): "a banner and the attachments",
     ("apps/music/src/bar.rs", "paint_progress", "name"): "places lite-ui's progress and slider",

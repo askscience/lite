@@ -1,0 +1,12 @@
+{
+  "releases": [
+    {
+      "version": "0.1.0",
+      "date": "2026-12-25",
+      "changes": {
+        "en": ["First version: puts Lite on a disk from the live USB stick, on the whole disk, in free space or in one partition."],
+        "it": ["Prima versione: mette Lite su un disco dalla chiavetta USB, su tutto il disco, nello spazio libero o in una sola partizione."]
+      }
+    }
+  ]
+}

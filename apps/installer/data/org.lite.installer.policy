@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- lite-installer starts its root helper with pkexec (apps/installer/README.md).
+     The live image lets its own user do it without a password. -->
+<policyconfig>
+  <vendor>Lite</vendor>
+  <vendor_url>https://askscience.github.io/lite-packages/</vendor_url>
+  <action id="org.lite.installer.install">
+    <description>Install Lite on a disk</description>
+    <message>Installing Lite changes the disk and needs your password</message>
+    <icon_name>lite-installer</icon_name>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/lite-installer-helper</annotate>
+  </action>
+</policyconfig>

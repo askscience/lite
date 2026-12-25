@@ -1322,3 +1322,17 @@ lite-oorbit [show] | --widgets | --import [SHINY_DB]
 - Files: `~/.local/share/lite/happywalk/save.json`;
   `~/.local/share/lite/oorbit/` (`planet.json`, `prefs.json`, the engine's own
   cache in `engine/`).
+
+## lite-installer
+
+Puts Lite on a disk from the live USB stick: language and keyboard, disk (the
+whole disk, free space or one partition, with the disk drawn before and
+after), account, the system version on a T2 Mac, review, progress. A root
+helper started with pkexec does the writing. Debian only, on hold until the
+live image exists and it has installed on real machines
+(`apps/installer/README.md`).
+
+```sh
+lite-installer                       # in the live session
+lite-installer simulate pc           # a made-up computer, nothing written
+```

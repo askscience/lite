@@ -22,7 +22,8 @@ DIR/<name>-<version>-<format>.tar.gz, their dependencies the lines of
 DIR/<name>-<version>-<format>.depends (names that format resolves). A package
 whose packages.toml entry has `formats` exists in those only.
 
-A `server = true` package runs without a desktop: lite-desktop does not bring it, it
+An `iso = true` package goes in the live image only: lite-desktop does not bring
+it. A `server = true` package runs without a desktop: lite-desktop does not bring it, it
 gets none of the defaults, and packaging/service-*.sh restart and stop its service.
 """
 
@@ -223,7 +224,7 @@ def main():
     if unknown:
         die(f"packages.toml names packages that do not exist: {', '.join(sorted(unknown))}")
     everything = apps + extras + ["lite-session", "lite-icons"]
-    desktop = [n for n in everything if not pkgs.get(n, {}).get("server")]
+    desktop = [n for n in everything if not pkgs.get(n, {}).get("server") and not pkgs.get(n, {}).get("iso")]
 
     epoch = os.environ.get("SOURCE_DATE_EPOCH") or subprocess.run(
         ["git", "-C", str(ROOT), "log", "-1", "--format=%ct"], capture_output=True, text=True
@@ -234,6 +235,8 @@ def main():
     names = args.only or everything + ["lite-archive-keyring", "lite-desktop"]
     for name in (n for n in names if n not in PER_FORMAT):
         p = pkgs.get(name, {})
+        if p.get("formats") and args.format not in p["formats"]:
+            continue
         version, desc = source_of(name)
         version = p.get("version", version)
         if not version:

@@ -84,9 +84,9 @@ def main():
         return
     there = published(args.published)
     only = list(apps)
-    # What lite-desktop pulls in: every app but servers and the per-distribution ones.
+    # What lite-desktop pulls in: every app but servers, what goes in the live image only and the per-distribution ones.
     desktop = {f"lite-{p.parent.name}" for p in (ROOT / "apps").glob("*/Cargo.toml")} - {a for a, k in KINDS.items() if k != "voice"}
-    desktop = {a for a in desktop if not packages.get(a, {}).get("hold") and not packages.get(a, {}).get("server")}
+    desktop = {a for a in desktop if not any(packages.get(a, {}).get(k) for k in ("hold", "server", "iso"))}
     new = [a for a in apps if a not in there and a in desktop]
     if new:
         missing = sorted(desktop - set(there) - set(apps))

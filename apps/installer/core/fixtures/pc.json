@@ -1,0 +1,172 @@
+{
+ "hardware": {
+  "vendor": "Acme",
+  "product": "Laptop 14",
+  "board": "A14",
+  "uefi": true,
+  "live_medium": "/dev/sdb1"
+ },
+ "lsblk": {
+  "blockdevices": [
+   {
+    "name": "nvme0n1",
+    "path": "/dev/nvme0n1",
+    "type": "disk",
+    "size": 512110190592,
+    "model": "Samsung SSD 980 500GB",
+    "serial": "S64DNF0R",
+    "tran": "nvme",
+    "rm": false,
+    "ro": false,
+    "mountpoints": [],
+    "fstype": "",
+    "pttype": "gpt",
+    "children": [
+     {
+      "name": "nvme0n1p1",
+      "path": "/dev/nvme0n1p1",
+      "type": "part",
+      "size": 536870912,
+      "rm": false,
+      "ro": false,
+      "mountpoints": [],
+      "fstype": "vfat",
+      "pttype": "gpt",
+      "partuuid": "00001-nvme0n1p1",
+      "uuid": "fs-nvme0n1p1",
+      "label": "",
+      "parttypename": "EFI System",
+      "partflags": "boot,esp"
+     },
+     {
+      "name": "nvme0n1p2",
+      "path": "/dev/nvme0n1p2",
+      "type": "part",
+      "size": 16777216,
+      "rm": false,
+      "ro": false,
+      "mountpoints": [],
+      "fstype": "",
+      "pttype": "gpt",
+      "partuuid": "00002-nvme0n1p2",
+      "uuid": "",
+      "label": "",
+      "parttypename": "Microsoft reserved",
+      "partflags": "msftres"
+     },
+     {
+      "name": "nvme0n1p3",
+      "path": "/dev/nvme0n1p3",
+      "type": "part",
+      "size": 214748364800,
+      "rm": false,
+      "ro": false,
+      "mountpoints": [],
+      "fstype": "ntfs",
+      "pttype": "gpt",
+      "partuuid": "00003-nvme0n1p3",
+      "uuid": "fs-nvme0n1p3",
+      "label": "Windows",
+      "parttypename": "Microsoft basic data",
+      "partflags": ""
+     },
+     {
+      "name": "nvme0n1p4",
+      "path": "/dev/nvme0n1p4",
+      "type": "part",
+      "size": 107374182400,
+      "rm": false,
+      "ro": false,
+      "mountpoints": [],
+      "fstype": "ext4",
+      "pttype": "gpt",
+      "partuuid": "00004-nvme0n1p4",
+      "uuid": "fs-nvme0n1p4",
+      "label": "",
+      "parttypename": "Linux filesystem",
+      "partflags": ""
+     }
+    ]
+   },
+   {
+    "name": "sda",
+    "path": "/dev/sda",
+    "type": "disk",
+    "size": 1000204886016,
+    "model": "WDC WD10EZEX",
+    "serial": "WD-WCC6Y",
+    "tran": "sata",
+    "rm": false,
+    "ro": false,
+    "mountpoints": [],
+    "fstype": "",
+    "pttype": "gpt",
+    "children": [
+     {
+      "name": "sda1",
+      "path": "/dev/sda1",
+      "type": "part",
+      "size": 1000202788864,
+      "rm": false,
+      "ro": false,
+      "mountpoints": [],
+      "fstype": "ext4",
+      "pttype": "gpt",
+      "partuuid": "00001-sda1",
+      "uuid": "fs-sda1",
+      "label": "data",
+      "parttypename": "Linux filesystem",
+      "partflags": ""
+     }
+    ]
+   },
+   {
+    "name": "sdb",
+    "path": "/dev/sdb",
+    "type": "disk",
+    "size": 32000000000,
+    "model": "Cruzer Blade",
+    "serial": "4C5300012",
+    "tran": "usb",
+    "rm": true,
+    "ro": false,
+    "mountpoints": [],
+    "fstype": "",
+    "pttype": "dos",
+    "children": [
+     {
+      "name": "sdb1",
+      "path": "/dev/sdb1",
+      "type": "part",
+      "size": 3221225472,
+      "rm": false,
+      "ro": false,
+      "mountpoints": [
+       "/run/live/medium"
+      ],
+      "fstype": "iso9660",
+      "pttype": "gpt",
+      "partuuid": "00001-sdb1",
+      "uuid": "fs-sdb1",
+      "label": "",
+      "parttypename": "Basic data",
+      "partflags": ""
+     }
+    ]
+   },
+   {
+    "name": "zram0",
+    "path": "/dev/zram0",
+    "type": "disk",
+    "size": 4294967296,
+    "mountpoints": [
+     "[SWAP]"
+    ]
+   }
+  ]
+ },
+ "parted": {
+  "/dev/nvme0n1": "BYT;\n/dev/nvme0n1:512110190592B:scsi:512:512:gpt:Disk:;\n1:1048576B:537919487B:536870912B:::;\n2:537919488B:554696703B:16777216B:::;\n3:554696704B:215303061503B:214748364800B:::;\n4:215303061504B:322677243903B:107374182400B:::;\n1:322677243904B:512109142015B:189431898112B:free;\n",
+  "/dev/sda": "BYT;\n/dev/sda:1000204886016B:scsi:512:512:gpt:Disk:;\n1:1048576B:1000203837439B:1000202788864B:::;\n"
+ }
+}

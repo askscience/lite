@@ -29,6 +29,7 @@ lite/                    Cargo workspace
 │   ├── clipboard/   lite-clipboard    the clipboard's history
 │   ├── sync/        lite-sync         settings, themes, AI services and the browser the same on one's computers (core/ = all but the network, net/ = the network; sync.md)
 │   ├── sync-server/ lite-sync-server  keeps the sealed documents, without a desktop (sync-server.md)
+│   ├── installer/   lite-installer    puts Lite on a disk from the live USB stick (core/ = plan, probe, engine, helper protocol)
 │   ├── settings/    lite-settings     the settings window
 │   ├── chat/        lite-chat         chat with OpenAI-compatible services
 │   ├── theme/       lite-theme        the theme editor

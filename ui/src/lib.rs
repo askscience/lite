@@ -102,6 +102,7 @@ pub mod data;
 pub mod datepicker;
 pub mod dial;
 pub mod dialog;
+pub mod diskmap;
 pub mod dnd;
 pub mod edges;
 pub mod editorial;

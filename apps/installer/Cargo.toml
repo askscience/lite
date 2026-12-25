@@ -1,0 +1,19 @@
+[package]
+name = "lite-installer"
+version = "0.1.0"
+edition = "2021"
+description = "Installer: put Lite on a disk from the live USB stick"
+license = "GPL-3.0-only"
+
+[[bin]]
+name = "lite-installer"
+path = "src/main.rs"
+
+[[bin]]
+name = "lite-installer-helper"
+path = "src/helper.rs"
+
+[dependencies]
+lite-ui = { path = "../../ui", version = "0.1.0" }
+lite-core = { path = "../../core", version = "0.1.0" }
+lite-installer-core = { path = "core", version = "0.1.0" }
