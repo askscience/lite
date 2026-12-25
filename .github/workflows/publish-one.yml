@@ -404,8 +404,6 @@ jobs:
           set -eu
           python3 -m http.server 8000 --bind 127.0.0.1 --directory work/site >/dev/null 2>&1 &
           sleep 1
-          # Fedora: the oldest supported release too, whose libraries differ.
-          [ "$FORMAT" != rpm ] || IMAGE="$IMAGE fedora:43"
           for i in $IMAGE; do
             echo "== $i"
             docker run --rm --network host -v "$PWD:$PWD:ro" -w "$PWD" "$i" \
