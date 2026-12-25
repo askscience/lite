@@ -129,10 +129,15 @@ public:
     int id() const { return id_; }
     // Hidden by Qt (a click outside a menu), not by Rust.
     bool hiding_by_us = false;
+    // The toolbar: what Rust is to draw again, while the whole of it is shown again.
+    void stale(const QRect &r) { stale_ |= r; }
 
 protected:
     void paintEvent(QPaintEvent *e) override {
-        const QRect r = e->rect();
+        // The toolbar is shown whole and drawn only where it changed: its buffer is kept.
+        const QRect shown = e->rect();
+        const QRect r = stale_.isNull() ? shown : stale_;
+        stale_ = QRect();
         const double s = devicePixelRatioF();
         int dw = 0, dh = 0, stride = 0;
         const uint8_t *px = lb_paint(id_, width(), height(), s, r.x(), r.y(), r.width(), r.height(), &dw, &dh, &stride);
@@ -142,8 +147,8 @@ protected:
         QPainter p(this);
         // The toolbar's corners may be see-through (rounded over the frame's shadow).
         if (testAttribute(Qt::WA_TranslucentBackground) || id_ == LB_CHROME) p.setCompositionMode(QPainter::CompositionMode_Source);
-        const QRectF src(r.x() * s, r.y() * s, r.width() * s, r.height() * s);
-        p.drawImage(QRectF(r), img, src);
+        const QRectF src(shown.x() * s, shown.y() * s, shown.width() * s, shown.height() * s);
+        p.drawImage(QRectF(shown), img, src);
     }
     void mouseMoveEvent(QMouseEvent *e) override { lb_pointer(id_, LB_MOTION, e->position().x(), e->position().y(), 0); }
     void mousePressEvent(QMouseEvent *e) override {
@@ -188,6 +193,7 @@ protected:
 
 private:
     int id_;
+    QRect stale_;
 };
 
 // ---------------------------------------------------------------- the window
@@ -261,6 +267,7 @@ public:
         lb_fit_window(want_w, want_h, out.width(), out.height(), &w, &h);
         if (first || w < width() || h < height()) resize(w, h);
     }
+    void repaint_toolbar();
     void frame_changed() {
         tile_ = QImage();
         update();
@@ -274,6 +281,7 @@ protected:
     void changeEvent(QEvent *e) override {
         QWidget::changeEvent(e);
         if (e->type() == QEvent::WindowStateChange) apply_frame();
+        if (e->type() == QEvent::ActivationChange) repaint_toolbar();
     }
     void closeEvent(QCloseEvent *e) override {
         lb_closing();
@@ -652,6 +660,10 @@ protected:
 
 } // namespace
 
+void Window::repaint_toolbar() {
+    if (g->chrome) g->chrome->update();
+}
+
 // ---------------------------------------------------------------- C interface
 
 extern "C" {
@@ -663,6 +675,13 @@ void lbh_update(int surface, double x, double y, double w, double h) {
     }
     LiteSurface *s = surface == LB_CHROME ? g->chrome : surface == LB_HOME ? g->home : surface == LB_POPUP ? g->popup : g->status;
     if (!s || !s->isVisible()) return;
+    // The toolbar can lose what it showed (seen black until the window was resized),
+    // and Qt then shows again only what is asked: always ask for all of it.
+    if (surface == LB_CHROME) {
+        s->stale(w <= 0 || h <= 0 ? s->rect() : QRectF(x, y, w, h).toAlignedRect().adjusted(-1, -1, 1, 1));
+        s->update();
+        return;
+    }
     if (w <= 0 || h <= 0) {
         s->update();
         return;
@@ -690,6 +709,8 @@ void lbh_view_show(int64_t id) {
     QWidget *w = id < 0 ? static_cast<QWidget *>(g->home) : view(uint32_t(id));
     if (!w) w = g->home;
     g->stack->setCurrentWidget(w);
+    // A page coming on screen is one of the times the toolbar goes black.
+    QTimer::singleShot(200, g->chrome, [] { g->chrome->update(); });
 }
 
 void lbh_view_load(uint32_t id, const char *url) {
