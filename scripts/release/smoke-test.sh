@@ -148,7 +148,9 @@ deb)
     apt-get update -qq 2>"$T/up.err"; cat "$T/up.err"
     grep -q '^[WE]:' "$T/up.err" && fail "apt-get update warned"
     # 2. Every dependency, recommendation and suggestion resolves to a real package.
-    missing=$(for p in $(apt-cache pkgnames lite-); do apt-cache depends "$p"; done | grep -E '^ +[A-Za-z|]+: <' || true)
+    # The one virtual name there is: the build of the shared lite-ui that apps were made for.
+    abi=$(apt-cache show --no-all-versions lite-ui 2>/dev/null | sed -n 's/^Provides: *\(lite-ui-abi-[0-9a-f]*\).*/\1/p')
+    missing=$(for p in $(apt-cache pkgnames lite-); do apt-cache depends "$p"; done | grep -E '^ +[A-Za-z|]+: <' | grep -vF "<${abi:-no-shared-lite-ui}>" || true)
     [ -z "$missing" ] || { echo "$missing"; fail "names that are not Debian packages"; }
     ok "every dependency name exists in Debian"
     apt-get install -y -qq --no-install-recommends lite-sync-server >/dev/null
