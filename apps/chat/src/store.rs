@@ -77,6 +77,14 @@ impl Row {
         Row { data, ..Row::new(kind, "") }
     }
 
+    /// What it says, else the names of its files.
+    fn words(&self) -> String {
+        if !self.text.trim().is_empty() {
+            return self.text.clone();
+        }
+        crate::attach::paths(&self.data).iter().map(|p| crate::attach::name(p)).collect::<Vec<_>>().join(", ")
+    }
+
     pub(crate) fn to_json(&self) -> Value {
         let mut v = json!({ "role": self.kind.name() });
         if !self.text.is_empty() {
@@ -183,8 +191,8 @@ impl Conversation {
 
     /// The preview in the list: the last thing said.
     pub fn preview(&self) -> String {
-        let last = self.rows.iter().rev().find(|r| matches!(r.kind, Kind::User | Kind::Assistant) && !r.text.trim().is_empty());
-        let s = last.map(|r| r.text.as_str()).unwrap_or("");
+        let last = self.rows.iter().rev().filter(|r| matches!(r.kind, Kind::User | Kind::Assistant)).map(Row::words).find(|w| !w.trim().is_empty());
+        let s = last.unwrap_or_default();
         let one: String = s.split_whitespace().collect::<Vec<_>>().join(" ");
         one.chars().take(90).collect()
     }
@@ -206,7 +214,7 @@ impl Conversation {
         if !self.title.trim().is_empty() {
             return self.title.clone();
         }
-        let first = self.rows.iter().find(|r| r.kind == Kind::User).map(|r| r.text.as_str()).unwrap_or("");
+        let first = self.rows.iter().find(|r| r.kind == Kind::User).map(Row::words).unwrap_or_default();
         let one: String = first.split_whitespace().collect::<Vec<_>>().join(" ");
         if one.chars().count() > 48 {
             format!("{}…", one.chars().take(47).collect::<String>().trim_end())

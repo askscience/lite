@@ -7,6 +7,8 @@
 
 use serde_json::Value;
 
+/// What one attached picture is counted as.
+const PICTURE_TOKENS: usize = 1_500;
 /// The share of the window a request may fill; the rest is the answer's.
 const PROMPT_SHARE: f64 = 0.80;
 /// Above this share of the window a chat is summarized.
@@ -47,7 +49,9 @@ fn role(m: &Value) -> &str {
 
 pub fn message_tokens(m: &Value) -> usize {
     let calls = m.get("tool_calls").map(|c| estimate_tokens(&c.to_string())).unwrap_or(0);
-    estimate_tokens(content(m)) + calls + 4
+    // A picture costs a thousand tokens or two, whatever its file.
+    let pictures = crate::attach::paths(m).iter().filter(|p| crate::attach::is_picture(p)).count();
+    estimate_tokens(content(m)) + calls + 4 + pictures * PICTURE_TOKENS
 }
 
 pub fn estimate_messages(ms: &[Value]) -> usize {

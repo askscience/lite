@@ -20,6 +20,7 @@ A response entry:
   calls                [{"name": ..., "args": {...} or "raw text"}]: native calls
   status, error        an HTTP error with an OpenAI-style message
   refuse_extras        answer 400 while the body carries optional fields
+  refuse_images        answer 400 while a message carries a picture
   delay, chunk_delay   seconds before the first byte, between pieces
 """
 
@@ -67,6 +68,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         n = int(self.headers.get("Content-Length", "0"))
         body = json.loads(self.rfile.read(n) or b"{}")
+        if not self.path.endswith("/chat/completions"):
+            return self.send_json(404, {"error": {"message": "not found"}})
         with lock:
             with open(log_path, "a", encoding="utf-8") as f:
                 f.write(json.dumps(body) + "\n")
@@ -74,6 +77,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.answer(body, {"text": script.get("quick", "Test chat")})
         with lock:
             entry = responses.pop(0) if responses else {"text": "OK."}
+        if entry.get("refuse_images") and any(isinstance(m.get("content"), list) for m in body.get("messages", [])):
+            with lock:
+                responses.insert(0, entry)
+            return self.send_json(400, {"error": {"message": "this model does not support image input"}})
         if entry.get("refuse_extras") and any(k in body for k in EXTRAS):
             with lock:
                 responses.insert(0, entry)

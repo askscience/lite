@@ -1,0 +1,16 @@
+{
+  "releases": [
+    {
+      "version": "0.3.1",
+      "date": "2026-12-25",
+      "changes": {
+        "en": [
+          "The file chooser shows thumbnails of pictures and PDFs, and a preview of the selected file."
+        ],
+        "it": [
+          "La scelta dei file mostra le miniature di immagini e PDF e un'anteprima del file selezionato."
+        ]
+      }
+    }
+  ]
+}

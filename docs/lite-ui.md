@@ -39,6 +39,8 @@ a new program can use it without lite-core.
 | `edges` | the sides and corners of a window that resize it: `at` (which one is at a point), run by the runtime for every window ([Windows](#windows)) |
 | `dialog` | `Confirm`; `Prompt` (a message and a text field); `Form` (labelled text, password, switch and choice fields); `place`, `frame`, `body`, `buttons` for any modal dialog |
 | `filechooser` | `FileChooser`: open one or more files, save under a name (overwrite question), choose a folder, drawn inside the app's window; places, recent locations, drives, crumbs, a virtualized list, type filters, new folder, hidden files; a sheet under 700 px. `model`: the listing order, filters, crumbs, selection and save checks without a display; `folder_icon`, `file_icon` (shared with Files) |
+| `thumbs` | `Thumbs`: small pictures of files made on one worker thread and kept (24 MB): pictures cut or fitted, turned by their EXIF orientation, a PDF's first page (`pdftoppm`, when installed), a text file's first lines; `dimensions`, `contain` |
+| `attachments` | files that go with a message: `paint` draws a tile or a card with a remove button, `flow` lays them out in rows |
 | `autocomplete` | `Autocomplete`: the suggestions list under a text field (a combobox: Mail's recipients); the owner looks up and hands over `Suggestion`s (title, second line, avatar initials) |
 | `clipboard` | `Clipboard`: copy and paste through wlr-data-control on a second connection |
 | `dnd` | files dragged from and to other programs (`wl_data_device`): `App::takes_drops`, `drag_over`, `dropped`; `Cx::drag_files` starts a drag |
@@ -1517,7 +1519,10 @@ A file chooser drawn inside the app's own window (LiteAura's `filePicker.js`):
 a card over a veil, or a sheet filling the window under 700 px (the places
 move into a menu then). It lists with `std::fs` (folders first, natural
 case-insensitive order, hidden names with Ctrl+H) and paints only the visible
-rows. Its strings are built in for the 26 languages (`ui/i18n/filechooser`,
+rows. Pictures and PDFs have a thumbnail in their row, and when a file is to be
+opened the selected one is shown large with its size (or a text file's first
+lines): at the side of the list, or above the buttons in a sheet. `animating`
+stays true while thumbnails are made, so the app ticks it. Its strings are built in for the 26 languages (`ui/i18n/filechooser`,
 keys `files.picker*`, LiteAura's where they exist).
 
 ```rust

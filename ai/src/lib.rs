@@ -55,6 +55,7 @@ pub mod profiles;
 pub mod qwen_tts;
 pub mod strata;
 pub mod url;
+pub mod vision;
 
 #[cfg(test)]
 mod testing;

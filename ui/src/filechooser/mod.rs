@@ -5,7 +5,9 @@
 //! only the visible rows painted), a type selector, Ctrl+H for hidden files,
 //! a new-folder button, and an overwrite question before replacing a file.
 //! Under 700 px it fills the window like a sheet and the places move into a
-//! menu.
+//! menu. Pictures and PDFs show a thumbnail in their row, and when a file is to
+//! be opened the selected one is shown large: at the side, or above the buttons
+//! in a sheet ([`crate::thumbs`] makes them off the UI thread).
 //!
 //! The app keeps the chooser while it is open, hands it its size, pointer,
 //! keys, pastes and ticks, paints it last, and acts on what it returns:
@@ -57,6 +59,7 @@ use crate::menu::{Menu, Select};
 use crate::overlay::veil;
 use crate::scroll::Scroll;
 use crate::text::{Text, Weight};
+use crate::thumbs::{self, Fit, Thumb, Thumbs, Want};
 use crate::{theme, widgets};
 
 // ---------- Strings ----------
@@ -190,6 +193,11 @@ const SIDE_ROW: f32 = 34.0;
 const SIDE_HEAD: f32 = 30.0;
 const ROW_WIDE: f32 = 34.0;
 const ROW_COMPACT: f32 = 46.0;
+/// Rows of a folder with pictures.
+const ROW_PICTURE: f32 = 42.0;
+/// The preview at the side, and the one above the buttons of a sheet.
+const PREVIEW_W: f32 = 250.0;
+const PREVIEW_H: f32 = 160.0;
 const BTN: f32 = 32.0;
 const CRUMB_SEP: f32 = 14.0;
 const CRUMB_ELL: f32 = 26.0;
@@ -252,11 +260,14 @@ struct Lay {
     /// Sidebar rows in content coordinates: y, height, the place (`None`: a heading of section `.3`).
     side_rows: Vec<(f32, f32, Option<usize>, u8)>,
     list: R,
+    body_top: f32,
     row_h: f32,
     foot: R,
     summary: Option<R>,
     name: Option<R>,
     filter: Option<R>,
+    /// Where the selected file is shown.
+    preview: Option<R>,
     cancel: R,
     ok: R,
 }
@@ -298,6 +309,8 @@ pub struct FileChooser {
     typed: String,
     typed_at: Instant,
     pointer: (f32, f32),
+    /// Makes the thumbnails; none when choosing a folder.
+    thumbs: Option<Thumbs>,
 }
 
 fn home_dir() -> PathBuf {
@@ -390,7 +403,11 @@ impl FileChooser {
             typed: String::new(),
             typed_at: Instant::now(),
             pointer: (-1.0, -1.0),
+            thumbs: None,
         };
+        if !fc.folders_only() {
+            fc.thumbs = Thumbs::new().ok();
+        }
         fc.build_places();
         fc.go(&dir);
         fc
@@ -478,8 +495,38 @@ impl FileChooser {
         self.layout_scroll();
     }
 
+    /// Whether the folder has files a thumbnail stands for.
+    fn has_pictures(&self) -> bool {
+        self.entries.iter().any(|e| !e.dir && matches!(thumbs::kind(&e.name), Some(thumbs::Kind::Picture | thumbs::Kind::Pdf)))
+    }
+
+    fn has_previews(&self) -> bool {
+        self.entries.iter().any(|e| !e.dir && thumbs::kind(&e.name).is_some())
+    }
+
+    /// The list's height and the preview follow what the folder holds.
     fn layout_scroll(&mut self) {
-        let l = &self.lay;
+        let pictures = self.has_pictures();
+        let previews = matches!(self.mode, Mode::Open { .. }) && self.has_previews();
+        let l = &mut self.lay;
+        if l.win.0 <= 0.0 {
+            return;
+        }
+        l.row_h = if l.sheet { ROW_COMPACT } else if pictures { ROW_PICTURE } else { ROW_WIDE };
+        let (cx, _, cw, _) = l.card;
+        let top = l.body_top;
+        let mut list = if l.sheet { (cx, top, cw, (l.foot.1 - top).max(0.0)) } else { (cx + SIDE_W + 9.0, top, cw - SIDE_W - 9.0, (l.foot.1 - top).max(0.0)) };
+        l.preview = None;
+        if previews {
+            if !l.sheet && list.2 >= PREVIEW_W + 340.0 {
+                list.2 -= PREVIEW_W;
+                l.preview = Some((list.0 + list.2, list.1, PREVIEW_W, list.3));
+            } else if pictures && list.3 >= PREVIEW_H + 4.0 * ROW_COMPACT {
+                list.3 -= PREVIEW_H;
+                l.preview = Some((list.0, list.1 + list.3, list.2, PREVIEW_H));
+            }
+        }
+        l.list = list;
         self.scroll.layout(self.entries.len() as f32 * l.row_h, l.list.3);
     }
 
@@ -500,7 +547,8 @@ impl FileChooser {
     /// Places everything in a `w`×`h` window. Call when the window changes size.
     pub fn layout(&mut self, text: &Text, w: f32, h: f32) {
         let sheet = is_compact(w) || h < 440.0;
-        let card = if sheet { (0.0, 0.0, w, h) } else { dialog::place((w, h), 820.0, 560.0) };
+        let wide = if matches!(self.mode, Mode::Open { .. }) { 1040.0 } else { 820.0 };
+        let card = if sheet { (0.0, 0.0, w, h) } else { dialog::place((w, h), wide, 600.0) };
         let mut l = Lay { win: (w, h), sheet, card, row_h: if sheet { ROW_COMPACT } else { ROW_WIDE }, ..Lay::default() };
         let (cx, cy, cw, ch) = card;
         l.close = (cx + cw - 12.0 - BTN, cy + (TITLE_H - BTN) / 2.0, BTN, BTN);
@@ -552,12 +600,10 @@ impl FileChooser {
         // Body.
         let top = cy + TITLE_H + PATH_H;
         let bottom = l.foot.1;
-        if sheet {
-            l.list = (cx, top, cw, (bottom - top).max(0.0));
-        } else {
+        l.body_top = top;
+        if !sheet {
             let side = (cx + 8.0, top + 6.0, SIDE_W - 8.0, (bottom - top - 12.0).max(0.0));
             l.side = Some(side);
-            l.list = (cx + SIDE_W + 9.0, top, cw - SIDE_W - 9.0, (bottom - top).max(0.0));
             let mut y = 0.0;
             let mut section = 0u8;
             for (i, p) in self.places.iter().enumerate() {
@@ -1185,6 +1231,10 @@ impl FileChooser {
                 area = Some(area.map_or(r, |a| union(a, r)));
             }
         }
+        if self.thumbs.as_mut().is_some_and(Thumbs::take) {
+            let r = self.lay.preview.map_or(self.lay.list, |p| union(self.lay.list, p));
+            area = Some(area.map_or(r, |a| union(a, r)));
+        }
         match area {
             Some(r) => Event::Repaint(Some(r)),
             None => Event::None,
@@ -1193,7 +1243,7 @@ impl FileChooser {
 
     /// Whether [`FileChooser::tick`] still has work: the app keeps frames coming.
     pub fn animating(&self) -> bool {
-        self.fx_live || self.scroll.running() || self.side_scroll.running()
+        self.fx_live || self.scroll.running() || self.side_scroll.running() || self.thumbs.as_ref().is_some_and(Thumbs::pending)
     }
 
     // ---------- Painting ----------
@@ -1291,6 +1341,9 @@ impl FileChooser {
             self.side_scroll.paint_bar(cv, side);
         }
         self.paint_list(cv, text, &l);
+        if let Some(r) = l.preview {
+            self.paint_preview(cv, text, r, l.sheet || r.2 != PREVIEW_W);
+        }
         // Footer.
         fill_rect(cv, cx, l.foot.1, cw, 1.0, sep);
         if let Some(r) = l.summary {
@@ -1353,6 +1406,74 @@ impl FileChooser {
         }
     }
 
+    /// The selected file, large: its picture or first lines, its name and size.
+    fn paint_preview(&mut self, cv: &mut Canvas, text: &mut Text, r: R, below: bool) {
+        if !cv.visible(r.0, r.1, r.2, r.3) {
+            return;
+        }
+        let th = theme::current();
+        let (fg, muted, faint, sep) = (th.color("palette.text"), th.color("palette.muted"), th.color("palette.faint"), th.color("control.separator"));
+        if below {
+            fill_rect(cv, r.0, r.1, r.2, 1.0, sep);
+        } else {
+            fill_rect(cv, r.0, r.1, 1.0, r.3, sep);
+        }
+        let selected = self.sel.cursor.filter(|&c| self.sel.is(c)).or_else(|| self.sel.indices().next());
+        let Some(e) = selected.and_then(|i| self.entries.get(i)).filter(|e| !e.dir) else { return };
+        let inner = (r.0 + 14.0, r.1 + 12.0, (r.2 - 28.0).max(0.0), (r.3 - 24.0).max(0.0));
+        // Below the list the words stand beside the picture, at the side under it.
+        let (pic, mut words) = if below {
+            let pw = (inner.2 * 0.45).round();
+            ((inner.0, inner.1, pw, inner.3), (inner.0 + pw + 12.0, inner.1 + inner.3 / 2.0 - 14.0, inner.2 - pw - 12.0))
+        } else {
+            let ph = (inner.3 - 52.0).clamp(0.0, inner.2 * 1.25);
+            ((inner.0, inner.1, inner.2, ph), (inner.0, inner.1 + ph + 10.0, inner.2))
+        };
+        let scale = cv.scale();
+        let kind = thumbs::kind(&e.name);
+        let want = kind.map(|_| Want {
+            path: self.dir.join(&e.name),
+            stamp: (e.modified, e.size),
+            w: (pic.2 * scale).round() as u32,
+            h: (pic.3 * scale).round() as u32,
+            fit: Fit::Contain,
+            radius: (8.0 * scale) as u32,
+        });
+        let made = want.and_then(|w| self.thumbs.as_mut()?.get(&w));
+        let mut size = model::human_size(e.size);
+        match made.as_deref() {
+            Some(Thumb::Picture(pm, natural)) => {
+                let (w, h) = (pm.width() as f32 / scale, pm.height() as f32 / scale);
+                // At the side the words stay close under the picture.
+                let top = if below { (pic.1 + (pic.3 - h) / 2.0).round() } else { pic.1 };
+                crate::image::blend_scaled(cv, pm.as_ref(), ((pic.0 + (pic.2 - w) / 2.0).round(), top, w, h), 1.0);
+                if !below {
+                    words.1 = pic.1 + h + 10.0;
+                }
+                if natural.0 > 0 {
+                    size = format!("{} × {} · {size}", natural.0, natural.1);
+                }
+            }
+            Some(Thumb::Text(lines)) => {
+                fill_rrect(cv, pic.0, pic.1, pic.2, pic.3, 8.0, th.color("palette.tone"));
+                clipped(cv, (pic.0 + 8.0, pic.1 + 6.0, (pic.2 - 16.0).max(0.0), (pic.3 - 12.0).max(0.0)), |cv| {
+                    for (k, line) in lines.iter().enumerate() {
+                        let y = pic.1 + 18.0 + k as f32 * 15.0;
+                        if y > pic.1 + pic.3 {
+                            break;
+                        }
+                        text.draw(cv, line, pic.0 + 8.0, y, 11.0, Weight::Regular, muted);
+                    }
+                });
+            }
+            None => {
+                icon::draw(cv, file_icon(&e.name), pic.0 + pic.2 / 2.0, pic.1 + pic.3 / 2.0, 40.0, faint);
+            }
+        }
+        text.draw_fit(cv, &e.name, words.0, (words.1 + 13.0).round(), 13.0, Weight::Medium, fg, words.2);
+        text.draw_fit(cv, &size, words.0, (words.1 + 32.0).round(), 12.0, Weight::Regular, muted, words.2);
+    }
+
     fn paint_list(&mut self, cv: &mut Canvas, text: &mut Text, l: &Lay) {
         let th = theme::current();
         let (fg, muted, faint, accent) = (th.color("palette.text"), th.color("palette.muted"), th.color("palette.faint"), th.color("palette.accent"));
@@ -1378,7 +1499,19 @@ impl FileChooser {
         let wide = body.2 >= 460.0;
         let two_lines = l.sheet;
         let selected = data::selected_fill();
-        let FileChooser { entries, meta, sel, fx, date, .. } = self;
+        let scale = cv.scale();
+        let FileChooser { entries, meta, sel, fx, date, thumbs, dir, .. } = self;
+        // The pictures of the rows on screen, asked for where missing.
+        let icon_side = if two_lines { 34.0 } else { rh - 8.0 };
+        let pictures: Vec<Option<std::rc::Rc<Thumb>>> = (first..end)
+            .map(|i| {
+                let e = &entries[i];
+                let shown = !e.dir && rh >= ROW_PICTURE && matches!(thumbs::kind(&e.name), Some(thumbs::Kind::Picture | thumbs::Kind::Pdf));
+                let px = (icon_side * scale).round() as u32;
+                let want = shown.then(|| Want { path: dir.join(&e.name), stamp: (e.modified, e.size), w: px, h: px, fit: Fit::Cover, radius: (5.0 * scale) as u32 });
+                want.and_then(|w| thumbs.as_mut()?.get(&w))
+            })
+            .collect();
         for i in first..end {
             if meta[i].is_none() {
                 let e = &entries[i];
@@ -1404,9 +1537,17 @@ impl FileChooser {
                 data::row_hover(cv, inner, fx.get(Hit::Row(i)));
                 let cy = r.1 + r.3 / 2.0;
                 let isz = if two_lines { 22.0 } else { 18.0 };
-                let (glyph, color) = if e.dir { (folder_icon(&e.name), accent) } else { (file_icon(&e.name), muted) };
-                icon::draw(cv, glyph, r.0 + 26.0, cy, isz, color);
-                let nx = r.0 + 26.0 + isz / 2.0 + 12.0;
+                // A folder with pictures keeps their column, so the names line up.
+                let column = if rh >= ROW_PICTURE && !two_lines { icon_side } else { isz };
+                let mid = r.0 + 17.0 + column / 2.0;
+                match pictures.get(i - first).and_then(|t| t.as_deref()) {
+                    Some(Thumb::Picture(pm, _)) => crate::image::blend_scaled(cv, pm.as_ref(), (mid - icon_side / 2.0, cy - icon_side / 2.0, icon_side, icon_side), 1.0),
+                    _ => {
+                        let (glyph, color) = if e.dir { (folder_icon(&e.name), accent) } else { (file_icon(&e.name), muted) };
+                        icon::draw(cv, glyph, mid, cy, isz, color);
+                    }
+                }
+                let nx = mid + column.max(isz) / 2.0 + 12.0;
                 let (size, when) = meta[i].as_ref().map(|(a, b)| (a.as_str(), b.as_str())).unwrap_or(("", ""));
                 if two_lines {
                     let line2 = match (size.is_empty(), when.is_empty()) {

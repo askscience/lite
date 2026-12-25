@@ -1,0 +1,20 @@
+{
+  "releases": [
+    {
+      "version": "0.2.1",
+      "date": "2026-12-25",
+      "changes": {
+        "en": [
+          "Attached files show as previews, both before sending and in the chat.",
+          "Models that can see pictures now receive them; every model gets the file's path.",
+          "The file chooser shows thumbnails of pictures and PDFs, and a preview of the selected file."
+        ],
+        "it": [
+          "I file allegati si vedono in anteprima, sia prima dell'invio sia nella chat.",
+          "I modelli che vedono le immagini ora le ricevono, e ogni modello ha il percorso del file.",
+          "La scelta dei file mostra le miniature di immagini e PDF e un'anteprima del file selezionato."
+        ]
+      }
+    }
+  ]
+}

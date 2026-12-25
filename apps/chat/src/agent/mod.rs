@@ -8,11 +8,13 @@
 pub mod context;
 pub mod parse;
 pub mod prompt;
+pub mod sees;
 pub mod stream;
 pub mod tools;
 
 use std::collections::{HashMap, VecDeque};
 use std::os::fd::OwnedFd;
+use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -196,6 +198,19 @@ impl Think {
     }
 }
 
+/// A message written while a turn runs.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Steer {
+    pub text: String,
+    pub files: Vec<PathBuf>,
+}
+
+impl From<&str> for Steer {
+    fn from(text: &str) -> Steer {
+        Steer { text: text.to_string(), files: Vec::new() }
+    }
+}
+
 /// Everything a turn needs, prepared by the UI thread.
 pub struct TurnInput {
     pub ep: Endpoint,
@@ -212,6 +227,8 @@ pub struct TurnInput {
     pub allow_all: bool,
     /// The user's words and the context lines.
     pub text: String,
+    /// The files that go with them.
+    pub files: Vec<PathBuf>,
     pub context: String,
     /// The question was spoken and the answer will be read aloud: nothing is
     /// asked with a card, the assistant asks aloud.
@@ -245,7 +262,7 @@ struct Turn<'a> {
     out: &'a Outbox,
     ctl: &'a Receiver<Ctl>,
     cancel: &'a Cancel,
-    steer: &'a Mutex<VecDeque<String>>,
+    steer: &'a Mutex<VecDeque<Steer>>,
     pool: &'a SharedPool,
     tb: Toolbox,
     entries: Vec<AppEntry>,
@@ -261,6 +278,9 @@ struct Turn<'a> {
     stopped: bool,
     /// What the user saw of an answer that was stopped.
     partial: String,
+    /// Whether the model is given pictures; found out at the first request
+    /// that has one.
+    see: Option<bool>,
     /// A call parked for the user's spoken answer.
     parked: Option<(String, Value)>,
     asked_aloud: bool,
@@ -270,7 +290,7 @@ struct Turn<'a> {
 
 /// Runs one turn to its end and sends [`Ev::Done`]. Afterwards, on the same
 /// thread, the title of a new chat and a summary when the chat got long.
-pub fn run(mut inp: TurnInput, out: Outbox, ctl: Receiver<Ctl>, cancel: Cancel, steer: Arc<Mutex<VecDeque<String>>>, pool: SharedPool) {
+pub fn run(mut inp: TurnInput, out: Outbox, ctl: Receiver<Ctl>, cancel: Cancel, steer: Arc<Mutex<VecDeque<Steer>>>, pool: SharedPool) {
     let (entries, labels) = inp.catalog.take().unwrap_or_else(|| discover(&inp.lang));
     let first = inp.log.is_empty() && inp.summary.is_empty();
     let conversation = inp.conversation.clone();
@@ -293,6 +313,7 @@ pub fn run(mut inp: TurnInput, out: Outbox, ctl: Receiver<Ctl>, cancel: Cancel, 
         thinking: String::new(),
         next_ask: 1,
         stopped: false,
+        see: None,
         partial: String::new(),
         parked: None,
         asked_aloud: false,
@@ -449,7 +470,16 @@ impl Turn<'_> {
                 Outcome::Stopped => self.stopped = true,
             }
         }
-        log.push(msg("user", question));
+        let files = std::mem::take(&mut self.inp.files);
+        if !files.is_empty() {
+            question.push_str("\n\n");
+            question.push_str(&crate::attach::note(&files));
+        }
+        let mut first = msg("user", question);
+        if !files.is_empty() {
+            first[crate::attach::KEY] = crate::attach::to_json(&files);
+        }
+        log.push(first);
         // A server on this machine that Lite starts when asked (lite_ai::launch):
         // started now if it is down, and not stopped for idleness while the
         // turn runs. A remote service is none of this.
@@ -632,7 +662,7 @@ impl Turn<'_> {
     }
 
     fn take_steering(&mut self, log: &mut Vec<Value>) {
-        let taken: Vec<String> = match self.steer.lock() {
+        let taken: Vec<Steer> = match self.steer.lock() {
             Ok(mut q) => q.drain(..).collect(),
             Err(_) => return,
         };
@@ -640,7 +670,12 @@ impl Turn<'_> {
             return;
         }
         for t in &taken {
-            log.push(msg("user", prompt::steering(t)));
+            let mut m = msg("user", prompt::steering(&t.text));
+            if !t.files.is_empty() {
+                m["content"] = json!(format!("{}\n\n{}", prompt::steering(&t.text), crate::attach::note(&t.files)));
+                m[crate::attach::KEY] = crate::attach::to_json(&t.files);
+            }
+            log.push(m);
         }
         self.out.send(Ev::Steered(taken.len()));
     }
@@ -667,9 +702,17 @@ impl Turn<'_> {
 
     /// One request, streamed. `Err(None)`: stopped; `Err(Some(msg))`: failed.
     fn ask(&mut self, log: &[Value], turn_start: usize, with_tools: bool, tool_choice: Option<&str>) -> Result<Answer, Option<String>> {
-        let messages = self.messages(log, turn_start);
+        let fitted = self.messages(log, turn_start);
         let tools = if with_tools { self.tb.schemas(&self.inp.apps) } else { Vec::new() };
+        if self.see.is_none() && fitted.iter().any(|m| crate::attach::paths(m).iter().any(|p| crate::attach::is_picture(p))) {
+            self.see = Some(sees::of(&self.inp.ep, self.cancel));
+        }
+        // The pictures were refused with no word about them: worth remembering
+        // only if the request passes without.
+        let mut doubted = false;
         loop {
+            let mut messages = fitted.clone();
+            let pictures = crate::attach::expand(&mut messages, &self.inp.ep.base, self.see == Some(true));
             let body = request_body(&self.inp.ep, &messages, &tools, tool_choice, self.inp.think, self.extras, true, None);
             let mut stat = RequestStat {
                 chars: body.len(),
@@ -732,6 +775,22 @@ impl Turn<'_> {
                 Err(NetError::Transport(m)) => return Err(Some(m)),
                 Ok(answer) => answer,
             };
+            if pictures > 0 && answer.status >= 400 && !matches!(answer.status, 401 | 403 | 429) {
+                // The model may not take pictures: it gets the paths.
+                if lite_ai::vision::refused(answer.status, &net::api_error(&answer.raw, answer.status)) {
+                    sees::remember(&self.inp.ep, false);
+                    self.see = Some(false);
+                    continue;
+                }
+                if !(matches!(answer.status, 400 | 422) && self.extras) {
+                    self.see = Some(false);
+                    doubted = matches!(answer.status, 400 | 413 | 415 | 422);
+                    continue;
+                }
+            }
+            if answer.status < 400 && doubted {
+                sees::remember(&self.inp.ep, false);
+            }
             if (answer.status == 400 || answer.status == 422) && self.extras {
                 // A service that does not know the optional fields: ask again
                 // without them, and never send them again.

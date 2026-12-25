@@ -1,6 +1,6 @@
 [package]
 name = "lite-calc"
-version = "0.1.8"
+version = "0.1.9"
 edition = "2021"
 description = "Spreadsheets: opens and saves .xlsx, .ods and CSV, with formulas, formats, filters and charts"
 license = "GPL-3.0-only"
@@ -14,7 +14,7 @@ lite-ui = { path = "../../ui", version = "0.1.0" }
 lite-core = { path = "../../core", version = "0.1.0" }
 lite-office = { path = "../../office", version = "0.1.0" }
 lite-calc-core = { path = "core", version = "0.1.8" }
-lite-impress = { path = "../impress", version = "0.1.0" }
+lite-impress = { path = "../impress", version = "0.2.0" }
 lite-compat = { path = "../../compat", version = "0.1.0" }
 lite-mcp = { path = "../../mcp", version = "0.1.0" }
 serde_json = "1"

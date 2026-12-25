@@ -1,6 +1,6 @@
 [package]
 name = "lite-capture"
-version = "0.3.2"
+version = "0.3.3"
 edition = "2021"
 description = "Capture: record the screen, a window or a region, with sound"
 license = "GPL-3.0-only"

@@ -104,7 +104,7 @@ impl Run {
 struct Hand<'a> {
     ctl: &'a mpsc::Sender<Ctl>,
     cancel: &'a Cancel,
-    steer: &'a Mutex<VecDeque<String>>,
+    steer: &'a Mutex<VecDeque<Steer>>,
 }
 
 fn input(ep: Endpoint, text: &str, catalog: (Vec<AppEntry>, HashMap<String, String>)) -> TurnInput {
@@ -120,6 +120,7 @@ fn input(ep: Endpoint, text: &str, catalog: (Vec<AppEntry>, HashMap<String, Stri
         apps: Vec::new(),
         allow_all: false,
         text: text.into(),
+        files: Vec::new(),
         context: "Now: Sunday 2026-12-20 10:00".into(),
         voice: false,
         consent: None,
@@ -546,4 +547,51 @@ fn loop_with_a_server_of_the_user() {
     let r = run_turn(TurnInput { voice: true, ..input(f.endpoint(), "look", no_apps()) }, &pool, |_, _| {});
     assert!(r.end.parked.is_some_and(|p| p.0 == "files__look") && called() == before);
     pool.lock().unwrap().as_mut().unwrap().stop_all();
+}
+
+/// Attached files: their paths as words, pictures as parts, and only the paths
+/// again when the model refuses pictures.
+#[test]
+fn files_reach_the_model() {
+    let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let fake = Fake::start(json!({"responses": [{"text": "I see it."}, {"text": "Only the path.", "refuse_images": true}, {"text": "Again."}]}));
+    let _env = EnvGuard(vec![("XDG_CONFIG_HOME", std::env::var_os("XDG_CONFIG_HOME"))]);
+    std::env::set_var("XDG_CONFIG_HOME", &fake.dir);
+    let picture = fake.dir.join("photo.png");
+    image::RgbImage::from_pixel(64, 48, image::Rgb([10, 200, 10])).save(&picture).unwrap();
+    let notes = fake.dir.join("notes.txt");
+    std::fs::write(&notes, "milk").unwrap();
+    let pool: SharedPool = Arc::default();
+    let turn = |model: &str| {
+        let mut ep = fake.endpoint();
+        ep.model = model.into();
+        let mut inp = input(ep, "what is this?", Default::default());
+        inp.files = vec![picture.clone(), notes.clone()];
+        run_turn(inp, &pool, |_, _| {})
+    };
+    let user = |r: &Value| r["messages"].as_array().unwrap().iter().find(|m| m["role"] == "user").unwrap().clone();
+
+    let r = turn("sees");
+    assert_eq!(r.end.error, None);
+    let m = user(&fake.loop_requests()[0]);
+    assert!(m.get("files").is_none());
+    let words = m["content"][0]["text"].as_str().unwrap();
+    assert!(words.contains("## Attached files") && words.contains(picture.to_str().unwrap()) && words.contains(notes.to_str().unwrap()), "{words}");
+    assert_eq!(m["content"].as_array().unwrap().len(), 2);
+    assert!(m["content"][1]["image_url"]["url"].as_str().unwrap().starts_with("data:image/jpeg;base64,"));
+    // The log keeps the paths, not the picture.
+    assert_eq!(r.end.log[0]["files"][0], picture.to_str().unwrap());
+    assert!(!r.end.log[0].to_string().contains("base64"));
+
+    let r = turn("blind");
+    assert_eq!((r.end.error.clone(), r.end.reply.as_str()), (None, "Only the path."));
+    let reqs = fake.loop_requests();
+    assert!(user(&reqs[1])["content"].is_array());
+    let again = user(&reqs[2]);
+    assert!(again["content"].as_str().unwrap().contains(picture.to_str().unwrap()), "{again}");
+
+    // Remembered: the next turn sends words at once.
+    let r = turn("blind");
+    assert_eq!(r.end.error, None);
+    assert!(user(&fake.loop_requests()[3])["content"].is_string());
 }

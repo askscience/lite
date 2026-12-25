@@ -3639,7 +3639,7 @@ dependencies = [
 
 [[package]]
 name = "lite-calc"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "lite-calc-core",
  "lite-compat",
@@ -3681,7 +3681,7 @@ version = "0.1.6"
 
 [[package]]
 name = "lite-calendar"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "chrono",
  "lite-calendar-core",
@@ -3711,7 +3711,7 @@ dependencies = [
 
 [[package]]
 name = "lite-capture"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "chrono",
  "image 0.24.9",
@@ -3743,7 +3743,7 @@ dependencies = [
 
 [[package]]
 name = "lite-chat"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "chrono",
  "image 0.24.9",
@@ -3812,7 +3812,7 @@ dependencies = [
 
 [[package]]
 name = "lite-contacts"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "chrono",
  "image 0.24.9",
@@ -3866,7 +3866,7 @@ dependencies = [
 
 [[package]]
 name = "lite-editor"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "chrono",
  "libc",
@@ -3891,7 +3891,7 @@ dependencies = [
 
 [[package]]
 name = "lite-feeds"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "chrono",
  "futures",
@@ -3986,7 +3986,7 @@ dependencies = [
 
 [[package]]
 name = "lite-impress"
-version = "0.1.9"
+version = "0.2.0"
 dependencies = [
  "image 0.25.10",
  "jpeg-decoder",
@@ -4067,7 +4067,7 @@ dependencies = [
 
 [[package]]
 name = "lite-mail"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "chrono",
  "image 0.24.9",
@@ -4137,7 +4137,7 @@ dependencies = [
 
 [[package]]
 name = "lite-music"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "image 0.24.9",
  "libc",
@@ -4171,7 +4171,7 @@ dependencies = [
 
 [[package]]
 name = "lite-notes"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "chrono",
  "lite-compat",
@@ -4263,7 +4263,7 @@ dependencies = [
 
 [[package]]
 name = "lite-pdf"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "hayro",
  "libc",
@@ -4294,7 +4294,7 @@ dependencies = [
 
 [[package]]
 name = "lite-photos"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "chrono",
  "image 0.24.9",
@@ -4356,7 +4356,7 @@ dependencies = [
 
 [[package]]
 name = "lite-reader"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "image 0.24.9",
  "libc",
@@ -4479,7 +4479,7 @@ dependencies = [
 
 [[package]]
 name = "lite-settings"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "libc",
  "lite-ai",
@@ -4756,7 +4756,7 @@ dependencies = [
 
 [[package]]
 name = "lite-videos"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "futures",
  "image 0.24.9",
@@ -4820,7 +4820,7 @@ dependencies = [
 
 [[package]]
 name = "lite-word"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "image 0.25.10",
  "kurbo 0.13.1",
