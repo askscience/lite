@@ -139,7 +139,11 @@ if [ -n "$crates" ]; then
 fi
 BIN="$TARGET_DIR/$TARGET/release"
 SHARED="$TARGET_DIR/shared"
-if [ -n "$shared" ]; then
+if [ -n "$shared" ] && [ -n "${LITE_SHARED_PREBUILT:-}" ]; then
+    # What scripts/shared-build.sh made of these sources before (the check of the branch).
+    SHARED=$(cd "$LITE_SHARED_PREBUILT" && pwd)
+    for p in $shared; do [ -x "$SHARED/$p" ] || { echo "$p is not in $SHARED" >&2; exit 2; }; done
+elif [ -n "$shared" ]; then
     rm -rf "$SHARED"
     # shellcheck disable=SC2086
     "$ROOT/scripts/shared-build.sh" ${CPU:+-c "$CPU"} -o "$SHARED" $shared

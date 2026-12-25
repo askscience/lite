@@ -26,6 +26,8 @@ jobs:
     outputs:
       test: ${{ steps.pick.outputs.test }}
       build: ${{ steps.pick.outputs.build }}
+      shared: ${{ steps.pick.outputs.shared }}
+      static: ${{ steps.pick.outputs.static }}
       voice: ${{ steps.pick.outputs.voice }}
       swayfx: ${{ steps.pick.outputs.swayfx }}
       browser: ${{ steps.pick.outputs.browser }}
@@ -42,10 +44,105 @@ jobs:
           BEFORE: ${{ github.event.before }}
         run: python3 scripts/ci-changed.py --before "$BEFORE" --message "$MESSAGE" | tee -a "$GITHUB_OUTPUT"
 
-  # The crates changed and those that depend on them: static programs for any
-  # x86-64 processor (artifact lite-bin), then their tests. One profile serves
-  # both, so the dependencies are compiled once: optimized like a release, but
-  # without its whole-program step, which takes most of a release's time.
+  # The programs, once, as they are published: those on the shared lite-ui from
+  # scripts/shared-build.sh, the few others static. Tests here and elsewhere, the packages
+  # of the lock screen and the publication (scripts/release/reuse-build.py) take these.
+  # In the artifact: lib/ (what goes in /usr/lib/lite), examples/ (pointer and keyboard
+  # stand-ins for the headless tests), test/lite-lock (takes a made up password).
+  programs:
+    needs: changed
+    if: needs.changed.outputs.build != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      TARGET: x86_64-unknown-linux-musl
+      SHARED: ${{ needs.changed.outputs.shared }}
+      STATIC: ${{ needs.changed.outputs.static }}
+      VOICE: ${{ needs.changed.outputs.voice }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/cache/restore@v4  # written by shared-cache.yml
+        if: env.SHARED != ''
+        with:
+          path: ~/.cache/lite-shared
+          key: lite-shared-v1-${{ hashFiles('Cargo.lock') }}
+          restore-keys: lite-shared-v1-
+
+      - name: On the shared library
+        if: env.SHARED != ''
+        run: |
+          set -eu
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+          case " $SHARED " in *" lite-lock "*) t=-t ;; *) t= ;; esac
+          # shellcheck disable=SC2086
+          scripts/shared-build.sh $t -o bin $SHARED
+
+      - uses: dtolnay/rust-toolchain@stable
+        if: env.STATIC != '' || contains(env.SHARED, 'lite-scanprint')
+        with:
+          targets: x86_64-unknown-linux-musl
+      - uses: Swatinem/rust-cache@v2
+        if: env.STATIC != '' || contains(env.SHARED, 'lite-scanprint')
+        with:
+          shared-key: lite-static
+
+      # lite-voice links Vosk and eSpeak NG from the archive of publish.yml.
+      - name: Voice engines
+        if: env.VOICE == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          v=$(sed -n 's/^NATIVE_VERSION=//p' voice/native/build.sh)
+          d="$RUNNER_TEMP/voice-native"
+          mkdir -p "$d/root"
+          gh release download "voice-native-$v" -p "lite-voice-native-$v-x86_64-musl.tar.zst*" -D "$d"
+          (cd "$d" && sha256sum -c ./*.sha256)
+          tar --zstd -xf "$d"/lite-voice-native-*.tar.zst -C "$d/root"
+          echo "LITE_VOICE_NATIVE=$d/root" >> "$GITHUB_ENV"
+
+      - name: The others
+        if: env.STATIC != '' || contains(env.SHARED, 'lite-scanprint')
+        env:
+          CARGO_BUILD_TARGET: x86_64-unknown-linux-musl
+          RUSTFLAGS: -C target-cpu=x86-64
+          CFLAGS_x86_64_unknown_linux_musl: -march=x86-64 -mtune=generic
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          CARGO_PROFILE_RELEASE_LTO: "off"
+        run: |
+          set -eu
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends musl-tools >/dev/null
+          mkdir -p bin/examples static
+          if [ -n "$STATIC" ]; then
+            # shellcheck disable=SC2086
+            cargo build --release --keep-going $STATIC ${LITE_VOICE_NATIVE:+--features lite-voice/offline} --bins
+            find "target/$TARGET/release" -maxdepth 1 -type f -name 'lite-*' -perm -u+x -exec cp {} static/ \;
+            strip static/*
+            cp -n static/* bin/
+          fi
+          case " $SHARED " in *" lite-scanprint "*)
+            CARGO_PROFILE_RELEASE_STRIP=none cargo build --release -p lite-scanprint-core --features sim --example simulator
+            cp "target/$TARGET/release/examples/simulator" bin/examples/ ;;
+          esac
+
+      - name: What is there
+        run: |
+          git rev-parse HEAD > bin/COMMIT
+          # With what a new dependency added: commit it, releases are built --locked.
+          cp Cargo.lock bin/
+          ls -lR bin
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lite-bin
+          path: bin/
+          if-no-files-found: error
+          retention-days: 3
+
+  # The tests of the crates changed and of those that depend on them: optimized like a
+  # release, but without its whole-program step, which takes most of a release's time.
   rust:
     needs: changed
     if: needs.changed.outputs.test != ''
@@ -101,58 +198,25 @@ jobs:
           (cd "$d" && sha256sum -c ./*.sha256)
           tar --zstd -xf "$d"/lite-voice-native-*.tar.zst -C "$d/root"
           echo "LITE_VOICE_NATIVE=$d/root" >> "$GITHUB_ENV"
-          echo "BUILD=$BUILD --features lite-voice/offline" >> "$GITHUB_ENV"
 
-      - name: Build
-        if: env.BUILD != ''
-        run: |
-          set -eu
-          # shellcheck disable=SC2086
-          cargo build --release --keep-going $BUILD --bins
-          mkdir bin
-          find "target/$TARGET/release" -maxdepth 1 -type f -name 'lite-*' -perm -u+x -exec cp {} bin/ \;
-          strip bin/*
-          git rev-parse HEAD > bin/COMMIT
-          # With what a new dependency added: commit it, releases are built --locked.
-          cp Cargo.lock bin/
-          ls -l bin
-
-      - uses: actions/upload-artifact@v4
-        if: env.BUILD != ''
-        with:
-          name: lite-bin
-          path: bin/
-          if-no-files-found: error
-          retention-days: 3
-
-      # What the headless tests need (scripts/lock-test.py --bin): the pointer and
-      # keyboard stand-ins, the sheet of lite-ui's parts, and a lock screen that takes a
-      # test password. [symbols: lite-dock] in the message adds these programs with their
-      # symbols, for a profile.
-      - name: Programs for the headless tests
-        if: contains(env.BUILD, 'lite-lock')
+      # [symbols: lite-dock] in the message keeps these programs with their symbols, for a profile.
+      - name: Programs with symbols
+        id: symbols
+        if: contains(github.event.head_commit.message, '[symbols:')
         env:
           MESSAGE: ${{ github.event.head_commit.message }}
         run: |
           set -eu
-          mkdir -p test-bin/examples
-          cargo build --release -p lite-lock --features lite-lock/test-password
-          cp "target/$TARGET/release/lite-lock" test-bin/
-          CARGO_PROFILE_RELEASE_STRIP=none cargo build --release -p lite-ui --example typebot --example clickbot --example controls
-          CARGO_PROFILE_RELEASE_STRIP=none cargo build --release -p lite-scanprint-core --features sim --example simulator
-          cp "target/$TARGET"/release/examples/typebot "target/$TARGET"/release/examples/clickbot "target/$TARGET"/release/examples/controls "target/$TARGET"/release/examples/simulator test-bin/examples/
-          strip test-bin/lite-lock test-bin/examples/*bot test-bin/examples/simulator
+          mkdir -p symbols
           for c in $(printf '%s' "$MESSAGE" | sed -n 's/.*\[symbols:\([a-z0-9 -]*\)\].*/\1/p'); do
-            mkdir -p test-bin/symbols
             CARGO_PROFILE_RELEASE_STRIP=none cargo build --release -p "$c" --bin "$c"
-            cp "target/$TARGET/release/$c" test-bin/symbols/
+            cp "target/$TARGET/release/$c" symbols/
           done
-
       - uses: actions/upload-artifact@v4
-        if: contains(env.BUILD, 'lite-lock')
+        if: steps.symbols.conclusion == 'success'
         with:
-          name: lite-test-bin
-          path: test-bin/
+          name: lite-symbols
+          path: symbols/
           retention-days: 3
 
       # For runs on files that stay out of the repository (scripts/office-corpus.py):
@@ -317,30 +381,25 @@ jobs:
   # containers: the packages a user would install, on each distribution
   # (scripts/lock-password-test.py). Nothing is signed or published.
   lock-packages:
-    needs: changed
+    needs: [changed, programs]
     if: contains(needs.changed.outputs.build, 'lite-lock')
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
-      RUSTFLAGS: -C target-cpu=x86-64
-      CC_x86_64_unknown_linux_musl: musl-gcc
       # As in publish.yml.
       NFPM_VERSION: "2.49.2"
       NFPM_SHA256: 494554fc9105c0bcea5c5e8e6cb9b4ac155ff5b22f27501c9e9e8d8803ca1c15
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends musl-tools >/dev/null
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/download-artifact@v4
         with:
-          targets: x86_64-unknown-linux-musl
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: lite-lock-packages
+          name: lite-bin
+          path: programs
       - name: Packages
         run: |
           set -eu
-          scripts/package.sh -p /usr lite-lock lite-icons lite-ui
-          CARGO_TARGET_DIR=target/package-generic cargo build --release --locked --target x86_64-unknown-linux-musl -p lite-ui --example typebot
+          find programs -type f -exec chmod +x {} +  # artifacts lose the mode
+          LITE_SHARED_PREBUILT=programs scripts/package.sh -p /usr lite-lock lite-icons lite-ui
           curl -fsSLo "$RUNNER_TEMP/nfpm.tar.gz" \
             "https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VERSION}/nfpm_${NFPM_VERSION}_Linux_x86_64.tar.gz"
           echo "${NFPM_SHA256}  $RUNNER_TEMP/nfpm.tar.gz" | sha256sum -c -
@@ -350,7 +409,7 @@ jobs:
             mkdir -p "lock/$f"
             for p in lite-lock lite-icons lite-ui; do "$RUNNER_TEMP/nfpm" package -f "nfpm/$p.yaml" -p "$f" -t "lock/$f/$p.$f"; done
           done
-          cp target/package-generic/x86_64-unknown-linux-musl/release/examples/typebot lock/
+          cp programs/examples/typebot lock/
       - uses: actions/upload-artifact@v4
         with:
           name: lock-packages

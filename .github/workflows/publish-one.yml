@@ -236,6 +236,16 @@ jobs:
           # shellcheck disable=SC2086
           if python3 scripts/release/reuse-build.py ${{ matrix.archives }} dist $APP; then echo "done=1" >> "$GITHUB_OUTPUT"; else rm -rf dist; fi
 
+      # For any processor; those for the Atom are compiled here.
+      - name: The programs that were tested
+        if: matrix.cpu == '' && steps.again.outputs.done != '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP: ${{ needs.plan.outputs.app }}
+        run: |
+          # shellcheck disable=SC2086
+          if python3 scripts/release/reuse-build.py --programs "$RUNNER_TEMP/programs" $APP; then echo "LITE_SHARED_PREBUILT=$RUNNER_TEMP/programs" >> "$GITHUB_ENV"; else rm -rf "$RUNNER_TEMP/programs"; fi
+
       - name: Install the musl C compiler
         if: steps.again.outputs.done != '1'
         run: |

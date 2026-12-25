@@ -357,6 +357,7 @@ release and publishes. The other packages stay as they are.
 
 After a rehearsal the publication compiles nothing again: `scripts/release/reuse-build.py` takes the
 rehearsal's archives when only files that reach no archive changed since (they are kept for a day).
+Without one, the programs for any processor are those the check of the branch built and tested.
 `shared-cache.yml` keeps the dependencies compiled for master, where every tag finds them.
 
 Any package can go this way: every app under `apps/` without being listed anywhere, lite-browser, the games,

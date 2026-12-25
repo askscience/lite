@@ -1,9 +1,10 @@
 #!/bin/sh
 # Builds Lite programs against the shared lite-ui library (docs/packaging.md).
 #
-#   scripts/shared-build.sh [-c CPU] [-f FEATURES] -o OUTDIR PACKAGE...
+#   scripts/shared-build.sh [-c CPU] [-t] -o OUTDIR PACKAGE...
 #
-# -f passes programs' own features to cargo (a test build of lite-lock).
+# -t adds what the headless tests need: OUTDIR/test/lite-lock, which takes a made up
+# password, and lite-ui's stand-ins for pointer and keyboard in OUTDIR/examples.
 #
 # OUTDIR gets the programs, and in OUTDIR/lib what they load from /usr/lib/lite:
 # liblite_ui.so, Rust's libstd, and musl's loader and libgcc_s. The same files
@@ -17,12 +18,12 @@ IMAGE=docker.io/library/rust:1.100.1-alpine3.24
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 CPU=
 OUT=
-FEATURES=
-while getopts c:f:o: opt; do
+TESTS=
+while getopts c:to: opt; do
     case $opt in
         c) CPU=$OPTARG ;;
         o) OUT=$OPTARG ;;
-        f) FEATURES=$OPTARG ;;
+        t) TESTS=1 ;;
         *) sed -n '2,16p' "$0"; exit 2 ;;
     esac
 done
@@ -36,13 +37,12 @@ engine=$(command -v podman || command -v docker)
 
 pkgs=
 for p in "$@"; do pkgs="$pkgs -p $p"; done
-[ -z "$FEATURES" ] || pkgs="$pkgs --features $FEATURES"
 
 "$engine" run --rm -i \
     -v "$ROOT":/src:ro -v "$OUT":/out \
     -v "$CACHE/target-${CPU:-generic}":/target \
     -v "$CACHE/registry":/usr/local/cargo/registry -v "$CACHE/git":/usr/local/cargo/git \
-    -e CPU="$CPU" -e IMAGE="$IMAGE" -e PKGS="$pkgs" -e OWNER="$(id -u):$(id -g)" -e ENGINE="${engine##*/}" \
+    -e CPU="$CPU" -e IMAGE="$IMAGE" -e PKGS="$pkgs" -e TESTS="$TESTS" -e OWNER="$(id -u):$(id -g)" -e ENGINE="${engine##*/}" \
     "$IMAGE" sh -eu <<'IN'
 apk add -q musl-dev gcc make python3 >/dev/null
 # A copy with the same path everywhere (part of the symbols' names), where lite-ui
@@ -65,11 +65,24 @@ export CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_PANIC=unwind CARGO_TA
 python3 scripts/ui-features.py
 cargo build --release --locked --target x86_64-unknown-linux-musl $PKGS
 bin=/target/x86_64-unknown-linux-musl/release
-find "$bin" -maxdepth 1 -type f -perm -100 ! -name '*.so' -exec cp {} /out/ \;
+# Those of this call: the folder keeps the programs of earlier ones, maybe of older sources.
+cargo build --release --locked --target x86_64-unknown-linux-musl $PKGS --message-format json 2>/dev/null |
+    python3 -c 'import json, sys
+for line in sys.stdin:
+    m = json.loads(line)
+    if m.get("executable") and "bin" in m["target"]["kind"]:
+        print(m["executable"])' | while read -r f; do cp "$f" /out/; done
 cp "$bin"/liblite_ui.so "$(rustc --print target-libdir --target x86_64-unknown-linux-musl)"/libstd-*.so /out/lib/
 cp /usr/lib/libgcc_s.so.1 /out/lib/
 cp /lib/ld-musl-x86_64.so.1 /out/lib/
 strip /out/lib/libstd-*.so /out/lib/liblite_ui.so
+if [ -n "$TESTS" ]; then
+    mkdir -p /out/test /out/examples
+    cargo build --release --locked --target x86_64-unknown-linux-musl -p lite-ui --example typebot --example clickbot --example controls
+    cp "$bin/examples/typebot" "$bin/examples/clickbot" "$bin/examples/controls" /out/examples/
+    cargo build --release --locked --target x86_64-unknown-linux-musl -p lite-lock --features lite-lock/test-password
+    cp "$bin/lite-lock" /out/test/
+fi
 # Rootful docker leaves root's files behind.
 [ "$ENGINE" = podman ] || chown -R "$OWNER" /out /target
 IN

@@ -10,6 +10,8 @@ Compares HEAD with where the branch left REF (default origin/master) and prints
             depends on one of them, `-p` before each name
   build     the ones with programs, except those that link the distribution's
             libraries (PER_DISTRO in scripts/package.sh)
+  shared    of `build`, those on the shared lite-ui (scripts/shared-build.sh), by name
+  static    the others of `build`, `-p` before each name
   voice     true when lite-voice is built (it needs its native archive)
   own       folders of changed workspaces of their own (apps/happywalk)
   swayfx, browser, games   true when what each of them is built from changed;
@@ -110,11 +112,14 @@ def main() -> None:
         changed = set()
     skip = per_distro()
     build = sorted(n for n in changed if pkgs[n]["bin"] and n not in skip)
+    on_ui = set(run("python3", "scripts/ui-features.py", "--list").split())
     touched = lambda *prefixes: any(f.startswith(prefixes) for f in pushed)
     flag = lambda b: "true" if b else "false"
     out = {
         "test": " ".join(f"-p {n}" for n in sorted(changed)),
         "build": " ".join(f"-p {n}" for n in build),
+        "shared": " ".join(n for n in build if n in on_ui),
+        "static": " ".join(f"-p {n}" for n in build if n not in on_ui),
         "voice": flag("lite-voice" in build),
         "own": " ".join(sorted(own)),
         "swayfx": flag(touched("packaging/swayfx/") or "swayfx" in asked),
