@@ -1,6 +1,14 @@
 {
   "releases": [
     {
+      "version": "0.2.1",
+      "date": "2026-12-25",
+      "changes": {
+        "en": ["In full screen the buttons of the control bar work again.", "The wheel over the subtitles or speed menu scrolls the list instead of changing the volume."],
+        "it": ["A schermo intero i tasti della barra di controllo funzionano di nuovo.", "La rotella sul menu dei sottotitoli o della velocità scorre la lista invece di cambiare il volume."]
+      }
+    },
+    {
       "version": "0.2.0",
       "date": "2026-12-25",
       "changes": {
