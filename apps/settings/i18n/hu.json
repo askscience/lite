@@ -176,7 +176,6 @@
   "lite.settings.ai.noArch": "Ehhez a processzorhoz nincs hivatalos Ollama. Telepítse az Ollamát a disztribúciójából.",
   "lite.settings.ai.unfitSlow": "Ez a számítógép túl lassú a helyi modellekhez. Használjon OpenAI-kompatibilis végpontot.",
   "lite.settings.ai.unfitRam": "Ebben a számítógépben {gb} GB RAM van, ez túl kevés a helyi modellekhez. Használjon OpenAI-kompatibilis végpontot.",
-  "lite.settings.ai.strataPortable": "A Lite még nem tudja magától telepíteni ezt a modellt. Ha most szeretnél modelleket futtatni ezen a számítógépen, válaszd szolgáltatóként az Ollamát vagy egy helyi szervert (LM Studio, llama.cpp, vLLM).",
   "lite.settings.ai.unpacking": "Kicsomagolás…",
   "common.downloadFailed": "A letöltés nem sikerült.",
   "settings.section.voice": "Beszéd",

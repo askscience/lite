@@ -30,7 +30,7 @@ const GROUPS: &[&str] = &["video", "audio", "input", "netdev", "bluetooth", "lpa
 const LIVE_FILES: &[&str] = &["etc/polkit-1/rules.d/49-lite-live.rules", "usr/local/lib/lite-live/session", "usr/local/lib/lite-live", "etc/live/config.conf", "etc/live"];
 /// What the live image adds for Macs with the T2 chip (iso/t2.list, iso/overlay), off again
 /// on any other computer.
-const T2_PACKAGES: &[&str] = &["linux-t2-lts", "apfs-dkms", "apple-firmware-script", "tiny-dfr", "t2fanrd", "apple-t2-audio-config"];
+const T2_PACKAGES: &[&str] = &["linux-t2-lts", "apple-firmware-script", "tiny-dfr", "t2fanrd", "apple-t2-audio-config"];
 const T2_FILES: &[&str] = &[
     "etc/apt/sources.list.d/t2.list",
     "usr/share/keyrings/t2-ubuntu-repo.gpg",

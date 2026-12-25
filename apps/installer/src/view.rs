@@ -830,19 +830,29 @@ impl Installer {
         let small = lite_ai::machine::unfit_here(lite_ai::machine::slow()).is_some();
         let archive = lite_ai::ollama::asset().map_or(0, |a| a.size);
         let services: Vec<&str> = lite_ai::presets::PRESETS.iter().filter(|p| p.kind == lite_ai::presets::Kind::Remote).map(|p| p.name).collect();
-        let list = [
+        // Room for the model while it is converted, and for the system.
+        let sizes = self.wizard.fitted();
+        let room = sizes.root.max(sizes.home) >= lite_ai::strata_install::PEAK + (10 << 30);
+        let mut list = vec![
             (Assistant::Ollama, "ui/monitor", "Ollama".to_string(), if small { t("ai.unfit") } else { tf("ai.ollamaSize", &[("size", &size(archive))]) }),
             (Assistant::Online, "ui/globe", t("ai.online"), services.join(", ")),
             (Assistant::Off, "ui/brain-off", t("profile.ai.off.title"), t("ai.offHint")),
-        ]
-        .map(|(which, glyph, title, small_print)| Choice {
+        ];
+        if self.wizard.hardware.strata {
+            list.insert(0, (Assistant::Strata, "ui/brain", "Qwen4 · Strata".to_string(), t("ai.strata")));
+        }
+        let list: Vec<Choice> = list.into_iter().map(|(which, glyph, title, small_print)| Choice {
             hit: Hit::Assistant(which),
             glyph,
             on: chosen == which,
-            enabled: which != Assistant::Ollama || !small,
+            enabled: match which {
+                Assistant::Ollama => !small,
+                Assistant::Strata => room,
+                _ => true,
+            },
             title,
             small: small_print,
-        });
+        }).collect();
         self.choices(cv, (x, y, w), 300.0, &list) - TILE_GAP
     }
 
@@ -995,6 +1005,7 @@ impl Installer {
             Assistant::Off => t("profile.ai.off.title"),
             Assistant::Online => t("ai.online"),
             Assistant::Ollama => "Ollama".into(),
+            Assistant::Strata => "Qwen4 · Strata".into(),
         };
         let mut system = vec![(t("steps.assistant.title"), assistant)];
         let extras: Vec<String> = [(wiz.ai.listen, "ai.listen"), (wiz.ai.speak, "ai.speak"), (wiz.ai.songs, "ai.songs")].into_iter().filter(|e| e.0 && wiz.ai.assistant != Assistant::Off).map(|e| t(e.1)).collect();

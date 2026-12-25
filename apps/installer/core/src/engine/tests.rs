@@ -87,7 +87,7 @@ fn index(log: &[String], what: &str) -> usize {
 fn a_whole_disk_install_runs_in_order() {
     let paths = scratch("erase", &["6.12.0-amd64", "6.9.0-t2"]);
     fs::write(paths.target.join("etc/ssh/ssh_host_rsa_key"), "live").unwrap();
-    let mut fake = Fake { packages: "bash\nlive-boot\nlive-config\nlite-installer\nlinux-image-6.12.0-amd64\nlinux-image-6.9.0-t2\nlinux-t2-lts\napfs-dkms\n", ..Default::default() };
+    let mut fake = Fake { packages: "bash\nlive-boot\nlive-config\nlite-installer\nlinux-image-6.12.0-amd64\nlinux-image-6.9.0-t2\nlinux-t2-lts\nt2fanrd\n", ..Default::default() };
     for f in [T2_FILES[0], T2_FILES[5]] {
         write(&paths.target, f, "").unwrap();
     }
@@ -98,7 +98,7 @@ fn a_whole_disk_install_runs_in_order() {
     assert!(log.iter().any(|l| l.ends_with("mkpart root ext4 4609 100%")));
     assert!(index(log, "mkfs.vfat -F32 -n LITEESP /dev/nvme0n1p1") < index(log, "rsync"));
     assert!(log.iter().any(|l| l.ends_with("mkfs.ext4 -F -L LITEROOT /dev/nvme0n1p3")));
-    assert!(log.iter().any(|l| l.ends_with("dpkg --purge live-boot live-config lite-installer linux-image-6.9.0-t2 linux-t2-lts apfs-dkms")));
+    assert!(log.iter().any(|l| l.ends_with("dpkg --purge live-boot live-config lite-installer linux-image-6.9.0-t2 linux-t2-lts t2fanrd")));
     assert!(index(log, "dpkg --purge") < index(log, "apt-get autoremove"));
     assert!(!T2_FILES.iter().any(|f| paths.target.join(f).exists()));
     assert!(index(log, "dpkg --purge") < index(log, "mkinitramfs -o /boot/initrd.img-6.12.0-amd64"));
@@ -158,7 +158,7 @@ fn a_t2_mac_boots_its_own_kernel_and_keeps_its_firmware() {
     let mut p = plan(Mode::Manual);
     p.profile = PROFILE_T2.into();
     write(&paths.target, T2_FILES[0], "").unwrap();
-    let mut fake = Fake { packages: "linux-image-6.12.0-amd64\nlinux-image-6.9.0-t2\napfs-dkms\n", ..Default::default() };
+    let mut fake = Fake { packages: "linux-image-6.12.0-amd64\nlinux-image-6.9.0-t2\nt2fanrd\n", ..Default::default() };
     install(&p, &mut fake, &paths).unwrap();
     assert!(fake.log.iter().any(|l| l.ends_with("dpkg --purge linux-image-6.12.0-amd64")));
     assert!(paths.target.join(T2_FILES[0]).exists() && !fake.log.iter().any(|l| l.contains("autoremove")));

@@ -176,7 +176,6 @@
   "lite.settings.ai.noArch": "Níl Ollama oifigiúil ann don phróiseálaí seo. Suiteáil Ollama ó do dháileachán.",
   "lite.settings.ai.unfitSlow": "Tá an ríomhaire seo ró-mhall do mhúnlaí áitiúla. Úsáid críochphointe atá comhoiriúnach le OpenAI.",
   "lite.settings.ai.unfitRam": "Tá {gb} GB RAM ag an ríomhaire seo, ró-bheag do mhúnlaí áitiúla. Úsáid críochphointe atá comhoiriúnach le OpenAI.",
-  "lite.settings.ai.strataPortable": "Ní féidir le Lite an tsamhail seo a shuiteáil leis féin go fóill. Chun samhlacha a rith ar an ríomhaire seo anois, roghnaigh Ollama nó freastalaí logánta (LM Studio, llama.cpp, vLLM) mar sholáthraí.",
   "lite.settings.ai.unpacking": "Á dhíphacáil…",
   "common.downloadFailed": "Theip ar an íoslódáil.",
   "settings.section.voice": "Guth",

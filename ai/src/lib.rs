@@ -55,6 +55,7 @@ pub mod presets;
 pub mod profiles;
 pub mod qwen_tts;
 pub mod strata;
+pub mod strata_install;
 pub mod url;
 pub mod vision;
 

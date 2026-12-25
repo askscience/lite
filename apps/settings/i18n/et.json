@@ -176,7 +176,6 @@
   "lite.settings.ai.noArch": "Selle protsessori jaoks pole ametlikku Ollamat. Paigalda Ollama oma distributsioonist.",
   "lite.settings.ai.unfitSlow": "See arvuti on kohalike mudelite jaoks liiga aeglane. Kasuta OpenAI-ga ühilduvat lõpp-punkti.",
   "lite.settings.ai.unfitRam": "Selles arvutis on {gb} GB muutmälu, kohalike mudelite jaoks liiga vähe. Kasuta OpenAI-ga ühilduvat lõpp-punkti.",
-  "lite.settings.ai.strataPortable": "Lite ei saa seda mudelit veel ise paigaldada. Et kohe selles arvutis mudeleid käitada, vali pakkujaks Ollama või kohalik server (LM Studio, llama.cpp, vLLM).",
   "lite.settings.ai.unpacking": "Lahtipakkimine…",
   "common.downloadFailed": "Allalaadimine ebaõnnestus.",
   "settings.section.voice": "Hääl",

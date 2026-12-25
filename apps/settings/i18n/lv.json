@@ -176,7 +176,6 @@
   "lite.settings.ai.noArch": "Šim procesoram nav oficiālas Ollama. Instalējiet Ollama no savas distribūcijas.",
   "lite.settings.ai.unfitSlow": "Šis dators ir pārāk lēns lokālajiem modeļiem. Izmantojiet ar OpenAI saderīgu galapunktu.",
   "lite.settings.ai.unfitRam": "Šim datoram ir {gb} GB RAM, pārāk maz lokālajiem modeļiem. Izmantojiet ar OpenAI saderīgu galapunktu.",
-  "lite.settings.ai.strataPortable": "Lite vēl nevar pats instalēt šo modeli. Lai jau tagad darbinātu modeļus šajā datorā, kā nodrošinātāju izvēlieties Ollama vai lokālu serveri (LM Studio, llama.cpp, vLLM).",
   "lite.settings.ai.unpacking": "Notiek izpakošana…",
   "common.downloadFailed": "Lejupielāde neizdevās.",
   "settings.section.voice": "Balss",

@@ -173,6 +173,7 @@ pub fn hardware() -> HardwareInfo {
             .map(|d| d.flatten().any(|e| crate::engine::is_apple_wireless_firmware(&e.file_name().to_string_lossy())))
             .unwrap_or(false),
         uefi: Path::new("/sys/firmware/efi").exists(),
+        strata: lite_ai::strata::capable(Path::new("/")),
         live_medium: live_medium_device(),
     }
 }

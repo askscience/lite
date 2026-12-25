@@ -3,8 +3,7 @@
 //! every distro).
 //!
 //! LiteAura installs the engine as a Debian package and runs it as a systemd
-//! user service; neither exists everywhere, and a portable engine is not
-//! built yet. So Lite:
+//! user service; neither exists everywhere. So Lite:
 //!
 //! - probes the hardware exactly as LiteAura does ([`hardware`]: the RDNA1
 //!   cards in the KFD topology, their VRAM, the RAM, the free disk), and the
@@ -17,8 +16,8 @@
 //! - offers every quantization of the model that is there ([`Ctx::variants`]:
 //!   Q4, Q3, Q2 side by side in one folder), one server that is started again
 //!   with the one a request asks for;
-//! - otherwise says that the portable engine is not available yet. It never
-//!   downloads or converts the model, and never builds Strata.
+//! - installs both on Debian 13 ([`crate::strata_install`]); elsewhere says there is no
+//!   ready-made engine. It never builds Strata.
 //!
 //! The server listens on `127.0.0.1:8092` (LiteAura's port), starts unloaded
 //! (`--lazy`): the model loads with the first request and unloads after the
@@ -48,12 +47,12 @@ pub struct Variant {
     pub profile: PathBuf,
 }
 
-const SHARD2: &str = "Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf";
-const SHARD2_SIZE: u64 = 11_520_258_240;
-const TRUNK: &str = "qwen4-35b-a3b-trunk40.gguf";
+pub(crate) const SHARD2: &str = "Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf";
+pub(crate) const SHARD2_SIZE: u64 = 11_520_258_240;
+pub(crate) const TRUNK: &str = "qwen4-35b-a3b-trunk40.gguf";
 const TRUNK_SIZE: u64 = 23_070_448_768;
-const PACK: &str = "pack-trunk40";
-const PROFILE: &str = "expert-profile.bin";
+pub(crate) const PACK: &str = "pack-trunk40";
+pub(crate) const PROFILE: &str = "expert-profile.bin";
 const CONFIG: &str = "strata-qwen4.json";
 const FINAL_BYTES: u64 = 35_500_000_000;
 const MIN_VRAM: u64 = 7_500_000_000;
@@ -286,6 +285,12 @@ pub fn hardware(ctx: &Ctx) -> Hardware {
     Hardware { gpu, ram, disk_free, problems, warnings }
 }
 
+/// The card and the memory for it, whatever is on the disk (the installer asks from the
+/// live session).
+pub fn capable(root: &Path) -> bool {
+    rdna1_gpus(root).iter().any(|g| g.vram >= MIN_VRAM) && crate::machine::mem_total(root) >= MIN_RAM
+}
+
 /* ── engine config ────────────────────────────────────────────── */
 
 /// RAM left to the desktop: a third of it, between 6 and 16 GiB.
@@ -461,7 +466,7 @@ pub struct Status {
     pub ours: bool,
     pub base_url: String,
     pub model: &'static str,
-    /// Lite can download and convert the model itself (not yet).
+    /// Lite can install it here ([`crate::strata_install`]).
     pub portable: bool,
 }
 
@@ -495,7 +500,7 @@ pub fn status(ctx: &Ctx) -> Status {
         server,
         base_url: base_url(),
         model: MODEL_NAME,
-        portable: false,
+        portable: crate::strata_install::offered(&ctx.sys_root),
     }
 }
 

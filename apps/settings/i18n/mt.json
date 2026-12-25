@@ -176,7 +176,6 @@
   "lite.settings.ai.noArch": "M'hemmx Ollama uffiċjali għal dan il-proċessur. Installa Ollama mid-distribuzzjoni tiegħek.",
   "lite.settings.ai.unfitSlow": "Dan il-kompjuter huwa bil-mod wisq għal mudelli lokali. Uża endpoint kompatibbli ma' OpenAI.",
   "lite.settings.ai.unfitRam": "Dan il-kompjuter għandu {gb} GB RAM, ftit wisq għal mudelli lokali. Uża endpoint kompatibbli ma' OpenAI.",
-  "lite.settings.ai.strataPortable": "Lite għadu ma jistax jinstalla dan il-mudell waħdu. Biex tħaddem mudelli fuq dan il-kompjuter issa, agħżel Ollama jew server lokali (LM Studio, llama.cpp, vLLM) bħala fornitur.",
   "lite.settings.ai.unpacking": "Qed jiġi spakkjat…",
   "common.downloadFailed": "It-tniżżil falla.",
   "settings.section.voice": "Vuċi",

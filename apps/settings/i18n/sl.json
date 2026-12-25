@@ -176,7 +176,6 @@
   "lite.settings.ai.noArch": "Za ta procesor ni uradne Ollame. Namestite Ollamo iz svoje distribucije.",
   "lite.settings.ai.unfitSlow": "Ta računalnik je prepočasen za lokalne modele. Uporabite končno točko, združljivo z OpenAI.",
   "lite.settings.ai.unfitRam": "Ta računalnik ima {gb} GB RAM-a, premalo za lokalne modele. Uporabite končno točko, združljivo z OpenAI.",
-  "lite.settings.ai.strataPortable": "Lite tega modela še ne zna namestiti sam. Če želite modele na tem računalniku zaganjati že zdaj, za ponudnika izberite Ollamo ali lokalni strežnik (LM Studio, llama.cpp, vLLM).",
   "lite.settings.ai.unpacking": "Razširjanje…",
   "common.downloadFailed": "Prenos ni uspel.",
   "settings.section.voice": "Glas",

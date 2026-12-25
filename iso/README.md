@@ -36,12 +36,12 @@ Apple's Wi-Fi and Bluetooth firmware may not be redistributed, so it is **not**
 in the image. At boot `overlay/usr/local/lib/lite-t2/firmware` takes it from
 the Mac itself:
 
-1. from its macOS partition, opened read-only (`apfs-dkms`);
+1. from its macOS partition, opened read-only;
 2. or, when macOS is gone or cannot be read, from `firmware-raw.tar.gz` on the
    EFI partition, which t2linux's script leaves there when run in macOS.
 
 It is renamed for Linux, the drivers are loaded again, and the installer copies
 it to the disk. An encrypted macOS (FileVault) cannot be read: use the second way.
 
-The kernel is the long-term one (`linux-t2-lts`): the newest may be out before
-the APFS driver builds on it.
+The kernel is the long-term one (`linux-t2-lts`), which carries the APFS
+driver.

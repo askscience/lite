@@ -176,7 +176,6 @@
   "lite.settings.ai.noArch": "Для этого процессора нет официальной Ollama. Установите Ollama из своего дистрибутива.",
   "lite.settings.ai.unfitSlow": "Этот компьютер слишком медленный для локальных моделей. Используйте конечную точку, совместимую с OpenAI.",
   "lite.settings.ai.unfitRam": "У этого компьютера {gb} ГБ ОЗУ, слишком мало для локальных моделей. Используйте конечную точку, совместимую с OpenAI.",
-  "lite.settings.ai.strataPortable": "Lite пока не умеет сам устанавливать эту модель. Чтобы запускать модели на этом компьютере уже сейчас, выберите поставщиком Ollama или локальный сервер (LM Studio, llama.cpp, vLLM).",
   "lite.settings.ai.unpacking": "Распаковка…",
   "common.downloadFailed": "Не удалось скачать.",
   "settings.section.voice": "Голос",

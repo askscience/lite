@@ -186,6 +186,7 @@
   "plugin.installer.ai.nonCommercial": "Ainult mitteäriliseks kasutamiseks (CC BY-NC 4.0).",
   "plugin.installer.ai.noModel": "Selle keele jaoks pole võrguühenduseta mudelit: see kuulab teenuse kaudu.",
   "plugin.installer.ai.noVoice": "Selle keele jaoks pole Qwen3-TTS-i häält.",
+  "plugin.installer.ai.strata": "Töötab selles arvutis võrguta. Umbes 35 GB Hugging Face'ist; olemasolevaid faile kasutatakse uuesti.",
   "plugin.installer.ai.ollamaSize": "Alla laadida umbes {size}; mudelid jäävad Lite'i kausta.",
   "plugin.installer.steps.driver.title": "Süsteem"
 }

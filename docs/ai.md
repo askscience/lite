@@ -233,7 +233,7 @@ Radeon cards (gfx1010/1011/1012). Lite shows the card only where it can
 matter (such a card, or an engine or model already on the machine) and with
 LiteAura's hardware reasons when it cannot run (VRAM, RAM, disk).
 
-- **Adopted, not installed.** An engine and model LiteAura installed
+- **Adopted when it is there.** An engine and model LiteAura installed
   (`/usr/lib/liteaura-strata`, `~/.local/share/liteaura/strata/qwen4`), a
   build of the user's own in `~/strata` (`build-hip/strata`, its models in
   `~/strata/models/*`), or `LITE_STRATA_DIR` and `LITE_STRATA_MODEL` are used:
@@ -246,16 +246,19 @@ LiteAura's hardware reasons when it cannot run (VRAM, RAM, disk).
   before that, "Use it" and "Start now" take the one picked. The chat's model
   picker has them too. A saved setup whose start command names its models
   (`{model:a,b,c}`) offers those there.
-- **Not yet portable.** LiteAura installs the engine as a Debian package; Lite
-  has no portable engine, so where none is found the card says so instead of
-  offering a download, and points to what does run here: Ollama (a Use Ollama
-  button when Ollama is offered) or a local server preset (LM Studio,
-  llama.cpp, vLLM). A portable one would take: a build against an old glibc
-  with the HIP runtime, HSA and the compiler library shipped beside it (ROCm's
-  packages do not support RDNA1, so its code objects are built in), the small
-  API server without Python or with a private one, the converter with room for
-  both the source and the result, and access to `/dev/kfd`. It could not run on
-  musl. Lite never builds Strata.
+- **Installed as LiteAura does, on Debian 13.** Install on the card, or
+  "Qwen4 · Strata" in the installer: the engine is LiteAura's package
+  `liteaura-strata-rdna1` (its repository is added when apt does not know it;
+  polkit asks the password), then 35 GB come from Hugging Face (checked,
+  resumed, files already there reused) and the engine's own tools convert them.
+  59 GB must be free meanwhile, 36 stay. The downloads' process does it all
+  (`lite_ai::strata_install`), so Settings can be closed, and at the end the
+  chat uses the model.
+- **Elsewhere the card says there is no ready-made engine**, and points to what
+  does run here: Ollama or a local server (LM Studio, llama.cpp, vLLM). The
+  package needs Debian 13's ROCm libraries. A portable one would take a build
+  against an old glibc with the HIP runtime, HSA and the compiler library
+  beside it, and could not run on musl.
 
 ## Voice
 
@@ -269,7 +272,8 @@ key stay in `ai.json`.
 ## The choice made while installing
 
 lite-installer writes `~/.config/lite/first-ai.json` (`lite_ai::first`): who
-answers (Ollama, an online service, nobody), and whether to have speech
+answers (Qwen4 on Strata where the card can run it, Ollama, an online service,
+nobody), and whether to have speech
 recognition, spoken answers and songs. The session runs `lite-settings
 first-ai` while that file exists: it waits for the internet, starts the
 downloads as the page's own buttons do, opens Settings › Assistant and removes

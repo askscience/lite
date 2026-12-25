@@ -176,7 +176,6 @@
   "lite.settings.ai.noArch": "Za ovaj procesor ne postoji službena Ollama. Instalirajte Ollamu iz svoje distribucije.",
   "lite.settings.ai.unfitSlow": "Ovo računalo je presporo za lokalne modele. Upotrijebite krajnju točku kompatibilnu s OpenAI-jem.",
   "lite.settings.ai.unfitRam": "Ovo računalo ima {gb} GB RAM-a, premalo za lokalne modele. Upotrijebite krajnju točku kompatibilnu s OpenAI-jem.",
-  "lite.settings.ai.strataPortable": "Lite još ne može sam instalirati ovaj model. Za pokretanje modela na ovom računalu odmah odaberite Ollamu ili lokalni poslužitelj (LM Studio, llama.cpp, vLLM) kao pružatelja.",
   "lite.settings.ai.unpacking": "Raspakiravanje…",
   "common.downloadFailed": "Preuzimanje nije uspjelo.",
   "settings.section.voice": "Glas",

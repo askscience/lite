@@ -176,7 +176,6 @@
   "lite.settings.ai.noArch": "Šiam procesoriui oficialios Ollama nėra. Įdiekite Ollama iš savo distribucijos.",
   "lite.settings.ai.unfitSlow": "Šis kompiuteris per lėtas vietiniams modeliams. Naudokite su OpenAI suderinamą galinį tašką.",
   "lite.settings.ai.unfitRam": "Šis kompiuteris turi {gb} GB RAM, per mažai vietiniams modeliams. Naudokite su OpenAI suderinamą galinį tašką.",
-  "lite.settings.ai.strataPortable": "Lite kol kas negali pats įdiegti šio modelio. Norėdami jau dabar paleisti modelius šiame kompiuteryje, kaip teikėją pasirinkite Ollama arba vietinį serverį (LM Studio, llama.cpp, vLLM).",
   "lite.settings.ai.unpacking": "Išpakuojama…",
   "common.downloadFailed": "Atsisiuntimas nepavyko.",
   "settings.section.voice": "Balsas",

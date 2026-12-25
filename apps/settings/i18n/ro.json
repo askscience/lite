@@ -176,7 +176,6 @@
   "lite.settings.ai.noArch": "Nu există un Ollama oficial pentru acest procesor. Instalează Ollama din distribuția ta.",
   "lite.settings.ai.unfitSlow": "Acest calculator este prea lent pentru modele locale. Folosește un endpoint compatibil cu OpenAI.",
   "lite.settings.ai.unfitRam": "Acest calculator are {gb} GB RAM, prea puțin pentru modele locale. Folosește un endpoint compatibil cu OpenAI.",
-  "lite.settings.ai.strataPortable": "Lite nu poate încă instala singur acest model. Pentru a rula modele pe acest computer acum, alegeți ca furnizor Ollama sau un server local (LM Studio, llama.cpp, vLLM).",
   "lite.settings.ai.unpacking": "Se dezarhivează…",
   "common.downloadFailed": "Descărcarea a eșuat.",
   "settings.section.voice": "Voce",

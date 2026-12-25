@@ -186,6 +186,7 @@
   "plugin.installer.ai.nonCommercial": "Только для некоммерческого использования (CC BY-NC 4.0).",
   "plugin.installer.ai.noModel": "Для этого языка нет офлайн-модели: распознавание идёт через сервис.",
   "plugin.installer.ai.noVoice": "Для этого языка нет голоса Qwen3-TTS.",
+  "plugin.installer.ai.strata": "Работает на этом компьютере без сети. Около 35 ГБ с Hugging Face; уже имеющиеся файлы используются повторно.",
   "plugin.installer.ai.ollamaSize": "Около {size} для загрузки; модели остаются в папке Lite.",
   "plugin.installer.steps.driver.title": "Система"
 }

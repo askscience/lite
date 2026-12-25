@@ -34,7 +34,7 @@ use lite_ai::models::{Choice, ModelList};
 use lite_ai::ollama::install::{Failure, Installer, Job, Phase, Source};
 use lite_ai::ollama::{self, NoDownload};
 use lite_ai::profiles::{self, ProfileSummary};
-use lite_ai::{context, strata};
+use lite_ai::{context, strata, strata_install};
 use lite_ai::music::yue2;
 use lite_core::theme::{accent, c, dim, fg};
 
@@ -132,6 +132,9 @@ pub enum AiHit {
     SongGet,
     SongDelete,
     Song(Ctl),
+    StrataGet,
+    /// Its download's buttons.
+    StrataJob(Ctl),
     /// A row of the open menu.
     Item(usize),
 }
@@ -829,6 +832,12 @@ impl Page {
                 self.act(if hit == AiHit::StrataUse { Action::StrataUse(model) } else { Action::StrataStart(model) });
             }
             AiHit::StrataStop => self.act(Action::StrataStop),
+            AiHit::StrataGet => self.act(Action::Download(jobs::Ask::Add(Box::new(strata_install::job())))),
+            AiHit::StrataJob(ctl) => {
+                if let Some(j) = jobs::of(&s.jobs, strata_install::FAMILY) {
+                    self.act(Action::Download(ctl.ask(j)));
+                }
+            }
             AiHit::UseOllama => self.act(Action::Provider("ollama")),
             AiHit::MusicSave | AiHit::MusicDelete | AiHit::MusicTest | AiHit::MusicLink(_) | AiHit::SongGet | AiHit::SongDelete | AiHit::Song(_) => self.click_music(hit, &s, text, win),
             AiHit::Field(_) | AiHit::Item(_) => {}
@@ -1201,7 +1210,7 @@ impl Page {
         // Local engines only where the hardware class offers them.
         if let Some(st) = s.strata.as_ref().filter(|st| st.relevant() && self.tier == Tier::Gpu) {
             marks.push(("settings.assistant.local.title", y, 60.0));
-            y = self.strata_card(cv, text, ox, ow, y, cfg, st, hover, hits) + GROUP_GAP;
+            y = self.strata_card(cv, text, ox, ow, y, cfg, st, jobs::of(&s.jobs, strata_install::FAMILY), hover, hits) + GROUP_GAP;
         }
         marks.push(("lite.settings.music.title", y, 110.0));
         y = self.tiles.open(cv, text, ox, y, ow, i18n::t("lite.settings.music.title"));
@@ -1379,7 +1388,7 @@ impl Page {
 
     /// The local model's card (LiteAura's `localModel.js`).
     #[allow(clippy::too_many_arguments)]
-    fn strata_card(&mut self, cv: &mut Canvas, text: &mut Text, x: f32, w: f32, y: f32, cfg: &Config, st: &strata::Status, hover: &dyn Fn(AiHit) -> f32, hits: &mut Vec<(R, AiHit)>) -> f32 {
+    fn strata_card(&mut self, cv: &mut Canvas, text: &mut Text, x: f32, w: f32, y: f32, cfg: &Config, st: &strata::Status, job: Option<&jobs::Job>, hover: &dyn Fn(AiHit) -> f32, hits: &mut Vec<(R, AiHit)>) -> f32 {
         let l = |k: &str| i18n::tn("settings.assistant.local", k);
         let mut lines: Vec<(String, bool)> = vec![(strata::head_line(&st.hardware), false)];
         let mut buttons: Vec<(AiHit, &'static str, IconFn, ButtonKind)> = Vec::new();
@@ -1387,9 +1396,17 @@ impl Page {
         if !ready {
             if st.hardware.problems.is_empty() {
                 lines.extend(st.hardware.warnings.iter().map(|w| (w.clone(), false)));
-                lines.push((i18n::t("lite.settings.ai.strataPortable").into(), false));
+                if st.portable {
+                    lines.push((i18n::tf("settings.assistant.local.about", &[("gb", &(strata_install::DOWNLOAD / 1_000_000_000).to_string())]), false));
+                    if job.is_none() {
+                        lines.push((l("passwordNote").into(), false));
+                        buttons.push((AiHit::StrataGet, l("install"), icons::download, ButtonKind::Secondary));
+                    }
+                } else {
+                    lines.push((i18n::tf("lite.settings.download.noEngine", &[("name", "Strata")]), false));
+                }
                 // What runs on this computer today: Ollama.
-                if cfg.is_openai() && presets::ollama_offered(self.tier, false) {
+                if !st.portable && cfg.is_openai() && presets::ollama_offered(self.tier, false) {
                     buttons.push((AiHit::UseOllama, i18n::t("lite.settings.ai.useOllama"), icons::check, ButtonKind::Secondary));
                 }
             } else {
@@ -1425,7 +1442,7 @@ impl Page {
         let extra = if ready { rows.len() as f32 * step + PAD - 4.0 } else { 0.0 };
         let mut y = self.card(cv, text, (x, y, w), "ui/brain", ready && st.server != "stopped", l("title"), &lines, None, &buttons, Some(extra), hover, hits);
         if !ready {
-            return y;
+            return job.map_or(y, |j| download::row(cv, text, x, y + 8.0, w, j, AiHit::StrataJob, hover, hits));
         }
         let tx = x + CARD_LEAD;
         let lw = rows.iter().map(|r| text.width(r.0, TEXT, Weight::Regular)).fold(0.0, f32::max).min(w - CARD_LEAD - 12.0 - 110.0);
@@ -1562,12 +1579,13 @@ mod tests {
             "providerOpenai", "aiModel", "modelsHint", "noModels", "ollamaOffline", "baseUrl", "apiKey", "model", "openaiModelHint", "endpointReachable",
             "endpointUnreachable", "modelsFound.one", "modelsFound.other", "local.title", "local.idle", "local.idleMin", "local.idleNever", "local.use",
             "local.start", "local.stop", "local.stopped", "local.unloaded", "local.loaded", "local.phaseChecking", "local.resume",
+            "local.about", "local.passwordNote", "local.install", "local.phasePackage", "local.phaseConvert",
         ] {
             assert!(en.get(format!("settings.assistant.{k}")).is_some(), "{k}");
         }
         for k in [
             "lite.settings.ai.downloadSize", "lite.settings.ai.noGlibc", "lite.settings.ai.noArch", "lite.settings.ai.unfitSlow", "lite.settings.ai.unfitRam",
-            "lite.settings.ai.strataPortable", "lite.settings.ai.quality", "lite.settings.download.noEngine", "lite.settings.music.nonCommercial", "settings.music.hint", "settings.music.modelReady",
+            "lite.settings.ai.quality", "lite.settings.download.noEngine", "lite.settings.music.nonCommercial", "settings.music.hint", "settings.music.modelReady",
             "settings.music.quality.q4", "settings.music.quality.q8", "common.downloadStartFailed", "lite.settings.ai.unpacking", "settings.models.delete", "settings.models.deleteAsk", "settings.models.deleted",
             "settings.models.deleteFailed", "chat.thinking", "common.downloadFailed", "settings.section.assistant", "settings.section.assistant.desc",
             "lite.settings.music.title", "lite.settings.music.hint", "lite.settings.music.who", "lite.settings.music.none", "lite.settings.music.address", "lite.settings.music.keyOptional",

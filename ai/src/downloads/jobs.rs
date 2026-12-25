@@ -54,6 +54,8 @@ pub enum After {
     Unpack(Program),
     /// YuE2's decoder: smaller tiles, or 8 GB Radeons hang.
     VaeTile,
+    /// The local model, made into what its engine reads.
+    Convert(crate::strata_install::Convert),
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -86,6 +88,10 @@ pub enum Phase {
     Download,
     Check,
     Unpack,
+    /// A system package, the password included.
+    Package,
+    /// Its step is in [`Job::file`].
+    Convert,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -97,6 +103,8 @@ pub struct Job {
     /// What the page calls it.
     pub title: String,
     pub items: Vec<Item>,
+    /// The local model: its engine's package first, and the chat's model at the end.
+    pub engine: bool,
     pub state: State,
     pub phase: Phase,
     /// Bytes on the disk of all its files.
@@ -349,8 +357,15 @@ mod work {
         fn work(&self, job: &Job, patience: Patience) -> Result<(), Fail> {
             let client = fetch::client()?;
             let stop = || self.order.load(Ordering::SeqCst) != GO;
+            if job.engine {
+                self.change(&job.id, |j| j.phase = Phase::Package);
+                crate::strata_install::package().map_err(|e| (Failure::Engine, e))?;
+                self.change(&job.id, |j| j.phase = Phase::Download);
+            }
             // The whole of it must fit, not each file alone.
             let missing: u64 = job.items.iter().filter(|i| !i.ready).map(|i| i.want.size.saturating_sub(fetch::have(&i.want))).sum();
+            // A conversion writes its file again.
+            let missing = missing + job.items.iter().filter(|i| !i.ready && matches!(i.after, After::Convert(_))).map(|i| i.want.size).sum::<u64>();
             if let Some(i) = job.items.iter().find(|i| !i.ready) {
                 fetch::room_for(&i.want.to, missing)?;
             }
@@ -391,6 +406,17 @@ mod work {
                         install(&item.want.to, p, &stop)?;
                         let _ = fs::remove_file(&item.want.to);
                     }
+                    After::Convert(c) => {
+                        let mut step = |s: &str| {
+                            self.change(&job.id, |j| {
+                                j.phase = Phase::Convert;
+                                j.file = s.into();
+                                j.done = before + item.want.size;
+                                j.speed = 0;
+                            })
+                        };
+                        c.run(&item.want.to, &mut step, &stop).map_err(|e| (if stop() { Failure::Stopped } else { Failure::Engine }, e))?;
+                    }
                 }
                 self.change(&job.id, |j| {
                     j.done = before + item.want.size;
@@ -398,6 +424,9 @@ mod work {
                         i.ready = true;
                     }
                 });
+            }
+            if job.engine {
+                crate::strata_install::done().map_err(|e| (Failure::Engine, e))?;
             }
             Ok(())
         }
@@ -437,6 +466,10 @@ mod work {
     fn forget(j: &Job, others: &[Job]) {
         for i in j.items.iter().filter(|i| !others.iter().any(|o| o.items.iter().any(|x| x.want.to == i.want.to))) {
             let _ = fs::remove_file(fetch::part_of(&i.want.to));
+            if let After::Convert(c) = &i.after {
+                c.undo();
+                let _ = fs::remove_file(&i.want.to);
+            }
             if i.ready {
                 let _ = match &i.after {
                     After::Unpack(p) => fs::remove_dir_all(&p.to),

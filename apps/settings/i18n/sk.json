@@ -176,7 +176,6 @@
   "lite.settings.ai.noArch": "Pre tento procesor neexistuje oficiálna Ollama. Nainštalujte Ollamu zo svojej distribúcie.",
   "lite.settings.ai.unfitSlow": "Tento počítač je na lokálne modely príliš pomalý. Použite koncový bod kompatibilný s OpenAI.",
   "lite.settings.ai.unfitRam": "Tento počítač má {gb} GB RAM, na lokálne modely príliš málo. Použite koncový bod kompatibilný s OpenAI.",
-  "lite.settings.ai.strataPortable": "Lite zatiaľ nedokáže tento model nainštalovať sám. Ak chcete modely spúšťať na tomto počítači hneď, zvoľte ako poskytovateľa Ollama alebo lokálny server (LM Studio, llama.cpp, vLLM).",
   "lite.settings.ai.unpacking": "Rozbaľuje sa…",
   "common.downloadFailed": "Sťahovanie zlyhalo.",
   "settings.section.voice": "Hlas",

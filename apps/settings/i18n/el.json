@@ -176,7 +176,6 @@
   "lite.settings.ai.noArch": "Δεν υπάρχει επίσημο Ollama για αυτόν τον επεξεργαστή. Εγκαταστήστε το Ollama από τη διανομή σας.",
   "lite.settings.ai.unfitSlow": "Αυτός ο υπολογιστής είναι πολύ αργός για τοπικά μοντέλα. Χρησιμοποιήστε ένα τελικό σημείο συμβατό με OpenAI.",
   "lite.settings.ai.unfitRam": "Αυτός ο υπολογιστής έχει {gb} GB RAM, πολύ λίγη για τοπικά μοντέλα. Χρησιμοποιήστε ένα τελικό σημείο συμβατό με OpenAI.",
-  "lite.settings.ai.strataPortable": "Το Lite δεν μπορεί ακόμη να εγκαταστήσει μόνο του αυτό το μοντέλο. Για να εκτελέσετε μοντέλα σε αυτόν τον υπολογιστή τώρα, επιλέξτε ως πάροχο το Ollama ή έναν τοπικό διακομιστή (LM Studio, llama.cpp, vLLM).",
   "lite.settings.ai.unpacking": "Αποσυμπίεση…",
   "common.downloadFailed": "Η λήψη απέτυχε.",
   "settings.section.voice": "Φωνή",

@@ -186,6 +186,7 @@
   "plugin.installer.ai.nonCommercial": "Pouze pro nekomerční použití (CC BY-NC 4.0).",
   "plugin.installer.ai.noModel": "Pro tento jazyk neexistuje offline model: poslouchá přes službu.",
   "plugin.installer.ai.noVoice": "Pro tento jazyk není žádný hlas Qwen3-TTS.",
+  "plugin.installer.ai.strata": "Běží na tomto počítači bez sítě. Asi 35 GB z Hugging Face; soubory, které už máte, se použijí znovu.",
   "plugin.installer.ai.ollamaSize": "Ke stažení asi {size}; modely zůstanou ve složce Lite.",
   "plugin.installer.steps.driver.title": "Systém"
 }

@@ -28,7 +28,11 @@ open_root() {
 close_root() {
     rm -f "$R/usr/sbin/policy-rc.d" "$R/etc/resolv.conf"
     [ ! -e "$R/etc/resolv.conf.image" ] && [ ! -L "$R/etc/resolv.conf.image" ] || mv "$R/etc/resolv.conf.image" "$R/etc/resolv.conf"
-    umount "$R/proc" "$R/dev"
+    # A program an installed package started may end a moment later.
+    for d in "$R/proc" "$R/dev"; do
+        for _ in 1 2 3 4 5 6 7 8 9 10; do umount "$d" 2>/dev/null && continue 2; sleep 1; done
+        echo "$d is still in use: $(fuser -m "$d" 2>&1)"; umount -l "$d"
+    done
 }
 
 # ---- Debian and what Macs with the T2 chip need, kept between builds ----
@@ -63,12 +67,10 @@ if [ ! -s "$base" ]; then
     in_apt update -qq
     # shellcheck disable=SC2086 # a word list
     in_apt install -y -qq --no-install-recommends $mac
-    # The driver for the disk of macOS, made for the kernel of the image, not of this computer.
+    # The driver for the disk of macOS comes with the kernel.
     K2=$(ls "$R/lib/modules" | grep -- -t2 | sort -V | tail -1)
-    in_root dkms autoinstall -k "$K2" || { cat "$R"/var/lib/dkms/*/*/build/make.log; exit 1; }
-    ls "$R/lib/modules/$K2/updates/dkms/" | grep '^apfs' || { echo "no APFS driver for $K2"; exit 1; }
-    # The key it signed with belongs to this build: each computer makes its own.
-    rm -rf "$R"/var/lib/dkms/mok.* "$R"/var/cache/apt/archives/*.deb
+    find "$R/lib/modules/$K2" -name 'apfs.ko*' | grep -q . || { echo "no APFS driver in $K2"; exit 1; }
+    rm -f "$R"/var/cache/apt/archives/*.deb
     close_root
     tar --zstd -cf /cache/base.done.tar.zst -C "$R" --numeric-owner --exclude='./dev/*' .
     mv /cache/base.done.tar.zst "$base"

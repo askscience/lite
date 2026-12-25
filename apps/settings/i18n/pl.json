@@ -176,7 +176,6 @@
   "lite.settings.ai.noArch": "Dla tego procesora nie ma oficjalnej Ollamy. Zainstaluj Ollamę z dystrybucji.",
   "lite.settings.ai.unfitSlow": "Ten komputer jest zbyt wolny dla modeli lokalnych. Użyj punktu końcowego zgodnego z OpenAI.",
   "lite.settings.ai.unfitRam": "Ten komputer ma {gb} GB RAM, za mało dla modeli lokalnych. Użyj punktu końcowego zgodnego z OpenAI.",
-  "lite.settings.ai.strataPortable": "Lite nie potrafi jeszcze sam zainstalować tego modelu. Aby już teraz uruchamiać modele na tym komputerze, wybierz jako dostawcę Ollamę lub lokalny serwer (LM Studio, llama.cpp, vLLM).",
   "lite.settings.ai.unpacking": "Rozpakowywanie…",
   "common.downloadFailed": "Pobieranie nie powiodło się.",
   "settings.section.voice": "Głos",

@@ -5,9 +5,11 @@
       "date": "2026-12-25",
       "changes": {
         "en": [
+          "The local model (Qwen4 on Strata) installs from Assistant on Debian 13 with a supported Radeon: engine, download and conversion.",
           "The AI chosen while installing Lite is set up at the first sign-in: Settings opens on the Assistant and shows the downloads."
         ],
         "it": [
+          "Il modello locale (Qwen4 su Strata) si installa da Assistente su Debian 13 con una Radeon supportata: motore, download e conversione.",
           "L'AI scelta durante l'installazione di Lite viene preparata al primo accesso: le Impostazioni si aprono su Assistente e mostrano i download."
         ]
       }

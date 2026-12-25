@@ -176,7 +176,6 @@
   "lite.settings.ai.noArch": "Der findes ingen officiel Ollama til denne processor. Installer Ollama fra din distribution.",
   "lite.settings.ai.unfitSlow": "Denne computer er for langsom til lokale modeller. Brug et OpenAI-kompatibelt endepunkt.",
   "lite.settings.ai.unfitRam": "Denne computer har {gb} GB RAM, for lidt til lokale modeller. Brug et OpenAI-kompatibelt endepunkt.",
-  "lite.settings.ai.strataPortable": "Lite kan endnu ikke installere denne model selv. Vælg Ollama eller en lokal server (LM Studio, llama.cpp, vLLM) som udbyder for at køre modeller på denne computer nu.",
   "lite.settings.ai.unpacking": "Pakker ud…",
   "common.downloadFailed": "Overførslen mislykkedes.",
   "settings.section.voice": "Stemme",

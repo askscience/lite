@@ -176,7 +176,6 @@
   "lite.settings.ai.noArch": "Tälle suorittimelle ei ole virallista Ollamaa. Asenna Ollama jakelusi kautta.",
   "lite.settings.ai.unfitSlow": "Tämä tietokone on liian hidas paikallisille malleille. Käytä OpenAI-yhteensopivaa päätepistettä.",
   "lite.settings.ai.unfitRam": "Tässä tietokoneessa on {gb} Gt RAM-muistia, liian vähän paikallisille malleille. Käytä OpenAI-yhteensopivaa päätepistettä.",
-  "lite.settings.ai.strataPortable": "Lite ei vielä osaa asentaa tätä mallia itse. Jos haluat ajaa malleja tällä tietokoneella nyt, valitse palveluntarjoajaksi Ollama tai paikallinen palvelin (LM Studio, llama.cpp, vLLM).",
   "lite.settings.ai.unpacking": "Puretaan…",
   "common.downloadFailed": "Lataus epäonnistui.",
   "settings.section.voice": "Ääni",
