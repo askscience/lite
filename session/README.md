@@ -15,6 +15,6 @@ scripts.
 | `greeter/greetd-config.toml`, `environments` | `<prefix>/share/lite/greetd/` | examples for greetd |
 | `system/lite-powerctl` | `<prefix>/sbin/lite-powerctl` | restart, shut down, suspend as root (systems without systemd-logind); `rfkill block\|unblock wlan\|bluetooth` turns a radio off or on when `/dev/rfkill` is not writable by the user. Any other argument is refused (exit 2) |
 | `system/lite-doas.conf` | `<prefix>/share/lite/doas/lite.conf` | the doas rule, to copy into `/etc/doas.d/` |
-| `system/90-lite-backlight.rules` | `/etc/udev/rules.d/` | brightness writable by the `video` group |
+| `system/90-lite-backlight.rules` | `/usr/lib/udev/rules.d/` | brightness writable by the `video` group |
 
 See [docs/session.md](../docs/session.md) and [docs/install.md](../docs/install.md).

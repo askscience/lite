@@ -222,9 +222,9 @@ for p in $PACKAGES; do
             put_text 644 "$S/greeter/greetd-config.toml" "$PREFIX/share/lite/greetd/config.toml"
             put 644 "$S/greeter/environments" "$PREFIX/share/lite/greetd/environments"
             put_text 755 "$S/system/lite-powerctl" "$PREFIX/sbin/lite-powerctl"
-            put_text 400 "$S/system/lite-doas.conf" "$PREFIX/share/lite/doas/lite.conf"
-            put 644 "$S/system/90-lite-backlight.rules" /etc/udev/rules.d/90-lite-backlight.rules
-            put 644 "$S/system/90-lite-gpu-clock.rules" /etc/udev/rules.d/90-lite-gpu-clock.rules
+            put_text 644 "$S/system/lite-doas.conf" "$PREFIX/share/lite/doas/lite.conf"
+            put 644 "$S/system/90-lite-backlight.rules" /usr/lib/udev/rules.d/90-lite-backlight.rules
+            put 644 "$S/system/90-lite-gpu-clock.rules" /usr/lib/udev/rules.d/90-lite-gpu-clock.rules
             # The login screen's background: the Night preset at the netbook's size.
             mkdir -p "$STAGE$PREFIX/share/lite"
             run_built lite-background png "$STAGE$PREFIX/share/lite/wallpaper.png" 1024 600 0 2>/dev/null ||

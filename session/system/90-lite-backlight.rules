@@ -1,5 +1,5 @@
 # Lets the video group change the brightness of the screen and of the keyboard
 # (lite-quick's sliders and keys).
-# Install in /etc/udev/rules.d/.
+# Install in /usr/lib/udev/rules.d/ (the package's place) or /etc/udev/rules.d/.
 ACTION=="add", SUBSYSTEM=="backlight", RUN+="/bin/chgrp video /sys/class/backlight/%k/brightness", RUN+="/bin/chmod g+w /sys/class/backlight/%k/brightness"
 ACTION=="add", SUBSYSTEM=="leds", KERNEL=="*kbd_backlight*", RUN+="/bin/chgrp video /sys/class/leds/%k/brightness", RUN+="/bin/chmod g+w /sys/class/leds/%k/brightness"

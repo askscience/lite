@@ -83,6 +83,7 @@ installer-tools = { deb = ["parted", "rsync", "dosfstools", "e2fsprogs", "grub-e
 depends = ["fonts", "lite-icons"]
 
 [package.lite-session]
+postinstall = "packaging/session-postinstall.sh"
 summary = "Lite session: sway config, session start, login screen and system rules"
 depends = ["sway", "dbus", "seat", "doas"]
 # lite-swayfx: blur behind the bar, dock, panels and windows on machines with

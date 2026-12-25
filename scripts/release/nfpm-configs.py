@@ -321,6 +321,8 @@ def main():
             cfg["apk"] = {"signature": {"key_file": "${LITE_APK_KEY_FILE}", "key_name": "lite-packages.rsa.pub"}}
         if args.cpu and arch == "amd64":
             cfg["scripts"] = {"preinstall": str(ROOT / f"packaging/cpu-{args.cpu}.sh")}
+        if p.get("postinstall"):
+            cfg.setdefault("scripts", {})["postinstall"] = str(ROOT / p["postinstall"])
         if p.get("server"):
             cfg["section"] = "net"
             cfg["rpm"]["group"] = "System Environment/Daemons"

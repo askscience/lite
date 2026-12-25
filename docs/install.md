@@ -56,7 +56,7 @@ sed "s/eev/$USER/" /usr/local/share/lite/doas/lite.conf > /etc/doas.d/lite.conf
 chmod 400 /etc/doas.d/lite.conf
 doas -C /etc/doas.d/lite.conf          # check the syntax
 
-# The udev rule for brightness is already in /etc/udev/rules.d/; apply it now:
+# The udev rule for brightness is already in /usr/lib/udev/rules.d/; apply it now:
 udevadm trigger -s backlight
 ```
 

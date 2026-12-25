@@ -233,7 +233,7 @@ What is left, and only documented:
   Alpine that user also needs the `seat`, `input` and `video` groups.
 - **The graphics clock rule** (`90-lite-gpu-clock.rules`, Intel i915 only) applies
   from the next boot, or after `udevadm trigger -s drm`.
-- **The udev rule** (`/etc/udev/rules.d/90-lite-backlight.rules`) applies from
+- **The udev rule** (`/usr/lib/udev/rules.d/90-lite-backlight.rules`) applies from
   the next boot, or after `udevadm trigger -s backlight`.
 - **Fedora with SELinux enforcing** has not been tried with Lite's login
   screen; the session itself runs as the user like any sway session.
