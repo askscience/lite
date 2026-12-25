@@ -358,6 +358,10 @@ pub struct Studio {
     pub quant: usize,
     pub riser_bars: usize,
     pub sel: Sel,
+    /// The last press was in the editor: Del is about its notes, not the clip.
+    pub in_editor: bool,
+    /// The note of the selected voice that Del removes.
+    pub note: Option<usize>,
     pub voice: usize,
     pub pad: usize,
     pub dirty: bool,
@@ -553,7 +557,15 @@ impl Studio {
 
     pub fn say(&mut self, cx: &mut Cx<Self>, msg: impl Into<String>, error: bool) {
         self.toast.show(msg.into(), error);
+        self.place_toast();
         cx.mark(self.win);
+    }
+
+    /// Over the player at the foot; before the window has a size, it waits.
+    fn place_toast(&mut self) {
+        if self.w > 0.0 && self.toast.shown() {
+            self.toast.place_in(&self.text.borrow(), (0.0, 0.0, self.w, self.h - FOOTER));
+        }
     }
 
     /// Lays the window out again at the next frame, however many edits come
@@ -597,6 +609,7 @@ impl App for Studio {
                 self.fit();
                 self.layout();
             }
+            self.place_toast();
         }
         cx.mark(id);
     }
@@ -765,6 +778,8 @@ fn main() {
             quant: 2,
             riser_bars: 1,
             sel: Sel::None,
+            in_editor: false,
+            note: None,
             voice: 0,
             pad: 0,
             dirty: false,

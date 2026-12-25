@@ -451,6 +451,7 @@
   "lite.studio.song.ask": "Το {name} χρεώνει για αυτό το τραγούδι. Να ζητηθεί;",
   "lite.studio.song.made": "Τραγούδι ΤΝ από {name}",
   "lite.studio.dj.page": "DJ",
+  "lite.studio.hint.audio": "Γυρίστε τα κουμπιά για ένταση, αρχή και σβησίματα · σύρετε τις άκρες του κλιπ στον arranger για περικοπή",
   "lite.studio.undo": "Αναίρεση",
   "lite.studio.redo": "Επανάληψη",
   "lite.studio.connect": "Σύνδεση κουμπιού με γραμμή",

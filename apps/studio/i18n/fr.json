@@ -453,6 +453,7 @@
   "lite.studio.song.ask": "{name} fait payer cette chanson. La demander ?",
   "lite.studio.song.made": "Chanson IA de {name}",
   "lite.studio.dj.page": "DJ",
+  "lite.studio.hint.audio": "Tournez les boutons pour le niveau, le début et les fondus · faites glisser les bords du clip dans l'arrangeur pour le rogner",
   "lite.studio.undo": "Annuler",
   "lite.studio.redo": "Rétablir",
   "lite.studio.connect": "Relier un bouton à une ligne",

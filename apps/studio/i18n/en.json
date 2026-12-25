@@ -452,6 +452,7 @@
   "lite.studio.song.put": "Add to the project",
   "lite.studio.song.ask": "{name} asks to be paid for this song. Ask for it?",
   "lite.studio.song.made": "AI song by {name}",
+  "lite.studio.hint.audio": "Turn the knobs for level, start and fades · drag the clip's edges in the arranger to trim it",
   "lite.studio.undo": "Undo",
   "lite.studio.redo": "Redo",
   "lite.studio.connect": "Connect a knob to a line",

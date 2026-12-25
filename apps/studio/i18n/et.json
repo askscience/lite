@@ -451,6 +451,7 @@
   "lite.studio.song.ask": "{name} küsib selle laulu eest tasu. Kas paluda?",
   "lite.studio.song.made": "AI-laul: {name}",
   "lite.studio.dj.page": "DJ",
+  "lite.studio.hint.audio": "Keera nuppe taseme, alguse ja hajutuste jaoks · kärpimiseks lohista klipi servi arranžeerijas",
   "lite.studio.undo": "Võta tagasi",
   "lite.studio.redo": "Tee uuesti",
   "lite.studio.connect": "Ühenda nupp joonega",

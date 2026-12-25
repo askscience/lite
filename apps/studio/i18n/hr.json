@@ -453,6 +453,7 @@
   "lite.studio.song.ask": "{name} naplaćuje ovu pjesmu. Zatražiti je?",
   "lite.studio.song.made": "AI pjesma: {name}",
   "lite.studio.dj.page": "DJ",
+  "lite.studio.hint.audio": "Okrenite gumbe za razinu, početak i prijelaze · povucite rubove isječka u aranžeru da ga skratite",
   "lite.studio.undo": "Poništi",
   "lite.studio.redo": "Ponovi",
   "lite.studio.connect": "Poveži gumb s linijom",

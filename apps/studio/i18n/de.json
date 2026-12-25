@@ -451,6 +451,7 @@
   "lite.studio.song.ask": "{name} berechnet diesen Song. Anfordern?",
   "lite.studio.song.made": "KI-Song von {name}",
   "lite.studio.dj.page": "DJ",
+  "lite.studio.hint.audio": "Mit den Reglern Pegel, Start und Blenden einstellen · zum Kürzen die Clipränder im Arranger ziehen",
   "lite.studio.undo": "Rückgängig",
   "lite.studio.redo": "Wiederholen",
   "lite.studio.connect": "Regler mit einer Linie verbinden",

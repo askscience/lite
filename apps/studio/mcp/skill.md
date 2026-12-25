@@ -55,6 +55,9 @@ Arrangements (songs)
   - `{op:"set_automation", track, param, points:[{beat,value}]}` — replaces that lane;
     empty `points` removes it.
 
+  An `add_clip` with neither `pattern` nor `audio` is an empty clip (no notes, no rhythm) with
+  the track's instrument. Clips of one track are not moved for you: keep them from overlapping.
+
   `track` is a track id or name; clip `index` comes from `studio_arrangement_get`. Returns
   `{ id, applied, title, bpm, length_beats, tracks:[…], clips:[{index, track, start,
   length_beats, audio, pattern}] }`.

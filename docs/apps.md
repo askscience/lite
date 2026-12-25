@@ -1257,7 +1257,17 @@ Rust plays the same instruments and effects the export is rendered with,
 sample for sample. A song too heavy to synthesize live is played from
 recordings of its clips and tracks rendered just before, at full quality; how
 much is decided by the measured load, on every machine. The player at the foot shows it.
-Stopped, it uses no CPU. Widget "Studio"
+Stopped, it uses no CPU.
+
+A new track or clip is empty: the instrument with nothing written (a pattern
+from the library keeps its notes). Clips of one track never overlap: a copy
+takes the first free room after its source, and what a moved or stretched clip
+covers is trimmed, cut in two or removed (undo brings it back). Del removes the
+selected note while the editor was pressed last, else the selected clip. "Send
+to Launcher" uses the launcher track of the same name, else one with the same
+instrument, else a new one. The question about unsaved work also offers to
+save. Where the editor's tools do not fit beside the pages they take a second
+row. Widget "Studio"
 (2x2, 4x2). Engine, threads, rendering ahead and numbers:
 [apps/studio](../apps/studio/README.md).
 

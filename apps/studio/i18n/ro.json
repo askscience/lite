@@ -453,6 +453,7 @@
   "lite.studio.song.ask": "{name} cere plată pentru această piesă. O cereți?",
   "lite.studio.song.made": "Piesă IA de {name}",
   "lite.studio.dj.page": "DJ",
+  "lite.studio.hint.audio": "Rotiți butoanele pentru nivel, început și estompări · trageți marginile clipului în aranjor pentru a-l tăia",
   "lite.studio.undo": "Anulează",
   "lite.studio.redo": "Refă",
   "lite.studio.connect": "Leagă un buton de o linie",

@@ -453,6 +453,7 @@
   "lite.studio.song.ask": "{name} cobra por esta canción. ¿Pedirla?",
   "lite.studio.song.made": "Canción de IA de {name}",
   "lite.studio.dj.page": "DJ",
+  "lite.studio.hint.audio": "Gira los mandos para el nivel, el inicio y los fundidos · arrastra los bordes del clip en el arreglista para recortarlo",
   "lite.studio.undo": "Deshacer",
   "lite.studio.redo": "Rehacer",
   "lite.studio.connect": "Conectar un mando a una línea",

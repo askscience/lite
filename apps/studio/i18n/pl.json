@@ -455,6 +455,7 @@
   "lite.studio.song.ask": "{name} pobiera opłatę za ten utwór. Poprosić o niego?",
   "lite.studio.song.made": "Utwór AI: {name}",
   "lite.studio.dj.page": "DJ",
+  "lite.studio.hint.audio": "Pokrętłami ustaw głośność, początek i wyciszenia · przeciągnij krawędzie klipu w aranżerze, aby go przyciąć",
   "lite.studio.undo": "Cofnij",
   "lite.studio.redo": "Ponów",
   "lite.studio.connect": "Połącz pokrętło z linią",

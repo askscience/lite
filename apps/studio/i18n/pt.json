@@ -453,6 +453,7 @@
   "lite.studio.song.ask": "{name} cobra por esta canção. Pedir?",
   "lite.studio.song.made": "Canção de IA de {name}",
   "lite.studio.dj.page": "DJ",
+  "lite.studio.hint.audio": "Rode os botões para o nível, o início e as transições · arraste as margens do clipe no arranjador para o aparar",
   "lite.studio.undo": "Anular",
   "lite.studio.redo": "Refazer",
   "lite.studio.connect": "Ligar um botão a uma linha",

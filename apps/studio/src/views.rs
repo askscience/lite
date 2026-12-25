@@ -8,15 +8,16 @@ use lite_studio_core::{fx, grid, store};
 use lite_ui::button::{ButtonKind, ICON, KEY_SMALL};
 use lite_ui::chrome::{self, MenuEntry};
 use lite_ui::compact::Action;
+use lite_ui::dialog::Confirm;
 use lite_ui::pianoroll::{self, PianoRoll};
 use lite_ui::stepgrid::{self, StepGrid};
 use lite_ui::top::{self, Fill};
-use lite_ui::{dial, i18n, timeline, Weight, R};
+use lite_ui::{dial, i18n, timeline, Text, Weight, R};
 
 use crate::params::param_label;
 use crate::ui::*;
 use lite_studio_core::dj::{self, Key as Dj};
-use crate::{Drag, Body, Entry, Page, Pane, Preview, Sel, Studio, Tab, BAR, BODIES, FOOTER, PAGES, TABS, V};
+use crate::{Ask, Drag, Body, Entry, Page, Pane, Preview, Sel, Studio, Tab, BAR, BODIES, FOOTER, PAGES, TABS, V};
 
 /// The arranger's tracks: head column, lane, automation lane.
 pub const HEAD_W: f32 = 176.0;
@@ -139,19 +140,17 @@ impl Studio {
         }
         if detail_h > 0.0 || stacked {
             let top = if stacked { room.1 } else { body.1 + body.3 };
-            self.build_strip((0.0, top, self.w, STRIP_H));
+            let strip = self.build_strip((0.0, top, self.w, STRIP_H));
             if self.detail_open || stacked {
-                self.build_detail((0.0, top + STRIP_H, self.w, (room.1 + room.3 - top - STRIP_H).max(0.0)));
+                self.build_detail((0.0, top + strip, self.w, (room.1 + room.3 - top - strip).max(0.0)));
             }
         }
         if self.browser_open || stacked {
             let area = if stacked { room } else { (0.0, room.1, BROWSER_W.min(self.w), room.3) };
             self.build_browser(area);
         }
+        self.place_ask();
         let text = self.text.borrow();
-        if let Some((d, _)) = &mut self.ask {
-            d.layout(&text, self.w, self.h);
-        }
         if let Some(p) = &mut self.prompt {
             p.layout(&text, self.w, self.h);
         }
@@ -180,10 +179,9 @@ impl Studio {
         }
         v.push(Action::named(Hit::Save, "ui/save", t("plugin.studio.toolbar.saveProject")));
         v.push(Action::named(Hit::Export, "ui/download", t("plugin.studio.toolbar.exportLabel")));
+        // Always there, so the buttons beside them never move.
         for (back, h, icon, label) in [(true, Hit::Undo, "ui/undo", "lite.studio.undo"), (false, Hit::Redo, "ui/redo", "lite.studio.redo")] {
-            if self.history.can(back) {
-                v.push(Action::named(h, icon, t(label)));
-            }
+            v.push(Action::named(h, icon, t(label)).disabled(!self.history.can(back)));
         }
         v.push(Action::named(Hit::Open, "ui/folder-open", t("plugin.studio.project.openLabel")).in_menu());
         v.push(Action::named(Hit::SaveAs, "ui/copy", t("plugin.studio.project.saveAs")).in_menu());
@@ -619,7 +617,35 @@ impl Studio {
 
     /* ── the detail panel ── */
 
-    fn build_strip(&mut self, area: R) {
+    /// Places the question in the window. A question about unsaved work has
+    /// "Save" too: beside the dialog's own two buttons, else on a row under
+    /// them, for which the card grows.
+    pub fn place_ask(&mut self) {
+        let text = self.text.borrow();
+        let Some((d, what)) = &mut self.ask else { return };
+        d.layout(&text, self.w, self.h);
+        if matches!(what, Ask::OpenProject(_) | Ask::NewProject) && save_width(&text) > d.cancel_r.0 - 8.0 - save_left(d) {
+            let row = d.ok_r.3 + 8.0;
+            let up = (row / 2.0).round();
+            d.card.1 -= up;
+            d.card.3 += row;
+            d.cancel_r.1 -= up;
+            d.ok_r.1 -= up;
+        }
+    }
+
+    pub fn save_first_rect(&self, text: &Text) -> Option<R> {
+        let (d, what) = self.ask.as_ref()?;
+        if !matches!(what, Ask::OpenProject(_) | Ask::NewProject) {
+            return None;
+        }
+        let (x, w) = (save_left(d), save_width(text));
+        Some(if w <= d.cancel_r.0 - 8.0 - x { (x, d.ok_r.1, w, d.ok_r.3) } else { (x, d.ok_r.1 + d.ok_r.3 + 8.0, d.ok_r.0 + d.ok_r.2 - x, d.ok_r.3) })
+    }
+
+    /// The strip over the detail panel: its height, two rows where the page's
+    /// tools do not fit beside the pages.
+    fn build_strip(&mut self, mut area: R) -> f32 {
         let compact = self.compact();
         let mut b = Build::default();
         let mut x = 8.0;
@@ -653,23 +679,41 @@ impl Studio {
             right -= 34.0;
         }
         x += 10.0;
+        let mut h = STRIP_H;
         if self.detail_open || self.panes.is_stacked() {
-            match self.page {
-                Page::Editor => self.editor_tools(&mut b, x, right),
-                Page::Devices => match self.connect {
-                    Some(c) => self.connect_tools(&mut b, x, c),
-                    None => self.voice_tabs(&mut b, x, right),
-                },
-                Page::Mixer | Page::Dj => {}
+            let mut tools = self.page_tools(x);
+            if tools.iter().any(|i| i.hit.is_some() && i.r.0 + i.r.2 > right) {
+                tools = self.page_tools(8.0);
+                tools.iter_mut().for_each(|i| i.r.1 += STRIP_H);
+                h += STRIP_H;
             }
+            // Words end where the row does.
+            tools.iter_mut().filter(|i| i.hit.is_none()).for_each(|i| i.r.2 = i.r.2.min((right - i.r.0).max(0.0)));
+            b.items.append(&mut tools);
         }
-        // What does not fit scrolls sideways.
+        area.3 = h;
+        // What does not fit even so scrolls sideways.
         let w = b.items.iter().fold(0.0f32, |w, i| w.max(i.r.0 + i.r.2));
-        self.views[V::Strip as usize].set(area, (0.0, 0.0), (w + 8.0, STRIP_H), b.items);
+        self.views[V::Strip as usize].set(area, (0.0, 0.0), (w + 8.0, h), b.items);
+        h
+    }
+
+    /// The open page's tools for the strip, from `x`.
+    fn page_tools(&self, x: f32) -> Vec<Item> {
+        let mut b = Build::default();
+        match self.page {
+            Page::Editor => self.editor_tools(&mut b, x),
+            Page::Devices => match self.connect {
+                Some(c) => self.connect_tools(&mut b, x, c),
+                None => self.voice_tabs(&mut b, x),
+            },
+            Page::Mixer | Page::Dj => {}
+        }
+        b.items
     }
 
     /// The editor's tools: the clip's name, its pattern, the voice's rhythm.
-    fn editor_tools(&self, b: &mut Build, mut x: f32, _right: f32) {
+    fn editor_tools(&self, b: &mut Build, mut x: f32) {
         if let Some(a) = self.audio_clip().and_then(|c| c.audio.as_ref()) {
             b.field((x, 4.0, 180.0, 28.0), F::Clip, a.name.clone(), t("plugin.studio.editor.clipName"), 13.0);
             b.text((x + 190.0, 0.0, 400.0, STRIP_H), a.src.clone(), 11.5, Tone::Muted, At::Left);
@@ -699,7 +743,7 @@ impl Studio {
         b.icon((x, 3.0, 30.0, 30.0), Hit::SavePattern, "ui/save", false);
     }
 
-    fn voice_tabs(&self, b: &mut Build, mut x: f32, _right: f32) {
+    fn voice_tabs(&self, b: &mut Build, mut x: f32) {
         let Some(p) = self.pattern() else { return };
         for (i, v) in p.voices.iter().enumerate() {
             let label = kind_label(&v.kind).to_string();
@@ -792,7 +836,7 @@ impl Studio {
             b.icon((14.0, tabs - 2.0, 24.0, 24.0), Hit::AddVoice, "ui/plus", false);
             b.zone(Zone::Top).add((0.0, tabs, w, stepgrid::NUMBERS_H), None, Kind::StepNumbers);
             if many {
-                self.voice_tabs(&mut b, 0.0, w);
+                self.voice_tabs(&mut b, 0.0);
             }
             b.zone(Zone::Left).add((0.0, 0.0, pianoroll::KEYS_W, h), Some(Hit::Keys), Kind::Keys);
             b.zone(Zone::Main).add((0.0, 0.0, w, h), Some(Hit::Roll), Kind::Roll);
@@ -1452,6 +1496,7 @@ impl Studio {
             (Page::Mixer, _) => "plugin.studio.mixer.faderHint",
             (Page::Dj, _) => "lite.studio.dj.hint",
             (Page::Editor, Sel::None) => "plugin.studio.hint.selectClip",
+            _ if self.audio_clip().is_some() => "lite.studio.hint.audio",
             _ if self.is_roll() => "plugin.studio.hint.editorNotes",
             _ if self.voice().is_some_and(|v| v.kind == "drumkit") => "plugin.studio.hint.editorPads",
             _ => "plugin.studio.hint.editorSteps",
@@ -1466,6 +1511,15 @@ impl Studio {
             V::Browser => Pane::Browser,
         }
     }
+}
+
+/// The dialog's inner edge: as far from the left as its buttons are from the right.
+fn save_left(d: &Confirm) -> f32 {
+    d.card.0 + (d.card.0 + d.card.2 - d.ok_r.0 - d.ok_r.2)
+}
+
+fn save_width(text: &Text) -> f32 {
+    (text.width(t("plugin.studio.common.save"), 14.0, Weight::Medium) + 36.0).round()
 }
 
 pub fn pad_color(kind: &str) -> u32 {

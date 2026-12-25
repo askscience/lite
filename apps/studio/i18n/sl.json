@@ -455,6 +455,7 @@
   "lite.studio.song.ask": "{name} to skladbo zaračuna. Jo zahtevam?",
   "lite.studio.song.made": "Skladba UI: {name}",
   "lite.studio.dj.page": "DJ",
+  "lite.studio.hint.audio": "Z gumbi nastavite glasnost, začetek in prehode · za obrezovanje povlecite robove posnetka v aranžerju",
   "lite.studio.undo": "Razveljavi",
   "lite.studio.redo": "Uveljavi",
   "lite.studio.connect": "Poveži gumb s črto",

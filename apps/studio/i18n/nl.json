@@ -451,6 +451,7 @@
   "lite.studio.song.ask": "{name} vraagt geld voor dit nummer. Aanvragen?",
   "lite.studio.song.made": "AI-nummer van {name}",
   "lite.studio.dj.page": "DJ",
+  "lite.studio.hint.audio": "Draai aan de knoppen voor niveau, start en fades · sleep de randen van de clip in de arranger om in te korten",
   "lite.studio.undo": "Ongedaan maken",
   "lite.studio.redo": "Opnieuw",
   "lite.studio.connect": "Een knop aan een lijn koppelen",

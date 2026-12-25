@@ -451,6 +451,7 @@
   "lite.studio.song.ask": "{name} pénzt kér ezért a dalért. Kéred?",
   "lite.studio.song.made": "MI-dal: {name}",
   "lite.studio.dj.page": "DJ",
+  "lite.studio.hint.audio": "A gombokkal állítható a hangerő, a kezdet és az áttűnés · a vágáshoz húzd a klip széleit az arrangerben",
   "lite.studio.undo": "Visszavonás",
   "lite.studio.redo": "Újra",
   "lite.studio.connect": "Gomb összekötése vonallal",

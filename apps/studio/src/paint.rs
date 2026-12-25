@@ -8,7 +8,7 @@ use std::rc::Rc;
 use lite_studio_core::edit::{self, Sketch};
 use lite_studio_core::engine::rhythm_hits;
 use lite_studio_core::grid;
-use lite_ui::button::{Button, IconButton, KEY_REACH};
+use lite_ui::button::{Button, ButtonKind, IconButton, KEY_REACH};
 use lite_ui::menu::Select;
 use lite_ui::canvas::{self, fill_circle, fill_rect, fill_rrect, Canvas};
 use lite_ui::color::{fade, mix, rgba};
@@ -225,6 +225,9 @@ impl Studio {
         }
         if let Some((d, _)) = &self.ask {
             d.paint(cv, &mut text, win, [self.fx.get(Hit::No), self.fx.get(Hit::Yes)]);
+            if let Some(r) = self.save_first_rect(&text) {
+                Button::new(crate::views::t("plugin.studio.common.save"), ButtonKind::Primary).paint(cv, &mut text, r, self.fx.get(Hit::SaveFirst));
+            }
         }
         if self.toast.shown() {
             self.toast.paint(cv, &mut text);
@@ -425,7 +428,15 @@ impl Studio {
                     Some(Drag::Note { i, .. }) => Some(i),
                     _ => self.hover_cell.map(|c| c.0),
                 };
-                self.roll().paint(cv, text, &self.roll_notes(), self.shown.step, hot, |d| edit::is_black(d, &p.tuning), |d| edit::degree_label(d, &p.tuning));
+                let notes = self.roll_notes();
+                self.roll().paint(cv, text, &notes, self.shown.step, hot, |d| edit::is_black(d, &p.tuning), |d| edit::degree_label(d, &p.tuning));
+                // The note Del removes, framed.
+                if let Some(n) = self.note.and_then(|i| notes.get(i)) {
+                    let (x, y, w, h) = self.roll().rect(n);
+                    for (x, y, w, h) in [(x - 1.0, y - 1.0, w + 2.0, 2.0), (x - 1.0, y + h - 1.0, w + 2.0, 2.0), (x - 1.0, y + 1.0, 2.0, h - 2.0), (x + w - 1.0, y + 1.0, 2.0, h - 2.0)] {
+                        fill_rect(cv, x, y, w, h, fg);
+                    }
+                }
             }
             Kind::Cables => self.paint_cables(cv, r),
             Kind::Module(i) => self.paint_module(cv, text, *i as usize, r, hover),

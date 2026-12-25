@@ -451,6 +451,7 @@
   "lite.studio.song.ask": "{name} tager betaling for denne sang. Bed om den?",
   "lite.studio.song.made": "AI-sang af {name}",
   "lite.studio.dj.page": "DJ",
+  "lite.studio.hint.audio": "Drej knapperne for niveau, start og toninger · træk i klippets kanter i arrangøren for at beskære det",
   "lite.studio.undo": "Fortryd",
   "lite.studio.redo": "Annuller fortryd",
   "lite.studio.connect": "Forbind en knap til en linje",
