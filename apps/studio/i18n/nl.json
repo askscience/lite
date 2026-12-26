@@ -490,5 +490,14 @@
   "lite.studio.own.back": "Weer het geluid van het spoor geven",
   "lite.studio.own.chip": "Alleen deze clip",
   "lite.studio.own.hint": "Klik: de clip klinkt weer als zijn spoor",
-  "lite.studio.hideLine": "Deze lijn verbergen: ze blijft spelen"
+  "lite.studio.hideLine": "Deze lijn verbergen: ze blijft spelen",
+  "lite.studio.bus.name": "Groep",
+  "lite.studio.bus.new": "Nieuwe groep",
+  "lite.studio.bus.put": "In een nieuwe groep zetten",
+  "lite.studio.bus.send": "Sturen naar",
+  "lite.studio.bus.before": "Vóór de fader sturen",
+  "lite.studio.bus.after": "Na de fader sturen",
+  "lite.studio.bus.remove": "Send verwijderen",
+  "lite.studio.bus.own": "Eigen geluid",
+  "lite.studio.bus.hears": "Luistert naar"
 }

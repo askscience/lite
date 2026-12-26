@@ -61,7 +61,14 @@ pane stack.
   wherever its knobs are. Knobs turn by dragging, Shift for fine, double click to reset,
   Ctrl+wheel. A knob with a line is tinted in its track's colour.
 - **Mixer**: inserts, sends, faders in dB, reverb and delay returns, the
-  master with its loudness target.
+  master with its loudness target. **Groups** are tracks without clips that
+  others go into: "Put in a new group" with the right button on a track, or the
+  arrow list of its strip. "Send to" sends a track to a group and leaves it
+  where it goes too, with a knob for how much; the right button on that knob
+  takes it before the fader or removes it. A group has inserts, sends, lines,
+  mute and solo like any track, and can go into another one; a way that would
+  close a circle is not offered. A **compressor** can listen to another track
+  (a sidechain), also to a muted one: "Listens to" in its knobs.
 - **SynthMe** builds an instrument, **WaveMe** a patch of modules and cables.
 - **Browser**: projects, audio and MIDI files under `~/Music`, patterns,
   instruments, effects, presets.
@@ -191,6 +198,15 @@ Threads:
 
 The window reads position, peaks and load from atomics; it cannot make the
 audio wait.
+
+#### Which track goes where
+
+`core/src/route.rs` works out from `out`, `to` and the effects' `side` the
+order the strips run in, each after all that feeds it. The live mixer and the
+export take it from there (`strip::Bay`), so they sound the same; with nothing
+routed the order is the project's own. A send's level moves with one message; a
+new way builds the mixer again. Groups, and tracks that listen to others, are
+never recorded whole ahead: their clips are.
 
 #### Rendering ahead
 

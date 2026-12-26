@@ -490,5 +490,14 @@
   "lite.studio.own.back": "Връщане на звука на пистата",
   "lite.studio.own.chip": "Само този клип",
   "lite.studio.own.hint": "Щракване: клипът отново звучи като пистата",
-  "lite.studio.hideLine": "Скриване на линията: тя продължава да действа"
+  "lite.studio.hideLine": "Скриване на линията: тя продължава да действа",
+  "lite.studio.bus.name": "Група",
+  "lite.studio.bus.new": "Нова група",
+  "lite.studio.bus.put": "Постави в нова група",
+  "lite.studio.bus.send": "Изпрати към",
+  "lite.studio.bus.before": "Изпращане преди фейдъра",
+  "lite.studio.bus.after": "Изпращане след фейдъра",
+  "lite.studio.bus.remove": "Премахни изпращането",
+  "lite.studio.bus.own": "Собствения звук",
+  "lite.studio.bus.hears": "Слуша"
 }

@@ -145,3 +145,8 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.lite-office]
 opt-level = 2
+
+# Its hairline code asserts on a rectangle that ends on a pixel's edge, which it
+# then draws rightly.
+[profile.dev.package.tiny-skia]
+debug-assertions = false

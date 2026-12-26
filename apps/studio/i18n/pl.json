@@ -494,5 +494,14 @@
   "lite.studio.own.back": "Przywróć mu brzmienie ścieżki",
   "lite.studio.own.chip": "Tylko ten klip",
   "lite.studio.own.hint": "Kliknij: klip znów brzmi jak ścieżka",
-  "lite.studio.hideLine": "Ukryj tę linię: nadal działa"
+  "lite.studio.hideLine": "Ukryj tę linię: nadal działa",
+  "lite.studio.bus.name": "Grupa",
+  "lite.studio.bus.new": "Nowa grupa",
+  "lite.studio.bus.put": "Umieść w nowej grupie",
+  "lite.studio.bus.send": "Wyślij do",
+  "lite.studio.bus.before": "Wysyłaj przed tłumikiem",
+  "lite.studio.bus.after": "Wysyłaj za tłumikiem",
+  "lite.studio.bus.remove": "Usuń wysyłkę",
+  "lite.studio.bus.own": "Własny dźwięk",
+  "lite.studio.bus.hears": "Słucha"
 }

@@ -490,5 +490,14 @@
   "lite.studio.own.back": "A sáv hangjának visszaadása",
   "lite.studio.own.chip": "Csak ez a klip",
   "lite.studio.own.hint": "Kattintás: a klip újra úgy szól, mint a sávja",
-  "lite.studio.hideLine": "Vonal elrejtése: tovább működik"
+  "lite.studio.hideLine": "Vonal elrejtése: tovább működik",
+  "lite.studio.bus.name": "Csoport",
+  "lite.studio.bus.new": "Új csoport",
+  "lite.studio.bus.put": "Új csoportba helyezés",
+  "lite.studio.bus.send": "Küldés ide",
+  "lite.studio.bus.before": "Küldés a fader előtt",
+  "lite.studio.bus.after": "Küldés a fader után",
+  "lite.studio.bus.remove": "Küldés eltávolítása",
+  "lite.studio.bus.own": "Saját hangja",
+  "lite.studio.bus.hears": "Ezt figyeli"
 }

@@ -492,5 +492,14 @@
   "lite.studio.own.back": "Lui rendre le son de la piste",
   "lite.studio.own.chip": "Ce clip seulement",
   "lite.studio.own.hint": "Clic : le clip reprend le son de sa piste",
-  "lite.studio.hideLine": "Masquer cette ligne : elle continue de jouer"
+  "lite.studio.hideLine": "Masquer cette ligne : elle continue de jouer",
+  "lite.studio.bus.name": "Groupe",
+  "lite.studio.bus.new": "Nouveau groupe",
+  "lite.studio.bus.put": "Mettre dans un nouveau groupe",
+  "lite.studio.bus.send": "Envoyer vers",
+  "lite.studio.bus.before": "Envoyer avant le fader",
+  "lite.studio.bus.after": "Envoyer après le fader",
+  "lite.studio.bus.remove": "Retirer l’envoi",
+  "lite.studio.bus.own": "Son propre son",
+  "lite.studio.bus.hears": "Écoute"
 }

@@ -490,5 +490,14 @@
   "lite.studio.own.back": "Anna talle raja heli tagasi",
   "lite.studio.own.chip": "Ainult see klipp",
   "lite.studio.own.hint": "Klõps: klipp kõlab jälle nagu rada",
-  "lite.studio.hideLine": "Peida see joon: see mängib edasi"
+  "lite.studio.hideLine": "Peida see joon: see mängib edasi",
+  "lite.studio.bus.name": "Rühm",
+  "lite.studio.bus.new": "Uus rühm",
+  "lite.studio.bus.put": "Pane uude rühma",
+  "lite.studio.bus.send": "Saada",
+  "lite.studio.bus.before": "Saada enne feiderit",
+  "lite.studio.bus.after": "Saada pärast feiderit",
+  "lite.studio.bus.remove": "Eemalda saatmine",
+  "lite.studio.bus.own": "Oma heli",
+  "lite.studio.bus.hears": "Kuulab"
 }

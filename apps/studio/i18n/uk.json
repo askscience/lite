@@ -494,5 +494,14 @@
   "lite.studio.own.back": "Повернути йому звук доріжки",
   "lite.studio.own.chip": "Лише цей кліп",
   "lite.studio.own.hint": "Клацання: кліп знову звучить як доріжка",
-  "lite.studio.hideLine": "Сховати цю лінію: вона й далі діє"
+  "lite.studio.hideLine": "Сховати цю лінію: вона й далі діє",
+  "lite.studio.bus.name": "Група",
+  "lite.studio.bus.new": "Нова група",
+  "lite.studio.bus.put": "Помістити в нову групу",
+  "lite.studio.bus.send": "Надіслати до",
+  "lite.studio.bus.before": "Надсилати до фейдера",
+  "lite.studio.bus.after": "Надсилати після фейдера",
+  "lite.studio.bus.remove": "Прибрати посил",
+  "lite.studio.bus.own": "Власний звук",
+  "lite.studio.bus.hears": "Слухає"
 }

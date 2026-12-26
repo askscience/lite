@@ -6,7 +6,7 @@
 use std::time::{Duration, Instant};
 
 use lite_studio_core::edit;
-use lite_studio_core::engine::{AutomationPoint, NoteOverride, TrackConfig};
+use lite_studio_core::engine::{AutomationPoint, NoteOverride, TrackConfig, BUS};
 use lite_studio_core::grid::GridCable;
 use lite_ui::app::{Cx, Id, Pointer, BTN_LEFT, BTN_RIGHT};
 use lite_ui::dialog::DialogEvent;
@@ -38,6 +38,9 @@ const DELETE_NOTE: u32 = 9;
 const SAVE: u32 = 10;
 const BROWSER: u32 = 11;
 const RENAME_LOOP: u32 = 12;
+const GROUP: u32 = 91;
+const SEND_PRE: u32 = 92;
+const SEND_REMOVE: u32 = 93;
 const REMOVE_LOOP: u32 = 13;
 const OWN_SOUND: u32 = 14;
 const TRACK_SOUND: u32 = 15;
@@ -464,6 +467,9 @@ impl Studio {
                         _ => None,
                     });
                     self.edit_field(cx, f, &value.unwrap_or_default());
+                } else if let F::Track(n) = f {
+                    // The first click is on the track itself.
+                    self.press(cx, Hit::Head(n), x, y);
                 }
             }
             Hit::More => {
@@ -841,7 +847,7 @@ impl Studio {
                 }
                 if *moved {
                     let ly = self.view(V::Arr).local(Zone::Main, x, y).1;
-                    let to = self.track_at(ly).and_then(|t| self.arr.tracks.get(t)).map(|t| t.id.clone());
+                    let to = self.track_at(ly).and_then(|t| self.arr.tracks.get(t)).filter(|t| t.kind != BUS).map(|t| t.id.clone());
                     let start = snap(before.start + self.scale.beat(x - start.0)).max(0.0);
                     if let Some(c) = self.arr.clips.get_mut(*i) {
                         if c.start != start || to.as_ref().is_some_and(|t| *t != c.track) {
@@ -1099,6 +1105,7 @@ impl Studio {
             Some(Hit::Head(i) | Hit::Field(F::Track(i))) => {
                 self.menu_at.1 = i as usize;
                 e.push(it(RENAME, "plugin.studio.ctx.renameTrack", "ui/pencil"));
+                e.push(it(GROUP, "lite.studio.bus.put", "ui/folder-plus"));
                 e.push(bad(REMOVE_TRACK, "plugin.studio.track.remove"));
                 e.push(Entry::Separator);
             }
@@ -1106,6 +1113,13 @@ impl Studio {
                 self.menu_at.1 = i as usize;
                 e.push(it(RENAME_LOOP, "plugin.studio.ctx.renameTrack", "ui/pencil"));
                 e.push(bad(REMOVE_LOOP, "plugin.studio.track.remove"));
+                e.push(Entry::Separator);
+            }
+            Some(Hit::Knob(P::To(tr, n))) => {
+                let Some(s) = self.arr.tracks.get(tr as usize).and_then(|t| t.to.get(n as usize)) else { return };
+                self.menu_at = (n as f64, tr as usize);
+                e.push(it(SEND_PRE, if s.pre { "lite.studio.bus.after" } else { "lite.studio.bus.before" }, "ui/swap-vertical"));
+                e.push(bad(SEND_REMOVE, "lite.studio.bus.remove"));
                 e.push(Entry::Separator);
             }
             Some(Hit::Roll) => {
@@ -1117,7 +1131,7 @@ impl Studio {
                     e.push(Entry::Separator);
                 }
             }
-            Some(Hit::Lane(tr)) if self.arr.tracks.get(tr as usize).is_some_and(|t| t.kind != "audio") => {
+            Some(Hit::Lane(tr)) if self.arr.tracks.get(tr as usize).is_some_and(edit::is_played) => {
                 self.menu_at = (self.arranger_at(x, y).0, tr as usize);
                 e.push(it(ADD_CLIP, "plugin.studio.track.addClip", "ui/plus"));
                 e.push(Entry::Separator);
@@ -1161,7 +1175,7 @@ impl Studio {
                     _ => p.title.clone(),
                 };
                 // On the track of the same name when there is one.
-                let to = self.arr.tracks.iter().position(|t| t.name == name && t.kind != "audio");
+                let to = self.arr.tracks.iter().position(|t| t.name == name && edit::is_played(t));
                 match to {
                     Some(tr) => edit::add_clip(&mut self.arr, tr, p, &self.lens),
                     None => Some(edit::add_track(&mut self.arr, &name, p)),
@@ -1176,6 +1190,25 @@ impl Studio {
             RENAME_LOOP => {
                 let name = self.lch.tracks.get(i).map_or(String::new(), |t| t.name.clone());
                 self.edit_field(cx, F::LaunchTrack(i as u8), &name);
+            }
+            GROUP => {
+                let out = self.arr.tracks.get(i).and_then(|t| t.out.clone());
+                let Some(b) = self.new_bus() else { return };
+                // In the group it was in, the new one takes its place.
+                let id = self.arr.tracks[b].id.clone();
+                self.arr.tracks[b].out = out;
+                self.arr.tracks[i].out = Some(id);
+                self.changed(cx);
+            }
+            SEND_PRE | SEND_REMOVE => {
+                let n = beat as usize;
+                let Some(t) = self.arr.tracks.get_mut(i).filter(|t| n < t.to.len()) else { return };
+                if id == SEND_PRE {
+                    t.to[n].pre = !t.to[n].pre;
+                } else {
+                    t.to.remove(n);
+                }
+                self.changed(cx);
             }
             REMOVE_TRACK => self.press(cx, Hit::RemoveTrack(i as u8), 0.0, 0.0),
             REMOVE_LOOP => self.press(cx, Hit::LaunchRemove(i as u8), 0.0, 0.0),

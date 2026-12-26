@@ -490,5 +490,14 @@
   "lite.studio.own.back": "Giv det sporets lyd tilbage",
   "lite.studio.own.chip": "Kun dette klip",
   "lite.studio.own.hint": "Klik: klippet lyder igen som sporet",
-  "lite.studio.hideLine": "Skjul denne linje: den spiller videre"
+  "lite.studio.hideLine": "Skjul denne linje: den spiller videre",
+  "lite.studio.bus.name": "Gruppe",
+  "lite.studio.bus.new": "Ny gruppe",
+  "lite.studio.bus.put": "Læg i en ny gruppe",
+  "lite.studio.bus.send": "Send til",
+  "lite.studio.bus.before": "Send før faderen",
+  "lite.studio.bus.after": "Send efter faderen",
+  "lite.studio.bus.remove": "Fjern afsendelsen",
+  "lite.studio.bus.own": "Sin egen lyd",
+  "lite.studio.bus.hears": "Lytter til"
 }

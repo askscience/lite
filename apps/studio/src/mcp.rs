@@ -230,7 +230,7 @@ pub fn tools() -> Vec<Tool> {
                     "fx": { "type": "object", "description": "glue, ceiling, loudness, master_gain, master_drive, master_width." },
                     "master_fx": { "type": "array", "items": { "type": "object" } },
                     "returns": { "type": "object", "description": "{reverb:{size,damping,predelay,width}, delay:{sync,feedback,damp,ping_pong}, reverb_level, delay_level}." },
-                    "tracks": { "type": "array", "items": { "type": "object" }, "description": "[{id, name, kind: instrument|audio, color, mute, solo, level, pan, fx, sends:{reverb,delay}, automation:{lanes:[{param,points:[{beat,value}]}]}}]." },
+                    "tracks": { "type": "array", "items": { "type": "object" }, "description": "[{id, name, kind: instrument|audio|bus, color, mute, solo, level, pan, fx, sends:{reverb,delay}, out: a bus's id (none: the mix), to:[{bus,level,pre}], automation:{lanes:[{param,points:[{beat,value}]}]}}]." },
                     "clips": { "type": "array", "items": { "type": "object" }, "description": "[{track, start, length_beats?, loop?, gain_db?, pattern (as studio_create) | audio:{src}}]; start in beats." }
                 },
                 "required": ["tracks", "clips"]
@@ -253,7 +253,7 @@ pub fn tools() -> Vec<Tool> {
                             "points": { "type": "array", "items": { "type": "object" }, "description": "[{beat, value}]; empty removes the lane." }
                         },
                         "required": ["op"]
-                    }, "description": "set: title, bpm, length_beats, master, fx (merged), master_fx, returns. Tracks: name, kind, level, pan, mute, solo, sends, fx, color. Clips: start, length_beats, gain_db, loop, offset_beats, pattern, audio." }
+                    }, "description": "set: title, bpm, length_beats, master, fx (merged), master_fx, returns. Tracks: name, kind, level, pan, mute, solo, sends, out, to, fx, color (a track of kind bus gathers others: they name it in out or to; a compressor in fx follows another track with side: its id). Clips: start, length_beats, gain_db, loop, offset_beats, pattern, audio." }
                 },
                 "required": ["ops"]
             })),
@@ -450,7 +450,7 @@ fn summary(arr: &Arrangement) -> Value {
         "length_beats": arr.length_beats,
         "tracks": arr.tracks.iter().map(|t| json!({
             "id": t.id, "name": t.name, "kind": t.kind, "level": t.level, "pan": t.pan,
-            "mute": t.mute, "solo": t.solo, "sends": t.sends, "fx": t.fx.iter().map(|e| e.kind.as_str()).collect::<Vec<_>>(),
+            "mute": t.mute, "solo": t.solo, "sends": t.sends, "out": t.out, "to": t.to, "fx": t.fx.iter().map(|e| e.kind.as_str()).collect::<Vec<_>>(),
         })).collect::<Vec<_>>(),
         "clips": arr.clips.iter().enumerate().map(|(i, c)| json!({
             "index": i, "track": c.track, "start": c.start, "length_beats": c.length_beats,
@@ -519,14 +519,14 @@ fn apply_op(v: &mut Value, op: &Value) -> Result<String, ToolError> {
         "add_track" => {
             let id = op["id"].as_str().map(str::to_string).unwrap_or_else(|| format!("t-{}", store::short_id()));
             let mut t = json!({ "id": id, "name": op["name"].as_str().unwrap_or("Track"), "level": 0.8, "pan": 0.0 });
-            merge(&mut t, op, &["kind", "level", "pan", "mute", "solo", "sends", "fx", "color", "automation"]);
+            merge(&mut t, op, &["kind", "level", "pan", "mute", "solo", "sends", "out", "to", "fx", "color", "automation"]);
             push(v, "tracks", t);
             Ok(format!("added track {id}"))
         }
         "update_track" => {
             let key = need("track")?;
             let i = track_index(v, key)?;
-            merge(&mut v["tracks"][i], op, &["name", "kind", "level", "pan", "mute", "solo", "sends", "fx", "color"]);
+            merge(&mut v["tracks"][i], op, &["name", "kind", "level", "pan", "mute", "solo", "sends", "out", "to", "fx", "color"]);
             Ok(format!("updated track {key}"))
         }
         "remove_track" => {

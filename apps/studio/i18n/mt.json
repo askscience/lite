@@ -496,5 +496,14 @@
   "lite.studio.own.back": "Agħtiha lura l-ħoss tat-traċċa",
   "lite.studio.own.chip": "Din il-klipp biss",
   "lite.studio.own.hint": "Ikklikkja: il-klipp terġa’ tinstema’ bħat-traċċa",
-  "lite.studio.hideLine": "Aħbi din il-linja: tibqa’ ddoqq"
+  "lite.studio.hideLine": "Aħbi din il-linja: tibqa’ ddoqq",
+  "lite.studio.bus.name": "Grupp",
+  "lite.studio.bus.new": "Grupp ġdid",
+  "lite.studio.bus.put": "Poġġi fi grupp ġdid",
+  "lite.studio.bus.send": "Ibgħat lil",
+  "lite.studio.bus.before": "Ibgħat qabel il-fader",
+  "lite.studio.bus.after": "Ibgħat wara l-fader",
+  "lite.studio.bus.remove": "Neħħi l-bgħit",
+  "lite.studio.bus.own": "Il-ħoss tiegħu stess",
+  "lite.studio.bus.hears": "Jisma’"
 }

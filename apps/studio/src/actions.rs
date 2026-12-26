@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use lite_studio_core::{midi, sound};
 use lite_studio_core::edit::{self, Launcher};
-use lite_studio_core::engine::{self, EffectConfig, MacroAssignment, MacroConfig, TrackConfig, VoiceConfig};
+use lite_studio_core::engine::{self, EffectConfig, MacroAssignment, MacroConfig, TrackConfig, VoiceConfig, BUS};
 use lite_studio_core::live::Deck;
 use lite_studio_core::rt::{Event as PlayerEvent, LaunchState};
 use lite_studio_core::{share, store};
@@ -136,6 +136,7 @@ impl Studio {
             Sel::None => true,
             Sel::Arr(i) => i < self.arr.clips.len(),
             Sel::Lch(t, s) => self.lch.clip(t, s).is_some(),
+            Sel::Bus(t) => self.arr.tracks.get(t).is_some_and(|t| t.kind == BUS),
         };
         if !ok {
             self.sel = Sel::None;
@@ -1206,7 +1207,7 @@ impl Studio {
                             self.lch.set(t, s, Some(cfg));
                             self.changed(cx);
                         } else {
-                            let track = self.arr_clip().and_then(|c| edit::track_of(&self.arr, c)).filter(|t| self.arr.tracks[*t].kind != "audio");
+                            let track = self.arr_clip().and_then(|c| edit::track_of(&self.arr, c)).filter(|t| edit::is_played(&self.arr.tracks[*t]));
                             let i = match track {
                                 Some(t) => edit::add_clip(&mut self.arr, t, cfg, &self.lens),
                                 None => Some(edit::add_track(&mut self.arr, &r.1, cfg)),
@@ -1595,6 +1596,12 @@ impl Studio {
                     self.shown.time.clear();
                     self.follow(cx);
                     self.mark(cx, self.view(V::Arr).area);
+                }
+            }
+            Hit::Lane(n) | Hit::Head(n) if self.arr.tracks.get(n as usize).is_some_and(|t| t.kind == BUS) => {
+                self.select_clip(cx, Sel::Bus(n as usize));
+                if self.page == Page::Editor {
+                    self.show_page(cx, Page::Devices);
                 }
             }
             Hit::Lane(_) | Hit::Head(_) => {

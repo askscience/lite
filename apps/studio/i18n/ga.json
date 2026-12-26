@@ -496,5 +496,14 @@
   "lite.studio.own.back": "Tabhair fuaim an riain ar ais di",
   "lite.studio.own.chip": "An ghearrthóg seo amháin",
   "lite.studio.own.hint": "Cliceáil: beidh fuaim an riain ag an ngearrthóg arís",
-  "lite.studio.hideLine": "Folaigh an líne seo: leanann sí ag seinm"
+  "lite.studio.hideLine": "Folaigh an líne seo: leanann sí ag seinm",
+  "lite.studio.bus.name": "Grúpa",
+  "lite.studio.bus.new": "Grúpa nua",
+  "lite.studio.bus.put": "Cuir i ngrúpa nua",
+  "lite.studio.bus.send": "Seol chuig",
+  "lite.studio.bus.before": "Seol roimh an fader",
+  "lite.studio.bus.after": "Seol i ndiaidh an fader",
+  "lite.studio.bus.remove": "Bain an seoladh",
+  "lite.studio.bus.own": "A fhuaim féin",
+  "lite.studio.bus.hears": "Éisteann le"
 }

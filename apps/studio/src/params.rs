@@ -6,9 +6,9 @@ use std::collections::HashMap;
 
 use lite_studio_core::sound::Format;
 use lite_studio_core::edit::{self, kind_label};
-use lite_studio_core::engine::{EffectConfig, MidiFxConfig, TUNINGS};
+use lite_studio_core::engine::{BusSend, EffectConfig, MidiFxConfig, TUNINGS};
 use lite_studio_core::voices::{self, ParamDef};
-use lite_studio_core::{fx, grid};
+use lite_studio_core::{fx, grid, route};
 use lite_ui::i18n;
 
 use lite_studio_core::dj::Key as Dj;
@@ -147,6 +147,7 @@ impl Studio {
             P::Pan(_) | P::LaunchPan(_) => plain("plugin.studio.param.pan", -1.0, 1.0, 0.01, 0.0),
             P::SendReverb(_) => plain("plugin.studio.mixer.sendReverb", 0.0, 1.0, 0.01, 0.0),
             P::SendDelay(_) => plain("plugin.studio.mixer.sendDelay", 0.0, 1.0, 0.01, 0.0),
+            P::To(t, n) => Spec { label: self.arr.tracks.get(t as usize).and_then(|t| t.to.get(n as usize)).and_then(|s| self.arr.tracks.iter().find(|t| t.id == s.bus)).map_or(String::new(), |t| t.name.clone()), ..plain("", 0.0, 1.0, 0.01, 0.0) },
             P::Reverb(k) => match k {
                 "size" => plain("plugin.studio.mixer.size", 0.05, 1.6, 0.01, 0.55),
                 "damping" => plain("plugin.studio.mixer.damping", 0.0, 1.0, 0.01, 0.45),
@@ -236,6 +237,7 @@ impl Studio {
             P::Pan(t) => track(t).map_or(0.0, |t| t.pan as f64),
             P::SendReverb(t) => sends(t).reverb,
             P::SendDelay(t) => sends(t).delay,
+            P::To(t, n) => track(t).and_then(|t| t.to.get(n as usize)).map_or(0.0, |s| s.level),
             P::ReverbLevel => a.returns.reverb_level.unwrap_or(1.0),
             P::DelayLevel => a.returns.delay_level.unwrap_or(1.0),
             P::Reverb(k) => lite_studio_core::strip::return_params(a).0.get(k).copied().unwrap_or_else(rest),
@@ -266,6 +268,10 @@ impl Studio {
             P::MyFx(i, _) => of(&self.my.fx, i),
             P::SendReverb(_) | P::Reverb(_) | P::ReverbLevel | P::Dj(_, Dj::Reverb) => Some(device("reverb")),
             P::SendDelay(_) | P::Delay(_) | P::DelayLevel | P::Dj(_, Dj::Echo) => Some(device("delay")),
+            P::To(t, n) => {
+                let s = self.arr.tracks.get(t as usize)?.to.get(n as usize)?;
+                self.arr.tracks.iter().find(|t| t.id == s.bus).map(|t| t.color)
+            }
             P::Dj(_, Dj::Filter | Dj::MasterFilter) => Some(device("filter")),
             P::Macro(_) | P::MacroAmount(..) => Some(device("macro")),
             _ => None,
@@ -315,6 +321,11 @@ impl Studio {
             }
             P::Level(t) => track(&mut self.arr, t, &mut |t| t.level = x as f32),
             P::Pan(t) => track(&mut self.arr, t, &mut |t| t.pan = x as f32),
+            P::To(t, n) => track(&mut self.arr, t, &mut |t| {
+                if let Some(s) = t.to.get_mut(n as usize) {
+                    s.level = x;
+                }
+            }),
             P::SendReverb(t) | P::SendDelay(t) => {
                 let Some(now) = self.arr.tracks.get(t as usize).map(|t| lite_studio_core::mix::effective_sends(&self.arr, t)) else { return };
                 track(&mut self.arr, t, &mut |t| {
@@ -399,7 +410,27 @@ impl Studio {
 
     /* ── lists ── */
 
+    /// The buses track `t` may go into, or be sent to where it is not yet.
+    fn ways(&self, t: usize, send: bool) -> Vec<usize> {
+        let sent = |id: &str| send && self.arr.tracks[t].to.iter().any(|s| s.bus == id);
+        (0..self.arr.tracks.len()).filter(|b| route::may(&self.arr, t, *b) && !sent(&self.arr.tracks[*b].id)).collect()
+    }
+
+    /// The tracks an effect of track `t` may listen to.
+    fn sides(&self, t: usize) -> Vec<usize> {
+        (0..self.arr.tracks.len()).filter(|from| route::may_hear(&self.arr, t, *from)).collect()
+    }
+
+    /// A bus with a name of its own. Its place.
+    pub fn new_bus(&mut self) -> Option<usize> {
+        let word = t("lite.studio.bus.name");
+        let name = (1..).map(|n: u32| format!("{word} {n}")).find(|x| self.arr.tracks.iter().all(|t| t.name != *x))?;
+        edit::add_bus(&mut self.arr, &name)
+    }
+
     pub fn options(&self, s: S) -> Vec<String> {
+        let named = |l: Vec<usize>| l.into_iter().map(|i| self.arr.tracks[i].name.clone()).collect::<Vec<_>>();
+        let new = || (self.arr.tracks.len() < lite_studio_core::engine::MAX_TRACKS).then(|| t("lite.studio.bus.new").to_string());
         let effects = || fx::EFFECT_KINDS.iter().map(|k| fx::label(k).to_string()).collect::<Vec<_>>();
         let midi = || voices::MIDI_FX_KINDS.iter().map(|k| format!("{}{}", k[..1].to_uppercase(), &k[1..])).collect::<Vec<_>>();
         match s {
@@ -415,6 +446,9 @@ impl Studio {
             S::AddFx | S::AddTrackFx(_) | S::AddMasterFx | S::AddMyFx => effects(),
             S::MacroPath(..) => self.voice().map(|v| edit::voice_knobs(v).iter().map(knob_name).collect()).unwrap_or_default(),
             S::Lane(t, _) => edit::automatable(&self.arr, t as usize).iter().map(|a| target_name(&a.target)).collect(),
+            S::Out(n) => std::iter::once(t("plugin.studio.mixer.mainName").to_string()).chain(named(self.ways(n as usize, false))).chain(new()).collect(),
+            S::AddSend(n) => named(self.ways(n as usize, true)).into_iter().chain(new()).collect(),
+            S::Side(n, _) => std::iter::once(t("lite.studio.bus.own").to_string()).chain(named(self.sides(n as usize))).collect(),
             S::SongLength => self.songs.lengths().into_iter().map(crate::song::length_label).collect(),
             S::Connect(t) => edit::automatable(&self.arr, t as usize).iter().map(|a| target_name(&a.target)).collect(),
             S::GateRate(_) => GATES.iter().map(|g| g.1.to_string()).collect(),
@@ -454,7 +488,15 @@ impl Studio {
                 let path = self.arr.tracks.get(t as usize)?.automation.lanes.get(l as usize).map_or("track.level", |l| l.param.as_str());
                 edit::automatable(&self.arr, t as usize).iter().position(|a| a.path == path)
             }
-            S::Connect(_) => None,
+            S::Connect(_) | S::AddSend(_) => None,
+            S::Out(n) => {
+                let out = self.arr.tracks.get(n as usize)?.out.as_deref();
+                Some(self.ways(n as usize, false).iter().position(|b| Some(self.arr.tracks[*b].id.as_str()) == out).map_or(0, |i| i + 1))
+            }
+            S::Side(n, i) => {
+                let side = self.arr.tracks.get(n as usize)?.fx.get(i as usize)?.side.as_deref();
+                Some(self.sides(n as usize).iter().position(|t| Some(self.arr.tracks[*t].id.as_str()) == side).map_or(0, |i| i + 1))
+            }
             S::Export => Format::here().iter().position(|f| *f == self.format),
             S::Arm(n) => Some(self.armed().filter(|a| a.0 == n as usize).and_then(|a| self.inputs(a.0).iter().position(|i| *i == a.1)).map_or(0, |i| i + 1)),
             S::GateRate(t) => GATES.iter().position(|g| g.0 == self.dj_value(t, Dj::GateRate)),
@@ -487,6 +529,8 @@ impl Studio {
             S::AddTrackFx(_) | S::AddMasterFx => return t("plugin.studio.mixer.addInsert"),
             S::AddMyFx => return t("plugin.studio.synthme.addFx"),
             S::AddMyMidi => return t("plugin.studio.synthme.addMidiFx"),
+            S::AddSend(_) => return t("lite.studio.bus.send"),
+            S::Out(_) => return format!("\u{2192} {}", self.chosen(s).and_then(|i| self.options(s).into_iter().nth(i)).unwrap_or_default()),
             S::Connect(_) => return t("lite.studio.parameter"),
             _ => {}
         }
@@ -573,6 +617,26 @@ impl Studio {
                 let (Some(e), Some(tr)) = (effect(i), self.arr.tracks.get_mut(t as usize)) else { return false };
                 tr.fx.push(e);
                 self.insert = Some((Owner::Track(t), tr.fx.len() as u8 - 1));
+            }
+            S::Out(n) => {
+                let to = match i.checked_sub(1) {
+                    None => None,
+                    Some(i) => {
+                        let Some(b) = self.ways(n as usize, false).get(i).copied().or_else(|| self.new_bus()) else { return false };
+                        Some(self.arr.tracks[b].id.clone())
+                    }
+                };
+                self.arr.tracks[n as usize].out = to;
+            }
+            S::AddSend(n) => {
+                let Some(b) = self.ways(n as usize, true).get(i).copied().or_else(|| self.new_bus()) else { return false };
+                let bus = self.arr.tracks[b].id.clone();
+                self.arr.tracks[n as usize].to.push(BusSend { bus, level: 0.5, pre: false });
+            }
+            S::Side(n, slot) => {
+                let from = i.checked_sub(1).and_then(|i| self.sides(n as usize).get(i).copied()).map(|t| self.arr.tracks[t].id.clone());
+                let Some(e) = self.arr.tracks.get_mut(n as usize).and_then(|t| t.fx.get_mut(slot as usize)) else { return false };
+                e.side = from;
             }
             S::AddMasterFx => {
                 let Some(e) = effect(i) else { return false };

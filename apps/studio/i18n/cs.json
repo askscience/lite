@@ -494,5 +494,14 @@
   "lite.studio.own.back": "Vrátit mu zvuk stopy",
   "lite.studio.own.chip": "Jen tento klip",
   "lite.studio.own.hint": "Kliknutí: klip bude znít zase jako stopa",
-  "lite.studio.hideLine": "Skrýt tuto linku: hraje dál"
+  "lite.studio.hideLine": "Skrýt tuto linku: hraje dál",
+  "lite.studio.bus.name": "Skupina",
+  "lite.studio.bus.new": "Nová skupina",
+  "lite.studio.bus.put": "Vložit do nové skupiny",
+  "lite.studio.bus.send": "Poslat do",
+  "lite.studio.bus.before": "Posílat před faderem",
+  "lite.studio.bus.after": "Posílat za faderem",
+  "lite.studio.bus.remove": "Odebrat send",
+  "lite.studio.bus.own": "Vlastní zvuk",
+  "lite.studio.bus.hears": "Poslouchá"
 }

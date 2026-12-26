@@ -137,6 +137,8 @@ pub enum Sel {
     Arr(usize),
     /// A clip of the launcher: track, scene.
     Lch(usize, usize),
+    /// A bus: a track with no clips.
+    Bus(usize),
 }
 
 /// What the body of the window shows.
@@ -486,7 +488,7 @@ impl Studio {
     /// The pattern being edited.
     pub fn pattern(&self) -> Option<&TrackConfig> {
         match self.sel {
-            Sel::None => None,
+            Sel::None | Sel::Bus(_) => None,
             Sel::Arr(i) => self.arr.clips.get(i).filter(|c| c.audio.is_none()).map(|c| &c.pattern),
             Sel::Lch(t, s) => self.lch.clip(t, s),
         }
@@ -494,7 +496,7 @@ impl Studio {
 
     pub fn pattern_mut(&mut self) -> Option<&mut TrackConfig> {
         match self.sel {
-            Sel::None => None,
+            Sel::None | Sel::Bus(_) => None,
             Sel::Arr(i) => self.arr.clips.get_mut(i).filter(|c| c.audio.is_none()).map(|c| &mut c.pattern),
             Sel::Lch(t, s) => self.lch.clip_mut(t, s),
         }
@@ -521,7 +523,7 @@ impl Studio {
     /// The patterns that share the selected one's track.
     pub fn each_follower(&mut self, f: impl FnOnce(&mut dyn Iterator<Item = &mut TrackConfig>)) {
         match self.sel {
-            Sel::None => {}
+            Sel::None | Sel::Bus(_) => {}
             Sel::Arr(i) => f(&mut share::others(&mut self.arr, i)),
             Sel::Lch(t, s) => f(&mut self.lch.others(t, s)),
         }

@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::engine::{
-    default_pads, macro_target, pattern_beats, rhythm_hits, Arrangement, ArrangementClip, ArrangementTrack, AudioClipConfig, AutomationLane, EffectConfig, MacroConfig, NoteOverride, TrackConfig, TrackSends, VoiceConfig,
+    default_pads, macro_target, pattern_beats, rhythm_hits, Arrangement, ArrangementClip, ArrangementTrack, AudioClipConfig, AutomationLane, EffectConfig, MacroConfig, NoteOverride, TrackConfig, TrackSends, VoiceConfig, BUS,
 };
 use crate::fx;
 use crate::rt::LaunchSet;
@@ -457,6 +457,21 @@ pub fn add_track(a: &mut Arrangement, name: &str, p: TrackConfig) -> usize {
     a.clips.len() - 1
 }
 
+/// Whether a track has an instrument: neither files nor a bus.
+pub fn is_played(t: &ArrangementTrack) -> bool {
+    t.kind != "audio" && t.kind != BUS
+}
+
+/// A new bus that changes nothing of what goes into it. Its place.
+pub fn add_bus(a: &mut Arrangement, name: &str) -> Option<usize> {
+    if a.tracks.len() >= crate::engine::MAX_TRACKS {
+        return None;
+    }
+    let t = ArrangementTrack { level: 1.0, sends: Some(TrackSends::default()), ..new_track(a, name, BUS) };
+    a.tracks.push(t);
+    Some(a.tracks.len() - 1)
+}
+
 /// The same instruments with nothing written: what a new clip or track has.
 pub fn emptied(mut p: TrackConfig) -> TrackConfig {
     for v in &mut p.voices {
@@ -469,7 +484,7 @@ pub fn emptied(mut p: TrackConfig) -> TrackConfig {
 /// What a new clip on a track has: the instrument of its last clip, or with
 /// none left the one its name says, with nothing written.
 pub fn track_pattern(a: &Arrangement, track: usize) -> Option<TrackConfig> {
-    let t = a.tracks.get(track).filter(|t| t.kind != "audio")?;
+    let t = a.tracks.get(track).filter(|t| is_played(t))?;
     // One with a sound of its own only when there is no other.
     let last = a.clips.iter().filter(|c| c.track == t.id && c.audio.is_none()).max_by(|x, y| y.pattern.own_sound.cmp(&x.pattern.own_sound).then(x.start.total_cmp(&y.start)));
     if let Some(c) = last {
@@ -531,6 +546,7 @@ pub fn remove_track(a: &mut Arrangement, i: usize) {
     if i < a.tracks.len() {
         let id = a.tracks.remove(i).id;
         a.clips.retain(|c| c.track != id);
+        crate::route::forget(&mut a.tracks, &id);
     }
 }
 

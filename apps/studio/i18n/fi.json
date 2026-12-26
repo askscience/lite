@@ -490,5 +490,14 @@
   "lite.studio.own.back": "Palauta raidan ääni",
   "lite.studio.own.chip": "Vain tämä leike",
   "lite.studio.own.hint": "Napsauta: leike kuulostaa taas raidaltaan",
-  "lite.studio.hideLine": "Piilota tämä viiva: se vaikuttaa edelleen"
+  "lite.studio.hideLine": "Piilota tämä viiva: se vaikuttaa edelleen",
+  "lite.studio.bus.name": "Ryhmä",
+  "lite.studio.bus.new": "Uusi ryhmä",
+  "lite.studio.bus.put": "Siirrä uuteen ryhmään",
+  "lite.studio.bus.send": "Lähetä",
+  "lite.studio.bus.before": "Lähetä ennen liukua",
+  "lite.studio.bus.after": "Lähetä liu’un jälkeen",
+  "lite.studio.bus.remove": "Poista lähetys",
+  "lite.studio.bus.own": "Oma ääni",
+  "lite.studio.bus.hears": "Kuuntelee"
 }

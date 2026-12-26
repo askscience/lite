@@ -490,5 +490,14 @@
   "lite.studio.own.back": "Επαναφορά του ήχου του κομματιού",
   "lite.studio.own.chip": "Μόνο αυτό το κλιπ",
   "lite.studio.own.hint": "Κλικ: το κλιπ ακούγεται ξανά όπως το κομμάτι του",
-  "lite.studio.hideLine": "Απόκρυψη της γραμμής: συνεχίζει να παίζει"
+  "lite.studio.hideLine": "Απόκρυψη της γραμμής: συνεχίζει να παίζει",
+  "lite.studio.bus.name": "Ομάδα",
+  "lite.studio.bus.new": "Νέα ομάδα",
+  "lite.studio.bus.put": "Σε νέα ομάδα",
+  "lite.studio.bus.send": "Αποστολή σε",
+  "lite.studio.bus.before": "Αποστολή πριν από το fader",
+  "lite.studio.bus.after": "Αποστολή μετά το fader",
+  "lite.studio.bus.remove": "Αφαίρεση αποστολής",
+  "lite.studio.bus.own": "Ο δικός του ήχος",
+  "lite.studio.bus.hears": "Ακούει"
 }

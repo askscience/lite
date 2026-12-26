@@ -492,5 +492,14 @@
   "lite.studio.own.back": "Redă-i sunetul pistei",
   "lite.studio.own.chip": "Doar acest clip",
   "lite.studio.own.hint": "Clic: clipul sună din nou ca pista",
-  "lite.studio.hideLine": "Ascunde această linie: continuă să cânte"
+  "lite.studio.hideLine": "Ascunde această linie: continuă să cânte",
+  "lite.studio.bus.name": "Grup",
+  "lite.studio.bus.new": "Grup nou",
+  "lite.studio.bus.put": "Pune într-un grup nou",
+  "lite.studio.bus.send": "Trimite la",
+  "lite.studio.bus.before": "Trimite înainte de fader",
+  "lite.studio.bus.after": "Trimite după fader",
+  "lite.studio.bus.remove": "Elimină trimiterea",
+  "lite.studio.bus.own": "Propriul sunet",
+  "lite.studio.bus.hears": "Ascultă"
 }

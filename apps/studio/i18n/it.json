@@ -493,5 +493,14 @@
   "lite.studio.own.back": "Ridalle il suono della traccia",
   "lite.studio.own.chip": "Solo questa clip",
   "lite.studio.own.hint": "Clic: la clip torna ad avere il suono della traccia",
-  "lite.studio.hideLine": "Nascondi questa linea: continua a suonare"
+  "lite.studio.hideLine": "Nascondi questa linea: continua a suonare",
+  "lite.studio.bus.name": "Gruppo",
+  "lite.studio.bus.new": "Nuovo gruppo",
+  "lite.studio.bus.put": "Metti in un nuovo gruppo",
+  "lite.studio.bus.send": "Manda a",
+  "lite.studio.bus.before": "Manda prima del fader",
+  "lite.studio.bus.after": "Manda dopo il fader",
+  "lite.studio.bus.remove": "Togli la mandata",
+  "lite.studio.bus.own": "Il proprio suono",
+  "lite.studio.bus.hears": "Ascolta"
 }

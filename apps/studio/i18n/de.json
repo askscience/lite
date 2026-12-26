@@ -490,5 +490,14 @@
   "lite.studio.own.back": "Wieder den Klang der Spur verwenden",
   "lite.studio.own.chip": "Nur dieser Clip",
   "lite.studio.own.hint": "Klick: Der Clip klingt wieder wie seine Spur",
-  "lite.studio.hideLine": "Diese Linie ausblenden: Sie wirkt weiter"
+  "lite.studio.hideLine": "Diese Linie ausblenden: Sie wirkt weiter",
+  "lite.studio.bus.name": "Gruppe",
+  "lite.studio.bus.new": "Neue Gruppe",
+  "lite.studio.bus.put": "In eine neue Gruppe legen",
+  "lite.studio.bus.send": "Senden an",
+  "lite.studio.bus.before": "Vor dem Fader senden",
+  "lite.studio.bus.after": "Nach dem Fader senden",
+  "lite.studio.bus.remove": "Send entfernen",
+  "lite.studio.bus.own": "Eigener Klang",
+  "lite.studio.bus.hears": "Hört auf"
 }

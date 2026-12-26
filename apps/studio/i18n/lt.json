@@ -494,5 +494,14 @@
   "lite.studio.own.back": "Grąžinti takelio garsą",
   "lite.studio.own.chip": "Tik šis klipas",
   "lite.studio.own.hint": "Spustelėkite: klipas vėl skambės kaip takelis",
-  "lite.studio.hideLine": "Slėpti šią liniją: ji toliau veikia"
+  "lite.studio.hideLine": "Slėpti šią liniją: ji toliau veikia",
+  "lite.studio.bus.name": "Grupė",
+  "lite.studio.bus.new": "Nauja grupė",
+  "lite.studio.bus.put": "Dėti į naują grupę",
+  "lite.studio.bus.send": "Siųsti į",
+  "lite.studio.bus.before": "Siųsti prieš faderį",
+  "lite.studio.bus.after": "Siųsti po faderio",
+  "lite.studio.bus.remove": "Pašalinti siuntimą",
+  "lite.studio.bus.own": "Savo garsas",
+  "lite.studio.bus.hears": "Klauso"
 }

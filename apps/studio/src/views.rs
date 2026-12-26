@@ -3,6 +3,7 @@
 //! as lists of items at their places.
 
 use lite_studio_core::edit::{self, kind_label};
+use lite_studio_core::engine::BUS;
 use lite_studio_core::voices::{self, ParamDef};
 use lite_studio_core::{fx, grid, store};
 use lite_ui::button::{ButtonKind, ICON, KEY_SMALL};
@@ -347,7 +348,7 @@ impl Studio {
             let (y, tr, tn) = (self.lane_y(t), &self.arr.tracks[t], t as u8);
             b.zone(Zone::Main).add((0.0, y, w, LANE_H), Some(Hit::Lane(tn)), Kind::LaneBack { track: tn });
             b.zone(Zone::Left);
-            let on = self.arr_clip().is_some_and(|c| c.track == tr.id);
+            let on = self.arr_clip().is_some_and(|c| c.track == tr.id) || self.sel == Sel::Bus(t);
             b.add((0.0, y, hw, LANE_H), Some(Hit::Head(tn)), Kind::Head { track: tn, on });
             b.field((14.0, y + 4.0, hw - 40.0, 20.0), F::Track(tn), tr.name.clone(), "", 13.0);
             b.icon((hw - 24.0, y + 3.0, 20.0, 20.0), Hit::RemoveTrack(tn), "ui/close", false);
@@ -355,7 +356,9 @@ impl Studio {
             let (x, gap) = if self.compact() { (5.0, 21.0) } else { (12.0, 23.0) };
             b.letter(x, by, Hit::Mute(tn), "M", tr.mute, false);
             b.letter(x + gap, by, Hit::Solo(tn), "S", tr.solo, true);
-            b.letter(x + gap * 2.0, by, Hit::Arm(tn), "R", self.armed().is_some_and(|a| a.0 == t), false);
+            if tr.kind != BUS {
+                b.letter(x + gap * 2.0, by, Hit::Arm(tn), "R", self.armed().is_some_and(|a| a.0 == t), false);
+            }
             // "+" gives the track a line; the eye hides and shows its lines,
             // with a dot while there are some out of sight.
             let shown = self.auto_lanes(t) > 0;
@@ -996,7 +999,10 @@ impl Studio {
         for (i, e) in tr.fx.iter().enumerate() {
             let i = i as u8;
             let (lists, knobs) = split_named(fx::param_defs(&e.kind));
-            let lists: Vec<S> = lists.iter().map(|d| S::Named(P::TrackFx(n, i, d.key))).collect();
+            let mut lists: Vec<S> = lists.iter().map(|d| S::Named(P::TrackFx(n, i, d.key))).collect();
+            if fx::listens(&e.kind) {
+                lists.push(S::Side(n, i));
+            }
             let knobs: Vec<P> = knobs.iter().map(|d| P::TrackFx(n, i, d.key)).collect();
             let tools = [(Hit::InsertRemove(Owner::Track(n), i), "ui/close", false), (Hit::InsertPower(Owner::Track(n), i), "ui/power", !e.bypass)];
             x += self.card(b, x, h, fx::label(&e.kind), device(&e.kind), e.bypass, &tools, &lists, &knobs) + gap;
@@ -1005,13 +1011,15 @@ impl Studio {
             b.select((x, h / 2.0 - 15.0, 140.0, 30.0), S::AddTrackFx(n), bare(&self.select_label(S::AddTrackFx(n))));
             x += 140.0 + gap;
         }
-        // Its place in the mix: level and pan above the two sends.
+        // Its place in the mix: level and pan above the two sends, then those
+        // to buses.
         let step = dial::W + 6.0;
-        let w = (2.0 * step + 16.0).max(self.text.borrow().width(&tr.name, 12.5, Weight::Medium) + 40.0).round();
+        let knobs: Vec<P> = [P::Level(n), P::SendReverb(n), P::Pan(n), P::SendDelay(n)].into_iter().chain((0..tr.to.len()).map(|k| P::To(n, k as u8))).collect();
+        let w = (knobs.len().div_ceil(2) as f32 * step + 16.0).max(self.text.borrow().width(&tr.name, 12.5, Weight::Medium) + 40.0).round();
         b.add((x, 6.0, w, h - 12.0), None, Kind::Card { dot: Some(tr.color), faded: false });
         b.text((x + 22.0, 8.0, w - 30.0, 22.0), &tr.name, 12.5, Tone::Fg, At::Left);
-        for (i, p) in [P::Level(n), P::Pan(n), P::SendReverb(n), P::SendDelay(n)].into_iter().enumerate() {
-            b.knob(x + 8.0 + (i % 2) as f32 * step, 34.0 + (i / 2) as f32 * (dial::H + 4.0), p, false);
+        for (i, p) in knobs.into_iter().enumerate() {
+            b.knob(x + 8.0 + (i / 2) as f32 * step, 34.0 + (i % 2) as f32 * (dial::H + 4.0), p, false);
         }
         x + w + gap
     }
@@ -1020,6 +1028,7 @@ impl Studio {
         // A track that plays files, or has nothing selected to edit, shows
         // its own devices.
         let lone = self.audio_clip().and_then(|c| edit::track_of(&self.arr, c)).or(self.connect.filter(|_| self.voice().is_none()));
+        let lone = if let Sel::Bus(t) = self.sel { Some(t) } else { lone };
         if let Some(t) = lone {
             let mut b = Build::default();
             let h = area.3.clamp(120.0, 270.0);
@@ -1220,6 +1229,13 @@ impl Studio {
             b.icon((w - 34.0, 3.0, 26.0, 26.0), Hit::InsertClose, "ui/close", false);
             let mut f = Flow::new(10.0, 36.0, w - 20.0, 8.0);
             let kind = e.kind.clone();
+            if let Owner::Track(n) = o {
+                if fx::listens(&kind) {
+                    let (x, y) = f.next(96.0, dial::H);
+                    b.text((x, y, 96.0, 12.0), t("lite.studio.bus.hears"), 10.0, Tone::Muted, At::Left);
+                    b.select((x, y + 15.0, 96.0, 28.0), S::Side(n, i), self.select_label(S::Side(n, i)));
+                }
+            }
             self.fx_controls(&mut b, &mut f, &kind, |k| match o {
                 Owner::Track(t) => P::TrackFx(t, i, k),
                 Owner::Master => P::MasterFx(i, k),
@@ -1231,24 +1247,30 @@ impl Studio {
         }
         let mut b = Build::default();
         let h = area.3.clamp(206.0, 270.0);
-        let (sw, gap) = (212.0, 6.0);
+        let gap = 6.0;
         let mut x = 8.0;
         let strip = |b: &mut Build, x: f32, w: f32, dot: Option<u32>, faded: bool| b.add((x, 6.0, w, h - 12.0), None, Kind::Card { dot, faded });
         let fy = 34.0;
         let fh = h - fy - 24.0;
         for (i, tr) in self.arr.tracks.iter().enumerate() {
             let n = i as u8;
+            // Two sends and the pan in a column; the sends to buses after it.
+            let sw = 212.0 + tr.to.len().div_ceil(3) as f32 * 48.0;
             strip(&mut b, x, sw, Some(tr.color), !lite_studio_core::live::is_open(&self.arr, tr));
             b.text((x + 22.0, 8.0, sw - 78.0, 22.0), tr.name.clone(), 12.5, Tone::Fg, At::Left);
             b.letter(x + sw - 52.0, 9.0, Hit::Mute(n), "M", tr.mute, false);
             b.letter(x + sw - 28.0, 9.0, Hit::Solo(n), "S", tr.solo, true);
             self.inserts(&mut b, x + 8.0, fy, Owner::Track(n), &tr.fx);
-            for (k, p) in [P::SendReverb(n), P::SendDelay(n), P::Pan(n)].into_iter().enumerate() {
-                b.knob(x + 110.0, fy - 2.0 + k as f32 * SMALL_H, p, true);
+            for (k, p) in [P::SendReverb(n), P::SendDelay(n), P::Pan(n)].into_iter().chain((0..tr.to.len()).map(|k| P::To(n, k as u8))).enumerate() {
+                b.knob(x + 110.0 + (k / 3) as f32 * 48.0, fy - 2.0 + (k % 3) as f32 * SMALL_H, p, true);
             }
-            b.add((x + 158.0, fy, 50.0, fh), Some(Hit::Fader(P::Level(n))), Kind::Fader { p: P::Level(n), meter: M::Track(n) });
+            let below = fy + tr.fx.len() as f32 * 21.0 + if tr.fx.len() < edit::MAX_FX { 28.0 } else { 2.0 };
+            for (k, s) in [S::AddSend(n), S::Out(n)].into_iter().enumerate() {
+                b.select((x + 8.0, below + k as f32 * 26.0, 98.0, 24.0), s, bare(&self.select_label(s)));
+            }
+            b.add((x + sw - 54.0, fy, 50.0, fh), Some(Hit::Fader(P::Level(n))), Kind::Fader { p: P::Level(n), meter: M::Track(n) });
             if let Some((_, l)) = self.measure.as_ref().and_then(|m| m.tracks.iter().find(|(id, _)| *id == tr.id)) {
-                b.text((x + 8.0, h - 26.0, 96.0, 16.0), format!("{l:.1} LUFS"), 10.5, Tone::Muted, At::Left);
+                b.text((x + 8.0, (h - 26.0).max(below + 54.0), 96.0, 16.0), format!("{l:.1} LUFS"), 10.5, Tone::Muted, At::Left);
             }
             x += sw + gap;
         }
@@ -1302,7 +1324,7 @@ impl Studio {
         }
         // A long chain of inserts goes on below.
         let most = self.arr.tracks.iter().map(|t| t.fx.len()).chain([self.arr.master_fx.len()]).max().unwrap_or(0);
-        let deep = (fy + most.min(8) as f32 * 21.0 + 40.0).max(h);
+        let deep = (fy + most.min(8) as f32 * 21.0 + 28.0 + 54.0 + 26.0).max(h);
         if deep > h {
             for i in b.items.iter_mut().filter(|i| matches!(i.kind, Kind::Card { .. })) {
                 i.r.3 = deep - 12.0;

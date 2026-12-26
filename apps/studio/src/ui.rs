@@ -36,6 +36,8 @@ pub enum P {
     Pan(u8),
     SendReverb(u8),
     SendDelay(u8),
+    /// A send of a track to a bus: which of its own.
+    To(u8, u8),
     TrackFx(u8, u8, Key),
     ReverbLevel,
     DelayLevel,
@@ -79,6 +81,11 @@ pub enum S {
     RiserBars,
     AddTrackFx(u8),
     AddMasterFx,
+    /// Where a track goes: the mix, or a bus.
+    Out(u8),
+    AddSend(u8),
+    /// The track an effect listens to: track, effect.
+    Side(u8, u8),
     DelaySync,
     Loudness,
     MyWave(u8),

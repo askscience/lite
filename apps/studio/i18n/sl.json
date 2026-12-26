@@ -494,5 +494,14 @@
   "lite.studio.own.back": "Vrni mu zvok steze",
   "lite.studio.own.chip": "Samo ta posnetek",
   "lite.studio.own.hint": "Klik: posnetek spet zveni kot steza",
-  "lite.studio.hideLine": "Skrij to črto: igra naprej"
+  "lite.studio.hideLine": "Skrij to črto: igra naprej",
+  "lite.studio.bus.name": "Skupina",
+  "lite.studio.bus.new": "Nova skupina",
+  "lite.studio.bus.put": "Daj v novo skupino",
+  "lite.studio.bus.send": "Pošlji v",
+  "lite.studio.bus.before": "Pošlji pred drsnikom",
+  "lite.studio.bus.after": "Pošlji za drsnikom",
+  "lite.studio.bus.remove": "Odstrani pošiljanje",
+  "lite.studio.bus.own": "Lasten zvok",
+  "lite.studio.bus.hears": "Posluša"
 }

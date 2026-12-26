@@ -492,5 +492,14 @@
   "lite.studio.own.back": "Atdot tam celiņa skaņu",
   "lite.studio.own.chip": "Tikai šis klips",
   "lite.studio.own.hint": "Klikšķis: klips atkal skan kā celiņš",
-  "lite.studio.hideLine": "Paslēpt šo līniju: tā turpina skanēt"
+  "lite.studio.hideLine": "Paslēpt šo līniju: tā turpina skanēt",
+  "lite.studio.bus.name": "Grupa",
+  "lite.studio.bus.new": "Jauna grupa",
+  "lite.studio.bus.put": "Ielikt jaunā grupā",
+  "lite.studio.bus.send": "Sūtīt uz",
+  "lite.studio.bus.before": "Sūtīt pirms fadera",
+  "lite.studio.bus.after": "Sūtīt pēc fadera",
+  "lite.studio.bus.remove": "Noņemt sūtījumu",
+  "lite.studio.bus.own": "Sava skaņa",
+  "lite.studio.bus.hears": "Klausās"
 }

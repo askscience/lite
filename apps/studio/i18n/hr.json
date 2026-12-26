@@ -492,5 +492,14 @@
   "lite.studio.own.back": "Vrati mu zvuk trake",
   "lite.studio.own.chip": "Samo ovaj isječak",
   "lite.studio.own.hint": "Klik: isječak opet zvuči kao traka",
-  "lite.studio.hideLine": "Sakrij ovu liniju: i dalje svira"
+  "lite.studio.hideLine": "Sakrij ovu liniju: i dalje svira",
+  "lite.studio.bus.name": "Grupa",
+  "lite.studio.bus.new": "Nova grupa",
+  "lite.studio.bus.put": "Stavi u novu grupu",
+  "lite.studio.bus.send": "Šalji u",
+  "lite.studio.bus.before": "Šalji prije fadera",
+  "lite.studio.bus.after": "Šalji nakon fadera",
+  "lite.studio.bus.remove": "Ukloni slanje",
+  "lite.studio.bus.own": "Vlastiti zvuk",
+  "lite.studio.bus.hears": "Sluša"
 }

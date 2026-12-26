@@ -490,5 +490,14 @@
   "lite.studio.own.back": "Ge det spårets ljud igen",
   "lite.studio.own.chip": "Bara det här klippet",
   "lite.studio.own.hint": "Klicka: klippet låter som spåret igen",
-  "lite.studio.hideLine": "Dölj den här linjen: den spelar vidare"
+  "lite.studio.hideLine": "Dölj den här linjen: den spelar vidare",
+  "lite.studio.bus.name": "Grupp",
+  "lite.studio.bus.new": "Ny grupp",
+  "lite.studio.bus.put": "Lägg i en ny grupp",
+  "lite.studio.bus.send": "Skicka till",
+  "lite.studio.bus.before": "Skicka före reglaget",
+  "lite.studio.bus.after": "Skicka efter reglaget",
+  "lite.studio.bus.remove": "Ta bort sändningen",
+  "lite.studio.bus.own": "Sitt eget ljud",
+  "lite.studio.bus.hears": "Lyssnar på"
 }

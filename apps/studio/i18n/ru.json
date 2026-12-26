@@ -494,5 +494,14 @@
   "lite.studio.own.back": "Вернуть ему звук дорожки",
   "lite.studio.own.chip": "Только этот клип",
   "lite.studio.own.hint": "Щелчок: клип снова звучит как дорожка",
-  "lite.studio.hideLine": "Скрыть эту линию: она продолжает действовать"
+  "lite.studio.hideLine": "Скрыть эту линию: она продолжает действовать",
+  "lite.studio.bus.name": "Группа",
+  "lite.studio.bus.new": "Новая группа",
+  "lite.studio.bus.put": "Поместить в новую группу",
+  "lite.studio.bus.send": "Послать в",
+  "lite.studio.bus.before": "Посылать до фейдера",
+  "lite.studio.bus.after": "Посылать после фейдера",
+  "lite.studio.bus.remove": "Убрать посыл",
+  "lite.studio.bus.own": "Собственный звук",
+  "lite.studio.bus.hears": "Слушает"
 }
