@@ -17,7 +17,8 @@ use crate::dsp::reverb::Reverb;
 use crate::dsp::simd::sin_cycle;
 use crate::dsp::util::Smoother;
 use crate::dsp::BLOCK;
-use crate::engine::{envelope_at, Arrangement, ArrangementTrack, AutomationLane, AutomationPoint, EffectConfig, TrackSends};
+use crate::engine::{envelope_at, Arrangement, ArrangementTrack, AutomationLane, AutomationPoint, EffectConfig, TrackSends, BUS};
+use crate::route::Routes;
 
 /// A parameter of the desk or a voice, by its catalog name.
 pub type Key = &'static str;
@@ -208,6 +209,8 @@ pub struct Fader {
     open: bool,
     gate_sm: Smoother,
     spb: f64,
+    /// It goes into the mix; otherwise into a bus ([`Bay`]).
+    pub mixed: bool,
     /// The pan the matrix below was made for.
     panned: (f64, [f32; 4]),
 }
@@ -231,6 +234,7 @@ impl Fader {
             open,
             gate_sm: Smoother::with_sr(if open { 1.0 } else { 0.0 }, 0.006, sr),
             spb,
+            mixed: true,
             panned: (0.0, pan_matrix(0.0)),
         }
     }
@@ -285,8 +289,10 @@ impl Fader {
             let (x, y) = (l[i] * ll + r[i] * lr, l[i] * rl + r[i] * rr);
             (l[i], r[i]) = (x, y);
             peak = peak.max(x.abs()).max(y.abs());
-            out.sum[0][i] += x;
-            out.sum[1][i] += y;
+            if self.mixed {
+                out.sum[0][i] += x;
+                out.sum[1][i] += y;
+            }
             let sv = (self.lanes.reverb.at(beat, self.sends.reverb) + self.boost.reverb) as f32;
             if sv > 0.0 {
                 out.reverb[0][i] += x * sv;
@@ -315,8 +321,10 @@ impl Fader {
             let most = x.abs().max(y.abs());
             peak = if most > peak { most } else { peak };
         }
-        add(&mut out.sum[0], l, 1.0);
-        add(&mut out.sum[1], r, 1.0);
+        if self.mixed {
+            add(&mut out.sum[0], l, 1.0);
+            add(&mut out.sum[1], r, 1.0);
+        }
         for (bus, send) in [(&mut out.reverb, (self.sends.reverb + self.boost.reverb) as f32), (&mut out.delay, (self.sends.delay + self.boost.delay) as f32)] {
             if send > 0.0 {
                 add(&mut bus[0], l, send);
@@ -341,6 +349,83 @@ fn pan_matrix(pan: f64) -> [f32; 4] {
         [1.0, gl, 0.0, gr]
     } else {
         [gl, 0.0, gr, 1.0]
+    }
+}
+
+/// What flows between the strips in one block: the tracks that go into buses
+/// and the sends to them ([`crate::route`]).
+pub struct Bay {
+    routes: Routes,
+    /// Where each send stands: a level that moved gets there in one block.
+    now: Vec<Vec<f64>>,
+    /// What each bus has been given so far.
+    ins: Vec<Option<Box<[[f32; BLOCK]; 2]>>>,
+}
+
+impl Bay {
+    pub fn new(a: &Arrangement) -> Bay {
+        let routes = Routes::of(a);
+        let now = routes.ways.iter().map(|w| w.to.iter().map(|t| t.level).collect()).collect();
+        let ins = a.tracks.iter().map(|t| (t.kind == BUS).then(|| Box::new([[0.0; BLOCK]; 2]))).collect();
+        Bay { routes, now, ins }
+    }
+
+    /// The strips, in the order they run.
+    pub fn order(&self) -> &[usize] {
+        &self.routes.order
+    }
+
+    /// Whether a strip goes into the mix.
+    pub fn is_mixed(&self, i: usize) -> bool {
+        self.routes.ways[i].out.is_none()
+    }
+
+    pub fn clear(&mut self, n: usize) {
+        for b in self.ins.iter_mut().flatten() {
+            b[0][..n].fill(0.0);
+            b[1][..n].fill(0.0);
+        }
+    }
+
+    /// Adds to strip `i`, when it is a bus, what it was given.
+    pub fn take(&self, i: usize, l: &mut [f32], r: &mut [f32]) {
+        if let Some(b) = &self.ins[i] {
+            add(l, &b[0], 1.0);
+            add(r, &b[1], 1.0);
+        }
+    }
+
+    /// Sends strip `i` on: before its fader (`pre`), or after it.
+    pub fn give(&mut self, i: usize, pre: bool, l: &[f32], r: &[f32]) {
+        let w = &self.routes.ways[i];
+        if let Some(b) = w.out.filter(|_| !pre).and_then(|b| self.ins[b].as_mut()) {
+            add(&mut b[0], l, 1.0);
+            add(&mut b[1], r, 1.0);
+        }
+        for (t, now) in w.to.iter().zip(&mut self.now[i]).filter(|(t, _)| t.pre == pre) {
+            let Some(b) = self.ins[t.bus].as_mut() else { continue };
+            if *now == t.level {
+                if t.level > 0.0 {
+                    add(&mut b[0], l, t.level as f32);
+                    add(&mut b[1], r, t.level as f32);
+                }
+                continue;
+            }
+            let step = (t.level - *now) / l.len() as f64;
+            for k in 0..l.len() {
+                *now += step;
+                b[0][k] += l[k] * *now as f32;
+                b[1][k] += r[k] * *now as f32;
+            }
+            *now = t.level;
+        }
+    }
+
+    /// Moves the level of a track's send number `nth`.
+    pub fn set(&mut self, track: usize, nth: usize, v: f64) {
+        if let Some(t) = self.routes.ways.get_mut(track).and_then(|w| w.to.get_mut(nth)) {
+            t.level = v.clamp(0.0, 1.0);
+        }
     }
 }
 

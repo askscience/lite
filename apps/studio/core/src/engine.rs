@@ -1623,10 +1623,32 @@ pub struct ArrangementTrack {
     /// `reverb_mix`/`delay_mix` (projects made before sends existed).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sends: Option<TrackSends>,
+    /// The bus this track goes into instead of the mix (`route.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub out: Option<String>,
+    /// Sends to buses, beside the reverb and the delay.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub to: Vec<BusSend>,
     /// Per-track automation envelopes.
     #[serde(default)]
     pub automation: TrackAutomation,
 }
+
+/// What a track of kind `bus` is fed besides the tracks that go into it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct BusSend {
+    /// The bus's track id.
+    pub bus: String,
+    /// Linear, 0 to 1.
+    pub level: f64,
+    /// Before the fader: the bus hears it even with the track turned down.
+    #[serde(skip_serializing_if = "is_false")]
+    pub pre: bool,
+}
+
+/// The kind of a track that only gathers others.
+pub const BUS: &str = "bus";
 
 impl Default for ArrangementTrack {
     fn default() -> Self {
@@ -1641,6 +1663,8 @@ impl Default for ArrangementTrack {
             pan: 0.0,
             fx: Vec::new(),
             sends: None,
+            out: None,
+            to: Vec::new(),
             automation: TrackAutomation::default(),
         }
     }
@@ -1868,6 +1892,7 @@ pub fn parse_arrangement(value: &serde_json::Value) -> Result<Arrangement, Strin
         }
         track.level = track.level.clamp(0.0, 4.0);
         track.pan = track.pan.clamp(-1.0, 1.0);
+        track.to.iter_mut().for_each(|s| s.level = if s.level.is_finite() { s.level.clamp(0.0, 1.0) } else { 0.0 });
     }
     if a.master_fx.len() > 8 {
         return Err("too many master effects (max 8)".into());

@@ -20,7 +20,8 @@ use crate::dsp::BLOCK;
 use crate::engine::{Arrangement, ArrangementTrack, Strike, TrackConfig, MAX_CLIPS, MAX_TRACKS};
 use crate::mix::effective_sends;
 use crate::ring::{Consumer, Producer};
-use crate::strip::{Buses, Chain, Fader, FaderLanes, Key, Master, MasterLanes, Returns};
+use crate::route::Routes;
+use crate::strip::{Bay, Buses, Chain, Fader, FaderLanes, Key, Master, MasterLanes, Returns};
 
 /// Frames of a crossfade between two versions of the same thing (10 ms).
 const FADE: u32 = 441;
@@ -39,6 +40,8 @@ pub enum Param {
     Pan { track: u8, v: f32 },
     SendReverb { track: u8, v: f32 },
     SendDelay { track: u8, v: f32 },
+    /// A track's send to a bus, by its place among those that hold.
+    To { track: u8, nth: u8, v: f64 },
     /// Heard (not muted, not silenced by a solo).
     Open { track: u8, on: bool },
     TrackFx { track: u8, slot: u8, key: Key, v: f64 },
@@ -198,6 +201,7 @@ pub struct Mixer {
     slots: Vec<Slot>,
     returns: Returns,
     buses: Buses,
+    bay: Bay,
     loop_end: Option<u64>,
     /// The arrangement's end; the timeline stops after its tail.
     end: u64,
@@ -238,7 +242,11 @@ pub struct MixerSpec<'a> {
 
 /// Is a track heard, with the arrangement's mutes and solos?
 pub fn is_open(a: &Arrangement, t: &ArrangementTrack) -> bool {
-    !(t.mute || a.tracks.iter().any(|t| t.solo) && !t.solo)
+    if !a.tracks.iter().any(|t| t.solo) {
+        return !t.mute;
+    }
+    let open = Routes::of(a).open(a);
+    a.tracks.iter().position(|x| x.id == t.id).is_some_and(|i| open[i])
 }
 
 /// The last frame of music: the arrangement's length or a clip further on.
@@ -289,6 +297,7 @@ impl Mixer {
             slots: Vec::new(),
             returns: Returns::new(a, sr),
             buses: Buses::default(),
+            bay: Bay::new(a),
             loop_end: None,
             end: (end_beats(a) * spb).ceil() as u64,
             bar: (spb * 4.0).round().max(1.0) as u64,
@@ -303,7 +312,8 @@ impl Mixer {
         m.slots.resize_with(MAX_CLIPS, Slot::default);
         for t in &a.tracks {
             let sends = effective_sends(a, t);
-            let fader = Fader::new(t, sends, is_open(a, t), from as f64 / spb, spb, sr);
+            let mut fader = Fader::new(t, sends, is_open(a, t), from as f64 / spb, spb, sr);
+            fader.mixed = m.bay.is_mixed(m.strips.len());
             let (rl, dl) = fader.lanes.feeds();
             m.returns.reverb_on |= sends.reverb > 0.0 || rl;
             m.returns.delay_on |= sends.delay > 0.0 || dl;
@@ -430,9 +440,13 @@ impl Mixer {
         }
         self.missed += self.slots.iter_mut().filter_map(|s| s.cur.as_mut()).map(|p| p.take_missed() as u64).sum::<u64>();
         self.buses.clear(n);
-        for (at, s) in self.strips.iter_mut().enumerate() {
+        self.bay.clear(n);
+        for k in 0..self.strips.len() {
+            let at = self.bay.order()[k];
+            let s = &mut self.strips[at];
             let live = s.is_live();
             let (sl, sr) = (&mut s.l[..n], &mut s.r[..n]);
+            self.bay.take(at, sl, sr);
             if let Some(dj) = &mut self.dj {
                 if let Some(t) = dj.tracks.get_mut(at) {
                     t.process(&self.dj_vals.tracks[at], self.dj_vals.master.cross, self.clock, self.spb, self.sr as f32, sl, sr);
@@ -498,7 +512,9 @@ impl Mixer {
                 sl.copy_from_slice(&a[..n]);
                 sr.copy_from_slice(&b[..n]);
             }
+            self.bay.give(at, true, sl, sr);
             let p = s.fader.process(self.pos, sl, sr, &mut self.buses);
+            self.bay.give(at, false, sl, sr);
             s.peak = s.peak.max(p);
         }
         let p = self.returns.process(n, &mut self.buses, None);
@@ -659,6 +675,7 @@ impl Mixer {
                 self.returns.delay_on |= v > 0.0;
                 strip(&mut self.strips, track, &mut |s| s.fader.sends.delay = v as f64);
             }
+            Param::To { track, nth, v } => self.bay.set(track as usize, nth as usize, v),
             Param::Open { track, on } => strip(&mut self.strips, track, &mut |s| s.fader.set_open(on)),
             Param::TrackFx { track, slot, key, v } => strip(&mut self.strips, track, &mut |s| {
                 s.chain.set_param(slot as usize, key, v);

@@ -30,9 +30,9 @@ use crate::dsp::limiter::Limiter;
 use crate::dsp::loudness;
 use crate::dsp::util::db_to_gain;
 use crate::dsp::BLOCK;
-use crate::engine::{render_pattern_clip, Arrangement, ArrangementClip, ArrangementTrack, AutomationLane, PlanarRender, TrackSends, MAX_CLIPS, MAX_TRACKS};
+use crate::engine::{render_pattern_clip, Arrangement, ArrangementClip, ArrangementTrack, AutomationLane, PlanarRender, TrackSends, BUS, MAX_CLIPS, MAX_TRACKS};
 use crate::live::{Mixer, MixerSpec};
-use crate::strip::{fx_val, Buses, Chain, Fader, Master, Returns};
+use crate::strip::{fx_val, Bay, Buses, Chain, Fader, Master, Returns};
 
 /// Seconds rendered past the arrangement end for releases and return tails.
 const END_TAIL_SECS: f64 = 4.0;
@@ -155,6 +155,9 @@ pub fn effective_sends(a: &Arrangement, t: &ArrangementTrack) -> TrackSends {
     if let Some(s) = t.sends {
         return TrackSends { reverb: s.reverb.clamp(0.0, 1.0), delay: s.delay.clamp(0.0, 1.0) };
     }
+    if t.kind == BUS {
+        return TrackSends::default();
+    }
     let mut s = TrackSends::default();
     for c in a.clips.iter().filter(|c| c.track == t.id && c.audio.is_none()) {
         s.reverb = s.reverb.max(c.pattern.fx.get("reverb_mix").copied().unwrap_or(0.0));
@@ -265,7 +268,9 @@ fn stem_key(a: &Arrangement, t: &ArrangementTrack, clips: &[(usize, &Arrangement
 /// master up to the limiter. What [`crate::live`] does with clips in place
 /// of stems.
 struct Desk {
-    faders: Vec<(usize, Fader)>,
+    /// With the inserts of the buses: a track's are in its stem.
+    faders: Vec<(usize, Fader, Option<Chain>)>,
+    bay: Bay,
     returns: Returns,
     master: Master,
 }
@@ -381,7 +386,7 @@ pub fn render_mix(a: &Arrangement, resolver: &dyn AudioResolver, opts: &MixOptio
             estimate / 1e9
         ));
     }
-    let any_solo = a.tracks.iter().any(|t| t.solo);
+    let open = crate::route::Routes::of(a).open(a);
 
     // Stems: from the cache, else rendered in parallel.
     struct Job<'a> {
@@ -396,14 +401,15 @@ pub fn render_mix(a: &Arrangement, resolver: &dyn AudioResolver, opts: &MixOptio
         .map(|t| {
             let clips: Vec<(usize, &ArrangementClip)> = a.clips.iter().enumerate().filter(|(_, c)| c.track == t.id).collect();
             let key = stem_key(a, t, &clips, resolver, sr, total);
-            let stem = cached_stem(&key);
+            // A bus has no sound of its own.
+            let stem = if t.kind == BUS { Some(Arc::new(Stem { l: Vec::new(), r: Vec::new(), sample_rate: sr as u32 })) } else { cached_stem(&key) };
             Job { track: t, clips, key, stem }
         })
         .collect();
     let needed: Vec<usize> = jobs
         .iter()
         .enumerate()
-        .filter(|(_, j)| j.stem.is_none() && (opts.stems || !(j.track.mute || (any_solo && !j.track.solo))))
+        .filter(|(i, j)| j.stem.is_none() && (opts.stems || open[*i]))
         .map(|(i, _)| i)
         .collect();
     let workers = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1).clamp(1, 4);
@@ -447,16 +453,19 @@ pub fn render_mix(a: &Arrangement, resolver: &dyn AudioResolver, opts: &MixOptio
     tr("stems");
     // Faders, sends, returns, the master up to the limiter.
     let mut desk = Desk {
-        faders: jobs
-            .iter()
-            .enumerate()
-            .filter(|(_, j)| j.stem.is_some() && crate::live::is_open(a, j.track))
-            .map(|(i, j)| (i, Fader::new(j.track, effective_sends(a, j.track), true, 0.0, spb, sr)))
-            .collect(),
+        faders: Vec::with_capacity(jobs.len()),
+        bay: Bay::new(a),
         returns: Returns::new(a, sr),
         master: Master::new(a, sr)?,
     };
-    for (_, f) in &desk.faders {
+    for i in desk.bay.order().iter().copied().filter(|i| open[*i] && jobs[*i].stem.is_some()) {
+        let t = jobs[i].track;
+        let mut f = Fader::new(t, effective_sends(a, t), true, 0.0, spb, sr);
+        f.mixed = desk.bay.is_mixed(i);
+        let chain = if t.kind == BUS { Some(Chain::new(&t.fx, &t.automation.lanes, sr)?) } else { None };
+        desk.faders.push((i, f, chain));
+    }
+    for (_, f, _) in &desk.faders {
         let (rl, dl) = f.lanes.feeds();
         desk.returns.reverb_on |= f.sends.reverb > 0.0 || rl;
         desk.returns.delay_on |= f.sends.delay > 0.0 || dl;
@@ -470,7 +479,7 @@ pub fn render_mix(a: &Arrangement, resolver: &dyn AudioResolver, opts: &MixOptio
         on.map(|on| vec![0.0f32; if on { total } else { 0 }])
     });
     if opts.stems {
-        for (i, _) in &desk.faders {
+        for (i, ..) in &desk.faders {
             post[*i] = Some([vec![0.0; total], vec![0.0; total]]);
         }
     }
@@ -481,11 +490,22 @@ pub fn render_mix(a: &Arrangement, resolver: &dyn AudioResolver, opts: &MixOptio
     while pos < total {
         let n = BLOCK.min(total - pos);
         buses.clear(n);
-        for (i, f) in &mut desk.faders {
+        desk.bay.clear(n);
+        for (i, f, chain) in &mut desk.faders {
             let Some(s) = &jobs[*i].stem else { continue };
-            stem.0[..n].copy_from_slice(&s.l[pos..pos + n]);
-            stem.1[..n].copy_from_slice(&s.r[pos..pos + n]);
-            f.process(pos as u64, &mut stem.0[..n], &mut stem.1[..n], &mut buses);
+            let (sl, sr) = (&mut stem.0[..n], &mut stem.1[..n]);
+            if let Some(chain) = chain {
+                sl.fill(0.0);
+                sr.fill(0.0);
+                desk.bay.take(*i, sl, sr);
+                chain.process(pos as f64 / spb, sl, sr);
+            } else {
+                sl.copy_from_slice(&s.l[pos..pos + n]);
+                sr.copy_from_slice(&s.r[pos..pos + n]);
+            }
+            desk.bay.give(*i, true, sl, sr);
+            f.process(pos as u64, sl, sr, &mut buses);
+            desk.bay.give(*i, false, sl, sr);
             if let Some(p) = &mut post[*i] {
                 p[0][pos..pos + n].copy_from_slice(&stem.0[..n]);
                 p[1][pos..pos + n].copy_from_slice(&stem.1[..n]);
@@ -625,7 +645,6 @@ pub struct TrackReport {
 }
 
 pub fn track_reports(a: &Arrangement, mix: &MixResult) -> Vec<TrackReport> {
-    let any_solo = a.tracks.iter().any(|t| t.solo);
     mix.tracks
         .iter()
         .filter_map(|s| {
@@ -635,7 +654,7 @@ pub fn track_reports(a: &Arrangement, mix: &MixResult) -> Vec<TrackReport> {
                 name: t.name.clone(),
                 lufs: (s.lufs * 10.0).round() / 10.0,
                 peak: s.peak,
-                muted: t.mute || (any_solo && !t.solo),
+                muted: !crate::live::is_open(a, t),
             })
         })
         .collect()

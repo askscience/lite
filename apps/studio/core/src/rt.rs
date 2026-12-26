@@ -32,7 +32,8 @@ use lite_audio::sink::{self, Sink, Spec};
 use crate::ahead::{self, Due, Gauge, Span};
 use crate::audio::{AudioResolver, HomeResolver};
 use crate::clip::{clip_seed, own_master, ClipPlayer, ClipSource};
-use crate::engine::{pattern_arrangement, voice_params, Arrangement, ArrangementClip, ArrangementTrack, AutomationLane, EffectConfig, Strike, TrackConfig, VoiceConfig, MAX_CLIPS, MAX_TRACKS};
+use crate::engine::{pattern_arrangement, voice_params, Arrangement, ArrangementClip, ArrangementTrack, AutomationLane, EffectConfig, Strike, TrackConfig, VoiceConfig, BUS, MAX_CLIPS, MAX_TRACKS};
+use crate::route::Routes;
 use crate::fx;
 use crate::live::{clip_audio, end_beats, hand_arrangement, is_open, Cmd, Deck, LiveEngine, Mixer, MixerSpec, Param, Preview, SlotId, Trash};
 use crate::mix::effective_sends;
@@ -784,7 +785,8 @@ impl Builder {
         }
         for (t, tr) in arr.tracks.iter().enumerate() {
             let units = ahead::chain_units(&tr.fx);
-            if units == 0.0 || t >= MAX_TRACKS {
+            // A bus sounds like what goes into it: never recorded.
+            if units == 0.0 || t >= MAX_TRACKS || tr.kind == BUS {
                 continue;
             }
             let id = TRACKS + t as u32;
@@ -1993,7 +1995,8 @@ impl Player {
             return;
         }
         let ids = |a: &Arrangement| a.tracks.iter().map(|t| t.id.clone()).collect::<Vec<_>>();
-        if old.bpm != new.bpm || ids(&old) != ids(&new) {
+        let (ways, now) = (Routes::of(&old), Routes::of(&new));
+        if old.bpm != new.bpm || ids(&old) != ids(&new) || !ways.is_like(&now) {
             self.c.push(Job::Reload);
             return;
         }
@@ -2010,6 +2013,11 @@ impl Player {
             }
         }
         self.sync_returns(&old, &new);
+        for (track, (a, b)) in ways.ways.iter().zip(&now.ways).enumerate() {
+            for (nth, (_, b)) in a.to.iter().zip(&b.to).enumerate().filter(|(_, (a, b))| a.level != b.level) {
+                self.param(Deck::Arranger, Param::To { track: track as u8, nth: nth as u8, v: b.level });
+            }
+        }
         let mut again = vec![false; new.tracks.len()];
         for (i, (s, t)) in old.tracks.iter().zip(&new.tracks).enumerate() {
             self.sync_track(&old, &new, i as u8, s, t);
