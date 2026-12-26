@@ -23,6 +23,7 @@ one glibc docker.io/library/debian:13
 one musl docker.io/library/alpine:3.25
 "$engine" run --rm lite-image-engine-glibc cat /src/LICENSE > "$E/LICENSE"
 "$engine" run --rm lite-image-engine-glibc cat /src/ggml/LICENSE > "$E/LICENSE.ggml"
+"$engine" run --rm -v "$HERE/licenses.sh":/licenses.sh:ro lite-image-engine-glibc sh /licenses.sh /src > "$E/LICENSE.third-party"
 echo "$COMMIT" > "$E/COMMIT"
 cp "$HERE/sd-cli" "$E/sd-cli"
 chmod 755 "$E/sd-cli"
