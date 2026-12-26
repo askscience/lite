@@ -1,0 +1,8 @@
+#!/bin/sh
+# In a system that does not run, a package may only switch its services on or off. Some also
+# ask to start or stop them at once (t2-touchid, --now), which systemctl refuses there.
+case " $* " in
+    *" enable "* | *" disable "*) for a in "$@"; do shift; [ "$a" = --now ] || set -- "$@" "$a"; done ;;
+    *" start "* | *" stop "* | *" restart "* | *" try-restart "* | *" reload "* | *" daemon-reload "*) exit 0 ;;
+esac
+exec /usr/bin/systemctl "$@"

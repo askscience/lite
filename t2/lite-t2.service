@@ -1,0 +1,13 @@
+[Unit]
+Description=What this Mac with the T2 chip needs
+After=NetworkManager.service
+Before=greetd.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/lite/t2/setup
+TimeoutStartSec=60
+
+[Install]
+WantedBy=multi-user.target

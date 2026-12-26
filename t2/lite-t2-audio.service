@@ -1,0 +1,13 @@
+[Unit]
+Description=Brings the sound of a T2 Mac back when it starts mute
+After=wireplumber.service pipewire-pulse.service
+ConditionPathExists=/sys/module/t2bce_audio
+
+[Service]
+ExecStart=/usr/lib/lite/t2/audio-watchdog
+Restart=on-failure
+RestartSec=10
+Nice=10
+
+[Install]
+WantedBy=default.target

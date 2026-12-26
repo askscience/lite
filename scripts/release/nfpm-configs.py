@@ -68,6 +68,10 @@ BUILT_BY = {"lite-happywalk": "games", "lite-oorbit": "games"}
 
 # Programs outside apps/: package name -> source folder.
 EXTRA_PROGRAMS = {"lite-voice": "voice"}
+# Packages of plain files: package name -> source folder, which holds VERSION.toml.
+# No archive of their own: files of the source, or only the names of other packages.
+BARE = ["lite-archive-keyring", "lite-core", "lite-desktop"]
+PLAIN = {"lite-session": "session", "lite-icons": "icons", "lite-boot": "boot", "lite-t2": "t2"}
 # The shared library the apps load: machine code, but no program.
 LIBRARY = "lite-ui"
 
@@ -77,10 +81,8 @@ def source_of(name):
     if name in EXTRA_PROGRAMS:
         cargo = ROOT / EXTRA_PROGRAMS[name] / "Cargo.toml"
         return toml_field(cargo, "version"), toml_field(cargo, "description")
-    if name == "lite-session":
-        return toml_field(ROOT / "session/VERSION.toml", "version"), None
-    if name == "lite-icons":
-        return toml_field(ROOT / "icons/VERSION.toml", "version"), None
+    if name in PLAIN:
+        return toml_field(ROOT / PLAIN[name] / "VERSION.toml", "version"), None
     if name == LIBRARY:
         return toml_field(ROOT / "ui/Cargo.toml", "version"), toml_field(ROOT / "ui/Cargo.toml", "description")
     cargo = ROOT / "apps" / name.removeprefix("lite-") / "Cargo.toml"
@@ -231,10 +233,10 @@ def main():
     system, defaults, pkgs = spec["system"], spec.get("defaults", {}), spec["package"]
     apps = [a for a in app_packages() if not pkgs.get(a, {}).get("hold") or a in (args.only or [])]
     extras = sorted(EXTRA_PROGRAMS)
-    unknown = set(pkgs) - set(app_packages()) - set(extras) - set(PER_FORMAT) - {LIBRARY, "lite-session", "lite-icons", "lite-archive-keyring", "lite-desktop"}
+    unknown = set(pkgs) - set(app_packages()) - set(extras) - set(PER_FORMAT) - {LIBRARY, *PLAIN, *BARE}
     if unknown:
         die(f"packages.toml names packages that do not exist: {', '.join(sorted(unknown))}")
-    everything = apps + extras + [LIBRARY, "lite-session", "lite-icons"]
+    everything = apps + extras + [LIBRARY, *PLAIN]
     desktop = [n for n in everything if not any(pkgs.get(n, {}).get(k) for k in ("server", "iso"))]
 
     epoch = os.environ.get("SOURCE_DATE_EPOCH") or subprocess.run(
@@ -243,7 +245,7 @@ def main():
     mtime = datetime.datetime.fromtimestamp(int(epoch), datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     rows = []
-    names = args.only or everything + ["lite-archive-keyring", "lite-desktop"]
+    names = args.only or everything + BARE
     for name in (n for n in names if n not in PER_FORMAT):
         p = pkgs.get(name, {})
         if p.get("formats") and args.format not in p["formats"]:
@@ -270,7 +272,7 @@ def main():
             if not src.is_file():
                 die(f"{name}: missing {f['src']}")
             contents.append({"src": str(src), "dst": f["dst"], "packager": f["format"], "file_info": {"mode": 0o644}})
-        if name in ("lite-archive-keyring", "lite-desktop"):
+        if name in BARE:
             contents.append({"src": str(ROOT / "LICENSE"), "dst": f"/usr/share/licenses/{name}/LICENSE", "file_info": {"mode": 0o644}})
 
         # Machine code only in the app packages; the rest is the same on any CPU.

@@ -27,6 +27,8 @@ package each part, and how to install the whole session.
 | [packaging.md](packaging.md) | one package per app; deb, rpm and apk repositories, releases, keys |
 | [install.md](install.md) | installing the session on a machine |
 | [session.md](session.md) | session start, sway config, login screen |
+| [boot.md](boot.md) | the boot menu and the splash: themes, when the menu hides, drawing them again |
+| [t2.md](t2.md) | Macs with the T2 chip: what lite-t2 adds, for which models |
 | [lock.md](lock.md) | the lock screen: how it stays locked, how the password is checked, the way back in |
 | [sync.md](sync.md) | sync between a person's computers: what travels, who sees what, pairing, keys, merging, the browser, threats |
 | [sync-server.md](sync-server.md) | a server of one's own that keeps the sealed documents: setting it up, what it can see |

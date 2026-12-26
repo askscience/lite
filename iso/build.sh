@@ -25,6 +25,9 @@ while getopts r:d:o: opt; do
     esac
 done
 CACHE=${LITE_ISO_CACHE:-$HOME/.cache/lite-iso}
+# The image is put together here (some 6 GB): the fastest disk is worth it.
+WORK=${LITE_ISO_WORK:-$CACHE/work}
+mkdir -p "$WORK"
 mkdir -p "$OUT" "$CACHE/work"
 OUT=$(cd "$OUT" && pwd)
 [ -n "$DEBS" ] || { DEBS=$CACHE/none; mkdir -p "$DEBS"; }
@@ -33,6 +36,6 @@ VERSION=$(sed -n '/^\[package.lite-desktop\]/,/^version/s/^version = "\(.*\)"/\1
 # --privileged: chroot, /proc and loop-free mounts inside; without root here it gives
 # no right over this computer.
 exec "$engine" run --rm --privileged --network host \
-    -v "$ROOT":/src:ro -v "$DEBS":/debs:ro -v "$CACHE":/cache -v "$CACHE/work":/work -v "$OUT":/out --tmpfs /tmp \
+    -v "$ROOT":/src:ro -v "$DEBS":/debs:ro -v "$CACHE":/cache -v "$WORK":/work -v "$OUT":/out --tmpfs /tmp \
     -e URL="$URL" -e VERSION="$VERSION" -e LEVEL="${LEVEL:-15}" docker.io/library/debian:trixie \
     sh -eu -c "$(cat "$ROOT/iso/inside.sh")"

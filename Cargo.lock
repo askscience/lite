@@ -4026,7 +4026,7 @@ dependencies = [
 
 [[package]]
 name = "lite-installer"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "lite-ai",
  "lite-core",

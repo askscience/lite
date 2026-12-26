@@ -224,8 +224,9 @@ impl DiskInfo {
         if self.size_bytes < MIN_DISK_BYTES {
             out.push(Reason::Small);
         }
+        // Erasing writes a new table whatever was there; beside other systems it must be GPT.
         // A file system over the whole disk has no table but is not empty.
-        if !matches!(self.pttype.as_str(), "" | "gpt") {
+        if mode != Mode::Erase && !matches!(self.pttype.as_str(), "" | "gpt") {
             out.push(Reason::Table);
         }
         out
@@ -613,5 +614,13 @@ pub(crate) mod tests {
     fn a_disk_held_as_a_whole_is_busy() {
         let d = DiskInfo { serial: "S".into(), size_bytes: 100 * GIB, holders: vec!["dm-0".into()], pttype: "gpt".into(), ..Default::default() };
         assert_eq!(d.reasons(Mode::Erase, None), vec![Reason::Busy]);
+    }
+
+    #[test]
+    fn a_disk_with_an_old_table_can_be_erased_but_not_shared() {
+        let d = DiskInfo { serial: "S".into(), size_bytes: 100 * GIB, pttype: "dos".into(), ..Default::default() };
+        assert!(d.reasons(Mode::Erase, None).is_empty());
+        assert_eq!(d.reasons(Mode::Manual, None), vec![Reason::Table]);
+        assert_eq!(d.reasons(Mode::Existing, None), vec![Reason::Table]);
     }
 }

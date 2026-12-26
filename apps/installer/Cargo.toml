@@ -1,6 +1,6 @@
 [package]
 name = "lite-installer"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "Installer: put Lite on a disk from the live USB stick"
 license = "GPL-3.0-only"

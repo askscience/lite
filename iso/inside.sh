@@ -17,20 +17,19 @@ apt-get install -y -qq --no-install-recommends mmdebstrap squashfs-tools xorriso
 
 in_root() { chroot "$R" /usr/bin/env PATH=/usr/sbin:/usr/bin:/sbin:/bin DEBIAN_FRONTEND=noninteractive LC_ALL=C "$@"; }
 in_apt() { in_root apt-get -o APT::Sandbox::User=root "$@"; }
-unpack() { mkdir -p "$R" && tar --zstd -xf "$1" -C "$R" --numeric-owner --exclude='./dev/*'; mkdir -p "$R/dev" "$R/proc" "$R/sys" "$R/run" "$R/tmp"; }
+unpack() { mkdir -p "$R" && tar --zstd -xf "$1" -C "$R" --numeric-owner --exclude='./dev/*'; mkdir -p "$R/dev" "$R/proc" "$R/sys" "$R/run" "$R/tmp"; rm -f "$R/etc/resolv.conf"; }
 # What the image needs while programs are installed in it: the network's names, and
-# nothing started.
+# nothing started. The image keeps no resolv.conf: this computer's names the network of
+# whoever builds it, and NetworkManager writes its own at every start.
 open_root() {
     mount --bind /dev "$R/dev"
     mount -t proc proc "$R/proc"
-    [ ! -e "$R/etc/resolv.conf" ] && [ ! -L "$R/etc/resolv.conf" ] || mv "$R/etc/resolv.conf" "$R/etc/resolv.conf.image"
     cat /etc/resolv.conf > "$R/etc/resolv.conf"
     printf '#!/bin/sh\nexit 101\n' > "$R/usr/sbin/policy-rc.d"
     chmod 755 "$R/usr/sbin/policy-rc.d"
 }
 close_root() {
     rm -f "$R/usr/sbin/policy-rc.d" "$R/etc/resolv.conf"
-    [ ! -e "$R/etc/resolv.conf.image" ] && [ ! -L "$R/etc/resolv.conf.image" ] || mv "$R/etc/resolv.conf.image" "$R/etc/resolv.conf"
     # A program an installed package started may end a moment later.
     for d in "$R/proc" "$R/dev"; do
         for _ in 1 2 3 4 5 6 7 8 9 10; do umount "$d" 2>/dev/null && continue 2; sleep 1; done
@@ -68,8 +67,14 @@ if [ ! -s "$base" ]; then
         echo "deb [signed-by=/usr/share/keyrings/t2-ubuntu-repo.gpg] $url ./"
     done > "$R/etc/apt/sources.list.d/t2.list"
     in_apt update -qq
+    # t2-ncm asks NetworkManager for a connection, and none runs here: lite-t2 does it at the start.
+    printf '#!/bin/sh\nexit 0\n' > "$R/usr/local/sbin/nmcli"
+    # And t2-touchid starts its service at once: here it is only switched on.
+    cp /src/apps/installer/core/src/systemctl-in-chroot "$R/usr/local/sbin/systemctl"
+    chmod 755 "$R/usr/local/sbin/nmcli" "$R/usr/local/sbin/systemctl"
     # shellcheck disable=SC2086 # a word list
-    in_apt install -y -qq --no-install-recommends $mac
+    in_apt -o DPkg::Path=/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin install -y -qq --no-install-recommends $mac
+    rm "$R/usr/local/sbin/nmcli" "$R/usr/local/sbin/systemctl"
     # The driver for the disk of macOS comes with the kernel.
     K2=$(ls "$R/lib/modules" | grep -- -t2 | sort -V | tail -1)
     find "$R/lib/modules/$K2" -name 'apfs.ko*' | grep -q . || { echo "no APFS driver in $K2"; exit 1; }
@@ -90,10 +95,18 @@ in_apt update -qq
 mkdir -p "$R/tmp/debs"
 cp /debs/*.deb "$R/tmp/debs/" 2>/dev/null || true
 local_debs=$(cd "$R" && ls tmp/debs/*.deb 2>/dev/null | sed 's#^#/#' | tr '\n' ' ')
-case $local_debs in *lite-installer_*) installer= ;; *) installer=lite-installer ;; esac
+# lite-core: the shell and the basic apps, the rest is in Lite Store. Named here, unless their file is among the local ones.
+extra=
+for p in lite-core lite-installer lite-boot lite-t2; do
+    case $local_debs in *"/${p}_"*) ;; *) extra="$extra $p" ;; esac
+done
+# The first files of the kernels are made below, once: with none there lite-boot has nothing
+# to make again. Its theme goes where GRUB will be.
+rm -f "$R/boot"/initrd.img-*
+mkdir -p "$R/boot/grub"
 # shellcheck disable=SC2086 # word lists
 in_apt install -y -qq --no-install-recommends \
-    lite-desktop lite-swayfx lite-login $installer $local_debs
+    lite-swayfx $extra $local_debs
 rm -rf "$R/tmp/debs"
 
 # ---- the live session ----
@@ -130,10 +143,21 @@ in_root dpkg-query -W -f '${Package} ${Version}\n' > "/out/packages.txt"
 rm -rf "$R"/var/lib/apt/lists/* "$R"/var/cache/apt/*.bin "$R"/var/cache/apt/archives/*.deb "$R"/var/log/*.log "$R"/var/log/apt/*
 : > "$R/etc/machine-id"
 close_root
+# Nothing of the network this was built in.
+[ ! -e "$R/etc/resolv.conf" ] || { echo "the image has a resolv.conf"; exit 1; }
+for word in $(sed -n 's/^\(search\|domain\|nameserver\) //p' /etc/resolv.conf); do
+    # Private addresses are everybody's: Debian's own files have them as examples.
+    case $word in 127.*|10.*|192.168.*|fe80:*|.) continue ;; esac
+    if grep -rIlwF -- "$word" "$R/etc" "$R/var" "$R/boot"; then echo "the image names the network it was built in"; exit 1; fi
+done
 
 say "image"
 NAME=lite-$VERSION-live-amd64.iso
-sed "s/@VERSION@/$VERSION/" /src/iso/grub.cfg > "$S/boot/grub/grub.cfg"
+cp /src/iso/grub.cfg "$S/boot/grub/grub.cfg"
+if [ -d "$R/usr/share/lite/boot/grub" ]; then
+    mkdir -p "$S/boot/grub/themes"
+    cp -r "$R/usr/share/lite/boot/grub" "$S/boot/grub/themes/lite"
+fi
 echo "Lite $VERSION live amd64 ($(date -u +%Y%m%d))" > "$S/.disk/info"
 mksquashfs "$R" "$S/live/filesystem.squashfs" -comp zstd -Xcompression-level "$LEVEL" -noappend -no-xattrs -no-progress -quiet
 rm -f /out/*.iso /out/*.iso.sha256

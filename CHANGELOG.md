@@ -5,6 +5,11 @@ of each package (`apps/<app>/store/changes.json`); the same list is on <https://
 
 ## 26 December 2026
 
+### Boot menu 0.1.0
+
+- A boot menu with Lite's look and an icon for every system.
+- A splash screen while the computer starts, also when it asks the password of an encrypted disk.
+
 ### Chat 0.3.0
 
 - Draws pictures on request and shows them in the chat: with a model on this computer, a server of your own, or a service (OpenAI, Google, FLUX, Recraft, MiniMax). Choose who draws in Settings, Assistant, Images.
@@ -46,6 +51,11 @@ of each package (`apps/<app>/store/changes.json`); the same list is on <https://
 - Track groups, sends to them, compressor and gate that listen to another track.
 - Equalizer with a curve and a live spectrum, gate, de-esser, convolution reverb.
 - A knob changes the whole track; one clip alone from its right-click menu. Automation lines hide one by one.
+
+### Macs with the T2 chip 0.1.0
+
+- MacBook Pro 16" (2019): the speakers sound as Apple tuned them, and the screen runs on the Intel graphics so that the Radeon rests.
+- Every Mac with the T2 chip: sound that comes back by itself when it starts mute, steadier Bluetooth sound, a Touch Bar that comes back after sleep.
 
 ### Lite UI 0.1.1
 

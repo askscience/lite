@@ -1,0 +1,2 @@
+# The Touch Bar's display can appear after its touch surface, and only that starts tiny-dfr.
+SUBSYSTEM=="drm", KERNEL=="card[0-9]*", DRIVERS=="appletbdrm", TAG+="systemd", ENV{SYSTEMD_WANTS}+="tiny-dfr.service"

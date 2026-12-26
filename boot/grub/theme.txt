@@ -1,0 +1,54 @@
+# Lite's boot menu: the logo on the left, the entries on the right, and no other words.
+# Images: boot/src/render.py.
+title-text: ""
+desktop-image: "background.jpg"
+desktop-color: "#111827"
+terminal-font: "DejaVu Sans Mono Regular 16"
+terminal-left: "8%"
+terminal-top: "10%"
+terminal-width: "84%"
+terminal-height: "80%"
+terminal-border: "0"
+
++ image {
+    left = 6%
+    top = 50%-165
+    width = 520
+    height = 330
+    file = "brand.png"
+}
+
++ boot_menu {
+    left = 46%
+    top = 50%-226
+    width = 46%
+    height = 456
+    item_font = "Roboto Regular 24"
+    selected_item_font = "Roboto Regular 24"
+    item_color = "#b9c3d6"
+    selected_item_color = "#ffffff"
+    item_height = 56
+    item_padding = 0
+    item_spacing = 20
+    icon_width = 44
+    icon_height = 44
+    item_icon_space = 22
+    item_pixmap_style = "item_*.png"
+    selected_item_pixmap_style = "select_*.png"
+    scrollbar = true
+    scrollbar_width = 4
+    scrollbar_frame = "scroll_*.png"
+    scrollbar_thumb = "thumb_*.png"
+}
+
++ progress_bar {
+    id = "__timeout__"
+    left = 46%+28
+    top = 50%+252
+    width = 222
+    height = 28
+    show_text = false
+    bar_style = "bar_*.png"
+    highlight_style = "barfill_*.png"
+}
+

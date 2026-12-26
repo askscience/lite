@@ -1,0 +1,11 @@
+[Unit]
+Description=Brings the display of the Touch Bar back when its driver missed it
+After=systemd-udevd.service suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target
+
+[Service]
+Type=oneshot
+ExecCondition=/usr/lib/lite/t2/is-t2
+ExecStart=/usr/lib/lite/t2/touchbar
+
+[Install]
+WantedBy=multi-user.target suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target

@@ -9,7 +9,7 @@
 #   -o  output folder (default dist/)
 #
 # PACKAGE is lite-<folder> for any app under apps/, lite-session, lite-icons (the
-# icon library) or lite-voice (speech, voice/). None means all of them except
+# icon library), lite-boot (boot menu and splash), lite-t2 (Macs with the T2 chip) or lite-voice (speech, voice/). None means all of them except
 # lite-browser, which links Qt WebEngine and is built per distribution
 # (packaging/browser/build.sh runs this script with the system's target), and the
 # games lite-happywalk and lite-oorbit, built per C library
@@ -47,7 +47,7 @@ APPS=$(for d in "$ROOT"/apps/*/Cargo.toml; do n=${d%/Cargo.toml}; printf 'lite-%
 # that system's target.
 PER_DISTRO="lite-browser lite-happywalk lite-oorbit"
 DEFAULT=$(for a in $APPS; do case " $PER_DISTRO " in *" $a "*) ;; *) printf '%s ' "$a" ;; esac; done)
-PACKAGES=${*:-$DEFAULT lite-ui lite-session lite-icons lite-voice}
+PACKAGES=${*:-$DEFAULT lite-ui lite-session lite-icons lite-boot lite-t2 lite-voice}
 ARCH=${TARGET%%-*}
 case " $PACKAGES " in *" lite-session "*) NEED_BG=1 ;; *) NEED_BG=0 ;; esac
 
@@ -239,6 +239,38 @@ for p in $PACKAGES; do
             (cd "$ROOT/icons" && find base infinity infinity-dark frostedglass -type f \( -name '*.svg' -o -name '*.json' -o -name '*.md' \) | sort) |
                 while read -r f; do put 644 "$ROOT/icons/$f" "$PREFIX/share/lite/icons/$f"; done
             put 644 "$ROOT/icons/README.md" "$PREFIX/share/doc/lite-icons/README.md"
+            finish
+            ;;
+        lite-boot)
+            # The boot menu's theme and the splash (docs/boot.md): their images are kept in boot/.
+            stage lite-boot "$(version_of "$ROOT/boot/VERSION.toml")"
+            (cd "$ROOT/boot/grub" && find . -type f | sort) | while read -r f; do put 644 "$ROOT/boot/grub/$f" "$PREFIX/share/lite/boot/grub/${f#./}"; done
+            for f in "$ROOT"/boot/plymouth/*; do put 644 "$f" "$PREFIX/share/plymouth/themes/lite/${f##*/}"; done
+            put 755 "$ROOT/boot/lite-boot-setup" "$PREFIX/sbin/lite-boot-setup"
+            put 755 "$ROOT/boot/31_lite" /etc/grub.d/31_lite
+            put 644 "$ROOT/boot/NOTICE" "$PREFIX/share/licenses/lite-boot/NOTICE"
+            finish
+            ;;
+        lite-t2)
+            # Macs with the T2 chip (docs/t2.md): each part is put to use at the start, by model.
+            stage lite-t2 "$(version_of "$ROOT/t2/VERSION.toml")"
+            S="$ROOT/t2"
+            for f in setup is-t2 audio-watchdog touchbar screen-resume; do put 755 "$S/$f" "$PREFIX/lib/lite/t2/$f"; done
+            for f in bluetooth.conf speakers-16_1.conf screen.conf screen.modules; do put 644 "$S/$f" "$PREFIX/share/lite/t2/$f"; done
+            for f in "$S"/16_1/*; do put 644 "$f" "$PREFIX/share/lite/t2/16_1/${f##*/}"; done
+            for f in lite-t2 lite-t2-touchbar lite-t2-screen; do put 644 "$S/$f.service" "$PREFIX/lib/systemd/system/$f.service"; done
+            for f in t2fanrd tiny-dfr kait2en-t2-touchid; do put 644 "$S/only-on-t2.conf" "$PREFIX/lib/systemd/system/$f.service.d/lite.conf"; done
+            put 644 "$S/lite-t2-audio.service" "$PREFIX/lib/systemd/user/lite-t2-audio.service"
+            # On without a postinst, so nothing stays behind when the package goes.
+            wants() { unit=$1; kind=$2; shift 2; for t in "$@"; do mkdir -p "$STAGE$PREFIX/lib/systemd/$kind/$t.wants"; ln -s "../$unit" "$STAGE$PREFIX/lib/systemd/$kind/$t.wants/$unit"; done; }
+            sleeps="suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target"
+            wants lite-t2.service system multi-user.target
+            wants lite-t2-touchbar.service system multi-user.target $sleeps
+            wants lite-t2-screen.service system $sleeps
+            wants lite-t2-audio.service user default.target
+            put 644 "$S/90-lite-t2.rules" /usr/lib/udev/rules.d/90-lite-t2.rules
+            put 755 "$S/initramfs-hook" "$PREFIX/share/initramfs-tools/hooks/zz-lite-t2"
+            for f in LICENSE.mit LICENSE.asahi-audio; do put 644 "$S/$f" "$PREFIX/share/licenses/lite-t2/$f"; done
             finish
             ;;
         lite-ui)

@@ -1,0 +1,45 @@
+#!/bin/sh
+# Puts to use what this very Mac needs, and takes it off any other computer (docs/t2.md). Runs at every start,
+# before the session; lite-installer runs it with --install in the new system, before the kernel's first files
+# are made. LITE_T2_MODEL and LITE_T2_ROOT are for the tests.
+set -u
+HERE=/usr/share/lite/t2
+R=${LITE_T2_ROOT:-}
+WP=$R/etc/xdg/wireplumber/wireplumber.conf.d
+MOD=$R/etc/modprobe.d/lite-t2-screen.conf
+FIRST=$R/usr/share/initramfs-tools/modules.d/lite-t2-screen
+model=${LITE_T2_MODEL:-}
+if [ -z "$model" ] && /usr/lib/lite/t2/is-t2; then model=$(cat /sys/class/dmi/id/product_name); fi
+
+# use FILE WHERE: a copy, written only when it differs
+use() { cmp -s "$1" "$2" || { mkdir -p "${2%/*}" && cp "$1" "$2" && chmod 644 "$2"; }; }
+
+if [ -n "$model" ]; then use "$R$HERE/bluetooth.conf" "$WP/52-lite-t2-bluetooth.conf"; else rm -f "$WP/52-lite-t2-bluetooth.conf"; fi
+
+# The speakers' filters are measured on one model, and wrong for every other.
+if [ "$model" = MacBookPro16,1 ] && ls -d "$R"/usr/lib/lv2/bankstown* "$R"/usr/lib/*/lv2/bankstown* 2>/dev/null | grep -q . \
+    && ls -d "$R"/usr/lib/lv2/lsp-plugins* "$R"/usr/lib/*/lv2/lsp-plugins* 2>/dev/null | grep -q .; then
+    use "$R$HERE/speakers-16_1.conf" "$WP/50-lite-t2-speakers.conf"
+else
+    rm -f "$WP/50-lite-t2-speakers.conf"
+fi
+
+# The screen on the Intel graphics: with the Radeon driving it, its memory never slows down (14 W and 70 degrees
+# doing nothing, against 4 W). Only the models it was tried on or built alike.
+case "$model" in
+    MacBookPro16,1 | MacBookPro16,4)
+        use "$R$HERE/screen.conf" "$MOD"
+        use "$R$HERE/screen.modules" "$FIRST" ;;
+    *) rm -f "$MOD" "$FIRST" ;;
+esac
+[ "${1:-}" = --install ] && exit 0
+[ -n "$model" ] || exit 0
+
+# The network link to the T2 chip that Touch ID uses: t2-ncm makes its profile when it is installed, but
+# NetworkManager does not run while an image is made.
+P=/var/lib/dpkg/info/t2-ncm.postinst
+if [ -x "$P" ] && command -v nmcli >/dev/null; then
+    for _ in 1 2 3 4 5 6 7 8 9 10; do nmcli -t general >/dev/null 2>&1 && break; sleep 1; done
+    nmcli -g NAME connection show 2>/dev/null | grep -qx "Apple T2 Bridge" || timeout 30 "$P" configure || true
+fi
+exit 0

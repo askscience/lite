@@ -1,0 +1,18 @@
+#!/bin/sh
+# Leaves amdgpu out of the first files of the T2 Macs' kernel. Plymouth's own hook brings every screen driver
+# in; on a MacBook Pro 16" that one takes some 9 seconds to start, and held the disk and the splash behind it.
+# The screen is drawn by the firmware's own mode until the driver loads from the disk. Runs last (zz).
+PREREQ=""
+prereqs() { echo "$PREREQ"; }
+case "$1" in prereqs) prereqs; exit 0 ;; esac
+case "$version" in *t2*) ;; *) exit 0 ;; esac
+. /usr/share/initramfs-tools/hook-functions
+mkdir -p "$DESTDIR/etc/modprobe.d"
+echo "blacklist amdgpu" > "$DESTDIR/etc/modprobe.d/lite-amdgpu-later.conf"
+# Hooks only name modules (manual_add_modules); they are copied after the last hook.
+if [ -n "${__MODULES_TO_ADD:-}" ] && [ -f "$__MODULES_TO_ADD" ]; then
+    grep -v -E '(^|/)amdgpu(\.ko.*)?$' "$__MODULES_TO_ADD" > "$__MODULES_TO_ADD.tmp" || true
+    mv "$__MODULES_TO_ADD.tmp" "$__MODULES_TO_ADD"
+fi
+find "$DESTDIR/usr/lib/modules" -name 'amdgpu.ko*' -delete 2>/dev/null || true
+exit 0

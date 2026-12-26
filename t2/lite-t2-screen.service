@@ -1,0 +1,11 @@
+[Unit]
+Description=Lights the screen of a T2 Mac again after a sleep
+After=suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target
+ConditionPathExists=/etc/modprobe.d/lite-t2-screen.conf
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/lite/t2/screen-resume
+
+[Install]
+WantedBy=suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target
