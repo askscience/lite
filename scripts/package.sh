@@ -356,6 +356,9 @@ for p in $PACKAGES; do
             for f in "$dir"/data/*.service; do
                 [ -e "$f" ] && put_text 644 "$f" "$PREFIX/lib/systemd/system/${f##*/}"
             done
+            for f in "$dir"/data/*.rules; do
+                [ -e "$f" ] && put_text 644 "$f" "/usr/lib/udev/rules.d/${f##*/}"
+            done
             for f in "$dir"/data/*.openrc; do
                 [ -e "$f" ] && put_text 755 "$f" "/etc/init.d/$(basename "$f" .openrc)"
             done

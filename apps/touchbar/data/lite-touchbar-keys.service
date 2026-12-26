@@ -1,0 +1,42 @@
+[Unit]
+Description=The Fn key and F1 to F12 for Lite's Touch Bar
+Documentation=https://github.com/askscience/lite/blob/master/docs/touchbar.md
+
+# Started by 90-lite-touchbar.rules when a Touch Bar is there.
+[Service]
+ExecStart=/usr/local/bin/lite-touchbar --keys
+Restart=on-failure
+RestartSec=2
+
+# Whoever is at the computer is in `video`, as for the panel and its light.
+Group=video
+RuntimeDirectory=lite-touchbar
+RuntimeDirectoryMode=0750
+
+# It reads the keyboard: it gets that, a keyboard of its own, and a socket. No network, no files.
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+DevicePolicy=closed
+DeviceAllow=char-input r
+DeviceAllow=/dev/uinput rw
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectControlGroups=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+MemoryMax=32M
+TasksMax=8

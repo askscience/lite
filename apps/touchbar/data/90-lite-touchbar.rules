@@ -1,0 +1,4 @@
+# A Mac's Touch Bar for lite-touchbar (docs/touchbar.md): its touches belong to the `video` group,
+# as the panel does, and its card starts the service of the Fn key.
+ACTION!="remove", SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="*Touch Bar*", GROUP="video", MODE="0660"
+ACTION!="remove", SUBSYSTEM=="drm", KERNEL=="card[0-9]*", DRIVERS=="appletbdrm|adp", TAG+="systemd", ENV{SYSTEMD_WANTS}+="lite-touchbar-keys.service"

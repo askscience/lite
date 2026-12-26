@@ -42,6 +42,14 @@ F12, over `/run/lite-touchbar/keys`.
 It also passes the panel on: [tiny-dfr](https://github.com/AsahiLinux/tiny-dfr) shows its F keys on the
 login screen and whenever no bar of Lite's is there; when one comes, tiny-dfr is stopped.
 
+## The package
+
+`lite-touchbar` is not part of `lite-desktop`: `lite-t2` brings it, and on a system without that package it
+is in Lite Store. Its udev rule gives the bar's touches to `video` and starts `lite-touchbar-keys.service`
+when the panel appears, so on any other computer nothing runs. The service has no network, no files and no
+privileges: the keyboards, one keyboard of its own and its socket. Without systemd the bar works, but Fn
+does not reach it.
+
 ## Trying it without a Mac
 
 `lite-touchbar --window` is a strip at the bottom of the screen with the pointer as the finger;

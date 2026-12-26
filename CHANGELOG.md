@@ -57,6 +57,11 @@ of each package (`apps/<app>/store/changes.json`); the same list is on <https://
 - MacBook Pro 16" (2019): the speakers sound as Apple tuned them, and the screen runs on the Intel graphics so that the Radeon rests.
 - Every Mac with the T2 chip: sound that comes back by itself when it starts mute, steadier Bluetooth sound, a Touch Bar that comes back after sleep.
 
+### Touch Bar 0.1.0
+
+- The Touch Bar of a MacBook Pro as a part of Lite: apps, the controls of the window in use, what plays, light, sound, battery and clock, in your accent.
+- Hold Fn for F1 to F12.
+
 ### Lite UI 0.1.1
 
 - Scrolling asks less of the processor, also on screens scaled to 125, 150 and 175 %.

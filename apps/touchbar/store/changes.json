@@ -1,0 +1,18 @@
+{
+  "releases": [
+    {
+      "version": "0.1.0",
+      "date": "2026-12-26",
+      "changes": {
+        "en": [
+          "The Touch Bar of a MacBook Pro as a part of Lite: apps, the controls of the window in use, what plays, light, sound, battery and clock, in your accent.",
+          "Hold Fn for F1 to F12."
+        ],
+        "it": [
+          "La Touch Bar dei MacBook Pro come parte di Lite: app, controlli della finestra in uso, musica, luce, audio, batteria e ora, nel tuo colore.",
+          "Con Fn premuto ci sono i tasti da F1 a F12."
+        ]
+      }
+    }
+  ]
+}

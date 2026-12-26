@@ -344,7 +344,12 @@ postinstall = "boot/postinstall.sh"
 iso = true
 formats = ["deb"]
 summary = "Lite on Macs with the T2 chip: speakers, Bluetooth sound, Touch Bar, screen"
-depends = ["t2-speakers"]
+depends = ["t2-speakers", "lite-touchbar"]
+
+# A Mac's Touch Bar. lite-desktop does not bring it: lite-t2 does, and Lite Store for the others.
+[package.lite-touchbar]
+iso = true
+depends = ["lite-lock"]
 
 [package.lite-polkit-agent]
 recommends = ["polkit-agent"]

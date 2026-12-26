@@ -130,6 +130,7 @@ The cost: no link-time optimization for these programs, and panics unwind.
 | lite-icons | the icon library in `/usr/share/lite/icons/` | nothing |
 | lite-boot | the boot menu's theme, the splash, `/usr/sbin/lite-boot-setup`, `/etc/grub.d/31_lite` ([boot.md](boot.md)); deb only, not in lite-desktop | plymouth, GRUB, initramfs-tools |
 | lite-t2 | settings, units and an initramfs hook for Macs with the T2 chip ([t2.md](t2.md)); deb only, not in lite-desktop | wireplumber, bankstown-lv2, lsp-plugins-lv2 |
+| lite-touchbar | a Mac's Touch Bar, `lite-touchbar-keys.service`, `90-lite-touchbar.rules` ([touchbar.md](touchbar.md)); not in lite-desktop, lite-t2 brings it | lite-lock |
 | lite-archive-keyring | the repository keys where apt, rpm and apk read them | nothing |
 | lite-background, lite-bar, lite-dock, lite-launcher, lite-settings, lite-theme, lite-widgets | binary (desktop entry, icon, translations, widgets where the app has them) | sway, fonts, lite-icons |
 | lite-quick | binary | sway, fonts, lite-icons (alsa-utils, iw) |
