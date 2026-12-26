@@ -13,7 +13,7 @@ use lite_ui::head::{Content, HeadAction, Kind};
 use lite_ui::richtext::{self, Block, Doc, Layout};
 use lite_ui::{theme, top, Canvas, Weight, R};
 
-use crate::images::{Fit, Req};
+use crate::images::{Fit, Images, Req};
 use crate::list::{media_label, Media, Row};
 use crate::model;
 use crate::side::draw_picture;
@@ -153,13 +153,23 @@ impl Feeds {
         let b = self.lay.art;
         let off = self.art_scroll.offset();
         let private_ok = self.feeds.iter().find(|f| f.id == a.item.feed_id).is_some_and(|f| Feeds::private_feed(&f.url));
-        let top = off - b.3;
-        let bottom = off + 2.0 * b.3;
+        // Those that show, then the nearest within a view above and below, as many as the
+        // cache can hold beside them.
+        let mut near: Vec<(f32, u32, usize)> = Vec::new();
         for (index, r) in a.lay.images() {
             let y = a.place.y + r.1;
-            if y + r.3 < top || y > bottom {
-                continue;
+            let away = (off - y - r.3).max(y - off - b.3).max(0.0);
+            if away <= b.3 {
+                near.push((away, index as u32, (r.2 * r.3 * 4.0) as usize));
             }
+        }
+        near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut room = Images::budget() * 3 / 4;
+        for (away, index, bytes) in near {
+            if away > 0.0 && bytes > room {
+                break;
+            }
+            room = room.saturating_sub(bytes);
             if let Some(url) = a.doc.images.get(index as usize) {
                 reqs.push(Req { url: url.clone(), fit: Fit::Width { room: a.place.col as u32, base: BASE as u32 }, private_ok });
             }

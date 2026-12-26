@@ -1319,3 +1319,65 @@ it opens as a page to read, over the full width. The chat keeps its tone and the
 writes in while the talk goes under them, so both are painted again with each step; grey
 has no tone. Memory (PSS) stays within 2 MB of 0.1.9 in each, 3 MB in Files by the
 thumbnails it holds.
+
+## Scrolling at every scale, 2026-12-26
+
+What was wrong: moving the pixels that are there only works by whole device pixels. At a
+scale with a fraction (1.25, 1.5, 1.75) a step of one logical pixel is not one, so every step
+of every scroll painted the whole page again. Some views never moved their pixels at any scale
+(the grid of Calc, code, text areas, page strips, Clock, Recorder), and two apps made pictures
+twice: PDF dropped pages it had made ahead, Feeds asked again for the one that was being made.
+
+What changed, almost all of it in lite-ui:
+
+- `Scroll::offset` stands on a grid of whole device pixels, and the views above move theirs.
+- A bar that nothing shows through hides the tone under it, so those rows are not painted
+  with each step; what stays over a page may be told in several parts, one solid, one not.
+- Chat tells the foot of its page in two parts: the talk shows through the first third only,
+  so of the box one writes in only the top edge is painted with each step.
+- PDF and Feeds count what is wanted and already made as used. Feeds makes a picture once,
+  reads its copy on disk at a small scale for a small box, and makes thumbnails at the size of
+  the screen's pixels: sharper at 1.5, and copied instead of filtered.
+- Rounded corners are drawn from whole device pixels, so they are the same wherever a scroll
+  puts them.
+
+Measured on the test server (Debian, four cores, no graphics card), 1280x800 logical, the
+wheel turned 15 px every 60 ms. CPU of the app in percent of one core, and frames a second; the
+published build against this one. **These numbers are not the netbook's**: they compare two
+builds on one machine. sway draws on the CPU here, and its share is not in the table.
+
+| | Scale 1.5, before | after | Scale 1, before | after |
+|---|---|---|---|---|
+| PDF | 97%, 10 fps | 29%, 42 fps | 9%, 57 fps | 14%, 49 fps |
+| Feeds | 151%, 37 | 67%, 48 | 87%, 54 | 55%, 53 |
+| Chat, a long talk | 67%, 48 | 31%, 53 | 34%, 54 | 17%, 57 |
+| Calc | 55%, 45 | 18%, 49 | 33%, 52 | 11%, 55 |
+| Photos * | 92%, 52 | 28%, 52 | 10%, 60 | 14%, 58 |
+| Calendar * | 74%, 52 | 33%, 48 | 12%, 58 | 18%, 54 |
+| Settings * | 72%, 48 | 33%, 41 | 15%, 55 | 19%, 49 |
+| Monitor * | 69%, 45 | 37%, 39 | 26%, 53 | 23%, 49 |
+| Store * | 66%, 57 | 35%, 51 | 21%, 60 | 27%, 57 |
+| Mail, the list * | 64%, 55 | 15%, 54 | 10%, 58 | 9%, 58 |
+| Music * | 56%, 52 | 28%, 53 | 31%, 57 | 16%, 58 |
+| Contacts * | 47%, 52 | 21%, 53 | 16%, 55 | 12%, 58 |
+| Impress, the strip * | 44%, 59 | 8%, 60 | 23%, 61 | 6%, 62 |
+| Word * | 37%, 46 | 29%, 41 | 15%, 55 | 21%, 50 |
+| Recorder * | 22%, 17 | 30%, 53 | 14%, 17 | 18%, 58 |
+
+\* Measured in the middle of the work, before and after on a machine that was not equally quiet;
+the last steps in lite-ui (the solid bar, the corners) are not in them.
+
+What did not improve:
+
+- At scale 1 the pixels moved before as well: Photos, Calendar, Settings, Store, Word and PDF gain
+  nothing there and measured a little higher, by up to 6 points; not looked into further.
+- Word gains the least at 1.5, and shows fewer frames than before, as do Settings and Monitor.
+- Recorder uses more CPU because it now shows three times the frames.
+- PDF used to make pages again under a touchpad (32% at scale 1): 17% now.
+- Editor, Notes, Clock, Reader, Tasks and Terminal have no number from before: the content of the test did not
+  scroll. After it, Notes takes 35% at 41 fps and Clock 41% at 39 fps at scale 1.5.
+- With a new page of Feeds most of its CPU is the thread that makes new pictures (38%): each is
+  made once. Over rows already seen the app went from 137% to 32% (touchpad, scale 1.5).
+
+Every moved frame was compared with a whole one (`LITE_UI_CHECK_SCROLL`) at 1, 1.25 and 1.5:
+Feeds and Calc are the same, Chat and PDF differ by one level of 255 in under a hundred pixels.

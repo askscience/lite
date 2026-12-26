@@ -1326,7 +1326,7 @@ impl Feeds {
         }
         self.toast.paint(cv, &mut self.text);
         self.hits = hits;
-        self.want_images();
+        self.want_images(cv.scale());
     }
 
     fn paint_top(&mut self, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
@@ -1343,7 +1343,7 @@ impl Feeds {
         }
         let bar = self.barred();
         let url = self.head_art().to_string();
-        let picture = if bar && !url.is_empty() { self.images.get(&(url, list::MINI_FIT)) } else { None };
+        let picture = if bar && !url.is_empty() { self.images.get(&(url, list::MINI_FIT.at(cv.scale()))) } else { None };
         let title = match &self.art {
             Some(a) => a.item.title.clone(),
             None if self.tab == Tab::Sources => self.scope_title(),
@@ -1368,8 +1368,8 @@ impl Feeds {
         self.top.paint_menu(cv, &mut self.text, &fill, |i| fx.get(Hit::MoreRow(i as u8)));
     }
 
-    /// The pictures on screen (or about to be): asked for when the list changed.
-    fn want_images(&mut self) {
+    /// The pictures on screen (or about to be), for scale `s`: asked for when the list changed.
+    fn want_images(&mut self, s: f32) {
         let mut reqs = Vec::new();
         self.side_images(&mut reqs);
         self.list_images(&mut reqs);
@@ -1377,6 +1377,9 @@ impl Feeds {
         let url = self.head_art();
         if self.barred() && !url.is_empty() {
             reqs.push(images::Req { url: url.to_string(), fit: list::MINI_FIT, private_ok: false });
+        }
+        for r in &mut reqs {
+            r.fit = r.fit.at(s);
         }
         let keys: Vec<images::Key> = reqs.iter().map(|r| (r.url.clone(), r.fit)).collect();
         if keys != self.wanted {

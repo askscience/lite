@@ -202,6 +202,12 @@ impl<'a> Canvas<'a> {
         self.whole(path, t, 1.0, |pm, t| pm.fill_path(path, paint, rule, t, None));
     }
 
+    /// A path in device pixels, for what stands on whole ones.
+    fn fill_device_path(&mut self, path: &Path, paint: &Paint) {
+        let t = Transform::from_translate(-self.ox, -self.oy);
+        self.whole(path, t, 1.0, |pm, t| pm.fill_path(path, paint, FillRule::Winding, t, None));
+    }
+
     /// Runs `draw` with room for all of `path` when it is small and reaches past the
     /// canvas: the rasterizer cuts a curve at the edge of the pixels it has, and the cut
     /// moves its edge by a hair, so a part painted alone would not be the same as in a
@@ -688,10 +694,12 @@ pub fn fill_rrect(cv: &mut Canvas, x: f32, y: f32, w: f32, h: f32, r: f32, color
         blend_px(cv, x0, y0 + rd, x1 - x0, y1 - y0 - 2 * rd, color);
         blend_px(cv, x0 + rd, y0, x1 - x0 - 2 * rd, rd, color);
         blend_px(cv, x0 + rd, y1 - rd, x1 - x0 - 2 * rd, rd, color);
-        let (r, k) = (rd as f32 / s, fine(rd as f32 / s * 0.447_715));
-        let (l, t, e, b) = (x0 as f32 / s + r, y0 as f32 / s + r, x1 as f32 / s - r, y1 as f32 / s - r);
+        // In device pixels: divided by a scale with a fraction and multiplied again, a corner
+        // would land a hair beside the pixel, another one wherever a scroll puts it.
+        let (r, k) = (rd as f32, fine(rd as f32 * 0.447_715));
+        let (l, t, e, b) = (x0 as f32 + r, y0 as f32 + r, x1 as f32 - r, y1 as f32 - r);
         for (cx, cy, sx, sy) in [(l, t, -1.0, -1.0), (e, t, 1.0, -1.0), (l, b, -1.0, 1.0), (e, b, 1.0, 1.0)] {
-            if !cv.visible(cx.min(cx + sx * r), cy.min(cy + sy * r), r, r) {
+            if !cv.visible(cx.min(cx + sx * r) / s, cy.min(cy + sy * r) / s, r / s, r / s) {
                 continue;
             }
             let mut pb = PathBuilder::new();
@@ -700,7 +708,7 @@ pub fn fill_rrect(cv: &mut Canvas, x: f32, y: f32, w: f32, h: f32, r: f32, color
             pb.cubic_to(cx + sx * r, cy + sy * (r - k), cx + sx * (r - k), cy + sy * r, cx, cy + sy * r);
             pb.close();
             if let Some(path) = pb.finish() {
-                cv.fill_path(&path, &paint(color), FillRule::Winding, Transform::identity(), None);
+                cv.fill_device_path(&path, &paint(color));
             }
         }
         return;

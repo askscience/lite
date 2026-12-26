@@ -742,6 +742,9 @@ mod tests {
 
     #[test]
     fn grounds_stay_inside_the_corners() {
+        // The apps register it with lite-core's keys.
+        static KEYS: [theme::Entry; 1] = [theme::Entry::color("widget.background", "@panel/90%")];
+        theme::register(&KEYS);
         let mut pm = Pixmap::new(60, 40).unwrap();
         let mut cv = Canvas::new(pm.as_mut(), 0, 0, 60, 40);
         settle(&mut cv, (0.0, 0.0, 60.0, 40.0), 16.0);
