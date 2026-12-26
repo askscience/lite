@@ -2174,7 +2174,7 @@ mod rhythm_tests {
             value: 0.75,
             entries: vec![MacroAssignment { path: "b_semi".into(), amount: 0.25, base: Some(0.0) }],
         };
-        apply_macros(&mut params, &[mac]);
+        apply_macros("synthme", &mut params, &[mac]);
         // 0 + 0.5 * 0.25 * 48 = 6, not 12 + 6.
         assert_eq!(params["b_semi"], 6.0);
     }

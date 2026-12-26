@@ -800,7 +800,7 @@ window gets `track <id>` (a new pattern goes on a new track), `changed <id>`
 | `studio_arrangement_list` |  | R | The user's arrangements (projects), newest first. |
 | `studio_arrangement_save` | bpm?, clips, fx?, id?, length_beats?, master?, master_fx?, returns?, title?, tracks |  | Create an arrangement, or replace the one with this id. For later changes prefer studio_arrangement_edit. |
 | `studio_audio_info` | path? | R | A WAV file's duration, tempo (bpm, may be null) and loudness. Without path: the WAV files under Music/, newest first. |
-| `studio_catalog` |  | R | Every instrument, effect, Grid module, MIDI effect, tuning and master option, with parameter names, ranges and defaults. |
+| `studio_catalog` | plugin? | R | Every instrument, effect, Grid module, MIDI effect, tuning and master option, with parameter names, ranges and defaults, and the CLAP and VST3 plug-ins on this computer. With plugin: the parameters of that one. |
 | `studio_create` | bpm?, fx?, steps?, swing?, title?, tuning?, voices |  | Compose a pattern, render it and put it on a new track of the open project. Returns its track_id, loudness and peak. |
 | `studio_delete` | confirm, track_id |  | Permanently delete a saved pattern. |
 | `studio_export` | arrangement_id?, bits?, name? |  | Master an arrangement and save it as a WAV under Music/Studio/. Returns its path, lufs, peak and duration_ms. |

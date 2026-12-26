@@ -67,6 +67,15 @@ pane stack.
   over. Each gets a knob for how far, either way. They push a knob round where
   it stands, or where its line has it. A follower moves effects and the mixer's
   knobs, not instruments.
+- **Plug-ins**: CLAP and VST3 ones made for Linux, from the usual folders
+  (`~/.clap`, `~/.vst3`, `/usr/lib/clap`, `/usr/lib/vst3`, their `local` and
+  `lib64` siblings, `CLAP_PATH`, `VST3_PATH`). Instruments and effects are in
+  the browser after Studio's own; "Plug-ins…" in a track's or the master's
+  menu of effects goes there. They have Studio's knobs, twelve at a time with
+  arrows for the others, so lines, modulators, macros, undo and presets work
+  on them as on everything else; their own window is not shown. One that is
+  not on this computer keeps its place and its values and lets the sound
+  through; one that stops working is told of, and the music goes on.
 - **Mixer**: inserts, sends, faders in dB, reverb and delay returns, the
   master with its loudness target. **Groups** are tracks without clips that
   others go into: "Put in a new group" with the right button on a track, or the
@@ -170,6 +179,7 @@ projects.
 - `~/.local/share/lite/studio/launcher.json`: the launcher.
 - `~/.local/share/lite/studio/soundfonts/*.sf2`: SoundFonts for `sfkit`.
 - `~/.local/share/lite/studio/songs/*.json`: AI songs under way (0600, no key).
+- `~/.cache/lite/studio/plugins`: what was found in the plug-in files; only new and changed files are opened again.
 - `~/Music/Studio/*`: exports, `Imported/` in it: files brought in from outside `~/Music`, `Recorded/`: the microphone. `~/Music/Generated/*.wav`: AI songs.
 
 ## Messages
@@ -185,13 +195,13 @@ they render and measure, and never play.
 ## Needs
 
 The package depends on the fonts (Roboto, DejaVu) and `lite-icons`; `alsa-utils` is recommended. The engine is in the
-binary.
+binary, except what runs plug-ins: `/usr/lib/lite/lite-studio-host-glibc` and `-musl`, in the same package.
 
 ## Build
 
 ```sh
 cargo build --release -p lite-studio
-cargo test -p lite-studio -p lite-studio-core
+cargo test -p lite-studio -p lite-studio-core -p lite-studio-host
 scripts/package.sh lite-studio
 ```
 
@@ -210,6 +220,7 @@ LiteAura renders on its server and the browser mixes the finished stems. Here
 | `ahead` | how much is rendered ahead, from what playback costs |
 | `sound`, `midi` | the files read and written |
 | `dj` | the live effects of the launcher and its master |
+| `plug` | CLAP and VST3 plug-ins ([below](#plug-ins)) |
 | `rt::Player` | the threads around `live` and what the window sees |
 
 `tests/live.rs` compares the two: same project, same samples, difference 0.
@@ -273,6 +284,36 @@ before:
 `tests/ahead.rs` plays from recordings, live, and going from one to the other
 in the middle, and compares with the export: difference 0. It also slows the
 engine down on purpose, at the start and while it plays.
+
+#### Plug-ins
+
+A plug-in never runs inside Studio: one that crashes would take the music and
+the unsaved work with it. Each has a process of `lite-studio-host` (`host/`),
+which plays a block of 64 frames when Studio passes it the turn, through shared
+memory; a turn there and back costs 6 to 11 µs. Everything else (loading,
+values as text, state) goes through a socket, as lines of JSON.
+
+- **Two builds.** A plug-in needs the distribution's C library, Studio brings
+  its own musl. So the host alone is built twice, for glibc and for musl, and
+  the package has both: `core/src/plug.rs` starts the right one.
+- **Kept warm.** A chain is made again at almost every edit; its plug-ins are
+  kept for 20 s and taken again, back to how they started.
+- **Instruments are shared.** The clips of a track that play the same plug-in
+  use two processes in turn: the end of one clip rings under the start of the
+  next. The values of a clip are sent when it takes its seat. Rendering ahead
+  and exports have processes of their own, and wait for them as long as it takes.
+- **Late ones are waited for.** The effects that need time to look ahead say so,
+  and every other path to the same point is delayed as much (`strip::Waits`):
+  in the export nothing moves, live everything comes that much later. Not for
+  instruments, and not for what a sidechain hears.
+- **Values.** A CLAP one has its own ranges; a VST3 one goes from 0 to 1, or by
+  whole steps. The plug-in writes them, with their unit.
+- **The same plug-in in both formats** is listed once, as CLAP.
+
+`host/examples` has the plug-ins of the tests: one that turns the sound, one
+that is late, two that crash, an instrument, and a VST3. With real ones in the
+folders, `cargo test -p lite-studio-host -- --ignored --nocapture` plays every
+one of them and prints what it costs.
 
 #### Speed
 

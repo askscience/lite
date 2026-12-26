@@ -46,7 +46,7 @@ fn voice_schema() -> Value {
     json!({
         "type": "object",
         "properties": {
-            "kind": { "type": "string", "description": "kick snare hat clap tom perc rim cowbell shaker crash ride, bass sub pluck lead pad organ ep bell strings brass synthme fm, drumkit, grid, sample (a sound file), sampler and sfkit (SoundFonts)." },
+            "kind": { "type": "string", "description": "kick snare hat clap tom perc rim cowbell shaker crash ride, bass sub pluck lead pad organ ep bell strings brass synthme fm, drumkit, grid, sample (a sound file), sampler and sfkit (SoundFonts), or a CLAP or VST3 instrument (clap:ID, vst3:ID: studio_catalog, plugins)." },
             "rhythm": { "type": "string", "description": "\"e4,0\" (hits,rotation) or \"x...x...\"." },
             "notes": { "type": "array", "items": { "type": "object" }, "description": "[{step, length, degree, octave, velocity?}]; same step = chord. drumkit: degree = pad 0-15." },
             "degree": { "type": "integer" },
@@ -98,11 +98,14 @@ fn delete_schema(id: &str, what: &str) -> Value {
 
 pub fn tools() -> Vec<Tool> {
     vec![
-        Tool::new("studio_catalog", |_| Ok(catalog::catalog_json()))
+        Tool::new("studio_catalog", |a| match a.get("plugin").and_then(|v| v.as_str()) {
+            Some(p) => catalog::plugin_json(p).ok_or_else(|| ToolError::new(format!("no plug-in {p} on this computer: studio_catalog lists them"))),
+            None => Ok(catalog::catalog_json()),
+        })
             .title("Studio catalog")
-            .description("Every instrument, effect, Grid module, MIDI effect, tuning and master option, with parameter names, ranges and defaults.")
+            .description("Every instrument, effect, Grid module, MIDI effect, tuning and master option, with parameter names, ranges and defaults, and the CLAP and VST3 plug-ins on this computer. With plugin: the parameters of that one.")
             .aliases(&["studio_instruments", "studio_params"])
-            .schema(json!({ "type": "object", "properties": {} }))
+            .schema(json!({ "type": "object", "properties": { "plugin": { "type": "string", "description": "The kind (clap:ID, vst3:ID) or the name of a plug-in." } } }))
             .read_only(),
         Tool::new("studio_list", |_| {
             let rows = store::list(&db()?, USER)?;

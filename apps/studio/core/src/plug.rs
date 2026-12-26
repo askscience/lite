@@ -179,7 +179,8 @@ fn program() -> Option<PathBuf> {
         if let Some(p) = std::env::var_os("LITE_STUDIO_HOST") {
             return Some(p.into());
         }
-        let glibc = ["/lib64/ld-linux-x86-64.so.2", "/lib/ld-linux.so.2", "/lib/ld-linux-aarch64.so.1"].iter().any(|p| Path::new(p).exists());
+        // Alpine may have a loader with glibc's name, that is musl's.
+        let glibc = ["/lib64/ld-linux-x86-64.so.2", "/lib/ld-linux-aarch64.so.1"].iter().any(|p| Path::new(p).exists()) && !Path::new("/lib/libgcompat.so.0").exists();
         let name = if glibc { "lite-studio-host-glibc" } else { "lite-studio-host-musl" };
         let here = std::env::current_exe().ok().and_then(|p| Some(p.parent()?.to_path_buf()));
         // Installed, then beside a build.

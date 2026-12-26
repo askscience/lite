@@ -10,11 +10,17 @@
 # liblite_ui.so, Rust's libstd, and musl's loader and libgcc_s. The same files
 # run on every distribution: the loader is ours.
 #
+# With lite-studio, OUTDIR/lib-host gets the program that runs its plug-ins, twice:
+# a plug-in brings the distribution's C library with it, so this one program is
+# linked to that, glibc or musl, and not to ours.
+#
 # The build always runs in one pinned container, so that the library has the
 # same symbols wherever and whenever it is made. Changing IMAGE changes them:
 # every program must then be released again (scripts/release/ui-abi.py sees it).
 set -eu
 IMAGE=docker.io/library/rust:1.100.1-alpine3.24
+# An old glibc: what is built with it runs on every newer one.
+GLIBC=docker.io/library/rust:1.100.1-slim-bookworm
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 CPU=
 OUT=
@@ -24,11 +30,11 @@ while getopts c:to: opt; do
         c) CPU=$OPTARG ;;
         o) OUT=$OPTARG ;;
         t) TESTS=1 ;;
-        *) sed -n '2,16p' "$0"; exit 2 ;;
+        *) sed -n '2,20p' "$0"; exit 2 ;;
     esac
 done
 shift $((OPTIND - 1))
-[ -n "$OUT" ] && [ $# -gt 0 ] || { sed -n '2,16p' "$0"; exit 2; }
+[ -n "$OUT" ] && [ $# -gt 0 ] || { sed -n '2,20p' "$0"; exit 2; }
 mkdir -p "$OUT/lib"
 OUT=$(cd "$OUT" && pwd)
 CACHE=${LITE_SHARED_CACHE:-$HOME/.cache/lite-shared}
@@ -86,3 +92,34 @@ fi
 # Rootful docker leaves root's files behind.
 [ "$ENGINE" = podman ] || chown -R "$OWNER" /out /target
 IN
+
+case " $* " in *" lite-studio "*) ;; *) exit 0 ;; esac
+rm -rf "$OUT/lib-host"
+mkdir -p "$OUT/lib-host"
+for libc in glibc musl; do
+    image=$IMAGE
+    [ $libc = musl ] || image=$GLIBC
+    "$engine" run --rm -i \
+        -v "$ROOT":/src:ro -v "$OUT/lib-host":/out \
+        -v "$CACHE/target-${CPU:-generic}":/target \
+        -v "$CACHE/registry":/usr/local/cargo/registry -v "$CACHE/git":/usr/local/cargo/git \
+        -e CPU="$CPU" -e LIBC=$libc -e OWNER="$(id -u):$(id -g)" -e ENGINE="${engine##*/}" \
+        "$image" sh -eu <<'IN'
+[ "$LIBC" = glibc ] || apk add -q musl-dev gcc >/dev/null
+mkdir /work
+tar -C /src --exclude=./target --exclude=./.git --exclude=./dist -cf - . | tar -C /work -xf -
+cd /work
+# Rust asks for the shared libgcc_s, which a small Alpine does not have: give it the static one.
+mkdir /gcc
+echo 'INPUT(-lgcc_eh -lgcc)' > /gcc/libgcc_s.so
+flags="-C linker=gcc -C linker-flavor=gcc -L native=/gcc -C strip=symbols"
+[ "$LIBC" = glibc ] || flags="$flags -C target-feature=-crt-static"
+[ -z "$CPU" ] || flags="$flags -C target-cpu=$CPU"
+RUSTFLAGS="$flags" CARGO_TARGET_DIR="/target/host-$LIBC" cargo build --release --locked -p lite-studio-host --bin lite-studio-host
+if readelf -d "/target/host-$LIBC/release/lite-studio-host" | grep NEEDED | grep -v 'libc\.'; then
+    echo "lite-studio-host-$LIBC needs more than the C library" >&2; exit 1
+fi
+cp "/target/host-$LIBC/release/lite-studio-host" "/out/lite-studio-host-$LIBC"
+[ "$ENGINE" = podman ] || chown -R "$OWNER" /out /target
+IN
+done

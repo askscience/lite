@@ -38,6 +38,22 @@ pub fn factory_presets() -> Value {
     serde_json::from_str(include_str!("factory_presets.json")).unwrap_or_else(|_| json!({}))
 }
 
+/// The plug-ins on this machine, without their parameters, which may be
+/// thousands: [`plugin_json`] gives those of one.
+fn plugins() -> Value {
+    let list = |v: Vec<&'static crate::plug::Known>| v.iter().map(|k| json!({"kind": k.kind, "name": k.name, "vendor": k.vendor})).collect::<Vec<_>>();
+    json!({ "instruments": list(crate::plug::instruments()), "effects": list(crate::plug::effects()) })
+}
+
+/// A plug-in by its kind or its name.
+pub fn plugin_json(which: &str) -> Option<Value> {
+    let k = crate::plug::known(which).or_else(|| {
+        let mut all = crate::plug::instruments().into_iter().chain(crate::plug::effects());
+        all.find(|k| k.name.eq_ignore_ascii_case(which))
+    })?;
+    Some(json!({ "kind": k.kind, "name": k.name, "vendor": k.vendor, "instrument": k.plays(), "params": params_json(k.defs()) }))
+}
+
 /// The full catalog as JSON.
 pub fn catalog_json() -> Value {
     let kinds: Vec<Value> = voices::KINDS
@@ -101,6 +117,7 @@ pub fn catalog_json() -> Value {
         "effects": effects,
         "grid_modules": grid_modules,
         "midi_fx": midi_fx,
+        "plugins": plugins(),
         "soundfonts": crate::dsp::sampler::list(),
         "tunings": TUNINGS,
         "factory_presets": factory_presets(),

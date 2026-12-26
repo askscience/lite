@@ -1407,7 +1407,8 @@ read and written (exports go to `~/Music/Studio`), and AI songs
 written by whoever the user chooses ([ai.md](ai.md#music)): nobody at first. LiteAura renders
 on its server and plays the result in the browser; here a real-time engine in
 Rust plays the same instruments and effects the export is rendered with,
-sample for sample. The window opens on a new, empty project. A song too heavy to synthesize live is played from
+sample for sample. CLAP and VST3 plug-ins play too, each
+in a process of its own, with Studio's knobs. The window opens on a new, empty project. A song too heavy to synthesize live is played from
 recordings of its clips and tracks rendered just before, at full quality; how
 much is decided by the measured load, on every machine. The player at the foot shows it.
 Stopped, it uses no CPU.

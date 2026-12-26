@@ -281,6 +281,13 @@ for p in $PACKAGES; do
             # The library it was built against: nfpm-configs.py makes it depend on it.
             [ "$from" = "$BIN" ] || put 644 "$SHARED/lib/abi" "$PREFIX/share/lite/ui/built-against/$p"
             crate_licenses "$dir/Cargo.toml"
+            if [ "$p" = lite-studio ] && [ "$from" != "$BIN" ] && [ ! -d "$from/lib-host" ]; then
+                echo "lite-studio: no program for its plug-ins in $from (scripts/shared-build.sh)" >&2; exit 2
+            fi
+            # What runs Studio's plug-ins, one for each C library (scripts/shared-build.sh).
+            for f in "$from"/lib-host/"$p"-host-*; do
+                [ -e "$f" ] && put 755 "$f" "/usr/lib/lite/${f##*/}"
+            done
             # Helper programs of the app (other [[bin]] targets, as lite-bar-weather).
             for b in $(sed -n 's/^name = "\(lite-[a-z0-9-]*\)"$/\1/p' "$dir/Cargo.toml" | sort -u); do
                 [ "$b" != "$p" ] && [ -e "$from/$b" ] && put 755 "$from/$b" "$PREFIX/bin/$b"

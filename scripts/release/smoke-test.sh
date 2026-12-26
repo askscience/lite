@@ -20,7 +20,8 @@
 #      their programs find every library and lite-browser --mcp answers;
 #   6. lite-happywalk and lite-oorbit (built per C library) install, start as far
 #      as a machine with no display lets them and find their engine;
-#   7. everything removes cleanly.
+#   7. lite-studio's program for plug-ins runs on this C library;
+#   8. everything removes cleanly.
 set -eu
 
 FMT=${1:?usage: smoke-test.sh deb|rpm|apk URL SITE}
@@ -110,6 +111,17 @@ server_check() {
     ok "lite-sync-server installs alone and runs"
 }
 
+# Of the two programs that run Studio's plug-ins, the one for this C library starts.
+studio_check() {
+    libc=glibc
+    [ "$FMT" != apk ] || libc=musl
+    for l in glibc musl; do
+        [ -x "/usr/lib/lite/lite-studio-host-$l" ] || fail "lite-studio: no lite-studio-host-$l"
+    done
+    out=$("/usr/lib/lite/lite-studio-host-$libc" scan /none.clap 2>&1) || { echo "$out" >&2; fail "lite-studio-host-$libc scan"; }
+    ok "lite-studio-host-$libc runs"
+}
+
 files_check() {
     for f in /usr/bin/lite-session /usr/bin/lite-bar /usr/bin/lite-calculator /etc/lite/sway-config \
         /usr/share/wayland-sessions/lite.desktop /usr/share/lite/icons /usr/sbin/lite-powerctl \
@@ -166,6 +178,8 @@ deb)
     browser_check
     apt-get install -y -qq --no-install-recommends lite-happywalk lite-oorbit >/dev/null
     games_check
+    apt-get install -y -qq --no-install-recommends lite-studio >/dev/null
+    studio_check
     apt-get purge -y -qq $(dpkg-query -W -f '${Package}\n' 'lite-*') >/dev/null
     [ -z "$(ls /usr/bin/lite-* /usr/lib/lite 2>/dev/null)" ] || fail "files left after purge"
     ok "purged"
@@ -219,6 +233,8 @@ rpm)
     browser_check
     dnf install -y -q --setopt=install_weak_deps=False lite-happywalk lite-oorbit </dev/null >"$T/dnf.log" 2>&1 || { cat "$T/dnf.log"; fail "dnf install the games"; }
     games_check
+    dnf install -y -q --setopt=install_weak_deps=False lite-studio </dev/null >"$T/dnf.log" 2>&1 || { cat "$T/dnf.log"; fail "dnf install lite-studio"; }
+    studio_check
     dnf remove -y -q $(rpm -qa --qf '%{NAME}\n' 'lite-*') >"$T/dnf.log" 2>&1 || { cat "$T/dnf.log"; fail "dnf remove"; }
     [ -z "$(ls /usr/bin/lite-* /usr/lib/lite 2>/dev/null)" ] || fail "files left after removal"
     ok "removed"
@@ -260,6 +276,8 @@ apk)
     browser_check
     apk add -q lite-happywalk lite-oorbit
     games_check
+    apk add -q lite-studio
+    studio_check
     apk del -q $(apk info -q | grep '^lite-')
     [ -z "$(ls /usr/bin/lite-* /usr/lib/lite 2>/dev/null)" ] || fail "files left after removal"
     ok "removed"

@@ -88,6 +88,11 @@ in memory once however many apps are open. `/usr/lib/lite/` holds
 `liblite_ui.so`, Rust's `libstd`, and musl's loader and `libgcc_s`; the programs
 name that loader, so the same files run on every distribution.
 
+One program cannot: the one that runs Studio's plug-ins, which are built for the
+distribution's C library. `shared-build.sh` makes it twice when it builds
+lite-studio, for glibc (in Debian 12's, so that newer ones run it) and for musl;
+the package has both in `/usr/lib/lite/` and Studio starts the one that fits.
+
 [`scripts/shared-build.sh`](../scripts/shared-build.sh) builds them, always in
 one pinned container (`package.sh` calls it for the default target). Raising the
 compiler there changes the library's symbols: every app is then released again.
@@ -136,7 +141,7 @@ The cost: no link-time optimization for these programs, and panics unwind.
 | lite-videos | binary, desktop entry, icon | curl, ffmpeg, fonts, lite-icons (alsa-utils, xdg-utils); yt-dlp is never packaged: the app downloads it ([video.md](video.md#youtube)) |
 | lite-reader | binary, desktop entry, icon | fonts, lite-icons (xdg-utils, a serif font) |
 | lite-screenshot | binary, desktop entry, icon, widget | fonts, lite-icons (wl-clipboard, libnotify, xdg-utils); no grim or slurp: it reads the screen itself |
-| lite-studio | binary, desktop entry, icon, widget | fonts, lite-icons (alsa-utils) |
+| lite-studio | binary, `/usr/lib/lite/lite-studio-host-{glibc,musl}` (runs its plug-ins, linked to the system's C library), desktop entry, icon, widget | fonts, lite-icons (alsa-utils) |
 | lite-recorder | binary, desktop entry, icon, widget | fonts, lite-icons (ffmpeg: only for exports other than FLAC and WAV) |
 | lite-capture | binary, desktop entry, icon, widget | ffmpeg, fonts, lite-icons (libnotify, xdg-utils; pulseaudio-utils, lite-browser, lite-voice) |
 | lite-store | binary, desktop entry, icon, `libexec/lite/lite-store-repo`, its polkit action, the repository keys in `share/lite/store/keys/` | fonts, lite-icons (the package service, polkit, AppStream data, lite-polkit-agent) |
