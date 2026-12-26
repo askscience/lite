@@ -100,5 +100,15 @@
   "lite.chat.day.earlier": "Ranije",
   "lite.chat.back": "Natrag",
   "lite.chat.delete_chat": "Izbriši razgovor",
-  "lite.chat.nothing_found": "Ništa nije pronađeno"
+  "lite.chat.nothing_found": "Ništa nije pronađeno",
+  "chat.generatedImage": "Generirana slika",
+  "step.renderingImage": "Renderiram sliku…",
+  "lite.music.fail.key": "Usluga nije prihvatila ključ.",
+  "lite.music.fail.credit": "Na usluzi više nema kredita.",
+  "lite.music.fail.busy": "Previše zahtjeva odjednom. Pokušajte kasnije.",
+  "lite.music.fail.refused": "Usluga je odbila: {reason}",
+  "lite.music.fail.unreachable": "Usluga ne odgovara: {reason}",
+  "lite.music.fail.other": "Nije uspjelo: {reason}",
+  "lite.chat.image.ask": "Nacrtati sliku pomoću {who}? Usluga se plaća s vašeg računa ondje.",
+  "lite.chat.image.ask_price": "Nacrtati sliku pomoću {who}? Stoji oko {price} s vašeg računa ondje."
 }

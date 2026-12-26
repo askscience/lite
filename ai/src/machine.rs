@@ -63,6 +63,25 @@ pub fn kind_to_amd(cmd: &mut std::process::Command) {
     }
 }
 
+/// Memory free on the largest AMD card, `None` where the system does not say.
+pub fn vram_free() -> Option<u64> {
+    let read = |p: std::path::PathBuf| std::fs::read_to_string(p).ok()?.trim().parse::<u64>().ok();
+    let cards = std::fs::read_dir("/sys/class/drm").ok()?;
+    let all = cards.flatten().filter_map(|c| {
+        let d = c.path().join("device");
+        let total = read(d.join("mem_info_vram_total"))?;
+        Some((total, total.saturating_sub(read(d.join("mem_info_vram_used"))?)))
+    });
+    all.max().map(|m| m.1)
+}
+
+/// Memory programs can still have, bytes.
+pub fn mem_available() -> Option<u64> {
+    let m = std::fs::read_to_string("/proc/meminfo").ok()?;
+    let kb: u64 = m.lines().find_map(|l| l.strip_prefix("MemAvailable:"))?.split_whitespace().next()?.parse().ok()?;
+    Some(kb * 1024)
+}
+
 /// `None` when local models can run here, else why not.
 pub fn unfit(slow: bool, ram: u64) -> Option<Unfit> {
     if slow {

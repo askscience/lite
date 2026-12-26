@@ -97,5 +97,15 @@
   "lite.chat.day.earlier": "Νωρίτερα",
   "lite.chat.back": "Πίσω",
   "lite.chat.delete_chat": "Διαγραφή συνομιλίας",
-  "lite.chat.nothing_found": "Δεν βρέθηκε τίποτα"
+  "lite.chat.nothing_found": "Δεν βρέθηκε τίποτα",
+  "chat.generatedImage": "Δημιουργημένη εικόνα",
+  "step.renderingImage": "Απόδοση εικόνας…",
+  "lite.music.fail.key": "Η υπηρεσία δεν δέχτηκε το κλειδί.",
+  "lite.music.fail.credit": "Δεν υπάρχει άλλο υπόλοιπο στην υπηρεσία.",
+  "lite.music.fail.busy": "Πάρα πολλά αιτήματα μαζί. Δοκιμάστε αργότερα.",
+  "lite.music.fail.refused": "Η υπηρεσία αρνήθηκε: {reason}",
+  "lite.music.fail.unreachable": "Η υπηρεσία δεν απαντά: {reason}",
+  "lite.music.fail.other": "Δεν πέτυχε: {reason}",
+  "lite.chat.image.ask": "Να σχεδιαστεί εικόνα με {who}; Η υπηρεσία πληρώνεται από τον λογαριασμό σας εκεί.",
+  "lite.chat.image.ask_price": "Να σχεδιαστεί εικόνα με {who}; Κοστίζει περίπου {price}, από τον λογαριασμό σας εκεί."
 }

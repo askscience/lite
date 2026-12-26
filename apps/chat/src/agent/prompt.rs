@@ -9,7 +9,7 @@ pub const SUMMARY_NOTE: &str = "Notes on the earlier part of this chat (summariz
 
 /// The system prompt: who the assistant is, how it works, the app index. It
 /// changes only when the apps or the name change (and after a summary).
-pub fn system(name: &str, index: &str, summary: &str) -> String {
+pub fn system(name: &str, index: &str, pictures: &str, summary: &str) -> String {
     let name = if name.trim().is_empty() { "the assistant" } else { name.trim() };
     let mut s = format!(
         "You are {name}, the assistant of the Lite desktop. Reply in the user's language unless they ask otherwise. \
@@ -26,6 +26,7 @@ Calling one of its tools directly also loads it.\n\
 - Read before you change: search or list to find the right item, then act on it.\n\
 - Deleting and other actions that cannot be undone ask the user for approval by themselves: just call the tool.\n\
 - Ask with ask_user when you need an answer to go on (give options when there are few). Propose long or risky multi-step work with plan_propose first. Use choose to let the user pick among alternatives.\n\
+{pictures}\n\
 - After the work, answer in a few sentences: what you did and what you found.\n\
 - Do arithmetic with calculator_eval, not in your head. Write math as plain text (simple LaTeX renders).\n\
 - The user's newest message starts with a ## Context block: the date and time, the open windows, the interface language."
@@ -255,10 +256,10 @@ mod tests {
 
     #[test]
     fn system_prompt_is_stable_and_carries_the_index() {
-        let a = system("Lite", "- lite-notes (Notes): x. Tools: notes_create\n", "");
-        assert_eq!(a, system("Lite", "- lite-notes (Notes): x. Tools: notes_create\n", ""));
+        let a = system("Lite", "- lite-notes (Notes): x. Tools: notes_create\n", "", "");
+        assert_eq!(a, system("Lite", "- lite-notes (Notes): x. Tools: notes_create\n", "", ""));
         assert!(a.contains("lite-notes") && !a.contains(SUMMARY_NOTE));
-        assert!(system("Lite", "", "GOAL:\n- x").contains(SUMMARY_NOTE));
+        assert!(system("Lite", "", "", "GOAL:\n- x").contains(SUMMARY_NOTE));
         let u = user_message(&context_lines("Sunday", &["lite-notes".into()], "Italian"), "ciao");
         assert!(u.starts_with("## Context\nNow: Sunday\nOpen windows: lite-notes\nInterface language: Italian"));
         assert!(u.ends_with("## The user's message\nciao"));

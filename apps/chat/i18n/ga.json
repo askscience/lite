@@ -106,5 +106,15 @@
   "lite.chat.day.earlier": "Níos luaithe",
   "lite.chat.back": "Ar ais",
   "lite.chat.delete_chat": "Scrios an comhrá",
-  "lite.chat.nothing_found": "Níor aimsíodh aon rud"
+  "lite.chat.nothing_found": "Níor aimsíodh aon rud",
+  "chat.generatedImage": "Íomhá ghinte",
+  "step.renderingImage": "Íomhá á rindreáil…",
+  "lite.music.fail.key": "Níor ghlac an tseirbhís leis an eochair.",
+  "lite.music.fail.credit": "Níl aon chreidmheas fágtha ag an tseirbhís.",
+  "lite.music.fail.busy": "An iomarca iarratas ag an am céanna. Bain triail eile as níos déanaí.",
+  "lite.music.fail.refused": "Dhiúltaigh an tseirbhís: {reason}",
+  "lite.music.fail.unreachable": "Níl an tseirbhís ag freagairt: {reason}",
+  "lite.music.fail.other": "Níor oibrigh sé: {reason}",
+  "lite.chat.image.ask": "Pictiúr a tharraingt le {who}? Íoctar as an tseirbhís ó do chuntas ansin.",
+  "lite.chat.image.ask_price": "Pictiúr a tharraingt le {who}? Cosnaíonn sé thart ar {price}, ó do chuntas ansin."
 }

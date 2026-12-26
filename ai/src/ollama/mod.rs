@@ -230,6 +230,11 @@ pub fn valid_name(name: &str) -> bool {
     !n.is_empty() && n.len() <= 200 && !n.chars().any(|c| c.is_control())
 }
 
+/// Takes a loaded model out of memory (one that is not loaded would be loaded first).
+pub fn unload(base: &str, name: &str) {
+    let _ = http::post_json(&format!("{}/api/generate", base.trim_end_matches('/')), "", &serde_json::json!({ "model": name, "keep_alive": 0 }), Duration::from_secs(60));
+}
+
 /// Removes a model from Ollama to free the disk. When it is loaded it is
 /// unloaded first (`keep_alive: 0`); a model that is not loaded is never
 /// touched by that request, so nothing is loaded by a delete.
@@ -240,7 +245,7 @@ pub fn delete(base: &str, name: &str) -> Result<(), String> {
     }
     let base = base.trim_end_matches('/');
     if loaded(base).iter().any(|m| m == name) {
-        let _ = http::post_json(&format!("{base}/api/generate"), "", &serde_json::json!({ "model": name, "keep_alive": 0 }), Duration::from_secs(60));
+        unload(base, name);
     }
     let body = serde_json::json!({ "model": name }).to_string();
     let r = http::request("DELETE", &format!("{base}/api/delete"), "", Some(body.as_bytes()), Duration::from_secs(60)).map_err(|e| format!("Ollama did not answer: {e}"))?;

@@ -106,5 +106,15 @@
   "lite.chat.day.earlier": "Qabel",
   "lite.chat.back": "Lura",
   "lite.chat.delete_chat": "Ħassar il-chat",
-  "lite.chat.nothing_found": "Ma nstab xejn"
+  "lite.chat.nothing_found": "Ma nstab xejn",
+  "chat.generatedImage": "Immaġni ġġenerata",
+  "step.renderingImage": "Qed tiġi rrenderjata l-immaġni…",
+  "lite.music.fail.key": "Is-servizz ma aċċettax iċ-ċavetta.",
+  "lite.music.fail.credit": "M'għadx hemm kreditu mas-servizz.",
+  "lite.music.fail.busy": "Wisq talbiet f'daqqa. Erġa' pprova aktar tard.",
+  "lite.music.fail.refused": "Is-servizz irrifjuta: {reason}",
+  "lite.music.fail.unreachable": "Is-servizz mhux jirrispondi: {reason}",
+  "lite.music.fail.other": "Ma ħadimx: {reason}",
+  "lite.chat.image.ask": "Tpinġi stampa b'{who}? Is-servizz jitħallas mill-kont tiegħek hemm.",
+  "lite.chat.image.ask_price": "Tpinġi stampa b'{who}? Tiswa madwar {price}, mill-kont tiegħek hemm."
 }

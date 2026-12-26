@@ -97,5 +97,15 @@
   "lite.chat.day.earlier": "Korábban",
   "lite.chat.back": "Vissza",
   "lite.chat.delete_chat": "Beszélgetés törlése",
-  "lite.chat.nothing_found": "Nincs találat"
+  "lite.chat.nothing_found": "Nincs találat",
+  "chat.generatedImage": "Generált kép",
+  "step.renderingImage": "Kép renderelése…",
+  "lite.music.fail.key": "A szolgáltatás nem fogadta el a kulcsot.",
+  "lite.music.fail.credit": "Nincs több egyenleg a szolgáltatásnál.",
+  "lite.music.fail.busy": "Túl sok kérés egyszerre. Próbáld később.",
+  "lite.music.fail.refused": "A szolgáltatás elutasította: {reason}",
+  "lite.music.fail.unreachable": "A szolgáltatás nem válaszol: {reason}",
+  "lite.music.fail.other": "Nem sikerült: {reason}",
+  "lite.chat.image.ask": "Készüljön kép ezzel: {who}? A szolgáltatást az ottani fiókjából fizeti.",
+  "lite.chat.image.ask_price": "Készüljön kép ezzel: {who}? Körülbelül {price}, az ottani fiókjából."
 }

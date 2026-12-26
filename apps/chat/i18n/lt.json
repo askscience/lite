@@ -103,5 +103,15 @@
   "lite.chat.day.earlier": "Anksčiau",
   "lite.chat.back": "Atgal",
   "lite.chat.delete_chat": "Ištrinti pokalbį",
-  "lite.chat.nothing_found": "Nieko nerasta"
+  "lite.chat.nothing_found": "Nieko nerasta",
+  "chat.generatedImage": "Sugeneruotas vaizdas",
+  "step.renderingImage": "Generuojamas vaizdas…",
+  "lite.music.fail.key": "Paslauga nepriėmė rakto.",
+  "lite.music.fail.credit": "Paslaugoje nebėra kredito.",
+  "lite.music.fail.busy": "Per daug užklausų vienu metu. Bandykite vėliau.",
+  "lite.music.fail.refused": "Paslauga atsisakė: {reason}",
+  "lite.music.fail.unreachable": "Paslauga neatsako: {reason}",
+  "lite.music.fail.other": "Nepavyko: {reason}",
+  "lite.chat.image.ask": "Piešti paveikslėlį su {who}? Už paslaugą mokama iš jūsų paskyros ten.",
+  "lite.chat.image.ask_price": "Piešti paveikslėlį su {who}? Kaina apie {price} iš jūsų paskyros ten."
 }

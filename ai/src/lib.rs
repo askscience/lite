@@ -24,6 +24,8 @@
 //! - [`music`]: who writes songs for Studio (this computer, a server of the
 //!   user's own, a service, one described in a file), with its own saved
 //!   profiles;
+//! - [`image`]: who draws pictures for the chat (an engine on this computer, a
+//!   server of the user's own, a service);
 //! - [`qwen_tts`]: Qwen3-TTS, a voice for lite-voice: its models and engine;
 //! - [`downloads`]: what Settings downloads, in a process of its own;
 //! - [`daemon`]: the small processes behind Settings and the chat;
@@ -40,11 +42,13 @@
 pub mod ask;
 pub mod config;
 pub mod context;
+pub mod curl;
 pub mod daemon;
 pub mod downloads;
 pub mod first;
 mod gguf;
 pub mod http;
+pub mod image;
 pub mod launch;
 pub mod machine;
 pub mod models;
@@ -54,6 +58,7 @@ pub mod paths;
 pub mod presets;
 pub mod profiles;
 pub mod qwen_tts;
+pub mod service;
 pub mod strata;
 pub mod strata_install;
 pub mod url;

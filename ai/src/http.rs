@@ -44,7 +44,7 @@ pub struct Call<'a> {
     pub timeout: Duration,
     /// The largest answer accepted, bytes.
     pub max: usize,
-    /// Set by another thread to give up (plain HTTP only).
+    /// Set by another thread to give up (not with `net`'s HTTPS).
     pub stop: Option<&'a AtomicBool>,
 }
 
@@ -110,6 +110,11 @@ static HTTPS: std::sync::OnceLock<Https> = std::sync::OnceLock::new();
 #[cfg(feature = "net")]
 pub fn enable_https() {
     let _ = HTTPS.set(secure);
+}
+
+/// The same through the `curl` program, for a program built without `net` (the chat).
+pub fn https_through_curl() {
+    let _ = HTTPS.set(crate::curl::call);
 }
 
 /// GET; the answer as JSON when the status is 2xx.

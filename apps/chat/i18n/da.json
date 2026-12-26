@@ -97,5 +97,15 @@
   "lite.chat.day.earlier": "Tidligere",
   "lite.chat.back": "Tilbage",
   "lite.chat.delete_chat": "Slet chat",
-  "lite.chat.nothing_found": "Intet fundet"
+  "lite.chat.nothing_found": "Intet fundet",
+  "chat.generatedImage": "Genereret billede",
+  "step.renderingImage": "Renderer billede…",
+  "lite.music.fail.key": "Tjenesten godtog ikke nøglen.",
+  "lite.music.fail.credit": "Der er ikke mere kredit hos tjenesten.",
+  "lite.music.fail.busy": "For mange anmodninger på én gang. Prøv igen senere.",
+  "lite.music.fail.refused": "Tjenesten afviste: {reason}",
+  "lite.music.fail.unreachable": "Tjenesten svarer ikke: {reason}",
+  "lite.music.fail.other": "Det virkede ikke: {reason}",
+  "lite.chat.image.ask": "Tegn et billede med {who}? Tjenesten betales fra din konto der.",
+  "lite.chat.image.ask_price": "Tegn et billede med {who}? Det koster omkring {price}, fra din konto der."
 }

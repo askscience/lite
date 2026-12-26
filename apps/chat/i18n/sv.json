@@ -97,5 +97,15 @@
   "lite.chat.day.earlier": "Tidigare",
   "lite.chat.back": "Tillbaka",
   "lite.chat.delete_chat": "Ta bort chatt",
-  "lite.chat.nothing_found": "Inget hittades"
+  "lite.chat.nothing_found": "Inget hittades",
+  "chat.generatedImage": "Genererad bild",
+  "step.renderingImage": "Renderar bild…",
+  "lite.music.fail.key": "Tjänsten godkände inte nyckeln.",
+  "lite.music.fail.credit": "Det finns ingen kredit kvar hos tjänsten.",
+  "lite.music.fail.busy": "För många förfrågningar samtidigt. Försök igen senare.",
+  "lite.music.fail.refused": "Tjänsten nekade: {reason}",
+  "lite.music.fail.unreachable": "Tjänsten svarar inte: {reason}",
+  "lite.music.fail.other": "Det fungerade inte: {reason}",
+  "lite.chat.image.ask": "Rita en bild med {who}? Tjänsten betalas från ditt konto där.",
+  "lite.chat.image.ask_price": "Rita en bild med {who}? Det kostar ungefär {price}, från ditt konto där."
 }

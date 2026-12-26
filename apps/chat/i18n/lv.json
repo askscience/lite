@@ -100,5 +100,15 @@
   "lite.chat.day.earlier": "Agrāk",
   "lite.chat.back": "Atpakaļ",
   "lite.chat.delete_chat": "Dzēst tērzēšanu",
-  "lite.chat.nothing_found": "Nekas nav atrasts"
+  "lite.chat.nothing_found": "Nekas nav atrasts",
+  "chat.generatedImage": "Ģenerēts attēls",
+  "step.renderingImage": "Renderē attēlu…",
+  "lite.music.fail.key": "Pakalpojums nepieņēma atslēgu.",
+  "lite.music.fail.credit": "Pakalpojumā vairs nav kredīta.",
+  "lite.music.fail.busy": "Pārāk daudz pieprasījumu reizē. Mēģiniet vēlāk.",
+  "lite.music.fail.refused": "Pakalpojums atteica: {reason}",
+  "lite.music.fail.unreachable": "Pakalpojums neatbild: {reason}",
+  "lite.music.fail.other": "Neizdevās: {reason}",
+  "lite.chat.image.ask": "Zīmēt attēlu ar {who}? Pakalpojums tiek apmaksāts no jūsu konta tur.",
+  "lite.chat.image.ask_price": "Zīmēt attēlu ar {who}? Tas maksā aptuveni {price} no jūsu konta tur."
 }

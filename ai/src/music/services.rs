@@ -5,8 +5,8 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
-use super::yue2::{escape, id_of};
 use super::*;
+use crate::service::form;
 
 /// What the adapters share: where, with which key, which model.
 struct Api {
@@ -217,20 +217,6 @@ impl Stability {
     fn result(&self, t: &Ticket) -> Result<Response, Fail> {
         self.0.call("GET", &format!("/v2beta/audio/results/{}", escape(&t.id)), &[("Accept", "audio/*")], None, LONG)
     }
-}
-
-/// A `multipart/form-data` body of text fields, and its content type.
-pub(super) fn form(fields: &[(&str, String)]) -> (String, Vec<u8>) {
-    let mut edge = String::from("lite-form-boundary");
-    while fields.iter().any(|f| f.1.contains(&edge)) {
-        edge.push('x');
-    }
-    let mut b = String::new();
-    for (n, v) in fields {
-        b.push_str(&format!("--{edge}\r\nContent-Disposition: form-data; name=\"{n}\"\r\n\r\n{v}\r\n"));
-    }
-    b.push_str(&format!("--{edge}--\r\n"));
-    (format!("multipart/form-data; boundary={edge}"), b.into_bytes())
 }
 
 impl Service for Stability {

@@ -103,5 +103,15 @@
   "lite.chat.day.earlier": "Wcześniej",
   "lite.chat.back": "Wstecz",
   "lite.chat.delete_chat": "Usuń czat",
-  "lite.chat.nothing_found": "Nic nie znaleziono"
+  "lite.chat.nothing_found": "Nic nie znaleziono",
+  "chat.generatedImage": "Wygenerowany obraz",
+  "step.renderingImage": "Renderowanie obrazu…",
+  "lite.music.fail.key": "Usługa nie przyjęła klucza.",
+  "lite.music.fail.credit": "W usłudze nie ma już środków.",
+  "lite.music.fail.busy": "Zbyt wiele żądań naraz. Spróbuj później.",
+  "lite.music.fail.refused": "Usługa odmówiła: {reason}",
+  "lite.music.fail.unreachable": "Usługa nie odpowiada: {reason}",
+  "lite.music.fail.other": "Nie udało się: {reason}",
+  "lite.chat.image.ask": "Narysować obraz za pomocą {who}? Usługa jest opłacana z Twojego konta.",
+  "lite.chat.image.ask_price": "Narysować obraz za pomocą {who}? Kosztuje to około {price} z Twojego konta."
 }

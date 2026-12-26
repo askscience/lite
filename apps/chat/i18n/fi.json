@@ -97,5 +97,15 @@
   "lite.chat.day.earlier": "Aiemmin",
   "lite.chat.back": "Takaisin",
   "lite.chat.delete_chat": "Poista keskustelu",
-  "lite.chat.nothing_found": "Mitään ei löytynyt"
+  "lite.chat.nothing_found": "Mitään ei löytynyt",
+  "chat.generatedImage": "Luotu kuva",
+  "step.renderingImage": "Renderöidään kuvaa…",
+  "lite.music.fail.key": "Palvelu ei hyväksynyt avainta.",
+  "lite.music.fail.credit": "Palvelussa ei ole enää saldoa.",
+  "lite.music.fail.busy": "Liian monta pyyntöä kerralla. Yritä myöhemmin uudelleen.",
+  "lite.music.fail.refused": "Palvelu kieltäytyi: {reason}",
+  "lite.music.fail.unreachable": "Palvelu ei vastaa: {reason}",
+  "lite.music.fail.other": "Se ei onnistunut: {reason}",
+  "lite.chat.image.ask": "Piirretäänkö kuva palvelulla {who}? Palvelu maksetaan tililtäsi siellä.",
+  "lite.chat.image.ask_price": "Piirretäänkö kuva palvelulla {who}? Se maksaa noin {price}, tililtäsi siellä."
 }

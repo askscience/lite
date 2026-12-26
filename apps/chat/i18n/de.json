@@ -97,5 +97,15 @@
   "lite.chat.day.earlier": "Früher",
   "lite.chat.back": "Zurück",
   "lite.chat.delete_chat": "Chat löschen",
-  "lite.chat.nothing_found": "Nichts gefunden"
+  "lite.chat.nothing_found": "Nichts gefunden",
+  "chat.generatedImage": "Erzeugtes Bild",
+  "step.renderingImage": "Bild wird gerendert…",
+  "lite.music.fail.key": "Der Dienst hat den Schlüssel nicht angenommen.",
+  "lite.music.fail.credit": "Beim Dienst ist kein Guthaben mehr vorhanden.",
+  "lite.music.fail.busy": "Zu viele Anfragen auf einmal. Versuche es später noch einmal.",
+  "lite.music.fail.refused": "Der Dienst hat abgelehnt: {reason}",
+  "lite.music.fail.unreachable": "Der Dienst antwortet nicht: {reason}",
+  "lite.music.fail.other": "Es hat nicht geklappt: {reason}",
+  "lite.chat.image.ask": "Ein Bild mit {who} zeichnen? Der Dienst wird über Ihr Konto dort bezahlt.",
+  "lite.chat.image.ask_price": "Ein Bild mit {who} zeichnen? Es kostet etwa {price}, bezahlt über Ihr Konto dort."
 }

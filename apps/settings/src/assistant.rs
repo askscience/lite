@@ -18,6 +18,7 @@
 //! Ollama and of the local model every 8 seconds (every second while a
 //! download runs), nothing while Settings is closed.
 
+mod images;
 mod music;
 
 use std::io::Read;
@@ -68,9 +69,12 @@ pub enum F {
     MusicKey,
     MusicPath,
     MusicModels,
+    /// The images part: a server's address, the key.
+    ImageUrl,
+    ImageKey,
 }
 
-const FIELDS: [F; 11] = [F::Name, F::Base, F::Key, F::Model, F::Ctx, F::Start, F::Stop, F::MusicUrl, F::MusicKey, F::MusicPath, F::MusicModels];
+const FIELDS: [F; 13] = [F::Name, F::Base, F::Key, F::Model, F::Ctx, F::Start, F::Stop, F::MusicUrl, F::MusicKey, F::MusicPath, F::MusicModels, F::ImageUrl, F::ImageKey];
 
 impl F {
     fn index(self) -> usize {
@@ -98,9 +102,13 @@ pub enum Sel {
     MusicModel,
     /// Which of Strata's quantizations.
     StrataModel,
+    /// Who draws pictures, with which model, in which size.
+    ImageWho,
+    ImageModel,
+    ImageQuality,
 }
 
-const SELECTS: usize = 12;
+const SELECTS: usize = 15;
 
 /// The model select's last row: type a model by hand.
 const OTHER_MODEL: &str = "\u{1}other";
@@ -132,6 +140,11 @@ pub enum AiHit {
     SongGet,
     SongDelete,
     Song(Ctl),
+    ImageTest,
+    /// The image models: download the chosen one, delete it, its download.
+    ImageGet,
+    ImageDelete,
+    Image(Ctl),
     StrataGet,
     /// Its download's buttons.
     StrataJob(Ctl),
@@ -166,6 +179,9 @@ enum Action {
     Music(music::Change),
     SongGet(String),
     SongDelete(String),
+    Images(images::Change),
+    ImageGet,
+    ImageDelete(String, String),
     Download(jobs::Ask),
 }
 
@@ -177,6 +193,8 @@ enum Req {
     Act(Action),
     /// Whether the one who writes songs answers: free.
     MusicTest,
+    /// The same of the one who draws.
+    ImageTest,
 }
 
 /// What the worker read.
@@ -191,6 +209,7 @@ pub struct Snap {
     pub job: Job,
     pub strata: Option<strata::Status>,
     pub music: music::Seen,
+    pub images: images::Seen,
     /// What is being downloaded.
     pub jobs: Vec<jobs::Job>,
 }
@@ -200,6 +219,7 @@ enum Reply {
     Toast(String, bool),
     /// What the test of the music part said.
     Tested(String, bool),
+    ImagesTested(String, bool),
 }
 
 struct Worker {
@@ -234,6 +254,11 @@ impl Worker {
                         Req::MusicTest => {
                             let (m, err) = music::test(&Config::load());
                             send(Reply::Tested(m, err));
+                            None
+                        }
+                        Req::ImageTest => {
+                            let (m, err) = images::test(&Config::load());
+                            send(Reply::ImagesTested(m, err));
                             None
                         }
                         Req::Act(a) => {
@@ -273,7 +298,8 @@ fn snapshot(lists: Option<bool>, installer: &Installer, unfit: Option<Unfit>) ->
     let ollama = (cfg.enabled && !cfg.is_openai()).then(|| ollama::status(&cfg.ollama_url, &ollama::Layout::here(), unfit));
     let strata = cfg.enabled.then(|| strata::status(&strata::Ctx::from_env()));
     let music = music::Seen::of(&cfg);
-    Snap { cfg, profiles, suggested, models, choices, ollama, job: installer.job(), strata, music, jobs: jobs::list() }
+    let images = images::Seen::of(&cfg);
+    Snap { cfg, profiles, suggested, models, choices, ollama, job: installer.job(), strata, music, images, jobs: jobs::list() }
 }
 
 fn save(f: impl FnOnce(&mut Config)) -> Option<(String, bool)> {
@@ -384,6 +410,9 @@ fn act(a: Action, installer: &Installer) -> (bool, Option<(String, bool)>) {
         }
         Action::SongGet(m) => (false, music::download(&m)),
         Action::SongDelete(m) => (false, music::delete(&m)),
+        Action::Images(ch) => (false, save(|c| ch.apply(&mut c.images))),
+        Action::ImageGet => (false, images::download()),
+        Action::ImageDelete(m, q) => (false, images::delete(&m, &q)),
         Action::Download(a) => (false, download::ask(&a).err().map(|e| (e, true))),
         Action::Music(ch) => (false, save(|c| ch.apply(&mut c.music))),
         Action::StrataStop => {
@@ -401,6 +430,7 @@ pub enum Dialog {
     MusicName(Prompt),
     MusicDelete(Confirm, String),
     SongDelete(Confirm, String),
+    ImageDelete(Confirm, String, String),
 }
 
 /// How often the local state is asked while the page shows.
@@ -456,6 +486,9 @@ pub struct Page {
     tested: Option<(String, bool)>,
     /// It is being asked.
     testing: bool,
+    /// The same of the images part.
+    images_tested: Option<(String, bool)>,
+    images_testing: bool,
     /// The one of Strata's models picked before it is in use.
     strata: String,
 }
@@ -466,6 +499,7 @@ impl Default for Page {
         fields[F::Name.index()].max_len = 32;
         fields[F::Key.index()].secret = true;
         fields[F::MusicKey.index()].secret = true;
+        fields[F::ImageKey.index()].secret = true;
         fields[F::Ctx.index()].allow = Some(|c| c.is_ascii_digit());
         fields[F::Ctx.index()].max_len = 8;
         for f in [F::Start, F::Stop] {
@@ -495,6 +529,8 @@ impl Default for Page {
             typed_model: false,
             tested: None,
             testing: false,
+            images_tested: None,
+            images_testing: false,
             strata: String::new(),
         }
     }
@@ -539,11 +575,12 @@ impl Page {
     fn act(&mut self, a: Action) {
         self.acting = true;
         self.tested = None;
+        self.images_tested = None;
         self.send(Req::Act(a));
     }
 
     fn job_running(&self) -> bool {
-        self.snap.as_ref().is_some_and(|s| s.job.running() || jobs::of(&s.jobs, yue2::FAMILY).is_some_and(|j| j.active()))
+        self.snap.as_ref().is_some_and(|s| s.job.running() || [yue2::FAMILY, lite_ai::image::local::FAMILY].iter().any(|f| jobs::of(&s.jobs, f).is_some_and(|j| j.active())))
     }
 
     pub fn deadline(&self) -> Option<Instant> {
@@ -602,6 +639,11 @@ impl Page {
                     self.tested = Some((m, err));
                     changed = true;
                 }
+                Reply::ImagesTested(m, err) => {
+                    self.images_testing = false;
+                    self.images_tested = Some((m, err));
+                    changed = true;
+                }
                 Reply::Toast(m, err) => {
                     self.toast.show(m, err);
                     changed = true;
@@ -642,6 +684,7 @@ impl Page {
         let active = s.profiles.iter().find(|p| p.active).cloned();
         let ctx = active.as_ref().map(|p| if p.context_tokens > 0 { p.context_tokens.to_string() } else { String::new() }).unwrap_or_default();
         let m = s.cfg.music.current().cloned().unwrap_or_default();
+        let i = s.cfg.images.current().cloned().unwrap_or_default();
         let values = [
             s.cfg.name.clone(),
             s.cfg.openai_base_url.clone(),
@@ -654,6 +697,8 @@ impl Page {
             m.api_key,
             m.path,
             m.models,
+            i.url,
+            i.api_key,
         ];
         for (f, v) in FIELDS.iter().zip(values) {
             if self.focus != Some(*f) && self.fields[f.index()].text() != v {
@@ -703,6 +748,7 @@ impl Page {
                     self.act(Action::OpenAi { base, key, model });
                 }
             }
+            F::ImageUrl | F::ImageKey => self.commit_images(&s.cfg),
             F::MusicUrl | F::MusicKey | F::MusicPath | F::MusicModels => self.commit_music(&s.cfg),
             F::Ctx | F::Start | F::Stop => {
                 let Some(p) = s.profiles.iter().find(|p| p.active) else { return };
@@ -839,7 +885,11 @@ impl Page {
                 }
             }
             AiHit::UseOllama => self.act(Action::Provider("ollama")),
-            AiHit::MusicSave | AiHit::MusicDelete | AiHit::MusicTest | AiHit::MusicLink(_) | AiHit::SongGet | AiHit::SongDelete | AiHit::Song(_) => self.click_music(hit, &s, text, win),
+            AiHit::ImageTest | AiHit::ImageGet | AiHit::ImageDelete | AiHit::Image(_) => self.click_images(hit, &s, text, win),
+            AiHit::MusicLink(url) => {
+                crate::tailscale::open_url(url);
+            }
+            AiHit::MusicSave | AiHit::MusicDelete | AiHit::MusicTest | AiHit::SongGet | AiHit::SongDelete | AiHit::Song(_) => self.click_music(hit, &s, text, win),
             AiHit::Field(_) | AiHit::Item(_) => {}
         }
         true
@@ -913,6 +963,7 @@ impl Page {
                     labels.push(m.clone());
                 }
             }
+            Sel::ImageWho | Sel::ImageModel | Sel::ImageQuality => images::options(sel, cfg, &mut values, &mut labels),
             Sel::MusicWho | Sel::MusicSaved | Sel::MusicModel => music::options(sel, cfg, &mut values, &mut labels),
             Sel::StrataModel => {
                 for v in s.strata.iter().flat_map(|st| &st.variants) {
@@ -928,6 +979,7 @@ impl Page {
             }
         }
         let current = match sel {
+            Sel::ImageWho | Sel::ImageModel | Sel::ImageQuality => images::current(sel, cfg),
             Sel::MusicWho | Sel::MusicSaved | Sel::MusicModel => music::current(sel, cfg),
             Sel::Saved => s.profiles.iter().find(|p| p.active).map(|p| p.id.clone()).unwrap_or_default(),
             Sel::Summary => {
@@ -1001,6 +1053,7 @@ impl Page {
                     self.act(Action::StrataUse(v));
                 }
             }
+            Sel::ImageWho | Sel::ImageModel | Sel::ImageQuality => self.act(Action::Images(images::Change::pick(sel, v))),
             Sel::MusicWho | Sel::MusicSaved | Sel::MusicModel => self.act(Action::Music(music::Change::pick(sel, v))),
             Sel::Idle | Sel::StrataIdle => {
                 if let Ok(m) = v.parse() {
@@ -1042,8 +1095,8 @@ impl Page {
     pub fn dialog_press(&mut self, text: &Text, x: f32, y: f32) {
         let ev = match &mut self.dialog {
             Some(Dialog::SaveName(p) | Dialog::MusicName(p)) => p.press(text, x, y),
-            Some(Dialog::DeleteSetup(c, _) | Dialog::DeleteModel(c, _) | Dialog::MusicDelete(c, _) | Dialog::SongDelete(c, _)) if inside(c.ok_r, x, y) => DialogEvent::Submit,
-            Some(Dialog::DeleteSetup(c, _) | Dialog::DeleteModel(c, _) | Dialog::MusicDelete(c, _) | Dialog::SongDelete(c, _)) if inside(c.cancel_r, x, y) || !inside(c.card, x, y) => DialogEvent::Cancel,
+            Some(Dialog::DeleteSetup(c, _) | Dialog::DeleteModel(c, _) | Dialog::MusicDelete(c, _) | Dialog::SongDelete(c, _) | Dialog::ImageDelete(c, ..)) if inside(c.ok_r, x, y) => DialogEvent::Submit,
+            Some(Dialog::DeleteSetup(c, _) | Dialog::DeleteModel(c, _) | Dialog::MusicDelete(c, _) | Dialog::SongDelete(c, _) | Dialog::ImageDelete(c, ..)) if inside(c.cancel_r, x, y) || !inside(c.card, x, y) => DialogEvent::Cancel,
             _ => DialogEvent::None,
         };
         self.dialog_event(ev);
@@ -1057,6 +1110,7 @@ impl Page {
                 Some(Dialog::DeleteSetup(_, id)) => self.act(Action::DeleteSetup(id)),
                 Some(Dialog::DeleteModel(_, m)) => self.act(Action::DeleteModel(m)),
                 Some(Dialog::MusicName(p)) => self.act(Action::Music(music::Change::SaveAs(p.value().to_string()))),
+                Some(Dialog::ImageDelete(_, m, q)) => self.act(Action::ImageDelete(m, q)),
                 Some(Dialog::SongDelete(_, m)) => self.act(Action::SongDelete(m)),
                 Some(Dialog::MusicDelete(_, id)) => self.act(Action::Music(music::Change::Delete(id))),
                 None => {}
@@ -1068,7 +1122,7 @@ impl Page {
     pub fn paint_dialog(&self, cv: &mut Canvas, text: &mut Text, w: f32, h: f32, hover: [f32; 2]) {
         match &self.dialog {
             Some(Dialog::SaveName(p) | Dialog::MusicName(p)) => p.paint(cv, text, (0.0, 0.0, w, h), hover),
-            Some(Dialog::DeleteSetup(c, _) | Dialog::DeleteModel(c, _) | Dialog::MusicDelete(c, _) | Dialog::SongDelete(c, _)) => c.paint(cv, text, (0.0, 0.0, w, h), hover),
+            Some(Dialog::DeleteSetup(c, _) | Dialog::DeleteModel(c, _) | Dialog::MusicDelete(c, _) | Dialog::SongDelete(c, _) | Dialog::ImageDelete(c, ..)) => c.paint(cv, text, (0.0, 0.0, w, h), hover),
             None => {}
         }
     }
@@ -1076,7 +1130,7 @@ impl Page {
     pub fn dialog_buttons(&self) -> Option<[R; 2]> {
         match &self.dialog {
             Some(Dialog::SaveName(p) | Dialog::MusicName(p)) => Some([p.cancel_r, p.ok_r]),
-            Some(Dialog::DeleteSetup(c, _) | Dialog::DeleteModel(c, _) | Dialog::MusicDelete(c, _) | Dialog::SongDelete(c, _)) => Some([c.cancel_r, c.ok_r]),
+            Some(Dialog::DeleteSetup(c, _) | Dialog::DeleteModel(c, _) | Dialog::MusicDelete(c, _) | Dialog::SongDelete(c, _) | Dialog::ImageDelete(c, ..)) => Some([c.cancel_r, c.ok_r]),
             None => None,
         }
     }
@@ -1215,6 +1269,10 @@ impl Page {
         marks.push(("lite.settings.music.title", y, 110.0));
         y = self.tiles.open(cv, text, ox, y, ow, i18n::t("lite.settings.music.title"));
         y = self.paint_music(cv, text, x, w, y, &s, hover, hits, marks);
+        y = self.tiles.close(y);
+        marks.push(("settings.section.images", y, 110.0));
+        y = self.tiles.open(cv, text, ox, y, ow, i18n::t("settings.section.images"));
+        y = self.paint_images(cv, text, x, w, y, &s, hover, hits);
         self.tiles.close(y) - GROUP_GAP
     }
 
@@ -1587,6 +1645,10 @@ mod tests {
             "lite.settings.ai.quality", "lite.settings.download.noEngine", "lite.settings.music.nonCommercial", "settings.music.hint", "settings.music.modelReady",
             "settings.music.quality.q4", "settings.music.quality.q8", "common.downloadStartFailed", "lite.settings.ai.unpacking", "settings.models.delete", "settings.models.deleteAsk", "settings.models.deleted",
             "settings.models.deleteFailed", "chat.thinking", "common.downloadFailed", "settings.section.assistant", "settings.section.assistant.desc",
+            "lite.settings.images.who", "lite.settings.images.hint", "lite.settings.images.sent", "lite.settings.images.time", "lite.settings.images.small", "lite.settings.images.change",
+            "lite.images.local", "lite.images.server", "lite.images.need.engine", "lite.images.need.model", "lite.images.price", "lite.images.note.openai", "lite.images.note.google",
+            "settings.section.images", "settings.images.model", "settings.images.model.zImage.hint", "settings.images.model.qwenImage.hint", "settings.images.modelReady",
+            "settings.images.quality.fast", "settings.images.quality.balanced", "settings.images.quality.high", "settings.images.quality.max",
             "lite.settings.music.title", "lite.settings.music.hint", "lite.settings.music.who", "lite.settings.music.none", "lite.settings.music.address", "lite.settings.music.keyOptional",
             "lite.settings.music.engine", "lite.settings.music.models", "lite.settings.music.size", "lite.settings.music.time", "lite.settings.music.small",
             "lite.settings.music.file", "lite.settings.music.test", "lite.settings.music.testing", "lite.settings.music.ok", "lite.settings.music.okCredit", "lite.settings.music.checked", "lite.settings.music.terms",
@@ -1624,6 +1686,24 @@ mod tests {
         let cfg = &mut p.snap.as_mut().unwrap().cfg;
         music::Change::pick(Sel::MusicWho, String::new()).apply(&mut cfg.music);
         assert!(cfg.music.current().is_none() && cfg.music.profiles.len() == 2, "None keeps what was typed for later");
+    }
+
+    #[test]
+    fn pictures_have_their_own_provider_and_start_with_none() {
+        i18n::load(crate::APP, include_str!("../i18n/en.json"));
+        let mut p = Page { snap: Some(Snap::default()), ..Page::default() };
+        assert_eq!((p.options(Sel::ImageWho).0.len(), p.options(Sel::ImageWho).2), (1 + lite_ai::image::KINDS.len(), Some(0)));
+        let cfg = &mut p.snap.as_mut().unwrap().cfg;
+        images::Change::pick(Sel::ImageWho, "local".into()).apply(&mut cfg.images);
+        assert_eq!(p.options(Sel::ImageModel).1, ["Z-Image Turbo", "Qwen-Image 2.1 Turbo"]);
+        let (_, labels, chosen) = p.options(Sel::ImageQuality);
+        assert_eq!((labels[0].as_str(), labels.len(), chosen), ("Fast (recommended) · 3.1 GB", 4, Some(0)));
+        let cfg = &mut p.snap.as_mut().unwrap().cfg;
+        images::Change::pick(Sel::ImageQuality, "high".into()).apply(&mut cfg.images);
+        images::Change::pick(Sel::ImageWho, "flux".into()).apply(&mut cfg.images);
+        images::Change::Texts { kind: lite_ai::image::Kind::Flux, url: String::new(), key: "k".into() }.apply(&mut cfg.images);
+        images::Change::pick(Sel::ImageWho, "local".into()).apply(&mut cfg.images);
+        assert_eq!(p.options(Sel::ImageQuality).2, Some(2), "each keeps its own");
     }
 
     #[test]

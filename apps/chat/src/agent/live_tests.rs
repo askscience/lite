@@ -353,11 +353,11 @@ fn loop_with_app_servers() {
 
     // What a request costs: the index of all apps, then with notes loaded.
     let tb = Toolbox::load(&entries, &labels, &Choices::default());
-    let system = prompt::system("", &tb.index(), "");
-    let bare = Value::Array(tb.schemas(&[])).to_string();
-    let notes = Value::Array(tb.schemas(&["lite-notes".to_string()])).to_string();
+    let system = prompt::system("", &tb.index(), "", "");
+    let bare = Value::Array(tb.schemas(&[], None)).to_string();
+    let notes = Value::Array(tb.schemas(&["lite-notes".to_string()], None)).to_string();
     let every: Vec<String> = entries.iter().map(|e| e.id.clone()).collect();
-    let full = Value::Array(tb.schemas(&every)).to_string();
+    let full = Value::Array(tb.schemas(&every, None)).to_string();
     eprintln!(
         "request size with {} apps: system prompt {} chars (~{} tokens), tools {} chars bare, {} with notes, {} with every app (~{} tokens)",
         entries.len(),

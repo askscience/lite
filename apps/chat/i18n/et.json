@@ -97,5 +97,15 @@
   "lite.chat.day.earlier": "Varem",
   "lite.chat.back": "Tagasi",
   "lite.chat.delete_chat": "Kustuta vestlus",
-  "lite.chat.nothing_found": "Midagi ei leitud"
+  "lite.chat.nothing_found": "Midagi ei leitud",
+  "chat.generatedImage": "Loodud pilt",
+  "step.renderingImage": "Pildi renderdamine…",
+  "lite.music.fail.key": "Teenus ei võtnud võtit vastu.",
+  "lite.music.fail.credit": "Teenuses pole enam krediiti.",
+  "lite.music.fail.busy": "Liiga palju päringuid korraga. Proovi hiljem uuesti.",
+  "lite.music.fail.refused": "Teenus keeldus: {reason}",
+  "lite.music.fail.unreachable": "Teenus ei vasta: {reason}",
+  "lite.music.fail.other": "See ei õnnestunud: {reason}",
+  "lite.chat.image.ask": "Kas joonistada pilt teenusega {who}? Teenuse eest makstakse sinu sealselt kontolt.",
+  "lite.chat.image.ask_price": "Kas joonistada pilt teenusega {who}? See maksab umbes {price}, sinu sealselt kontolt."
 }

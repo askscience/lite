@@ -252,9 +252,6 @@ impl Page {
                     self.act(Action::Download(ctl.ask(j)));
                 }
             }
-            AiHit::MusicLink(url) => {
-                crate::tailscale::open_url(url);
-            }
             _ => {}
         }
     }

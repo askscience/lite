@@ -103,5 +103,15 @@
   "lite.chat.day.earlier": "Skôr",
   "lite.chat.back": "Späť",
   "lite.chat.delete_chat": "Odstrániť chat",
-  "lite.chat.nothing_found": "Nič sa nenašlo"
+  "lite.chat.nothing_found": "Nič sa nenašlo",
+  "chat.generatedImage": "Vygenerovaný obrázok",
+  "step.renderingImage": "Vykresľuje sa obrázok…",
+  "lite.music.fail.key": "Služba kľúč neprijala.",
+  "lite.music.fail.credit": "V službe už nie je žiadny kredit.",
+  "lite.music.fail.busy": "Priveľa požiadaviek naraz. Skúste to neskôr.",
+  "lite.music.fail.refused": "Služba odmietla: {reason}",
+  "lite.music.fail.unreachable": "Služba neodpovedá: {reason}",
+  "lite.music.fail.other": "Nepodarilo sa to: {reason}",
+  "lite.chat.image.ask": "Nakresliť obrázok pomocou {who}? Služba sa platí z vášho účtu.",
+  "lite.chat.image.ask_price": "Nakresliť obrázok pomocou {who}? Stojí to asi {price} z vášho účtu."
 }

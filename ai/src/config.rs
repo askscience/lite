@@ -100,6 +100,8 @@ pub struct Config {
     pub profiles: Vec<Profile>,
     /// Who writes songs ([`crate::music`]): nobody until the user picks one.
     pub music: crate::music::Music,
+    /// Who draws pictures ([`crate::image`]): nobody until the user picks one.
+    pub images: crate::image::Images,
     /// What a newer version keeps here, handed on untouched.
     #[serde(flatten)]
     pub extra: serde_json::Map<String, serde_json::Value>,
@@ -123,6 +125,7 @@ impl Default for Config {
             idle_minutes: 10,
             profiles: Vec::new(),
             music: Default::default(),
+            images: Default::default(),
             extra: Default::default(),
         }
     }
@@ -145,6 +148,7 @@ impl std::fmt::Debug for Config {
             .field("idle_minutes", &self.idle_minutes)
             .field("profiles", &self.profiles)
             .field("music", &self.music)
+            .field("images", &self.images)
             .finish()
     }
 }

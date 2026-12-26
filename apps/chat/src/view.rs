@@ -19,6 +19,7 @@ use lite_ui::field::TextField;
 use lite_ui::text::{self, baseline, Text, Weight};
 use lite_ui::thumbs::{Thumb, Want};
 use lite_ui::tiny_skia::{Color, IntSize, Pixmap};
+use lite_ui::access::{self, Info};
 use lite_ui::{i18n, Canvas, R};
 use serde_json::Value;
 
@@ -306,6 +307,8 @@ pub struct ToolLook {
     pub can_open: bool,
     /// The file of its picture (an album's cover, a photo).
     pub picture: Option<PathBuf>,
+    /// The size of a picture the assistant drew: it is shown whole.
+    pub drawn: Option<(u32, u32)>,
 }
 
 /// "PDF · Read"
@@ -354,11 +357,13 @@ pub fn tool_look(d: &Value) -> ToolLook {
             title = raw.iter().find(|(k, _)| *k == "label").map(|(_, v)| v.to_string()).unwrap_or_default();
         }
     }
+    let side = |i: usize| d["drawn"].get(i).and_then(Value::as_u64).filter(|v| *v > 0).map(|v| v as u32);
+    let drawn = side(0).zip(side(1)).filter(|_| picture.as_ref().is_some_and(|p| p.is_file()));
     // Records of before have no mark: the name of the tool says it.
     let changes = flag("read_only") != Some(true) && action.split('_').any(|p| CHANGES.contains(&p));
     let can_open = !app.is_empty() && flag("foreign") != Some(true);
     let fields = raw.into_iter().map(|(k, v)| (human_key(k), yes_no(v))).collect();
-    ToolLook { icon: s("icon"), app, app_label, what, status, title, error, fields, result: ok && (changes || picture.is_some()), can_open, picture }
+    ToolLook { icon: s("icon"), app, app_label, what, status, title, error, fields, result: ok && (changes || picture.is_some()), can_open, picture, drawn }
 }
 
 /// What a step was about: a name in its result, else in what it was asked.
@@ -394,6 +399,8 @@ pub struct Made {
     /// The strip of its row, in the color of its app.
     color: Color,
     picture: Option<PathBuf>,
+    /// Of a drawn picture: how wide and tall it is shown.
+    whole: Option<(f32, f32)>,
     label: String,
     pub title: String,
     pub repeat: u32,
@@ -414,12 +421,24 @@ pub struct Steps {
 
 impl Made {
     fn height(&self) -> f32 {
-        if self.picture.is_some() {
+        if let Some((_, h)) = self.whole {
+            h
+        } else if self.picture.is_some() {
             chat::PICTURE_H
         } else {
             chat::RESULT_H
         }
     }
+}
+
+/// The longest a drawn picture is in the thread.
+const DRAWN_H: f32 = 420.0;
+
+/// A picture of `w` x `h` pixels in `room`: whole, no larger than it is, never a sliver.
+fn whole((w, h): (u32, u32), room: f32) -> (f32, f32) {
+    let (w, h) = (w as f32, h as f32);
+    let k = (room / w).min(DRAWN_H / h).min(1.0);
+    ((w * k).round().max(48.0).min(room), (h * k).round().max(48.0))
 }
 
 /// The color an app's results have, as in the dock; a server of the user's gets one from
@@ -507,7 +526,7 @@ impl Steps {
                         m.title = if m.title.is_empty() { l.title } else { format!("{}, {}", m.title, l.title) };
                     }
                 }
-                None => s.made.push(Made { row, color: app_color(&l.app), app: l.app, picture: l.picture, label, title: l.title, repeat: 1, can_open: l.can_open }),
+                None => s.made.push(Made { row, whole: l.drawn.map(|d| whole(d, w)), color: app_color(&l.app), app: l.app, picture: l.picture, label, title: l.title, repeat: 1, can_open: l.can_open }),
             }
         }
         s.head = looks.first().map(|(_, l)| (l.icon.clone(), steps_label(&looks)));
@@ -590,13 +609,24 @@ impl Steps {
             y += MADE_LEAD;
         }
         for m in &self.made {
-            let r = (x, y, w, m.height());
+            let r = (x, y, m.whole.map_or(w, |s| s.0), m.height());
             let hit = Hit::Open(m.row as u32);
             let can_open = m.can_open && !p.inert;
             if can_open {
                 hits.push((r, hit));
             }
             match &m.picture {
+                Some(file) if m.whole.is_some() => {
+                    if cv.visible(r.0, r.1, r.2, r.3) {
+                        access::add(cv, r, || Info::button(&if m.title.is_empty() { i18n::t("chat.generatedImage").to_string() } else { format!("{}: {}", i18n::t("chat.generatedImage"), m.title) }));
+                        let spec = Spec { w: r.2, h: r.3, scale: cv.scale(), radius: chat::PICTURE_R, fade: Fade::None, look: backdrop::Look::current() };
+                        match (p.picture)(m.row as u64 | (p.inert as u64) << 40, file, &spec) {
+                            Some(b) => b.paint(cv, r),
+                            None => fill_rrect(cv, r.0, r.1, r.2, r.3, chat::PICTURE_R, c("palette.tone")),
+                        }
+                        lite_ui::widgets::highlight(cv, r, chat::PICTURE_R, 0.06, (p.hover)(hit));
+                    }
+                }
                 Some(file) => {
                     let play = Hit::Play(m.row as u32);
                     if can_open {

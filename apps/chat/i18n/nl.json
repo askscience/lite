@@ -97,5 +97,15 @@
   "lite.chat.day.earlier": "Eerder",
   "lite.chat.back": "Terug",
   "lite.chat.delete_chat": "Chat verwijderen",
-  "lite.chat.nothing_found": "Niets gevonden"
+  "lite.chat.nothing_found": "Niets gevonden",
+  "chat.generatedImage": "Gegenereerde afbeelding",
+  "step.renderingImage": "Afbeelding renderen…",
+  "lite.music.fail.key": "De dienst heeft de sleutel niet geaccepteerd.",
+  "lite.music.fail.credit": "Er is geen tegoed meer bij de dienst.",
+  "lite.music.fail.busy": "Te veel verzoeken tegelijk. Probeer het later opnieuw.",
+  "lite.music.fail.refused": "De dienst weigerde: {reason}",
+  "lite.music.fail.unreachable": "De dienst antwoordt niet: {reason}",
+  "lite.music.fail.other": "Het is niet gelukt: {reason}",
+  "lite.chat.image.ask": "Een afbeelding tekenen met {who}? De dienst wordt betaald via je account daar.",
+  "lite.chat.image.ask_price": "Een afbeelding tekenen met {who}? Het kost ongeveer {price}, betaald via je account daar."
 }

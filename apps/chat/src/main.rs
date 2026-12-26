@@ -1698,6 +1698,11 @@ impl Chat {
                 self.layout_peek();
                 self.damage_page(cx);
             }
+            Hit::Open(row) if self.conv.rows.get(row as usize).is_some_and(|r| r.data["drawn"].is_array()) => {
+                if let Some(p) = self.conv.rows.get(row as usize).and_then(|r| r.data["picture"].as_str()) {
+                    lite_core::open::later(p);
+                }
+            }
             Hit::Open(row) => {
                 if let Some(app) = self.conv.rows.get(row as usize).and_then(|r| r.data["app"].as_str()) {
                     open_app(app);
@@ -1829,6 +1834,8 @@ impl Chat {
                     format!("{app} · {}", t("lite.chat.step.working"))
                 }
             }
+            Step::Drawing(p) if *p > 0.0 => format!("{} {:.0}%", t("step.renderingImage"), p * 100.0),
+            Step::Drawing(_) => t("step.renderingImage").to_string(),
             Step::Waiting => t("lite.chat.step.waiting").to_string(),
         }
     }

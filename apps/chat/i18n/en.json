@@ -97,5 +97,15 @@
   "lite.chat.day.earlier": "Earlier",
   "lite.chat.back": "Back",
   "lite.chat.delete_chat": "Delete chat",
-  "lite.chat.nothing_found": "Nothing found"
+  "lite.chat.nothing_found": "Nothing found",
+  "chat.generatedImage": "Generated image",
+  "step.renderingImage": "Rendering image…",
+  "lite.music.fail.key": "The service did not accept the key.",
+  "lite.music.fail.credit": "There is no credit left at the service.",
+  "lite.music.fail.busy": "Too many requests at once. Try again later.",
+  "lite.music.fail.refused": "The service refused: {reason}",
+  "lite.music.fail.unreachable": "The service does not answer: {reason}",
+  "lite.music.fail.other": "It did not work: {reason}",
+  "lite.chat.image.ask": "Draw a picture with {who}? The service is paid from your account there.",
+  "lite.chat.image.ask_price": "Draw a picture with {who}? It costs about {price}, paid from your account there."
 }

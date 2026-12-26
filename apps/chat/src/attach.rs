@@ -72,6 +72,13 @@ pub fn data_url(path: &Path) -> Option<Arc<String>> {
     Some(url)
 }
 
+/// A picture to be changed: as a JPEG no larger than `vision::MAX_SIDE`, with its size.
+pub fn for_change(path: &Path) -> Option<(Vec<u8>, u32, u32)> {
+    let b = jpeg(path)?;
+    let (w, h) = image::io::Reader::with_format(std::io::Cursor::new(&b), image::ImageFormat::Jpeg).into_dimensions().ok()?;
+    Some((b, w, h))
+}
+
 fn jpeg(path: &Path) -> Option<Vec<u8>> {
     if std::fs::metadata(path).ok()?.len() > thumbs::MAX_FILE {
         return None;

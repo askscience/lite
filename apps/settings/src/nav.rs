@@ -227,6 +227,8 @@ pub const INDEX: &[Entry] = &[
     e(Cat::Assistant, "settings.assistant.local.title"),
     e(Cat::Assistant, "lite.settings.music.title"),
     e(Cat::Assistant, "lite.settings.music.who"),
+    e(Cat::Assistant, "settings.section.images"),
+    e(Cat::Assistant, "lite.settings.images.who"),
     ea(Cat::Assistant, "lite.settings.section.tools", "lite.settings.tools.words"),
     ea(Cat::Tools, "lite.settings.tools.add", "lite.settings.tools.words"),
     ea(Cat::Tools, "lite.settings.tools.apps", "lite.settings.tools.words"),

@@ -97,5 +97,15 @@
   "lite.chat.day.earlier": "По-рано",
   "lite.chat.back": "Назад",
   "lite.chat.delete_chat": "Изтрий чата",
-  "lite.chat.nothing_found": "Нищо не е намерено"
+  "lite.chat.nothing_found": "Нищо не е намерено",
+  "chat.generatedImage": "Генерирано изображение",
+  "step.renderingImage": "Рендиране на изображението…",
+  "lite.music.fail.key": "Услугата не прие ключа.",
+  "lite.music.fail.credit": "В услугата няма останал кредит.",
+  "lite.music.fail.busy": "Твърде много заявки наведнъж. Опитайте по-късно.",
+  "lite.music.fail.refused": "Услугата отказа: {reason}",
+  "lite.music.fail.unreachable": "Услугата не отговаря: {reason}",
+  "lite.music.fail.other": "Не се получи: {reason}",
+  "lite.chat.image.ask": "Да се нарисува ли изображение с {who}? Услугата се плаща от вашия акаунт там.",
+  "lite.chat.image.ask_price": "Да се нарисува ли изображение с {who}? Струва около {price} от вашия акаунт там."
 }

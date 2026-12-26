@@ -285,20 +285,6 @@ impl Service for Yue2 {
     }
 }
 
-/// An id, written as text or as a number.
-pub(super) fn id_of(v: &Value) -> Option<String> {
-    match v {
-        Value::String(s) if !s.is_empty() => Some(s.clone()),
-        Value::Number(n) => Some(n.to_string()),
-        _ => None,
-    }
-}
-
-/// Percent-encodes all but letters, digits and `-_.~`.
-pub(super) fn escape(s: &str) -> String {
-    s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
-}
-
 /// The engine on this computer, started for one song. Dropping it stops it.
 pub struct Local {
     engine: PathBuf,

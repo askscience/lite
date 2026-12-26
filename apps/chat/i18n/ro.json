@@ -100,5 +100,15 @@
   "lite.chat.day.earlier": "Mai devreme",
   "lite.chat.back": "Înapoi",
   "lite.chat.delete_chat": "Șterge conversația",
-  "lite.chat.nothing_found": "Nu s-a găsit nimic"
+  "lite.chat.nothing_found": "Nu s-a găsit nimic",
+  "chat.generatedImage": "Imagine generată",
+  "step.renderingImage": "Se randează imaginea…",
+  "lite.music.fail.key": "Serviciul nu a acceptat cheia.",
+  "lite.music.fail.credit": "Nu mai există credit la serviciu.",
+  "lite.music.fail.busy": "Prea multe cereri deodată. Încercați mai târziu.",
+  "lite.music.fail.refused": "Serviciul a refuzat: {reason}",
+  "lite.music.fail.unreachable": "Serviciul nu răspunde: {reason}",
+  "lite.music.fail.other": "Nu a funcționat: {reason}",
+  "lite.chat.image.ask": "Desenez o imagine cu {who}? Serviciul se plătește din contul tău de acolo.",
+  "lite.chat.image.ask_price": "Desenez o imagine cu {who}? Costă aproximativ {price}, din contul tău de acolo."
 }

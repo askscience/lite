@@ -16,8 +16,8 @@ use std::time::Duration;
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-use super::yue2::{escape, id_of};
 use super::*;
+use crate::http;
 
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -328,7 +328,7 @@ impl Service for Custom {
                     }))
                 })
                 .collect();
-            let (kind, b) = super::services::form(&fields);
+            let (kind, b) = crate::service::form(&fields);
             self.ask(method, &url, &s.headers, Some((&kind, &b)), LONG, &[])?
         } else {
             let b = s.json.as_ref().and_then(|j| self.fill(j, r)).map(|v| v.to_string());

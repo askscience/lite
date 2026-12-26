@@ -20,7 +20,7 @@
 //!
 //! `lite-settings [open|close|toggle] [CATEGORY]` controls the window;
 //! `lite-settings tailscale [PORT[:HTTPS_PORT][/PATH]]`, `assistant`,
-//! `music` (who writes AI songs), `voice` open those pages. `lite-settings --tailscale-daemon` and
+//! `music` (who writes AI songs), `images` (who draws), `voice` open those pages. `lite-settings --tailscale-daemon` and
 //! `--ollama-daemon` are supervisors, not windows. With no argument (the
 //! session starts it so) it waits for a message with no window.
 
@@ -1677,6 +1677,13 @@ impl App for SettingsApp {
                 self.v.reveal = Some("lite.settings.music.title");
                 self.mark(cx);
             }
+            // Who draws pictures (the chat asks for it).
+            "images" => {
+                self.open(cx);
+                self.select(cx, Cat::Assistant);
+                self.v.reveal = Some("settings.section.images");
+                self.mark(cx);
+            }
             // The desktop's menu: which wallpaper.
             "background" => {
                 self.open(cx);
@@ -1885,9 +1892,9 @@ fn main() {
     }
     // The command for a running copy: `open [CAT]`, `assistant`, `tailscale [TARGET]`...
     let msg = args.join(" ").trim().to_string();
-    let known = matches!(arg, None | Some("open" | "close" | "toggle" | "assistant" | "music" | "voice" | "tools" | "background" | "tailscale" | "debug"));
+    let known = matches!(arg, None | Some("open" | "close" | "toggle" | "assistant" | "music" | "images" | "voice" | "tools" | "background" | "tailscale" | "debug"));
     if !known {
-        eprintln!("usage: {APP} [open|close|toggle] [{}] | assistant | tools | music | voice | background | index | tailscale [PORT[:HTTPS_PORT][/PATH]]", CATS.map(|c| c.id()).join("|"));
+        eprintln!("usage: {APP} [open|close|toggle] [{}] | assistant | tools | music | images | voice | background | index | tailscale [PORT[:HTTPS_PORT][/PATH]]", CATS.map(|c| c.id()).join("|"));
         std::process::exit(2);
     }
     if !msg.is_empty() && bus::send(APP, &msg) {

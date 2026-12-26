@@ -1,0 +1,12 @@
+# stable-diffusion.cpp built for one C library: BASE is Debian 13 (where LiteAura's
+# was built; Debian 12's shader compiler does not know cooperative matrices) or Alpine (musl).
+ARG BASE
+FROM ${BASE}
+ARG COMMIT
+RUN if command -v apk >/dev/null; then \
+        apk add --no-cache git cmake samurai g++ linux-headers vulkan-headers vulkan-loader-dev shaderc spirv-headers patchelf; \
+    else \
+        apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates git cmake ninja-build g++ libvulkan-dev glslc spirv-headers patchelf; \
+    fi
+RUN git init -q /src && cd /src && git remote add origin https://github.com/leejet/stable-diffusion.cpp \
+    && git fetch -q --depth 1 origin "$COMMIT" && git checkout -q FETCH_HEAD && git submodule update -q --init --recursive --depth 1

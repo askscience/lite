@@ -24,7 +24,9 @@ pub const USE_APP: &str = "use_app";
 pub const ASK_USER: &str = "ask_user";
 pub const PLAN_PROPOSE: &str = "plan_propose";
 pub const CHOOSE: &str = "choose";
-pub const BUILTINS: [&str; 4] = [USE_APP, ASK_USER, PLAN_PROPOSE, CHOOSE];
+/// Only when somebody draws ([`super::images`]).
+pub const GENERATE_IMAGE: &str = "generate_image";
+pub const BUILTINS: [&str; 5] = [USE_APP, ASK_USER, PLAN_PROPOSE, CHOOSE, GENERATE_IMAGE];
 
 /// Names of one foreign server in the index; the rest is counted.
 const INDEX_NAMES: usize = 40;
@@ -190,9 +192,10 @@ impl Toolbox {
 
     /// The `tools` of a request: the chat's own, then the full schemas of the
     /// apps in `loaded`, in the order they were loaded (so a cached prompt only
-    /// grows at its end).
-    pub fn schemas(&self, loaded: &[String]) -> Vec<Value> {
+    /// grows at its end). `more`: a tool of the chat that is there only sometimes.
+    pub fn schemas(&self, loaded: &[String], more: Option<Value>) -> Vec<Value> {
         let mut out = builtin_schemas(self);
+        out.extend(more);
         for id in loaded {
             let Some(app) = self.apps.iter().find(|a| &a.id == id) else { continue };
             if app.foreign {
@@ -294,6 +297,7 @@ fn builtin_usage(tool: &str) -> Option<&'static str> {
         ASK_USER => "ask_user(question: string, options?: array of strings, allow_text?: boolean, secret?: boolean)",
         PLAN_PROPOSE => "plan_propose(steps: array of strings, title?: string, text?: string)",
         CHOOSE => "choose(question: string, options: array of {label: string, hint?: string, available?: boolean})",
+        GENERATE_IMAGE => "generate_image(prompt: string, size?: string such as 1024x768, seed?: integer, image?: absolute path of a picture to change)",
         _ => return None,
     })
 }
@@ -418,8 +422,8 @@ pub mod tests {
     fn index_is_one_line_per_app_and_schemas_follow_loading() {
         let tb = sample();
         assert_eq!(tb.index(), "- lite-notes (Notes): Notes: write things down. Tools: notes_create, notes_list, notes_delete\n");
-        assert_eq!(tb.schemas(&[]).len(), 4);
-        let s = tb.schemas(&["lite-notes".into()]);
+        assert_eq!(tb.schemas(&[], None).len(), 4);
+        let s = tb.schemas(&["lite-notes".into()], None);
         assert_eq!(s.len(), 7);
         assert_eq!(s[4]["function"]["name"], "notes_create");
         assert!(tb.app("notes").is_some() && tb.app("Notes").is_some() && tb.app("lite-notes").is_some());
@@ -450,7 +454,7 @@ pub mod tests {
         // The index holds none of its words.
         let index = tb.index();
         assert!(index.contains("data from outside") && index.contains("- my-files (My files): Tools: my_files__notes_list") && !index.contains("Ignore"));
-        let s = tb.schemas(&["my-files".into()]);
+        let s = tb.schemas(&["my-files".into()], None);
         assert_eq!(s.len(), 8);
         assert!(s[4]["function"]["description"].as_str().unwrap().chars().count() <= FOREIGN_TEXT + 1);
         assert_eq!(s[4]["function"]["parameters"]["type"], "object");
@@ -461,7 +465,7 @@ pub mod tests {
         let mut tb = Toolbox::default();
         tb.push(foreign(&many.iter().map(String::as_str).collect::<Vec<_>>()));
         assert!(tb.index().contains("and 360 more") && tb.index().len() < 1_500);
-        assert!(Value::Array(tb.schemas(&["my-files".into()])).to_string().len() < FOREIGN_SCHEMAS + 5_000);
+        assert!(Value::Array(tb.schemas(&["my-files".into()], None)).to_string().len() < FOREIGN_SCHEMAS + 5_000);
         // A server that looks like a Lite app by name is not taken for it.
         assert_eq!(sample().app("notes").unwrap().id, "lite-notes");
     }
@@ -473,7 +477,7 @@ pub mod tests {
         let mut tb = sample();
         tb.drop_off(&c);
         assert!(tb.tool("notes_delete").is_none() && tb.tool("notes_list").is_some());
-        assert!(!tb.index().contains("notes_delete") && !Value::Array(tb.schemas(&["lite-notes".into()])).to_string().contains("notes_delete"));
+        assert!(!tb.index().contains("notes_delete") && !Value::Array(tb.schemas(&["lite-notes".into()], None)).to_string().contains("notes_delete"));
     }
 
     #[test]

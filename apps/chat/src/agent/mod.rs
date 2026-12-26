@@ -6,6 +6,7 @@
 //! answers (approvals, ask cards) on a [`Ctl`] channel.
 
 pub mod context;
+mod images;
 pub mod parse;
 pub mod prompt;
 pub mod sees;
@@ -44,6 +45,8 @@ pub enum Step {
     Writing(usize),
     /// A tool of an app runs (`app` is its name in the user's language).
     Tool { app: String, tool: String },
+    /// A picture is being drawn: how far, 0 when nobody says.
+    Drawing(f32),
     /// Waiting for the user's approval or answer.
     Waiting,
 }
@@ -286,6 +289,12 @@ struct Turn<'a> {
     asked_aloud: bool,
     /// The call that runs now was agreed to aloud.
     consented: bool,
+    /// Who draws pictures, when somebody is chosen and ready.
+    draws: Option<lite_ai::image::Setup>,
+    /// The files put in this chat and the pictures drawn in it.
+    shown: std::collections::HashSet<PathBuf>,
+    /// Keeps the local server of the model from being stopped for idleness.
+    busy: Option<lite_ai::launch::Busy>,
 }
 
 /// Runs one turn to its end and sends [`Ev::Done`]. Afterwards, on the same
@@ -318,6 +327,9 @@ pub fn run(mut inp: TurnInput, out: Outbox, ctl: Receiver<Ctl>, cancel: Cancel, 
         parked: None,
         asked_aloud: false,
         consented: false,
+        draws: None,
+        shown: Default::default(),
+        busy: None,
     };
     t.load_tools();
     let end = t.turn();
@@ -440,6 +452,8 @@ impl Turn<'_> {
     fn turn(&mut self) -> TurnEnd {
         let mut log = std::mem::take(&mut self.inp.log);
         let turn_start = log.len();
+        self.shown = log.iter().flat_map(crate::attach::paths).chain(self.inp.files.iter().cloned()).collect();
+        self.load_drawer();
         let mut question = prompt::user_message(&self.inp.context, &self.inp.text);
         if self.inp.voice {
             question = format!("{}\n\n{question}", prompt::VOICE_STYLE);
@@ -483,14 +497,10 @@ impl Turn<'_> {
         // A server on this machine that Lite starts when asked (lite_ai::launch):
         // started now if it is down, and not stopped for idleness while the
         // turn runs. A remote service is none of this.
-        let _busy = match lite_ai::launch::before_request(&lite_ai::Config::load(), &self.inp.ep.base, &self.inp.ep.model) {
-            Ok(b) => b,
-            Err(e) => {
-                error = Some(e);
-                iteration = MAX_STEPS;
-                None
-            }
-        };
+        if let Err(e) = self.keep_server() {
+            error = Some(e);
+            iteration = MAX_STEPS;
+        }
         while iteration < MAX_STEPS {
             iteration += 1;
             if self.cancel.is_cancelled() {
@@ -657,6 +667,12 @@ impl Turn<'_> {
         }
     }
 
+    /// Starts the model's local server if it is down, and holds it.
+    fn keep_server(&mut self) -> Result<(), String> {
+        self.busy = lite_ai::launch::before_request(&lite_ai::Config::load(), &self.inp.ep.base, &self.inp.ep.model)?;
+        Ok(())
+    }
+
     fn has_steering(&self) -> bool {
         self.steer.lock().is_ok_and(|q| !q.is_empty())
     }
@@ -670,6 +686,7 @@ impl Turn<'_> {
             return;
         }
         for t in &taken {
+            self.shown.extend(t.files.iter().cloned());
             let mut m = msg("user", prompt::steering(&t.text));
             if !t.files.is_empty() {
                 m["content"] = json!(format!("{}\n\n{}", prompt::steering(&t.text), crate::attach::note(&t.files)));
@@ -682,7 +699,7 @@ impl Turn<'_> {
 
     /// The messages of a request: the system prompt and the log, fitted.
     fn messages(&mut self, log: &[Value], turn_start: usize) -> Vec<Value> {
-        let system = prompt::system(&self.inp.name, &self.tb.index(), &self.inp.summary);
+        let system = prompt::system(&self.inp.name, &self.tb.index(), images::rule(self.draws.as_ref()), &self.inp.summary);
         let think = self.inp.think != Think::Off && self.extras;
         let mut ms = Vec::with_capacity(log.len() + 1);
         ms.push(msg("system", system));
@@ -703,7 +720,7 @@ impl Turn<'_> {
     /// One request, streamed. `Err(None)`: stopped; `Err(Some(msg))`: failed.
     fn ask(&mut self, log: &[Value], turn_start: usize, with_tools: bool, tool_choice: Option<&str>) -> Result<Answer, Option<String>> {
         let fitted = self.messages(log, turn_start);
-        let tools = if with_tools { self.tb.schemas(&self.inp.apps) } else { Vec::new() };
+        let tools = if with_tools { self.tb.schemas(&self.inp.apps, self.draws.as_ref().map(images::schema)) } else { Vec::new() };
         if self.see.is_none() && fitted.iter().any(|m| crate::attach::paths(m).iter().any(|p| crate::attach::is_picture(p))) {
             self.see = Some(sees::of(&self.inp.ep, self.cancel));
         }
@@ -904,6 +921,7 @@ impl Turn<'_> {
             tools::ASK_USER => self.builtin_question(args),
             tools::PLAN_PROPOSE => self.builtin_plan(args),
             tools::CHOOSE => self.builtin_choice(args),
+            tools::GENERATE_IMAGE => self.draw(args),
             _ => self.app_call(name, args),
         }
     }

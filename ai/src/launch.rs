@@ -274,6 +274,29 @@ pub fn stop_now(cfg: &Config, base: &str) {
     }
 }
 
+/// Frees the memory local chat models hold, so something else can use the card: Ollama
+/// unloads its models, the server at `base` stops if Lite can start it again. Each comes back
+/// with its next request. Nothing of the caller may be under way there. Waits until `enough`,
+/// for a while.
+pub fn make_room(cfg: &Config, base: &str, enough: &dyn Fn() -> bool) {
+    if enough() {
+        return;
+    }
+    let ollama = cfg.ollama_url.trim_end_matches('/');
+    for m in ollama::loaded(ollama) {
+        ollama::unload(ollama, &m);
+    }
+    if !base.starts_with(ollama) {
+        stop_now(cfg, base);
+    }
+    for _ in 0..60 {
+        if enough() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+}
+
 fn idle(cfg: &Config) -> Option<Duration> {
     (cfg.idle_minutes > 0).then(|| Duration::from_secs(cfg.idle_minutes as u64 * 60))
 }
