@@ -91,6 +91,11 @@ fn a_crash_is_heard_as_the_plain_sound() {
         assert!(!p.process(&mut l, &mut r, None, Place::default(), PATIENCE));
     }
     assert!(t.elapsed() < Duration::from_millis(50));
+    // The system may take its time to end it (a core dump).
+    let t = Instant::now();
+    while g.is_alive() && t.elapsed() < Duration::from_secs(10) {
+        std::thread::sleep(Duration::from_millis(5));
+    }
     assert!(!g.is_alive());
     assert!(g.state().is_none());
 }
