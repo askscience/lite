@@ -31,6 +31,7 @@ pub const FULL: f64 = 0.8;
 fn effect_units(kind: &str) -> f64 {
     match kind {
         "distortion" => 0.30,
+        k if crate::plug::is(k) => 0.30,
         "reverb" => 0.25,
         "convolution" => 0.35,
         "chorus" => 0.09,

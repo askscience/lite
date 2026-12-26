@@ -11,6 +11,7 @@ path = "src/lib.rs"
 
 [dependencies]
 libc = "0.2"
+lite-studio-host = { path = "../host", version = "0.1.0" }
 # FLAC written in Rust, as lite-recorder does; MIDI files.
 flacenc = { version = "0.5", default-features = false }
 midly = { version = "0.5", default-features = false, features = ["std", "alloc"] }

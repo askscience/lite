@@ -1179,11 +1179,15 @@ pub enum Effect {
     Gate(Gate),
     DeEsser(DeEsser),
     Convolution(Box<Convolution>),
+    Plugin(Box<crate::plug::Plug>),
 }
 
 impl Effect {
     /// An effect as a project has it, with the file it may need.
     pub fn build(e: &crate::engine::EffectConfig, sr: f64) -> Result<Effect, String> {
+        if crate::plug::is(&e.kind) {
+            return Ok(Effect::Plugin(Box::new(crate::plug::Plug::build(e, clamp_sr(sr)))));
+        }
         let kind = EffectKind::from_name(&e.kind).ok_or_else(|| format!("unknown effect `{}` (one of {})", e.kind, crate::fx::EFFECT_KINDS.join(", ")))?;
         if kind == EffectKind::Convolution {
             let sr = clamp_sr(sr);
@@ -1255,6 +1259,7 @@ impl Effect {
             Effect::Gate(_) => "gate",
             Effect::DeEsser(_) => "deesser",
             Effect::Convolution(_) => "convolution",
+            Effect::Plugin(_) => "plugin",
         }
     }
 
@@ -1272,8 +1277,8 @@ impl Effect {
             Effect::Bitcrush(b) => b.set_sample_rate(sr),
             Effect::Gate(g) => g.set_sample_rate(sr),
             Effect::DeEsser(d) => d.set_sample_rate(sr),
-            // Its response is made for one rate.
-            Effect::Convolution(_) => {}
+            // Made for one rate.
+            Effect::Convolution(_) | Effect::Plugin(_) => {}
         }
     }
 
@@ -1292,6 +1297,7 @@ impl Effect {
             },
             Effect::Filter(f) => f.set_param(key, val),
             Effect::Eq(e) => e.set_param(key, val),
+            Effect::Plugin(p) => p.set_param(key, val),
             Effect::Compressor(c) => c.set_param(key, val),
             Effect::Delay(d) => match key {
                 "time" | "delay_time" => d.time_ms = val,
@@ -1366,6 +1372,8 @@ impl Effect {
             Effect::Filter(f) => f.tail_seconds(),
             Effect::Phaser(_) => 0.1,
             Effect::Convolution(c) => c.tail_seconds(),
+            // It may be a reverb: nobody knows from here.
+            Effect::Plugin(_) => 4.0,
             _ => 0.05,
         }
     }
@@ -1390,6 +1398,7 @@ impl Effect {
             Effect::Gate(g) => g.reset(),
             Effect::DeEsser(d) => d.reset(),
             Effect::Convolution(c) => c.reset(),
+            Effect::Plugin(p) => p.reset(),
         }
     }
 
@@ -1404,6 +1413,7 @@ impl Effect {
             Effect::Distortion(d) => each(l, r, |x, y| d.tick(x, y)),
             Effect::Filter(f) => each(l, r, |x, y| f.tick(x, y)),
             Effect::Eq(e) => each(l, r, |x, y| e.tick(x, y)),
+            Effect::Plugin(p) => p.process(l, r, None),
             Effect::Compressor(c) => each(l, r, |x, y| c.tick(x, y)),
             Effect::Delay(d) => each(l, r, |x, y| d.tick(x, y)),
             Effect::Reverb(rv) => rv.process(l, r),
@@ -1423,6 +1433,7 @@ impl Effect {
         match self {
             Effect::Compressor(c) => all.for_each(|((x, y), (kl, kr))| (*x, *y) = c.c.tick_keyed(*x, *y, *kl, *kr)),
             Effect::Gate(g) => all.for_each(|((x, y), (kl, kr))| (*x, *y) = g.tick_keyed(*x, *y, *kl, *kr)),
+            Effect::Plugin(p) => p.process(l, r, Some((kl, kr))),
             _ => self.process(l, r),
         }
     }
@@ -1442,6 +1453,8 @@ impl Effect {
             Effect::Gate(g) => g.tick_keyed(l, r, l, r),
             Effect::DeEsser(d) => d.tick(l, r),
             Effect::Convolution(c) => c.tick(l, r),
+            // Never on a voice, where sound goes frame by frame.
+            Effect::Plugin(_) => (l, r),
         }
     }
 }

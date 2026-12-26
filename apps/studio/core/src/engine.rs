@@ -123,6 +123,9 @@ pub struct EffectConfig {
     /// Files home.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub file: Option<String>,
+    /// What a plug-in keeps, as it wrote it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
 }
 
 fn default_fx_kind() -> String {
@@ -131,7 +134,7 @@ fn default_fx_kind() -> String {
 
 impl Default for EffectConfig {
     fn default() -> Self {
-        Self { kind: "distortion".into(), params: HashMap::new(), bypass: false, side: None, file: None }
+        Self { kind: "distortion".into(), params: HashMap::new(), bypass: false, side: None, file: None, state: None }
     }
 }
 
@@ -2021,7 +2024,7 @@ pub fn parse_arrangement(value: &serde_json::Value) -> Result<Arrangement, Strin
             return Err(format!("unknown modulator `{}` (one of {})", m.kind, mods::KINDS.join(", ")));
         }
         for e in &track.fx {
-            if EffectKind::from_name(&e.kind).is_none() {
+            if EffectKind::from_name(&e.kind).is_none() && !crate::plug::is(&e.kind) {
                 return Err(format!("unknown effect `{}` (one of {})", e.kind, crate::fx::EFFECT_KINDS.join(", ")));
             }
         }
@@ -2033,7 +2036,7 @@ pub fn parse_arrangement(value: &serde_json::Value) -> Result<Arrangement, Strin
         return Err("too many master effects (max 8)".into());
     }
     for e in &a.master_fx {
-        if EffectKind::from_name(&e.kind).is_none() {
+        if EffectKind::from_name(&e.kind).is_none() && !crate::plug::is(&e.kind) {
             return Err(format!("unknown effect `{}` (one of {})", e.kind, crate::fx::EFFECT_KINDS.join(", ")));
         }
     }

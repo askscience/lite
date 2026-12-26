@@ -4577,6 +4577,7 @@ dependencies = [
  "libc",
  "lite-audio",
  "lite-compat",
+ "lite-studio-host",
  "midly",
  "rustfft",
  "rustysynth",

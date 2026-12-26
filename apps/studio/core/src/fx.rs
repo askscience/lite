@@ -120,13 +120,13 @@ pub fn param_defs(kind: &str) -> &'static [ParamDef] {
         "gate" => GATE,
         "deesser" => DEESSER,
         "convolution" => CONVOLUTION,
-        _ => &[],
+        k => crate::plug::defs(k),
     }
 }
 
 /// Whether an effect can follow another track's sound (a sidechain).
 pub fn listens(kind: &str) -> bool {
-    matches!(kind, "compressor" | "gate")
+    matches!(kind, "compressor" | "gate") || crate::plug::known(kind).is_some_and(|k| k.about.side)
 }
 
 /// Whether a parameter is part of how an effect is made: it cannot move while
@@ -137,6 +137,10 @@ pub fn is_built(kind: &str, key: &str) -> bool {
 
 /// Default parameter map for an effect kind.
 pub fn defaults(kind: &str) -> HashMap<String, f64> {
+    // A plug-in knows its own: a project has only what was turned.
+    if crate::plug::is(kind) {
+        return HashMap::new();
+    }
     param_defs(kind).iter().map(|d| (d.key.to_string(), d.default)).collect()
 }
 
@@ -155,6 +159,7 @@ pub fn label(kind: &str) -> &'static str {
         "gate" => "Gate",
         "deesser" => "De-esser",
         "convolution" => "Convolution",
+        k if crate::plug::is(k) => crate::plug::label(k),
         _ => "Effect",
     }
 }

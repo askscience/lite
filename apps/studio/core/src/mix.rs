@@ -227,7 +227,7 @@ fn render_track_stem(
     }
 
     // Track inserts, with `fx.<j>.<key>` automation at control rate.
-    let mut chain = Chain::new(if dry { &[] } else { &t.fx }, &t.automation.lanes, sr)?;
+    let mut chain = Chain::new(if dry { &[] } else { &t.fx }, &t.automation.lanes, sr)?.at(a.bpm).written();
     if !chain.is_empty() {
         for (b, (bl, br)) in l.chunks_mut(BLOCK).zip(r.chunks_mut(BLOCK)).enumerate() {
             chain.process((b * BLOCK) as f64 / spb, bl, br);
@@ -467,13 +467,13 @@ pub fn render_mix(a: &Arrangement, resolver: &dyn AudioResolver, opts: &MixOptio
         faders: Vec::with_capacity(jobs.len()),
         bay,
         returns: Returns::new(a, sr),
-        master: Master::new(a, sr)?,
+        master: Master::new(a, sr)?.written(),
     };
     for i in desk.bay.order().iter().copied().filter(|i| runs[*i] && jobs[*i].stem.is_some()) {
         let t = jobs[i].track;
         let mut f = Fader::new(t, effective_sends(a, t), open[i], 0.0, spb, sr);
         f.mixed = desk.bay.is_mixed(i);
-        let chain = if t.kind == BUS || dry[i] { Some(Chain::of(t, sr)?) } else { None };
+        let chain = if t.kind == BUS || dry[i] { Some(Chain::of(t, sr)?.at(a.bpm).written()) } else { None };
         desk.faders.push((i, f, chain));
     }
     for (_, f, _) in desk.faders.iter().filter(|(i, ..)| open[*i]) {

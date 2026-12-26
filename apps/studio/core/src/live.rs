@@ -331,7 +331,7 @@ impl Mixer {
             let (rl, dl) = fader.lanes.feeds();
             m.returns.reverb_on |= sends.reverb > 0.0 || rl;
             m.returns.delay_on |= sends.delay > 0.0 || dl;
-            let mut strip = Strip::new(Chain::of(t, sr)?, fader);
+            let mut strip = Strip::new(Chain::of(t, sr)?.at(a.bpm), fader);
             strip.heard = m.bay.is_heard(m.strips.len());
             if let Some(stem) = s.tracks.and_then(|f| f(m.strips.len())) {
                 let mut p = ClipPlayer::recorded(stem, &crate::engine::ArrangementClip::default(), bpm, sr);
@@ -1429,8 +1429,9 @@ impl LiveEngine {
             let (mut a, mut b) = ([0.0; BLOCK], [0.0; BLOCK]);
             a[..n].copy_from_slice(l);
             b[..n].copy_from_slice(r);
-            next.process(0.0, &mut a[..n], &mut b[..n]);
-            self.master.chain.process(0.0, l, r);
+            let beat = self.master.beat(master_pos);
+            next.process(beat, &mut a[..n], &mut b[..n]);
+            self.master.chain.process(beat, l, r);
             for i in 0..n {
                 let t = ((*done + i as u32) as f32 / FADE as f32).min(1.0);
                 l[i] += (a[i] - l[i]) * t;

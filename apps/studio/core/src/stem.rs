@@ -317,7 +317,7 @@ impl TrackRecipe {
                 }
             });
         }
-        Ok(TrackPlayer { clips, chain: Chain::new(&self.track.fx, &self.track.automation.lanes, self.sr)?, spb: self.sr * 60.0 / self.bpm, pos: 0, end: self.end, silent: 0, sr: self.sr })
+        Ok(TrackPlayer { clips, chain: Chain::new(&self.track.fx, &self.track.automation.lanes, self.sr)?.at(self.bpm).written(), spb: self.sr * 60.0 / self.bpm, pos: 0, end: self.end, silent: 0, sr: self.sr })
     }
 }
 

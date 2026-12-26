@@ -1386,7 +1386,7 @@ impl Studio {
                     None => self.say(cx, t("plugin.studio.toast.selectClipFirst"), true),
                     Some(n) if n >= edit::MAX_FX => self.say(cx, t("plugin.studio.toast.maxFx8"), true),
                     _ => {
-                        self.with_voice(|v| v.fx.push(EffectConfig { kind: k.into(), params: lite_studio_core::fx::defaults(k), bypass: false, side: None, file: None }));
+                        self.with_voice(|v| v.fx.push(EffectConfig { kind: k.into(), params: lite_studio_core::fx::defaults(k), bypass: false, side: None, file: None, state: None }));
                         self.changed(cx);
                     }
                 }

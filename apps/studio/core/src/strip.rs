@@ -8,6 +8,7 @@
 //! [`BLOCK`] on the timeline (automation is read there), except the fader,
 //! which reads its lanes per sample.
 
+use lite_studio_host::Place;
 use std::collections::HashMap;
 
 use crate::dsp::delay::StereoDelay;
@@ -106,11 +107,14 @@ struct FxLane {
 }
 
 /// An insert chain (a track's or the master's) with its `fx.<j>.<key>` lanes.
+#[derive(Default)]
 pub struct Chain {
     /// The effects that are not bypassed, with their place in the list.
     fx: Vec<(usize, Effect)>,
     lanes: Vec<FxLane>,
     ears: Ears,
+    /// Beats per minute, for the plug-ins.
+    tempo: f64,
 }
 
 impl Chain {
@@ -139,7 +143,28 @@ impl Chain {
                 Some(FxLane { slot, key: key.to_string(), points: ln.points.clone(), mods: ln.mods.clone(), base, span: Span::of(d) })
             })
             .collect();
-        Ok(Chain { fx, lanes, ears: Ears::default() })
+        Ok(Chain { fx, lanes, ears: Ears::default(), tempo: 120.0 })
+    }
+
+    /// At this tempo.
+    pub fn at(mut self, bpm: f64) -> Chain {
+        self.tempo = bpm;
+        self
+    }
+
+    /// For a sound that goes to a file: no plug-in is left behind.
+    pub fn written(mut self) -> Chain {
+        for (_, e) in &mut self.fx {
+            if let Effect::Plugin(p) = e {
+                p.written();
+            }
+        }
+        self
+    }
+
+    /// Frames its sound comes late.
+    pub fn latency(&self) -> u32 {
+        self.fx.iter().map(|(_, e)| if let Effect::Plugin(p) = e { p.latency() } else { 0 }).sum()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -176,6 +201,11 @@ impl Chain {
 
     /// The lanes' values at `beat`.
     fn moved(&mut self, beat: f64) {
+        for (_, e) in &mut self.fx {
+            if let Effect::Plugin(p) = e {
+                p.place = Place { playing: true, tempo: self.tempo, beat };
+            }
+        }
         for ln in &self.lanes {
             let mut v = envelope_at(&ln.points, beat, ln.base);
             if !ln.mods.is_empty() {
@@ -769,7 +799,7 @@ impl Master {
         glue.set_sample_rate(sr);
         glue.knee_db = 8.0;
         let mut m = Master {
-            chain: Box::new(Chain::new(&a.master_fx, &[], sr)?),
+            chain: Box::new(Chain::new(&a.master_fx, &[], sr)?.at(a.bpm)),
             lanes: Box::new(MasterLanes::of(a)),
             bus: MasterBus::new(sr, oversample),
             master: 1.0,
@@ -821,6 +851,17 @@ impl Master {
     }
 
     /// Everything up to (not including) the limiter.
+    /// The beat of a frame, on the grid of blocks.
+    pub fn beat(&self, start: u64) -> f64 {
+        grid(start) as f64 / self.spb
+    }
+
+    /// For a sound that goes to a file.
+    pub fn written(mut self) -> Master {
+        self.chain = Box::new(std::mem::take(&mut *self.chain).written());
+        self
+    }
+
     pub fn pre(&mut self, start: u64, l: &mut [f32], r: &mut [f32]) {
         self.chain.process(grid(start) as f64 / self.spb, l, r);
         self.pre_bus(start, l, r);

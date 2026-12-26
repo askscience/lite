@@ -923,6 +923,7 @@ impl Builder {
     /// to their recordings when those are far enough ahead.
     fn tick(&mut self) {
         self.refresh();
+        crate::plug::tidy();
         let now = Instant::now();
         let dt = now.duration_since(self.ticked).as_secs_f64();
         self.ticked = now;
@@ -1418,7 +1419,7 @@ impl Builder {
             Job::Chain { track } => {
                 let since = c.begin();
                 let arr = lock(&c.project).arr.clone();
-                let chain = arr.tracks.get(track).map(|t| Chain::of(t, sr)).transpose();
+                let chain = arr.tracks.get(track).map(|t| Ok::<_, String>(Chain::of(t, sr)?.at(arr.bpm))).transpose();
                 let e = chain.as_ref().err().cloned();
                 c.finish(since, Deck::Arranger, chain.ok().flatten().map(|ch| Cmd::Chain { track: track as u8, chain: Box::new(ch) }));
                 return e.map_or(Ok(()), Err);
@@ -1426,7 +1427,7 @@ impl Builder {
             Job::MasterChain => {
                 let since = c.begin();
                 let arr = lock(&c.project).arr.clone();
-                let chain = Chain::new(&arr.master_fx, &[], sr);
+                let chain = Chain::new(&arr.master_fx, &[], sr).map(|c| c.at(arr.bpm));
                 let e = chain.as_ref().err().cloned();
                 c.finish(since, Deck::Arranger, chain.ok().map(|ch| Cmd::MasterChain(Box::new(ch))));
                 return e.map_or(Ok(()), Err);
@@ -2225,7 +2226,7 @@ fn chain_moves(a: &[EffectConfig], b: &[EffectConfig]) -> Option<Vec<(u8, Key, f
     }
     let mut out = Vec::new();
     for (i, (x, y)) in a.iter().zip(b).enumerate() {
-        if x.kind != y.kind || x.bypass != y.bypass || x.side != y.side || x.file != y.file {
+        if x.kind != y.kind || x.bypass != y.bypass || x.side != y.side || x.file != y.file || x.state != y.state {
             return None;
         }
         if x.params == y.params {
