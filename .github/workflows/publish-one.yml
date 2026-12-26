@@ -380,10 +380,9 @@ jobs:
           python3 scripts/release/one-app.py $tags --published work/base | tee work/plan.env
           only=$(sed -n 's/^only=//p' work/plan.env)
           release=$(sed -n 's/^release=//p' work/plan.env)
-          per_distro=
-          case $KIND in browser|games) per_distro="--format $FORMAT" ;; esac
+          # The format is always said: a package that exists in some of them only is left out of the others.
           # shellcheck disable=SC2086
-          python3 scripts/release/nfpm-configs.py --dist dist --out "$PWD/work/nfpm" --only $only $per_distro \
+          python3 scripts/release/nfpm-configs.py --dist dist --out "$PWD/work/nfpm" --only $only --format "$FORMAT" \
             ${release:+--release "$release"} ${{ matrix.cpu && format('--cpu {0}', matrix.cpu) || '' }}
 
       # Only the key this format needs, in a folder deleted right after use.
