@@ -1180,6 +1180,8 @@ dial::paint(cv, &mut text, r, &d, "Brightness", "+30", hover);   // r is dial::W
 
 `dial::paint_sized` draws the same knob at another size (a mixer strip, a
 device panel); `dial::paint` is that at the default size.
+`dial::paint_colored` takes a color of its own in place of the accent, to tell
+families of knobs apart (Studio's effects).
 
 ### timeline, stepgrid, pianoroll and fader
 
