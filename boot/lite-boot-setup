@@ -1,0 +1,28 @@
+#!/bin/sh
+# Puts Lite's boot menu theme and splash to use on this system (docs/boot.md). The lite-boot package runs it
+# at every install and update; running it again by hand does no harm.
+#
+# The theme goes under /boot/grub, where GRUB can read it before any other disk is open. Whether GRUB uses it
+# is said in /etc/default/grub.d/lite.cfg, which lite-installer writes. The splash is chosen once: a theme
+# picked later stays.
+set -eu
+FROM=/usr/share/lite/boot/grub
+TO=/boot/grub/themes/lite
+if [ -d /boot/grub ] && [ -d "$FROM" ]; then
+    # Beside the one in use, then in its place: a menu is never left with half a theme.
+    rm -rf "$TO.new"
+    mkdir -p "$TO.new"
+    cp -r "$FROM/." "$TO.new/"
+    rm -rf "$TO"
+    mv "$TO.new" "$TO"
+fi
+DONE=/var/lib/lite-boot/splash-chosen
+if [ ! -e "$DONE" ] && command -v plymouth-set-default-theme >/dev/null 2>&1; then
+    plymouth-set-default-theme lite
+    mkdir -p "${DONE%/*}"
+    : > "$DONE"
+fi
+# The splash travels in the kernel's first files.
+if [ "$(plymouth-set-default-theme 2>/dev/null || true)" = lite ] && command -v update-initramfs >/dev/null 2>&1; then
+    update-initramfs -u -k all
+fi

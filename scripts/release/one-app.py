@@ -11,7 +11,7 @@ apps/ is a package like the others.
 
 With the published site it also prints `only=`, the packages to build: the app,
 and lite-desktop too (`release=` its new packaging revision) when the app was
-never published, so installed systems get it.
+never published, so installed systems get it; and lite-core when its version is new.
 """
 
 import argparse
@@ -23,7 +23,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 # How the packages that are not plain static programs are built.
 KINDS = {"lite-browser": "browser", "lite-happywalk": "games", "lite-oorbit": "games", "lite-voice": "voice"}
-FOLDERS = {"lite-voice": "voice/Cargo.toml", "lite-ui": "ui/Cargo.toml", "lite-session": "session/VERSION.toml", "lite-icons": "icons/VERSION.toml"}
+FOLDERS = {"lite-voice": "voice/Cargo.toml", "lite-ui": "ui/Cargo.toml", "lite-session": "session/VERSION.toml", "lite-icons": "icons/VERSION.toml",
+           "lite-boot": "boot/VERSION.toml", "lite-t2": "t2/VERSION.toml"}
 
 
 def toml(path):
@@ -59,6 +60,8 @@ def one(tag, packages):
     app, version = m.groups()
     if app == "lite-desktop":
         sys.exit("lite-desktop is the whole release: tag v<version>")
+    if app == "lite-core":
+        sys.exit("lite-core goes out by itself with the next package, once its version is raised")
     if packages.get(app, {}).get("hold"):
         sys.exit(f"{app} is on hold in packaging/packages.toml")
     path, found = version_of(app)
@@ -98,6 +101,13 @@ def main():
             sys.exit(f"lite-desktop is {source} here and {old} online: release all of Lite")
         only.append("lite-desktop")
         print(f"release={release + 1}")
+    # The basic desktop is only a list: it goes with the first release after a change.
+    core = packages["lite-core"]
+    if there.get("lite-core", ("",))[0] != core["version"]:
+        missing = sorted(p for p in core["depends"] if p.startswith("lite-") and p not in there and p not in apps)
+        if missing:
+            sys.exit(f"lite-core asks for {', '.join(missing)}, never published")
+        only.append("lite-core")
     print(f"only={' '.join(only)}")
 
 

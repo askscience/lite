@@ -66,8 +66,10 @@ Then choose **Lite** on the login screen, or run `lite-session` on a text
 console. Lite's own login screen needs greetd and gtkgreet (suggested, never
 installed or enabled by the packages): see [session.md](session.md#login-screen).
 
-`lite-desktop` pulls everything; any single part installs alone
-(`apt install lite-calculator`).
+`lite-desktop` pulls everything, `lite-core` the shell and the basic apps (files,
+terminal, editor, photos, videos, music, PDF, calendar, clock, calculator, monitor,
+print and scan, store, assistant): what the live image installs. Any single part
+installs alone (`apt install lite-calculator`).
 
 ### Intel Atom netbooks
 
@@ -117,6 +119,7 @@ The cost: no link-time optimization for these programs, and panics unwind.
 
 | Package | Contents | Depends on (Recommends, Suggests) |
 |---|---|---|
+| lite-core | nothing: the desktop with the basic apps; its list is in `packages.toml`, and a new version of it goes out with the next package released | the shell, the basic apps, lite-icons, lite-archive-keyring |
 | lite-desktop | nothing: the whole desktop | lite-session, every app, lite-icons, lite-archive-keyring |
 | lite-session | session script, sway config (and its SwayFX part), login screen, root helper, rules, wallpaper | sway, dbus; Alpine: seatd, doas (lite-lock, foot, polkit, lite-swayfx; greetd, gtkgreet, swaylock) |
 | lite-swayfx | SwayFX in `/usr/lib/lite/swayfx/` (`sway`, `swaymsg`, `swaynag`, default config), the launcher `/usr/bin/lite-swayfx`, the MIT licenses of SwayFX, scenefx and wlroots | the libraries it links, by soname (rpm, apk) or package (deb) |
@@ -125,6 +128,8 @@ The cost: no link-time optimization for these programs, and panics unwind.
 | lite-oorbit | binary (the same), Godot's engine and the game's data in `/usr/lib/lite/oorbit/` | the Wayland libraries, GL and EGL, xkbcommon, fontconfig, ALSA's library, certificates, fonts, lite-icons; not in lite-desktop |
 | lite-ui | the library the apps draw with, in `/usr/lib/lite/` ([above](#the-shared-library)); every app depends on it | nothing |
 | lite-icons | the icon library in `/usr/share/lite/icons/` | nothing |
+| lite-boot | the boot menu's theme, the splash, `/usr/sbin/lite-boot-setup`, `/etc/grub.d/31_lite` ([boot.md](boot.md)); deb only, not in lite-desktop | plymouth, GRUB, initramfs-tools |
+| lite-t2 | settings, units and an initramfs hook for Macs with the T2 chip ([t2.md](t2.md)); deb only, not in lite-desktop | wireplumber, bankstown-lv2, lsp-plugins-lv2 |
 | lite-archive-keyring | the repository keys where apt, rpm and apk read them | nothing |
 | lite-background, lite-bar, lite-dock, lite-launcher, lite-settings, lite-theme, lite-widgets | binary (desktop entry, icon, translations, widgets where the app has them) | sway, fonts, lite-icons |
 | lite-quick | binary | sway, fonts, lite-icons (alsa-utils, iw) |

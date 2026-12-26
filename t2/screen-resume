@@ -1,0 +1,15 @@
+#!/bin/sh
+# After a sleep the screen on the Intel graphics stays black until it is turned off and on once.
+for c in /sys/class/drm/card*-eDP-*; do
+    case "$(readlink -f "$c/device/device" 2>/dev/null)" in */0000:00:02.0) screen=${c##*/card*-} ;; esac
+done
+[ -n "${screen:-}" ] && [ -e /etc/modprobe.d/lite-t2-screen.conf ] || exit 0
+sleep 1
+for s in /run/user/*/sway-ipc.*.sock; do
+    [ -S "$s" ] || continue
+    user=$(stat -c %U "$s")
+    runuser -u "$user" -- swaymsg -s "$s" "output $screen power off" >/dev/null 2>&1
+    sleep 1
+    runuser -u "$user" -- swaymsg -s "$s" "output $screen power on" >/dev/null 2>&1
+done
+exit 0

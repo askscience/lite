@@ -18,11 +18,15 @@ that builds it. `LEVEL` is the compression (15; 3 for a quick try).
 | `build.sh`, `inside.sh` | the container, and what happens in it |
 | `*.list` | the packages, by purpose |
 | `overlay/` | files of the live session |
-| `grub.cfg` | the boot menu |
+| `grub.cfg` | the boot menu; its theme is `lite-boot`'s ([docs/boot.md](../docs/boot.md)) |
 
 Two halves are kept in `LITE_ISO_CACHE` (`~/.cache/lite-iso`), each made again
 when its lists change or every week: Debian, and Debian with the kernel for T2
 Macs. Lite is installed afresh every time.
+`LITE_ISO_WORK` is where the image is put together: a fast disk helps.
+
+The image has the shell and the basic apps, the package `lite-core`; the others
+are one click away in Lite Store.
 
 The installed system is a copy of the image without what belongs to the live
 session. Its updates come from Debian's repositories and Lite's.
@@ -44,4 +48,4 @@ It is renamed for Linux, the drivers are loaded again, and the installer copies
 it to the disk. An encrypted macOS (FileVault) cannot be read: use the second way.
 
 The kernel is the long-term one (`linux-t2-lts`), which carries the APFS
-driver.
+driver. What else those Macs get is in [docs/t2.md](../docs/t2.md).

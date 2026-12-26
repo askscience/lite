@@ -1,6 +1,14 @@
 {
   "releases": [
     {
+      "version": "0.1.1",
+      "date": "2026-12-26",
+      "changes": {
+        "en": ["Disks with the old partition table (MBR) are accepted, on the whole disk.", "Macs with the T2 chip keep their own kernel and settings; other computers do not get them.", "The installed system starts with Lite's menu and splash."],
+        "it": ["Accetta i dischi con la vecchia tabella delle partizioni (MBR), usando tutto il disco.", "I Mac con chip T2 tengono il loro kernel e le loro impostazioni; gli altri computer non li ricevono.", "Il sistema installato parte con il menu e la schermata di Lite."]
+      }
+    },
+    {
       "version": "0.1.0",
       "date": "2026-12-25",
       "changes": {

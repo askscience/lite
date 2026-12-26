@@ -30,7 +30,7 @@ const GROUPS: &[&str] = &["video", "audio", "input", "netdev", "bluetooth", "lpa
 const LIVE_FILES: &[&str] = &["etc/polkit-1/rules.d/49-lite-live.rules", "usr/local/lib/lite-live/session", "usr/local/lib/lite-live", "etc/live/config.conf", "etc/live"];
 /// What the live image adds for Macs with the T2 chip (iso/t2.list, iso/overlay), off again
 /// on any other computer.
-const T2_PACKAGES: &[&str] = &["linux-t2-lts", "apple-firmware-script", "tiny-dfr", "t2fanrd", "apple-t2-audio-config"];
+const T2_PACKAGES: &[&str] = &["linux-t2-lts", "apple-firmware-script", "tiny-dfr", "t2fanrd", "apple-t2-audio-config", "lite-t2", "t2-touchid", "t2-ncm"];
 const T2_FILES: &[&str] = &[
     "etc/apt/sources.list.d/t2.list",
     "usr/share/keyrings/t2-ubuntu-repo.gpg",
@@ -42,6 +42,8 @@ const T2_FILES: &[&str] = &[
 ];
 const NVIDIA_SOURCES: &str = "etc/apt/sources.list.d/nvidia.list";
 const NVIDIA_OPTIONS: &str = "etc/modprobe.d/lite-nvidia.conf";
+/// Before the real one in the path of the packages' own scripts.
+const SYSTEMCTL: (&str, &str) = ("usr/local/sbin/systemctl", include_str!("systemctl-in-chroot"));
 const LIVE_FIRMWARE: &str = "lib/firmware/brcm";
 
 pub trait System {
@@ -457,7 +459,10 @@ fn configure(plan: &InstallPlan, system: &mut dyn System, paths: &Paths) -> Resu
     if !purge.is_empty() {
         let mut args = vec!["dpkg", "--purge"];
         args.extend(purge.iter().map(String::as_str));
-        chroot(system, &args, None)?;
+        write(target, SYSTEMCTL.0, SYSTEMCTL.1)?;
+        let done = fs::set_permissions(target.join(SYSTEMCTL.0), fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string()).and_then(|()| chroot(system, &args, None));
+        let _ = fs::remove_file(target.join(SYSTEMCTL.0));
+        done?;
     }
     if purge.iter().any(|p| T2_PACKAGES.contains(&p.as_str())) {
         // What only they needed: the compiler that made their driver. Nothing breaks if it stays.
@@ -495,6 +500,10 @@ fn configure(plan: &InstallPlan, system: &mut dyn System, paths: &Paths) -> Resu
         fs::create_dir_all(target.join("boot")).map_err(|e| format!("mkdir boot: {e}"))?;
         fs::copy(&from, &image).map_err(|e| format!("kernel image {}: {e}", from.display()))?;
     }
+    if t2 && target.join("usr/lib/lite/t2/setup").exists() {
+        // Which graphics chip drives the screen is decided in the first files. Lite starts without it too.
+        let _ = chroot(system, &["/usr/lib/lite/t2/setup", "--install"], None);
+    }
     // After live-boot is gone: its hook would look for a squashfs.
     chroot(system, &["mkinitramfs", "-o", &format!("/boot/initrd.img-{version}"), &version], None)?;
     Ok(())
@@ -502,7 +511,15 @@ fn configure(plan: &InstallPlan, system: &mut dyn System, paths: &Paths) -> Resu
 
 /// GRUB as Debian installs it, so kernel updates rewrite the menu by themselves.
 fn bootloader(plan: &InstallPlan, system: &mut dyn System, target: &Path) -> Result<(), String> {
-    write(target, "etc/default/grub.d/lite.cfg", "GRUB_DISTRIBUTOR=\"Lite\"\nGRUB_DISABLE_OS_PROBER=false\n")?;
+    // A theme or a splash that is not there is passed over by both (lite-boot, docs/boot.md).
+    write(target, "etc/default/grub.d/lite.cfg", concat!(
+        "GRUB_DISTRIBUTOR=\"Lite\"\n",
+        "GRUB_DISABLE_OS_PROBER=false\n",
+        "GRUB_CMDLINE_LINUX_DEFAULT=\"quiet splash\"\n",
+        "GRUB_THEME=/boot/grub/themes/lite/theme.txt\n",
+        "GRUB_GFXMODE=1920x1080,1920x1200,1680x1050,1440x900,1280x800,auto\n",
+        "GRUB_GFXPAYLOAD_LINUX=keep\n",
+    ))?;
     let root = target.to_string_lossy().into_owned();
     let mut install = |extra: &[&str]| {
         let mut args = vec![root.as_str(), "grub-install", "--target=x86_64-efi", "--efi-directory=/boot/efi"];

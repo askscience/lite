@@ -3,7 +3,7 @@
 
 use lite_installer_core::engine::STAGES;
 use lite_installer_core::layout::{self, Os, Span, SpanKind};
-use lite_installer_core::plan::{DiskInfo, Mode, Role};
+use lite_installer_core::plan::{DiskInfo, Mode, Reason, Role};
 use lite_installer_core::wizard::{Field, Step, Wizard};
 use lite_ui::button::{Button, ButtonKind};
 use lite_ui::canvas::{clipped, fill_ring, fill_rrect, Canvas};
@@ -685,6 +685,7 @@ impl Installer {
             let small = match (offered, mode) {
                 (true, _) => t(&format!("{key}.desc")),
                 (false, Mode::Erase) => disk.reasons(Mode::Erase, self.wizard.hardware.live_medium.as_deref()).first().map(|r| t(&format!("disk.reason.{}", r.key()))).unwrap_or_default(),
+                (false, _) if disk.reasons(mode, self.wizard.hardware.live_medium.as_deref()).contains(&Reason::Table) => t("disk.reason.table"),
                 (false, _) => t(&format!("{key}.none")),
             };
             Choice { hit: Hit::Intent(mode), glyph, on: offered && self.wizard.mode == mode, enabled: offered, title, small }

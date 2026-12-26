@@ -1,0 +1,18 @@
+{
+  "releases": [
+    {
+      "version": "0.1.0",
+      "date": "2026-12-26",
+      "changes": {
+        "en": [
+          "MacBook Pro 16\" (2019): the speakers sound as Apple tuned them, and the screen runs on the Intel graphics so that the Radeon rests.",
+          "Every Mac with the T2 chip: sound that comes back by itself when it starts mute, steadier Bluetooth sound, a Touch Bar that comes back after sleep."
+        ],
+        "it": [
+          "MacBook Pro 16\" (2019): gli altoparlanti suonano come li ha tarati Apple e lo schermo usa la grafica Intel, così la Radeon riposa.",
+          "Tutti i Mac con chip T2: l'audio si riprende da solo quando parte muto, il Bluetooth è più stabile, la Touch Bar torna dopo la sospensione."
+        ]
+      }
+    }
+  ]
+}

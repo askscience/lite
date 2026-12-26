@@ -1,0 +1,114 @@
+// Lite's boot splash: black, and a line running around the outline of the mark in a loop of
+// 2.4 s, never closing it. The loop has no beginning or end, so a quick start and a slow one
+// both look finished.
+//
+// The script plugin draws in software and redraws the area of every sprite that changes:
+// only the line's small frame changes, 25 times a second. Images: boot/src/render.py,
+// sized for a 1080-line screen and scaled once to this one.
+
+Window.SetBackgroundTopColor(0, 0, 0);
+Window.SetBackgroundBottomColor(0, 0, 0);
+
+W = Window.GetWidth();
+H = Window.GetHeight();
+X0 = Window.GetX();
+Y0 = Window.GetY();
+s = Math.Clamp(H / 1080, 0.6, 1.6);
+cx = X0 + W / 2;
+cy = Y0 + H / 2;
+
+fun load(name) {
+    local.img = Image(name);
+    return local.img.Scale(Math.Int(local.img.GetWidth() * s), Math.Int(local.img.GetHeight() * s));
+}
+fun place(sprite, x, y) {   // centre the sprite's image on x, y
+    sprite.SetX(Math.Int(x - sprite.GetImage().GetWidth() / 2));
+    sprite.SetY(Math.Int(y - sprite.GetImage().GetHeight() / 2));
+}
+
+LINES = 60;
+i = 0;
+while (i < LINES) {
+    line_img[i] = load("line-" + i + ".png");
+    i = i + 1;
+}
+line = Sprite(line_img[0]);
+line.SetZ(10);
+place(line, cx, cy);
+
+frame = 0;
+shown = 0;
+fun refresh() {
+    global.frame = global.frame + 1;
+    // Plymouth calls this 50 times a second; the line moves every other call.
+    local.index = Math.Int(global.frame / 2) % LINES;
+    if (local.index != global.shown) {
+        global.shown = local.index;
+        line.SetImage(line_img[local.index]);
+    }
+}
+Plymouth.SetRefreshFunction(refresh);
+
+// ── disk password ───────────────────────────────────────────────────────
+field_y = cy + 240 * s;
+field = Sprite(load("field.png"));
+field.SetZ(20);
+field.SetOpacity(0);
+place(field, cx, field_y);
+lock = Sprite(load("lock.png"));
+lock.SetZ(21);
+lock.SetOpacity(0);
+place(lock, cx, field_y - 52 * s);
+bullet_img = load("bullet.png");
+prompt = Sprite();
+prompt.SetZ(21);
+
+fun show_password(text, count) {
+    field.SetOpacity(1);
+    lock.SetOpacity(1);
+    local.label = Image.Text(text, 0.93, 0.94, 0.96, 0.75);
+    if (local.label) {
+        prompt.SetImage(local.label);
+        place(prompt, cx, field_y - 52 * s);
+        prompt.SetOpacity(1);
+        lock.SetOpacity(0);
+    }
+    local.gap = 16 * s;
+    local.shown = Math.Min(count, 16);
+    local.left = cx - (local.shown - 1) * local.gap / 2;
+    local.n = 0;
+    while (local.n < 16) {
+        if (!global.bullets[local.n]) {
+            global.bullets[local.n] = Sprite(bullet_img);
+            global.bullets[local.n].SetZ(22);
+        }
+        place(global.bullets[local.n], local.left + local.n * local.gap, field_y);
+        global.bullets[local.n].SetOpacity(local.n < local.shown);
+        local.n = local.n + 1;
+    }
+}
+Plymouth.SetDisplayPasswordFunction(show_password);
+
+fun show_normal() {
+    field.SetOpacity(0);
+    lock.SetOpacity(0);
+    prompt.SetOpacity(0);
+    local.n = 0;
+    while (local.n < 16) {
+        if (global.bullets[local.n]) global.bullets[local.n].SetOpacity(0);
+        local.n = local.n + 1;
+    }
+}
+Plymouth.SetDisplayNormalFunction(show_normal);
+
+// ── messages (fsck and the like), when a text renderer is installed ────
+message = Sprite();
+message.SetZ(30);
+fun show_message(text) {
+    local.img = Image.Text(text, 0.93, 0.94, 0.96, 0.6);
+    if (local.img) {
+        message.SetImage(local.img);
+        place(message, cx, Y0 + H - 60 * s);
+    }
+}
+Plymouth.SetMessageFunction(show_message);

@@ -10,27 +10,41 @@ linux-image-amd64 initramfs-tools zstd
 locales tzdata console-setup keyboard-configuration
 
 # Graphics, sound
-libgl1-mesa-dri mesa-vulkan-drivers
+libgl1-mesa-dri mesa-vulkan-drivers va-driver-all
 pipewire pipewire-pulse wireplumber libspa-0.2-bluetooth rtkit alsa-ucm-conf alsa-utils pulseaudio-utils
 
 # Network and Bluetooth
 network-manager wpasupplicant iw wireless-regdb rfkill bluez ca-certificates curl
+# and mobile broadband sticks and cards
+modemmanager usb-modeswitch
+
+# Printers and scanners: most work without a driver of their own (IPP, eSCL), older ones with these.
+# Not cups-browsed: it adds every printer of the network by itself, and answers strangers.
+cups cups-client cups-filters ipp-usb avahi-daemon libnss-mdns
+printer-driver-hpcups printer-driver-gutenprint printer-driver-brlaser foomatic-db-compressed-ppds
+libsane1 sane-utils sane-airscan libsane-hpaio
 
 # Disks, power, administrator rights
-udisks2 upower polkitd pkexec ntfs-3g exfatprogs
+udisks2 upower polkitd pkexec ntfs-3g exfatprogs btrfs-progs
 
 # The login screen and what Lite's session recommends
 greetd sway foot xdg-utils xdg-desktop-portal-wlr wl-clipboard libnotify-bin
 fonts-noto-color-emoji packagekit appstream
+
+# Letters of every language
+fonts-noto-core fonts-noto-cjk fonts-dejavu-core
 
 # Firmware and processor updates
 firmware-linux-free firmware-misc-nonfree firmware-amd-graphics firmware-intel-graphics
 firmware-intel-misc firmware-intel-sound firmware-sof-signed firmware-nvidia-graphics
 firmware-iwlwifi firmware-realtek firmware-atheros firmware-brcm80211 firmware-mediatek
 firmware-libertas firmware-cirrus bluez-firmware intel-microcode amd64-microcode
+fwupd
 
 # What the installer runs, and the installed system boots with
 parted rsync dosfstools e2fsprogs grub-efi-amd64-bin grub2-common os-prober efibootmgr
+# and its splash (lite-boot)
+plymouth plymouth-label
 
 # To look after the machine from a terminal
-procps psmisc iproute2 iputils-ping pciutils usbutils less nano bash-completion
+procps psmisc iproute2 iputils-ping pciutils usbutils dmidecode less nano bash-completion

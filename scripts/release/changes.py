@@ -23,7 +23,7 @@ def folder(pkg):
     """The source folder of a package, or None."""
     name = pkg.removeprefix("lite-")
     for f in (ROOT / "apps" / name, ROOT / name):
-        if f.is_dir() and pkg not in ("lite-desktop", "lite-archive-keyring", "lite-swayfx", "lite-browser"):
+        if f.is_dir() and pkg not in ("lite-desktop", "lite-core", "lite-archive-keyring", "lite-swayfx", "lite-browser"):
             return f
     return ROOT / "apps" / name if pkg == "lite-browser" else None
 

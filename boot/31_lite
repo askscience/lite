@@ -1,0 +1,10 @@
+#!/bin/sh
+# Hides the boot menu when Lite is the only system found (Esc shows it), as long as Lite's theme is in use.
+# grub-mkconfig runs this after os-prober, whose entries are by now in the file being written.
+set -e
+case "${GRUB_THEME:-}" in */themes/lite/*) ;; *) exit 0 ;; esac
+file=$(readlink "/proc/$$/fd/1" || true)
+[ -f "$file" ] || exit 0
+if ! grep -q "osprober-" "$file"; then
+    printf 'if [ "${timeout}" != 0 ]; then\n  set timeout_style=hidden\n  set timeout=1\nfi\n'
+fi

@@ -100,9 +100,12 @@ fn a_whole_disk_install_runs_in_order() {
     assert!(log.iter().any(|l| l.ends_with("mkfs.ext4 -F -L LITEROOT /dev/nvme0n1p3")));
     assert!(log.iter().any(|l| l.ends_with("dpkg --purge live-boot live-config lite-installer linux-image-6.9.0-t2 linux-t2-lts t2fanrd")));
     assert!(index(log, "dpkg --purge") < index(log, "apt-get autoremove"));
+    assert!(!paths.target.join(SYSTEMCTL.0).exists(), "only while the packages go");
     assert!(!T2_FILES.iter().any(|f| paths.target.join(f).exists()));
     assert!(index(log, "dpkg --purge") < index(log, "mkinitramfs -o /boot/initrd.img-6.12.0-amd64"));
     assert!(index(log, "--removable --no-nvram") < index(log, "update-grub"));
+    let grub = fs::read_to_string(paths.target.join("etc/default/grub.d/lite.cfg")).unwrap();
+    assert!(grub.contains("GRUB_THEME=/boot/grub/themes/lite/theme.txt\n") && grub.contains("\"quiet splash\"\n") && grub.lines().count() == 6);
     assert!(index(log, "ssh-keygen -A") > 0);
     assert_eq!(fake.stdin, ["ada:correct-horse\n"]);
     assert!(!log.iter().any(|l| l.contains("correct-horse")), "the password never goes in an argument");
@@ -158,11 +161,13 @@ fn a_t2_mac_boots_its_own_kernel_and_keeps_its_firmware() {
     let mut p = plan(Mode::Manual);
     p.profile = PROFILE_T2.into();
     write(&paths.target, T2_FILES[0], "").unwrap();
+    write(&paths.target, "usr/lib/lite/t2/setup", "").unwrap();
     let mut fake = Fake { packages: "linux-image-6.12.0-amd64\nlinux-image-6.9.0-t2\nt2fanrd\n", ..Default::default() };
     install(&p, &mut fake, &paths).unwrap();
     assert!(fake.log.iter().any(|l| l.ends_with("dpkg --purge linux-image-6.12.0-amd64")));
     assert!(paths.target.join(T2_FILES[0]).exists() && !fake.log.iter().any(|l| l.contains("autoremove")));
     assert!(fake.log.iter().any(|l| l.contains("mkinitramfs") && l.ends_with("6.9.0-t2")));
+    assert!(index(&fake.log, "/usr/lib/lite/t2/setup --install") < index(&fake.log, "mkinitramfs"));
     assert!(!fake.log.iter().any(|l| l.contains("--bootloader-id")));
     let firmware = paths.target.join(LIVE_FIRMWARE);
     assert!(firmware.join("brcmfmac4364b3-pcie.apple,borneo.bin").exists() && !firmware.join("brcmfmac43430-sdio.bin").exists());

@@ -1,0 +1,4 @@
+#!/bin/sh
+# Whether this computer is a Mac with the T2 chip (its bridge is on the PCI bus).
+[ "$(cat /sys/class/dmi/id/sys_vendor 2>/dev/null)" = "Apple Inc." ] || exit 1
+grep -qsE '^0x180[123]$' $(grep -lsx 0x106b /sys/bus/pci/devices/*/vendor | sed 's/vendor$/device/') /dev/null

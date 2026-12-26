@@ -1,0 +1,18 @@
+{
+  "releases": [
+    {
+      "version": "0.1.0",
+      "date": "2026-12-26",
+      "changes": {
+        "en": [
+          "A boot menu with Lite's look and an icon for every system.",
+          "A splash screen while the computer starts, also when it asks the password of an encrypted disk."
+        ],
+        "it": [
+          "Un menu di avvio con l'aspetto di Lite e un'icona per ogni sistema.",
+          "Una schermata animata mentre il computer si avvia, anche quando chiede la password di un disco cifrato."
+        ]
+      }
+    }
+  ]
+}

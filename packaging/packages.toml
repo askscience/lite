@@ -81,6 +81,11 @@ libc = { deb = ["libc6"], rpm = ["glibc"] }
 # installs needs (Debian's live image only: apps/installer/README.md).
 installer-tools = { deb = ["parted", "rsync", "dosfstools", "e2fsprogs", "grub-efi-amd64-bin", "grub2-common", "initramfs-tools", "pkexec", "polkitd", "sudo", "locales"] }
 
+# plymouth-label writes the question of an encrypted disk (lite-boot).
+splash = { deb = ["plymouth", "plymouth-label", "grub2-common", "initramfs-tools"] }
+# The plug-ins the speakers' graph of the MacBook Pro 16" is made of (lite-t2).
+t2-speakers = { deb = ["bankstown-lv2", "lsp-plugins-lv2", "wireplumber"] }
+
 # What every app package gets unless it says otherwise.
 [defaults]
 depends = ["fonts", "lite-icons"]
@@ -108,6 +113,26 @@ files = [
     { src = "packaging/lite-archive.gpg", dst = "/usr/share/keyrings/lite-archive.gpg", format = "deb" },
     { src = "packaging/lite-archive.asc", dst = "/etc/pki/rpm-gpg/RPM-GPG-KEY-lite", format = "rpm" },
     { src = "packaging/lite-packages.rsa.pub", dst = "/etc/apk/keys/lite-packages.rsa.pub", format = "apk" },
+]
+
+# The desktop with the apps one expects to find on any computer: what the live image
+# installs. The rest is one click away in Lite Store. Raise its version with its list.
+[package.lite-core]
+version = "0.1.0"
+summary = "Lite desktop: the shell, the session and the basic apps"
+depends = [
+    # the shell
+    "lite-session", "lite-background", "lite-bar", "lite-clipboard", "lite-dock", "lite-keyboard",
+    "lite-launcher", "lite-lock", "lite-login", "lite-notifications", "lite-overview",
+    "lite-polkit-agent", "lite-power", "lite-quick", "lite-screenshot", "lite-theme", "lite-widgets",
+    # settings and programs
+    "lite-settings", "lite-store",
+    # the assistant of the dock, and its voice
+    "lite-chat", "lite-voice",
+    # everyday apps
+    "lite-calculator", "lite-calendar", "lite-clock", "lite-editor", "lite-files", "lite-monitor",
+    "lite-music", "lite-pdf", "lite-photos", "lite-scanprint", "lite-terminal", "lite-videos",
+    "lite-icons", "lite-archive-keyring",
 ]
 
 # The whole desktop. Its version is the release: a v<version> tag publishes it.
@@ -302,6 +327,24 @@ hold = true
 iso = true
 formats = ["deb"]
 depends = ["installer-tools"]
+
+# The boot menu's theme and the splash. Debian only for now, as the installer; the live image
+# and what it installs have it, lite-desktop does not bring it: on a computer that already had
+# a system, how it starts is not ours to change (docs/boot.md).
+[package.lite-boot]
+iso = true
+formats = ["deb"]
+summary = "Lite boot menu and splash: a theme for GRUB and one for Plymouth"
+depends = ["splash"]
+postinstall = "boot/postinstall.sh"
+
+# What Intel Macs with the T2 chip need beyond their kernel (docs/t2.md). In the live image; the
+# installer takes it off any other computer.
+[package.lite-t2]
+iso = true
+formats = ["deb"]
+summary = "Lite on Macs with the T2 chip: speakers, Bluetooth sound, Touch Bar, screen"
+depends = ["t2-speakers"]
 
 [package.lite-polkit-agent]
 recommends = ["polkit-agent"]

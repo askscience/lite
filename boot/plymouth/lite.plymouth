@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=Lite
+Description=A line running around the name of Lite, and the password of an encrypted disk
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/lite
+ScriptFile=/usr/share/plymouth/themes/lite/lite.script
