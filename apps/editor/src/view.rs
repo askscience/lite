@@ -447,6 +447,7 @@ fn paint_preview(cv: &mut Canvas, text: &mut lite_ui::Text, tab: &mut crate::tab
         let x = (r.0 + ((r.2 - pv.lay.width).max(40.0) / 2.0).min(28.0)).round();
         let y = r.1 + 20.0 - pv.scroll.offset();
         richtext::paint(cv, text, &pv.lay, (x, y), &Preview::colors(), |_, _, _| false);
+        pv.scroll.pane(cv, r);
         pv.scroll.paint_bar(cv, r);
     });
 }

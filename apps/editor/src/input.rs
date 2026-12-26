@@ -198,7 +198,7 @@ pub fn pointer(ed: &mut Editor, cx: &mut Cx<Editor>, ev: Pointer) {
             let (ctrl, shift) = cx.modifiers();
             if inside(ed.lay.preview, x, y) {
                 if ed.preview.scroll.by(dy) {
-                    cx.mark_area(ed.id, ed.lay.preview);
+                    cx.mark_scroll(ed.id, ed.lay.preview, &ed.preview.scroll);
                 }
             } else if inside(ed.lay.edit, x, y) {
                 if ctrl {

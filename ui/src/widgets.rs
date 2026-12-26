@@ -208,6 +208,14 @@ pub fn card(cv: &mut Canvas, r: R, radius: f32, body: Color) {
     }
 }
 
+/// A [`card`] that belongs to the page and scrolls with it (a chart on a sheet): nothing
+/// lies over the page, whose pixels can go on moving.
+pub fn page_card(cv: &mut Canvas, r: R, radius: f32, body: Color) {
+    if card_shell(cv, r, radius) {
+        fill_rrect(cv, r.0, r.1, r.2, r.3, radius, body);
+    }
+}
+
 /// A card's shadow and edge without its body, for an inside that is painted
 /// opaque anyway (a window). False when nothing of it shows on `cv`.
 pub fn card_shell(cv: &mut Canvas, r: R, radius: f32) -> bool {

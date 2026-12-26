@@ -39,6 +39,17 @@ pub fn page_budget() -> usize {
         PAGE_BUDGET
     }
 }
+
+/// Bytes of page pixmaps kept at the screen's scale.
+pub fn pages_kept() -> usize {
+    lite_ui::canvas::picture_budget(page_budget())
+}
+
+/// Bytes of a whole page `w` x `h` points at `scale`.
+pub fn page_bytes(w: f32, h: f32, scale: f32) -> usize {
+    pdfcraft_render::device_pixels(w, scale) as usize * pdfcraft_render::device_pixels(h, scale) as usize * 4
+}
+
 /// Text layers kept.
 const TEXTS_KEPT: usize = 12;
 
@@ -204,6 +215,14 @@ impl Renderer {
     /// pool forgets what is not listed.
     pub fn want(&mut self, pixels: &[(Key, f32, Option<Tile>)], texts: &[usize]) {
         let Some(pool) = &self.pool else { return };
+        // What is wanted and already made counts as used, the most urgent last:
+        // else a page made ahead is dropped for the next one, and made again.
+        for (key, ..) in pixels.iter().rev() {
+            if let Some(e) = self.pix.get_mut(key) {
+                self.clock += 1;
+                e.used = self.clock;
+            }
+        }
         let mut list: Vec<(Option<Key>, RenderRequest)> = Vec::with_capacity(pixels.len() + texts.len());
         for &(key, scale, tile) in pixels {
             if self.pix.contains_key(&key) || self.failed.contains(&key) {
@@ -300,7 +319,7 @@ impl Renderer {
     /// just made).
     fn trim(&mut self) {
         for thumbs in [false, true] {
-            let budget = if thumbs { THUMB_BUDGET } else { lite_ui::canvas::picture_budget(page_budget()) };
+            let budget = if thumbs { THUMB_BUDGET } else { pages_kept() };
             while (if thumbs { self.thumb_bytes } else { self.page_bytes }) > budget {
                 let oldest = self.pix.iter().filter(|(k, _)| matches!(k, Key::Thumb(_)) == thumbs).min_by_key(|(_, e)| e.used).map(|(k, e)| (*k, e.used));
                 let Some((k, used)) = oldest else { break };
@@ -409,6 +428,10 @@ mod tests {
         assert!(pm.width() >= 595);
         assert!(r.text(0).unwrap().plain_text().contains("Hello"));
         assert!(r.any_of(0).is_some());
+        // Asking for what is cached keeps it longest.
+        r.want(&[(Key::Page(0, 1000), 1.0, None), (Key::Thumb(0), thumb_scale(595.0), None)], &[]);
+        assert!(r.pix[&Key::Page(0, 1000)].used > r.pix[&Key::Thumb(0)].used);
+        assert_eq!(page_bytes(595.0, 842.0, 1.0), 595 * 842 * 4);
         // Asking again for what is cached sends nothing.
         r.want(&[(Key::Page(0, 1000), 1.0, None)], &[]);
         assert!(!r.busy());

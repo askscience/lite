@@ -435,6 +435,25 @@ impl Grid {
         self.x.running() || self.y.running()
     }
 
+    /// The part that goes up and down, with the headers of its rows.
+    fn pane(&self) -> R {
+        let v = self.view;
+        // With the line under what is above it: a row that ends there draws on it too.
+        let y = self.origin().1 + self.frozen_size().1.ceil() - 1.0;
+        (v.0, y, v.2, (v.1 + v.3 - y).max(0.0))
+    }
+
+    /// Repaints after a scroll, moving the pixels that are there where it went up or down
+    /// ([`crate::app::Cx::mark_scroll`]). `sideways`: it goes to the side as well, by an
+    /// event. Call it with every tick too.
+    pub fn mark_scrolled<A: crate::app::App>(&self, cx: &mut crate::app::Cx<A>, id: crate::app::Id, sideways: bool) {
+        if sideways || self.x.running() {
+            cx.mark_area(id, self.view);
+        } else {
+            cx.mark_scroll(id, self.pane(), &self.y);
+        }
+    }
+
     /// Paints the grid: `cell` each visible cell (its ground is there already), then
     /// `over` what floats on the scrolled cells (charts), the selection `sel` with
     /// its active cell, the headers.
@@ -609,6 +628,9 @@ impl Grid {
 
     fn bars(&self, cv: &mut Canvas) {
         let v = self.view;
+        let pane = self.pane();
+        self.y.pane(cv, pane);
+        crate::slide::fixed(cv, (pane.0, pane.1, pane.2, 1.0), false);
         self.y.paint_bar(cv, (v.0, self.origin().1, v.2, v.1 + v.3 - self.origin().1));
         let (ox, _) = self.origin();
         let room = v.0 + v.2 - ox;
@@ -617,6 +639,7 @@ impl Grid {
             let w = (room * room / whole).max(28.0);
             let at = ox + (room - w) * (self.x.offset() / (whole - room).max(1.0)).clamp(0.0, 1.0);
             let at = self.turned((at, 0.0, w, 0.0)).0;
+            crate::slide::fixed(cv, (v.0, v.1 + v.3 - 5.0, v.2, 5.0), false);
             fill_rrect(cv, at, v.1 + v.3 - 5.0, w, 3.0, 1.5, fade(theme::current().color("palette.text"), 0.28));
         }
     }

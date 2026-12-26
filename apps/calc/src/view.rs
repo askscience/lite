@@ -312,7 +312,7 @@ fn paint_grid(me: &mut Calc, cv: &mut Canvas) {
                 if *on {
                     fill_rrect(cv, r.0 - 2.0, r.1 - 2.0, r.2 + 4.0, r.3 + 4.0, 12.0, k.accent);
                 }
-                widgets::card(cv, *r, 10.0, k.ground);
+                widgets::page_card(cv, *r, 10.0, k.ground);
                 plot::paint(cv, text, *r, &data.plot(&ch.title), k.ground, k.ink, z, &|n| loc.number(n), i18n::t("plugin.calc.chart.empty"));
                 if *on {
                     fill_circle(cv, r.0 + r.2 - 4.0, r.1 + r.3 - 4.0, 6.0, k.accent);

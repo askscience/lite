@@ -835,7 +835,10 @@ fn paint_pages(me: &mut Pdf, cv: &mut Canvas) {
         let p = &pages_info[i];
         let sharp = render.get(RKey::Page(i, sk));
         if let Some(pm) = sharp {
-            pages::blit(cv, pm.as_ref().as_ref(), r.0, r.1, v);
+            // A picture may be a pixel taller than its page: not over the gap.
+            if let Some(c) = cut(r, v) {
+                pages::blit(cv, pm.as_ref().as_ref(), r.0, r.1, c);
+            }
         } else {
             // A stand-in: the old picture after an edit, else the thumbnail (or
             // the page at another zoom), stretched; then any sharp tiles over it.

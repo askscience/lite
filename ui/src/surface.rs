@@ -301,11 +301,18 @@ impl Surface {
         for crate::slide::Mark { view, offset, rows, moves, .. } in self.slides.take() {
             let size = (self.dw, self.dh);
             let pane = self.stage.pane(view);
-            let step = pane.filter(|_| moves).and_then(|p| {
-                let fixed = self.stage.fixed_over(view)?;
-                crate::slide::step(p, offset, self.s, size, rows, &fixed, &self.damage)
-            });
+            let fixed = self.stage.fixed_over(view);
+            let step = pane.filter(|_| moves).zip(fixed.as_ref()).and_then(|(p, fixed)| crate::slide::step(p, offset, self.s, size, rows, fixed, &self.damage));
             let Some(step) = step else {
+                if trace() {
+                    let why = match (moves, pane, &fixed) {
+                        (false, ..) => "its surface, the ring or the glass does not let it",
+                        (_, None, _) => "it was not painted yet",
+                        (_, _, None) => "something lies over it",
+                        _ => "the step does not suit",
+                    };
+                    eprintln!("lite-ui: scroll {view:?} {:?} to {offset} painted whole: {why}, damage {:?}", pane.map(|p| p.offset), self.damage);
+                }
                 self.invalidate(view);
                 continue;
             };

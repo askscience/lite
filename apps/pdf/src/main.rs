@@ -645,10 +645,20 @@ impl Pdf {
                 px.push(thumb(i));
             }
         }
-        // The pages just before and after, for reading on.
+        // The pages just after and before, for reading on, while they fit beside
+        // the visible ones: one that does not would push another out.
+        let mut room = render::pages_kept();
+        for i in vis.clone() {
+            let p = &d.pages[i];
+            if !render::tiled(p.width, p.height, z) {
+                room = room.saturating_sub(render::page_bytes(p.width, p.height, z));
+            }
+        }
         for i in [vis.end, vis.start.wrapping_sub(1)] {
             if let Some(p) = d.pages.get(i) {
-                if !render::tiled(p.width, p.height, z) {
+                let size = render::page_bytes(p.width, p.height, z);
+                if !render::tiled(p.width, p.height, z) && size <= room {
+                    room -= size;
                     px.push((RKey::Page(i, sk), z, None));
                 }
             }
@@ -1376,8 +1386,10 @@ impl App for Pdf {
             self.sync_page(cx);
         }
         self.view.mark_scrolled(cx, self.id);
+        if self.side_shown() && (self.lay.compact || self.side == Side::Pages) {
+            self.strip.mark_scrolled(cx, self.id);
+        }
         if self.strip.running() {
-            cx.mark_area(self.id, self.lay.strip);
             self.want();
         }
         if self.outline_scroll.running() || self.panel_scroll.running() {

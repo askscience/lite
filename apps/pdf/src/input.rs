@@ -210,7 +210,7 @@ fn scroll(me: &mut Pdf, cx: &mut Cx<Pdf>, dy: f32) {
     let (ctrl, shift) = cx.modifiers();
     if inside(me.strip.view(), x, y) && me.side_shown() && (me.lay.compact || me.side == Side::Pages) {
         if me.strip.scroll_by(dy) {
-            cx.mark_area(me.id, me.strip.view());
+            me.strip.mark_scrolled(cx, me.id);
             me.want();
         }
         return;

@@ -909,9 +909,7 @@ impl Editor {
     /// Repaints what the code view changed, and the status line when it says something new.
     pub fn mark_view(&mut self, cx: &mut Cx<Self>) {
         if let Some(t) = self.tabs.get_mut(self.active) {
-            if let Some(r) = t.view.take_damage() {
-                cx.mark_area(self.id, r);
-            }
+            t.view.mark(cx, self.id);
         }
         if self.lay.status.3 > 0.0 {
             let key = view::status_text(self).0;
@@ -1334,6 +1332,8 @@ impl App for Editor {
         }
         if self.preview.tick(now) {
             cx.mark_area(self.id, self.lay.preview);
+        } else if self.lay.preview.2 > 0.0 {
+            cx.mark_scroll(self.id, self.lay.preview, &self.preview.scroll);
         }
         self.mark_view(cx);
     }

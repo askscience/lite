@@ -28,7 +28,7 @@
 //!     CodeEvent::Paste => paste(),
 //!     _ => {}
 //! }
-//! if let Some(r) = v.take_damage() { cx.mark_area(id, r) }
+//! v.mark(cx, id);
 //! v.paint(cv, &mut text, &mut highlighter, &styles);
 //! ```
 
@@ -225,6 +225,8 @@ pub struct CodeView {
     digits: usize,
     cw: f32,
     scroll: Scroll,
+    /// It scrolled since the last mark: its pixels may only have to move.
+    went: bool,
     hscroll: f32,
     undo: Vec<Step>,
     redo: Vec<Step>,
@@ -271,6 +273,7 @@ impl CodeView {
             digits: 2,
             cw: 0.0,
             scroll: Scroll::default(),
+            went: false,
             hscroll: 0.0,
             undo: Vec::new(),
             redo: Vec::new(),
@@ -739,8 +742,25 @@ impl CodeView {
         }
     }
 
-    /// The area to repaint since the last call.
+    /// Repaints what changed since the last call: a scroll moves the pixels that are there
+    /// ([`crate::app::Cx::mark_scroll`]). Call it after every event and with every tick.
+    pub fn mark<A: crate::app::App>(&mut self, cx: &mut crate::app::Cx<A>, id: crate::app::Id) {
+        let went = std::mem::take(&mut self.went);
+        if let Some(r) = self.take_damage() {
+            cx.mark_area(id, r);
+        }
+        // Once more after the glide ended, for its last step.
+        self.went = self.scrolling();
+        if went || self.went {
+            cx.mark_scroll(id, self.rect, &self.scroll);
+        }
+    }
+
+    /// The area to repaint since the last call, for an app that marks it by itself.
     pub fn take_damage(&mut self) -> Option<R> {
+        if std::mem::take(&mut self.went) {
+            self.damage_all();
+        }
         self.damage.take()
     }
 
@@ -783,9 +803,7 @@ impl CodeView {
             return self.scroll_x(dy);
         }
         let moved = self.scroll.by(dy);
-        if moved {
-            self.damage_all();
-        }
+        self.went |= moved;
         moved
     }
 
@@ -814,9 +832,7 @@ impl CodeView {
 
     /// Call every frame while [`Self::scrolling`].
     pub fn tick(&mut self) {
-        if self.scroll.running() {
-            self.damage_all();
-        }
+        self.went |= self.scroll.running();
     }
 
     fn cursor_x(&self, m: &impl Metrics) -> f32 {
@@ -832,7 +848,7 @@ impl CodeView {
         }
         let y = self.row_y(self.row_of(self.cur));
         if self.scroll.reveal(y - self.pad.min(4.0), y + self.line_h + self.pad.min(4.0)) {
-            self.damage_all();
+            self.went = true;
         }
         self.reveal_x(m);
     }
@@ -1793,6 +1809,7 @@ impl CodeView {
         self.spans = spans;
         self.marks = marks;
         // Scrollbars.
+        self.scroll.pane(cv, r);
         self.scroll.paint_bar(cv, r);
         let max_h = self.max_hscroll();
         if max_h > 0.5 {
@@ -1800,6 +1817,7 @@ impl CodeView {
             let content = view + max_h;
             let tw = (view * view / content).max(24.0);
             let x = r.0 + gw + (view - tw) * (self.hscroll / max_h).clamp(0.0, 1.0);
+            crate::slide::fixed(cv, (r.0, r.1 + r.3 - 5.0, r.2, 5.0), false);
             fill_rrect(cv, x, r.1 + r.3 - 5.0, tw, 3.0, 1.5, th.color("control.scrollbar"));
         }
     }

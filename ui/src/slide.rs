@@ -8,8 +8,7 @@
 //! The page says while it is painted where it scrolls and how far it is
 //! ([`crate::scroll::Scroll::pane`]), and asks for the next step with
 //! [`crate::app::Cx::mark_scroll`]. A step that cannot be moved (another page, a menu
-//! over it, a picture of the wallpaper under it, a scale with a fraction, more than most
-//! of the view at once) is painted whole as before, so an app has nothing to decide.
+//! over it, a picture of the wallpaper under it, more than most of the view at once) is painted whole as before, so an app has nothing to decide.
 //! `LITE_UI_CHECK_SCROLL=1` paints every moved frame whole as well and says whether it is
 //! the same; with a folder instead of 1 the pictures that differ are kept there.
 
@@ -120,12 +119,12 @@ pub(crate) struct Step {
 /// has to be painted anyway, as it lay between the last picture and the new one.
 pub(crate) fn step(pane: Pane, offset: f32, s: f32, size: (u32, u32), rows: (f32, f32), fixed: &[Fixed], damage: &[IRect]) -> Option<Step> {
     let v = pane.view;
-    let whole = |v: f32| (v * s).fract() == 0.0;
+    let whole = |v: f32| (v - v.round()).abs() < 1e-3;
     let up = (offset - pane.offset) * s;
-    if s.fract() != 0.0 || up.fract() != 0.0 || !whole(v.0) || !whole(v.2) {
+    if !whole(up) {
         return None;
     }
-    let up = up as i32;
+    let up = up.round() as i32;
     let dev = |r: R| IRect::cover((r.0 * s, r.1 * s, r.2 * s, r.3 * s), size.0, size.1);
     let view = dev(v)?;
     // The rows that can move: whole ones, between what lies across the pane.
@@ -157,7 +156,19 @@ pub(crate) fn step(pane: Pane, offset: f32, s: f32, size: (u32, u32), rows: (f32
     if bottom - top < 32 || up.abs() * 10 > (bottom - top) * 7 {
         return None;
     }
-    let area = IRect { x: view.x, y: top as u32, w: view.w, h: (bottom - top) as u32 };
+    // A column at the edge that the view covers in part has something of what is beside it.
+    let left = u32::from(!whole(v.0 * s));
+    let right = u32::from(!whole((v.0 + v.2) * s) && view.x + view.w < size.0);
+    if view.w < 32 + left + right {
+        return None;
+    }
+    if left > 0 {
+        over.push(IRect { w: 1, ..view });
+    }
+    if right > 0 {
+        over.push(IRect { x: view.x + view.w - 1, w: 1, ..view });
+    }
+    let area = IRect { x: view.x + left, y: top as u32, w: view.w - left - right, h: (bottom - top) as u32 };
     let mut add = |y0: i32, y1: i32| {
         if y1 > y0 {
             paint.push(IRect { x: view.x, y: y0 as u32, w: view.w, h: (y1 - y0) as u32 });
@@ -170,7 +181,9 @@ pub(crate) fn step(pane: Pane, offset: f32, s: f32, size: (u32, u32), rows: (f32
     }
     for c in over {
         // Where it is, and where its pixels went.
-        paint.push(IRect { x: c.x, y: view.y, w: c.w, h: view.h });
+        let y0 = (c.y as i32 - up.abs()).max(view.y as i32);
+        let y1 = ((c.y + c.h) as i32 + up.abs()).min((view.y + view.h) as i32);
+        paint.push(IRect { x: c.x, y: y0 as u32, w: c.w, h: (y1 - y0) as u32 });
     }
     for d in damage {
         let Some(c) = cut(*d, view) else { continue };
@@ -394,7 +407,9 @@ mod tests {
         let go = |to: f32, s: f32, damage: &[IRect]| step(pane, to, s, (800, 800), (0.0, 400.0), &[], damage);
         assert!(go(130.0, 1.0, &[]).is_some());
         assert!(go(130.0, 2.0, &[]).is_some_and(|s| s.up == 60));
-        assert_eq!(go(130.0, 1.5, &[]), None);
+        // Whole device pixels at a scale with a fraction, or not at all.
+        assert!(go(130.0, 1.5, &[]).is_some_and(|s| s.up == 45));
+        assert_eq!(go(131.0, 1.5, &[]), None);
         assert_eq!(go(390.0, 1.0, &[]), None);
         assert_eq!(go(130.0, 1.0, &[IRect::full(400, 300)]), None);
         // A row that changed is painted wherever it can be now.

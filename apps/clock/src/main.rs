@@ -554,6 +554,8 @@ impl Clock {
         } else {
             self.scroll[self.tab].paint_bar(cv, bar);
         }
+        let page = self.body();
+        self.scroller().pane(cv, page);
         self.paint_top(cv);
         if let Some((m, _)) = &self.menu {
             m.paint(cv, &mut self.text);
@@ -662,8 +664,12 @@ impl Clock {
 
     /// Repaints the page after a scroll.
     fn scrolled(&mut self, cx: &mut Cx<Self>) {
-        self.barred = self.bar();
-        cx.mark_area(self.id, self.body());
+        let bar = self.bar();
+        if std::mem::replace(&mut self.barred, bar) != bar {
+            return cx.mark_area(self.id, self.body());
+        }
+        let (id, view) = (self.id, self.body());
+        cx.mark_scroll(id, view, self.scroller());
     }
 
     /// Gives the window the tint of its picture.
@@ -1101,9 +1107,7 @@ impl App for Clock {
         }
         self.ringer.poll(now);
         self.mark_fades(cx);
-        if self.scroller().running() {
-            self.scrolled(cx);
-        }
+        self.scrolled(cx);
         self.plan_wake(now, now_ms);
     }
 

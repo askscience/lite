@@ -27,7 +27,7 @@
 //!     TaEvent::Paste => request_clipboard(),
 //!     _ => {}
 //! }
-//! if let Some(r) = ta.take_damage() { cx.mark_area(id, r) }
+//! ta.mark(cx, id);
 //! ta.paint(cv, &mut text, "Write something");
 //! ```
 //!
@@ -181,6 +181,8 @@ pub struct TextArea {
     pub ctrl_enter_submits: bool,
     rect: R,
     scroll: Scroll,
+    /// It scrolled since the last mark: its pixels may only have to move.
+    went: bool,
     hscroll: f32,
     undo: Vec<Edit>,
     redo: Vec<Edit>,
@@ -230,6 +232,7 @@ impl TextArea {
             ctrl_enter_submits: false,
             rect: (0.0, 0.0, 0.0, 0.0),
             scroll: Scroll::default(),
+            went: false,
             hscroll: 0.0,
             undo: Vec::new(),
             redo: Vec::new(),
@@ -532,8 +535,25 @@ impl TextArea {
         self.damage = Damage::All;
     }
 
-    /// The window rectangle to repaint since the last call, if any.
+    /// Repaints what changed since the last call: a scroll moves the pixels that are there
+    /// ([`crate::app::Cx::mark_scroll`]). Call it after every event and with every tick.
+    pub fn mark<A: crate::app::App>(&mut self, cx: &mut crate::app::Cx<A>, id: crate::app::Id) {
+        let went = std::mem::take(&mut self.went);
+        if let Some(r) = self.take_damage() {
+            cx.mark_area(id, r);
+        }
+        // Once more after the glide ended, for its last step.
+        self.went = self.scrolling();
+        if went || self.went {
+            cx.mark_scroll(id, self.rect, &self.scroll);
+        }
+    }
+
+    /// The window rectangle to repaint since the last call, for an app that marks it by itself.
     pub fn take_damage(&mut self) -> Option<R> {
+        if std::mem::take(&mut self.went) {
+            self.damage = Damage::All;
+        }
         let d = std::mem::replace(&mut self.damage, Damage::None);
         let r = self.rect;
         match d {
@@ -591,7 +611,7 @@ impl TextArea {
         }
         let top = st.pad.1 + self.global_row(self.cur) as f32 * st.row_h();
         if self.scroll.reveal(top - st.pad.1, top + st.row_h() + st.pad.1) {
-            self.damage = Damage::All;
+            self.went = true;
         }
     }
 
@@ -600,9 +620,7 @@ impl TextArea {
     /// Scrolls by `dy` pixels (wheel); true when it moved.
     pub fn scroll_by(&mut self, dy: f32) -> bool {
         let moved = self.scroll.by(dy);
-        if moved {
-            self.damage = Damage::All;
-        }
+        self.went |= moved;
         moved
     }
 
@@ -1219,6 +1237,7 @@ impl TextArea {
             clipped(cv, r, body);
         }
         if !st.single_line {
+            self.scroll.pane(cv, r);
             self.scroll.paint_bar(cv, r);
         }
     }

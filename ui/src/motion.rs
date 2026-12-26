@@ -603,7 +603,8 @@ impl Stage {
     pub(crate) fn fixed_over(&self, view: R) -> Option<Vec<Fixed>> {
         let meets = |r: R| crate::geom::overlaps(inflate(r, 16.0), view);
         let over = self.before.iter().chain(&self.now).any(|l| matches!(l.kind, Kind::Dialog | Kind::Sheet) || meets(l.r));
-        let other = self.panes.iter().any(|p| !near(p.view, view) && crate::geom::overlaps(p.view, view));
+        let still = |r: R| self.fixed.iter().any(|f| crate::geom::contains(inflate(f.r, 1.0), r));
+        let other = self.panes.iter().any(|p| !near(p.view, view) && crate::geom::overlaps(p.view, view) && !still(p.view));
         (!over && !other && self.fixed.len() < 64).then(|| self.fixed.clone())
     }
 

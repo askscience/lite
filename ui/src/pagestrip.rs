@@ -166,6 +166,17 @@ impl PageStrip {
         self.scroll.running()
     }
 
+    /// Repaints after a scroll, moving the pixels that are there when the strip is a column
+    /// ([`crate::app::Cx::mark_scroll`]). Call it after [`PageStrip::scroll_by`] and with
+    /// every tick.
+    pub fn mark_scrolled<A: crate::app::App>(&self, cx: &mut crate::app::Cx<A>, id: crate::app::Id) {
+        if !self.horizontal && self.drag.is_none() {
+            cx.mark_scroll(id, self.view, &self.scroll);
+        } else if self.running() {
+            cx.mark_area(id, self.view);
+        }
+    }
+
     /// A press on page `i`: a drag may start from it.
     pub fn begin_drag(&mut self, i: usize) {
         if i < self.sizes.len() {
@@ -246,6 +257,7 @@ impl PageStrip {
                 }
             }
             if !self.horizontal {
+                self.scroll.pane(cv, self.view);
                 self.scroll.paint_bar(cv, self.view);
             }
         });

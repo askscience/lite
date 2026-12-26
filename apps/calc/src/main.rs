@@ -812,9 +812,7 @@ impl App for Calc {
         while let Some(e) = self.sh.tick(cx) {
             input::event(self, cx, e);
         }
-        if self.grid.running() {
-            cx.mark_area(self.sh.id, self.lay_grid);
-        }
+        self.grid.mark_scrolled(cx, self.sh.id, false);
         if self.recover_due.is_some_and(|d| Instant::now() >= d) && self.jobs.running == 0 {
             self.write_recovery();
         }

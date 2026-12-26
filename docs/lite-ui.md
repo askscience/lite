@@ -197,8 +197,16 @@ not move with something else: a flat page, or a head that scrolls with it. `Top`
 themselves; what an app paints over the page by itself needs
 `slide::fixed(cv, r, solid)`; a tone that stays under a list is `head::still_tone`, and
 a `SideColumn` does all of it with `side.mark(cx, id)`. What cannot be moved is painted
-whole, without a word: a menu over the page, the keyboard's ring, glass over the wallpaper copy, a scale with a
-fraction, more than 70% of the view at once.
+whole, without a word: a menu over the page, the keyboard's ring, glass over the wallpaper copy, more
+than 70% of the view at once.
+
+At a scale with a fraction only some steps are whole device pixels: `Scroll::offset` goes
+by 2 at 1.5 and by 4 at 1.25 and 1.75, so that the pixels can be moved there as well (and
+text never lands between two rows of the screen). Lay a page out from `offset()`, never
+from a position of your own.
+
+`PageView`, `Grid` and `PageStrip` have `mark_scrolled`, `TextArea` and `CodeView` have
+`mark`, which also repaints what was edited: call them after an event and with every tick.
 
 Two panes of a narrow window often have the same rectangle, and an app may mark both: a
 view that two scrolls want at two places in one frame is painted whole, and a scroll at
@@ -861,7 +869,7 @@ match notes.key(key, &text) {
     TaEvent::Submit => blur(),
     _ => {}
 }
-if let Some(r) = notes.take_damage() { cx.mark_area(id, r) }
+notes.mark(cx, id);                                    // with every tick too: what changed, and its scroll
 notes.paint(cv, &mut text, "Notes");
 ```
 
@@ -890,7 +898,7 @@ match v.key(key, &text) {
     CodeEvent::Paste => paste_into(&mut v),            // v.insert(&text_from_clipboard, &text)
     _ => {}
 }
-if let Some(r) = v.take_damage() { cx.mark_area(id, r) }
+v.mark(cx, id);                                       // with every tick too: what changed, and its scroll
 v.paint(cv, &mut text, &mut deco, &styles);           // deco: impl Decor (spans, marks, line_bg)
 ```
 
@@ -1228,6 +1236,7 @@ g.frozen = (1, 0);
 g.layout(area);                              // on resize
 g.paint(cv, &mut text, &Colors::current(), selection, active, |cv, text, r, c, rect| draw_cell(...), |cv, text| draw_charts(...));
 g.at(x, y);                                  // a cell, a header, an edge to drag, the corner
+g.mark_scrolled(cx, id, false);              // tick, and after scroll_by (true: it went sideways)
 g.reveal(r, c); g.scroll_by(dx, dy); g.shown(block);    // the part of a block on screen: what to repaint
 ```
 

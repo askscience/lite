@@ -5,6 +5,7 @@
 //! it lays out, draws its content moved up by [`Scroll::offset`] (inside
 //! [`crate::canvas::clipped`]) and repaints while [`Scroll::running`].
 
+use std::cell::Cell;
 use std::time::Duration;
 
 use crate::access::{self, Info, Role};
@@ -20,22 +21,38 @@ pub struct Scroll {
     pos: Anim,
     content: f32,
     view: f32,
+    /// The page stands at multiples of this: at a scale with a fraction (1.25, 1.5) only
+    /// those are whole device pixels too, and only then its pixels can be moved.
+    grid: Cell<f32>,
+}
+
+/// The smallest whole step that is whole device pixels as well at scale `s`; 1 when there
+/// is none small enough to look smooth.
+pub(crate) fn grid(s: f32) -> f32 {
+    (1..=5).map(|g| g as f32).find(|g| ((g * s).round() - g * s).abs() < 1e-3).unwrap_or(1.0)
 }
 
 impl Default for Scroll {
     fn default() -> Scroll {
-        Scroll { pos: Anim::new(0.0), content: 0.0, view: 0.0 }
+        Scroll { pos: Anim::new(0.0), content: 0.0, view: 0.0, grid: Cell::new(1.0) }
     }
 }
 
 impl Scroll {
     /// How far the content is moved up now.
     pub fn offset(&self) -> f32 {
-        self.pos.value().round()
+        let g = self.grid.get();
+        (self.pos.value() / g).round() * g
     }
 
     fn max(&self) -> f32 {
-        (self.content - self.view).max(0.0)
+        let (max, g) = ((self.content - self.view).max(0.0), self.grid.get());
+        // The end is on the grid as well, a pixel or two below the last row.
+        if g > 1.0 && max > 0.5 {
+            (max / g).ceil() * g
+        } else {
+            max
+        }
     }
 
     /// Sets the sizes; the position stays inside the new range.
@@ -110,7 +127,9 @@ impl Scroll {
     /// one of another area, so that the next step can move the pixels
     /// ([`crate::app::Cx::mark_scroll`], [`crate::slide`]).
     pub fn pane(&self, cv: &Canvas, view: R) {
+        // Where this paint has it; the next one knows the scale.
         crate::motion::pane(cv, view, self.offset());
+        self.grid.set(grid(cv.scale()));
     }
 
     /// The scrollbar at the right edge of view `r`, when the content is taller. Call
@@ -145,6 +164,21 @@ mod tests {
         assert!(s.reveal(350.0, 390.0));
         assert_eq!(s.pos.target(), 90.0);
         assert!(!s.reveal(100.0, 120.0));
+    }
+
+    #[test]
+    fn stands_on_whole_device_pixels() {
+        assert_eq!([1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5, 3.5, 1.2].map(grid), [1.0, 4.0, 2.0, 4.0, 1.0, 4.0, 2.0, 2.0, 5.0]);
+        assert_eq!(grid(1.0083), 1.0);
+        let mut s = Scroll::default();
+        s.layout(1001.0, 300.0);
+        s.grid.set(grid(1.25));
+        s.jump(61.0);
+        assert_eq!(s.offset(), 60.0);
+        s.jump(5000.0);
+        assert_eq!(s.offset(), 704.0);
+        s.layout(200.0, 300.0);
+        assert!(!s.scrolls() && s.offset() == 0.0);
     }
 
     #[test]

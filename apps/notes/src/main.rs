@@ -1371,9 +1371,7 @@ impl Notes {
     }
 
     fn after_body_change(&mut self, cx: &mut Cx<Self>) {
-        if let Some(r) = self.body.take_damage() {
-            cx.mark_area(self.id, r);
-        }
+        self.body.mark(cx, self.id);
         self.on_edit(cx);
     }
 
@@ -1487,9 +1485,7 @@ impl Notes {
             Focus::None => return,
         };
         if ta.insert(s, &self.text) {
-            if let Some(r) = ta.take_damage() {
-                cx.mark_area(self.id, r);
-            }
+            ta.mark(cx, self.id);
             self.changed(cx, target);
         }
     }
@@ -2400,9 +2396,7 @@ impl App for Notes {
                         _ => body,
                     };
                     if ta.drag(x, y, text) {
-                        if let Some(r) = ta.take_damage() {
-                            cx.mark_area(id, r);
-                        }
+                        ta.mark(cx, id);
                     }
                     return;
                 }
@@ -2490,9 +2484,7 @@ impl App for Notes {
                         // The page went back to its top for the title.
                         let y = if f == Focus::Title { y + off } else { y };
                         ta.press(x, y, false, text);
-                        if let Some(r) = ta.take_damage() {
-                            cx.mark_area(id, r);
-                        }
+                        ta.mark(cx, id);
                         self.drag = f;
                         return;
                     }
@@ -2605,9 +2597,7 @@ impl App for Notes {
                 Some('f') => {
                     self.find(cx);
                     self.search.select_all(&self.text);
-                    if let Some(r) = self.search.take_damage() {
-                        cx.mark_area(self.id, r);
-                    }
+                    self.search.mark(cx, self.id);
                     return;
                 }
                 Some('s') => return self.flush(cx),
@@ -2644,9 +2634,7 @@ impl App for Notes {
                     if self.lay.body.is_some() {
                         self.set_focus(cx, Focus::Body);
                         self.body.set_selection_offsets(0, 0, &self.text);
-                        if let Some(r) = self.body.take_damage() {
-                            cx.mark_area(self.id, r);
-                        }
+                        self.body.mark(cx, self.id);
                     }
                     return;
                 }
@@ -2723,12 +2711,7 @@ impl App for Notes {
         let id = self.id;
         for f in [Focus::Search, Focus::Title, Focus::Body] {
             let ta = self.editor_mut(f);
-            if ta.scrolling() {
-                ta.damage_all();
-            }
-            if let Some(r) = ta.take_damage() {
-                cx.mark_area(id, r);
-            }
+            ta.mark(cx, id);
         }
         if let Some((fc, _)) = &mut self.chooser {
             let ev = fc.tick();

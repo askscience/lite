@@ -232,6 +232,8 @@ struct Recorder {
     list: R,
     detail: R,
     list_scroll: Scroll,
+    /// One of the scrolls was on its way at the last tick.
+    gliding: bool,
     detail_scroll: Scroll,
     search: TextField,
     parts: Vec<(R, Hit)>,
@@ -455,6 +457,16 @@ impl Recorder {
         let bar = self.is_barred();
         if std::mem::replace(&mut self.barred, bar) != bar {
             self.mark(cx, (0.0, 0.0, self.w, top::H));
+        }
+    }
+
+    /// The page that shows went up or down: moves its pixels, and the places of what is on it.
+    fn detail_moved(&mut self, cx: &mut Cx<Self>) {
+        self.parts = self.detail_parts();
+        if self.is_barred() != self.barred {
+            self.mark_detail(cx);
+        } else {
+            cx.mark_scroll(self.win, self.detail, &self.detail_scroll);
         }
     }
 
@@ -1240,6 +1252,7 @@ impl Recorder {
             Pane::Detail => {
                 let d = self.detail;
                 clipped(cv, d, |cv| if self.on_recorder { self.paint_recorder(cv) } else { self.paint_player(cv) });
+                self.detail_scroll.pane(cv, d);
                 if self.detail_scroll.scrolls() {
                     self.detail_scroll.paint_bar(cv, d);
                 }
@@ -1303,6 +1316,7 @@ impl Recorder {
                 parts::row_text(cv, text, *r, x, left - x - 10.0, &h.rec.title, &sub, on);
             }
         });
+        self.list_scroll.pane(cv, rr);
         self.list_scroll.paint_bar(cv, rr);
     }
 
@@ -1500,11 +1514,10 @@ impl App for Recorder {
                 let Some((_, x, y)) = cx.pointer() else { return };
                 if self.shows(Pane::List) && inside(self.list, x, y) {
                     if self.list_scroll.by(dy) {
-                        self.mark(cx, self.list);
+                        cx.mark_scroll(self.win, self.rows_r(), &self.list_scroll);
                     }
                 } else if inside(self.detail, x, y) && self.detail_scroll.by(dy) {
-                    self.parts = self.detail_parts();
-                    self.mark_detail(cx);
+                    self.detail_moved(cx);
                 }
             }
             Pointer::Press { button: BTN_LEFT, x, y } => {
@@ -1673,6 +1686,15 @@ impl App for Recorder {
             self.panes.tick();
             cx.mark(self.win);
         }
+        let going = self.list_scroll.running() || self.detail_scroll.running();
+        if std::mem::replace(&mut self.gliding, going) || going {
+            if self.shows(Pane::List) {
+                cx.mark_scroll(self.win, self.rows_r(), &self.list_scroll);
+            }
+            if self.shows(Pane::Detail) {
+                self.detail_moved(cx);
+            }
+        }
         if self.toast.expire(now) {
             cx.mark(self.win);
         }
@@ -1697,7 +1719,7 @@ impl App for Recorder {
     }
 
     fn animating(&self, _id: Id) -> bool {
-        self.fx_running || self.panes.running()
+        self.fx_running || self.panes.running() || self.gliding || self.list_scroll.running() || self.detail_scroll.running()
     }
 
     fn wake_in(&self) -> Option<Duration> {
@@ -1784,6 +1806,7 @@ fn main() {
             list: (0.0, 0.0, 0.0, 0.0),
             detail: (0.0, 0.0, 0.0, 0.0),
             list_scroll: Scroll::default(),
+            gliding: false,
             detail_scroll: Scroll::default(),
             search: TextField::new(""),
             parts: Vec::new(),

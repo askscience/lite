@@ -753,9 +753,7 @@ impl App for Impress {
         while let Some(e) = self.sh.tick(cx) {
             input::event(self, cx, e);
         }
-        if self.strip.running() {
-            cx.mark_area(self.sh.id, self.lay_strip);
-        }
+        self.strip.mark_scrolled(cx, self.sh.id);
         if self.thumb_due.is_some_and(|d| Instant::now() >= d) {
             self.thumb_due = None;
             cx.mark_area(self.sh.id, self.lay_strip);

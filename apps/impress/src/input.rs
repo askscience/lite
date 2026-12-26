@@ -967,7 +967,7 @@ pub fn pointer(me: &mut Impress, cx: &mut Cx<Impress>, ev: Pointer) {
             let (x, y) = me.sh.pointer;
             if inside(me.lay_strip, x, y) {
                 if me.strip.scroll_by(dy) {
-                    cx.mark_area(me.sh.id, me.lay_strip);
+                    me.strip.mark_scrolled(cx, me.sh.id);
                 }
             } else if inside(me.lay_notes, x, y) {
                 if me.notes.scroll_by(dy) {
