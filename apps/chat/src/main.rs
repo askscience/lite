@@ -966,9 +966,9 @@ impl Chat {
                 }
             }
             Ev::Tool(rec) => {
-                // Bookkeeping tools are not shown.
+                // Bookkeeping tools are not shown; a picture is what was asked for.
                 let action = rec["action"].as_str().unwrap_or("");
-                if agent::tools::BUILTINS.contains(&action) {
+                if agent::tools::BUILTINS.contains(&action) && action != agent::tools::GENERATE_IMAGE {
                     return;
                 }
                 let from = self.conv.rows.len();

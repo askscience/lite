@@ -264,8 +264,9 @@ impl Page {
         y = self.label(cv, text, x, y, w, i18n::t("settings.images.model"));
         self.select(cv, text, (x, y, w, CONTROL_H), Sel::ImageModel, f.label, hover, hits);
         y += CONTROL_H;
-        let about = if f.id == local::QWEN.id { "settings.images.model.qwenImage.hint" } else { "settings.images.model.zImage.hint" };
-        y += hint(cv, text, x, y, w, i18n::t(about), false, &mut self.lines) + GAP - 6.0;
+        // Qwen's says what its licence allows; the other's, that it cannot change a picture.
+        let about = if f.id == local::QWEN.id { i18n::t("settings.images.model.qwenImage.hint") } else { t("change") };
+        y += hint(cv, text, x, y, w, about, false, &mut self.lines) + GAP - 6.0;
 
         let button = match job {
             Some(_) => None,
@@ -296,13 +297,6 @@ impl Page {
             lines.push(if offered { download::from(&format!("{}, github.com", download::HUB)) } else { i18n::tf("lite.settings.download.noEngine", &[("name", "stable-diffusion.cpp")]) });
         }
         lines.push(t("time").into());
-        if self.tier != lite_ai::machine::Tier::Gpu {
-            // Said, not decided: it stays on offer.
-            lines.push(t("small").into());
-        }
-        if f.id != local::QWEN.id {
-            lines.push(t("change").into());
-        }
         for l in &lines {
             y += hint(cv, text, x, y, w, l, false, &mut self.lines);
         }

@@ -200,7 +200,8 @@ impl Conversation {
     /// The names of the apps it used, in order.
     pub fn used(&self) -> Vec<String> {
         let mut out: Vec<String> = Vec::new();
-        for l in self.rows.iter().filter(|r| r.kind == Kind::Tool).filter_map(|r| r.data["app_label"].as_str()) {
+        // Who drew a picture is not an app.
+        for l in self.rows.iter().filter(|r| r.kind == Kind::Tool && !r.data["drawn"].is_array()).filter_map(|r| r.data["app_label"].as_str()) {
             if !l.is_empty() && !out.iter().any(|o| o == l) {
                 out.push(l.to_string());
             }
