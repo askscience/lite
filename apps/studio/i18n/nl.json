@@ -499,5 +499,11 @@
   "lite.studio.bus.after": "Na de fader sturen",
   "lite.studio.bus.remove": "Send verwijderen",
   "lite.studio.bus.own": "Eigen geluid",
-  "lite.studio.bus.hears": "Luistert naar"
+  "lite.studio.bus.hears": "Luistert naar",
+  "lite.studio.mod.add": "Modulator",
+  "lite.studio.mod.hint": "Druk op de knoppen die hij moet bewegen, Esc als je klaar bent",
+  "lite.studio.mod.not": "Hij kan deze knop niet bewegen",
+  "lite.studio.mod.remove": "Deze knop niet meer bewegen",
+  "lite.studio.mod.steps": "Stappen",
+  "lite.studio.mod.follower": "Volger"
 }

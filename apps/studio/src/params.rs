@@ -8,7 +8,7 @@ use lite_studio_core::sound::Format;
 use lite_studio_core::edit::{self, kind_label};
 use lite_studio_core::engine::{BusSend, EffectConfig, MidiFxConfig, TUNINGS};
 use lite_studio_core::voices::{self, ParamDef};
-use lite_studio_core::{fx, grid, route};
+use lite_studio_core::{fx, grid, mods, route};
 use lite_ui::i18n;
 
 use lite_studio_core::dj::Key as Dj;
@@ -115,6 +115,8 @@ pub fn number(v: f64) -> String {
 pub const GATES: [(f32, &str); 4] = [(1.0, "1/4"), (0.5, "1/8"), (0.25, "1/16"), (0.125, "1/32")];
 /// What a launched loop waits for, in beats.
 pub const QUANTS: [(f32, &str); 5] = [(16.0, "4/1"), (8.0, "2/1"), (4.0, "1/1"), (1.0, "1/4"), (0.25, "1/16")];
+/// How many steps a modulator can have.
+const COUNTS: [usize; 4] = [4, 8, 16, 32];
 pub const RISERS: [u32; 4] = [2, 4, 8, 16];
 
 impl Studio {
@@ -148,6 +150,12 @@ impl Studio {
             P::SendReverb(_) => plain("plugin.studio.mixer.sendReverb", 0.0, 1.0, 0.01, 0.0),
             P::SendDelay(_) => plain("plugin.studio.mixer.sendDelay", 0.0, 1.0, 0.01, 0.0),
             P::To(t, n) => Spec { label: self.arr.tracks.get(t as usize).and_then(|t| t.to.get(n as usize)).and_then(|s| self.arr.tracks.iter().find(|t| t.id == s.bus)).map_or(String::new(), |t| t.name.clone()), ..plain("", 0.0, 1.0, 0.01, 0.0) },
+            P::Mod(t, m, k) => self.modulator(t, m).and_then(|m| find(mods::param_defs(&m.kind), k)).map_or_else(none, of),
+            P::ModTo(t, m, k) => {
+                let path = self.modulator(t, m).and_then(|m| m.to.get(k as usize)).map_or("", |x| &x.param);
+                let to = edit::automatable(&self.arr, t as usize).into_iter().find(|a| a.path == path);
+                Spec { label: to.map_or(String::new(), |a| short_name(&a.target)), ..plain("", -1.0, 1.0, 0.01, 0.0) }
+            }
             P::Reverb(k) => match k {
                 "size" => plain("plugin.studio.mixer.size", 0.05, 1.6, 0.01, 0.55),
                 "damping" => plain("plugin.studio.mixer.damping", 0.0, 1.0, 0.01, 0.45),
@@ -238,6 +246,8 @@ impl Studio {
             P::SendReverb(t) => sends(t).reverb,
             P::SendDelay(t) => sends(t).delay,
             P::To(t, n) => track(t).and_then(|t| t.to.get(n as usize)).map_or(0.0, |s| s.level),
+            P::Mod(t, m, k) => self.modulator(t, m).map_or(0.0, |m| m.get(k)),
+            P::ModTo(t, m, k) => self.modulator(t, m).and_then(|m| m.to.get(k as usize)).map_or(0.0, |x| x.amount),
             P::ReverbLevel => a.returns.reverb_level.unwrap_or(1.0),
             P::DelayLevel => a.returns.delay_level.unwrap_or(1.0),
             P::Reverb(k) => lite_studio_core::strip::return_params(a).0.get(k).copied().unwrap_or_else(rest),
@@ -271,6 +281,23 @@ impl Studio {
             P::To(t, n) => {
                 let s = self.arr.tracks.get(t as usize)?.to.get(n as usize)?;
                 self.arr.tracks.iter().find(|t| t.id == s.bus).map(|t| t.color)
+            }
+            P::Mod(..) => Some(device("LFO")),
+            // The colour of what it moves.
+            P::ModTo(t, m, k) => {
+                let path = &self.modulator(t, m)?.to.get(k as usize)?.param;
+                let tr = &self.arr.tracks[t as usize];
+                let mut parts = path.split('.');
+                let (list, i) = (parts.next()?, parts.next()?.parse::<u8>());
+                match (list, i.ok(), parts.next()?) {
+                    ("fx", Some(i), _) => of(&tr.fx, i),
+                    ("voice", Some(v), k) => {
+                        let c = self.arr.clips.iter().find(|c| c.track == tr.id && c.audio.is_none() && !c.pattern.voices.is_empty())?;
+                        let v = c.pattern.voices.get(v as usize)?;
+                        if k == "fx" { of(&v.fx, parts.next()?.parse().ok()?) } else { group(&v.kind, k) }
+                    }
+                    _ => None,
+                }
             }
             P::Dj(_, Dj::Filter | Dj::MasterFilter) => Some(device("filter")),
             P::Macro(_) | P::MacroAmount(..) => Some(device("macro")),
@@ -324,6 +351,16 @@ impl Studio {
             P::To(t, n) => track(&mut self.arr, t, &mut |t| {
                 if let Some(s) = t.to.get_mut(n as usize) {
                     s.level = x;
+                }
+            }),
+            P::Mod(t, m, k) => track(&mut self.arr, t, &mut |t| {
+                if let Some(m) = t.mods.get_mut(m as usize) {
+                    m.params.insert(k.into(), x);
+                }
+            }),
+            P::ModTo(t, m, k) => track(&mut self.arr, t, &mut |t| {
+                if let Some(to) = t.mods.get_mut(m as usize).and_then(|m| m.to.get_mut(k as usize)) {
+                    to.amount = x;
                 }
             }),
             P::SendReverb(t) | P::SendDelay(t) => {
@@ -421,6 +458,19 @@ impl Studio {
         (0..self.arr.tracks.len()).filter(|from| route::may_hear(&self.arr, t, *from)).collect()
     }
 
+    pub fn modulator(&self, t: u8, m: u8) -> Option<&mods::Modulator> {
+        self.arr.tracks.get(t as usize)?.mods.get(m as usize)
+    }
+
+    /// The knobs that what waits for one can take.
+    pub fn takers(&self, t: usize) -> Vec<edit::Automatable> {
+        let mut all = edit::automatable(&self.arr, t);
+        if let Some(m) = self.link.and_then(|m| self.modulator(t as u8, m)) {
+            all.retain(|a| m.may(&a.path));
+        }
+        all
+    }
+
     /// A bus with a name of its own. Its place.
     pub fn new_bus(&mut self) -> Option<usize> {
         let word = t("lite.studio.bus.name");
@@ -449,8 +499,11 @@ impl Studio {
             S::Out(n) => std::iter::once(t("plugin.studio.mixer.mainName").to_string()).chain(named(self.ways(n as usize, false))).chain(new()).collect(),
             S::AddSend(n) => named(self.ways(n as usize, true)).into_iter().chain(new()).collect(),
             S::Side(n, _) => std::iter::once(t("lite.studio.bus.own").to_string()).chain(named(self.sides(n as usize))).collect(),
+            S::ModSide(n, _) => std::iter::once(t("lite.studio.bus.own").to_string()).chain(named(self.sides(n as usize))).collect(),
+            S::ModCount(..) => COUNTS.iter().map(|n| i18n::tp("plugin.studio.editor.steps", *n as i64, &[("count", &n.to_string())])).collect(),
+            S::AddMod(_) => mods::KINDS.iter().map(|k| mod_label(k)).collect(),
             S::SongLength => self.songs.lengths().into_iter().map(crate::song::length_label).collect(),
-            S::Connect(t) => edit::automatable(&self.arr, t as usize).iter().map(|a| target_name(&a.target)).collect(),
+            S::Connect(t) => self.takers(t as usize).iter().map(|a| target_name(&a.target)).collect(),
             S::GateRate(_) => GATES.iter().map(|g| g.1.to_string()).collect(),
             S::Quant => QUANTS.iter().map(|q| q.1.to_string()).collect(),
             S::RiserBars => RISERS.iter().map(|n| i18n::tf("lite.studio.dj.bars", &[("count", &n.to_string())])).collect(),
@@ -488,7 +541,12 @@ impl Studio {
                 let path = self.arr.tracks.get(t as usize)?.automation.lanes.get(l as usize).map_or("track.level", |l| l.param.as_str());
                 edit::automatable(&self.arr, t as usize).iter().position(|a| a.path == path)
             }
-            S::Connect(_) | S::AddSend(_) => None,
+            S::Connect(_) | S::AddSend(_) | S::AddMod(_) => None,
+            S::ModCount(n, m) => self.modulator(n, m).and_then(|m| COUNTS.iter().position(|c| *c == m.steps.len())),
+            S::ModSide(n, m) => {
+                let side = self.modulator(n, m)?.side.as_deref();
+                Some(self.sides(n as usize).iter().position(|t| Some(self.arr.tracks[*t].id.as_str()) == side).map_or(0, |i| i + 1))
+            }
             S::Out(n) => {
                 let out = self.arr.tracks.get(n as usize)?.out.as_deref();
                 Some(self.ways(n as usize, false).iter().position(|b| Some(self.arr.tracks[*b].id.as_str()) == out).map_or(0, |i| i + 1))
@@ -529,6 +587,7 @@ impl Studio {
             S::AddTrackFx(_) | S::AddMasterFx => return t("plugin.studio.mixer.addInsert"),
             S::AddMyFx => return t("plugin.studio.synthme.addFx"),
             S::AddMyMidi => return t("plugin.studio.synthme.addMidiFx"),
+            S::AddMod(_) => return t("lite.studio.mod.add"),
             S::AddSend(_) => return t("lite.studio.bus.send"),
             S::Out(_) => return format!("\u{2192} {}", self.chosen(s).and_then(|i| self.options(s).into_iter().nth(i)).unwrap_or_default()),
             S::Connect(_) => return t("lite.studio.parameter"),
@@ -638,6 +697,23 @@ impl Studio {
                 let Some(e) = self.arr.tracks.get_mut(n as usize).and_then(|t| t.fx.get_mut(slot as usize)) else { return false };
                 e.side = from;
             }
+            S::ModSide(n, m) => {
+                let from = i.checked_sub(1).and_then(|i| self.sides(n as usize).get(i).copied()).map(|t| self.arr.tracks[t].id.clone());
+                let Some(m) = self.arr.tracks.get_mut(n as usize).and_then(|t| t.mods.get_mut(m as usize)) else { return false };
+                m.side = from;
+            }
+            S::ModCount(n, m) => {
+                let (Some(c), Some(m)) = (COUNTS.get(i), self.arr.tracks.get_mut(n as usize).and_then(|t| t.mods.get_mut(m as usize))) else { return false };
+                // More steps go on with the ones there are.
+                let had = m.steps.clone();
+                m.steps = (0..*c).map(|i| if had.is_empty() { 0.0 } else { had[i % had.len()] }).collect();
+            }
+            S::AddMod(n) => {
+                let (Some(k), Some(tr)) = (mods::KINDS.get(i), self.arr.tracks.get_mut(n as usize)) else { return false };
+                tr.mods.push(mods::new(k));
+                // It moves nothing yet: it waits for its knobs.
+                (self.connect, self.link) = (Some(n as usize), Some(tr.mods.len() as u8 - 1));
+            }
             S::AddMasterFx => {
                 let Some(e) = effect(i) else { return false };
                 self.arr.master_fx.push(e);
@@ -667,7 +743,7 @@ impl Studio {
                 }
             }
             S::Connect(t) => {
-                let Some(a) = edit::automatable(&self.arr, t as usize).into_iter().nth(i) else { return false };
+                let Some(a) = self.takers(t as usize).into_iter().nth(i) else { return false };
                 self.connect_to(t as usize, &a.path);
             }
             S::GateRate(t) => {
@@ -734,6 +810,28 @@ fn knob_name(k: &edit::Knob) -> String {
     }
 }
 
+/// A modulator's name in the user's language.
+pub fn mod_label(kind: &str) -> String {
+    match kind {
+        "steps" => t("lite.studio.mod.steps"),
+        "envelope" => t("plugin.studio.synthme.envelope"),
+        "follower" => t("lite.studio.mod.follower"),
+        _ => mods::label(kind).into(),
+    }
+}
+
+/// The parameter alone, without what it belongs to.
+fn short_name(x: &edit::Target) -> String {
+    use edit::Target as T;
+    match x {
+        T::Voice(_, p) | T::VoiceFx(_, _, p) | T::TrackFx(_, _, p) => p.to_string(),
+        T::TrackLevel | T::VoiceLevel(_) => t("plugin.studio.param.level"),
+        T::TrackPan | T::VoicePan(_) => t("plugin.studio.param.pan"),
+        T::To(name) => name.clone(),
+        _ => target_name(x),
+    }
+}
+
 /// An automation target in the user's language.
 pub fn target_name(x: &edit::Target) -> String {
     use edit::Target as T;
@@ -745,6 +843,7 @@ pub fn target_name(x: &edit::Target) -> String {
         T::VoicePan(v) => i18n::tf("plugin.studio.automation.voicePan", &[("voice", v)]),
         T::VoiceFx(v, n, p) => i18n::tf("plugin.studio.automation.voiceFxParam", &[("voice", v), ("n", &(n + 1).to_string()), ("param", p)]),
         T::SendReverb => t("plugin.studio.automation.sendReverb"),
+        T::To(name) => format!("{} {name}", t("lite.studio.bus.send")),
         T::SendDelay => t("plugin.studio.automation.sendDelay"),
         T::TrackFx(n, f, p) => i18n::tf("plugin.studio.automation.trackFxParam", &[("n", &(n + 1).to_string()), ("fx", f), ("param", p)]),
         T::Master(p) => i18n::tf("plugin.studio.automation.masterParam", &[("param", p)]),

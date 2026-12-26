@@ -505,5 +505,11 @@
   "lite.studio.bus.after": "Ibgħat wara l-fader",
   "lite.studio.bus.remove": "Neħħi l-bgħit",
   "lite.studio.bus.own": "Il-ħoss tiegħu stess",
-  "lite.studio.bus.hears": "Jisma’"
+  "lite.studio.bus.hears": "Jisma’",
+  "lite.studio.mod.add": "Modulatur",
+  "lite.studio.mod.hint": "Agħfas il-pumi li għandu jċaqlaq, Esc meta tlesti",
+  "lite.studio.mod.not": "Ma jistax iċaqlaq din il-pum",
+  "lite.studio.mod.remove": "Tibqax iċċaqlaq din il-pum",
+  "lite.studio.mod.steps": "Passi",
+  "lite.studio.mod.follower": "Segwitur"
 }

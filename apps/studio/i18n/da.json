@@ -499,5 +499,11 @@
   "lite.studio.bus.after": "Send efter faderen",
   "lite.studio.bus.remove": "Fjern afsendelsen",
   "lite.studio.bus.own": "Sin egen lyd",
-  "lite.studio.bus.hears": "Lytter til"
+  "lite.studio.bus.hears": "Lytter til",
+  "lite.studio.mod.add": "Modulator",
+  "lite.studio.mod.hint": "Tryk på de knapper, den skal bevæge, Esc når du er færdig",
+  "lite.studio.mod.not": "Den kan ikke bevæge denne knap",
+  "lite.studio.mod.remove": "Bevæg ikke længere denne knap",
+  "lite.studio.mod.steps": "Trin",
+  "lite.studio.mod.follower": "Følger"
 }

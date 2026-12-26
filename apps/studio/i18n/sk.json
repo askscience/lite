@@ -503,5 +503,11 @@
   "lite.studio.bus.after": "Posielať za faderom",
   "lite.studio.bus.remove": "Odobrať send",
   "lite.studio.bus.own": "Vlastný zvuk",
-  "lite.studio.bus.hears": "Počúva"
+  "lite.studio.bus.hears": "Počúva",
+  "lite.studio.mod.add": "Modulátor",
+  "lite.studio.mod.hint": "Stlačte gombíky, ktorými má hýbať, Esc na koniec",
+  "lite.studio.mod.not": "Týmto gombíkom hýbať nemôže",
+  "lite.studio.mod.remove": "Prestať hýbať týmto gombíkom",
+  "lite.studio.mod.steps": "Kroky",
+  "lite.studio.mod.follower": "Sledovač"
 }

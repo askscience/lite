@@ -38,6 +38,10 @@ pub enum P {
     SendDelay(u8),
     /// A send of a track to a bus: which of its own.
     To(u8, u8),
+    /// A modulator's: track, which, parameter.
+    Mod(u8, u8, Key),
+    /// How far a modulator moves a knob: track, which, which of its knobs.
+    ModTo(u8, u8, u8),
     TrackFx(u8, u8, Key),
     ReverbLevel,
     DelayLevel,
@@ -86,6 +90,10 @@ pub enum S {
     AddSend(u8),
     /// The track an effect listens to: track, effect.
     Side(u8, u8),
+    AddMod(u8),
+    /// The track a follower listens to: track, modulator.
+    ModSide(u8, u8),
+    ModCount(u8, u8),
     DelaySync,
     Loudness,
     MyWave(u8),
@@ -255,6 +263,12 @@ pub enum Hit {
     InsertPower(Owner, u8),
     InsertRemove(Owner, u8),
     InsertClose,
+    ModPower(u8, u8),
+    ModRemove(u8, u8),
+    /// The knobs pressed next are the ones it moves.
+    ModLink(u8, u8),
+    /// The steps of a modulator, to draw.
+    Bars(u8, u8),
     ClipLight(M),
     // The builders.
     BuildPreview,
@@ -345,6 +359,8 @@ pub enum Kind {
     Pad { label: String, on: bool },
     /// The two-way pad.
     Xy,
+    /// The steps of a modulator.
+    Bars(u8, u8),
     Dot(u32),
     Module(u8),
     Waveform,

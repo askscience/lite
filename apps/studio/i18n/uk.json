@@ -503,5 +503,11 @@
   "lite.studio.bus.after": "Надсилати після фейдера",
   "lite.studio.bus.remove": "Прибрати посил",
   "lite.studio.bus.own": "Власний звук",
-  "lite.studio.bus.hears": "Слухає"
+  "lite.studio.bus.hears": "Слухає",
+  "lite.studio.mod.add": "Модулятор",
+  "lite.studio.mod.hint": "Натисніть ручки, які він має рухати, Esc для завершення",
+  "lite.studio.mod.not": "Цю ручку він рухати не може",
+  "lite.studio.mod.remove": "Більше не рухати цю ручку",
+  "lite.studio.mod.steps": "Кроки",
+  "lite.studio.mod.follower": "Слідкувальник"
 }

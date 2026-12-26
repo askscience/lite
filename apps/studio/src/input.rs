@@ -41,6 +41,7 @@ const RENAME_LOOP: u32 = 12;
 const GROUP: u32 = 91;
 const SEND_PRE: u32 = 92;
 const SEND_REMOVE: u32 = 93;
+const MOD_REMOVE: u32 = 94;
 const REMOVE_LOOP: u32 = 13;
 const OWN_SOUND: u32 = 14;
 const TRACK_SOUND: u32 = 15;
@@ -386,7 +387,7 @@ impl Studio {
         let (ctrl, shift) = cx.modifiers();
         // A line is waiting: the knob pressed gets it, and does not turn.
         if let Hit::Knob(p) | Hit::Fader(p) = h {
-            if self.connect.is_some() && Studio::is_project(p) {
+            if self.connect.is_some() && Studio::is_project(p) && !matches!(p, P::Mod(..) | P::ModTo(..)) {
                 return self.connect_knob(cx, p);
             }
         }
@@ -400,6 +401,11 @@ impl Studio {
                 let Some(at) = VIEWS.iter().find_map(|v| self.view(*v).find(h).map(|i| self.view(*v).placed(i))) else { return };
                 self.drag = Some(Drag::Xy { at });
                 self.xy(cx, at, x, y);
+            }
+            Hit::Bars(t, m) => {
+                let Some(at) = self.view(V::Detail).find(h).map(|i| self.view(V::Detail).placed(i)) else { return };
+                self.drag = Some(Drag::Bars { t, m, at });
+                self.draw_bar(cx, (t, m), at, x, y);
             }
             Hit::Knob(p) => {
                 let spec = self.spec(p);
@@ -808,6 +814,14 @@ impl Studio {
         self.mark(cx, self.view(V::Detail).area);
     }
 
+    /// The step under the pointer takes its height.
+    fn draw_bar(&mut self, cx: &mut Cx<Self>, (t, m): (u8, u8), at: lite_ui::R, x: f32, y: f32) {
+        let Some(steps) = self.arr.tracks.get_mut(t as usize).and_then(|t| t.mods.get_mut(m as usize)).map(|m| &mut m.steps).filter(|s| !s.is_empty()) else { return };
+        let i = ((x - at.0) / at.2 * steps.len() as f32).clamp(0.0, steps.len() as f32 - 1.0) as usize;
+        steps[i] = ((1.0 - ((y - at.1) / at.3).clamp(0.0, 1.0)) as f64 * 100.0).round() / 100.0;
+        self.mark_hit(cx, Hit::Bars(t, m));
+    }
+
     /* ── drag ── */
 
     fn dragged(&mut self, cx: &mut Cx<Self>, x: f32, y: f32) {
@@ -818,6 +832,7 @@ impl Studio {
         match &mut d {
             Drag::Hold { .. } => {}
             Drag::Xy { at } => self.xy(cx, *at, x, y),
+            Drag::Bars { t, m, at } => self.draw_bar(cx, (*t, *m), *at, x, y),
             Drag::Knob { hit, dial, log } => {
                 if let Hit::Knob(p) = *hit {
                     if dial.drag(y, shift) {
@@ -1020,7 +1035,7 @@ impl Studio {
                     self.changed(cx);
                 }
             }
-            Drag::Point { .. } | Drag::Steps { .. } => self.changed(cx),
+            Drag::Point { .. } | Drag::Steps { .. } | Drag::Bars { .. } => self.changed(cx),
             Drag::Note { i, before, .. } => {
                 let steps = self.pattern().map_or(16, |p| p.steps);
                 let new = self.voice().is_some_and(|v| v.notes.get(i).is_some_and(|n| *n != before) || v.rhythm != rhythm_now(v, steps));
@@ -1122,6 +1137,11 @@ impl Studio {
                 e.push(bad(SEND_REMOVE, "lite.studio.bus.remove"));
                 e.push(Entry::Separator);
             }
+            Some(Hit::Knob(P::ModTo(tr, m, k))) => {
+                self.menu_at = (m as f64 * 256.0 + k as f64, tr as usize);
+                e.push(bad(MOD_REMOVE, "lite.studio.mod.remove"));
+                e.push(Entry::Separator);
+            }
             Some(Hit::Roll) => {
                 if let Some((i, _)) = self.hover_cell(x, y) {
                     self.menu_at.1 = i;
@@ -1207,6 +1227,13 @@ impl Studio {
                     t.to[n].pre = !t.to[n].pre;
                 } else {
                     t.to.remove(n);
+                }
+                self.changed(cx);
+            }
+            MOD_REMOVE => {
+                let (m, k) = (beat as usize / 256, beat as usize % 256);
+                if let Some(m) = self.arr.tracks.get_mut(i).and_then(|t| t.mods.get_mut(m)).filter(|m| k < m.to.len()) {
+                    m.to.remove(k);
                 }
                 self.changed(cx);
             }

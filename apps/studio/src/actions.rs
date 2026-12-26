@@ -9,7 +9,7 @@ use lite_studio_core::edit::{self, Launcher};
 use lite_studio_core::engine::{self, EffectConfig, MacroAssignment, MacroConfig, TrackConfig, VoiceConfig, BUS};
 use lite_studio_core::live::Deck;
 use lite_studio_core::rt::{Event as PlayerEvent, LaunchState};
-use lite_studio_core::{share, store};
+use lite_studio_core::{mods, share, store};
 use lite_ui::app::Cx;
 use lite_ui::dialog::{Confirm, Prompt};
 use lite_ui::fader::Meter;
@@ -91,6 +91,7 @@ impl Studio {
 
     /// Playback after an edit, whatever was edited.
     fn follow_edit(&mut self) {
+        self.moving = mods::moving(&self.arr);
         self.lch.bpm = self.arr.bpm;
         self.player.sync(&self.arr);
         self.player.sync_launcher(&self.lch.set_for(&self.scenes));
@@ -880,6 +881,7 @@ impl Studio {
             P::Pan(t) => Some((t as usize, "track.pan".into())),
             P::SendReverb(t) => Some((t as usize, "send.reverb".into())),
             P::SendDelay(t) => Some((t as usize, "send.delay".into())),
+            P::To(t, n) => Some((t as usize, format!("to.{}", self.arr.tracks.get(t as usize)?.to.get(n as usize)?.bus))),
             P::TrackFx(t, i, k) => Some((t as usize, format!("fx.{i}.{k}"))),
             P::Bus(k @ ("master_gain" | "master_width")) => voice(format!("master.{k}")),
             _ => None,
@@ -895,18 +897,28 @@ impl Studio {
         self.lane_of(p).is_some()
     }
 
-    /// Where a lane holds a knob now, while it plays.
+    /// What the modulators do to a knob. A follower is only heard.
+    fn mods_of(&self, p: P) -> Option<&[mods::LaneMod]> {
+        let (t, path) = self.lane_path(p)?;
+        self.moving.iter().find(|m| m.0 == t && m.1 == path).map(|m| m.2.as_slice())
+    }
+
+    /// Where a line and modulators hold a knob now, while it plays.
     pub fn playing_value(&self, p: P) -> Option<f64> {
         let x = self.shown.head?;
-        let l = self.lane_of(p).filter(|l| !l.points.is_empty())?;
-        Some(engine::envelope_at(&l.points, self.scale.beat(x), 0.0))
+        let beat = self.scale.beat(x);
+        let line = self.lane_of(p).filter(|l| !l.points.is_empty()).map(|l| engine::envelope_at(&l.points, beat, 0.0));
+        let Some(by) = self.mods_of(p) else { return line };
+        let s = self.spec(p);
+        let span = mods::Span { min: s.min, max: s.max, log: s.log };
+        Some(span.moved(line.unwrap_or_else(|| self.value(p)), mods::push(by, beat, &[0.0; mods::MAX_MODS])))
     }
 
     fn mark_automated(&self, cx: &mut Cx<Self>) {
         let v = self.view(V::Detail);
         for i in &v.items {
             if let Kind::Knob { p, .. } = i.kind {
-                if self.lane_of(p).is_some_and(|l| l.points.len() > 1) {
+                if self.mods_of(p).is_some() || self.lane_of(p).is_some_and(|l| l.points.len() > 1) {
                     if let Some(r) = v.on_screen(i) {
                         cx.mark_area(self.win, r);
                     }
@@ -923,7 +935,7 @@ impl Studio {
     pub fn start_connect(&mut self, cx: &mut Cx<Self>, t: usize) {
         let Some(tr) = self.arr.tracks.get(t) else { return };
         let id = tr.id.clone();
-        self.connect = Some(t);
+        (self.connect, self.link) = (Some(t), None);
         // Its knobs on show: those of the selected clip, or of its first.
         if self.arr_clip().is_none_or(|c| c.track != id) {
             let first = self.arr.clips.iter().position(|c| c.track == id);
@@ -933,8 +945,19 @@ impl Studio {
         self.show_page(cx, Page::Devices);
     }
 
-    /// Gives `path` a line on track `t` and shows it.
+    /// Gives `path` to what waits: the modulator, or takes it back; else a
+    /// line on track `t`, and shows it.
     pub fn connect_to(&mut self, t: usize, path: &str) {
+        if let Some(m) = self.link {
+            let Some(m) = self.arr.tracks.get_mut(t).and_then(|t| t.mods.get_mut(m as usize)) else { return };
+            // It goes on waiting: one modulator moves many knobs.
+            if let Some(i) = m.to.iter().position(|x| x.param == path) {
+                m.to.remove(i);
+            } else if m.to.len() < mods::MAX_TO {
+                m.to.push(mods::ModTo { param: path.into(), amount: 0.25 });
+            }
+            return;
+        }
         let Some(tr) = self.arr.tracks.get_mut(t) else { return };
         edit::lane_for(tr, path);
         tr.automation.lanes.iter_mut().filter(|l| l.param == path).for_each(|l| l.hidden = false);
@@ -944,10 +967,13 @@ impl Studio {
     /// A knob pressed while a line waits for one.
     pub fn connect_knob(&mut self, cx: &mut Cx<Self>, p: P) {
         let Some(t) = self.connect else { return };
-        let Some((_, path)) = self.lane_path(p).filter(|(on, path)| *on == t && edit::automatable(&self.arr, t).iter().any(|a| a.path == *path)) else {
-            return self.say(cx, crate::views::t("lite.studio.noLine"), true);
+        let Some((_, path)) = self.lane_path(p).filter(|(on, path)| *on == t && self.takers(t).iter().any(|a| a.path == *path)) else {
+            return self.say(cx, crate::views::t(if self.link.is_some() { "lite.studio.mod.not" } else { "lite.studio.noLine" }), true);
         };
         self.connect_to(t, &path);
+        if self.link.is_some() {
+            return self.changed(cx);
+        }
         let msg = i18n::tf("plugin.studio.toast.automating", &[("label", &self.spec(p).label), ("track", &self.arr.tracks[t].name)]);
         self.changed(cx);
         let y = self.lane_y(t);
@@ -1911,6 +1937,26 @@ impl Studio {
                 }
                 self.insert = None;
                 self.changed(cx);
+            }
+            Hit::ModPower(t, m) => {
+                if let Some(m) = self.arr.tracks.get_mut(t as usize).and_then(|t| t.mods.get_mut(m as usize)) {
+                    m.bypass = !m.bypass;
+                }
+                self.changed(cx);
+            }
+            Hit::ModRemove(t, m) => {
+                if let Some(t) = self.arr.tracks.get_mut(t as usize).filter(|t| (m as usize) < t.mods.len()) {
+                    t.mods.remove(m as usize);
+                }
+                if self.link.take().is_some() {
+                    self.connect = None;
+                }
+                self.changed(cx);
+            }
+            Hit::ModLink(t, m) => {
+                let on = self.connect == Some(t as usize) && self.link == Some(m);
+                (self.connect, self.link) = if on { (None, None) } else { (Some(t as usize), Some(m)) };
+                self.relayout(cx);
             }
             Hit::ClipLight(m) => {
                 if let Some(m) = self.meters.get_mut(&m) {

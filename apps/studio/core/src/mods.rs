@@ -254,6 +254,13 @@ pub fn resolved(a: &Arrangement) -> Cow<'_, Arrangement> {
     Cow::Owned(out)
 }
 
+/// What moves each knob, for a window that shows it: track, path, by what.
+pub fn moving(a: &Arrangement) -> Vec<(usize, String, Vec<LaneMod>)> {
+    let Cow::Owned(a) = resolved(a) else { return Vec::new() };
+    let lanes = a.tracks.into_iter().enumerate().flat_map(|(t, tr)| tr.automation.lanes.into_iter().map(move |l| (t, l)));
+    lanes.filter(|(_, l)| !l.mods.is_empty()).map(|(t, l)| (t, l.param, l.mods)).collect()
+}
+
 impl AutomationLane {
     /// Whether it moves its knob at all.
     pub fn moves(&self) -> bool {
@@ -328,6 +335,17 @@ mod tests {
         let e = Source::Envelope { attack: 0.5, decay: 1.0, sustain: 0.5, release: 1.0, notes: vec![(1.0, 5.0), (8.0, 9.0)] };
         let at = |b| e.at(b, &DEAF);
         assert_eq!((at(0.5), at(1.25), at(1.5), at(4.0), at(5.5), at(7.0), at(8.5)), (0.0, 0.5, 1.0, 0.5, 0.25, 0.0, 1.0));
+    }
+
+    #[test]
+    fn a_window_sees_what_moves() {
+        let mut a = Arrangement { tracks: vec![ArrangementTrack { id: "t".into(), ..Default::default() }], ..Default::default() };
+        assert!(moving(&a).is_empty());
+        let mut m = new("lfo");
+        m.to = vec![ModTo { param: "track.pan".into(), amount: 0.5 }];
+        a.tracks[0].mods = vec![new("steps"), m];
+        let seen = moving(&a);
+        assert_eq!((seen.len(), seen[0].0, seen[0].1.as_str(), seen[0].2[0].amount), (1, 0, "track.pan", 0.5));
     }
 
     #[test]

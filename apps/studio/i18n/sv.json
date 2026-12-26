@@ -499,5 +499,11 @@
   "lite.studio.bus.after": "Skicka efter reglaget",
   "lite.studio.bus.remove": "Ta bort sändningen",
   "lite.studio.bus.own": "Sitt eget ljud",
-  "lite.studio.bus.hears": "Lyssnar på"
+  "lite.studio.bus.hears": "Lyssnar på",
+  "lite.studio.mod.add": "Modulator",
+  "lite.studio.mod.hint": "Tryck på rattarna den ska flytta, Esc när du är klar",
+  "lite.studio.mod.not": "Den kan inte flytta den här ratten",
+  "lite.studio.mod.remove": "Sluta flytta den här ratten",
+  "lite.studio.mod.steps": "Steg",
+  "lite.studio.mod.follower": "Följare"
 }

@@ -5,7 +5,7 @@
 use lite_studio_core::edit::{self, kind_label};
 use lite_studio_core::engine::BUS;
 use lite_studio_core::voices::{self, ParamDef};
-use lite_studio_core::{fx, grid, store};
+use lite_studio_core::{fx, grid, mods, store};
 use lite_ui::button::{ButtonKind, ICON, KEY_SMALL};
 use lite_ui::chrome::{self, MenuEntry};
 use lite_ui::compact::Action;
@@ -784,7 +784,7 @@ impl Studio {
     /// While a line waits for its knob: what to do, a list by name, a way out.
     fn connect_tools(&self, b: &mut Build, mut x: f32, track: usize) {
         if !self.compact() {
-            let s = t("lite.studio.connectHint");
+            let s = t(if self.link.is_some() { "lite.studio.mod.hint" } else { "lite.studio.connectHint" });
             let w = self.text.borrow().width(s, 12.5, Weight::Medium) + 8.0;
             b.text((x, 0.0, w, STRIP_H), s, 12.5, Tone::Accent, At::Left);
             x += w + 6.0;
@@ -969,12 +969,17 @@ impl Studio {
     /// columns down to `h`. Its width.
     #[allow(clippy::too_many_arguments)]
     fn card(&self, b: &mut Build, x: f32, h: f32, title: &str, color: u32, faded: bool, tools: &[(Hit, &'static str, bool)], lists: &[S], knobs: &[P]) -> f32 {
+        self.card_with(b, x, h, title, color, faded, tools, lists, knobs, 0.0)
+    }
+
+    /// The same, with `room` left free on its right.
+    fn card_with(&self, b: &mut Build, x: f32, h: f32, title: &str, color: u32, faded: bool, tools: &[(Hit, &'static str, bool)], lists: &[S], knobs: &[P], room: f32) -> f32 {
         let rows = (((h - 38.0) / (dial::H + 4.0)).floor() as usize).max(1);
         let step = dial::W + 6.0;
         let list_cols = lists.len().div_ceil(rows * 2);
         let cols = knobs.len().div_ceil(rows);
         let title_w = self.text.borrow().width(title, 12.5, Weight::Medium) + 30.0 + tools.len() as f32 * 24.0;
-        let w = (list_cols as f32 * 112.0 + cols as f32 * step + 16.0).max(title_w + 10.0).round();
+        let w = (list_cols as f32 * 112.0 + cols as f32 * step + 16.0 + room).max(title_w + 10.0).round();
         b.add((x, 6.0, w, h - 12.0), None, Kind::Card { dot: Some(color), faded });
         b.text((x + 22.0, 8.0, title_w, 22.0), title, 12.5, Tone::Fg, At::Left);
         for (i, (hit, icon, on)) in tools.iter().enumerate() {
@@ -1021,7 +1026,32 @@ impl Studio {
         for (i, p) in knobs.into_iter().enumerate() {
             b.knob(x + 8.0 + (i / 2) as f32 * step, 34.0 + (i % 2) as f32 * (dial::H + 4.0), p, false);
         }
-        x + w + gap
+        x += w + gap;
+        for (m, md) in tr.mods.iter().enumerate() {
+            let i = m as u8;
+            let (lists, knobs) = split_named(mods::param_defs(&md.kind));
+            let mut lists: Vec<S> = lists.iter().map(|d| S::Named(P::Mod(n, i, d.key))).collect();
+            match md.kind.as_str() {
+                "steps" => lists.push(S::ModCount(n, i)),
+                "follower" => lists.push(S::ModSide(n, i)),
+                _ => {}
+            }
+            let own = knobs.iter().map(|d| P::Mod(n, i, d.key));
+            let knobs: Vec<P> = own.chain((0..md.to.len()).map(|k| P::ModTo(n, i, k as u8))).collect();
+            let linking = self.connect == Some(t) && self.link == Some(i);
+            let tools = [(Hit::ModRemove(n, i), "ui/close", false), (Hit::ModPower(n, i), "ui/power", !md.bypass), (Hit::ModLink(n, i), "ui/link", linking)];
+            let room = if md.kind == "steps" { (md.steps.len() as f32 * 10.0).max(160.0) + 8.0 } else { 0.0 };
+            let w = self.card_with(b, x, h, &crate::params::mod_label(&md.kind), device("LFO"), md.bypass, &tools, &lists, &knobs, room);
+            if room > 0.0 {
+                b.add((x + w - room - 4.0, 38.0, room - 4.0, h - 54.0), Some(Hit::Bars(n, i)), Kind::Bars(n, i));
+            }
+            x += w + gap;
+        }
+        if tr.mods.len() < mods::MAX_MODS {
+            b.select((x, h / 2.0 - 15.0, 140.0, 30.0), S::AddMod(n), self.select_label(S::AddMod(n)));
+            x += 140.0 + gap;
+        }
+        x
     }
 
     fn build_devices(&mut self, area: R) {
@@ -1529,6 +1559,11 @@ impl Studio {
             Hit::Field(F::Bpm) => "plugin.studio.hint.tempo",
             Hit::Detail => "plugin.studio.panel.pages",
             Hit::Connect(_) | Hit::AutoAdd(_) => "lite.studio.connect",
+            Hit::ModLink(..) => "lite.studio.mod.hint",
+            Hit::Knob(P::ModTo(t, m, k)) => {
+                let path = self.modulator(t, m).and_then(|m| m.to.get(k as usize)).map_or("", |x| &x.param);
+                return edit::automatable(&self.arr, t as usize).iter().find(|a| a.path == path).map_or(String::new(), |a| crate::params::target_name(&a.target));
+            }
             Hit::AutoOpen(_) => "lite.studio.lines",
             Hit::AutoHide(..) => "lite.studio.hideLine",
             Hit::Rejoin => "lite.studio.own.hint",

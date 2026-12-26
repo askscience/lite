@@ -102,7 +102,7 @@ fn tone_level(x: &[f32], hz: f64) -> f64 {
 #[test]
 fn what_is_heard_is_what_is_exported() {
     let mut a = song();
-    a.tracks[3].automation.lanes.push(AutomationLane { param: "voice.0.poly".into(), points: vec![AutomationPoint { beat: 0.0, value: 1.0 }, AutomationPoint { beat: 6.0, value: 6.0 }, AutomationPoint { beat: 10.0, value: 2.0 }], hidden: false });
+    a.tracks[3].automation.lanes.push(AutomationLane { param: "voice.0.poly".into(), points: vec![AutomationPoint { beat: 0.0, value: 1.0 }, AutomationPoint { beat: 6.0, value: 6.0 }, AutomationPoint { beat: 10.0, value: 2.0 }], hidden: false, ..Default::default() });
     for normalize in [false, true] {
         heard_is_exported(&a, normalize);
     }
@@ -131,8 +131,8 @@ fn heard_is_exported(a: &Arrangement, normalize: bool) {
 #[test]
 fn the_audio_thread_never_allocates() {
     let mut a = song();
-    a.tracks[2].automation.lanes.push(AutomationLane { param: "voice.0.unison".into(), points: vec![AutomationPoint { beat: 0.0, value: 1.0 }, AutomationPoint { beat: 12.0, value: 7.0 }], hidden: false });
-    a.tracks[3].automation.lanes.push(AutomationLane { param: "voice.0.poly".into(), points: vec![AutomationPoint { beat: 0.0, value: 2.0 }, AutomationPoint { beat: 4.0, value: 24.0 }, AutomationPoint { beat: 12.0, value: 1.0 }], hidden: false });
+    a.tracks[2].automation.lanes.push(AutomationLane { param: "voice.0.unison".into(), points: vec![AutomationPoint { beat: 0.0, value: 1.0 }, AutomationPoint { beat: 12.0, value: 7.0 }], hidden: false, ..Default::default() });
+    a.tracks[3].automation.lanes.push(AutomationLane { param: "voice.0.poly".into(), points: vec![AutomationPoint { beat: 0.0, value: 2.0 }, AutomationPoint { beat: 4.0, value: 24.0 }, AutomationPoint { beat: 12.0, value: 1.0 }], hidden: false, ..Default::default() });
     let (mut e, mut trash) = engine();
     let mut launcher = mixer(&Arrangement { tracks: a.tracks.clone(), ..Arrangement::default() }, 0.0, false);
     launcher.enable_dj();

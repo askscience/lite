@@ -501,5 +501,11 @@
   "lite.studio.bus.after": "Send after the fader",
   "lite.studio.bus.remove": "Remove the send",
   "lite.studio.bus.own": "Its own sound",
-  "lite.studio.bus.hears": "Listens to"
+  "lite.studio.bus.hears": "Listens to",
+  "lite.studio.mod.add": "Modulator",
+  "lite.studio.mod.hint": "Press the knobs it should move, Esc when done",
+  "lite.studio.mod.not": "It cannot move this knob",
+  "lite.studio.mod.remove": "Stop moving this knob",
+  "lite.studio.mod.steps": "Steps",
+  "lite.studio.mod.follower": "Follower"
 }

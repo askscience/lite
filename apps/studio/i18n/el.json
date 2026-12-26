@@ -499,5 +499,11 @@
   "lite.studio.bus.after": "Αποστολή μετά το fader",
   "lite.studio.bus.remove": "Αφαίρεση αποστολής",
   "lite.studio.bus.own": "Ο δικός του ήχος",
-  "lite.studio.bus.hears": "Ακούει"
+  "lite.studio.bus.hears": "Ακούει",
+  "lite.studio.mod.add": "Διαμορφωτής",
+  "lite.studio.mod.hint": "Πατήστε τα κουμπιά που θα κινεί, Esc για τέλος",
+  "lite.studio.mod.not": "Δεν μπορεί να κινήσει αυτό το κουμπί",
+  "lite.studio.mod.remove": "Να μην κινεί πια αυτό το κουμπί",
+  "lite.studio.mod.steps": "Βήματα",
+  "lite.studio.mod.follower": "Ακόλουθος"
 }

@@ -503,5 +503,11 @@
   "lite.studio.bus.after": "Посылать после фейдера",
   "lite.studio.bus.remove": "Убрать посыл",
   "lite.studio.bus.own": "Собственный звук",
-  "lite.studio.bus.hears": "Слушает"
+  "lite.studio.bus.hears": "Слушает",
+  "lite.studio.mod.add": "Модулятор",
+  "lite.studio.mod.hint": "Нажмите ручки, которые он должен двигать, Esc для завершения",
+  "lite.studio.mod.not": "Эту ручку он двигать не может",
+  "lite.studio.mod.remove": "Больше не двигать эту ручку",
+  "lite.studio.mod.steps": "Шаги",
+  "lite.studio.mod.follower": "Следящий"
 }

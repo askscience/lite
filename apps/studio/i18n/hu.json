@@ -499,5 +499,11 @@
   "lite.studio.bus.after": "Küldés a fader után",
   "lite.studio.bus.remove": "Küldés eltávolítása",
   "lite.studio.bus.own": "Saját hangja",
-  "lite.studio.bus.hears": "Ezt figyeli"
+  "lite.studio.bus.hears": "Ezt figyeli",
+  "lite.studio.mod.add": "Modulátor",
+  "lite.studio.mod.hint": "Nyomja meg a mozgatandó gombokat, Esc a befejezéshez",
+  "lite.studio.mod.not": "Ezt a gombot nem mozgathatja",
+  "lite.studio.mod.remove": "Ne mozgassa tovább ezt a gombot",
+  "lite.studio.mod.steps": "Lépések",
+  "lite.studio.mod.follower": "Követő"
 }

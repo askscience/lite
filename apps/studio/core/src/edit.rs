@@ -702,6 +702,8 @@ pub enum Target {
     VoiceFx(String, usize, &'static str),
     SendReverb,
     SendDelay,
+    /// A free send, by the name of its bus.
+    To(String),
     TrackFx(usize, String, &'static str),
     Master(&'static str),
 }
@@ -737,6 +739,11 @@ pub fn automatable(a: &Arrangement, track: usize) -> Vec<Automatable> {
     }
     out.push(x("send.reverb".into(), Target::SendReverb, 0.0, 1.0));
     out.push(x("send.delay".into(), Target::SendDelay, 0.0, 1.0));
+    for s in &t.to {
+        if let Some(b) = a.tracks.iter().find(|b| b.id == s.bus) {
+            out.push(x(format!("to.{}", s.bus), Target::To(b.name.clone()), 0.0, 1.0));
+        }
+    }
     for (j, e) in t.fx.iter().enumerate() {
         for d in fx::param_defs(&e.kind) {
             out.push(x(format!("fx.{j}.{}", d.key), Target::TrackFx(j, fx::label(&e.kind).into(), d.label), d.min, d.max));
@@ -758,6 +765,9 @@ pub fn base_value(a: &Arrangement, track: usize, path: &str) -> f64 {
         "send.delay" => return sends().delay,
         "master.master_gain" | "master.master_width" => return a.fx.get(&path[7..]).copied().unwrap_or(1.0),
         _ => {}
+    }
+    if let Some(bus) = path.strip_prefix("to.") {
+        return t.to.iter().find(|s| s.bus == bus).map_or(0.0, |s| s.level);
     }
     if let Some((j, key)) = path.strip_prefix("fx.").and_then(|r| r.split_once('.')) {
         let e = j.parse::<usize>().ok().and_then(|j| t.fx.get(j));

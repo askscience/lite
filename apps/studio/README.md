@@ -60,6 +60,13 @@ pane stack.
   Every kind of effect, and every part of an instrument, has its color,
   wherever its knobs are. Knobs turn by dragging, Shift for fine, double click to reset,
   Ctrl+wheel. A knob with a line is tinted in its track's colour.
+  **Modulators** come after the track's effects: an LFO, a row of steps to
+  draw, an envelope that starts with each note, a follower that hears the track
+  or another one. A new one waits for its knobs: press the ones it should move,
+  press one again to take it back, Esc when done; the link on its card starts
+  over. Each gets a knob for how far, either way. They push a knob round where
+  it stands, or where its line has it. A follower moves effects and the mixer's
+  knobs, not instruments.
 - **Mixer**: inserts, sends, faders in dB, reverb and delay returns, the
   master with its loudness target. **Groups** are tracks without clips that
   others go into: "Put in a new group" with the right button on a track, or the

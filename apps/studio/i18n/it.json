@@ -502,5 +502,11 @@
   "lite.studio.bus.after": "Manda dopo il fader",
   "lite.studio.bus.remove": "Togli la mandata",
   "lite.studio.bus.own": "Il proprio suono",
-  "lite.studio.bus.hears": "Ascolta"
+  "lite.studio.bus.hears": "Ascolta",
+  "lite.studio.mod.add": "Modulatore",
+  "lite.studio.mod.hint": "Premi le manopole da muovere, Esc per finire",
+  "lite.studio.mod.not": "Non può muovere questa manopola",
+  "lite.studio.mod.remove": "Non muovere più questa manopola",
+  "lite.studio.mod.steps": "Passi",
+  "lite.studio.mod.follower": "Inseguitore"
 }

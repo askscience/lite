@@ -299,6 +299,8 @@ pub enum Drag {
     Hold { track: u8, key: dj::Key },
     /// The pad that moves two effects at once.
     Xy { at: R },
+    /// The steps of a modulator: track, which.
+    Bars { t: u8, m: u8, at: R },
     /// Empty ground: the view follows the pointer.
     Pan { v: V, at: (f32, f32) },
 }
@@ -350,6 +352,10 @@ pub struct Studio {
     pub history: history::History,
     /// The track whose line is waiting for a knob.
     pub connect: Option<usize>,
+    /// The modulator that waits in its place, of that track.
+    pub link: Option<u8>,
+    /// What the modulators move: track, path, by what.
+    pub moving: Vec<(usize, String, Vec<lite_studio_core::mods::LaneMod>)>,
     /// The cut tool is on.
     pub cutting: bool,
     /// Where a cut would fall: the clip and the beat.
@@ -812,6 +818,8 @@ fn main() {
             scenes: Vec::new(),
             history: history::History::default(),
             connect: None,
+            link: None,
+            moving: Vec::new(),
             cutting: false,
             cut_at: None,
             dj: dj::Vals::default(),

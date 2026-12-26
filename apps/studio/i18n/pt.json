@@ -501,5 +501,11 @@
   "lite.studio.bus.after": "Enviar depois do fader",
   "lite.studio.bus.remove": "Remover o envio",
   "lite.studio.bus.own": "O seu próprio som",
-  "lite.studio.bus.hears": "Ouve"
+  "lite.studio.bus.hears": "Ouve",
+  "lite.studio.mod.add": "Modulador",
+  "lite.studio.mod.hint": "Prima os botões que deve mover, Esc para terminar",
+  "lite.studio.mod.not": "Não pode mover este botão",
+  "lite.studio.mod.remove": "Deixar de mover este botão",
+  "lite.studio.mod.steps": "Passos",
+  "lite.studio.mod.follower": "Seguidor"
 }

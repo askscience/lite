@@ -503,5 +503,11 @@
   "lite.studio.bus.after": "Wysyłaj za tłumikiem",
   "lite.studio.bus.remove": "Usuń wysyłkę",
   "lite.studio.bus.own": "Własny dźwięk",
-  "lite.studio.bus.hears": "Słucha"
+  "lite.studio.bus.hears": "Słucha",
+  "lite.studio.mod.add": "Modulator",
+  "lite.studio.mod.hint": "Naciśnij pokrętła, którymi ma ruszać, Esc kończy",
+  "lite.studio.mod.not": "Nie może ruszać tym pokrętłem",
+  "lite.studio.mod.remove": "Nie ruszaj już tym pokrętłem",
+  "lite.studio.mod.steps": "Kroki",
+  "lite.studio.mod.follower": "Śledzący"
 }

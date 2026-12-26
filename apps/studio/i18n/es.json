@@ -501,5 +501,11 @@
   "lite.studio.bus.after": "Enviar después del fader",
   "lite.studio.bus.remove": "Quitar el envío",
   "lite.studio.bus.own": "Su propio sonido",
-  "lite.studio.bus.hears": "Escucha a"
+  "lite.studio.bus.hears": "Escucha a",
+  "lite.studio.mod.add": "Modulador",
+  "lite.studio.mod.hint": "Pulsa los controles que debe mover, Esc para terminar",
+  "lite.studio.mod.not": "No puede mover este control",
+  "lite.studio.mod.remove": "Dejar de mover este control",
+  "lite.studio.mod.steps": "Pasos",
+  "lite.studio.mod.follower": "Seguidor"
 }

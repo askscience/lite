@@ -501,5 +501,11 @@
   "lite.studio.bus.after": "Šalji nakon fadera",
   "lite.studio.bus.remove": "Ukloni slanje",
   "lite.studio.bus.own": "Vlastiti zvuk",
-  "lite.studio.bus.hears": "Sluša"
+  "lite.studio.bus.hears": "Sluša",
+  "lite.studio.mod.add": "Modulator",
+  "lite.studio.mod.hint": "Pritisnite gumbe koje treba pomicati, Esc za kraj",
+  "lite.studio.mod.not": "Ne može pomicati ovaj gumb",
+  "lite.studio.mod.remove": "Više ne pomiči ovaj gumb",
+  "lite.studio.mod.steps": "Koraci",
+  "lite.studio.mod.follower": "Pratitelj"
 }

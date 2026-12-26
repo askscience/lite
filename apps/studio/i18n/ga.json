@@ -505,5 +505,11 @@
   "lite.studio.bus.after": "Seol i ndiaidh an fader",
   "lite.studio.bus.remove": "Bain an seoladh",
   "lite.studio.bus.own": "A fhuaim féin",
-  "lite.studio.bus.hears": "Éisteann le"
+  "lite.studio.bus.hears": "Éisteann le",
+  "lite.studio.mod.add": "Modhnóir",
+  "lite.studio.mod.hint": "Brúigh na cnaipí atá le bogadh, Esc nuair atá tú réidh",
+  "lite.studio.mod.not": "Ní féidir leis an cnaipe seo a bhogadh",
+  "lite.studio.mod.remove": "Ná bog an cnaipe seo a thuilleadh",
+  "lite.studio.mod.steps": "Céimeanna",
+  "lite.studio.mod.follower": "Leantóir"
 }

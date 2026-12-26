@@ -349,7 +349,14 @@ impl Studio {
                             let c = track_color(tr.color);
                             fill_rrect(cv, r.0, r.1 - 2.0, r.2, r.3 + 2.0, 10.0, fade(c, 0.2));
                             fill_circle(cv, r.0 + r.2 - 7.0, r.1 + 5.0, 3.5, c);
-                        } else if self.connect == Some(t) {
+                        } else if tr.mods.iter().any(|m| m.to.iter().any(|x| x.param == path)) {
+                            // One it moves in violet, one its modulator takes back
+                            // when pressed more so.
+                            let c = dot_color(device("LFO"));
+                            let mine = self.connect == Some(t) && self.link.and_then(|m| tr.mods.get(m as usize)).is_some_and(|m| m.to.iter().any(|x| x.param == path));
+                            fill_rrect(cv, r.0, r.1 - 2.0, r.2, r.3 + 2.0, 10.0, fade(c, if mine { 0.34 } else { 0.18 }));
+                            fill_circle(cv, r.0 + r.2 - 7.0, r.1 + 5.0, 3.5, c);
+                        } else if self.connect == Some(t) && self.link.is_none_or(|m| tr.mods.get(m as usize).is_some_and(|m| m.may(&path))) {
                             fill_rrect(cv, r.0, r.1 - 2.0, r.2, r.3 + 2.0, 10.0, fade(accent, 0.14 + 0.1 * hover));
                         }
                     }
@@ -416,6 +423,16 @@ impl Studio {
                 let t = self.dj.tracks.get(self.dj_track as usize).copied().unwrap_or_default();
                 let (x, y) = (r.0 + (t.filter + 1.0) / 2.0 * r.2, r.1 + (1.0 - t.echo) * r.3);
                 fill_circle(cv, x.clamp(r.0 + 7.0, r.0 + r.2 - 7.0), y.clamp(r.1 + 7.0, r.1 + r.3 - 7.0), 7.0, accent);
+            }
+            Kind::Bars(t, m) => {
+                fill_rrect(cv, r.0, r.1, r.2, r.3, 8.0, fade(fg, 0.05));
+                let Some(m) = self.modulator(*t, *m) else { return };
+                let c = dot_color(device("LFO"));
+                let w = r.2 / m.steps.len().max(1) as f32;
+                for (i, v) in m.steps.iter().enumerate() {
+                    let h = (r.3 * v.clamp(0.0, 1.0) as f32).max(2.0);
+                    fill_rrect(cv, r.0 + i as f32 * w + 1.0, r.1 + r.3 - h, w - 2.0, h, 2.0, fade(c, if m.bypass { 0.3 } else { 0.6 + 0.25 * hover }));
+                }
             }
             // A place to press, drawn by what is under it.
             Kind::Line => self.paint_grip(cv, it, hover),

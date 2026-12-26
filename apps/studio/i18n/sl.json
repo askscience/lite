@@ -503,5 +503,11 @@
   "lite.studio.bus.after": "Pošlji za drsnikom",
   "lite.studio.bus.remove": "Odstrani pošiljanje",
   "lite.studio.bus.own": "Lasten zvok",
-  "lite.studio.bus.hears": "Posluša"
+  "lite.studio.bus.hears": "Posluša",
+  "lite.studio.mod.add": "Modulator",
+  "lite.studio.mod.hint": "Pritisnite gumbe, ki naj jih premika, Esc za konec",
+  "lite.studio.mod.not": "Tega gumba ne more premikati",
+  "lite.studio.mod.remove": "Ne premikaj več tega gumba",
+  "lite.studio.mod.steps": "Koraki",
+  "lite.studio.mod.follower": "Sledilnik"
 }

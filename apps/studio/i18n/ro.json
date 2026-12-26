@@ -501,5 +501,11 @@
   "lite.studio.bus.after": "Trimite după fader",
   "lite.studio.bus.remove": "Elimină trimiterea",
   "lite.studio.bus.own": "Propriul sunet",
-  "lite.studio.bus.hears": "Ascultă"
+  "lite.studio.bus.hears": "Ascultă",
+  "lite.studio.mod.add": "Modulator",
+  "lite.studio.mod.hint": "Apasă butoanele pe care să le miște, Esc la final",
+  "lite.studio.mod.not": "Nu poate mișca acest buton",
+  "lite.studio.mod.remove": "Nu mai mișca acest buton",
+  "lite.studio.mod.steps": "Pași",
+  "lite.studio.mod.follower": "Urmăritor"
 }

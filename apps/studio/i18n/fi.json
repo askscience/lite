@@ -499,5 +499,11 @@
   "lite.studio.bus.after": "Lähetä liu’un jälkeen",
   "lite.studio.bus.remove": "Poista lähetys",
   "lite.studio.bus.own": "Oma ääni",
-  "lite.studio.bus.hears": "Kuuntelee"
+  "lite.studio.bus.hears": "Kuuntelee",
+  "lite.studio.mod.add": "Modulaattori",
+  "lite.studio.mod.hint": "Paina säätimiä, joita sen pitää liikuttaa, lopuksi Esc",
+  "lite.studio.mod.not": "Se ei voi liikuttaa tätä säädintä",
+  "lite.studio.mod.remove": "Lopeta tämän säätimen liikuttaminen",
+  "lite.studio.mod.steps": "Askeleet",
+  "lite.studio.mod.follower": "Seuraaja"
 }

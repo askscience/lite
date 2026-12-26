@@ -499,5 +499,11 @@
   "lite.studio.bus.after": "Saada pärast feiderit",
   "lite.studio.bus.remove": "Eemalda saatmine",
   "lite.studio.bus.own": "Oma heli",
-  "lite.studio.bus.hears": "Kuulab"
+  "lite.studio.bus.hears": "Kuulab",
+  "lite.studio.mod.add": "Modulaator",
+  "lite.studio.mod.hint": "Vajuta nuppe, mida see liigutab, lõpetamiseks Esc",
+  "lite.studio.mod.not": "See ei saa seda nuppu liigutada",
+  "lite.studio.mod.remove": "Ära enam seda nuppu liiguta",
+  "lite.studio.mod.steps": "Sammud",
+  "lite.studio.mod.follower": "Järgija"
 }

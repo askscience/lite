@@ -503,5 +503,11 @@
   "lite.studio.bus.after": "Siųsti po faderio",
   "lite.studio.bus.remove": "Pašalinti siuntimą",
   "lite.studio.bus.own": "Savo garsas",
-  "lite.studio.bus.hears": "Klauso"
+  "lite.studio.bus.hears": "Klauso",
+  "lite.studio.mod.add": "Moduliatorius",
+  "lite.studio.mod.hint": "Spauskite rankenėles, kurias jis suks, Esc baigti",
+  "lite.studio.mod.not": "Šios rankenėlės jis sukti negali",
+  "lite.studio.mod.remove": "Nebesukti šios rankenėlės",
+  "lite.studio.mod.steps": "Žingsniai",
+  "lite.studio.mod.follower": "Sekiklis"
 }
