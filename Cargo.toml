@@ -89,6 +89,7 @@ members = [
     "crates/shiny-dsp",
     "apps/studio",
     "apps/studio/core",
+    "apps/studio/host",
     "crates/shiny-print",
     "apps/scanprint",
     "apps/scanprint/core",
