@@ -327,11 +327,11 @@ jobs:
           - format: rpm
             image: fedora:latest
           - format: apk
-            image: alpine:3.24
+            image: alpine:3.25
           # The Atom builds, for Alpine only: the netbooks they are for run it,
           # and a second set for every format would not fit on GitHub Pages.
           - format: apk
-            image: alpine:3.24
+            image: alpine:3.25
             cpu: atom
             suffix: -atom
             dir: /atom

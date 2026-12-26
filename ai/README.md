@@ -15,6 +15,8 @@ files and the rules are in [docs/ai.md](../docs/ai.md).
 | `context` | the context window: fixed by hand, asked of the server, known families, else 32,768; "about N pages" |
 | `ask` | one question, one answer (no tools, no stream, no reasoning), for the games |
 | `music` | who writes songs for Studio: saved setups, one `Service` trait (test, submit, progress, fetch, cancel) over YuE2 (this computer or a server), ElevenLabs, Google Lyria, Stability, Mureka, MiniMax and any service described by a file (`music-services/`); `write` drives one from the request to the sound ([docs/ai.md](../docs/ai.md#music)) |
+| `image` | who draws pictures: this computer (`local`: LiteAura's models and settings for `sd-cli`), a server with OpenAI's image API, a WebUI, OpenAI, Google, FLUX, Recraft, MiniMax ([docs/ai.md](../docs/ai.md#images)) |
+| `service`, `curl` | what the clients of songs and pictures share: what can go wrong, forms, base64; HTTPS through `curl` where there is no `net` (the chat) |
 | `launch` | local servers started before a request and stopped after the idle time (`before_request`, `next_stop`, `reap`) |
 | `ollama` | the machine's Ollama or Lite's copy: status, models, delete; `install` (download, SHA-256, unpack; `net`), `daemon` (`lite-settings --ollama-daemon`) |
 | `downloads` | YuE2's and Qwen3-TTS's files: `jobs` (`lite-settings --models-daemon`), `fetch` (resume, SHA-256, known hosts), `unpack`; `net` ([docs/ai.md](../docs/ai.md#downloads)) |
@@ -41,7 +43,7 @@ neither LiteAura nor the user built one.
 
 `cargo test -p lite-ai --features net`. They use temporary folders and a
 small in-process HTTP server (`src/testing.rs`) for Ollama, OpenAI-compatible
-endpoints, the music services and the download (an in-memory `.tar.zst`); no model is ever
+endpoints, the music and image services and the download (an in-memory `.tar.zst`); no model is ever
 downloaded or run (the engine's tests run a stand-in script), and the user's `~/.config/lite` is never read.
 
 Licensed under GPL-3.0-only, like LiteAura.

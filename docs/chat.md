@@ -18,6 +18,7 @@ The window side (panel, detach, Markdown, settings) is in
 | `apps/chat/src/view.rs` | the thread: rows laid out into blocks (bubbles, lines of steps, results, ask cards, thinking folds), painted with damage |
 | `apps/chat/src/agent/mod.rs` | the agent loop, on a worker thread per turn |
 | `apps/chat/src/agent/tools.rs` | the tool box: built-in tools, the app index, loaded apps' schemas |
+| `apps/chat/src/agent/images.rs` | `generate_image`: asking, drawing, saving a picture |
 | `apps/chat/src/agent/prompt.rs` | the words the model reads: system prompt, `## Context`, the loop's notes |
 | `apps/chat/src/agent/context.rs` | fitting the window: clipping old results, the summary of older turns |
 | `apps/chat/src/agent/parse.rs` | tool calls written as text (JSON or markup), for models without native calls |
@@ -61,6 +62,7 @@ without starting any server. The tools it can call are:
 | `ask_user` | a question card: options as buttons, a free answer field (`allow_text`), `secret` for a password |
 | `plan_propose` | a plan card: Approve, Ask for changes (with a note), Cancel |
 | `choose` | a choice card: one row per option, with a hint; unavailable options are dimmed |
+| `generate_image` | draws or changes a picture ([below](#pictures)); there only when somebody draws |
 
 Calling an app's tool directly loads the app too. Loaded apps are remembered in
 the conversation, so the next turn starts with them.
@@ -146,6 +148,22 @@ the older ones stay as paths. Whether the model sees them
    answer is remembered while the chat runs.
 
 Mistral takes `image_url` as a string, the others as `{"url": ...}`.
+
+### Pictures
+
+With somebody chosen in Settings › Assistant › Images ([ai.md](ai.md#images)) the
+model can call `generate_image`: `prompt`, and if it wants `size` (`1024x768`),
+`seed` and `image`, the path of a picture to change (the original is only read).
+Otherwise the system prompt says where the user can choose. While it draws, the
+line of steps says how far it is and Stop ends it. The picture is saved in
+`Generated`, in the user's pictures folder, and is shown whole in the thread, in
+its own shape; a click opens it.
+
+A service that is paid asks first, with the price of a picture where it is
+published. **Allow for this chat** counts for pictures only and until the chat's
+program closes, and "allow" given to other tools never counts for pictures. A
+picture that was not attached to this chat or drawn in it asks each time before
+it is sent to a service or to a server that is not this computer.
 
 ### Approvals
 

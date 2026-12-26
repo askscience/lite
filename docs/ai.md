@@ -73,10 +73,11 @@ a new host starts with an empty key.
 
 | Path | What |
 |---|---|
-| `~/.config/lite/ai.json` (0600) | everything above: `enabled`, `name`, `provider`, `ollama_model`, `openai_base_url`, `openai_api_key`, `openai_model`, `think_level`, `think_last`, `summary_profile`, `summary_model`, `ollama_url`, `idle_minutes`, `profiles` (LiteAura's profile shape: `id`, `name`, `provider`, `base_url`, `api_key`, `model`, `context_tokens`, `start_command`, `stop_command`), `music` ([below](#music)). `LITE_AI_CONFIG` moves it |
+| `~/.config/lite/ai.json` (0600) | everything above: `enabled`, `name`, `provider`, `ollama_model`, `openai_base_url`, `openai_api_key`, `openai_model`, `think_level`, `think_last`, `summary_profile`, `summary_model`, `ollama_url`, `idle_minutes`, `profiles` (LiteAura's profile shape: `id`, `name`, `provider`, `base_url`, `api_key`, `model`, `context_tokens`, `start_command`, `stop_command`), `music` ([below](#music)), `images` ([below](#images)). `LITE_AI_CONFIG` moves it |
 | `~/.config/lite/chat.conf` | the chat's own state only (`detached`, `current`) |
 | `~/.local/share/lite/ollama/` | the Ollama Lite downloaded (`dist/`), its models (`models/`) and log. `LITE_OLLAMA_DIR` moves it |
 | `~/.local/share/lite/yue2/` | YuE2, when Lite downloaded it: `engine/`, `models/yue2/` |
+| `~/.local/share/lite/images/` | the image engine and models Lite downloaded |
 | `~/.local/share/lite/qwen-tts/` | Qwen3-TTS, when Lite downloaded it: its models, and `engine/` where there was none ([voice.md](voice.md#qwen3-tts)) |
 | `~/.local/share/lite/downloads.json` | the downloads that are not finished |
 
@@ -196,9 +197,9 @@ page does not pull models: that is `ollama pull`.
 
 ## Downloads
 
-Two things of the page are downloaded besides Ollama: YuE2 for songs
-([below](#yue2)) and Qwen3-TTS, engine and models, in Settings › Voice
-([voice.md](voice.md#qwen3-tts)). Both go through `lite_ai::downloads`: a list
+Three things of the page are downloaded besides Ollama: YuE2 for songs
+([above](#yue2)), the image models ([below](#pictures-on-this-computer)) and Qwen3-TTS, engine and models, in Settings › Voice
+([voice.md](voice.md#qwen3-tts)). They go through `lite_ai::downloads`: a list
 of files, each with its address, size and SHA-256 written in the code.
 
 `lite-settings --models-daemon` does them, one at a time, outside the window:
@@ -273,11 +274,56 @@ first-ai` while that file exists: it waits for the internet, starts the
 downloads as the page's own buttons do, opens Settings › Assistant and removes
 the file. For "No AI" the installer writes the assistant and the voice off itself.
 
-## Images (not in Lite)
+## Images
 
-LiteAura downloads Z-Image and Qwen-Image for `sd-cli`. Nothing in Lite makes
-pictures yet, so its page has no image models: they would be gigabytes nobody
-can use.
+Who draws the pictures asked for in [the chat](chat.md#pictures): the last part
+of the page (`lite-settings images`). It starts with **None**: nothing is
+preselected, sent or downloaded. Every choice is offered on every machine.
+
+| Choice | Needs |
+|---|---|
+| This computer | stable-diffusion.cpp's `sd-cli` and a model, downloaded here or found where LiteAura put them ([below](#pictures-on-this-computer)) |
+| Your own server | the address of a server with OpenAI's image API (stable-diffusion.cpp's `sd-server`, LocalAI), a key if it asks for one |
+| Stable Diffusion WebUI / Forge | its address, started with `--api` |
+| OpenAI, Google Gemini, FLUX, Recraft, MiniMax | an API key. The page shows the price of a picture where the service publishes one, with the day it was read, and links to its prices and terms |
+
+Each keeps its own address, key and model (`images` in `ai.json`: `active`,
+`setups`). The free test asks for nothing that costs; Recraft and FLUX also
+answer with the credit left. All of them take a picture to change, except
+Recraft's fast model and, on this computer, Z-Image.
+
+### Pictures on this computer
+
+The models, their four sizes and the engine's settings are LiteAura's, measured
+on an 8 GB Radeon Pro 5500M (RDNA1, Vulkan):
+
+| Model | To download with the smallest size | Measured | Licence |
+|---|---|---|---|
+| Z-Image Turbo | 6 GB | 512x512 in 55 s | Apache-2.0 |
+| Qwen-Image 2.1 Turbo | 10 GB | 1024x1024 in 193 s (Q4); changing a picture, 310 s | Qwen Research, non-commercial only |
+
+The engine is the public one, unmodified; the speed is in how it is asked:
+
+- the text encoder on the processor (some seconds) and the weights in RAM, so a
+  picture fits beside other things on the card; for a change Qwen's encoder goes
+  on the card, where it looks at the picture in 21 s instead of 386;
+- a fixed `--max-vram` (2 GB, Qwen 3): with "whatever is free" the engine picks a
+  plan that does not fit;
+- `cache-dit` skips what hardly changes between steps (512x512: 79 s to 55);
+- Qwen: its own schedule of eight steps, its text cache in 8 bits, and the small
+  decoder (3 s instead of 58). Together 503 s became 193;
+- without integer dot products on AMD cards, where Mesa computes them wrong.
+
+One process draws one picture and ends, so its memory is free at once. Before it
+starts, when less than 1 GB is free on the card or 6 GB in RAM, Ollama unloads
+its models and the chat's own local server stops; it starts again when the
+picture is there. A picture that fails for memory is tried once more: Mesa
+sometimes reports a full card that is not. After 20 minutes it is given up.
+
+The engine is looked for in `$LITE_IMAGE_ENGINE`, `$Z_IMAGE_SD_CLI`,
+`~/.local/share/lite/images/engine` and LiteAura's folders, the models in
+`~/.local/share/lite/images/<model>` and LiteAura's folders. Lite's build of it
+runs on every distribution ([packaging/image-engine](../packaging/image-engine/README.md)).
 
 ## Cost
 

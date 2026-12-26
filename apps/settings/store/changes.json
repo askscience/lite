@@ -1,6 +1,18 @@
 {
   "releases": [
     {
+      "version": "0.3.0",
+      "date": "2026-12-26",
+      "changes": {
+        "en": [
+          "Assistant has an Images part: who draws the pictures asked for in the chat. Z-Image Turbo and Qwen-Image 2.1 Turbo download from there, in four sizes, on any distribution."
+        ],
+        "it": [
+          "Assistente ha una parte Immagini: chi disegna le immagini chieste nella chat. Da lì si scaricano Z-Image Turbo e Qwen-Image 2.1 Turbo, in quattro dimensioni, su qualsiasi distribuzione."
+        ]
+      }
+    },
+    {
       "version": "0.2.4",
       "date": "2026-12-26",
       "changes": {

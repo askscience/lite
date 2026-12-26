@@ -3,7 +3,7 @@
 #
 #   scripts/release/build-repo.sh deb|rpm|apk
 #
-# Runs inside the distribution's own container (debian:13, fedora, alpine:3.24),
+# Runs inside the distribution's own container (debian:13, fedora, alpine:3.25),
 # whose tools write the repository metadata; it installs them when missing and
 # it runs as root. Inputs, all from the environment:
 #

@@ -5,6 +5,12 @@ of each package (`apps/<app>/store/changes.json`); the same list is on <https://
 
 ## 26 December 2026
 
+### Chat 0.3.0
+
+- Draws pictures on request and shows them in the chat: with a model on this computer, a server of your own, or a service (OpenAI, Google, FLUX, Recraft, MiniMax). Choose who draws in Settings, Assistant, Images.
+- Changes a picture you attach or one drawn before; the original stays as it is.
+- A paid service asks first and says the price. Pictures are saved in Pictures, Generated.
+
 ### Chat 0.2.4
 
 - The box where you write is no longer painted again at every step of a scroll.
@@ -25,6 +31,10 @@ of each package (`apps/<app>/store/changes.json`); the same list is on <https://
 - Scrolling asks less of the processor, also on screens scaled to 125, 150 and 175 %.
 - The mouse goes on working after a touch on the screen; small touchpad moves no longer jump in menus and knobs.
 - In one-line fields, Ctrl with the arrows, Backspace and Delete goes by words.
+
+### Settings 0.3.0
+
+- Assistant has an Images part: who draws the pictures asked for in the chat. Z-Image Turbo and Qwen-Image 2.1 Turbo download from there, in four sizes, on any distribution.
 
 ### Studio 0.3.0
 

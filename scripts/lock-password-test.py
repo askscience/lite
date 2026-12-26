@@ -28,7 +28,7 @@ import sys
 import threading
 import time
 
-IMAGE = {"deb": "debian:13", "rpm": "fedora:latest", "apk": "alpine:3.24"}
+IMAGE = {"deb": "debian:13", "rpm": "fedora:latest", "apk": "alpine:3.25"}
 INSTALL = {
     "deb": "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq /packages/*.deb",
     "rpm": "dnf install -y -q /packages/*.rpm",

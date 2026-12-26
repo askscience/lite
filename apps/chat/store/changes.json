@@ -1,6 +1,22 @@
 {
   "releases": [
     {
+      "version": "0.3.0",
+      "date": "2026-12-26",
+      "changes": {
+        "en": [
+          "Draws pictures on request and shows them in the chat: with a model on this computer, a server of your own, or a service (OpenAI, Google, FLUX, Recraft, MiniMax). Choose who draws in Settings, Assistant, Images.",
+          "Changes a picture you attach or one drawn before; the original stays as it is.",
+          "A paid service asks first and says the price. Pictures are saved in Pictures, Generated."
+        ],
+        "it": [
+          "Disegna immagini su richiesta e le mostra nella chat: con un modello su questo computer, un tuo server o un servizio (OpenAI, Google, FLUX, Recraft, MiniMax). Chi disegna si sceglie in Impostazioni, Assistente, Immagini.",
+          "Modifica un'immagine allegata o una disegnata prima; l'originale resta com'è.",
+          "Un servizio a pagamento chiede prima e dice il prezzo. Le immagini si salvano in Immagini, Generated."
+        ]
+      }
+    },
+    {
       "version": "0.2.4",
       "date": "2026-12-26",
       "changes": {

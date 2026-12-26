@@ -268,7 +268,7 @@ The jobs:
    - `scripts/release/nfpm-configs.py` unpacks the archives and writes one nfpm
      config per package, with each format's dependencies under `overrides`;
    - in the distribution's own container (`debian:13`, `fedora:latest`,
-     `alpine:3.24`) `scripts/release/build-repo.sh` checks the signing key
+     `alpine:3.25`) `scripts/release/build-repo.sh` checks the signing key
      against the committed public key, runs nfpm (pinned version, checksum
      checked) and writes the signed repository with that distribution's tools
      (`dpkg-scanpackages` and `apt-ftparchive`, `createrepo_c`, `apk index` and

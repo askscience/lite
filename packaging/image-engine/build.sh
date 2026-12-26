@@ -16,7 +16,7 @@ one() {
     "$engine" run --rm -e JOBS -v "$HERE/compile.sh":/compile.sh:ro -v "$E":/out "lite-image-engine-$1" sh /compile.sh "$1"
 }
 one glibc docker.io/library/debian:13
-one musl docker.io/library/alpine:3.24
+one musl docker.io/library/alpine:3.25
 "$engine" run --rm lite-image-engine-glibc cat /src/LICENSE > "$E/LICENSE"
 "$engine" run --rm lite-image-engine-glibc cat /src/ggml/LICENSE > "$E/LICENSE.ggml"
 echo "$COMMIT" > "$E/COMMIT"

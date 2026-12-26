@@ -6,7 +6,7 @@
 #
 # URL is the site as the container reaches it (http://127.0.0.1:8000 in the
 # workflow), SITE the same folder on disk (for the negative tests, which need
-# a broken copy). Runs as root in a fresh debian:13, fedora or alpine:3.24
+# a broken copy). Runs as root in a fresh debian:13, fedora or alpine:3.25
 # container. LITE_GPG_PUBLIC and LITE_APK_PUBLIC name the public keys
 # (default: the committed ones).
 #

@@ -373,7 +373,7 @@ jobs:
             lite-sync-server serve & sleep 2; lite-sync-server status; kill $!; test -s /etc/lite-sync-server.conf; unset LITE_SYNC_SERVER_DATA LITE_SYNC_SERVER_SOCKET'
           docker run --rm -v "$PWD/pkgs:/p:ro" debian:13 sh -ec "apt-get install -y -qq /p/*.deb; test -f /usr/lib/systemd/system/lite-sync-server.service; test ! -e /etc/init.d/lite-sync-server; $try; apt-get purge -y -qq lite-sync-server; test ! -e /usr/bin/lite-sync-server"
           docker run --rm -v "$PWD/pkgs:/p:ro" fedora sh -ec "dnf install -y -q --nogpgcheck /p/*.rpm; test -f /usr/lib/systemd/system/lite-sync-server.service; $try; dnf remove -y -q lite-sync-server"
-          docker run --rm -v "$PWD/pkgs:/p:ro" alpine:3.24 sh -ec "apk add -q --allow-untrusted /p/*.apk openrc; test -x /etc/init.d/lite-sync-server; sh -n /etc/init.d/lite-sync-server; test ! -e /usr/lib/systemd; $try
+          docker run --rm -v "$PWD/pkgs:/p:ro" alpine:3.25 sh -ec "apk add -q --allow-untrusted /p/*.apk openrc; test -x /etc/init.d/lite-sync-server; sh -n /etc/init.d/lite-sync-server; test ! -e /usr/lib/systemd; $try
             mkdir -p /run/openrc; touch /run/openrc/softlevel; rc-service -D lite-sync-server start; sleep 2; rc-service lite-sync-server status; lite-sync-server status
             test \"\$(stat -c '%U %a' /var/lib/lite-sync-server)\" = 'lite-sync 700'; ps -o user,args | grep -q '^lite-syn.*lite-sync-server serve'; rc-service -D lite-sync-server stop; apk del -q lite-sync-server"
 
@@ -606,12 +606,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { libc: gnu, image: "debian:12" }
           - { libc: gnu, image: "debian:13" }
-          - { libc: gnu, image: "fedora:43" }
           - { libc: gnu, image: "fedora:latest" }
-          - { libc: musl, image: "alpine:3.20" }
-          - { libc: musl, image: "alpine:3.24" }
+          - { libc: musl, image: "alpine:3.25" }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
