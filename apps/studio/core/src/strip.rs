@@ -18,6 +18,7 @@ use crate::dsp::simd::sin_cycle;
 use crate::dsp::util::Smoother;
 use crate::dsp::BLOCK;
 use crate::engine::{envelope_at, Arrangement, ArrangementTrack, AutomationLane, AutomationPoint, EffectConfig, TrackSends, BUS};
+use crate::mods::{self, Ears, LaneMod, Span, MAX_MODS};
 use crate::route::Routes;
 
 /// A parameter of the desk or a voice, by its catalog name.
@@ -28,7 +29,7 @@ pub(crate) fn fx_val(fx: &HashMap<String, f64>, key: &str, default: f64) -> f64 
 }
 
 pub(crate) fn lane<'a>(t: &'a ArrangementTrack, names: &[&str]) -> Option<&'a AutomationLane> {
-    t.automation.lanes.iter().find(|l| names.contains(&l.param.as_str()) && !l.points.is_empty())
+    t.automation.lanes.iter().find(|l| names.contains(&l.param.as_str()) && l.moves())
 }
 
 /// An envelope read in time order: the breakpoint is found again only after
@@ -37,15 +38,25 @@ pub(crate) fn lane<'a>(t: &'a ArrangementTrack, names: &[&str]) -> Option<&'a Au
 pub struct Env {
     points: Vec<AutomationPoint>,
     idx: usize,
+    mods: Vec<LaneMod>,
+    /// How far its modulators push it in this block, in its own unit.
+    push: f64,
 }
 
 impl Env {
     fn of(l: Option<&AutomationLane>) -> Env {
-        Env { points: l.map(|l| l.points.clone()).unwrap_or_default(), idx: 0 }
+        Env { points: l.map(|l| l.points.clone()).unwrap_or_default(), idx: 0, mods: l.map(|l| l.mods.clone()).unwrap_or_default(), push: 0.0 }
     }
 
     pub fn is_empty(&self) -> bool {
-        self.points.is_empty()
+        self.points.is_empty() && self.mods.is_empty()
+    }
+
+    /// Its modulators at `beat`; `travel`: the knob's.
+    fn pushed(&mut self, beat: f64, travel: f64, heard: &[f64; MAX_MODS]) {
+        if !self.mods.is_empty() {
+            self.push = travel * mods::push(&self.mods, beat, heard);
+        }
     }
 
     pub fn rewind(&mut self) {
@@ -54,6 +65,11 @@ impl Env {
 
     #[inline]
     fn at(&mut self, beat: f64, fallback: f64) -> f64 {
+        self.line(beat, fallback) + self.push
+    }
+
+    #[inline]
+    fn line(&mut self, beat: f64, fallback: f64) -> f64 {
         let p = &self.points;
         if p.is_empty() {
             return fallback;
@@ -83,6 +99,10 @@ struct FxLane {
     slot: usize,
     key: String,
     points: Vec<AutomationPoint>,
+    mods: Vec<LaneMod>,
+    /// Where the knob stands, for modulators with no line under them.
+    base: f64,
+    span: Span,
 }
 
 /// An insert chain (a track's or the master's) with its `fx.<j>.<key>` lanes.
@@ -90,9 +110,15 @@ pub struct Chain {
     /// The effects that are not bypassed, with their place in the list.
     fx: Vec<(usize, Effect)>,
     lanes: Vec<FxLane>,
+    ears: Ears,
 }
 
 impl Chain {
+    /// A track's.
+    pub fn of(t: &ArrangementTrack, sr: f64) -> Result<Chain, String> {
+        Ok(Chain { ears: Ears::of(t, sr), ..Chain::new(&t.fx, &t.automation.lanes, sr)? })
+    }
+
     pub fn new(list: &[EffectConfig], lanes: &[AutomationLane], sr: f64) -> Result<Chain, String> {
         let mut fx = Vec::new();
         for (j, e) in list.iter().enumerate() {
@@ -104,17 +130,26 @@ impl Chain {
         }
         let lanes = lanes
             .iter()
-            .filter(|ln| !ln.points.is_empty())
+            .filter(|ln| ln.moves())
             .filter_map(|ln| {
                 let (j, key) = ln.param.strip_prefix("fx.")?.split_once('.')?;
-                Some(FxLane { slot: j.parse().ok()?, key: key.to_string(), points: ln.points.clone() })
+                let slot: usize = j.parse().ok()?;
+                let e = list.get(slot)?;
+                let d = crate::fx::param_defs(&e.kind).iter().find(|d| d.key == key);
+                let base = fx_val(&e.params, key, d.map_or(0.0, |d| d.default));
+                Some(FxLane { slot, key: key.to_string(), points: ln.points.clone(), mods: ln.mods.clone(), base, span: Span::of(d) })
             })
             .collect();
-        Ok(Chain { fx, lanes })
+        Ok(Chain { fx, lanes, ears: Ears::default() })
     }
 
     pub fn is_empty(&self) -> bool {
         self.fx.is_empty()
+    }
+
+    /// What its track's followers hear.
+    pub fn heard(&self) -> &[f64; MAX_MODS] {
+        &self.ears.heard
     }
 
     /// One block at `beat`, listening to no other track.
@@ -127,6 +162,7 @@ impl Chain {
 
     /// One block at `beat` of strip `i`, whose effects may listen to others.
     pub fn process_in(&mut self, bay: &Bay, i: usize, beat: f64, l: &mut [f32], r: &mut [f32]) {
+        self.ears.listen(l, r, |slot| bay.key(i, slot));
         if bay.routes.ways[i].hears.is_empty() {
             return self.process(beat, l, r);
         }
@@ -142,7 +178,10 @@ impl Chain {
     /// The lanes' values at `beat`.
     fn moved(&mut self, beat: f64) {
         for ln in &self.lanes {
-            let v = envelope_at(&ln.points, beat, f64::NAN);
+            let mut v = envelope_at(&ln.points, beat, ln.base);
+            if !ln.mods.is_empty() {
+                v = ln.span.moved(v, mods::push(&ln.mods, beat, &self.ears.heard));
+            }
             if v.is_finite() {
                 if let Some((_, e)) = self.fx.iter_mut().find(|(j, _)| *j == ln.slot) {
                     e.set_param(&ln.key, v);
@@ -153,6 +192,11 @@ impl Chain {
 
     /// Moves a parameter of the effect at place `slot` of the list.
     pub fn set_param(&mut self, slot: usize, key: &str, v: f64) {
+        if let Some(ln) = self.lanes.iter_mut().find(|ln| ln.slot == slot && ln.key == key && !ln.mods.is_empty()) {
+            // The next block goes from there.
+            ln.base = v;
+            return;
+        }
         if let Some((_, e)) = self.fx.iter_mut().find(|(j, _)| *j == slot) {
             e.set_param(key, v);
         }
@@ -168,6 +212,8 @@ pub struct FaderLanes {
     pan: Env,
     reverb: Env,
     delay: Env,
+    /// The sends to buses that move, by their place.
+    to: Vec<(usize, Env)>,
 }
 
 impl FaderLanes {
@@ -177,11 +223,12 @@ impl FaderLanes {
             pan: Env::of(lane(t, &["track.pan"])),
             reverb: Env::of(lane(t, &["send.reverb", "master.reverb_mix"])),
             delay: Env::of(lane(t, &["send.delay", "master.delay_mix"])),
+            to: t.to.iter().enumerate().filter_map(|(i, s)| Some((i, Env::of(Some(lane(t, &[&format!("to.{}", s.bus)])?))))).collect(),
         }
     }
 
     fn rewind(&mut self) {
-        for e in [&mut self.level, &mut self.pan, &mut self.reverb, &mut self.delay] {
+        for e in [&mut self.level, &mut self.pan, &mut self.reverb, &mut self.delay].into_iter().chain(self.to.iter_mut().map(|t| &mut t.1)) {
             e.rewind();
         }
     }
@@ -280,6 +327,20 @@ impl Fader {
         self.lanes.rewind();
     }
 
+    /// Before each block of strip `i`: its modulators at `beat`, and its sends
+    /// to buses that have a line.
+    pub fn ready(&mut self, beat: f64, heard: &[f64; MAX_MODS], bay: &mut Bay, i: usize) {
+        let ln = &mut self.lanes;
+        ln.level.pushed(beat, 2.0, heard);
+        ln.pan.pushed(beat, 2.0, heard);
+        ln.reverb.pushed(beat, 1.0, heard);
+        ln.delay.pushed(beat, 1.0, heard);
+        for (nth, e) in &mut ln.to {
+            e.pushed(beat, 1.0, heard);
+            bay.aim(i, *nth, |base| e.at(beat, base));
+        }
+    }
+
     /// Runs `l`/`r` (timeline frame `start` on) through the strip into the
     /// buses; they hold the post-fader signal after. Returns its peak.
     pub fn process(&mut self, start: u64, l: &mut [f32], r: &mut [f32], out: &mut Buses) -> f32 {
@@ -312,12 +373,12 @@ impl Fader {
                 out.sum[0][i] += x;
                 out.sum[1][i] += y;
             }
-            let sv = (self.lanes.reverb.at(beat, self.sends.reverb) + self.boost.reverb) as f32;
+            let sv = (self.lanes.reverb.at(beat, self.sends.reverb).clamp(0.0, 1.0) + self.boost.reverb) as f32;
             if sv > 0.0 {
                 out.reverb[0][i] += x * sv;
                 out.reverb[1][i] += y * sv;
             }
-            let dv = (self.lanes.delay.at(beat, self.sends.delay) + self.boost.delay) as f32;
+            let dv = (self.lanes.delay.at(beat, self.sends.delay).clamp(0.0, 1.0) + self.boost.delay) as f32;
             if dv > 0.0 {
                 out.delay[0][i] += x * dv;
                 out.delay[1][i] += y * dv;
@@ -377,6 +438,8 @@ pub struct Bay {
     routes: Routes,
     /// Where each send stands: a level that moved gets there in one block.
     now: Vec<Vec<f64>>,
+    /// And where its knob does, when a line moves it.
+    base: Vec<Vec<f64>>,
     /// What each bus has been given so far.
     ins: Vec<Option<Box<[[f32; BLOCK]; 2]>>>,
     /// What a strip others listen to sounds like before its fader.
@@ -386,10 +449,10 @@ pub struct Bay {
 impl Bay {
     pub fn new(a: &Arrangement) -> Bay {
         let routes = Routes::of(a);
-        let now = routes.ways.iter().map(|w| w.to.iter().map(|t| t.level).collect()).collect();
+        let now: Vec<Vec<f64>> = routes.ways.iter().map(|w| w.to.iter().map(|t| t.level).collect()).collect();
         let ins = a.tracks.iter().map(|t| (t.kind == BUS).then(|| Box::new([[0.0; BLOCK]; 2]))).collect();
         let taps = routes.ways.iter().map(|w| (!w.heard.is_empty()).then(|| Box::new([[0.0; BLOCK]; 2]))).collect();
-        Bay { routes, now, ins, taps }
+        Bay { routes, base: now.clone(), now, ins, taps }
     }
 
     /// The strips, in the order they run.
@@ -472,6 +535,14 @@ impl Bay {
     pub fn set(&mut self, track: usize, nth: usize, v: f64) {
         if let Some(t) = self.routes.ways.get_mut(track).and_then(|w| w.to.get_mut(nth)) {
             t.level = v.clamp(0.0, 1.0);
+            self.base[track][nth] = t.level;
+        }
+    }
+
+    /// Where a line takes a send in this block, from where its knob stands.
+    fn aim(&mut self, track: usize, nth: usize, at: impl FnOnce(f64) -> f64) {
+        if let Some(t) = self.routes.ways[track].to.get_mut(nth) {
+            t.level = at(self.base[track][nth]).clamp(0.0, 1.0);
         }
     }
 }

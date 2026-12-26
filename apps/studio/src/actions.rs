@@ -1755,6 +1755,11 @@ impl Studio {
                 self.relayout(cx);
             }
             Hit::RemoveVoice(i) => {
+                // Its lines go with it, unless other clips still have it.
+                let track = self.arr_clip().filter(|c| c.pattern.voices.len() > 1).and_then(|c| edit::track_of(&self.arr, c));
+                if let Some(t) = track.filter(|t| self.arr.clips.iter().filter(|c| c.track == self.arr.tracks[*t].id).count() == 1) {
+                    edit::unhook(&mut self.arr.tracks[t], "voice.", i as usize);
+                }
                 self.with_pattern(|p| {
                     if p.voices.len() > 1 && (i as usize) < p.voices.len() {
                         p.voices.remove(i as usize);
@@ -1847,6 +1852,10 @@ impl Studio {
                 self.changed(cx);
             }
             Hit::FxRemove(i) => {
+                if let Some(t) = self.arr_clip().filter(|c| !c.pattern.own_sound).and_then(|c| edit::track_of(&self.arr, c)) {
+                    let list = format!("voice.{}.fx.", self.voice);
+                    edit::unhook(&mut self.arr.tracks[t], &list, i as usize);
+                }
                 self.with_voice(|v| {
                     if (i as usize) < v.fx.len() {
                         v.fx.remove(i as usize);
@@ -1896,6 +1905,9 @@ impl Studio {
             Hit::InsertRemove(o, i) => {
                 if let Some(l) = self.insert_mut(o).filter(|l| (i as usize) < l.len()) {
                     l.remove(i as usize);
+                    if let Owner::Track(t) = o {
+                        edit::unhook(&mut self.arr.tracks[t as usize], "fx.", i as usize);
+                    }
                 }
                 self.insert = None;
                 self.changed(cx);

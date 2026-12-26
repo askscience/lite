@@ -15,6 +15,7 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::mods::{self, LaneMod, Modulator, Source, Span};
 use crate::dsp::drums::Drum;
 use crate::dsp::fx::{Effect, EffectKind};
 use crate::dsp::loudness;
@@ -1273,8 +1274,13 @@ pub fn strike(v: &VoiceConfig, tuning: &str, ref_hz: f64, key: u8, vel: f64) -> 
 /// One device automation lane (`voice.<i>.…`) resolved for a channel.
 struct VoiceLane {
     voice: usize,
+    /// With an effect's place among those that are not bypassed.
     path: String,
     points: Vec<AutomationPoint>,
+    mods: Vec<LaneMod>,
+    /// Where the knob stands, for modulators with no line under them.
+    base: f64,
+    span: Span,
     cached: f64,
 }
 
@@ -1296,6 +1302,55 @@ pub struct PatternPlayer {
     max_total: usize,
     /// One pass of an endless loop, in frames.
     cycle: Option<usize>,
+}
+
+/// A line's path on a voice, `fx.<j>.<key>` with `j` in the voice's list: the
+/// same for its channel, the knob's travel and where it stands. `None` for a
+/// bypassed or lost effect.
+fn voice_target(v: &VoiceConfig, path: &str) -> Option<(String, Span, f64)> {
+    if let Some((j, key)) = path.strip_prefix("fx.").and_then(|r| r.split_once('.')) {
+        let j = j.parse::<usize>().ok()?;
+        let e = v.fx.get(j).filter(|e| !e.bypass)?;
+        let d = crate::fx::param_defs(&e.kind).iter().find(|d| d.key == key);
+        let base = e.params.get(key).copied().unwrap_or(d.map_or(0.0, |d| d.default));
+        let at = v.fx[..j].iter().filter(|e| !e.bypass).count();
+        return Some((format!("fx.{at}.{key}"), Span::of(d), base));
+    }
+    let span = match path {
+        "level" => Span::plain(0.0, 2.0),
+        "pan" => Span::plain(-1.0, 1.0),
+        _ => Span::of(voices::param_defs_for(&v.kind).iter().find(|d| d.key == path)),
+    };
+    let base = match path {
+        "level" | "pan" => crate::edit::knob_value(v, path),
+        _ => voice_params(v).get(path).copied().unwrap_or_else(|| crate::edit::knob_value(v, path)),
+    };
+    Some((path.to_string(), span, base))
+}
+
+/// When the notes of a voice are held, in beats of its clip: from, to.
+fn held(events: &[Ev], spb: f64) -> Vec<(f64, f64)> {
+    let mut out: Vec<(f64, f64)> = Vec::new();
+    for (i, on) in events.iter().enumerate().filter(|(_, e)| e.on) {
+        let off = events[i..].iter().find(|e| !e.on && e.id == on.id).map_or(on.at + (spb / 4.0) as usize, |e| e.at);
+        out.push((on.at as f64 / spb, off as f64 / spb));
+    }
+    out.sort_by(|a, b| a.0.total_cmp(&b.0));
+    out
+}
+
+/// When the notes of a track are held, in beats of the arrangement.
+pub fn track_notes(a: &Arrangement, id: &str) -> Vec<(f64, f64)> {
+    const SR: f64 = 48_000.0;
+    let mut out: Vec<(f64, f64)> = Vec::new();
+    for c in a.clips.iter().filter(|c| c.track == id && c.audio.is_none()) {
+        let beats = c.length_beats.unwrap_or_else(|| pattern_beats(&c.pattern));
+        for evs in build_events(&c.pattern, SR, a.bpm, beats, c.looped, c.offset_beats) {
+            out.extend(held(&evs, SR * 60.0 / a.bpm).into_iter().map(|(x, y)| (c.start + x, c.start + y)));
+        }
+    }
+    out.sort_by(|a, b| a.0.total_cmp(&b.0));
+    out
 }
 
 impl PatternPlayer {
@@ -1321,19 +1376,26 @@ impl PatternPlayer {
         for (vi, v) in cfg.voices.iter().enumerate() {
             channels.push(Channel::new(v, vi, seed, sr)?);
         }
-        for (c, evs) in channels.iter_mut().zip(build_events(cfg, sr, bpm, clip_beats, looped, offset_beats)) {
-            c.set_events(evs);
-        }
+        let events = build_events(cfg, sr, bpm, clip_beats, looped, offset_beats);
         let mut targets: Vec<VoiceLane> = Vec::new();
         for lane in lanes {
             if let Some(rest) = lane.param.strip_prefix("voice.") {
                 let mut parts = rest.splitn(2, '.');
                 if let (Some(vi), Some(path)) = (parts.next().and_then(|s| s.parse::<usize>().ok()), parts.next()) {
-                    if vi < channels.len() && !lane.points.is_empty() {
-                        targets.push(VoiceLane { voice: vi, path: path.to_string(), points: lane.points.clone(), cached: f64::NAN });
+                    let Some(v) = cfg.voices.get(vi).filter(|_| lane.moves()) else { continue };
+                    let Some((path, span, base)) = voice_target(v, path) else { continue };
+                    let mut mods = lane.mods.clone();
+                    for m in &mut mods {
+                        if let Source::Envelope { notes, .. } = &mut m.by {
+                            *notes = held(&events[vi], spb).into_iter().map(|(a, b)| (base_beat + a, base_beat + b)).collect();
+                        }
                     }
+                    targets.push(VoiceLane { voice: vi, path, points: lane.points.clone(), mods, base, span, cached: f64::NAN });
                 }
             }
+        }
+        for (c, evs) in channels.iter_mut().zip(events) {
+            c.set_events(evs);
         }
         Ok(PatternPlayer { channels, lanes: targets, spb, base_beat, music, max_total: music + (MAX_TAIL_SECS * sr) as usize, cycle: None })
     }
@@ -1396,7 +1458,10 @@ impl PatternPlayer {
         }
         let beat = self.base_beat + start as f64 / self.spb;
         for t in self.lanes.iter_mut() {
-            let value = envelope_at(&t.points, beat, f64::NAN);
+            let mut value = envelope_at(&t.points, beat, t.base);
+            if !t.mods.is_empty() {
+                value = t.span.moved(value, mods::push(&t.mods, beat, &[0.0; mods::MAX_MODS]));
+            }
             if value.is_finite() && (t.cached.is_nan() || (t.cached - value).abs() > 1e-9) {
                 if let Some(ch) = self.channels.get_mut(t.voice) {
                     ch.set_param(&t.path, value);
@@ -1465,13 +1530,28 @@ impl PatternPlayer {
     /// Moves a parameter: `level`, `pan`, a synth or drum parameter, or
     /// `fx.<i>.<key>` through [`PatternPlayer::set_fx`].
     pub fn set_param(&mut self, voice: usize, path: &str, value: f64) {
+        if self.pushed(voice, value, |p| p == path) {
+            return;
+        }
         if let Some(c) = self.channels.get_mut(voice) {
             c.set_param(path, value);
         }
     }
 
+    /// The knob of a line that modulators push stands at `value` now: the next
+    /// block goes from there.
+    fn pushed(&mut self, voice: usize, value: f64, is: impl Fn(&str) -> bool) -> bool {
+        let Some(l) = self.lanes.iter_mut().find(|l| l.voice == voice && !l.mods.is_empty() && is(&l.path)) else { return false };
+        (l.base, l.cached) = (value, f64::NAN);
+        true
+    }
+
     /// Moves a parameter of the `fx`-th effect that is not bypassed.
     pub fn set_fx(&mut self, voice: usize, fx: usize, key: &str, value: f64) {
+        let is = |p: &str| p.strip_prefix("fx.").and_then(|r| r.split_once('.')).is_some_and(|(i, k)| k == key && i.parse() == Ok(fx));
+        if self.pushed(voice, value, is) {
+            return;
+        }
         if let Some(e) = self.channels.get_mut(voice).and_then(|c| c.effects.get_mut(fx)) {
             e.set_param(key, value);
         }
@@ -1633,6 +1713,9 @@ pub struct ArrangementTrack {
     /// Sends to buses, beside the reverb and the delay.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub to: Vec<BusSend>,
+    /// What moves its knobs by itself (`mods.rs`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mods: Vec<Modulator>,
     /// Per-track automation envelopes.
     #[serde(default)]
     pub automation: TrackAutomation,
@@ -1669,6 +1752,7 @@ impl Default for ArrangementTrack {
             sends: None,
             out: None,
             to: Vec::new(),
+            mods: Vec::new(),
             automation: TrackAutomation::default(),
         }
     }
@@ -1697,6 +1781,10 @@ pub struct AutomationLane {
     /// Out of sight in the arranger; it plays all the same.
     #[serde(default, skip_serializing_if = "is_false")]
     pub hidden: bool,
+    /// The modulators that push it, written by [`crate::mods::resolved`]
+    /// for what plays; never part of a project.
+    #[serde(skip_deserializing, skip_serializing_if = "Vec::is_empty")]
+    pub mods: Vec<LaneMod>,
 }
 
 /// Automation lanes for a track.
@@ -1888,6 +1976,12 @@ pub fn parse_arrangement(value: &serde_json::Value) -> Result<Arrangement, Strin
         }
         if track.fx.len() > 8 {
             return Err(format!("track `{}` has too many effects (max 8)", track.name));
+        }
+        if track.mods.len() > mods::MAX_MODS {
+            return Err(format!("track `{}` has too many modulators (max {})", track.name, mods::MAX_MODS));
+        }
+        if let Some(m) = track.mods.iter().find(|m| !mods::KINDS.contains(&m.kind.as_str())) {
+            return Err(format!("unknown modulator `{}` (one of {})", m.kind, mods::KINDS.join(", ")));
         }
         for e in &track.fx {
             if EffectKind::from_name(&e.kind).is_none() {

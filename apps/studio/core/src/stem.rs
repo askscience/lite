@@ -287,7 +287,7 @@ impl TrackRecipe {
     pub fn new(track: &ArrangementTrack, clips: Vec<(ArrangementClip, Option<StemKey>)>, bpm: f64, sr: f64, files: Arc<dyn AudioResolver + Send + Sync>) -> TrackRecipe {
         let spb = sr * 60.0 / bpm;
         let end = clips.iter().map(|(c, _)| ((c.start + c.length_beats.unwrap_or_else(|| crate::engine::pattern_beats(&c.pattern))) * spb).ceil() as usize).max().unwrap_or(0);
-        let lanes: Vec<&AutomationLane> = track.automation.lanes.iter().filter(|l| l.param.starts_with("fx.") && !l.points.is_empty()).collect();
+        let lanes: Vec<&AutomationLane> = track.automation.lanes.iter().filter(|l| l.param.starts_with("fx.") && l.moves()).collect();
         let mut text = format!("track|{bpm}|{sr}|{}|{}", serde_json::to_value(&track.fx).map(|v| v.to_string()).unwrap_or_default(), serde_json::to_string(&lanes).unwrap_or_default());
         for (c, k) in &clips {
             text += &format!("|{}|{}", c.start, c.gain_db);
@@ -408,7 +408,7 @@ impl ClipRecipe {
             return None;
         }
         let beats = c.length_beats.unwrap_or_else(|| crate::engine::pattern_beats(&c.pattern));
-        let lanes: Vec<AutomationLane> = lanes.iter().filter(|l| l.param.starts_with("voice.") && !l.points.is_empty()).cloned().collect();
+        let lanes: Vec<AutomationLane> = lanes.iter().filter(|l| l.param.starts_with("voice.") && l.moves()).cloned().collect();
         // Without automation a clip sounds the same wherever it is: its
         // copies share one recording.
         let start = if lanes.is_empty() { 0.0 } else { c.start };
@@ -1015,7 +1015,7 @@ mod tests {
         (later["start"], later["pattern"]["title"]) = (json!(8), json!("B"));
         let key = |v: &serde_json::Value, lanes: &[AutomationLane]| ClipRecipe::of_clip(&clip(v.clone()), lanes, 120.0, 7, 44_100.0).unwrap().key;
         assert_eq!(key(&base, &[]), key(&later, &[]));
-        let lane = [AutomationLane { param: "voice.0.cutoff".into(), points: vec![crate::engine::AutomationPoint { beat: 0.0, value: 500.0 }], hidden: false }];
+        let lane = [AutomationLane { param: "voice.0.cutoff".into(), points: vec![crate::engine::AutomationPoint { beat: 0.0, value: 500.0 }], hidden: false, mods: Vec::new() }];
         assert_ne!(key(&base, &lane), key(&later, &lane));
         later["pattern"]["voices"][0]["synth"] = json!({ "cutoff": 501 });
         assert_ne!(key(&base, &[]), key(&later, &[]));

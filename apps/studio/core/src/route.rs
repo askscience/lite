@@ -3,6 +3,7 @@
 //! comes. Live playback and the export work it out the same way.
 
 use crate::engine::{Arrangement, ArrangementTrack, BUS};
+use crate::mods::{EAR, MAX_MODS};
 
 /// A send, with its bus as a place in the list of tracks.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -20,7 +21,8 @@ pub struct Way {
     pub to: Vec<To>,
     /// The tracks whose effects listen to this one.
     pub heard: Vec<usize>,
-    /// The effects of this one that listen: their place, and to which track.
+    /// The effects and followers ([`EAR`]) of this one that listen: their
+    /// place, and to which track.
     pub hears: Vec<(usize, usize)>,
 }
 
@@ -58,6 +60,15 @@ fn reaches(ways: &[Way], from: usize, to: usize) -> bool {
     false
 }
 
+/// What is in place `slot` of strip `i` listens to `from`, unless that closes
+/// a circle.
+fn hear(ways: &mut [Way], i: usize, slot: usize, from: Option<usize>) {
+    if let Some(from) = from.filter(|from| !reaches(ways, i, *from)) {
+        ways[from].heard.push(i);
+        ways[i].hears.push((slot, from));
+    }
+}
+
 impl Routes {
     /// A way that would close a circle, or whose bus is gone, is left out:
     /// that track goes to the mix.
@@ -79,10 +90,11 @@ impl Routes {
         for (i, t) in a.tracks.iter().enumerate() {
             for (slot, e) in t.fx.iter().enumerate().filter(|(_, e)| crate::fx::listens(&e.kind)) {
                 let from = e.side.as_deref().and_then(|id| a.tracks.iter().position(|t| t.id == id));
-                if let Some(from) = from.filter(|from| !reaches(&ways, i, *from)) {
-                    ways[from].heard.push(i);
-                    ways[i].hears.push((slot, from));
-                }
+                hear(&mut ways, i, slot, from);
+            }
+            for (nth, m) in t.mods.iter().enumerate().take(MAX_MODS).filter(|(_, m)| m.follows()) {
+                let from = m.side.as_deref().and_then(|id| a.tracks.iter().position(|t| t.id == id));
+                hear(&mut ways, i, EAR + nth, from);
             }
         }
         let mut waits = vec![0usize; n];
@@ -146,6 +158,10 @@ pub fn may_hear(a: &Arrangement, at: usize, from: usize) -> bool {
 pub fn forget(tracks: &mut [ArrangementTrack], id: &str) {
     for t in tracks {
         t.fx.iter_mut().filter(|e| e.side.as_deref() == Some(id)).for_each(|e| e.side = None);
+        t.mods.iter_mut().filter(|m| m.side.as_deref() == Some(id)).for_each(|m| m.side = None);
+        let send = format!("to.{id}");
+        t.automation.lanes.retain(|l| l.param != send);
+        t.mods.iter_mut().for_each(|m| m.to.retain(|x| x.param != send));
         if t.out.as_deref() == Some(id) {
             t.out = None;
         }

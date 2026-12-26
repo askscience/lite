@@ -290,6 +290,7 @@ impl Mixer {
         if a.tracks.len() > MAX_TRACKS || a.clips.len() > MAX_CLIPS {
             return Err(format!("too many tracks or clips (max {MAX_TRACKS} and {MAX_CLIPS})"));
         }
+        let a = &*crate::mods::resolved(a);
         let sr = s.sr;
         let bpm = a.bpm.clamp(40.0, 240.0);
         let spb = sr * 60.0 / bpm;
@@ -324,7 +325,7 @@ impl Mixer {
             let (rl, dl) = fader.lanes.feeds();
             m.returns.reverb_on |= sends.reverb > 0.0 || rl;
             m.returns.delay_on |= sends.delay > 0.0 || dl;
-            let mut strip = Strip::new(Chain::new(&t.fx, &t.automation.lanes, sr)?, fader);
+            let mut strip = Strip::new(Chain::of(t, sr)?, fader);
             strip.heard = m.bay.is_heard(m.strips.len());
             if let Some(stem) = s.tracks.and_then(|f| f(m.strips.len())) {
                 let mut p = ClipPlayer::recorded(stem, &crate::engine::ArrangementClip::default(), bpm, sr);
@@ -380,6 +381,7 @@ impl Mixer {
         for t in &mut one.tracks {
             (t.mute, t.solo) = (false, false);
             t.automation.lanes.clear();
+            t.mods.clear();
         }
         let mut m = Mixer::new(&MixerSpec { arr: &one, sr, beat: 0.0, preroll: 0.0, looped: false, live: true, slots: None, stems: None, tracks: None, resolver })?;
         if let Some(p) = play {
@@ -524,6 +526,7 @@ impl Mixer {
             if s.fader.is_shut() {
                 continue;
             }
+            s.fader.ready(beat, s.chain.heard(), &mut self.bay, at);
             self.bay.give(at, true, sl, sr);
             let p = s.fader.process(self.pos, sl, sr, &mut self.buses);
             self.bay.give(at, false, sl, sr);

@@ -70,7 +70,7 @@ pub fn clip_units(p: &TrackConfig, bpm: f64) -> f64 {
 /// The desk: strips with their inserts, returns, master.
 pub fn desk_units(a: &Arrangement) -> f64 {
     let sends = a.tracks.iter().map(|t| crate::mix::effective_sends(a, t)).fold((0.0f64, 0.0f64), |m, s| (m.0.max(s.reverb), m.1.max(s.delay)));
-    let lane = |k: &str| a.tracks.iter().any(|t| t.automation.lanes.iter().any(|l| l.param == k && !l.points.is_empty()));
+    let lane = |k: &str| a.tracks.iter().any(|t| t.automation.lanes.iter().any(|l| l.param == k && l.moves()));
     0.03 + 0.015 * a.tracks.len() as f64
         + a.tracks.iter().map(|t| chain_units(&t.fx)).sum::<f64>()
         + chain_units(&a.master_fx)

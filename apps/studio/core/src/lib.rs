@@ -16,6 +16,7 @@ pub mod grid;
 pub mod live;
 pub mod mix;
 pub mod ring;
+pub mod mods;
 pub mod route;
 pub mod rt;
 pub mod share;

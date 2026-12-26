@@ -769,6 +769,23 @@ pub fn base_value(a: &Arrangement, track: usize, path: &str) -> f64 {
     v.map_or(0.5, |v| knob_value(v, &rest.strip_prefix("fx.").map_or(rest.to_string(), |r| format!("fx{r}"))))
 }
 
+/// The lines and modulators of a track after item `i` of one of its lists went
+/// (`list`: `fx.`, `voice.`, `voice.<n>.fx.`): those of the item go, those of
+/// the ones after it follow them.
+pub fn unhook(t: &mut ArrangementTrack, list: &str, i: usize) {
+    let moved = |p: &str| -> Option<String> {
+        let Some((n, rest)) = p.strip_prefix(list).and_then(|r| r.split_once('.')) else { return Some(p.into()) };
+        match n.parse::<usize>() {
+            Ok(n) if n == i => None,
+            Ok(n) if n > i => Some(format!("{list}{}.{rest}", n - 1)),
+            _ => Some(p.into()),
+        }
+    };
+    let follow = |p: &mut String| moved(p).map(|n| *p = n).is_some();
+    t.automation.lanes.retain_mut(|l| follow(&mut l.param));
+    t.mods.iter_mut().for_each(|m| m.to.retain_mut(|x| follow(&mut x.param)));
+}
+
 /// The lane of `path` on a track, made when it has none.
 pub fn lane_for<'a>(t: &'a mut ArrangementTrack, path: &str) -> &'a mut AutomationLane {
     let lanes = &mut t.automation.lanes;

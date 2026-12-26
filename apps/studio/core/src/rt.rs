@@ -788,7 +788,7 @@ impl Builder {
             let units = ahead::chain_units(&tr.fx);
             // A bus sounds like what goes into it, a track that listens like
             // the other one too: never recorded.
-            if units == 0.0 || t >= MAX_TRACKS || tr.kind == BUS || !routes.ways[t].hears.is_empty() {
+            if units == 0.0 || t >= MAX_TRACKS || tr.kind == BUS || !routes.ways[t].hears.is_empty() || crate::mods::listens(tr) {
                 continue;
             }
             let id = TRACKS + t as u32;
@@ -1416,7 +1416,7 @@ impl Builder {
             Job::Chain { track } => {
                 let since = c.begin();
                 let arr = lock(&c.project).arr.clone();
-                let chain = arr.tracks.get(track).map(|t| Chain::new(&t.fx, &t.automation.lanes, sr)).transpose();
+                let chain = arr.tracks.get(track).map(|t| Chain::of(t, sr)).transpose();
                 let e = chain.as_ref().err().cloned();
                 c.finish(since, Deck::Arranger, chain.ok().flatten().map(|ch| Cmd::Chain { track: track as u8, chain: Box::new(ch) }));
                 return e.map_or(Ok(()), Err);
@@ -1959,6 +1959,7 @@ impl Player {
     /// The arrangement after an edit: what differs from the last one goes to
     /// the audio thread, as little as it can be.
     pub fn sync(&mut self, a: &Arrangement) {
+        let a = &*crate::mods::resolved(a);
         if *a == *self.last {
             return;
         }
@@ -2023,7 +2024,7 @@ impl Player {
         let mut again = vec![false; new.tracks.len()];
         for (i, (s, t)) in old.tracks.iter().zip(&new.tracks).enumerate() {
             self.sync_track(&old, &new, i as u8, s, t);
-            let voice = |t: &ArrangementTrack| t.automation.lanes.iter().filter(|l| l.param.starts_with("voice.") && !l.points.is_empty()).cloned().collect::<Vec<AutomationLane>>();
+            let voice = |t: &ArrangementTrack| t.automation.lanes.iter().filter(|l| l.param.starts_with("voice.") && l.moves()).cloned().collect::<Vec<AutomationLane>>();
             again[i] = voice(s) != voice(t);
         }
         let (slots, recorded) = {
@@ -2117,13 +2118,14 @@ impl Player {
         if a.delay != b.delay {
             self.param(Deck::Arranger, Param::SendDelay { track, v: b.delay as f32 });
         }
-        let some = |t: &ArrangementTrack, f: fn(&str) -> bool| t.automation.lanes.iter().filter(|l| f(&l.param) && !l.points.is_empty()).cloned().collect::<Vec<_>>();
-        let fader: fn(&str) -> bool = |p| p.starts_with("track.") || p.starts_with("send.") || p.starts_with("master.");
+        let some = |t: &ArrangementTrack, f: fn(&str) -> bool| t.automation.lanes.iter().filter(|l| f(&l.param) && l.moves()).cloned().collect::<Vec<_>>();
+        let fader: fn(&str) -> bool = |p| p.starts_with("track.") || p.starts_with("send.") || p.starts_with("to.") || p.starts_with("master.");
         if some(s, fader) != some(t, fader) {
             self.send(Cmd::Lanes { track, lanes: Box::new(FaderLanes::of(t)) });
         }
         let inserts: fn(&str) -> bool = |p| p.starts_with("fx.");
-        let moves = if some(s, inserts) == some(t, inserts) { chain_moves(&s.fx, &t.fx) } else { None };
+        let ears = |t: &ArrangementTrack| t.mods.iter().map(|m| m.follows().then(|| m.params.clone())).collect::<Vec<_>>();
+        let moves = if some(s, inserts) == some(t, inserts) && ears(s) == ears(t) { chain_moves(&s.fx, &t.fx) } else { None };
         match moves {
             Some(m) => m.into_iter().for_each(|(slot, key, v)| self.param(Deck::Arranger, Param::TrackFx { track, slot, key, v })),
             None => self.c.push(Job::Chain { track: track as usize }),
