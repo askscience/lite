@@ -4,6 +4,8 @@
 
 use std::collections::HashMap;
 
+use lite_studio_core::dsp::convolve::SPACES;
+use lite_studio_core::dsp::fx::{EQ_BANDS, EQ_KEYS};
 use lite_studio_core::sound::Format;
 use lite_studio_core::edit::{self, kind_label};
 use lite_studio_core::engine::{BusSend, EffectConfig, MidiFxConfig, TUNINGS};
@@ -12,7 +14,7 @@ use lite_studio_core::{fx, grid, mods, route};
 use lite_ui::i18n;
 
 use lite_studio_core::dj::Key as Dj;
-use crate::ui::{Owner, P, S};
+use crate::ui::{Owner, Slot, P, S};
 use crate::{Sel, Studio};
 
 pub struct Spec {
@@ -119,7 +121,34 @@ pub const QUANTS: [(f32, &str); 5] = [(16.0, "4/1"), (8.0, "2/1"), (4.0, "1/1"),
 const COUNTS: [usize; 4] = [4, 8, 16, 32];
 pub const RISERS: [u32; 4] = [2, 4, 8, 16];
 
+/// Whether a reverb sounds like the file it was given.
+pub fn plays_file(e: &EffectConfig) -> bool {
+    e.kind == "convolution" && e.params.get("space").is_some_and(|v| v.round() as usize == SPACES.len() - 1)
+}
+
+/// An effect's name: that of its file, for a recorded space.
+pub fn fx_title(e: &EffectConfig) -> &str {
+    match &e.file {
+        Some(f) if plays_file(e) => lite_studio_core::sound::stem(f.rsplit('/').next().unwrap_or("")),
+        _ => fx::label(&e.kind),
+    }
+}
+
 impl Studio {
+    /// An equalizer's parameter.
+    pub fn eq_value(&self, s: Slot, k: &str) -> f64 {
+        let Some(d) = find(fx::param_defs("eq"), k) else { return 0.0 };
+        self.effect(s).and_then(|e| e.params.get(k)).copied().unwrap_or(d.default)
+    }
+
+    /// Where its bands stand on a curve drawn in `r`.
+    pub fn eq_dots(&self, s: Slot, r: lite_ui::R) -> [(f32, f32); EQ_BANDS] {
+        EQ_KEYS.map(|(f, g, _)| {
+            let x = r.0 + r.2 * lite_studio_core::scope::place_of(self.eq_value(s, f)) as f32;
+            (x.clamp(r.0 + 8.0, r.0 + r.2 - 8.0), crate::paint::curve_y(r, if g.is_empty() { 0.0 } else { self.eq_value(s, g) }))
+        })
+    }
+
     /// A knob's value as it is written under it.
     pub fn written(&self, p: P, v: f64) -> String {
         match p {

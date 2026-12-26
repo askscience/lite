@@ -525,5 +525,7 @@
   "plugin.studio.param.end": "Кінець",
   "plugin.studio.param.loop": "Цикл",
   "plugin.studio.param.reverse": "Навпаки",
-  "plugin.studio.kindDesc.sample": "Звуковий файл, цілий або нарізаний"
+  "plugin.studio.kindDesc.sample": "Звуковий файл, цілий або нарізаний",
+  "lite.studio.space.choose": "Вибрати записаний простір",
+  "lite.studio.eq.hint": "Перетягніть точку, щоб зсунути її смугу. Подвійне клацання скидає її."
 }

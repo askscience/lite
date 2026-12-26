@@ -521,5 +521,7 @@
   "plugin.studio.param.end": "Slut",
   "plugin.studio.param.loop": "Loop",
   "plugin.studio.param.reverse": "Baglæns",
-  "plugin.studio.kindDesc.sample": "En lydfil, hel eller i skiver"
+  "plugin.studio.kindDesc.sample": "En lydfil, hel eller i skiver",
+  "lite.studio.space.choose": "Vælg et optaget rum",
+  "lite.studio.eq.hint": "Træk i et punkt for at flytte dets bånd. Dobbeltklik nulstiller det."
 }

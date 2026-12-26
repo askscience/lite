@@ -523,5 +523,7 @@
   "plugin.studio.param.end": "Sfârșit",
   "plugin.studio.param.loop": "Buclă",
   "plugin.studio.param.reverse": "Invers",
-  "plugin.studio.kindDesc.sample": "Un fișier audio, întreg sau în felii"
+  "plugin.studio.kindDesc.sample": "Un fișier audio, întreg sau în felii",
+  "lite.studio.space.choose": "Alege un spațiu înregistrat",
+  "lite.studio.eq.hint": "Trage un punct pentru a-i muta banda. Dublul clic o readuce la zero."
 }

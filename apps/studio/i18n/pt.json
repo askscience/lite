@@ -523,5 +523,7 @@
   "plugin.studio.param.end": "Fim",
   "plugin.studio.param.loop": "Ciclo",
   "plugin.studio.param.reverse": "Ao contrário",
-  "plugin.studio.kindDesc.sample": "Um ficheiro de som, inteiro ou em fatias"
+  "plugin.studio.kindDesc.sample": "Um ficheiro de som, inteiro ou em fatias",
+  "lite.studio.space.choose": "Escolher um espaço gravado",
+  "lite.studio.eq.hint": "Arraste um ponto para mover a sua banda. O duplo clique repõe-na."
 }

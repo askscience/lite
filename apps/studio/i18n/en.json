@@ -523,5 +523,7 @@
   "plugin.studio.param.end": "End",
   "plugin.studio.param.loop": "Loop",
   "plugin.studio.param.reverse": "Reverse",
-  "plugin.studio.kindDesc.sample": "A sound file, whole or in slices"
+  "plugin.studio.kindDesc.sample": "A sound file, whole or in slices",
+  "lite.studio.space.choose": "Choose a recorded space",
+  "lite.studio.eq.hint": "Drag a dot to move its band. Double click puts it back."
 }

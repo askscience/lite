@@ -521,5 +521,7 @@
   "plugin.studio.param.end": "Край",
   "plugin.studio.param.loop": "Цикъл",
   "plugin.studio.param.reverse": "Обратно",
-  "plugin.studio.kindDesc.sample": "Звуков файл, цял или на парчета"
+  "plugin.studio.kindDesc.sample": "Звуков файл, цял или на парчета",
+  "lite.studio.space.choose": "Избери записано пространство",
+  "lite.studio.eq.hint": "Плъзнете точка, за да преместите лентата ѝ. Двойно щракване я нулира."
 }

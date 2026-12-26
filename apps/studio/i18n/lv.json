@@ -523,5 +523,7 @@
   "plugin.studio.param.end": "Beigas",
   "plugin.studio.param.loop": "Cilpa",
   "plugin.studio.param.reverse": "Atpakaļgaitā",
-  "plugin.studio.kindDesc.sample": "Skaņas fails, vesels vai šķēlēs"
+  "plugin.studio.kindDesc.sample": "Skaņas fails, vesels vai šķēlēs",
+  "lite.studio.space.choose": "Izvēlēties ierakstītu telpu",
+  "lite.studio.eq.hint": "Velciet punktu, lai pārvietotu tā joslu. Dubultklikšķis to atiestata."
 }

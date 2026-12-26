@@ -521,5 +521,7 @@
   "plugin.studio.param.end": "Lõpp",
   "plugin.studio.param.loop": "Kordus",
   "plugin.studio.param.reverse": "Tagurpidi",
-  "plugin.studio.kindDesc.sample": "Helifail, terve või viiludena"
+  "plugin.studio.kindDesc.sample": "Helifail, terve või viiludena",
+  "lite.studio.space.choose": "Vali salvestatud ruum",
+  "lite.studio.eq.hint": "Lohista punkti, et selle riba nihutada. Topeltklõps lähtestab selle."
 }

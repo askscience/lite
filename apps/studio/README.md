@@ -75,7 +75,17 @@ pane stack.
   takes it before the fader or removes it. A group has inserts, sends, lines,
   mute and solo like any track, and can go into another one; a way that would
   close a circle is not offered. A **compressor** can listen to another track
-  (a sidechain), also to a muted one: "Listens to" in its knobs.
+  (a sidechain), also to a muted one: "Listens to" in its knobs; a **gate**
+  too.
+- **Equalizer**: a low cut, a low shelf, two bands, a high shelf and a high
+  cut, as knobs and as a curve: drag a dot to move its band, double-click it to
+  put it back. Behind the curve is the spectrum of the track, or of the whole
+  mix on the master, while it plays (`core/src/scope.rs`); with no curve on
+  screen nothing is computed for it.
+- **Convolution**: the reverb of a recorded place. Four are built in (room,
+  hall, cathedral, plate); the folder on its card takes any sound file as the
+  space. It adds no delay (`core/src/dsp/convolve.rs`). The **de-esser** turns
+  down only the top of a voice, and only while it hisses.
 - **SynthMe** builds an instrument, **WaveMe** a patch of modules and cables.
 - **Browser**: projects, audio and MIDI files under `~/Music`, patterns,
   instruments, effects, presets.

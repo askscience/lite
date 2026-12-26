@@ -156,6 +156,38 @@ pub enum Owner {
     Master,
 }
 
+/// An effect, wherever it stands: on the selected voice, on a track, on the
+/// master, on the instrument being built.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Slot {
+    Voice(u8),
+    Track(u8, u8),
+    Master(u8),
+    Mine(u8),
+}
+
+impl Slot {
+    pub fn knob(self, k: Key) -> P {
+        match self {
+            Slot::Voice(i) => P::VFx(i, k),
+            Slot::Track(t, i) => P::TrackFx(t, i, k),
+            Slot::Master(i) => P::MasterFx(i, k),
+            Slot::Mine(i) => P::MyFx(i, k),
+        }
+    }
+
+    /// The effect a knob belongs to.
+    pub fn of(p: P) -> Option<(Slot, Key)> {
+        Some(match p {
+            P::VFx(i, k) => (Slot::Voice(i), k),
+            P::TrackFx(t, i, k) => (Slot::Track(t, i), k),
+            P::MasterFx(i, k) => (Slot::Master(i), k),
+            P::MyFx(i, k) => (Slot::Mine(i), k),
+            _ => return None,
+        })
+    }
+}
+
 /// What a press does.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Hit {
@@ -277,6 +309,10 @@ pub enum Hit {
     /// The sound of a sampler, with its cuts, and the way to another.
     Sound,
     PickSound,
+    /// The curve of an equalizer, its bands to drag.
+    Curve(Slot),
+    /// The recorded space of a reverb.
+    PickSpace(Slot),
     ClipLight(M),
     // The builders.
     BuildPreview,
@@ -371,6 +407,8 @@ pub enum Kind {
     Bars(u8, u8),
     /// The sound of the selected sampler.
     Sound,
+    /// An equalizer's curve over the spectrum of what it plays into.
+    Curve(Slot),
     Dot(u32),
     Module(u8),
     Waveform,
@@ -619,6 +657,15 @@ impl Flow {
         self.x += w + self.gap;
         self.row = self.row.max(h);
         at
+    }
+
+    pub fn width(&self) -> f32 {
+        self.right - self.left
+    }
+
+    /// The next control starts a row.
+    pub fn wrap(&mut self) {
+        self.x = self.right;
     }
 
     pub fn bottom(&self) -> f32 {

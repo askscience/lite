@@ -20,7 +20,7 @@ use crate::params::param_label;
 use crate::paint::device;
 use crate::ui::*;
 use lite_studio_core::dj::{self, Key as Dj};
-use crate::{Ask, Browse, Drag, Body, Entry, Page, Pane, Preview, Sel, Studio, Tab, BAR, BODIES, FOOTER, PAGES, TABS, V};
+use crate::{Ask, Browse, Drag, Body, Entry, Page, Pane, Preview, Sel, Studio, Tab, BAR, BODIES, FOOTER, PAGES, TABS, V, VIEWS};
 
 /// The arranger's tracks: head column, lane, automation lane.
 pub const HEAD_W: f32 = 176.0;
@@ -541,7 +541,7 @@ impl Studio {
             b.icon((136.0, y - 3.0, 26.0, 26.0), Hit::MyFxRemove(i as u8), "ui/close", false);
             y += 26.0;
             let mut f = Flow::new(16.0, y, w, 10.0);
-            self.fx_controls(&mut b, &mut f, &e.kind, |k| P::MyFx(i as u8, k));
+            self.fx_controls(&mut b, &mut f, &e.kind, Slot::Mine(i as u8));
             y = f.bottom() + 8.0;
         }
         b.select((16.0, y, 160.0, 30.0), S::AddMyFx, bare(&self.select_label(S::AddMyFx)));
@@ -550,17 +550,27 @@ impl Studio {
     }
 
     /// An effect's lists and knobs in a flow.
-    fn fx_controls(&self, b: &mut Build, f: &mut Flow, kind: &str, p: impl Fn(lite_studio_core::strip::Key) -> P) {
+    fn fx_controls(&self, b: &mut Build, f: &mut Flow, kind: &str, slot: Slot) {
+        if kind == "eq" {
+            let w = f.width().min(420.0);
+            let (x, y) = f.next(w, 120.0);
+            b.add((x, y, w, 120.0), Some(Hit::Curve(slot)), Kind::Curve(slot));
+            f.wrap();
+        }
         let (lists, knobs) = split_named(fx::param_defs(kind));
         for d in lists {
-            let s = S::Named(p(d.key));
+            let s = S::Named(slot.knob(d.key));
             let (x, y) = f.next(96.0, dial::H);
             b.text((x, y, 96.0, 12.0), param_label(d), 10.0, Tone::Muted, At::Left);
             b.select((x, y + 15.0, 96.0, 28.0), s, self.select_label(s));
         }
+        if kind == "convolution" {
+            let (x, y) = f.next(28.0, dial::H);
+            b.icon((x, y + 15.0, 28.0, 28.0), Hit::PickSpace(slot), "ui/folder", false);
+        }
         for d in knobs {
             let (x, y) = f.next(dial::W, dial::H);
-            b.knob(x, y, p(d.key), false);
+            b.knob(x, y, slot.knob(d.key), false);
         }
     }
 
@@ -1002,6 +1012,26 @@ impl Studio {
         w
     }
 
+    /// An effect's card: an equalizer with its curve, a reverb with the way to
+    /// its recorded space.
+    #[allow(clippy::too_many_arguments)]
+    fn fx_card(&self, b: &mut Build, x: f32, h: f32, e: &lite_studio_core::engine::EffectConfig, slot: Slot, tools: &[(Hit, &'static str, bool)], lists: &[S], knobs: &[P]) -> f32 {
+        let mut tools = tools.to_vec();
+        let mut room = 0.0;
+        match e.kind.as_str() {
+            "eq" => room = 330.0,
+            "convolution" => {
+                tools.push((Hit::PickSpace(slot), "ui/folder", false));
+            }
+            _ => {}
+        }
+        let w = self.card_with(b, x, h, crate::params::fx_title(e), device(&e.kind), e.bypass, &tools, lists, knobs, room);
+        if room > 0.0 {
+            b.add((x + w - room - 2.0, 38.0, room - 8.0, h - 54.0), Some(Hit::Curve(slot)), Kind::Curve(slot));
+        }
+        w
+    }
+
     /// A track's own devices: its inserts, then its place in the mix.
     fn track_cards(&self, b: &mut Build, mut x: f32, h: f32, t: usize) -> f32 {
         let Some(tr) = self.arr.tracks.get(t) else { return x };
@@ -1015,7 +1045,7 @@ impl Studio {
             }
             let knobs: Vec<P> = knobs.iter().map(|d| P::TrackFx(n, i, d.key)).collect();
             let tools = [(Hit::InsertRemove(Owner::Track(n), i), "ui/close", false), (Hit::InsertPower(Owner::Track(n), i), "ui/power", !e.bypass)];
-            x += self.card(b, x, h, fx::label(&e.kind), device(&e.kind), e.bypass, &tools, &lists, &knobs) + gap;
+            x += self.fx_card(b, x, h, e, Slot::Track(n, i), &tools, &lists, &knobs) + gap;
         }
         if tr.fx.len() < edit::MAX_FX {
             b.select((x, h / 2.0 - 15.0, 140.0, 30.0), S::AddTrackFx(n), bare(&self.select_label(S::AddTrackFx(n))));
@@ -1127,7 +1157,7 @@ impl Studio {
             let lists: Vec<S> = lists.iter().map(|d| S::Named(P::VFx(n, d.key))).collect();
             let knobs: Vec<P> = knobs.iter().map(|d| P::VFx(n, d.key)).collect();
             let tools = [(Hit::FxRemove(n), "ui/close", false), (Hit::FxPower(n), "ui/power", !e.bypass)];
-            x += self.card(&mut b, x, h, fx::label(&e.kind), device(&e.kind), e.bypass, &tools, &lists, &knobs) + gap;
+            x += self.fx_card(&mut b, x, h, e, Slot::Voice(n), &tools, &lists, &knobs) + gap;
         }
         if v.fx.len() < edit::MAX_FX {
             b.select((x, h / 2.0 - 15.0, 140.0, 30.0), S::AddFx, bare(&self.select_label(S::AddFx)));
@@ -1271,7 +1301,7 @@ impl Studio {
             let wide = area.2 >= 760.0;
             let w = if wide { 300.0 } else { area.2 };
             let mut b = Build::default();
-            b.text((12.0, 0.0, w - 48.0, 32.0), format!("{who} \u{b7} {}", fx::label(&e.kind)), 12.5, Tone::Fg, At::Left);
+            b.text((12.0, 0.0, w - 48.0, 32.0), format!("{who} \u{b7} {}", crate::params::fx_title(e)), 12.5, Tone::Fg, At::Left);
             b.icon((w - 34.0, 3.0, 26.0, 26.0), Hit::InsertClose, "ui/close", false);
             let mut f = Flow::new(10.0, 36.0, w - 20.0, 8.0);
             let kind = e.kind.clone();
@@ -1282,9 +1312,9 @@ impl Studio {
                     b.select((x, y + 15.0, 96.0, 28.0), S::Side(n, i), self.select_label(S::Side(n, i)));
                 }
             }
-            self.fx_controls(&mut b, &mut f, &kind, |k| match o {
-                Owner::Track(t) => P::TrackFx(t, i, k),
-                Owner::Master => P::MasterFx(i, k),
+            self.fx_controls(&mut b, &mut f, &kind, match o {
+                Owner::Track(t) => Slot::Track(t, i),
+                Owner::Master => Slot::Master(i),
             });
             let bottom = f.bottom() + 10.0;
             let r = if wide { (area.0 + area.2 - w, area.1, w, area.3) } else { (area.0, area.1, w, bottom.min(area.3 * 0.55)) };
@@ -1470,7 +1500,7 @@ impl Studio {
             }
         };
         let bin = ("ui/trash", false);
-        if tab == Tab::Audio && !searching && self.songs.on && self.browse != Browse::Sample {
+        if tab == Tab::Audio && !searching && self.songs.on && !self.browse.picks() {
             row(b, y, Entry::Song, t("plugin.studio.library.generate").into(), String::new(), Some("ui/magic-wand"), None, false, &[]);
         }
         match tab {
@@ -1496,9 +1526,13 @@ impl Studio {
                 None => note(b, y, t("plugin.studio.library.loading").into()),
                 Some(f) if f.is_empty() => note(b, y, t("lite.studio.library.empty").into()),
                 Some(f) => {
-                    for (i, e) in f.iter().enumerate().filter(|(_, e)| hit(&e.name) && !(e.midi() && self.browse == Browse::Sample)) {
+                    for (i, e) in f.iter().enumerate().filter(|(_, e)| hit(&e.name) && !(e.midi() && self.browse.picks())) {
                         let playing = self.previewing == Preview::File(e.path.clone());
-                        let taken = self.browse == Browse::Sample && self.voice().and_then(|v| v.sample.as_ref()).is_some_and(|s| s.src == e.path);
+                        let taken = match self.browse {
+                            Browse::Sample => self.voice().and_then(|v| v.sample.as_ref()).is_some_and(|s| s.src == e.path),
+                            Browse::Space(s) => self.effect(s).is_some_and(|x| x.file.as_ref() == Some(&e.path)),
+                            _ => false,
+                        };
                         let sub = format!("{} \u{b7} {}", crate::actions::size(e.bytes), if e.generated() { t("plugin.studio.library.aiTag") } else { e.path.rsplit_once('/').map_or("", |p| p.0) });
                         let play = (if playing { "ui/stop" } else { "ui/play" }, playing);
                         let tools: &[_] = if e.midi() { &[("ui/plus", false)] } else { &[play, ("ui/plus", false)] };
@@ -1586,6 +1620,7 @@ impl Studio {
             Hit::Rejoin => "lite.studio.own.hint",
             Hit::Cut => "lite.studio.cut",
             Hit::PickSound => "lite.studio.sample.choose",
+            Hit::PickSpace(_) => "lite.studio.space.choose",
             Hit::Song(h) => return self.song_name(h).to_string(),
             _ => return self.actions().iter().find(|a| a.id == h).map(|a| a.label.to_string()).unwrap_or_default(),
         };
@@ -1596,6 +1631,7 @@ impl Studio {
     pub fn hint(&self) -> &'static str {
         t(match (self.page, self.sel) {
             (Page::Devices, _) if self.sound_cuts().is_some() => "lite.studio.sample.hint",
+            (Page::Devices | Page::Mixer, _) if VIEWS.iter().any(|v| self.view(*v).items.iter().any(|i| matches!(i.kind, Kind::Curve(_)) && self.view(*v).on_screen(i).is_some())) => "lite.studio.eq.hint",
             (Page::Devices, _) => "plugin.studio.hint.devices",
             (Page::Mixer, _) => "plugin.studio.mixer.faderHint",
             (Page::Dj, _) => "lite.studio.dj.hint",

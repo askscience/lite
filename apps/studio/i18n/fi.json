@@ -521,5 +521,7 @@
   "plugin.studio.param.end": "Loppu",
   "plugin.studio.param.loop": "Silmukka",
   "plugin.studio.param.reverse": "Takaperin",
-  "plugin.studio.kindDesc.sample": "Äänitiedosto, kokonaan tai viipaleina"
+  "plugin.studio.kindDesc.sample": "Äänitiedosto, kokonaan tai viipaleina",
+  "lite.studio.space.choose": "Valitse äänitetty tila",
+  "lite.studio.eq.hint": "Siirrä kaistaa vetämällä sen pistettä. Kaksoisnapsautus palauttaa sen."
 }

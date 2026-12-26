@@ -521,5 +521,7 @@
   "plugin.studio.param.end": "Vég",
   "plugin.studio.param.loop": "Ismétlés",
   "plugin.studio.param.reverse": "Visszafelé",
-  "plugin.studio.kindDesc.sample": "Hangfájl, egészben vagy szeletekben"
+  "plugin.studio.kindDesc.sample": "Hangfájl, egészben vagy szeletekben",
+  "lite.studio.space.choose": "Felvett tér kiválasztása",
+  "lite.studio.eq.hint": "Húzzon egy pontot a sávja mozgatásához. A dupla kattintás visszaállítja."
 }

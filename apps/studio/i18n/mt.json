@@ -527,5 +527,7 @@
   "plugin.studio.param.end": "Tmiem",
   "plugin.studio.param.loop": "Ċiklu",
   "plugin.studio.param.reverse": "Bil-maqlub",
-  "plugin.studio.kindDesc.sample": "Fajl tal-ħoss, sħiħ jew fi flieli"
+  "plugin.studio.kindDesc.sample": "Fajl tal-ħoss, sħiħ jew fi flieli",
+  "lite.studio.space.choose": "Agħżel spazju rrekordjat",
+  "lite.studio.eq.hint": "Iġbed punt biex tmexxi l-medda tiegħu. Ikklikkja darbtejn biex treġġagħha lura."
 }

@@ -521,5 +521,7 @@
   "plugin.studio.param.end": "Einde",
   "plugin.studio.param.loop": "Herhalen",
   "plugin.studio.param.reverse": "Achterstevoren",
-  "plugin.studio.kindDesc.sample": "Een geluidsbestand, heel of in plakjes"
+  "plugin.studio.kindDesc.sample": "Een geluidsbestand, heel of in plakjes",
+  "lite.studio.space.choose": "Opgenomen ruimte kiezen",
+  "lite.studio.eq.hint": "Sleep een punt om zijn band te verplaatsen. Dubbelklikken zet hem terug."
 }

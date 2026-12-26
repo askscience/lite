@@ -54,7 +54,7 @@ fn voice_schema() -> Value {
             "pan": { "type": "number" },
             "accent": { "type": "number" },
             "synth": { "type": "object", "description": "Parameters by name (studio_catalog)." },
-            "fx": { "type": "array", "items": { "type": "object" }, "description": "[{kind, params}]." },
+            "fx": { "type": "array", "items": { "type": "object" }, "description": "[{kind, params, file?}]: filter, eq, compressor, gate, deesser, distortion, bitcrush, chorus, phaser, delay, reverb, convolution (space 0 to 3: room, hall, cathedral, plate; 4: the sound file in file). Their params: studio_catalog." },
             "midi": { "type": "array", "items": { "type": "object" } },
             "pads": { "type": "array", "items": { "type": "object" } },
             "macros": { "type": "array", "items": { "type": "object" } },
@@ -254,7 +254,7 @@ pub fn tools() -> Vec<Tool> {
                             "points": { "type": "array", "items": { "type": "object" }, "description": "[{beat, value}]; empty removes the lane." }
                         },
                         "required": ["op"]
-                    }, "description": "set: title, bpm, length_beats, master, fx (merged), master_fx, returns. Tracks: name, kind, level, pan, mute, solo, sends, out, to, fx, mods, color (a track of kind bus gathers others: they name it in out or to; a compressor in fx follows another track with side: its id). Clips: start, length_beats, gain_db, loop, offset_beats, pattern, audio." }
+                    }, "description": "set: title, bpm, length_beats, master, fx (merged), master_fx, returns. Tracks: name, kind, level, pan, mute, solo, sends, out, to, fx, mods, color (a track of kind bus gathers others: they name it in out or to; a compressor or a gate in fx follows another track with side: its id). Clips: start, length_beats, gain_db, loop, offset_beats, pattern, audio." }
                 },
                 "required": ["ops"]
             })),

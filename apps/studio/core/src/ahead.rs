@@ -32,7 +32,7 @@ fn effect_units(kind: &str) -> f64 {
     match kind {
         "distortion" => 0.30,
         "reverb" => 0.25,
-        "convolution" => 0.25,
+        "convolution" => 0.35,
         "chorus" => 0.09,
         "delay" | "phaser" => 0.06,
         _ => 0.03,

@@ -20,6 +20,7 @@ pub mod mods;
 pub mod onset;
 pub mod route;
 pub mod rt;
+pub mod scope;
 pub mod share;
 pub mod stem;
 pub mod store;

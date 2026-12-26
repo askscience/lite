@@ -523,5 +523,7 @@
   "plugin.studio.param.end": "Kraj",
   "plugin.studio.param.loop": "Petlja",
   "plugin.studio.param.reverse": "Unatrag",
-  "plugin.studio.kindDesc.sample": "Zvučna datoteka, cijela ili u kriškama"
+  "plugin.studio.kindDesc.sample": "Zvučna datoteka, cijela ili u kriškama",
+  "lite.studio.space.choose": "Odaberi snimljeni prostor",
+  "lite.studio.eq.hint": "Povucite točku da pomaknete njezin pojas. Dvoklik ga vraća."
 }

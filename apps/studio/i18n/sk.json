@@ -525,5 +525,7 @@
   "plugin.studio.param.end": "Koniec",
   "plugin.studio.param.loop": "Slučka",
   "plugin.studio.param.reverse": "Odzadu",
-  "plugin.studio.kindDesc.sample": "Zvukový súbor, celý alebo po dieloch"
+  "plugin.studio.kindDesc.sample": "Zvukový súbor, celý alebo po dieloch",
+  "lite.studio.space.choose": "Vybrať nahraný priestor",
+  "lite.studio.eq.hint": "Potiahnutím bodu posuniete jeho pásmo. Dvojklik ho vráti späť."
 }

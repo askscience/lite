@@ -521,5 +521,7 @@
   "plugin.studio.param.end": "Τέλος",
   "plugin.studio.param.loop": "Βρόχος",
   "plugin.studio.param.reverse": "Αντίστροφα",
-  "plugin.studio.kindDesc.sample": "Ένα αρχείο ήχου, ολόκληρο ή σε κομμάτια"
+  "plugin.studio.kindDesc.sample": "Ένα αρχείο ήχου, ολόκληρο ή σε κομμάτια",
+  "lite.studio.space.choose": "Επιλογή ηχογραφημένου χώρου",
+  "lite.studio.eq.hint": "Σύρετε μια κουκκίδα για να μετακινήσετε τη ζώνη της. Το διπλό κλικ την επαναφέρει."
 }

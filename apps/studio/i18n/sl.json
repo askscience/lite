@@ -525,5 +525,7 @@
   "plugin.studio.param.end": "Konec",
   "plugin.studio.param.loop": "Zanka",
   "plugin.studio.param.reverse": "Nazaj",
-  "plugin.studio.kindDesc.sample": "Zvočna datoteka, cela ali v rezinah"
+  "plugin.studio.kindDesc.sample": "Zvočna datoteka, cela ali v rezinah",
+  "lite.studio.space.choose": "Izberi posnet prostor",
+  "lite.studio.eq.hint": "Povlecite piko, da premaknete njen pas. Dvojni klik ga ponastavi."
 }

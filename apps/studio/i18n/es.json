@@ -523,5 +523,7 @@
   "plugin.studio.param.end": "Fin",
   "plugin.studio.param.loop": "Bucle",
   "plugin.studio.param.reverse": "Al revés",
-  "plugin.studio.kindDesc.sample": "Un archivo de sonido, entero o en trozos"
+  "plugin.studio.kindDesc.sample": "Un archivo de sonido, entero o en trozos",
+  "lite.studio.space.choose": "Elegir un espacio grabado",
+  "lite.studio.eq.hint": "Arrastra un punto para mover su banda. Con doble clic vuelve a cero."
 }

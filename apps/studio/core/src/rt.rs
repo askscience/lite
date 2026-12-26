@@ -118,6 +118,8 @@ pub struct Shared {
     missed: AtomicU64,
     /// Clips of the arrangement playing from a recording.
     kept: AtomicU32,
+    /// The last samples of what the window looks at.
+    pub scope: Arc<crate::scope::Scope>,
 }
 
 /// A moment of playback, as heard.
@@ -1632,8 +1634,10 @@ impl Player {
         let _ = (near.set_nonblocking(true), far.set_nonblocking(true));
         let far = Arc::new(far);
         let quit = Arc::new(AtomicBool::new(false));
+        let mut engine = LiveEngine::new(rate as f64, trash_tx);
+        engine.scope = shared.scope.clone();
         let audio = AudioThread {
-            engine: LiveEngine::new(rate as f64, trash_tx),
+            engine,
             rx: cmd_rx,
             shared: shared.clone(),
             spec,

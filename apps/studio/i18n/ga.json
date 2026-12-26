@@ -527,5 +527,7 @@
   "plugin.studio.param.end": "Deireadh",
   "plugin.studio.param.loop": "Lúb",
   "plugin.studio.param.reverse": "Droim ar ais",
-  "plugin.studio.kindDesc.sample": "Comhad fuaime, iomlán nó ina shlisní"
+  "plugin.studio.kindDesc.sample": "Comhad fuaime, iomlán nó ina shlisní",
+  "lite.studio.space.choose": "Roghnaigh spás taifeadta",
+  "lite.studio.eq.hint": "Tarraing ponc chun a bhanda a bhogadh. Athshocraíonn déchliceáil é."
 }

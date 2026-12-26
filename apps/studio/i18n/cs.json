@@ -525,5 +525,7 @@
   "plugin.studio.param.end": "Konec",
   "plugin.studio.param.loop": "Smyčka",
   "plugin.studio.param.reverse": "Pozpátku",
-  "plugin.studio.kindDesc.sample": "Zvukový soubor, celý nebo po dílech"
+  "plugin.studio.kindDesc.sample": "Zvukový soubor, celý nebo po dílech",
+  "lite.studio.space.choose": "Vybrat nahraný prostor",
+  "lite.studio.eq.hint": "Tažením bodu posunete jeho pásmo. Dvojklik ho vrátí zpět."
 }

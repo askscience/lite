@@ -4,6 +4,7 @@
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
+use lite_studio_core::scope::Spot;
 use lite_studio_core::dsp::sample::{self, SampleConfig};
 use lite_studio_core::files::AudioInfo;
 use lite_studio_core::{midi, sound};
@@ -779,8 +780,43 @@ impl Studio {
             }
         }
         self.follow_step(cx, &now, spb);
+        self.follow_spectrum(cx);
         self.follow_launcher(cx);
         self.follow_meters(cx);
+    }
+
+    /// What an equalizer's curve is drawn over; `None`: nothing is heard there.
+    pub fn scope_of(&self, s: Slot) -> Option<Spot> {
+        Some(match (s, self.sel) {
+            (Slot::Track(t, _), _) => Spot::Track(Deck::Arranger, t),
+            (Slot::Voice(_), Sel::Lch(t, _)) => Spot::Track(Deck::Launcher, t as u8),
+            (Slot::Voice(_), _) => Spot::Track(Deck::Arranger, edit::track_of(&self.arr, self.arr_clip()?)? as u8),
+            (Slot::Master(_), _) => Spot::Main,
+            (Slot::Mine(_), _) => return None,
+        })
+    }
+
+    /// The spectrum behind the curve on screen, thirty times a second. With
+    /// none in sight the audio thread keeps nothing for it.
+    fn follow_spectrum(&mut self, cx: &mut Cx<Self>) {
+        let seen = VIEWS.iter().find_map(|v| {
+            let v = self.view(*v);
+            v.items.iter().find_map(|i| match i.kind {
+                Kind::Curve(s) => Some((s, v.on_screen(i)?)),
+                _ => None,
+            })
+        });
+        let spot = seen.and_then(|(s, _)| self.scope_of(s));
+        let shared = self.player.shared.clone();
+        shared.scope.look(spot);
+        let since = self.spectrum_at.elapsed();
+        let Some((_, r)) = seen.filter(|_| spot.is_some() && since >= Duration::from_millis(32)) else { return };
+        self.spectrum_at = Instant::now();
+        let quiet = shared.asleep.load(Ordering::Relaxed);
+        // Forty decibels a second.
+        if self.spectrum.update(&shared.scope, shared.rate() as f64, 40.0 * since.as_secs_f32().min(1.0), quiet) {
+            cx.mark_area(self.win, r);
+        }
     }
 
     /// The step of the edited pattern that sounds.
@@ -1167,7 +1203,7 @@ impl Studio {
                 self.close_browser(cx);
                 self.changed(cx);
             }
-            Browse::Plain | Browse::Sample => {
+            Browse::Plain | Browse::Sample | Browse::Space(_) => {
                 if self.voice().is_none() {
                     return self.say(cx, t("plugin.studio.toast.selectClipFirst"), true);
                 }
@@ -1237,6 +1273,22 @@ impl Studio {
                         self.with_voice(|v| v.sample = Some(SampleConfig { src: f.path.clone(), cuts: Vec::new() }));
                         self.changed(cx);
                         self.hear(None, 0);
+                    }
+                    _ if matches!(self.browse, Browse::Space(s) if self.effect(s).is_some_and(|e| e.kind == "convolution")) && a != Some(0) => {
+                        let Browse::Space(s) = self.browse else { return };
+                        self.stop_preview();
+                        self.with_effect(s, |e| {
+                            e.file = Some(f.path.clone());
+                            e.params.insert("space".into(), (lite_studio_core::dsp::convolve::SPACES.len() - 1) as f64);
+                        });
+                        if matches!(s, Slot::Mine(_)) {
+                            self.builder_changed(cx);
+                        } else {
+                            self.changed(cx);
+                        }
+                        if matches!(s, Slot::Voice(_)) && !self.is_sounding() {
+                            self.hear(None, self.pad);
+                        }
                     }
                     _ if f.midi() || a == Some(1) => {
                         let start = if self.player.is_playing() { self.shown.head.map_or(0.0, |x| self.scale.beat(x).floor()) } else { self.start_beat };
@@ -1903,6 +1955,7 @@ impl Studio {
             }
             Hit::Presets => self.open_browser(cx, Tab::Presets, Browse::Plain),
             Hit::PickSound => self.open_browser(cx, Tab::Audio, Browse::Sample),
+            Hit::PickSpace(s) => self.open_browser(cx, Tab::Audio, Browse::Space(s)),
             Hit::SavePreset => {
                 let Some(v) = self.voice() else { return };
                 let n = self.presets.iter().filter(|p| p.1 == v.kind).count() + 1;

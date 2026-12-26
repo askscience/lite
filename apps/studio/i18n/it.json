@@ -524,5 +524,7 @@
   "plugin.studio.param.end": "Fine",
   "plugin.studio.param.loop": "Ripeti",
   "plugin.studio.param.reverse": "Al contrario",
-  "plugin.studio.kindDesc.sample": "Un file audio, intero o a fette"
+  "plugin.studio.kindDesc.sample": "Un file audio, intero o a fette",
+  "lite.studio.space.choose": "Scegli uno spazio registrato",
+  "lite.studio.eq.hint": "Trascina un punto per spostare la sua banda. Il doppio clic la azzera."
 }

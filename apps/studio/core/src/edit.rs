@@ -805,7 +805,7 @@ pub fn automatable(a: &Arrangement, track: usize) -> Vec<Automatable> {
             out.push(x(format!("voice.{i}.level"), Target::VoiceLevel(kind.clone()), 0.0, 2.0));
             out.push(x(format!("voice.{i}.pan"), Target::VoicePan(kind.clone()), -1.0, 1.0));
             for (j, e) in v.fx.iter().enumerate() {
-                for d in fx::param_defs(&e.kind) {
+                for d in fx::param_defs(&e.kind).iter().filter(|d| !fx::is_built(&e.kind, d.key)) {
                     out.push(x(format!("voice.{i}.fx.{j}.{}", d.key), Target::VoiceFx(kind.clone(), j, d.label), d.min, d.max));
                 }
             }
@@ -819,7 +819,7 @@ pub fn automatable(a: &Arrangement, track: usize) -> Vec<Automatable> {
         }
     }
     for (j, e) in t.fx.iter().enumerate() {
-        for d in fx::param_defs(&e.kind) {
+        for d in fx::param_defs(&e.kind).iter().filter(|d| !fx::is_built(&e.kind, d.key)) {
             out.push(x(format!("fx.{j}.{}", d.key), Target::TrackFx(j, fx::label(&e.kind).into(), d.label), d.min, d.max));
         }
     }

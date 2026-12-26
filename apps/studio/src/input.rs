@@ -5,6 +5,7 @@
 
 use std::time::{Duration, Instant};
 
+use lite_studio_core::dsp::fx::EQ_KEYS;
 use lite_studio_core::dsp::sample;
 use lite_studio_core::edit;
 use lite_studio_core::engine::{AutomationPoint, NoteOverride, TrackConfig, BUS};
@@ -20,7 +21,7 @@ use lite_ui::{i18n, pianoroll};
 
 use crate::paint::dial_of;
 use crate::ui::*;
-use crate::{Body, Drag, Page, Pane, Sel, Studio, BAR, V, VIEWS};
+use crate::{Body, Browse, Drag, Page, Pane, Sel, Studio, Tab, BAR, V, VIEWS};
 
 const DOUBLE: Duration = Duration::from_millis(400);
 /// Pixels before a press on a clip is a drag.
@@ -408,6 +409,22 @@ impl Studio {
                 let Some(at) = self.view(V::Detail).find(h).map(|i| self.view(V::Detail).placed(i)) else { return };
                 self.press_sound(cx, at, x, double);
             }
+            Hit::Curve(slot) => {
+                let Some(at) = VIEWS.iter().find_map(|v| self.view(*v).find(h).map(|i| self.view(*v).placed(i))) else { return };
+                let near = |d: &(f32, f32)| (d.0 - x).hypot(d.1 - y);
+                let dots = self.eq_dots(slot, at);
+                let Some(band) = (0..dots.len()).min_by(|a, b| near(&dots[*a]).total_cmp(&near(&dots[*b]))).filter(|b| near(&dots[*b]) < 22.0) else { return };
+                self.drag = Some(Drag::Curve { slot, band, at });
+                if double {
+                    let (f, g, q) = EQ_KEYS[band];
+                    for p in [f, g, q].into_iter().filter(|k| !k.is_empty()).map(|k| slot.knob(k)) {
+                        self.turned(cx, p, self.spec(p).rest);
+                    }
+                    self.drag = None;
+                    self.settled(cx, slot.knob(f));
+                }
+                self.mark_hit(cx, h);
+            }
             Hit::Bars(t, m) => {
                 let Some(at) = self.view(V::Detail).find(h).map(|i| self.view(V::Detail).placed(i)) else { return };
                 self.drag = Some(Drag::Bars { t, m, at });
@@ -609,6 +626,14 @@ impl Studio {
         if s == S::Kind {
             self.need_sound(cx);
         }
+        // A space of its own, and no file yet.
+        if let S::Named(p) = s {
+            if let Some((slot, "space")) = Slot::of(p) {
+                if self.effect(slot).is_some_and(|e| crate::params::plays_file(e) && e.file.is_none()) {
+                    self.open_browser(cx, Tab::Audio, Browse::Space(slot));
+                }
+            }
+        }
     }
 
     /// A knob turned to `v`: heard at once, only its own place repainted.
@@ -619,7 +644,8 @@ impl Studio {
         } else if Studio::is_project(p) {
             // The rhythm of a voice, or a file at another tempo, is made when
             // it settles.
-            if !matches!(p, P::VOctave | P::VDegree | P::VAccent | P::ClipTempo | P::ClipPitch) {
+            let made = Slot::of(p).is_some_and(|(s, k)| self.effect(s).is_some_and(|e| lite_studio_core::fx::is_built(&e.kind, k)));
+            if !made && !matches!(p, P::VOctave | P::VDegree | P::VAccent | P::ClipTempo | P::ClipPitch) {
                 self.edited();
             }
         }
@@ -629,6 +655,9 @@ impl Studio {
         self.mark_hit(cx, h);
         if matches!(p, P::Synth("start" | "end" | "sense" | "parts")) {
             self.mark_hit(cx, Hit::Sound);
+        }
+        if let Some((slot, _)) = Slot::of(p) {
+            self.mark_hit(cx, Hit::Curve(slot));
         }
         // A macro turns other knobs; a level shows in two places.
         if matches!(p, P::Macro(_)) {
@@ -656,6 +685,8 @@ impl Studio {
                 }
             }
             P::ClipTempo | P::ClipPitch => self.refit(cx),
+            // The space is made anew at its length.
+            P::TrackFx(_, _, "length") | P::MasterFx(_, "length") | P::VFx(_, "length") => self.changed(cx),
             P::ClipGain | P::ClipOffset | P::FadeIn | P::FadeOut => self.relayout(cx),
             // Nothing playing: the new sound is heard on its own.
             P::Synth(_) | P::VFx(..) | P::Macro(_) if !self.is_sounding() && self.previewing == crate::Preview::None => self.hear(None, self.pad),
@@ -919,6 +950,18 @@ impl Studio {
             Drag::Xy { at } => self.xy(cx, *at, x, y),
             Drag::Bars { t, m, at } => self.draw_bar(cx, (*t, *m), *at, x, y),
             Drag::Slice { n, at } => self.move_cut(cx, *n, *at, x),
+            Drag::Curve { slot, band, at } => {
+                let (f, g, _) = EQ_KEYS[*band];
+                let hz = lite_studio_core::scope::hz_at(((x - at.0) / at.2).clamp(0.0, 1.0) as f64);
+                let db = (0.5 - (y - at.1) / at.3) as f64 * 54.0;
+                for (k, v) in [(f, hz), (g, (db * 2.0).round() / 2.0)] {
+                    if !k.is_empty() {
+                        let p = slot.knob(k);
+                        let s = self.spec(p);
+                        self.turned(cx, p, v.clamp(s.min, s.max));
+                    }
+                }
+            }
             Drag::Knob { hit, dial, log } => {
                 if let Hit::Knob(p) = *hit {
                     if dial.drag(y, shift) {
@@ -1120,6 +1163,10 @@ impl Studio {
                 if self.arr.length_beats != length {
                     self.changed(cx);
                 }
+            }
+            Drag::Curve { slot, band, .. } => {
+                self.mark_hit(cx, Hit::Curve(slot));
+                self.settled(cx, slot.knob(EQ_KEYS[band].0));
             }
             Drag::Point { .. } | Drag::Steps { .. } | Drag::Bars { .. } | Drag::Slice { .. } => self.changed(cx),
             Drag::Note { i, before, .. } => {

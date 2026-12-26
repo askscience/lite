@@ -507,8 +507,10 @@ mod tests {
     #[test]
     #[ignore]
     fn how_much_it_takes() {
-        for (i, name) in SPACES[..4].iter().enumerate() {
-            let mut c = Convolution::new(response(i as f64, None, 1.0, 48_000.0).unwrap(), &HashMap::new(), 48_000.0);
+        // Beside the other reverb, whose share of a slow core is known.
+        for (i, name) in SPACES[..4].iter().chain(&["the other reverb"]).enumerate() {
+            let kind = if i < 4 { "convolution" } else { "reverb" };
+            let mut c = crate::dsp::fx::Effect::build(&crate::engine::EffectConfig { kind: kind.into(), params: [("space".to_string(), i as f64)].into(), ..Default::default() }, 48_000.0).unwrap();
             let (mut worst, mut all, mut sum) = (0.0f64, 0.0, 0.0f32);
             for b in 0..7500 {
                 let t = std::time::Instant::now();

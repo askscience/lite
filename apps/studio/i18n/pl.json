@@ -525,5 +525,7 @@
   "plugin.studio.param.end": "Koniec",
   "plugin.studio.param.loop": "Pętla",
   "plugin.studio.param.reverse": "Od tyłu",
-  "plugin.studio.kindDesc.sample": "Plik dźwiękowy, cały lub w plastrach"
+  "plugin.studio.kindDesc.sample": "Plik dźwiękowy, cały lub w plastrach",
+  "lite.studio.space.choose": "Wybierz nagraną przestrzeń",
+  "lite.studio.eq.hint": "Przeciągnij punkt, aby przesunąć jego pasmo. Podwójne kliknięcie je zeruje."
 }

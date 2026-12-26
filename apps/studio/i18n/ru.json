@@ -525,5 +525,7 @@
   "plugin.studio.param.end": "Конец",
   "plugin.studio.param.loop": "Цикл",
   "plugin.studio.param.reverse": "Задом наперёд",
-  "plugin.studio.kindDesc.sample": "Звуковой файл, целиком или нарезанный"
+  "plugin.studio.kindDesc.sample": "Звуковой файл, целиком или нарезанный",
+  "lite.studio.space.choose": "Выбрать записанное пространство",
+  "lite.studio.eq.hint": "Перетащите точку, чтобы сдвинуть её полосу. Двойной щелчок сбрасывает её."
 }

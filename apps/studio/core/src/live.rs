@@ -14,6 +14,7 @@
 //! boxes ([`Cmd`]); what it lets go of leaves through [`LiveEngine::trash`].
 //! Parameters arrive as small copies ([`Param`]) and glide where they need to.
 
+use crate::scope::Spot;
 use crate::clip::{ClipPlayer, ClipSource};
 use crate::dsp::util::db_to_gain;
 use crate::dsp::BLOCK;
@@ -200,6 +201,9 @@ impl Slot {
 pub struct Mixer {
     pub sr: f64,
     pub spb: f64,
+    /// The track whose sound is kept for the window, and its last block.
+    listen: Option<usize>,
+    heard: [f32; BLOCK],
     /// The next timeline frame.
     pos: u64,
     /// Frames rendered since it plays, whatever the timeline does.
@@ -299,6 +303,8 @@ impl Mixer {
         let mut m = Mixer {
             sr,
             spb,
+            listen: None,
+            heard: [0.0; BLOCK],
             pos: from,
             clock: 0,
             strips: Vec::with_capacity(a.tracks.len()),
@@ -401,6 +407,9 @@ impl Mixer {
         // Automation is read on the grid of blocks, however they are cut.
         let beat = (self.pos - self.pos % BLOCK as u64) as f64 / self.spb;
         let stop = self.loop_end.map_or(i64::MAX, |e| e as i64);
+        if self.listen.is_some() {
+            self.heard = [0.0; BLOCK];
+        }
         for s in &mut self.strips {
             s.l[..n].fill(0.0);
             s.r[..n].fill(0.0);
@@ -523,6 +532,11 @@ impl Mixer {
                 sr.copy_from_slice(&b[..n]);
             }
             self.bay.tap(at, sl, sr);
+            if self.listen == Some(at) {
+                for (h, (a, b)) in self.heard.iter_mut().zip(sl.iter().zip(&*sr)) {
+                    *h = (a + b) * 0.5;
+                }
+            }
             if s.fader.is_shut() {
                 continue;
             }
@@ -935,6 +949,8 @@ pub struct LiveEngine {
     /// The last stop: a `Play` asked before it is not played.
     pub gen: u32,
     out_peak: (f32, f32),
+    /// What the window draws a spectrum from.
+    pub scope: std::sync::Arc<crate::scope::Scope>,
     trash: Producer<Trash>,
     /// Frames of silence since the last sound.
     idle: u64,
@@ -1011,6 +1027,7 @@ impl LiveEngine {
             click: Click::default(),
             gen: 0,
             out_peak: (0.0, 0.0),
+            scope: Default::default(),
             trash,
             idle: u64::MAX / 2,
         }
@@ -1279,6 +1296,7 @@ impl LiveEngine {
         r.fill(0.0);
         let mut beat = None;
         let mut master_pos = 0;
+        let spot = self.scope.wanted();
         // The arrangement.
         if self.arr_next.as_ref().zip(self.arr.as_ref()).is_some_and(|((_, at), cur)| *at <= cur.clock) {
             if let Some((mut next, at)) = self.arr_next.take() {
@@ -1298,6 +1316,10 @@ impl LiveEngine {
             self.count.0 = left.saturating_sub(n as u64);
         } else if let Some(m) = &mut self.arr {
             master_pos = m.pos;
+            m.listen = match spot {
+                Some(Spot::Track(Deck::Arranger, t)) => Some(t as usize),
+                _ => None,
+            };
             if self.metronome {
                 beat = Self::beat_in(m.pos, n, m.spb);
             }
@@ -1319,7 +1341,8 @@ impl LiveEngine {
                 throw(&mut self.trash, old.map(Trash::Mixer));
             }
         }
-        if let Some((m, _)) = &mut self.hand {
+        if let Some((m, t)) = &mut self.hand {
+            m.listen = (spot == Some(Spot::Track(Deck::Arranger, *t))).then_some(0);
             m.render(l, r, &mut self.trash);
         }
         for old in [&mut self.arr_old, &mut self.launcher_old, &mut self.hand_old] {
@@ -1344,6 +1367,10 @@ impl LiveEngine {
                     self.dj.rest();
                     m.set_dj(&self.dj);
                 }
+                m.listen = match spot {
+                    Some(Spot::Track(Deck::Launcher, t)) => Some(t as usize),
+                    _ => None,
+                };
                 if self.metronome && beat.is_none() && self.arr.is_none() {
                     beat = Self::beat_in(m.pos, n, m.spb);
                 }
@@ -1447,6 +1474,19 @@ impl LiveEngine {
             self.out_peak.0 = self.out_peak.0.max(l[i].abs());
             self.out_peak.1 = self.out_peak.1.max(r[i].abs());
             peak = peak.max(l[i].abs()).max(r[i].abs());
+        }
+        if let Some(spot) = spot {
+            let mut x = [0.0; BLOCK];
+            if spot == Spot::Main {
+                for (x, (a, b)) in x.iter_mut().zip(l.iter().zip(&*r)) {
+                    *x = (a + b) * 0.5;
+                }
+            } else {
+                for m in [self.arr.as_ref(), self.launcher.as_ref().filter(|_| self.launching), self.hand.as_ref().map(|h| &h.0)].into_iter().flatten().filter(|m| m.listen.is_some()) {
+                    x.iter_mut().zip(&m.heard).for_each(|(x, h)| *x += h);
+                }
+            }
+            self.scope.push(&x[..n]);
         }
         self.idle = if peak < 1e-5 { self.idle.saturating_add(n as u64) } else { 0 };
     }

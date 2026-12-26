@@ -192,6 +192,15 @@ pub enum Browse {
     AddVoice,
     /// The file of the selected voice.
     Sample,
+    /// The recorded space of a reverb.
+    Space(ui::Slot),
+}
+
+impl Browse {
+    /// The browser chooses a sound for a device, and stays for the next try.
+    pub fn picks(self) -> bool {
+        matches!(self, Browse::Sample | Browse::Space(_))
+    }
 }
 
 /// The views of the window, in painting order.
@@ -305,6 +314,8 @@ pub enum Drag {
     Bars { t: u8, m: u8, at: R },
     /// A cut of a sample: which.
     Slice { n: usize, at: R },
+    /// A band of an equalizer: which.
+    Curve { slot: ui::Slot, band: usize, at: R },
     /// Empty ground: the view follows the pointer.
     Pan { v: V, at: (f32, f32) },
 }
@@ -457,6 +468,9 @@ pub struct Studio {
     pub meters: HashMap<M, Meter>,
     /// Those that moved since the last look.
     pub moved: Vec<M>,
+    /// The frequencies behind the curve on screen, and when they were read.
+    pub spectrum: lite_studio_core::scope::Spectrum,
+    pub spectrum_at: Instant,
     /// What moves with playback as last painted.
     pub shown: Shown,
 }
@@ -514,6 +528,33 @@ impl Studio {
 
     pub fn voice(&self) -> Option<&VoiceConfig> {
         self.pattern()?.voices.get(self.voice)
+    }
+
+    pub fn effect(&self, s: ui::Slot) -> Option<&EffectConfig> {
+        match s {
+            ui::Slot::Voice(i) => self.voice()?.fx.get(i as usize),
+            ui::Slot::Track(t, i) => self.arr.tracks.get(t as usize)?.fx.get(i as usize),
+            ui::Slot::Master(i) => self.arr.master_fx.get(i as usize),
+            ui::Slot::Mine(i) => self.my.fx.get(i as usize),
+        }
+    }
+
+    pub fn with_effect(&mut self, s: ui::Slot, f: impl FnOnce(&mut EffectConfig)) {
+        let e = match s {
+            ui::Slot::Voice(i) => {
+                return self.with_voice(|v| {
+                    if let Some(e) = v.fx.get_mut(i as usize) {
+                        f(e)
+                    }
+                })
+            }
+            ui::Slot::Track(t, i) => self.arr.tracks.get_mut(t as usize).and_then(|t| t.fx.get_mut(i as usize)),
+            ui::Slot::Master(i) => self.arr.master_fx.get_mut(i as usize),
+            ui::Slot::Mine(i) => self.my.fx.get_mut(i as usize),
+        };
+        if let Some(e) = e {
+            f(e)
+        }
     }
 
     pub fn with_voice(&mut self, f: impl FnOnce(&mut VoiceConfig)) {
@@ -899,6 +940,8 @@ fn main() {
             readout: String::new(),
             meters: HashMap::new(),
             moved: Vec::new(),
+            spectrum: Default::default(),
+            spectrum_at: Instant::now(),
             shown: Shown::default(),
         };
         s.arr.bpm = s.lch.bpm;

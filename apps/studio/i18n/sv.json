@@ -521,5 +521,7 @@
   "plugin.studio.param.end": "Slut",
   "plugin.studio.param.loop": "Loop",
   "plugin.studio.param.reverse": "Baklänges",
-  "plugin.studio.kindDesc.sample": "En ljudfil, hel eller i skivor"
+  "plugin.studio.kindDesc.sample": "En ljudfil, hel eller i skivor",
+  "lite.studio.space.choose": "Välj ett inspelat rum",
+  "lite.studio.eq.hint": "Dra en punkt för att flytta dess band. Dubbelklick återställer det."
 }

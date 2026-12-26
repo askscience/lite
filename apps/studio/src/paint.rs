@@ -52,13 +52,16 @@ pub fn device(name: &str) -> u32 {
         "Envelope" => 10,
         "LFO" => 11,
         "macro" => 12,
+        "gate" => 14,
+        "deesser" => 15,
+        "convolution" => 16,
         _ => 13,
     }
 }
 
 /// A card's dot: a track's color or a device's.
 pub fn dot_color(i: u32) -> Color {
-    const C: [(u8, u8, u8); 14] = [
+    const C: [(u8, u8, u8); 17] = [
         (87, 200, 245),
         (64, 214, 190),
         (255, 93, 93),
@@ -73,6 +76,9 @@ pub fn dot_color(i: u32) -> Color {
         (226, 116, 240),
         (150, 160, 255),
         (165, 172, 190),
+        (240, 160, 130),
+        (120, 215, 235),
+        (200, 150, 230),
     ];
     let Some(n) = i.checked_sub(DEVICE) else { return track_color(i) };
     let (r, g, b) = C[n as usize % C.len()];
@@ -450,6 +456,7 @@ impl Studio {
                     bar(cv, r.0 + r.2 * (at / info.duration.max(0.01)) as f32 - 0.5, r.1, 1.0, r.3, fade(fg, 0.7));
                 }
             }
+            Kind::Curve(s) => self.paint_curve(cv, text, *s, r, hover),
             // A place to press, drawn by what is under it.
             Kind::Line => self.paint_grip(cv, it, hover),
             Kind::Row { label, sub, icon: ic, dot, on } => {
@@ -841,6 +848,52 @@ impl Studio {
         }
     }
 
+    /// An equalizer: what plays, the curve over it, a dot for each band.
+    fn paint_curve(&self, cv: &mut Canvas, text: &mut Text, s: Slot, r: R, hover: f32) {
+        use lite_studio_core::scope;
+        let th = theme::current();
+        let (fg, muted) = (th.color("palette.text"), th.color("palette.muted"));
+        fill_rrect(cv, r.0, r.1, r.2, r.3, 8.0, fade(fg, 0.05 + 0.02 * hover));
+        for (hz, l) in [(100.0, "100"), (1000.0, "1k"), (10_000.0, "10k")] {
+            let x = r.0 + r.2 * scope::place_of(hz) as f32;
+            bar(cv, x, r.1, 1.0, r.3, fade(fg, 0.07));
+            text.draw_fit(cv, l, x + 4.0, r.1 + r.3 - 6.0, 10.0, Weight::Regular, fade(muted, 0.8), 40.0);
+        }
+        let y_of = |db: f64| curve_y(r, db);
+        bar(cv, r.0, y_of(0.0), r.2, 1.0, fade(fg, 0.12));
+        let Some(e) = self.effect(s) else { return };
+        let c = fade(dot_color(device("eq")), if e.bypass { 0.35 } else { 1.0 });
+        if self.scope_of(s).is_some() {
+            // Tilted by three decibels an octave: music looks level.
+            let n = self.spectrum.levels.len();
+            let w = r.2 / n as f32;
+            for (i, l) in self.spectrum.levels.iter().enumerate().filter(|(_, l)| **l > scope::FLOOR) {
+                let octaves = (scope::hz_at((i as f64 + 0.5) / n as f64) / 1000.0).log2() as f32;
+                let h = ((l + 3.0 * octaves + 78.0) / 72.0).clamp(0.0, 1.0) * (r.3 - 4.0);
+                if h > 0.5 {
+                    bar(cv, r.0 + i as f32 * w, r.1 + r.3 - h, w, h, fade(c, 0.22));
+                }
+            }
+        }
+        let get = |k: &str| self.eq_value(s, k);
+        let pts: Vec<(f32, f32)> = (0..=(r.2 / 2.0) as usize)
+            .map(|i| {
+                let x = i as f32 * 2.0;
+                (r.0 + x, y_of(lite_studio_core::dsp::fx::eq_response_db(get, scope::hz_at((x / r.2) as f64), 48_000.0)))
+            })
+            .collect();
+        polyline(cv, &pts, 2.0, c);
+        let held = match self.drag {
+            Some(Drag::Curve { slot, band, .. }) if slot == s => Some(band),
+            _ => None,
+        };
+        for (i, (x, y)) in self.eq_dots(s, r).into_iter().enumerate() {
+            let on = held == Some(i);
+            fill_circle(cv, x, y, if on { 8.0 } else { 6.0 }, th.color("palette.panel"));
+            fill_circle(cv, x, y, if on { 6.5 } else { 4.5 }, c);
+        }
+    }
+
     fn paint_module(&self, cv: &mut Canvas, text: &mut Text, i: usize, r: R, hover: f32) {
         let Some(m) = self.patch.modules.get(i) else { return };
         let th = theme::current();
@@ -876,6 +929,12 @@ fn cable(cv: &mut Canvas, a: (f32, f32), b: (f32, f32), c: Color) {
         let st = Stroke { width: 2.5, line_cap: LineCap::Round, ..Stroke::default() };
         cv.stroke_path(&p, &canvas::paint(fade(c, 0.85)), &st, Transform::identity(), None);
     }
+}
+
+/// Where `db` stands on an equalizer's curve: the most a band gives is a
+/// little under the top.
+pub fn curve_y(r: R, db: f64) -> f32 {
+    r.1 + r.3 * (0.5 - (db / 54.0) as f32).clamp(0.02, 0.98)
 }
 
 fn polyline(cv: &mut Canvas, pts: &[(f32, f32)], width: f32, c: Color) {
