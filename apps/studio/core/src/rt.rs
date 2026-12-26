@@ -783,10 +783,12 @@ impl Builder {
                 add(LOOPS + t as u32, &ArrangementClip { pattern: p.clone(), ..Default::default() }, &[], self.loops.bpm, true);
             }
         }
+        let routes = Routes::of(&arr);
         for (t, tr) in arr.tracks.iter().enumerate() {
             let units = ahead::chain_units(&tr.fx);
-            // A bus sounds like what goes into it: never recorded.
-            if units == 0.0 || t >= MAX_TRACKS || tr.kind == BUS {
+            // A bus sounds like what goes into it, a track that listens like
+            // the other one too: never recorded.
+            if units == 0.0 || t >= MAX_TRACKS || tr.kind == BUS || !routes.ways[t].hears.is_empty() {
                 continue;
             }
             let id = TRACKS + t as u32;
@@ -2217,7 +2219,7 @@ fn chain_moves(a: &[EffectConfig], b: &[EffectConfig]) -> Option<Vec<(u8, Key, f
     }
     let mut out = Vec::new();
     for (i, (x, y)) in a.iter().zip(b).enumerate() {
-        if x.kind != y.kind || x.bypass != y.bypass {
+        if x.kind != y.kind || x.bypass != y.bypass || x.side != y.side {
             return None;
         }
         if x.params == y.params {

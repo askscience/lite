@@ -117,8 +117,30 @@ impl Chain {
         self.fx.is_empty()
     }
 
-    /// One block at `beat`.
+    /// One block at `beat`, listening to no other track.
     pub fn process(&mut self, beat: f64, l: &mut [f32], r: &mut [f32]) {
+        self.moved(beat);
+        for (_, e) in self.fx.iter_mut() {
+            e.process(l, r);
+        }
+    }
+
+    /// One block at `beat` of strip `i`, whose effects may listen to others.
+    pub fn process_in(&mut self, bay: &Bay, i: usize, beat: f64, l: &mut [f32], r: &mut [f32]) {
+        if bay.routes.ways[i].hears.is_empty() {
+            return self.process(beat, l, r);
+        }
+        self.moved(beat);
+        for (j, e) in self.fx.iter_mut() {
+            match bay.key(i, *j) {
+                Some(k) => e.process_keyed(l, r, &k[0][..l.len()], &k[1][..l.len()]),
+                None => e.process(l, r),
+            }
+        }
+    }
+
+    /// The lanes' values at `beat`.
+    fn moved(&mut self, beat: f64) {
         for ln in &self.lanes {
             let v = envelope_at(&ln.points, beat, f64::NAN);
             if v.is_finite() {
@@ -126,9 +148,6 @@ impl Chain {
                     e.set_param(&ln.key, v);
                 }
             }
-        }
-        for (_, e) in self.fx.iter_mut() {
-            e.process(l, r);
         }
     }
 
@@ -360,6 +379,8 @@ pub struct Bay {
     now: Vec<Vec<f64>>,
     /// What each bus has been given so far.
     ins: Vec<Option<Box<[[f32; BLOCK]; 2]>>>,
+    /// What a strip others listen to sounds like before its fader.
+    taps: Vec<Option<Box<[[f32; BLOCK]; 2]>>>,
 }
 
 impl Bay {
@@ -367,7 +388,8 @@ impl Bay {
         let routes = Routes::of(a);
         let now = routes.ways.iter().map(|w| w.to.iter().map(|t| t.level).collect()).collect();
         let ins = a.tracks.iter().map(|t| (t.kind == BUS).then(|| Box::new([[0.0; BLOCK]; 2]))).collect();
-        Bay { routes, now, ins }
+        let taps = routes.ways.iter().map(|w| (!w.heard.is_empty()).then(|| Box::new([[0.0; BLOCK]; 2]))).collect();
+        Bay { routes, now, ins, taps }
     }
 
     /// The strips, in the order they run.
@@ -378,6 +400,31 @@ impl Bay {
     /// Whether a strip goes into the mix.
     pub fn is_mixed(&self, i: usize) -> bool {
         self.routes.ways[i].out.is_none()
+    }
+
+    /// Whether an effect elsewhere listens to a strip: it runs even when it is
+    /// muted.
+    pub fn is_heard(&self, i: usize) -> bool {
+        self.taps[i].is_some()
+    }
+
+    /// Whether effects of a strip listen to other ones.
+    pub fn hears(&self, i: usize) -> bool {
+        !self.routes.ways[i].hears.is_empty()
+    }
+
+    /// What the effect at place `slot` of strip `i` listens to.
+    fn key(&self, i: usize, slot: usize) -> Option<&[[f32; BLOCK]; 2]> {
+        let (_, from) = self.routes.ways[i].hears.iter().find(|(s, _)| *s == slot)?;
+        self.taps[*from].as_deref()
+    }
+
+    /// Strip `i` after its effects, for those that listen to it.
+    pub fn tap(&mut self, i: usize, l: &[f32], r: &[f32]) {
+        if let Some(t) = &mut self.taps[i] {
+            t[0][..l.len()].copy_from_slice(l);
+            t[1][..r.len()].copy_from_slice(r);
+        }
     }
 
     pub fn clear(&mut self, n: usize) {

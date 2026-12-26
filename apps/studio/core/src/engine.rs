@@ -113,6 +113,10 @@ pub struct EffectConfig {
     pub params: HashMap<String, f64>,
     /// When true the effect is skipped during rendering.
     pub bypass: bool,
+    /// The track it listens to in place of its own input (an effect of a
+    /// track that [`crate::fx::listens`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub side: Option<String>,
 }
 
 fn default_fx_kind() -> String {
@@ -121,7 +125,7 @@ fn default_fx_kind() -> String {
 
 impl Default for EffectConfig {
     fn default() -> Self {
-        Self { kind: "distortion".into(), params: HashMap::new(), bypass: false }
+        Self { kind: "distortion".into(), params: HashMap::new(), bypass: false, side: None }
     }
 }
 

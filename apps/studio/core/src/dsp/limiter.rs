@@ -102,12 +102,18 @@ impl Compressor {
 
     #[inline]
     pub fn tick(&mut self, l: f32, r: f32) -> (f32, f32) {
+        self.tick_keyed(l, r, l, r)
+    }
+
+    /// The same, following the level of `kl`/`kr` instead (a sidechain).
+    #[inline]
+    pub fn tick_keyed(&mut self, l: f32, r: f32, kl: f32, kr: f32) -> (f32, f32) {
         let xl = sanitize(l);
         let xr = sanitize(r);
         if self.cached != (self.attack_ms, self.release_ms) {
             self.recompute();
         }
-        let peak = xl.abs().max(xr.abs());
+        let peak = sanitize(kl).abs().max(sanitize(kr).abs());
         let level_db = if peak > 1e-10 { 20.0 * peak.log10() } else { -200.0 };
         let target = self.gain_computer(level_db);
         // Log-domain branching smoother: attack while reduction deepens.

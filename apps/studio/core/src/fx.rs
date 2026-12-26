@@ -91,6 +91,11 @@ pub fn param_defs(kind: &str) -> &'static [ParamDef] {
     }
 }
 
+/// Whether an effect can follow another track's sound (a sidechain).
+pub fn listens(kind: &str) -> bool {
+    kind == "compressor"
+}
+
 /// Default parameter map for an effect kind.
 pub fn defaults(kind: &str) -> HashMap<String, f64> {
     param_defs(kind).iter().map(|d| (d.key.to_string(), d.default)).collect()

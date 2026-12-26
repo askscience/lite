@@ -1285,6 +1285,15 @@ impl Effect {
         }
     }
 
+    /// [`Effect::process`] following another sound of the same length; an
+    /// effect that does not listen runs as usual.
+    pub fn process_keyed(&mut self, l: &mut [f32], r: &mut [f32], kl: &[f32], kr: &[f32]) {
+        let Effect::Compressor(c) = self else { return self.process(l, r) };
+        for ((x, y), (kl, kr)) in l.iter_mut().zip(r.iter_mut()).zip(kl.iter().zip(kr)) {
+            (*x, *y) = c.c.tick_keyed(*x, *y, *kl, *kr);
+        }
+    }
+
     #[inline]
     pub fn tick(&mut self, l: f32, r: f32) -> (f32, f32) {
         match self {

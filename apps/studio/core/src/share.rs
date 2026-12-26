@@ -186,7 +186,7 @@ mod tests {
 
     #[test]
     fn effects_follow_by_knob_or_whole() {
-        let fx = |k: &str, x: f64| EffectConfig { kind: k.into(), params: HashMap::from([("mix".to_string(), x)]), bypass: false };
+        let fx = |k: &str, x: f64| EffectConfig { kind: k.into(), params: HashMap::from([("mix".to_string(), x)]), bypass: false, side: None };
         let before = VoiceConfig { fx: vec![fx("delay", 0.1), fx("reverb", 0.2)], ..voice("lead", 1.0) };
         let mut after = before.clone();
         after.fx[1].params.insert("mix".into(), 0.9);

@@ -179,7 +179,7 @@ pub fn use_recordings(dir: std::path::PathBuf) {
 }
 
 /// Render every clip of one track into a buffer of `total` frames, then run
-/// the track inserts. Pure function of its inputs (cached by the caller).
+/// the track inserts (not when `dry`: the desk runs them). Pure function of its inputs (cached by the caller).
 fn render_track_stem(
     a: &Arrangement,
     t: &ArrangementTrack,
@@ -187,6 +187,7 @@ fn render_track_stem(
     resolver: &dyn AudioResolver,
     sr: f64,
     total: usize,
+    dry: bool,
 ) -> Result<Stem, String> {
     let bpm = a.bpm;
     let spb = sr * 60.0 / bpm;
@@ -226,7 +227,7 @@ fn render_track_stem(
     }
 
     // Track inserts, with `fx.<j>.<key>` automation at control rate.
-    let mut chain = Chain::new(&t.fx, &t.automation.lanes, sr)?;
+    let mut chain = Chain::new(if dry { &[] } else { &t.fx }, &t.automation.lanes, sr)?;
     if !chain.is_empty() {
         for (b, (bl, br)) in l.chunks_mut(BLOCK).zip(r.chunks_mut(BLOCK)).enumerate() {
             chain.process((b * BLOCK) as f64 / spb, bl, br);
@@ -268,7 +269,8 @@ fn stem_key(a: &Arrangement, t: &ArrangementTrack, clips: &[(usize, &Arrangement
 /// master up to the limiter. What [`crate::live`] does with clips in place
 /// of stems.
 struct Desk {
-    /// With the inserts of the buses: a track's are in its stem.
+    /// With the inserts of the buses and of tracks that listen to others: the
+    /// other tracks' are in their stems.
     faders: Vec<(usize, Fader, Option<Chain>)>,
     bay: Bay,
     returns: Returns,
@@ -386,7 +388,9 @@ pub fn render_mix(a: &Arrangement, resolver: &dyn AudioResolver, opts: &MixOptio
             estimate / 1e9
         ));
     }
+    let bay = Bay::new(a);
     let open = crate::route::Routes::of(a).open(a);
+    let runs: Vec<bool> = open.iter().enumerate().map(|(i, on)| *on || bay.is_heard(i)).collect();
 
     // Stems: from the cache, else rendered in parallel.
     struct Job<'a> {
@@ -398,9 +402,13 @@ pub fn render_mix(a: &Arrangement, resolver: &dyn AudioResolver, opts: &MixOptio
     let mut jobs: Vec<Job> = a
         .tracks
         .iter()
-        .map(|t| {
+        .enumerate()
+        .map(|(i, t)| {
             let clips: Vec<(usize, &ArrangementClip)> = a.clips.iter().enumerate().filter(|(_, c)| c.track == t.id).collect();
-            let key = stem_key(a, t, &clips, resolver, sr, total);
+            let mut key = stem_key(a, t, &clips, resolver, sr, total);
+            if bay.hears(i) {
+                key.push_str("-dry");
+            }
             // A bus has no sound of its own.
             let stem = if t.kind == BUS { Some(Arc::new(Stem { l: Vec::new(), r: Vec::new(), sample_rate: sr as u32 })) } else { cached_stem(&key) };
             Job { track: t, clips, key, stem }
@@ -409,18 +417,18 @@ pub fn render_mix(a: &Arrangement, resolver: &dyn AudioResolver, opts: &MixOptio
     let needed: Vec<usize> = jobs
         .iter()
         .enumerate()
-        .filter(|(i, j)| j.stem.is_none() && (opts.stems || open[*i]))
+        .filter(|(i, j)| j.stem.is_none() && (opts.stems || runs[*i]))
         .map(|(i, _)| i)
         .collect();
     let workers = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1).clamp(1, 4);
     let mut results: Vec<(usize, Result<Stem, String>)> = Vec::new();
     if needed.len() <= 1 || workers == 1 {
         for &i in &needed {
-            results.push((i, render_track_stem(a, jobs[i].track, &jobs[i].clips, resolver, sr, total)));
+            results.push((i, render_track_stem(a, jobs[i].track, &jobs[i].clips, resolver, sr, total, bay.hears(i))));
         }
     } else {
         let chunk = needed.len().div_ceil(workers);
-        let jobs_ref = &jobs;
+        let (jobs_ref, bay_ref) = (&jobs, &bay);
         std::thread::scope(|scope| {
             let handles: Vec<_> = needed
                 .chunks(chunk)
@@ -428,7 +436,7 @@ pub fn render_mix(a: &Arrangement, resolver: &dyn AudioResolver, opts: &MixOptio
                     scope.spawn(move || {
                         crate::dsp::util::denormals_off();
                         ids.iter()
-                            .map(|&i| (i, render_track_stem(a, jobs_ref[i].track, &jobs_ref[i].clips, resolver, sr, total)))
+                            .map(|&i| (i, render_track_stem(a, jobs_ref[i].track, &jobs_ref[i].clips, resolver, sr, total, bay_ref.hears(i))))
                             .collect::<Vec<_>>()
                     })
                 })
@@ -454,18 +462,18 @@ pub fn render_mix(a: &Arrangement, resolver: &dyn AudioResolver, opts: &MixOptio
     // Faders, sends, returns, the master up to the limiter.
     let mut desk = Desk {
         faders: Vec::with_capacity(jobs.len()),
-        bay: Bay::new(a),
+        bay,
         returns: Returns::new(a, sr),
         master: Master::new(a, sr)?,
     };
-    for i in desk.bay.order().iter().copied().filter(|i| open[*i] && jobs[*i].stem.is_some()) {
+    for i in desk.bay.order().iter().copied().filter(|i| runs[*i] && jobs[*i].stem.is_some()) {
         let t = jobs[i].track;
-        let mut f = Fader::new(t, effective_sends(a, t), true, 0.0, spb, sr);
+        let mut f = Fader::new(t, effective_sends(a, t), open[i], 0.0, spb, sr);
         f.mixed = desk.bay.is_mixed(i);
-        let chain = if t.kind == BUS { Some(Chain::new(&t.fx, &t.automation.lanes, sr)?) } else { None };
+        let chain = if t.kind == BUS || desk.bay.hears(i) { Some(Chain::new(&t.fx, &t.automation.lanes, sr)?) } else { None };
         desk.faders.push((i, f, chain));
     }
-    for (_, f, _) in &desk.faders {
+    for (_, f, _) in desk.faders.iter().filter(|(i, ..)| open[*i]) {
         let (rl, dl) = f.lanes.feeds();
         desk.returns.reverb_on |= f.sends.reverb > 0.0 || rl;
         desk.returns.delay_on |= f.sends.delay > 0.0 || dl;
@@ -479,7 +487,7 @@ pub fn render_mix(a: &Arrangement, resolver: &dyn AudioResolver, opts: &MixOptio
         on.map(|on| vec![0.0f32; if on { total } else { 0 }])
     });
     if opts.stems {
-        for (i, ..) in &desk.faders {
+        for (i, ..) in desk.faders.iter().filter(|(i, ..)| open[*i]) {
             post[*i] = Some([vec![0.0; total], vec![0.0; total]]);
         }
     }
@@ -494,14 +502,20 @@ pub fn render_mix(a: &Arrangement, resolver: &dyn AudioResolver, opts: &MixOptio
         for (i, f, chain) in &mut desk.faders {
             let Some(s) = &jobs[*i].stem else { continue };
             let (sl, sr) = (&mut stem.0[..n], &mut stem.1[..n]);
-            if let Some(chain) = chain {
+            if s.l.is_empty() {
                 sl.fill(0.0);
                 sr.fill(0.0);
                 desk.bay.take(*i, sl, sr);
-                chain.process(pos as f64 / spb, sl, sr);
             } else {
                 sl.copy_from_slice(&s.l[pos..pos + n]);
                 sr.copy_from_slice(&s.r[pos..pos + n]);
+            }
+            if let Some(chain) = chain {
+                chain.process_in(&desk.bay, *i, pos as f64 / spb, sl, sr);
+            }
+            desk.bay.tap(*i, sl, sr);
+            if !open[*i] {
+                continue;
             }
             desk.bay.give(*i, true, sl, sr);
             f.process(pos as u64, sl, sr, &mut buses);

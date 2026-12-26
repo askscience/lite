@@ -150,11 +150,18 @@ struct Strip {
     l: [f32; BLOCK],
     r: [f32; BLOCK],
     peak: f32,
+    /// An effect elsewhere listens to it: it runs even when muted.
+    heard: bool,
 }
 
 impl Strip {
     fn new(chain: Chain, fader: Fader) -> Strip {
-        Strip { chain: Box::new(chain), next: None, fader, rec: None, rec_next: None, rec_at: 0, rec_fade: 0, rec_fading: false, l: [0.0; BLOCK], r: [0.0; BLOCK], peak: 0.0 }
+        Strip { chain: Box::new(chain), next: None, fader, rec: None, rec_next: None, rec_at: 0, rec_fade: 0, rec_fading: false, l: [0.0; BLOCK], r: [0.0; BLOCK], peak: 0.0, heard: false }
+    }
+
+    /// Nothing of it is needed.
+    fn is_idle(&self) -> bool {
+        !self.heard && self.fader.is_shut()
     }
 
     /// Its clips and inserts are heard, now or in the crossfade running.
@@ -318,6 +325,7 @@ impl Mixer {
             m.returns.reverb_on |= sends.reverb > 0.0 || rl;
             m.returns.delay_on |= sends.delay > 0.0 || dl;
             let mut strip = Strip::new(Chain::new(&t.fx, &t.automation.lanes, sr)?, fader);
+            strip.heard = m.bay.is_heard(m.strips.len());
             if let Some(stem) = s.tracks.and_then(|f| f(m.strips.len())) {
                 let mut p = ClipPlayer::recorded(stem, &crate::engine::ArrangementClip::default(), bpm, sr);
                 p.prepare(from as i64, 0);
@@ -397,7 +405,7 @@ impl Mixer {
         }
         for slot in self.slots.iter_mut().filter(|s| !s.empty()) {
             let Some(strip) = self.strips.get_mut(slot.track as usize) else { continue };
-            if strip.fader.is_shut() || !strip.is_live() {
+            if strip.is_idle() || !strip.is_live() {
                 for p in [&mut slot.cur, &mut slot.tail].into_iter().flatten() {
                     p.park(n);
                 }
@@ -444,7 +452,7 @@ impl Mixer {
         for k in 0..self.strips.len() {
             let at = self.bay.order()[k];
             let s = &mut self.strips[at];
-            let live = s.is_live();
+            let (live, idle) = (s.is_live(), s.is_idle());
             let (sl, sr) = (&mut s.l[..n], &mut s.r[..n]);
             self.bay.take(at, sl, sr);
             if let Some(dj) = &mut self.dj {
@@ -452,7 +460,7 @@ impl Mixer {
                     t.process(&self.dj_vals.tracks[at], self.dj_vals.master.cross, self.clock, self.spb, self.sr as f32, sl, sr);
                 }
             }
-            if s.fader.is_shut() {
+            if idle {
                 for p in [s.rec.as_mut(), s.rec_next.as_mut().filter(|_| s.rec_fading).and_then(|p| p.as_mut())].into_iter().flatten() {
                     p.park(n);
                 }
@@ -466,8 +474,8 @@ impl Mixer {
                 let [a, b, ..] = &mut self.scratch;
                 a[..n].copy_from_slice(sl);
                 b[..n].copy_from_slice(sr);
-                next.process(beat, &mut a[..n], &mut b[..n]);
-                s.chain.process(beat, sl, sr);
+                next.process_in(&self.bay, at, beat, &mut a[..n], &mut b[..n]);
+                s.chain.process_in(&self.bay, at, beat, sl, sr);
                 for i in 0..n {
                     let t = ((*done + i as u32) as f32 / FADE as f32).min(1.0);
                     sl[i] += (a[i] - sl[i]) * t;
@@ -475,7 +483,7 @@ impl Mixer {
                 }
                 *done += n as u32;
             } else {
-                s.chain.process(beat, sl, sr);
+                s.chain.process_in(&self.bay, at, beat, sl, sr);
             }
             if s.rec.is_some() || s.rec_fading {
                 let [a, b, c, d] = &mut self.scratch;
@@ -511,6 +519,10 @@ impl Mixer {
                 }
                 sl.copy_from_slice(&a[..n]);
                 sr.copy_from_slice(&b[..n]);
+            }
+            self.bay.tap(at, sl, sr);
+            if s.fader.is_shut() {
+                continue;
             }
             self.bay.give(at, true, sl, sr);
             let p = s.fader.process(self.pos, sl, sr, &mut self.buses);

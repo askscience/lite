@@ -18,6 +18,17 @@ pub struct Way {
     /// The bus it goes into; `None`: the mix.
     pub out: Option<usize>,
     pub to: Vec<To>,
+    /// The tracks whose effects listen to this one.
+    pub heard: Vec<usize>,
+    /// The effects of this one that listen: their place, and to which track.
+    pub hears: Vec<(usize, usize)>,
+}
+
+impl Way {
+    /// The tracks that need this one done before them.
+    fn next(&self) -> impl Iterator<Item = usize> + '_ {
+        self.out.iter().copied().chain(self.to.iter().map(|t| t.bus)).chain(self.heard.iter().copied())
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -41,7 +52,7 @@ fn reaches(ways: &[Way], from: usize, to: usize) -> bool {
             return true;
         }
         if !std::mem::replace(&mut seen[i], true) {
-            next.extend(ways[i].out.iter().copied().chain(ways[i].to.iter().map(|t| t.bus)));
+            next.extend(ways[i].next());
         }
     }
     false
@@ -65,28 +76,37 @@ impl Routes {
                 }
             }
         }
+        for (i, t) in a.tracks.iter().enumerate() {
+            for (slot, e) in t.fx.iter().enumerate().filter(|(_, e)| crate::fx::listens(&e.kind)) {
+                let from = e.side.as_deref().and_then(|id| a.tracks.iter().position(|t| t.id == id));
+                if let Some(from) = from.filter(|from| !reaches(&ways, i, *from)) {
+                    ways[from].heard.push(i);
+                    ways[i].hears.push((slot, from));
+                }
+            }
+        }
         let mut waits = vec![0usize; n];
         for w in &ways {
-            w.out.iter().copied().chain(w.to.iter().map(|t| t.bus)).for_each(|b| waits[b] += 1);
+            w.next().for_each(|b| waits[b] += 1);
         }
         let mut order = Vec::with_capacity(n);
         let mut done = vec![false; n];
         while let Some(i) = (0..n).find(|i| !done[*i] && waits[*i] == 0) {
             done[i] = true;
             order.push(i);
-            ways[i].out.iter().copied().chain(ways[i].to.iter().map(|t| t.bus)).for_each(|b| waits[b] -= 1);
+            ways[i].next().for_each(|b| waits[b] -= 1);
         }
         Routes { ways, order }
     }
 
-    /// Whether anything goes somewhere else than the mix.
+    /// Whether everything goes straight to the mix, and nothing listens.
     pub fn is_plain(&self) -> bool {
-        self.ways.iter().all(|w| w.out.is_none() && w.to.is_empty())
+        self.ways.iter().all(|w| *w == Way::default())
     }
 
     /// The same ways, whatever their levels.
     pub fn is_like(&self, o: &Routes) -> bool {
-        let same = |a: &Way, b: &Way| a.out == b.out && a.to.len() == b.to.len() && a.to.iter().zip(&b.to).all(|(a, b)| (a.bus, a.pre) == (b.bus, b.pre));
+        let same = |a: &Way, b: &Way| a.out == b.out && a.hears == b.hears && a.to.len() == b.to.len() && a.to.iter().zip(&b.to).all(|(a, b)| (a.bus, a.pre) == (b.bus, b.pre));
         self.order == o.order && self.ways.len() == o.ways.len() && self.ways.iter().zip(&o.ways).all(|(a, b)| same(a, b))
     }
 
@@ -117,9 +137,15 @@ pub fn may(a: &Arrangement, from: usize, to: usize) -> bool {
     a.tracks.get(to).is_some_and(|t| t.kind == BUS) && !reaches(&Routes::of(a).ways, to, from)
 }
 
-/// Takes a removed bus out of every track that went into it.
+/// Whether an effect of track `at` may listen to track `from`: no circle.
+pub fn may_hear(a: &Arrangement, at: usize, from: usize) -> bool {
+    from < a.tracks.len() && !reaches(&Routes::of(a).ways, at, from)
+}
+
+/// Takes a removed track out of every one that went into it or listened to it.
 pub fn forget(tracks: &mut [ArrangementTrack], id: &str) {
     for t in tracks {
+        t.fx.iter_mut().filter(|e| e.side.as_deref() == Some(id)).for_each(|e| e.side = None);
         if t.out.as_deref() == Some(id) {
             t.out = None;
         }
@@ -164,6 +190,22 @@ mod tests {
         assert_eq!((r.ways[0].out, r.ways[1].out), (Some(1), None));
         assert!(r.ways[1].to.is_empty() && r.ways[2] == Way::default());
         assert!(!may(&a, 1, 0) && !may(&a, 1, 1) && !may(&a, 0, 2) && may(&a, 2, 0));
+    }
+
+    #[test]
+    fn an_effect_waits_for_what_it_listens_to() {
+        let mut a = song(&[("bass", "instrument", "", &[]), ("kick", "instrument", "drums", &[]), ("drums", "bus", "", &[])]);
+        let ear = |id: &str| crate::engine::EffectConfig { kind: "compressor".into(), side: Some(id.into()), ..Default::default() };
+        a.tracks[0].fx = vec![crate::engine::EffectConfig::default(), ear("kick")];
+        let r = Routes::of(&a);
+        assert_eq!((r.order.as_slice(), r.ways[0].hears.as_slice(), r.ways[1].heard.as_slice()), (&[1, 0, 2][..], &[(1, 1)][..], &[0][..]));
+        assert!(!r.is_plain());
+        assert!(!may_hear(&a, 1, 0) && !may_hear(&a, 0, 0) && !may_hear(&a, 1, 2) && may_hear(&a, 0, 2));
+        // The kick cannot listen to the group it goes into.
+        a.tracks[1].fx = vec![ear("drums")];
+        assert!(Routes::of(&a).ways[1].hears.is_empty());
+        forget(&mut a.tracks, "kick");
+        assert!(a.tracks[0].fx[1].side.is_none() && Routes::of(&a).ways[0].hears.is_empty());
     }
 
     #[test]

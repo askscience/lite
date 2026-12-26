@@ -93,3 +93,28 @@ fn a_soloed_group_is_heard_with_what_is_in_it() {
         assert!(apart(&kick, &live(&a(solo))) < 1e-5, "{solo}");
     }
 }
+
+#[test]
+fn a_bass_that_listens_to_the_kick_ducks() {
+    let ear = |side: Value| json!({"fx": [{"kind": "compressor", "side": side, "params": {"threshold": -40.0, "ratio": 20.0, "attack": 1.0, "release": 60.0}}]});
+    let with = |kick: Value, bass: Value| song(kick, bass, json!([]));
+    let (deaf, lone) = (with(json!({"mute": true}), json!({})), with(json!({"mute": true}), ear(json!("k"))));
+    let (free, ducked) = (live(&deaf), live(&lone));
+    // Right after each kick (every half beat) the muted kick still pushes the
+    // bass down; without anyone to listen to it is left as it was.
+    let level = |x: &[f32]| (0..10).map(|k| k * 11_025 + 1_000).map(|at| x[at..at + 1_500].iter().map(|v| v * v).sum::<f32>()).sum::<f32>();
+    assert!(level(&free) > 0.0 && level(&ducked) < level(&free) * 0.3, "{} {}", level(&ducked), level(&free));
+    let lost = live(&with(json!({"mute": true}), json!({"fx": [{"kind": "compressor", "side": "gone", "params": {"threshold": 0.0}}]})));
+    assert!(loud(&lost) > 0.05);
+
+    // The export ducks the same.
+    let (a, sr) = (&lone, lite_studio_core::engine::arrangement_sr(&lone));
+    let mut m = Mixer::new(&MixerSpec { arr: a, sr, beat: 0.0, preroll: 0.0, looped: false, live: false, slots: None, stems: None, tracks: None, resolver: &NoAudio }).unwrap();
+    let mut master = lite_studio_core::strip::Master::new(a, sr).unwrap();
+    let (mut l, mut r) = m.render_offline((sr * 2.0) as usize);
+    for (b, (l, r)) in l.chunks_mut(64).zip(r.chunks_mut(64)).enumerate() {
+        master.pre((b * 64) as u64, l, r);
+    }
+    let e = render_mix(a, &NoAudio, &MixOptions { stems: false, normalize: false }).unwrap();
+    assert!(loud(&l) < 0.8 && apart(&l, &e.master.channels[0][..l.len()]) < 1e-3, "{}", apart(&l, &e.master.channels[0][..l.len()]));
+}
