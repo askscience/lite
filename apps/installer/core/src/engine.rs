@@ -24,7 +24,8 @@ pub const STAGES: [(&str, u8); 8] = [("prepare", 3), ("partition", 10), ("format
 /// Packages of the live session that the installed system must not keep.
 const LIVE_PACKAGES: &[&str] = &["live-boot", "live-boot-initramfs-tools", "live-boot-doc", "live-config", "live-config-systemd", "live-tools", "lite-installer"];
 /// The account's groups besides `sudo` (the only one it cannot do without).
-const GROUPS: &[&str] = &["video", "audio", "input", "netdev", "bluetooth", "lpadmin", "scanner"];
+/// Not `input`: whoever is in it can read every key typed, passwords too, and logind gives sway its devices.
+const GROUPS: &[&str] = &["video", "audio", "netdev", "bluetooth", "lpadmin", "scanner"];
 /// What the live image adds for its own session (iso/overlay): the rule that lets its
 /// user install without a password, how it signs in, live-config's answers.
 const LIVE_FILES: &[&str] = &["etc/polkit-1/rules.d/49-lite-live.rules", "usr/local/lib/lite-live/session", "usr/local/lib/lite-live", "etc/live/config.conf", "etc/live"];

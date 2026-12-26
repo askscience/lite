@@ -321,9 +321,8 @@ recommends = ["xdg-open"]
 recommends = ["package-service", "polkit-agent", "appstream-data", "lite-polkit-agent"]
 
 # The installer of the live USB stick. Debian only (`formats`), not brought by
-# lite-desktop (`iso`), and held until it has installed on real machines.
+# lite-desktop (`iso`).
 [package.lite-installer]
-hold = true
 iso = true
 formats = ["deb"]
 depends = ["installer-tools"]

@@ -32,7 +32,7 @@ mkdir -p "$OUT" "$CACHE/work"
 OUT=$(cd "$OUT" && pwd)
 [ -n "$DEBS" ] || { DEBS=$CACHE/none; mkdir -p "$DEBS"; }
 engine=$(command -v podman || command -v docker)
-VERSION=$(sed -n '/^\[package.lite-desktop\]/,/^version/s/^version = "\(.*\)"/\1/p' "$ROOT/packaging/packages.toml")
+VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' "$ROOT/iso/VERSION.toml")
 # --privileged: chroot, /proc and loop-free mounts inside; without root here it gives
 # no right over this computer.
 exec "$engine" run --rm --privileged --network host \

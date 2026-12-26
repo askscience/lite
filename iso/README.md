@@ -16,6 +16,7 @@ that builds it. `LEVEL` is the compression (15; 3 for a quick try).
 | File | What it is |
 |---|---|
 | `build.sh`, `inside.sh` | the container, and what happens in it |
+| `VERSION.toml` | the image's own version, raised for each one published |
 | `*.list` | the packages, by purpose |
 | `overlay/` | files of the live session |
 | `grub.cfg` | the boot menu; its theme is `lite-boot`'s ([docs/boot.md](../docs/boot.md)) |
