@@ -1,6 +1,6 @@
-//! Three plug-ins for the tests: one that turns the sound up or down and says
-//! it is late by 32 frames, one that crashes when it is opened, one that
-//! crashes while it plays.
+//! Plug-ins for the tests: one that turns the sound up or down, one that is
+//! late by 100 frames or, in its second mode, 200, one that crashes when it is
+//! opened, one that crashes while it plays.
 
 use std::cell::Cell;
 use std::ffi::{c_char, c_void, CStr};
@@ -26,11 +26,15 @@ const fn desc(id: &'static CStr, name: &'static CStr) -> clap_plugin_descriptor 
     let e = c"".as_ptr();
     clap_plugin_descriptor { clap_version: CLAP_VERSION, id: id.as_ptr(), name: name.as_ptr(), vendor: c"Lite".as_ptr(), url: e, manual_url: e, support_url: e, version: c"1".as_ptr(), description: e, features: &raw const FEATURES.0 as *const _ }
 }
-static DESCS: [clap_plugin_descriptor; 3] = [desc(c"bad.open", c"Bad to open"), desc(c"good.gain", c"Gain"), desc(c"bad.play", c"Bad to play")];
+static DESCS: [clap_plugin_descriptor; 4] = [desc(c"bad.open", c"Bad to open"), desc(c"good.gain", c"Gain"), desc(c"bad.play", c"Bad to play"), desc(c"good.late", c"Late")];
 
 struct Me {
     gain: Cell<f64>,
     mode: Cell<f64>,
+    late: Cell<u32>,
+    kept: std::cell::UnsafeCell<[[f32; 256]; 2]>,
+    at: Cell<usize>,
+    host: *const clap_host,
 }
 
 unsafe fn me(p: *const clap_plugin) -> &'static Me {
@@ -47,7 +51,10 @@ unsafe extern "C" fn init(p: *const clap_plugin) -> bool {
     true
 }
 unsafe extern "C" fn destroy(_: *const clap_plugin) {}
-unsafe extern "C" fn activate(_: *const clap_plugin, _: f64, _: u32, _: u32) -> bool {
+unsafe extern "C" fn activate(p: *const clap_plugin, _: f64, _: u32, _: u32) -> bool {
+    let m = me(p);
+    m.late.set(if !is(p, c"good.late") { 0 } else if m.mode.get() > 0.5 { 200 } else { 100 });
+    *m.kept.get() = [[0.0; 256]; 2];
     true
 }
 unsafe extern "C" fn yes(_: *const clap_plugin) -> bool {
@@ -61,13 +68,27 @@ unsafe extern "C" fn process(p: *const clap_plugin, x: *const clap_process) -> c
         let e = ev.get.unwrap()(ev, i);
         if (*e).type_ == CLAP_EVENT_PARAM_VALUE {
             let e = &*(e as *const clap_event_param_value);
-            if e.param_id == 7 { &m.gain } else { &m.mode }.set(e.value);
+            let was = if e.param_id == 7 { &m.gain } else { &m.mode }.replace(e.value);
+            if is(p, c"good.late") && e.param_id != 7 && was != e.value {
+                (*m.host).request_restart.unwrap()(m.host);
+            }
         }
     }
     if is(p, c"bad.play") && m.gain.get() > 1.0 {
         libc::abort();
     }
     let (i, o) = (&*x.audio_inputs, &*x.audio_outputs);
+    if is(p, c"good.late") {
+        let (kept, at) = (&mut *m.kept.get(), m.at.get());
+        for (c, kept) in kept.iter_mut().enumerate() {
+            for k in 0..x.frames_count as usize {
+                kept[(at + k) % 256] = *(*i.data32.add(c)).add(k);
+                *(*o.data32.add(c)).add(k) = kept[(at + k + 256 - m.late.get() as usize) % 256];
+            }
+        }
+        m.at.set((at + x.frames_count as usize) % 256);
+        return CLAP_PROCESS_CONTINUE;
+    }
     let key = &*x.audio_inputs.add(1);
     for c in 0..2 {
         for k in 0..x.frames_count as usize {
@@ -90,8 +111,8 @@ unsafe extern "C" fn port(_: *const clap_plugin, i: u32, _: bool, o: *mut clap_a
     (*o).channel_count = 2;
     true
 }
-unsafe extern "C" fn late(_: *const clap_plugin) -> u32 {
-    32
+unsafe extern "C" fn late(p: *const clap_plugin) -> u32 {
+    me(p).late.get()
 }
 unsafe extern "C" fn count(_: *const clap_plugin) -> u32 {
     2
@@ -146,9 +167,9 @@ unsafe extern "C" fn how_many(_: *const clap_plugin_factory) -> u32 {
 unsafe extern "C" fn which(_: *const clap_plugin_factory, i: u32) -> *const clap_plugin_descriptor {
     &DESCS[i as usize]
 }
-unsafe extern "C" fn create(_: *const clap_plugin_factory, _: *const clap_host, id: *const c_char) -> *const clap_plugin {
+unsafe extern "C" fn create(_: *const clap_plugin_factory, host: *const clap_host, id: *const c_char) -> *const clap_plugin {
     let Some(d) = DESCS.iter().find(|d| CStr::from_ptr(d.id) == CStr::from_ptr(id)) else { return std::ptr::null() };
-    let data = Box::into_raw(Box::new(Me { gain: Cell::new(1.0), mode: Cell::new(0.0) })) as *mut c_void;
+    let data = Box::into_raw(Box::new(Me { gain: Cell::new(1.0), mode: Cell::new(0.0), late: Cell::new(0), kept: std::cell::UnsafeCell::new([[0.0; 256]; 2]), at: Cell::new(0), host })) as *mut c_void;
     Box::into_raw(Box::new(clap_plugin {
         desc: d,
         plugin_data: data,

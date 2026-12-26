@@ -25,6 +25,9 @@ use serde_json::{json, Value};
 pub const BLOCK: usize = 64;
 pub const EVENTS: usize = 256;
 
+/// The latest a sound may be: the others wait for it.
+pub const MOST_LATE: u32 = 16384;
+
 /// Whose turn it is.
 pub const REST: u32 = 0;
 pub const WORK: u32 = 1;
@@ -58,6 +61,8 @@ pub struct Event {
 #[repr(C)]
 pub struct Page {
     pub turn: AtomicU32,
+    /// Frames its sound comes late: it may change while it plays.
+    pub late: AtomicU32,
     pub block: Block,
 }
 
@@ -157,6 +162,11 @@ impl Memory {
 
     pub fn page(&self) -> *mut Page {
         self.0
+    }
+
+    pub fn late(&self) -> &AtomicU32 {
+        // SAFETY: mapped, and only ever used as an atomic.
+        unsafe { &(*self.0).late }
     }
 
     pub fn turn(&self) -> &AtomicU32 {
@@ -269,8 +279,6 @@ pub struct Guest {
     said: Mutex<Receiver<Said>>,
     memory: Arc<Memory>,
     pub about: Plugin,
-    /// Frames its sound comes late.
-    pub latency: u32,
 }
 
 /// Starts a program from a thread that never ends: one that goes with its
@@ -338,9 +346,8 @@ impl Guest {
                 }
             })
             .map_err(io)?;
-        let mut g = Guest { child: Mutex::new(child), line: Mutex::new(Line { to: near, answers }), said: Mutex::new(said), memory, about: Plugin::default(), latency: 0 };
+        let mut g = Guest { child: Mutex::new(child), line: Mutex::new(Line { to: near, answers }), said: Mutex::new(said), memory, about: Plugin::default() };
         let v = g.ask(json!({ "do": "load", "file": file, "id": id, "rate": rate }), Duration::from_secs(20))?;
-        g.latency = v["latency"].as_u64().unwrap_or(0) as u32;
         g.about = serde_json::from_value(v["plugin"].clone()).map_err(|e| e.to_string())?;
         Ok(g)
     }
@@ -385,6 +392,24 @@ impl Guest {
         self.said.lock().unwrap_or_else(|e| e.into_inner()).try_iter().collect()
     }
 
+    /// Frames its sound comes late.
+    pub fn latency(&self) -> u32 {
+        self.memory.late().load(Ordering::Relaxed)
+    }
+
+    /// Lets it take what was sent to it: a knob may change how late it is,
+    /// and that is done apart from its sound.
+    pub fn settle(&self, p: &mut Player) {
+        let (mut l, mut r) = ([0.0; BLOCK], [0.0; BLOCK]);
+        if p.process(&mut l, &mut r, None, Place::default(), Duration::from_secs(1)) {
+            // The first answer may come before it is done, not the second.
+            for _ in 0..2 {
+                let _ = self.ask(json!({ "do": "nothing" }), Duration::from_secs(5));
+            }
+        }
+        p.send(Event { what: RESET, ..Default::default() });
+    }
+
     pub fn is_alive(&self) -> bool {
         matches!(self.child.lock().unwrap_or_else(|e| e.into_inner()).try_wait(), Ok(None))
     }
@@ -420,6 +445,11 @@ pub struct Place {
 }
 
 impl Player {
+    /// Frames its sound comes late.
+    pub fn latency(&self) -> u32 {
+        self.memory.late().load(Ordering::Relaxed)
+    }
+
     /// Something for the next block.
     pub fn send(&mut self, e: Event) {
         if e.what == PARAM {

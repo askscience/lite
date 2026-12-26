@@ -8,7 +8,7 @@
 //! [`BLOCK`] on the timeline (automation is read there), except the fader,
 //! which reads its lanes per sample.
 
-use lite_studio_host::Place;
+use lite_studio_host::{Place, MOST_LATE};
 use std::collections::HashMap;
 
 use crate::dsp::delay::StereoDelay;
@@ -473,6 +473,8 @@ pub struct Bay {
     ins: Vec<Option<Box<[[f32; BLOCK]; 2]>>>,
     /// What a strip others listen to sounds like before its fader.
     taps: Vec<Option<Box<[[f32; BLOCK]; 2]>>>,
+    /// With plug-ins that come late: what keeps the strips together.
+    waits: Option<Box<Waits>>,
 }
 
 impl Bay {
@@ -481,7 +483,8 @@ impl Bay {
         let now: Vec<Vec<f64>> = routes.ways.iter().map(|w| w.to.iter().map(|t| t.level).collect()).collect();
         let ins = a.tracks.iter().map(|t| (t.kind == BUS).then(|| Box::new([[0.0; BLOCK]; 2]))).collect();
         let taps = routes.ways.iter().map(|w| (!w.heard.is_empty()).then(|| Box::new([[0.0; BLOCK]; 2]))).collect();
-        Bay { routes, base: now.clone(), now, ins, taps }
+        let waits = crate::plug::any(a).then(|| Box::new(Waits::new(&routes)));
+        Bay { routes, base: now.clone(), now, ins, taps, waits }
     }
 
     /// The strips, in the order they run.
@@ -534,15 +537,54 @@ impl Bay {
         }
     }
 
+    /// Before a block: how late each strip comes (`own`: by its effects
+    /// alone), and so how long the others wait. Nothing to do without plug-ins.
+    pub fn plan(&mut self, own: impl Fn(usize) -> u32) {
+        if let Some(w) = &mut self.waits {
+            w.plan(&self.routes, own);
+        }
+    }
+
+    /// Frames the mix comes late.
+    pub fn late(&self) -> usize {
+        self.waits.as_ref().map_or(0, |w| w.mix as usize)
+    }
+
+    /// Frames strip `i` comes late, after its effects.
+    pub fn late_of(&self, i: usize) -> usize {
+        self.waits.as_ref().map_or(0, |w| w.out[i] as usize)
+    }
+
+    /// Runs strip `i`'s fader into the mix, where it waits for the latest.
+    pub fn mix(&mut self, i: usize, f: &mut Fader, start: u64, l: &mut [f32], r: &mut [f32], out: &mut Buses) -> f32 {
+        let Some(w) = self.waits.as_mut().filter(|w| w.mix > w.out[i]) else { return f.process(start, l, r, out) };
+        let (n, by) = (l.len(), w.mix - w.out[i]);
+        w.apart.clear(n);
+        let p = f.process(start, l, r, &mut w.apart);
+        let Buses { sum, reverb, delay } = &mut w.apart;
+        for (k, (a, b)) in [(sum, &mut out.sum), (reverb, &mut out.reverb), (delay, &mut out.delay)].into_iter().enumerate() {
+            let [x, y] = a;
+            w.main[i][k].run(by, &mut x[..n], &mut y[..n]);
+            add(&mut b[0], &x[..n], 1.0);
+            add(&mut b[1], &y[..n], 1.0);
+        }
+        p
+    }
+
     /// Sends strip `i` on: before its fader (`pre`), or after it.
     pub fn give(&mut self, i: usize, pre: bool, l: &[f32], r: &[f32]) {
         let w = &self.routes.ways[i];
-        if let Some(b) = w.out.filter(|_| !pre).and_then(|b| self.ins[b].as_mut()) {
+        let n = l.len();
+        if let Some((at, b)) = w.out.filter(|_| !pre).and_then(|b| Some((b, self.ins[b].as_mut()?))) {
+            let held = self.waits.as_mut().and_then(|w| w.hold(i, 0, at, l, r));
+            let (l, r) = held.map_or((l, r), |h| (&h[0][..n], &h[1][..n]));
             add(&mut b[0], l, 1.0);
             add(&mut b[1], r, 1.0);
         }
-        for (t, now) in w.to.iter().zip(&mut self.now[i]).filter(|(t, _)| t.pre == pre) {
+        for (nth, (t, now)) in w.to.iter().zip(&mut self.now[i]).enumerate().filter(|(_, (t, _))| t.pre == pre) {
             let Some(b) = self.ins[t.bus].as_mut() else { continue };
+            let held = self.waits.as_mut().and_then(|w| w.hold(i, nth + 1, t.bus, l, r));
+            let (l, r) = held.map_or((l, r), |h| (&h[0][..n], &h[1][..n]));
             if *now == t.level {
                 if t.level > 0.0 {
                     add(&mut b[0], l, t.level as f32);
@@ -580,6 +622,87 @@ impl Bay {
 fn add(out: &mut [f32], x: &[f32], g: f32) {
     for (o, x) in out.iter_mut().zip(x) {
         *o += x * g;
+    }
+}
+
+/// A sound held back by some frames.
+struct Line {
+    kept: Vec<[f32; 2]>,
+    at: usize,
+    by: u32,
+}
+
+impl Line {
+    fn new() -> Line {
+        Line { kept: vec![[0.0; 2]; MOST_LATE as usize + BLOCK], at: 0, by: 0 }
+    }
+
+    fn run(&mut self, by: u32, l: &mut [f32], r: &mut [f32]) {
+        let size = self.kept.len();
+        if self.by != by {
+            // What it held was for another wait.
+            self.kept.fill([0.0; 2]);
+            self.by = by;
+        }
+        let mut from = (self.at + size - by as usize) % size;
+        for (l, r) in l.iter_mut().zip(r) {
+            self.kept[self.at] = [*l, *r];
+            [*l, *r] = self.kept[from];
+            self.at = if self.at + 1 == size { 0 } else { self.at + 1 };
+            from = if from + 1 == size { 0 } else { from + 1 };
+        }
+    }
+}
+
+/// Keeps the strips together when some come late: each waits, on each of its
+/// ways, for the latest that goes to the same place.
+struct Waits {
+    /// How late: what goes into each strip, and what comes out of it.
+    into: Vec<u32>,
+    out: Vec<u32>,
+    mix: u32,
+    /// To the mix, the reverb and the delay.
+    main: Vec<[Line; 3]>,
+    /// To the bus it goes into, then its sends.
+    ways: Vec<Vec<Line>>,
+    apart: Buses,
+    held: [[f32; BLOCK]; 2],
+}
+
+impl Waits {
+    fn new(routes: &Routes) -> Waits {
+        let n = routes.ways.len();
+        let ways = routes.ways.iter().map(|w| if w.out.is_none() && w.to.is_empty() { Vec::new() } else { (0..=w.to.len()).map(|_| Line::new()).collect() }).collect();
+        Waits { into: vec![0; n], out: vec![0; n], mix: 0, main: (0..n).map(|_| std::array::from_fn(|_| Line::new())).collect(), ways, apart: Buses::default(), held: [[0.0; BLOCK]; 2] }
+    }
+
+    fn plan(&mut self, routes: &Routes, own: impl Fn(usize) -> u32) {
+        self.into.fill(0);
+        self.mix = 0;
+        for &i in &routes.order {
+            let out = (self.into[i] + own(i)).min(MOST_LATE);
+            self.out[i] = out;
+            let w = &routes.ways[i];
+            for b in w.out.iter().copied().chain(w.to.iter().map(|t| t.bus)) {
+                self.into[b] = self.into[b].max(out);
+            }
+            // Its sends to the reverb go there even from a bus.
+            self.mix = self.mix.max(out);
+        }
+    }
+
+    /// `l`/`r` as strip `i` gives them to bus `b` by its way number `nth`;
+    /// `None`: at once.
+    fn hold(&mut self, i: usize, nth: usize, b: usize, l: &[f32], r: &[f32]) -> Option<&[[f32; BLOCK]; 2]> {
+        let by = self.into[b] - self.out[i];
+        if by == 0 {
+            return None;
+        }
+        let [x, y] = &mut self.held;
+        x[..l.len()].copy_from_slice(l);
+        y[..r.len()].copy_from_slice(r);
+        self.ways[i][nth].run(by, &mut x[..l.len()], &mut y[..r.len()]);
+        Some(&self.held)
     }
 }
 
@@ -854,6 +977,11 @@ impl Master {
     /// The beat of a frame, on the grid of blocks.
     pub fn beat(&self, start: u64) -> f64 {
         grid(start) as f64 / self.spb
+    }
+
+    /// Frames its plug-ins make it late.
+    pub fn chain_latency(&self) -> usize {
+        self.chain.latency() as usize
     }
 
     /// For a sound that goes to a file.

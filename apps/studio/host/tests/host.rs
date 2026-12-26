@@ -36,7 +36,7 @@ fn turn(id: u32, value: f64) -> Event {
 #[test]
 fn a_bad_plugin_does_not_hide_the_others() {
     let v = scan(&program(), &file(), Duration::from_secs(5));
-    assert_eq!(v.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["Gain", "Bad to play"]);
+    assert_eq!(v.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["Gain", "Bad to play", "Late"]);
     let g = &v[0];
     assert_eq!((g.ins, g.outs, g.side, g.notes, g.window), (2, 2, true, false, false));
     assert_eq!((g.params[0].id, g.params[0].max, g.params[0].automatable, g.params[0].module.as_str()), (7, 4.0, true, "Main"));
@@ -46,7 +46,7 @@ fn a_bad_plugin_does_not_hide_the_others() {
 #[test]
 fn it_plays_and_keeps_its_state() {
     let g = gain("good.gain");
-    assert_eq!(g.latency, 32);
+    assert_eq!(g.latency(), 0);
     let mut p = g.player();
     let (mut l, mut r) = ([0.25f32; 64], [0.5f32; 64]);
     assert!(p.process(&mut l, &mut r, None, Place::default(), PATIENCE));
@@ -65,6 +65,23 @@ fn it_plays_and_keeps_its_state() {
     let k = [0.1f32; 64];
     assert!(p.process(&mut l[..10], &mut r[..10], Some((&k, &k)), Place::default(), PATIENCE));
     assert_eq!((l[9], l[10]), (0.2, 0.5));
+}
+
+#[test]
+fn how_late_it_is_follows_its_knobs() {
+    let g = gain("good.late");
+    assert_eq!(g.latency(), 100);
+    let mut p = g.player();
+    p.send(turn(g.about.params[1].id, 1.0));
+    g.settle(&mut p);
+    assert_eq!(g.latency(), 200);
+    let mut heard = Vec::new();
+    for _ in 0..4 {
+        let (mut l, mut r) = ([0.5f32; 64], [0.5f32; 64]);
+        assert!(p.process(&mut l, &mut r, None, Place::default(), PATIENCE));
+        heard.extend(l);
+    }
+    assert_eq!((heard[199], heard[200]), (0.0, 0.5));
 }
 
 #[test]
@@ -130,7 +147,7 @@ fn real_ones() {
                 }
                 peak = l.iter().chain(&r).fold(peak, |m, v| m.max(v.abs()));
             }
-            println!("  {} [{}] {}>{} {} knobs, window {}, late {}, start {start:?}, {:.1} % of a core, peak {peak:.2}, state {:?}", x.name, x.features.join(" "), x.ins, x.outs, x.params.len(), x.window, g.latency, t.elapsed().as_secs_f64() * 100.0, g.state().map(|s| s.len() / 2));
+            println!("  {} [{}] {}>{} {} knobs, window {}, late {}, start {start:?}, {:.1} % of a core, peak {peak:.2}, state {:?}", x.name, x.features.join(" "), x.ins, x.outs, x.params.len(), x.window, g.latency(), t.elapsed().as_secs_f64() * 100.0, g.state().map(|s| s.len() / 2));
         }
     }
 }

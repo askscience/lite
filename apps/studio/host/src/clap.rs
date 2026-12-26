@@ -583,6 +583,7 @@ impl Active {
         }
         let memory = Memory::map(MEMORY).map_err(|e| e.to_string())?;
         self.on.stop.store(false, Ordering::Release);
+        memory.late().store(self.latency().min(lite_studio_host::MOST_LATE), Ordering::Relaxed);
         let (p, on) = (self.p, self.on.clone());
         self.thread = Some(std::thread::spawn(move || play(p, memory, on)));
         Ok(())
@@ -698,13 +699,13 @@ fn answer(plug: &mut Option<Active>, v: &Value) -> Result<Value, String> {
         let about = p.about();
         let mut a = Active { p, on: std::sync::Arc::new(Running { stop: AtomicBool::new(false), open: AtomicBool::new(false) }), thread: None, rate: v["rate"].as_f64().unwrap_or(48_000.0) };
         a.start()?;
-        let latency = a.latency();
         *plug = Some(a);
-        return Ok(json!({ "plugin": about, "latency": latency }));
+        return Ok(json!({ "plugin": about  }));
     }
     let a = plug.as_mut().ok_or("nothing is loaded")?;
     let params = a.p.ext::<clap_plugin_params>(CLAP_EXT_PARAMS);
     match what {
+        "nothing" => Ok(json!({})),
         "state" => Ok(json!({ "state": a.p.state().map(|s| hex(&s)) })),
         "set_state" => {
             let s = v["state"].as_str().and_then(unhex).ok_or("not a state")?;

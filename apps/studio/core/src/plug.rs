@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use lite_studio_host::{files, folders, scan, Event, Guest, Param, Place, Player, Plugin, PARAM, RESET};
 use serde::{Deserialize, Serialize};
 
-use crate::engine::EffectConfig;
+use crate::engine::{Arrangement, EffectConfig};
 use crate::voices::ParamDef;
 
 const PREFIX: &str = "clap:";
@@ -74,6 +74,11 @@ fn seen() -> Vec<Seen> {
 
 pub fn is(kind: &str) -> bool {
     kind.starts_with(PREFIX)
+}
+
+/// Whether a project uses any.
+pub fn any(a: &Arrangement) -> bool {
+    a.tracks.iter().flat_map(|t| &t.fx).chain(&a.master_fx).any(|e| is(&e.kind))
 }
 
 pub fn known(kind: &str) -> Option<&'static Known> {
@@ -386,6 +391,9 @@ impl Plug {
         for (key, v) in &e.params {
             turn(&mut player, key, *v);
         }
+        if again || e.state.is_some() || !e.params.is_empty() {
+            i.guest.settle(&mut player);
+        }
         playing().push(Playing { guest: Arc::downgrade(&i.guest), silent: plug.silent.clone(), kind: k.kind, name: k.name });
         RATE.store(rate as u32, Ordering::Relaxed);
         STARTED.store(true, Ordering::Relaxed);
@@ -422,7 +430,7 @@ impl Plug {
 
     /// Frames its sound comes late.
     pub fn latency(&self) -> u32 {
-        self.run.as_ref().map_or(0, |(i, _)| i.guest.latency)
+        self.run.as_ref().map_or(0, |(_, p)| p.latency())
     }
 }
 

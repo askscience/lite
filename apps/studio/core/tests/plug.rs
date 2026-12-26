@@ -94,3 +94,40 @@ fn a_value_is_written_by_the_plugin_before_it_plays() {
         assert!(write().is_some());
     }
 }
+
+/// Two tracks, a group and a send, with `fx` on the second and on the group.
+fn routed(track: Value, group: Value) -> Arrangement {
+    let clip = |t: &str, kind: &str| json!({"track": t, "start": 0, "length_beats": 8, "pattern": {"voices": [{"kind": kind, "rhythm": "e4,16"}]}});
+    parse_arrangement(&json!({"title": "late", "bpm": 120, "length_beats": 8, "fx": {"glue": 0.0}, "tracks": [
+        {"id": "k", "level": 0.9, "sends": {"reverb": 0.2, "delay": 0.1}, "to": [{"bus": "e", "level": 0.6}]},
+        {"id": "b", "level": 0.7, "pan": 0.3, "out": "g", "to": [{"bus": "e", "level": 0.4, "pre": true}], "fx": track},
+        {"id": "g", "kind": "bus", "level": 0.8, "fx": group},
+        {"id": "e", "kind": "bus", "level": 1.0, "fx": [{"kind": "distortion", "params": {"drive": 8.0}}]}],
+        "clips": [clip("k", "kick"), clip("b", "bass")]}))
+    .unwrap()
+}
+
+#[test]
+fn what_comes_late_is_waited_for() {
+    use lite_studio_core::mix::{render_mix, MixOptions};
+    ready();
+    let far = |a: &[f32], b: &[f32]| a.iter().zip(b).fold(0.0f32, |m, (a, b)| m.max((a - b).abs()));
+    let late = |mode: f64| json!([{"kind": "clap:good.late", "params": {"p9": mode}}]);
+    let export = |a: &Arrangement| render_mix(a, &NoAudio, &MixOptions::export()).unwrap();
+    let on = export(&routed(json!([]), json!([])));
+    for (track, group) in [(late(0.0), json!([])), (json!([]), late(0.0)), (late(1.0), late(0.0))] {
+        let x = export(&routed(track, group));
+        assert_eq!(x.frames, on.frames);
+        assert!(loud(&on.master.channels[0]) > 0.1);
+        let d = far(&x.master.channels[0], &on.master.channels[0]);
+        assert!(d < 2e-3, "{d}");
+    }
+    // And live: the same, all of it 300 frames later.
+    let mixer = |a: &Arrangement| Mixer::new(&MixerSpec { arr: a, sr: 44_100.0, beat: 0.0, preroll: 0.0, looped: false, live: false, slots: None, stems: None, tracks: None, resolver: &NoAudio }).unwrap();
+    let mut m = mixer(&routed(late(1.0), late(0.0)));
+    assert_eq!(m.late(), 300);
+    let x = m.render_offline(44_100).0;
+    let plain = mixer(&routed(json!([]), json!([]))).render_offline(44_100).0;
+    let d = far(&x[300..], &plain);
+    assert!(d < 2e-3, "{d}");
+}

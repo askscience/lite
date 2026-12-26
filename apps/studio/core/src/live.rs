@@ -401,6 +401,13 @@ impl Mixer {
         self.pos
     }
 
+    /// Frames the mix comes late, by the plug-ins in it.
+    pub fn late(&mut self) -> usize {
+        let strips = &self.strips;
+        self.bay.plan(|i| strips[i].chain.latency());
+        self.bay.late()
+    }
+
     /// One block of at most [`BLOCK`] frames that does not cross a multiple
     /// of [`BLOCK`] or the loop's end; the mix goes into `l`/`r`.
     fn block(&mut self, n: usize, l: &mut [f32; BLOCK], r: &mut [f32; BLOCK]) {
@@ -460,6 +467,8 @@ impl Mixer {
         self.missed += self.slots.iter_mut().filter_map(|s| s.cur.as_mut()).map(|p| p.take_missed() as u64).sum::<u64>();
         self.buses.clear(n);
         self.bay.clear(n);
+        let strips = &self.strips;
+        self.bay.plan(|i| strips[i].chain.latency());
         for k in 0..self.strips.len() {
             let at = self.bay.order()[k];
             let s = &mut self.strips[at];
@@ -542,7 +551,7 @@ impl Mixer {
             }
             s.fader.ready(beat, s.chain.heard(), &mut self.bay, at);
             self.bay.give(at, true, sl, sr);
-            let p = s.fader.process(self.pos, sl, sr, &mut self.buses);
+            let p = self.bay.mix(at, &mut s.fader, self.pos, sl, sr, &mut self.buses);
             self.bay.give(at, false, sl, sr);
             s.peak = s.peak.max(p);
         }

@@ -61,6 +61,8 @@ pub struct Stem {
     pub l: Vec<f32>,
     pub r: Vec<f32>,
     pub sample_rate: u32,
+    /// Frames it comes late, by its plug-ins: it is that much longer.
+    pub late: u32,
 }
 
 impl Stem {
@@ -228,12 +230,15 @@ fn render_track_stem(
 
     // Track inserts, with `fx.<j>.<key>` automation at control rate.
     let mut chain = Chain::new(if dry { &[] } else { &t.fx }, &t.automation.lanes, sr)?.at(a.bpm).written();
+    let late = chain.latency();
     if !chain.is_empty() {
+        l.resize(total + late as usize, 0.0);
+        r.resize(total + late as usize, 0.0);
         for (b, (bl, br)) in l.chunks_mut(BLOCK).zip(r.chunks_mut(BLOCK)).enumerate() {
             chain.process((b * BLOCK) as f64 / spb, bl, br);
         }
     }
-    Ok(Stem { l, r, sample_rate: sr as u32 })
+    Ok(Stem { l, r, sample_rate: sr as u32, late })
 }
 
 /// The cache key of a track's stem: everything that shapes the pre-fader
@@ -319,11 +324,14 @@ pub fn set_memory(bytes: u64) {
 /// its length instead of three per track.
 fn render_streaming(a: &Arrangement, resolver: &dyn AudioResolver, opts: &MixOptions, total: usize, spb: f64, sr: f64) -> Result<MixResult, String> {
     let mut mixer = Mixer::new(&MixerSpec { arr: a, sr, beat: 0.0, preroll: 0.0, looped: false, live: false, slots: None, stems: None, tracks: None, resolver })?;
-    let mut master = Master::new(a, sr)?;
-    let (mut l, mut r) = mixer.render_offline(total);
+    let mut master = Master::new(a, sr)?.written();
+    let late = mixer.late() + master.chain_latency();
+    let (mut l, mut r) = mixer.render_offline(total + late);
     for (b, (bl, br)) in l.chunks_mut(BLOCK).zip(r.chunks_mut(BLOCK)).enumerate() {
         master.pre((b * BLOCK) as u64, bl, br);
     }
+    l.drain(..late);
+    r.drain(..late);
     let f = finish(a, opts, l, r, spb, sr);
     Ok(MixResult { sample_rate: sr as u32, frames: total, master: f.master, pre_lufs: f.pre_lufs, trim_db: f.trim_db, tracks: Vec::new(), reverb: None, delay: None })
 }
@@ -413,7 +421,7 @@ pub fn render_mix(a: &Arrangement, resolver: &dyn AudioResolver, opts: &MixOptio
                 key.push_str("-dry");
             }
             // A bus has no sound of its own.
-            let stem = if t.kind == BUS { Some(Arc::new(Stem { l: Vec::new(), r: Vec::new(), sample_rate: sr as u32 })) } else { cached_stem(&key) };
+            let stem = if t.kind == BUS { Some(Arc::new(Stem { l: Vec::new(), r: Vec::new(), sample_rate: sr as u32, late: 0 })) } else { cached_stem(&key) };
             Job { track: t, clips, key, stem }
         })
         .collect();
@@ -481,6 +489,17 @@ pub fn render_mix(a: &Arrangement, resolver: &dyn AudioResolver, opts: &MixOptio
         desk.returns.reverb_on |= f.sends.reverb > 0.0 || rl;
         desk.returns.delay_on |= f.sends.delay > 0.0 || dl;
     }
+    // Plug-ins that come late: the rest waits, and what was waited for is cut
+    // off at the end.
+    let mut own = vec![0u32; jobs.len()];
+    for (i, _, chain) in &desk.faders {
+        own[*i] = jobs[*i].stem.as_ref().map_or(0, |s| s.late) + chain.as_ref().map_or(0, |c| c.latency());
+    }
+    desk.bay.plan(|i| own[i]);
+    let song = total;
+    let mix_late = desk.bay.late();
+    let late = mix_late + desk.master.chain_latency();
+    let total = total + late;
     let mut sum_l = vec![0.0f32; total];
     let mut sum_r = vec![0.0f32; total];
     // Post-fader signals (for the loudness of each track) and the returns.
@@ -510,8 +529,11 @@ pub fn render_mix(a: &Arrangement, resolver: &dyn AudioResolver, opts: &MixOptio
                 sr.fill(0.0);
                 desk.bay.take(*i, sl, sr);
             } else {
-                sl.copy_from_slice(&s.l[pos..pos + n]);
-                sr.copy_from_slice(&s.r[pos..pos + n]);
+                let m = s.l.len().saturating_sub(pos).min(n);
+                sl[m..].fill(0.0);
+                sr[m..].fill(0.0);
+                sl[..m].copy_from_slice(&s.l[pos.min(s.l.len())..][..m]);
+                sr[..m].copy_from_slice(&s.r[pos.min(s.r.len())..][..m]);
             }
             if let Some(chain) = chain {
                 chain.process_in(&desk.bay, *i, pos as f64 / spb, sl, sr);
@@ -522,7 +544,7 @@ pub fn render_mix(a: &Arrangement, resolver: &dyn AudioResolver, opts: &MixOptio
             }
             f.ready(pos as f64 / spb, chain.as_ref().map_or(&[0.0; crate::mods::MAX_MODS], |c| c.heard()), &mut desk.bay, *i);
             desk.bay.give(*i, true, sl, sr);
-            f.process(pos as u64, sl, sr, &mut buses);
+            desk.bay.mix(*i, f, pos as u64, sl, sr, &mut buses);
             desk.bay.give(*i, false, sl, sr);
             if let Some(p) = &mut post[*i] {
                 p[0][pos..pos + n].copy_from_slice(&stem.0[..n]);
@@ -549,6 +571,21 @@ pub fn render_mix(a: &Arrangement, resolver: &dyn AudioResolver, opts: &MixOptio
         desk.master.pre(pos as u64, ol, or);
         pos += n;
     }
+    if late > 0 {
+        let cut = |v: &mut Vec<f32>, by: usize| {
+            if !v.is_empty() {
+                v.drain(..by);
+                v.truncate(song);
+            }
+        };
+        cut(&mut sum_l, late);
+        cut(&mut sum_r, late);
+        for (i, p) in post.iter_mut().enumerate() {
+            p.iter_mut().flatten().for_each(|v| cut(v, desk.bay.late_of(i)));
+        }
+        rets.iter_mut().flatten().for_each(|v| cut(v, mix_late));
+    }
+    let total = song;
     let mut stems_out = Vec::new();
     if opts.stems {
         for (j, p) in jobs.iter().zip(&post) {
@@ -566,7 +603,7 @@ pub fn render_mix(a: &Arrangement, resolver: &dyn AudioResolver, opts: &MixOptio
     drop(post);
     let (mut reverb_stem, mut delay_stem) = (None, None);
     if let Some([rl, rr, dl, dr]) = rets {
-        let stem = |l: Vec<f32>, r: Vec<f32>| l.iter().chain(&r).any(|x| *x != 0.0).then(|| Arc::new(Stem { l, r, sample_rate: sr as u32 }));
+        let stem = |l: Vec<f32>, r: Vec<f32>| l.iter().chain(&r).any(|x| *x != 0.0).then(|| Arc::new(Stem { l, r, sample_rate: sr as u32, late: 0 }));
         reverb_stem = stem(rl, rr);
         delay_stem = stem(dl, dr);
     }

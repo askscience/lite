@@ -2004,7 +2004,7 @@ impl Player {
         }
         let ids = |a: &Arrangement| a.tracks.iter().map(|t| t.id.clone()).collect::<Vec<_>>();
         let (ways, now) = (Routes::of(&old), Routes::of(&new));
-        if old.bpm != new.bpm || ids(&old) != ids(&new) || !ways.is_like(&now) {
+        if old.bpm != new.bpm || ids(&old) != ids(&new) || !ways.is_like(&now) || crate::plug::any(&old) != crate::plug::any(&new) {
             self.c.push(Job::Reload);
             return;
         }
