@@ -8,6 +8,7 @@ members = [
     "apps/background",
     "apps/bar",
     "apps/dock",
+    "apps/touchbar",
     "apps/launcher",
     "apps/quick",
     "apps/power",

@@ -1,0 +1,16 @@
+[package]
+name = "lite-touchbar"
+version = "0.1.0"
+edition = "2021"
+description = "Lite shell Touch Bar: apps, the controls of the window in use, what plays, light and sound"
+license = "GPL-3.0-only"
+
+[[bin]]
+name = "lite-touchbar"
+path = "src/main.rs"
+
+[dependencies]
+lite-ui = { path = "../../ui", version = "0.1.0" }
+lite-core = { path = "../../core", version = "0.1.0" }
+lite-sys = { path = "../../sys", version = "0.1.0" }
+serde_json = "1"
