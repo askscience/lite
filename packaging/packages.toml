@@ -74,6 +74,9 @@ package-service = { deb = ["packagekit"], rpm = ["PackageKit"], apk = ["apk-polk
 polkit-agent = { deb = ["polkitd"], rpm = ["polkit"], apk = ["polkit", "polkit-elogind"] }
 appstream-data = { deb = ["appstream"], rpm = ["appstream-data"], apk = ["alpine-appstream-downloader"] }
 
+# The C library, for a program that loads what others built for it.
+libc = { deb = ["libc6"], rpm = ["glibc"] }
+
 # What lite-installer's helper runs on the live system, and what the system it
 # installs needs (Debian's live image only: apps/installer/README.md).
 installer-tools = { deb = ["parted", "rsync", "dosfstools", "e2fsprogs", "grub-efi-amd64-bin", "grub2-common", "initramfs-tools", "pkexec", "polkitd", "sudo", "locales"] }
@@ -240,7 +243,9 @@ suggests = ["pactl", "lite-browser", "lite-voice"]
 # Sound through ALSA or the sound server (lite-audio); the engine is in the
 # binary.
 # ffmpeg only writes MP3, Ogg and Opus and reads Opus; the rest is in Rust.
+# lite-studio-host-glibc runs plug-ins made for the distribution.
 [package.lite-studio]
+depends = ["libc"]
 recommends = ["alsa", "ffmpeg"]
 
 [package.lite-notes]
