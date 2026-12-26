@@ -387,6 +387,6 @@ fn player(cv: &mut Canvas, text: &mut Text, s: &State, l: &Layout, ink: &Ink) {
     if let (Some(r), Some((at, len))) = (l.rect(Hit::Seek), t.time) {
         slider(cv, seek_rail(r), at / len.max(1.0), ink.accent, ink);
         text.draw(cv, &time(at), r.0, middle(TEXT), TEXT, Weight::Regular, ink.dim);
-        text.draw_right(cv, &time(len), r.0 + r.2 - 2.0, middle(TEXT), TEXT, Weight::Regular, ink.dim);
+        text.draw_right(cv, &time(len), r.0 + r.2 - 8.0, middle(TEXT), TEXT, Weight::Regular, ink.dim);
     }
 }
