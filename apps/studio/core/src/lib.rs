@@ -21,6 +21,8 @@ pub mod stem;
 pub mod store;
 pub mod strip;
 pub mod voices;
+pub mod midi;
+pub mod sound;
 pub mod wav;
 
 /// The plugin's database migrations, in order: `db.migrate(MIGRATIONS)`.

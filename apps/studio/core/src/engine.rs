@@ -67,6 +67,31 @@ pub struct NoteOverride {
     /// Per-note strike velocity in 0.05–1.0; `None` uses the pattern default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub velocity: Option<f64>,
+    /// Played notes are not on the grid: how far from `step` this one starts,
+    /// in steps (-0.5 to 1).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub nudge: f64,
+    /// The exact length in steps, when it is not `length`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exact: Option<f64>,
+}
+
+impl NoteOverride {
+    /// A note as it was played: `start` and `length` in steps.
+    pub fn played(start: f64, length: f64, degree: i32, octave: i32, velocity: f64) -> NoteOverride {
+        let step = start.max(0.0).round();
+        let nudge = start.max(0.0) - step;
+        let whole = length.round().max(1.0);
+        NoteOverride {
+            step: step as u32,
+            length: whole as u32,
+            degree,
+            octave,
+            velocity: Some(velocity.clamp(0.05, 1.0)),
+            nudge: if nudge.abs() < 0.004 { 0.0 } else { nudge },
+            exact: ((length - whole).abs() > 0.004).then_some(length.max(0.05)),
+        }
+    }
 }
 
 fn default_note_length() -> u32 {
@@ -75,7 +100,7 @@ fn default_note_length() -> u32 {
 
 impl Default for NoteOverride {
     fn default() -> Self {
-        Self { step: 0, length: 1, degree: 0, octave: 0, velocity: None }
+        Self { step: 0, length: 1, degree: 0, octave: 0, velocity: None, nudge: 0.0, exact: None }
     }
 }
 
@@ -501,6 +526,8 @@ pub fn hit_velocity(note_vel: Option<f64>, step: u32, accent: f64, base: f64) ->
 /// One scheduled note before it becomes a frame offset.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct PlannedNote {
+    /// The step it belongs to, whose swing it follows.
+    pub step: u32,
     pub start: f64,
     pub end: f64,
     degree: i32,
@@ -515,7 +542,9 @@ pub(crate) struct PlannedNote {
 fn apply_midi(
     midi: &[MidiFxConfig],
     start_step: u32,
-    len_steps: u32,
+    // Off the grid by this much, and the exact length; both in steps.
+    nudge: f64,
+    len_steps: f64,
     degree: i32,
     octave: i32,
     velocity: f64,
@@ -557,8 +586,8 @@ fn apply_midi(
             return Vec::new();
         }
     }
-    let start_beat = (start_step as f64 / 4.0 + shift).max(0.0);
-    let dur = (len_steps as f64 / 4.0 * gate).clamp(0.02, steps as f64 / 4.0);
+    let start_beat = ((start_step as f64 + nudge) / 4.0 + shift).max(0.0);
+    let dur = (len_steps / 4.0 * gate).clamp(0.02, steps as f64 / 4.0);
     let end_beat = (start_beat + dur).min(steps as f64 / 4.0);
     let mut out = Vec::new();
     if ratchet > 1 {
@@ -566,31 +595,35 @@ fn apply_midi(
         for k in 0..ratchet {
             let s = start_beat + k as f64 * seg;
             let e = (s + seg * 0.85).min(end_beat.max(s + 0.01));
-            out.push(PlannedNote { start: s, end: e, degree: deg, octave: oct, velocity: vel.clamp(0.05, 1.2), pad });
+            out.push(PlannedNote { step: start_step, start: s, end: e, degree: deg, octave: oct, velocity: vel.clamp(0.05, 1.2), pad });
         }
     } else {
-        out.push(PlannedNote { start: start_beat, end: end_beat.max(start_beat + 0.02), degree: deg, octave: oct, velocity: vel.clamp(0.05, 1.2), pad });
+        out.push(PlannedNote { step: start_step, start: start_beat, end: end_beat.max(start_beat + 0.02), degree: deg, octave: oct, velocity: vel.clamp(0.05, 1.2), pad });
     }
     out
+}
+
+fn off_grid(n: &NoteOverride) -> f64 {
+    if n.nudge.is_finite() { n.nudge.clamp(-0.5, 1.0) } else { 0.0 }
 }
 
 /// Rhythm/notes → planned notes in beats for one voice.
 pub(crate) fn plan_voice(v: &VoiceConfig, steps: u32) -> Vec<PlannedNote> {
     let accent = v.accent.unwrap_or(0.0).clamp(0.0, 0.6);
-    let mut notes: Vec<(u32, u32, i32, i32, Option<f64>, usize)> = Vec::new();
+    let mut notes: Vec<(u32, f64, f64, i32, i32, Option<f64>, usize)> = Vec::new();
 
     if v.kind == "drumkit" {
         if v.notes.is_empty() {
             // A drumkit with only a rhythm string triggers pad 0 — friendlier
             // for quick AI patterns than rendering silence.
             for step in rhythm_hits(&v.rhythm, steps) {
-                notes.push((step, 1, 0, 0, None, 0));
+                notes.push((step, 0.0, 1.0, 0, 0, None, 0));
             }
         } else {
             for n in &v.notes {
                 let pad = ((n.degree % 16) + 16) % 16;
                 let start = n.step.min(steps.saturating_sub(1));
-                notes.push((start, 1, 0, 0, n.velocity, pad as usize));
+                notes.push((start, off_grid(n), 1.0, 0, 0, n.velocity, pad as usize));
             }
         }
     } else {
@@ -598,20 +631,20 @@ pub(crate) fn plan_voice(v: &VoiceConfig, steps: u32) -> Vec<PlannedNote> {
         let melodic = voices::is_melodic(&v.kind) || v.kind == "grid";
         if melodic && !v.notes.is_empty() {
             for n in &v.notes {
-                notes.push((n.step.min(steps.saturating_sub(1)), n.length.max(1), n.degree, n.octave, n.velocity, 0));
+                notes.push((n.step.min(steps.saturating_sub(1)), off_grid(n), n.exact.filter(|l| *l > 0.0).unwrap_or(n.length.max(1) as f64), n.degree, n.octave, n.velocity, 0));
             }
         } else {
             for step in rhythm_hits(&v.rhythm, steps) {
-                notes.push((step, 1, v.degree, v.octave, None, 0));
+                notes.push((step, 0.0, 1.0, v.degree, v.octave, None, 0));
             }
         }
     }
 
     let mut out = Vec::new();
-    for (start, len, degree, octave, note_vel, pad) in notes {
+    for (start, nudge, len, degree, octave, note_vel, pad) in notes {
         let base = if v.kind == "drumkit" { 0.85 } else if voices::is_drum(&v.kind) { 0.85 } else { 0.75 };
         let vel = hit_velocity(note_vel, start, accent, base);
-        out.extend(apply_midi(&v.midi, start, len, degree, octave, vel, steps, pad));
+        out.extend(apply_midi(&v.midi, start, nudge, len, degree, octave, vel, steps, pad));
     }
     // Swing shifts every odd 16th later (all voices share the groove).
     out
@@ -653,13 +686,13 @@ pub fn envelope_at(points: &[AutomationPoint], beat: f64, fallback: f64) -> f64 
 
 /// A note scheduled at an absolute frame (relative to the clip start).
 #[derive(Debug, Clone, Copy)]
-struct Ev {
-    at: usize,
+pub(crate) struct Ev {
+    pub at: usize,
     id: u64,
-    on: bool,
-    freq: f64,
-    vel: f64,
-    pad: usize,
+    pub on: bool,
+    pub freq: f64,
+    pub vel: f64,
+    pub pad: usize,
 }
 
 enum Instrument {
@@ -1146,7 +1179,7 @@ fn build_events(cfg: &TrackConfig, sr: f64, bpm: f64, clip_beats: f64, looped: b
         for pass in 0..passes {
             let offset = pass as f64 * loop_beats - start_at;
             for (ni, note) in planned.iter().enumerate() {
-                let swing = swing_offset_beats((note.start * 4.0).floor().max(0.0) as u32, cfg.swing);
+                let swing = swing_offset_beats(note.step, cfg.swing);
                 let on_beat = offset + note.start + swing;
                 if on_beat < -1e-9 {
                     continue; // starts before the clip's window into the pattern
@@ -1169,6 +1202,11 @@ fn build_events(cfg: &TrackConfig, sr: f64, bpm: f64, clip_beats: f64, looped: b
         out.push(evs);
     }
     out
+}
+
+/// The notes of a pattern as its clip plays them, for who writes them down.
+pub(crate) fn note_events(cfg: &TrackConfig, sr: f64, bpm: f64, clip_beats: f64, looped: bool, offset_beats: f64) -> Vec<Vec<Ev>> {
+    build_events(cfg, sr, bpm, clip_beats, looped, offset_beats)
 }
 
 /// Longest tail rendered past a clip's end (releases, insert reverbs).
@@ -1457,6 +1495,10 @@ pub fn encode_rendered(p: &PlanarRender, bits: u16) -> Rendered {
     }
 }
 
+pub fn pattern_bits(p: &TrackConfig) -> u16 {
+    output_bits(&p.fx)
+}
+
 pub fn arrangement_bits(a: &Arrangement) -> u16 {
     output_bits(&a.fx)
 }
@@ -1720,8 +1762,8 @@ impl Default for Arrangement {
 
 /// Engine limits for arrangements.
 pub const MAX_TRACKS: usize = 32;
-pub const MAX_CLIPS: usize = 256;
-pub const MAX_BEATS: f64 = 1024.0;
+pub const MAX_CLIPS: usize = 1024;
+pub const MAX_BEATS: f64 = 4096.0;
 
 /// Parse an arrangement from JSON (clamped and validated).
 pub fn parse_arrangement(value: &serde_json::Value) -> Result<Arrangement, String> {
@@ -1917,7 +1959,7 @@ mod tests {
             fx("transpose", "steps", 3.0),
             fx("velocity", "amount", 0.5),
         ];
-        let notes = apply_midi(&chain, 4, 4, 0, 0, 0.8, 16, 0);
+        let notes = apply_midi(&chain, 4, 0.0, 4.0, 0, 0, 0.8, 16, 0);
         assert_eq!(notes.len(), 2, "ratchet set before humanize must still split the note");
         for n in &notes {
             assert_eq!(n.degree, 3, "transpose after humanize must apply");
@@ -1929,6 +1971,6 @@ mod tests {
 
         // Probability 0 before humanize still drops the note.
         let drop = vec![fx("probability", "amount", 0.0), fx("humanize", "amount", 1.0)];
-        assert!(apply_midi(&drop, 4, 1, 0, 0, 0.8, 16, 0).is_empty());
+        assert!(apply_midi(&drop, 4, 0.0, 1.0, 0, 0, 0.8, 16, 0).is_empty());
     }
 }

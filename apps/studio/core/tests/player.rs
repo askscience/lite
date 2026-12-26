@@ -87,7 +87,7 @@ fn plays_follows_edits_and_sleeps() {
     assert!((dp / 44_100.0 - dt).abs() < 0.12, "{:.3} s of music in {dt:.3} s", dp / 44_100.0);
     // Another note: the clip is rebuilt while it plays.
     let mut b = a.clone();
-    b.clips[0].pattern.voices[0].notes[0] = NoteOverride { step: 0, length: 14, degree: 7, octave: 0, velocity: None };
+    b.clips[0].pattern.voices[0].notes[0] = NoteOverride { step: 0, length: 14, degree: 7, octave: 0, velocity: None, ..NoteOverride::default() };
     p.sync(&b);
     let e5 = 440.0 * 2f64.powf(7.0 / 12.0);
     wait("the edit", 30, || recent(&wav, e5) > 0.3);

@@ -39,6 +39,7 @@ pub fn ext_for_mime(mime: &str) -> Option<&'static str> {
         "audio/ogg" | "application/ogg" | "audio/vorbis" | "audio/x-ogg" => "ogg",
         "audio/flac" | "audio/x-flac" => "flac",
         "audio/wav" | "audio/x-wav" | "audio/wave" => "wav",
+        "audio/aiff" | "audio/x-aiff" => "aiff",
         _ => return None,
     })
 }
@@ -137,6 +138,24 @@ impl Decoder {
     /// Decodes the next packet onto `out` (stereo, `vol` applied). False at
     /// the end of the stream.
     pub fn next(&mut self, out: &mut Vec<i16>, vol: f32) -> Result<bool, String> {
+        self.packet(|buf, skip| convert(buf, skip, vol, out))
+    }
+
+    /// The same for who works on the sound: the next packet as it is, one list
+    /// a channel (the first two at most), nothing rounded or clipped.
+    pub fn next_float(&mut self, out: &mut Vec<Vec<f32>>) -> Result<bool, String> {
+        self.packet(|buf, skip| {
+            let mut whole = buf.make_equivalent::<f32>();
+            buf.convert(&mut whole);
+            let n = whole.spec().channels.count().min(2);
+            out.resize_with(out.len().max(n), Vec::new);
+            for (c, to) in out.iter_mut().enumerate().filter(|_| n > 0) {
+                to.extend_from_slice(whole.chan(c.min(n - 1)).get(skip..).unwrap_or(&[]));
+            }
+        })
+    }
+
+    fn packet(&mut self, mut take: impl FnMut(&AudioBufferRef, usize)) -> Result<bool, String> {
         let mut errors = 0;
         loop {
             let packet = match self.format.next_packet() {
@@ -167,7 +186,7 @@ impl Decoder {
                         skip = to.saturating_sub(ts) as usize;
                         self.skip_to = None;
                     }
-                    convert(&buf, skip, vol, out);
+                    take(&buf, skip);
                     return Ok(true);
                 }
                 Err(Error::DecodeError(_)) => {

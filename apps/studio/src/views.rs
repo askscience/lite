@@ -1407,7 +1407,9 @@ impl Studio {
                     for (i, e) in f.iter().enumerate().filter(|(_, e)| hit(&e.name)) {
                         let playing = self.previewing == Preview::File(e.path.clone());
                         let sub = format!("{} \u{b7} {}", crate::actions::size(e.bytes), if e.generated() { t("plugin.studio.library.aiTag") } else { e.path.rsplit_once('/').map_or("", |p| p.0) });
-                        row(b, y, Entry::Audio(i), e.name.trim_end_matches(".wav").into(), sub, Some("ui/music"), None, playing, &[(if playing { "ui/stop" } else { "ui/play" }, playing), ("ui/plus", false)]);
+                        let play = (if playing { "ui/stop" } else { "ui/play" }, playing);
+                        let tools: &[_] = if e.midi() { &[("ui/plus", false)] } else { &[play, ("ui/plus", false)] };
+                        row(b, y, Entry::Audio(i), lite_studio_core::sound::stem(&e.name).into(), sub, Some(if e.midi() { "ui/keyboard" } else { "ui/music" }), None, playing, tools);
                     }
                 }
             },

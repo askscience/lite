@@ -1,4 +1,4 @@
-//! Audio clip sources: imported/AI-generated WAV files placed on audio tracks.
+//! Audio clip sources: imported/AI-generated sound files placed on audio tracks.
 //!
 //! * Files are referenced by a path **relative to the user's Files home**
 //!   (e.g. `Music/Generated/night-drive-20261101.wav`), resolved and sandboxed
@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::SystemTime;
 
-use crate::wav::{decode_wav, Decoded};
+use crate::wav::Decoded;
 
 /// Largest file the importer reads (≈ 20 min of 48 kHz/24-bit stereo).
 pub const MAX_FILE_BYTES: u64 = 400 * 1024 * 1024;
@@ -31,7 +31,7 @@ pub trait AudioResolver: Send + Sync {
 }
 
 /// A resolver rooted at a home directory: `src` must be relative, without
-/// `..` components, and end in `.wav`.
+/// `..` components, and name a sound file.
 #[derive(Clone)]
 pub struct HomeResolver {
     pub home: PathBuf,
@@ -67,8 +67,8 @@ pub fn safe_join(home: &Path, src: &str) -> Result<PathBuf, String> {
             _ => return Err(format!("invalid audio path `{src}`")),
         }
     }
-    if !s.to_ascii_lowercase().ends_with(".wav") {
-        return Err(format!("`{src}` is not a .wav file (WAV is the supported import format)"));
+    if !crate::sound::reads(s) {
+        return Err(format!("`{src}` is not a sound file Studio reads ({})", crate::sound::READS.join(", ")));
     }
     Ok(home.join(rel))
 }
@@ -131,16 +131,13 @@ fn key_for(path: &Path, rate: u32) -> Result<Key, String> {
     Ok(Key { path: path.to_path_buf(), len: meta.len(), mtime: meta.modified().ok(), rate })
 }
 
-/// Decode a WAV file at its own rate (cached), keeping at most two channels.
+/// Decode a sound file at its own rate (cached), keeping at most two channels.
 pub fn load(path: &Path) -> Result<Arc<Decoded>, String> {
     let k = key_for(path, 0)?;
     if let Some(d) = cache_get(&k) {
         return Ok(d);
     }
-    let bytes = std::fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-    let mut d = decode_wav(&bytes)?;
-    d.channels.truncate(2);
-    let d = Arc::new(d);
+    let d = Arc::new(crate::sound::read(path)?);
     cache_put(k, d.clone());
     Ok(d)
 }
@@ -307,7 +304,8 @@ mod tests {
         assert!(safe_join(home, "Music/Generated/a.wav").is_ok());
         assert!(safe_join(home, "../etc/passwd.wav").is_err());
         assert!(safe_join(home, "Music/../../x.wav").is_err());
-        assert!(safe_join(home, "Music/a.mp3").is_err());
+        assert!(safe_join(home, "Music/a.mp3").is_ok());
+        assert!(safe_join(home, "Music/a.txt").is_err());
         assert_eq!(safe_join(home, "/Music/a.wav").unwrap(), PathBuf::from("/home/u/Music/a.wav"));
     }
 

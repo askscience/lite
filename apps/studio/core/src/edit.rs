@@ -126,9 +126,9 @@ pub fn default_pattern(i: usize, with_pad: bool) -> TrackConfig {
 pub fn audition(p: &TrackConfig, v: &VoiceConfig, degree: i32, octave: i32, pad: usize) -> TrackConfig {
     let mut one = VoiceConfig { midi: Vec::new(), accent: Some(0.0), level: Some(0.8), pan: Some(0.0), rhythm: String::new(), notes: Vec::new(), ..v.clone() };
     if v.kind == "drumkit" {
-        one.notes = vec![NoteOverride { step: 0, length: 1, degree: pad as i32, octave: 0, velocity: Some(0.9) }];
+        one.notes = vec![NoteOverride { step: 0, length: 1, degree: pad as i32, octave: 0, velocity: Some(0.9), ..NoteOverride::default() }];
     } else if is_melodic(&v.kind) {
-        one.notes = vec![NoteOverride { step: 0, length: 4, degree, octave, velocity: Some(0.85) }];
+        one.notes = vec![NoteOverride { step: 0, length: 4, degree, octave, velocity: Some(0.85), ..NoteOverride::default() }];
         one.rhythm = "x...".into();
         (one.degree, one.octave) = (degree, octave);
     } else {
@@ -183,7 +183,7 @@ pub fn toggle_step(v: &mut VoiceConfig, step: u32, steps: u32) -> bool {
                 false
             }
             None => {
-                v.notes.push(NoteOverride { step, length: 1, degree: v.degree, octave: v.octave, velocity: None });
+                v.notes.push(NoteOverride { step, length: 1, degree: v.degree, octave: v.octave, velocity: None, ..NoteOverride::default() });
                 true
             }
         };
@@ -202,7 +202,7 @@ pub fn toggle_step(v: &mut VoiceConfig, step: u32, steps: u32) -> bool {
 /// that editing one keeps the others.
 pub fn own_notes(v: &mut VoiceConfig, steps: u32) {
     if v.notes.is_empty() && is_melodic(&v.kind) {
-        v.notes = rhythm_hits(&v.rhythm, steps).into_iter().map(|step| NoteOverride { step, length: 1, degree: v.degree, octave: v.octave, velocity: None }).collect();
+        v.notes = rhythm_hits(&v.rhythm, steps).into_iter().map(|step| NoteOverride { step, length: 1, degree: v.degree, octave: v.octave, velocity: None, ..NoteOverride::default() }).collect();
     }
 }
 
@@ -218,7 +218,7 @@ pub fn toggle_pad(v: &mut VoiceConfig, pad: usize, step: u32) -> bool {
             false
         }
         None => {
-            v.notes.push(NoteOverride { step, length: 1, degree: pad as i32, octave: 0, velocity: None });
+            v.notes.push(NoteOverride { step, length: 1, degree: pad as i32, octave: 0, velocity: None, ..NoteOverride::default() });
             true
         }
     }

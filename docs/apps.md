@@ -1402,7 +1402,8 @@ lite-recorder --widgets | --mcp
 A music studio, LiteAura's Studio plugin: an arranger with automation, a clip
 launcher, a step grid and a piano roll, 27 instruments, a drum kit of 16 pads,
 SynthMe (an instrument builder), WaveMe (modular patches), a mixer with
-inserts, sends and a master, WAV export to `~/Music/Studio`, and AI songs
+inserts, sends and a master, audio files of every common kind and MIDI files
+read and written (exports go to `~/Music/Studio`), and AI songs
 written by whoever the user chooses ([ai.md](ai.md#music)): nobody at first. LiteAura renders
 on its server and plays the result in the browser; here a real-time engine in
 Rust plays the same instruments and effects the export is rendered with,

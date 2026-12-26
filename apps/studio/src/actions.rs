@@ -4,6 +4,7 @@
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
+use lite_studio_core::{midi, sound};
 use lite_studio_core::edit::{self, Launcher};
 use lite_studio_core::engine::{self, EffectConfig, MacroAssignment, MacroConfig, TrackConfig, VoiceConfig};
 use lite_studio_core::live::Deck;
@@ -543,7 +544,10 @@ impl Studio {
                     self.busy_export = false;
                     match r {
                         Ok((path, lufs)) => {
-                            let msg = i18n::tf("plugin.studio.toast.exported", &[("path", &path), ("lufs", &format!("{lufs:.1}"))]);
+                            // Notes have no loudness.
+                            let said = t("plugin.studio.toast.exported");
+                            let said = if lufs.is_none() { said.split_once(" \u{b7} ").map_or(said, |s| s.0) } else { said };
+                            let msg = said.replace("{path}", &path).replace("{lufs}", &format!("{:.1}", lufs.unwrap_or(0.0)));
                             self.say(cx, msg, false);
                             if self.files.is_some() {
                                 self.worker.send(Work::Library);
@@ -551,6 +555,14 @@ impl Studio {
                             self.tell_widgets();
                         }
                         Err(e) => self.say(cx, e, true),
+                    }
+                }
+                Done::Brought(files, at) => {
+                    for f in files {
+                        match f {
+                            Ok(path) => self.add_file(cx, &path, at),
+                            Err(e) => self.say(cx, e, true),
+                        }
                     }
                 }
                 Done::PatternSaved(r) => match r {
@@ -1131,19 +1143,11 @@ impl Studio {
             (Entry::Audio(i), a) => {
                 let Some(f) = self.files.as_ref().and_then(|f| f.get(i)).cloned() else { return };
                 match a {
-                    Some(1) => {
+                    _ if f.midi() || a == Some(1) => {
                         let start = if self.player.is_playing() { self.shown.head.map_or(0.0, |x| self.scale.beat(x).floor()) } else { self.start_beat };
-                        let name = f.name.trim_end_matches(".wav").to_string();
-                        let i = edit::add_audio(&mut self.arr, &f.path, &name, start, None);
-                        self.sel = Sel::Arr(i);
-                        self.views[V::Detail as usize].sy.jump(0.0);
-                        if !self.shows_arranger() {
-                            self.body = Body::Arranger;
-                        }
                         // The new track is not left under the browser.
                         self.close_browser(cx);
-                        self.changed(cx);
-                        self.say(cx, i18n::tf("plugin.studio.toast.audioAdded", &[("name", &name)]), false);
+                        self.add_file(cx, &f.path, start);
                     }
                     _ => {
                         let same = self.previewing == Preview::File(f.path.clone());
@@ -1911,6 +1915,43 @@ impl Studio {
         }
     }
 
+    /// A sound on a new track, or a MIDI file's notes on one each. `path` is
+    /// under the home folder.
+    pub fn add_file(&mut self, cx: &mut Cx<Self>, path: &str, start: f64) {
+        let file = path.rsplit('/').next().unwrap_or(path);
+        let name = sound::stem(file).to_string();
+        let first = if midi::is_midi(file) {
+            let first = self.arr.clips.len();
+            let put = std::fs::read(crate::home().join(path)).map_err(|e| e.to_string()).and_then(|b| midi::put_in(&mut self.arr, &b, start));
+            if let Err(e) = put {
+                return self.say(cx, format!("{file}: {e}"), true);
+            }
+            first
+        } else {
+            edit::add_audio(&mut self.arr, path, &name, start, None)
+        };
+        self.sel = Sel::Arr(first);
+        self.voice = 0;
+        self.views[V::Detail as usize].sy.jump(0.0);
+        if !self.shows_arranger() {
+            self.body = Body::Arranger;
+        }
+        self.changed(cx);
+        self.say(cx, i18n::tf("plugin.studio.toast.audioAdded", &[("name", &name)]), false);
+    }
+
+    /// Files let go over the window, at a place of the arranger or the start.
+    pub fn take_files(&mut self, files: Vec<std::path::PathBuf>, at: (f32, f32)) {
+        let files: Vec<_> = files.into_iter().filter(|f| f.is_file() && f.file_name().is_some_and(|n| sound::reads(&n.to_string_lossy()) || midi::is_midi(&n.to_string_lossy()))).collect();
+        if files.is_empty() {
+            return;
+        }
+        let a = self.view(V::Arr).area;
+        let over = self.shows_arranger() && at.0 >= a.0 && at.0 < a.0 + a.2 && at.1 >= a.1 && at.1 < a.1 + a.3;
+        let beat = if over { self.arranger_at(at.0, at.1).0.floor() } else { self.start_beat };
+        self.worker.send(Work::BringIn(files, beat));
+    }
+
     pub fn export(&mut self, cx: &mut Cx<Self>) {
         if self.busy_export {
             return;
@@ -1918,7 +1959,7 @@ impl Studio {
         if self.body == Body::Launcher {
             if let Some(p) = self.pattern().cloned() {
                 self.busy_export = true;
-                self.worker.send(Work::ExportPattern(p));
+                self.worker.send(Work::ExportPattern(p, self.format));
                 return self.relayout(cx);
             }
         }
@@ -1926,7 +1967,7 @@ impl Studio {
             return self.say(cx, t("plugin.studio.toast.needTrackAndClip"), true);
         }
         self.busy_export = true;
-        self.worker.send(Work::Export(std::sync::Arc::new(self.arr.clone())));
+        self.worker.send(Work::Export(std::sync::Arc::new(self.arr.clone()), self.format));
         self.say(cx, t("plugin.studio.status.rendering"), false);
         self.relayout(cx);
     }

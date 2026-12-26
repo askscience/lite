@@ -393,6 +393,8 @@ pub struct Studio {
     measured: u64,
     measure_at: Option<Instant>,
     pub busy_export: bool,
+    /// What the last export was written as.
+    pub format: lite_studio_core::sound::Format,
     /// When the load was last written.
     load_at: Instant,
 
@@ -630,6 +632,20 @@ impl App for Studio {
         self.editing.is_some() || self.prompt.is_some() || self.search.focused || self.songs.focus.is_some()
     }
 
+    fn takes_drops(&self) -> bool {
+        true
+    }
+
+    fn drag_over(&mut self, _cx: &mut Cx<Self>, _id: Id, at: Option<(f32, f32)>, picture: bool) -> bool {
+        at.is_some() && !picture && self.prompt.is_none()
+    }
+
+    fn dropped(&mut self, _cx: &mut Cx<Self>, _id: Id, at: (f32, f32), what: lite_ui::dnd::Dropped) {
+        if let lite_ui::dnd::Dropped::Files(f) = what {
+            self.take_files(f, at);
+        }
+    }
+
     fn message(&mut self, cx: &mut Cx<Self>, msg: &str) {
         self.command(cx, msg);
     }
@@ -805,6 +821,7 @@ fn main() {
             measured: 0,
             measure_at: None,
             busy_export: false,
+            format: Default::default(),
             load_at: Instant::now(),
             body: Body::Arranger,
             page: Page::Editor,

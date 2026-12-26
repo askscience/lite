@@ -1,7 +1,7 @@
 # lite-studio
 
 A music studio: patterns on steps or on a piano roll, 27 instruments, modular patches, songs on
-a timeline or as loops, a mixer, a master, WAV export and AI songs written by whoever the user
+a timeline or as loops, a mixer, a master, audio and MIDI in and out, and AI songs written by whoever the user
 chooses. A real-time engine in Rust plays what the export is rendered with.
 
 Part of the Lite shell; it runs on its own and can be packaged on its own.
@@ -45,8 +45,16 @@ pane stack.
 - **Mixer**: inserts, sends, faders in dB, reverb and delay returns, the
   master with its loudness target.
 - **SynthMe** builds an instrument, **WaveMe** a patch of modules and cables.
-- **Browser**: projects, WAV files under `~/Music`, patterns, instruments,
-  effects, presets. Export writes to `~/Music/Studio`.
+- **Browser**: projects, audio and MIDI files under `~/Music`, patterns,
+  instruments, effects, presets.
+- **In**: WAV, AIFF, FLAC, MP3, OGG, Opus and M4A become a clip of audio, a
+  MIDI file becomes tracks with their notes, instruments, drums and pedal. From
+  the browser, or dropped on the arranger; a file from outside `~/Music` is
+  copied to `~/Music/Studio/Imported`. A MIDI note keeps its own time and
+  length, off the grid too; into an empty project the file brings its tempo.
+- **Out**: the export button asks for the format: WAV, FLAC, MP3, Ogg Vorbis,
+  Opus or MIDI, into `~/Music/Studio`. Ctrl+Shift+E uses the last one. FLAC, WAV and
+  MIDI are written in Rust; MP3, Ogg and Opus are shown when ffmpeg is there.
 
 A project with a name saves itself 3 seconds after the last edit. Undo
 (Ctrl+Z) and redo (Ctrl+Shift+Z) keep 100 steps, the assistant's changes among
@@ -103,7 +111,7 @@ projects.
 - `~/.local/share/lite/studio/launcher.json`: the launcher.
 - `~/.local/share/lite/studio/soundfonts/*.sf2`: SoundFonts for `sfkit`.
 - `~/.local/share/lite/studio/songs/*.json`: AI songs under way (0600, no key).
-- `~/Music/Studio/*.wav`: exports. `~/Music/Generated/*.wav`: AI songs.
+- `~/Music/Studio/*`: exports, `Imported/` in it: files brought in from outside `~/Music`. `~/Music/Generated/*.wav`: AI songs.
 
 ## Messages
 
@@ -141,6 +149,7 @@ LiteAura renders on its server and the browser mixes the finished stems. Here
 | `live` | the same parts driven by commands: play, seek, loop, swap a clip, turn a knob |
 | `stem` | clips and tracks rendered ahead, their files, the threads that render them |
 | `ahead` | how much is rendered ahead, from what playback costs |
+| `sound`, `midi` | the files read and written |
 | `dj` | the live effects of the launcher and its master |
 | `rt::Player` | the threads around `live` and what the window sees |
 

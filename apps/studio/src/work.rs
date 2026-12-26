@@ -11,6 +11,7 @@ use lite_studio_core::audio::HomeResolver;
 use lite_studio_core::engine::{self, Arrangement, TrackConfig};
 use lite_studio_core::files::{self, AudioInfo, Entry};
 use lite_studio_core::mix::{self, MixOptions, TrackReport};
+use lite_studio_core::sound::Format;
 use lite_studio_core::store;
 
 pub enum Work {
@@ -19,8 +20,10 @@ pub enum Work {
     /// Loudness of a mix, and the trim its target asks for. The number names
     /// the version of the project it is for.
     Measure(Arc<Arrangement>, u64),
-    Export(Arc<Arrangement>),
-    ExportPattern(TrackConfig),
+    Export(Arc<Arrangement>, Format),
+    ExportPattern(TrackConfig, Format),
+    /// Files let go over the window: where a project finds them.
+    BringIn(Vec<PathBuf>, f64),
     SavePattern(TrackConfig),
 }
 
@@ -37,8 +40,9 @@ pub enum Done {
     Info(String, Result<AudioInfo, String>),
     Library(Vec<Entry>),
     Measured(u64, Result<Measure, String>),
-    /// Path and loudness.
-    Exported(Result<(String, f64), String>),
+    /// Path, and loudness when it is a sound.
+    Exported(Result<(String, Option<f64>), String>),
+    Brought(Vec<Result<String, String>>, f64),
     PatternSaved(Result<String, String>),
 }
 
@@ -110,8 +114,10 @@ fn run(w: Work, home: &std::path::Path) -> Done {
         }
         Work::Library => Done::Library(files::library(home)),
         Work::Measure(a, v) => Done::Measured(v, measure(&a, home)),
-        Work::Export(a) => Done::Exported(files::export_to_home(&a, home, None, None).map(|v| (v["path"].as_str().unwrap_or("").to_string(), v["lufs"].as_f64().unwrap_or(0.0)))),
-        Work::ExportPattern(p) => Done::Exported(engine::render_track(&p).and_then(|r| Ok((files::save_wav(home, &p.title, &r.wav)?, r.lufs)))),
+        Work::Export(a, f) => Done::Exported(files::export_to_home(&a, home, None, None, f).map(exported)),
+        Work::ExportPattern(p, Format::Midi) => Done::Exported(files::export_to_home(&engine::pattern_arrangement(&p), home, Some(&p.title), None, Format::Midi).map(exported)),
+        Work::ExportPattern(p, f) => Done::Exported(engine::render_planar_track(&p).and_then(|r| files::export_render(&r, home, &p.title, engine::pattern_bits(&p), f)).map(exported)),
+        Work::BringIn(v, at) => Done::Brought(v.iter().map(|p| files::bring_in(home, p)).collect(), at),
         Work::SavePattern(p) => Done::PatternSaved((|| {
             let r = engine::render_track(&p)?;
             let db = crate::open_db().ok_or("the database cannot be opened")?;
@@ -120,6 +126,10 @@ fn run(w: Work, home: &std::path::Path) -> Done {
             Ok(title.to_string())
         })()),
     }
+}
+
+fn exported(v: serde_json::Value) -> (String, Option<f64>) {
+    (v["path"].as_str().unwrap_or("").to_string(), v["lufs"].as_f64())
 }
 
 fn measure(a: &Arrangement, home: &std::path::Path) -> Result<Measure, String> {

@@ -6,6 +6,7 @@
 
 use lite_compat::Db;
 use lite_mcp::{Args, ServerInfo, Tool, ToolError};
+use lite_studio_core::sound::Format;
 use lite_studio_core::engine::{self, Arrangement, TrackConfig};
 use lite_studio_core::{catalog, edit, files, store};
 use serde_json::{json, Value};
@@ -283,14 +284,15 @@ pub fn tools() -> Vec<Tool> {
         .read_only(),
         Tool::new("studio_export", export)
             .title("Export a song")
-            .description("Master an arrangement and save it as a WAV under Music/Studio/. Returns its path, lufs, peak and duration_ms.")
+            .description("Master an arrangement and save it under Music/Studio/ as WAV (default), FLAC, MP3, Ogg or Opus, or its notes as a MIDI file. Returns its path and, for a sound, lufs, peak and duration_ms.")
             .aliases(&["export_song", "studio_bounce", "studio_arrangement_export"])
             .schema(json!({
                 "type": "object",
                 "properties": {
                     "arrangement_id": { "type": "string", "description": ARR },
                     "name": { "type": "string" },
-                    "bits": { "type": "integer", "enum": [16, 24] }
+                    "format": { "type": "string", "enum": ["wav", "flac", "mp3", "ogg", "opus", "mid"] },
+                    "bits": { "type": "integer", "enum": [16, 24], "description": "WAV and FLAC." }
                 }
             })),
         Tool::new("studio_audio_info", |a| match a.param_str("path") {
@@ -301,13 +303,13 @@ pub fn tools() -> Vec<Tool> {
             None => Ok(json!({ "files": files::library(&home()).iter().take(40).map(|e| e.json()).collect::<Vec<_>>() })),
         })
         .title("Audio file facts")
-        .description("A WAV file's duration, tempo (bpm, may be null) and loudness. Without path: the WAV files under Music/, newest first.")
+        .description("A sound file's duration, tempo (bpm, may be null) and loudness. Without path: the sound and MIDI files under Music/, newest first.")
         .aliases(&["audio_info", "song_tempo"])
         .schema(json!({ "type": "object", "properties": { "path": { "type": "string", "description": "Relative to the home folder: Music/song.wav." } } }))
         .read_only(),
         Tool::new("studio_import_audio", import_audio)
             .title("Place an audio file")
-            .description("Put a WAV on a new audio track of an arrangement (the most recent, or a new one with create).")
+            .description("Put a sound file (WAV, FLAC, MP3, Ogg, Opus, M4A, AIFF) on a new audio track of an arrangement (the most recent, or a new one with create). A MIDI file becomes tracks of notes, one for each instrument.")
             .aliases(&["import_song", "add_audio_track", "studio_add_song"])
             .schema(json!({
                 "type": "object",
@@ -592,18 +594,48 @@ fn apply_op(v: &mut Value, op: &Value) -> Result<String, ToolError> {
 fn export(a: &Value) -> Result<Value, ToolError> {
     let (id, v) = load(&db()?, a)?;
     let arr = engine::parse_arrangement(&v).map_err(ToolError::new)?;
-    let mut out = files::export_to_home(&arr, &home(), a.param_str("name").as_deref(), a.param_u32("bits").map(|b| b as u16)).map_err(ToolError::new)?;
+    let format = match a.param_str("format") {
+        Some(f) => Format::from_ext(&f).ok_or_else(|| ToolError::new(format!("unknown format `{f}`")))?,
+        None => Format::Wav,
+    };
+    let mut out = files::export_to_home(&arr, &home(), a.param_str("name").as_deref(), a.param_u32("bits").map(|b| b as u16), format).map_err(ToolError::new)?;
     out["id"] = json!(id);
     tell("refresh");
     Ok(out)
 }
 
+fn import_midi(a: &Value, path: &str) -> Result<Value, ToolError> {
+    let rel = std::path::Path::new(path);
+    if !rel.components().all(|c| matches!(c, std::path::Component::Normal(_))) {
+        return Err(ToolError::new("path must be relative to the home folder"));
+    }
+    let bytes = std::fs::read(home().join(rel)).map_err(|e| ToolError::new(format!("{path}: {e}")))?;
+    let name = lite_studio_core::sound::stem(path.rsplit('/').next().unwrap_or(path)).to_string();
+    let db = db()?;
+    let create = a.param_bool("create").unwrap_or(false);
+    let (id, mut arr) = if create {
+        (store::new_id(), lite_studio_core::edit::blank(&name))
+    } else {
+        let (id, v) = load(&db, a)?;
+        (id, engine::parse_arrangement(&v).map_err(ToolError::new)?)
+    };
+    let tracks = lite_studio_core::midi::put_in(&mut arr, &bytes, a.param_f64("start_beat").unwrap_or(0.0).max(0.0)).map_err(ToolError::new)?;
+    if create {
+        store::insert_arrangement(&db, &id, USER, &name, &arr)?;
+    }
+    let arr = save(&db, &id, &serde_json::to_value(&arr).map_err(|e| ToolError::new(e.to_string()))?)?;
+    Ok(json!({ "id": id, "arrangement_id": id, "title": arr.title, "path": path, "tracks_added": tracks, "project_bpm": arr.bpm, "length_beats": arr.length_beats }))
+}
+
 fn import_audio(a: &Value) -> Result<Value, ToolError> {
     let path = a.param_str("path").ok_or_else(|| ToolError::new("path required (relative to the home folder, e.g. Music/song.wav)"))?;
     let path = path.trim().trim_start_matches("~/").to_string();
+    if lite_studio_core::midi::is_midi(&path) {
+        return import_midi(a, &path);
+    }
     let info = files::audio_info(&home(), &path, 16).map_err(ToolError::new)?;
     let stem = path.rsplit('/').next().unwrap_or("Audio");
-    let name = a.param_str("track_name").unwrap_or_else(|| stem.strip_suffix(".wav").unwrap_or(stem).to_string());
+    let name = a.param_str("track_name").unwrap_or_else(|| lite_studio_core::sound::stem(stem).to_string());
     let create = a.param_bool("create").unwrap_or(false);
     let db = db()?;
     let (id, mut value) = if create {

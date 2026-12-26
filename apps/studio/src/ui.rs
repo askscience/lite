@@ -87,6 +87,8 @@ pub enum S {
     AddMyMidi,
     AddMyFx,
     SongLength,
+    /// What an export is written as; choosing exports.
+    Export,
 }
 
 /// A line of text that can be edited in place.

@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 
+use lite_studio_core::sound::Format;
 use lite_studio_core::edit::{self, kind_label};
 use lite_studio_core::engine::{EffectConfig, MidiFxConfig, TUNINGS};
 use lite_studio_core::voices::{self, ParamDef};
@@ -402,6 +403,7 @@ impl Studio {
             S::Loudness => TARGETS.iter().map(|n| if *n == 0 { t("plugin.studio.mixer.loudnessOff") } else { format!("\u{2212}{} LUFS", -n) }).collect(),
             S::MyFilter => ["lowpass", "highpass", "bandpass"].iter().map(|k| i18n::tn("plugin.studio.filter", k).to_string()).collect(),
             S::MyMidiKind(_) | S::AddMyMidi => midi(),
+            S::Export => Format::here().iter().map(|f| f.label().to_string()).collect(),
         }
     }
 
@@ -431,6 +433,7 @@ impl Studio {
                 edit::automatable(&self.arr, t as usize).iter().position(|a| a.path == path)
             }
             S::Connect(_) => None,
+            S::Export => Format::here().iter().position(|f| *f == self.format),
             S::GateRate(t) => GATES.iter().position(|g| g.0 == self.dj_value(t, Dj::GateRate)),
             S::Quant => Some(self.quant),
             S::RiserBars => Some(self.riser_bars),
@@ -479,6 +482,11 @@ impl Studio {
     pub fn choose(&mut self, s: S, i: usize) -> bool {
         let effect = |i: usize| fx::EFFECT_KINDS.get(i).map(|k| EffectConfig { kind: k.to_string(), params: fx::defaults(k), bypass: false });
         match s {
+            S::Export => {
+                let Some(f) = Format::here().get(i).copied() else { return false };
+                self.format = f;
+                return false;
+            }
             S::Steps => {
                 let Some(n) = STEPS.get(i).copied() else { return false };
                 self.with_pattern(|p| edit::set_steps(p, n));

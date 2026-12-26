@@ -11,6 +11,9 @@ path = "src/lib.rs"
 
 [dependencies]
 libc = "0.2"
+# FLAC written in Rust, as lite-recorder does; MIDI files.
+flacenc = { version = "0.5", default-features = false }
+midly = { version = "0.5", default-features = false, features = ["std", "alloc"] }
 lite-audio = { path = "../../../audio", version = "0.1.1" }
 rustysynth = "1.3"
 serde = { version = "1", features = ["derive"] }

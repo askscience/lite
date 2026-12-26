@@ -209,7 +209,7 @@ impl Widgets {
             wui::empty(cv, &mut self.text, e, ic_studio, i18n::t("plugin.studio.widget.empty"), Some(open), hover == Some(Hit::Open));
         }
         if let (Some(r), Some(e)) = (self.surfs[i].render, &self.last) {
-            let name = e.name.trim_end_matches(".wav");
+            let name = lite_studio_core::sound::stem(&e.name);
             let moved = self.playing || self.position > 0.0;
             let time = length(if moved { self.position } else { self.length });
             if wide {

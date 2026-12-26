@@ -435,13 +435,12 @@ impl Studio {
             }
             Hit::Select(s) => {
                 let Some(r) = self.hit_rect(h) else { return };
-                let items = self.options(s);
-                if items.is_empty() {
-                    return;
-                }
-                let m = Menu::open(&*self.text.borrow(), &items, self.chosen(s), r, (self.w, self.h));
-                self.select = Some((s, m));
-                cx.mark(self.win);
+                self.open_select(cx, s, r);
+            }
+            Hit::Export => {
+                // From the commands under More it opens where they were.
+                let r = self.hit_rect(h).or(self.top.bar.more).unwrap_or_default();
+                self.open_select(cx, S::Export, r);
             }
             Hit::Field(f) => {
                 let once = !matches!(f, F::Track(_) | F::LaunchTrack(_));
@@ -548,8 +547,21 @@ impl Studio {
         }
     }
 
+    fn open_select(&mut self, cx: &mut Cx<Self>, s: S, r: (f32, f32, f32, f32)) {
+        let items = self.options(s);
+        if items.is_empty() {
+            return;
+        }
+        let m = Menu::open(&*self.text.borrow(), &items, self.chosen(s), r, (self.w, self.h));
+        self.select = Some((s, m));
+        cx.mark(self.win);
+    }
+
     fn chose(&mut self, cx: &mut Cx<Self>, s: S, i: usize) {
         let did = self.choose(s, i);
+        if s == S::Export {
+            return self.export(cx);
+        }
         self.note = None;
         // A longer pattern does not grow over the next clip.
         if let (true, S::Steps, Sel::Arr(c)) = (did, s, self.sel) {
@@ -707,7 +719,7 @@ impl Studio {
             }
             Some(pianoroll::Hit::Empty { step, pitch }) => {
                 let octave = self.voice().map_or(0, |v| v.octave);
-                let n = NoteOverride { step, length: 1, degree: pitch - os * octave, octave, velocity: None };
+                let n = NoteOverride { step, length: 1, degree: pitch - os * octave, octave, velocity: None, ..NoteOverride::default() };
                 self.with_voice(|v| v.notes.push(n.clone()));
                 let i = self.voice().map_or(0, |v| v.notes.len().saturating_sub(1));
                 self.hear(Some(pitch), 0);
@@ -891,6 +903,7 @@ impl Studio {
                     let was = n.clone();
                     if *stretch {
                         n.length = (before.length.max(1) as i32 + dx).clamp(1, (steps - n.step as i32).max(1)) as u32;
+                        n.exact = if dx == 0 { before.exact } else { None };
                     } else {
                         n.step = (before.step as i32 + dx).clamp(0, (steps - before.length.max(1) as i32).max(0)) as u32;
                         let pitch = (before.degree + os * before.octave - dy).clamp(edit::DEG_LO, edit::DEG_HI);

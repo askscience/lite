@@ -239,8 +239,9 @@ suggests = ["pactl", "lite-browser", "lite-voice"]
 
 # Sound through ALSA or the sound server (lite-audio); the engine is in the
 # binary.
+# ffmpeg only writes MP3, Ogg and Opus and reads Opus; the rest is in Rust.
 [package.lite-studio]
-recommends = ["alsa"]
+recommends = ["alsa", "ffmpeg"]
 
 [package.lite-notes]
 recommends = ["xdg-open"]

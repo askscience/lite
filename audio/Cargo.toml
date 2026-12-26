@@ -11,8 +11,8 @@ path = "src/lib.rs"
 
 [dependencies]
 libc = "0.2"
-# Decoders in pure Rust: MP3, FLAC, Ogg Vorbis, AAC (ADTS and MP4/M4A), ALAC, WAV.
-symphonia = { version = "0.5", default-features = false, features = ["mp3", "flac", "vorbis", "ogg", "aac", "isomp4", "alac", "wav", "pcm"] }
+# Decoders in pure Rust: MP3, FLAC, Ogg Vorbis, AAC (ADTS and MP4/M4A), ALAC, WAV, AIFF.
+symphonia = { version = "0.5", default-features = false, features = ["mp3", "flac", "vorbis", "ogg", "aac", "isomp4", "alac", "wav", "aiff", "pcm"] }
 # HTTPS for streams, with the same crypto provider as the rest of Lite (ring).
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 rustls-native-certs = "0.8"

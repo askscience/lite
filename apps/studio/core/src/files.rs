@@ -1,4 +1,4 @@
-//! WAV files under the home folder: exports into `Music/Studio/`, the library
+//! Sound and MIDI files under the home folder: exports into `Music/Studio/`, the library
 //! under `Music/`, what a file holds. LiteAura's `routes_mix.rs` without the
 //! server.
 
@@ -7,8 +7,9 @@ use std::path::Path;
 use serde_json::{json, Value};
 
 use crate::audio::{self, HomeResolver};
-use crate::engine::{self, Arrangement};
+use crate::engine::{self, Arrangement, PlanarRender};
 use crate::mix::{self, MixOptions};
+use crate::sound::{self, Format};
 use crate::wav::Decoded;
 
 /// File-name slug: lowercase ASCII words joined by `-`.
@@ -33,48 +34,81 @@ pub fn slug(text: &str) -> String {
     }
 }
 
-/// Writes a render as `Music/Studio/<name>.wav` (`-2`, `-3`... when taken).
-/// The path, relative to `home`.
-pub fn save_wav(home: &Path, name: &str, wav: &[u8]) -> Result<String, String> {
-    save_in(home, "Music/Studio", name, wav)
+/// Where exports go, relative to the home folder.
+pub const EXPORTS: &str = "Music/Studio";
+
+/// Writes a WAV file as `<folder>/<name>.wav`. See [`save_as`].
+pub fn save_in(home: &Path, folder: &str, name: &str, wav: &[u8]) -> Result<String, String> {
+    save_as(home, folder, &slug(name), "wav", wav)
 }
 
-/// Writes a WAV file as `<folder>/<name>.wav`, `folder` relative to `home`
+/// Writes a file as `<folder>/<name>.<ext>`, `folder` relative to `home`
 /// (`-2`, `-3`... when taken). The path, relative to `home`.
-pub fn save_in(home: &Path, folder: &str, name: &str, wav: &[u8]) -> Result<String, String> {
+pub fn save_as(home: &Path, folder: &str, base: &str, ext: &str, bytes: &[u8]) -> Result<String, String> {
     let dir = home.join(folder);
     std::fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
-    let base = slug(name);
-    let mut file = format!("{base}.wav");
+    let mut file = format!("{base}.{ext}");
     let mut n = 2;
     while dir.join(&file).exists() {
-        file = format!("{base}-{n}.wav");
+        file = format!("{base}-{n}.{ext}");
         n += 1;
     }
     // Whole or not at all: a full disk leaves no half song behind.
     let part = dir.join(format!(".{file}.part"));
-    std::fs::write(&part, wav).and_then(|_| std::fs::rename(&part, dir.join(&file))).map_err(|e| {
+    std::fs::write(&part, bytes).and_then(|_| std::fs::rename(&part, dir.join(&file))).map_err(|e| {
         let _ = std::fs::remove_file(&part);
         format!("cannot write the export: {e}")
     })?;
     Ok(format!("{folder}/{file}"))
 }
 
-/// Master an arrangement and write it under `Music/Studio/` in `home`.
-/// Returns the export metadata (relative path, loudness, peak, duration).
-pub fn export_to_home(a: &Arrangement, home: &Path, name: Option<&str>, bits: Option<u16>) -> Result<Value, String> {
+/// A file chosen anywhere, as a path under `home` a project can keep: its own
+/// when it is there already, else a copy in `Music/Studio/Imported/`.
+pub fn bring_in(home: &Path, file: &Path) -> Result<String, String> {
+    if let Ok(rel) = file.strip_prefix(home) {
+        return Ok(rel.to_string_lossy().to_string());
+    }
+    let name = file.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let bytes = std::fs::read(file).map_err(|e| format!("cannot read {}: {e}", file.display()))?;
+    let folder = format!("{EXPORTS}/Imported");
+    // Brought in before: the same copy.
+    let (base, ext) = (slug(sound::stem(&name)), sound::ext_of(&name));
+    let there = home.join(&folder).join(format!("{base}.{ext}"));
+    if std::fs::read(&there).is_ok_and(|b| b == bytes) {
+        return Ok(format!("{folder}/{base}.{ext}"));
+    }
+    save_as(home, &folder, &base, &ext, &bytes)
+}
+
+/// Master an arrangement and write it under `Music/Studio/` in `home`, or its
+/// notes as a MIDI file. Returns the export metadata (relative path; of a
+/// sound its loudness, peak, duration).
+pub fn export_to_home(a: &Arrangement, home: &Path, name: Option<&str>, bits: Option<u16>, format: Format) -> Result<Value, String> {
+    let title = name.unwrap_or(&a.title);
+    let of = |path: &str| path.rsplit('/').next().unwrap_or("").to_string();
+    if format == Format::Midi {
+        let path = save_as(home, EXPORTS, &slug(title), format.ext(), &crate::midi::write(a)?)?;
+        return Ok(json!({ "file": of(&path), "path": path, "format": format.ext() }));
+    }
     let m = mix::render_mix(a, &HomeResolver { home: home.to_path_buf() }, &MixOptions::export())?;
-    let r = engine::encode_rendered(&m.master, bits.unwrap_or_else(|| engine::arrangement_bits(a)));
-    let path = save_wav(home, name.unwrap_or(&a.title), &r.wav)?;
+    export_render(&m.master, home, title, bits.unwrap_or_else(|| engine::arrangement_bits(a)), format)
+}
+
+/// Writes a finished render under `Music/Studio/`.
+pub fn export_render(p: &PlanarRender, home: &Path, title: &str, bits: u16, format: Format) -> Result<Value, String> {
+    let report = crate::dsp::loudness::measure(&p.channels, p.sample_rate as f64);
+    let bytes = sound::encode(&p.channels, p.sample_rate, bits, format, title)?;
+    let path = save_as(home, EXPORTS, &slug(title), format.ext(), &bytes)?;
     Ok(json!({
-        "path": path,
         "file": path.rsplit('/').next(),
-        "lufs": r.lufs,
-        "peak": r.peak,
-        "duration_ms": r.duration_ms,
-        "sample_rate": r.sample_rate,
-        "bits": r.bits,
-        "bytes": r.wav.len(),
+        "path": path,
+        "format": format.ext(),
+        "lufs": report.integrated_lufs,
+        "peak": report.peak,
+        "duration_ms": p.duration_ms,
+        "sample_rate": p.sample_rate,
+        "bits": bits,
+        "bytes": bytes.len(),
     }))
 }
 
@@ -84,7 +118,7 @@ pub fn analyze_mix(a: &Arrangement, home: &Path) -> Result<Value, String> {
     Ok(json!({ "master": engine::analyze_planar(&m.master), "trim_db": m.trim_db, "tracks": mix::track_reports(a, &m) }))
 }
 
-/// A WAV file of the library.
+/// A sound or MIDI file of the library.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Entry {
     /// Relative to the home folder.
@@ -101,12 +135,17 @@ impl Entry {
         self.path.starts_with("Music/Generated/")
     }
 
+    /// Notes, not sound.
+    pub fn midi(&self) -> bool {
+        crate::midi::is_midi(&self.name)
+    }
+
     pub fn json(&self) -> Value {
         json!({ "path": self.path, "name": self.name, "bytes": self.bytes, "modified": self.modified, "generated": self.generated() })
     }
 }
 
-/// WAV files under `<home>/Music` (three levels deep), newest first.
+/// Sound and MIDI files under `<home>/Music` (three levels deep), newest first.
 pub fn library(home: &Path) -> Vec<Entry> {
     let mut out = Vec::new();
     let mut stack = vec![(home.join("Music"), 0usize)];
@@ -125,7 +164,7 @@ pub fn library(home: &Path) -> Vec<Entry> {
                 }
                 continue;
             }
-            if !name.to_ascii_lowercase().ends_with(".wav") {
+            if !sound::reads(&name) && !crate::midi::is_midi(&name) {
                 continue;
             }
             let modified = meta.modified().ok().and_then(|m| m.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
@@ -138,7 +177,7 @@ pub fn library(home: &Path) -> Vec<Entry> {
     out
 }
 
-/// What a WAV file holds: for the arranger's drawing and the inspector.
+/// What a sound file holds: for the arranger's drawing and the inspector.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AudioInfo {
     pub sample_rate: u32,
@@ -201,12 +240,21 @@ mod tests {
         assert!(library(&home).is_empty());
         let a = engine::parse_arrangement(&json!({ "title": "My Song", "bpm": 120, "length_beats": 4, "tracks": [{ "id": "t" }],
             "clips": [{ "track": "t", "pattern": { "voices": [{ "kind": "kick", "rhythm": "e4,0" }] } }] })).unwrap();
-        let v = export_to_home(&a, &home, None, Some(24)).unwrap();
+        let v = export_to_home(&a, &home, None, Some(24), Format::Wav).unwrap();
         assert_eq!((v["path"].as_str(), v["bits"].as_u64()), (Some("Music/Studio/my-song.wav"), Some(24)));
-        assert_eq!(export_to_home(&a, &home, None, None).unwrap()["file"], "my-song-2.wav");
+        assert_eq!(export_to_home(&a, &home, None, None, Format::Wav).unwrap()["file"], "my-song-2.wav");
         let l = library(&home);
         assert_eq!(l.len(), 2);
         assert!(!l[0].generated());
+        // The notes, and a file from elsewhere: copied once.
+        assert_eq!(export_to_home(&a, &home, None, None, Format::Midi).unwrap()["path"], "Music/Studio/my-song.mid");
+        assert!(library(&home).iter().any(|e| e.midi()));
+        let out = std::env::temp_dir().join(format!("Studio out {}.wav", std::process::id()));
+        std::fs::copy(home.join("Music/Studio/my-song.wav"), &out).unwrap();
+        let there = bring_in(&home, &out).unwrap();
+        assert!(there.starts_with("Music/Studio/Imported/studio-out-") && bring_in(&home, &out).unwrap() == there);
+        assert_eq!(bring_in(&home, &home.join("Music/a.mp3")).unwrap(), "Music/a.mp3");
+        std::fs::remove_file(out).unwrap();
         let i = audio_info(&home, "Music/Studio/my-song.wav", 100).unwrap();
         assert_eq!((i.sample_rate, i.channels, i.peaks.len()), (44_100, 2, 100));
         assert!(i.duration >= 2.0 && i.lufs > -40.0 && i.lufs < 0.0, "{i:?}");
