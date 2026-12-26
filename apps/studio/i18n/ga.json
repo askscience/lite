@@ -479,5 +479,17 @@
   "lite.studio.dj.drop": "Drop",
   "lite.studio.dj.quant": "Tosaigh ar",
   "lite.studio.dj.bars": "Barraí: {count}",
-  "lite.studio.dj.hint": "Coinnigh ceap síos chun é a chloisteáil; tugann Drop gach rud ar ais ar an gcéad bharra eile"
+  "lite.studio.dj.hint": "Coinnigh ceap síos chun é a chloisteáil; tugann Drop gach rud ar ais ar an gcéad bharra eile",
+  "lite.studio.rec.record": "Taifead",
+  "lite.studio.rec.countIn": "Barra amháin roimh thosú",
+  "lite.studio.rec.off": "Ná taifead",
+  "lite.studio.rec.keyboard": "Méarchlár",
+  "lite.studio.rec.microphone": "Micreafón",
+  "lite.studio.rec.heard": "Micreafón, le cloisteáil leis na maisíochtaí (cluasáin)",
+  "lite.studio.rec.noTrack": "Cuir rian leis ar dtús",
+  "lite.studio.rec.nothing": "Níor taifeadadh aon rud",
+  "lite.studio.rec.noKeyboard": "Níl aon mhéarchlár MIDI ceangailte",
+  "lite.studio.rec.noMicrophone": "Níl an micreafón ag obair: {error}",
+  "lite.studio.rec.recording": "Ag taifeadadh",
+  "lite.studio.rec.snap": "Cuir na nótaí ar an ngreille"
 }

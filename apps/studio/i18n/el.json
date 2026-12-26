@@ -473,5 +473,17 @@
   "lite.studio.dj.drop": "Drop",
   "lite.studio.dj.quant": "Εκκίνηση σε",
   "lite.studio.dj.bars": "{count} μέτρα",
-  "lite.studio.dj.hint": "Κρατήστε ένα pad για να το ακούσετε· το Drop τα επαναφέρει όλα στο επόμενο μέτρο"
+  "lite.studio.dj.hint": "Κρατήστε ένα pad για να το ακούσετε· το Drop τα επαναφέρει όλα στο επόμενο μέτρο",
+  "lite.studio.rec.record": "Εγγραφή",
+  "lite.studio.rec.countIn": "Ένα μέτρο πριν την έναρξη",
+  "lite.studio.rec.off": "Χωρίς εγγραφή",
+  "lite.studio.rec.keyboard": "Πλήκτρα",
+  "lite.studio.rec.microphone": "Μικρόφωνο",
+  "lite.studio.rec.heard": "Μικρόφωνο, ακούγεται με τα εφέ (ακουστικά)",
+  "lite.studio.rec.noTrack": "Προσθέστε πρώτα ένα κομμάτι",
+  "lite.studio.rec.nothing": "Δεν γράφτηκε τίποτα",
+  "lite.studio.rec.noKeyboard": "Δεν έχει συνδεθεί πληκτρολόγιο MIDI",
+  "lite.studio.rec.noMicrophone": "Το μικρόφωνο δεν λειτουργεί: {error}",
+  "lite.studio.rec.recording": "Γίνεται εγγραφή",
+  "lite.studio.rec.snap": "Στοίχιση των νοτών στο πλέγμα"
 }

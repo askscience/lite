@@ -475,5 +475,17 @@
   "lite.studio.dj.drop": "Drop",
   "lite.studio.dj.quant": "Pornire la",
   "lite.studio.dj.bars": "Măsuri: {count}",
-  "lite.studio.dj.hint": "Țineți apăsat un pad pentru a-l auzi; Drop readuce totul la măsura următoare"
+  "lite.studio.dj.hint": "Țineți apăsat un pad pentru a-l auzi; Drop readuce totul la măsura următoare",
+  "lite.studio.rec.record": "Înregistrează",
+  "lite.studio.rec.countIn": "O măsură înainte de început",
+  "lite.studio.rec.off": "Nu înregistra",
+  "lite.studio.rec.keyboard": "Claviatură",
+  "lite.studio.rec.microphone": "Microfon",
+  "lite.studio.rec.heard": "Microfon, auzit cu efectele (căști)",
+  "lite.studio.rec.noTrack": "Adăugați mai întâi o pistă",
+  "lite.studio.rec.nothing": "Nu s-a înregistrat nimic",
+  "lite.studio.rec.noKeyboard": "Nu este conectată nicio claviatură MIDI",
+  "lite.studio.rec.noMicrophone": "Microfonul nu funcționează: {error}",
+  "lite.studio.rec.recording": "Se înregistrează",
+  "lite.studio.rec.snap": "Aliniază notele la grilă"
 }

@@ -261,33 +261,42 @@ impl Sink for Clock {
     }
 }
 
-/// A 16-bit stereo WAV file, its header fixed up as it grows.
+/// A 16-bit WAV file, stereo unless said, its header fixed up as it grows.
 pub struct WavWriter {
     file: std::io::BufWriter<std::fs::File>,
     path: PathBuf,
     rate: u32,
+    channels: u16,
     bytes: u32,
 }
 
 impl WavWriter {
     pub fn create(path: &Path, rate: u32) -> io::Result<WavWriter> {
+        WavWriter::with(path, rate, 2)
+    }
+
+    pub fn with(path: &Path, rate: u32, channels: u16) -> io::Result<WavWriter> {
         let file = std::fs::File::create(path)?;
-        let mut w = WavWriter { file: std::io::BufWriter::new(file), path: path.to_path_buf(), rate, bytes: 0 };
+        let mut w = WavWriter { file: std::io::BufWriter::new(file), path: path.to_path_buf(), rate, channels, bytes: 0 };
         w.header()?;
         Ok(w)
     }
 
+    pub fn rate(&self) -> u32 {
+        self.rate
+    }
+
     fn header(&mut self) -> io::Result<()> {
-        let f = &mut self.file;
+        let (f, frame) = (&mut self.file, self.channels * 2);
         f.write_all(b"RIFF")?;
         f.write_all(&(36 + self.bytes).to_le_bytes())?;
         f.write_all(b"WAVEfmt ")?;
         f.write_all(&16u32.to_le_bytes())?;
         f.write_all(&1u16.to_le_bytes())?;
-        f.write_all(&2u16.to_le_bytes())?;
+        f.write_all(&self.channels.to_le_bytes())?;
         f.write_all(&self.rate.to_le_bytes())?;
-        f.write_all(&(self.rate * 4).to_le_bytes())?;
-        f.write_all(&4u16.to_le_bytes())?;
+        f.write_all(&(self.rate * frame as u32).to_le_bytes())?;
+        f.write_all(&frame.to_le_bytes())?;
         f.write_all(&16u16.to_le_bytes())?;
         f.write_all(b"data")?;
         f.write_all(&self.bytes.to_le_bytes())

@@ -116,7 +116,7 @@ fn heard_is_exported(a: &Arrangement, normalize: bool) {
     e.command(Cmd::Master(Box::new(master)));
     run(&mut e, 2048); // the master section changes over
     e.command(Cmd::Trim(out.trim_db));
-    e.command(Cmd::Play { mixer: mixer(a, 0.0, false), gen: 0 });
+    e.command(Cmd::Play { mixer: mixer(a, 0.0, false), gen: 0, count: 0 });
     let n = out.master.frames.min((14.0 * SR * 60.0 / a.bpm) as usize);
     let live = run(&mut e, n + late);
     for (ch, want) in out.master.channels.iter().enumerate() {
@@ -138,7 +138,7 @@ fn the_audio_thread_never_allocates() {
     launcher.enable_dj();
     let mut boxes = vec![
         Cmd::Launcher(launcher),
-        Cmd::Play { mixer: mixer(&a, 0.0, true), gen: 0 },
+        Cmd::Play { mixer: mixer(&a, 0.0, true), gen: 0, count: 0 },
         Cmd::MasterChain(Box::new(Chain::new(&a.master_fx, &[], SR).unwrap())),
         Cmd::Chain { track: 4, chain: Box::new(Chain::new(&a.tracks[4].fx, &a.tracks[4].automation.lanes, SR).unwrap()) },
         Cmd::Metronome(true),
@@ -203,7 +203,7 @@ fn playing_from_the_middle_sounds_like_getting_there() {
     e.command(Cmd::Master(Box::new(master)));
     run(&mut e, 2048);
     let spb = SR * 60.0 / a.bpm;
-    e.command(Cmd::Play { mixer: mixer(&a, 5.3, false), gen: 0 });
+    e.command(Cmd::Play { mixer: mixer(&a, 5.3, false), gen: 0, count: 0 });
     let n = (4.0 * spb) as usize;
     let live = run(&mut e, n + late);
     let from = (5.3 * spb).round() as usize;
@@ -234,7 +234,7 @@ fn notes_have_their_pitch_level_and_time() {
     let (mut e, _t) = engine();
     e.command(Cmd::Param(Deck::Arranger, Param::Master { key: "master", v: 1.0 }));
     run(&mut e, 4096);
-    e.command(Cmd::Play { mixer: mixer(&a, 0.0, false), gen: 0 });
+    e.command(Cmd::Play { mixer: mixer(&a, 0.0, false), gen: 0, count: 0 });
     let [l, _] = run(&mut e, (4.0 * SR) as usize);
     let late = Master::new(&a, SR).unwrap().latency();
     let beat = (SR / 2.0) as usize;
@@ -266,7 +266,7 @@ fn notes_have_their_pitch_level_and_time() {
 fn faders_pans_and_mutes_do_what_they_say() {
     let a = plain(120.0, 16.0, json!([{ "track": "t", "start": 0, "length_beats": 16, "pattern": sine(json!([{ "step": 0, "length": 16, "degree": 0, "octave": 0 }])) }]));
     let (mut e, _t) = engine();
-    e.command(Cmd::Play { mixer: mixer(&a, 0.0, false), gen: 0 });
+    e.command(Cmd::Play { mixer: mixer(&a, 0.0, false), gen: 0, count: 0 });
     run(&mut e, 22_050);
     let level = |e: &mut LiveEngine, p: Option<Param>| {
         if let Some(p) = p {
@@ -296,7 +296,7 @@ fn the_loop_comes_round_on_time() {
     let a = plain(120.0, 4.0, json!([{ "track": "t", "start": 0, "length_beats": 4, "pattern": sine(json!([
         { "step": 0, "length": 2, "degree": 0, "octave": 0 }, { "step": 12, "length": 4, "degree": 7, "octave": 0 }])) }]));
     let (mut e, _t) = engine();
-    e.command(Cmd::Play { mixer: mixer(&a, 0.0, true), gen: 0 });
+    e.command(Cmd::Play { mixer: mixer(&a, 0.0, true), gen: 0, count: 0 });
     let pass = (2.0 * SR) as usize;
     let [l, _] = run(&mut e, pass * 3);
     let late = Master::new(&a, SR).unwrap().latency();
@@ -316,7 +316,7 @@ fn an_edited_clip_takes_over_without_a_seam() {
         { "kind": "kick", "rhythm": "e4,0" }, { "kind": "bass", "rhythm": "x.x.x.x.x.x.x.x.", "octave": -2 }] } }]));
     let play = |swap: Option<Arrangement>| {
         let (mut e, _t) = engine();
-        e.command(Cmd::Play { mixer: mixer(&a, 0.0, false), gen: 0 });
+        e.command(Cmd::Play { mixer: mixer(&a, 0.0, false), gen: 0, count: 0 });
         let mut out = run(&mut e, 231 * 200);
         if let Some(b) = swap {
             let at = e.telemetry().clock + 3000;
@@ -348,7 +348,7 @@ fn an_edited_clip_takes_over_without_a_seam() {
 fn a_late_or_misplaced_clip_comes_back() {
     let a = song();
     let (mut e, mut trash) = engine();
-    e.command(Cmd::Play { mixer: mixer(&a, 0.0, false), gen: 0 });
+    e.command(Cmd::Play { mixer: mixer(&a, 0.0, false), gen: 0, count: 0 });
     run(&mut e, 5000);
     let mut p = ClipPlayer::new(&ClipSource { clip: &a.clips[0], lanes: &[], audio: None }, a.bpm, SR).unwrap();
     p.prepare(100, 0);
@@ -391,7 +391,7 @@ fn the_metronome_marks_the_beats() {
     let a = plain(120.0, 8.0, json!([]));
     let (mut e, _t) = engine();
     e.command(Cmd::Metronome(true));
-    e.command(Cmd::Play { mixer: mixer(&a, 0.0, true), gen: 0 });
+    e.command(Cmd::Play { mixer: mixer(&a, 0.0, true), gen: 0, count: 0 });
     let [l, _] = run(&mut e, (4.0 * SR) as usize);
     let late = Master::new(&a, SR).unwrap().latency();
     for b in 0..8 {

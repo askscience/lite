@@ -473,5 +473,17 @@
   "lite.studio.dj.drop": "Drop",
   "lite.studio.dj.quant": "Indítás",
   "lite.studio.dj.bars": "{count} ütem",
-  "lite.studio.dj.hint": "Tartson lenyomva egy padot, hogy hallja; a Drop a következő ütemre mindent visszahoz"
+  "lite.studio.dj.hint": "Tartson lenyomva egy padot, hogy hallja; a Drop a következő ütemre mindent visszahoz",
+  "lite.studio.rec.record": "Felvétel",
+  "lite.studio.rec.countIn": "Egy ütem beszámolás",
+  "lite.studio.rec.off": "Nincs felvétel",
+  "lite.studio.rec.keyboard": "Billentyűzet",
+  "lite.studio.rec.microphone": "Mikrofon",
+  "lite.studio.rec.heard": "Mikrofon, az effektekkel hallható (fejhallgató)",
+  "lite.studio.rec.noTrack": "Előbb adjon hozzá egy sávot",
+  "lite.studio.rec.nothing": "Semmi sem lett felvéve",
+  "lite.studio.rec.noKeyboard": "Nincs MIDI-billentyűzet csatlakoztatva",
+  "lite.studio.rec.noMicrophone": "A mikrofon nem működik: {error}",
+  "lite.studio.rec.recording": "Felvétel folyamatban",
+  "lite.studio.rec.snap": "Hangok igazítása a rácshoz"
 }

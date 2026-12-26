@@ -477,5 +477,17 @@
   "lite.studio.dj.drop": "Дроп",
   "lite.studio.dj.quant": "Запуск по",
   "lite.studio.dj.bars": "Тактов: {count}",
-  "lite.studio.dj.hint": "Удерживайте пэд, чтобы услышать его; Дроп возвращает всё в следующем такте"
+  "lite.studio.dj.hint": "Удерживайте пэд, чтобы услышать его; Дроп возвращает всё в следующем такте",
+  "lite.studio.rec.record": "Запись",
+  "lite.studio.rec.countIn": "Один такт перед началом",
+  "lite.studio.rec.off": "Не записывать",
+  "lite.studio.rec.keyboard": "Клавиатура",
+  "lite.studio.rec.microphone": "Микрофон",
+  "lite.studio.rec.heard": "Микрофон, слышен с эффектами (наушники)",
+  "lite.studio.rec.noTrack": "Сначала добавьте дорожку",
+  "lite.studio.rec.nothing": "Ничего не записано",
+  "lite.studio.rec.noKeyboard": "MIDI-клавиатура не подключена",
+  "lite.studio.rec.noMicrophone": "Микрофон не работает: {error}",
+  "lite.studio.rec.recording": "Идёт запись",
+  "lite.studio.rec.snap": "Выровнять ноты по сетке"
 }

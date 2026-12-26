@@ -27,7 +27,7 @@ fn cost(a: Arrangement, secs: f64) -> f64 {
     let (tx, _rx) = ring(64);
     let mut e = LiveEngine::new(SR, tx);
     let m = Mixer::new(&MixerSpec { arr: &a, sr: SR, beat: 0.0, preroll: 0.0, looped: true, live: true, slots: None, stems: None, tracks: None, resolver: &NoAudio }).unwrap();
-    e.command(Cmd::Play { mixer: Box::new(m), gen: 0 });
+    e.command(Cmd::Play { mixer: Box::new(m), gen: 0, count: 0 });
     let (mut l, mut r) = (vec![0.0; 512], vec![0.0; 512]);
     let n = (secs * SR / 512.0) as usize;
     let t = cpu();

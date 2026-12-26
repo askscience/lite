@@ -34,6 +34,7 @@ mod jobs;
 mod mcp;
 mod paint;
 mod params;
+mod record;
 mod song;
 mod ui;
 mod views;
@@ -376,6 +377,7 @@ pub struct Studio {
     pub factory: serde_json::Value,
 
     pub player: Player,
+    pub rec: record::Recorder,
     pub start_beat: f64,
     pub looped: bool,
     pub metronome: bool,
@@ -592,7 +594,7 @@ impl Studio {
     }
 
     fn alive(&self) -> bool {
-        !self.player.shared.asleep.load(std::sync::atomic::Ordering::Relaxed) || self.player.is_playing()
+        !self.player.shared.asleep.load(std::sync::atomic::Ordering::Relaxed) || self.player.is_playing() || self.watches_record()
     }
 }
 
@@ -808,6 +810,7 @@ fn main() {
             lens: Durations::new(),
             factory: lite_studio_core::catalog::factory_presets(),
             player,
+            rec: Default::default(),
             start_beat: 0.0,
             looped: false,
             metronome: false,

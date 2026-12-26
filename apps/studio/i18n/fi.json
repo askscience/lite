@@ -473,5 +473,17 @@
   "lite.studio.dj.drop": "Drop",
   "lite.studio.dj.quant": "Käynnistys",
   "lite.studio.dj.bars": "{count} tahtia",
-  "lite.studio.dj.hint": "Pidä padia painettuna kuullaksesi sen; Drop palauttaa kaiken seuraavalla tahdilla"
+  "lite.studio.dj.hint": "Pidä padia painettuna kuullaksesi sen; Drop palauttaa kaiken seuraavalla tahdilla",
+  "lite.studio.rec.record": "Äänitä",
+  "lite.studio.rec.countIn": "Yksi tahti ennen alkua",
+  "lite.studio.rec.off": "Älä äänitä",
+  "lite.studio.rec.keyboard": "Koskettimisto",
+  "lite.studio.rec.microphone": "Mikrofoni",
+  "lite.studio.rec.heard": "Mikrofoni, kuunnellaan tehosteiden kanssa (kuulokkeet)",
+  "lite.studio.rec.noTrack": "Lisää ensin raita",
+  "lite.studio.rec.nothing": "Mitään ei äänitetty",
+  "lite.studio.rec.noKeyboard": "MIDI-koskettimistoa ei ole kytketty",
+  "lite.studio.rec.noMicrophone": "Mikrofoni ei toimi: {error}",
+  "lite.studio.rec.recording": "Äänitetään",
+  "lite.studio.rec.snap": "Kohdista nuotit ruudukkoon"
 }

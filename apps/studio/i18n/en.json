@@ -475,5 +475,17 @@
   "lite.studio.dj.drop": "Drop",
   "lite.studio.dj.quant": "Launch on",
   "lite.studio.dj.bars": "{count} bars",
-  "lite.studio.dj.hint": "Hold a pad to hear it; Drop brings everything back on the next bar"
+  "lite.studio.dj.hint": "Hold a pad to hear it; Drop brings everything back on the next bar",
+  "lite.studio.rec.record": "Record",
+  "lite.studio.rec.countIn": "Count in one bar",
+  "lite.studio.rec.off": "Do not record",
+  "lite.studio.rec.keyboard": "Keyboard",
+  "lite.studio.rec.microphone": "Microphone",
+  "lite.studio.rec.heard": "Microphone, heard with the effects (headphones)",
+  "lite.studio.rec.noTrack": "Add a track first",
+  "lite.studio.rec.nothing": "Nothing was recorded",
+  "lite.studio.rec.noKeyboard": "No MIDI keyboard is connected",
+  "lite.studio.rec.noMicrophone": "The microphone does not work: {error}",
+  "lite.studio.rec.recording": "Recording",
+  "lite.studio.rec.snap": "Put the notes on the grid"
 }

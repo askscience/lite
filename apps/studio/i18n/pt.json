@@ -475,5 +475,17 @@
   "lite.studio.dj.drop": "Drop",
   "lite.studio.dj.quant": "Lançar em",
   "lite.studio.dj.bars": "{count} compassos",
-  "lite.studio.dj.hint": "Mantenha um pad premido para o ouvir; Drop repõe tudo no compasso seguinte"
+  "lite.studio.dj.hint": "Mantenha um pad premido para o ouvir; Drop repõe tudo no compasso seguinte",
+  "lite.studio.rec.record": "Gravar",
+  "lite.studio.rec.countIn": "Um compasso antes de começar",
+  "lite.studio.rec.off": "Não gravar",
+  "lite.studio.rec.keyboard": "Teclado",
+  "lite.studio.rec.microphone": "Microfone",
+  "lite.studio.rec.heard": "Microfone, ouvido com os efeitos (auscultadores)",
+  "lite.studio.rec.noTrack": "Adicione primeiro uma faixa",
+  "lite.studio.rec.nothing": "Nada foi gravado",
+  "lite.studio.rec.noKeyboard": "Nenhum teclado MIDI ligado",
+  "lite.studio.rec.noMicrophone": "O microfone não funciona: {error}",
+  "lite.studio.rec.recording": "A gravar",
+  "lite.studio.rec.snap": "Pôr as notas na grelha"
 }

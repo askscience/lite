@@ -449,6 +449,17 @@ pub fn resolve_frequency(degree: i32, octave: i32, tuning: &str, ref_hz: f64) ->
 }
 
 /// True when `name` is a known tuning.
+/// Degrees in an octave of a tuning.
+pub fn octave_steps(tuning: &str) -> i32 {
+    match tuning {
+        "edo19" => 19,
+        "edo24" => 24,
+        "edo31" => 31,
+        "ji7" => 7,
+        _ => 12,
+    }
+}
+
 pub fn is_tuning(name: &str) -> bool {
     TUNINGS.contains(&name)
 }
@@ -1212,6 +1223,41 @@ pub(crate) fn note_events(cfg: &TrackConfig, sr: f64, bpm: f64, clip_beats: f64,
 /// Longest tail rendered past a clip's end (releases, insert reverbs).
 const MAX_TAIL_SECS: f64 = 12.0;
 
+/// Keys that may change in one block of 64 frames.
+const HAND_NOTES: usize = 64;
+
+/// A key played by hand, ready for the instrument.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Strike {
+    pub key: u8,
+    pub on: bool,
+    pub freq: f64,
+    pub vel: f64,
+    pub pad: u8,
+}
+
+/// The lowest key of a row of pads.
+pub const PAD_KEY: u8 = 36;
+
+/// A MIDI key as the degree and octave of a tuning: 69 is the A everything is
+/// tuned from. Tunings with other than twelve steps go on step by step.
+pub fn key_pitch(key: u8, tuning: &str) -> (i32, i32) {
+    let n = octave_steps(tuning);
+    let d = key as i32 - 69;
+    (d.rem_euclid(n), d.div_euclid(n))
+}
+
+/// What key `key` struck at `vel` (0 to 1) is on voice `v`: its transposition
+/// and velocity effects included, as when the note is written.
+pub fn strike(v: &VoiceConfig, tuning: &str, ref_hz: f64, key: u8, vel: f64) -> Strike {
+    let kit = v.kind == "drumkit";
+    let (degree, octave) = if kit { (key.saturating_sub(PAD_KEY) as i32, 0) } else { key_pitch(key, tuning) };
+    let one = VoiceConfig { notes: vec![NoteOverride::played(0.0, 1.0, degree, octave, vel)], rhythm: String::new(), ..v.clone() };
+    let first = plan_voice(&one, 4).into_iter().next();
+    let (degree, octave, vel, pad) = first.map_or((degree, octave, vel, degree.max(0) as usize), |n| (n.degree, n.octave, n.velocity, n.pad));
+    Strike { key, on: true, freq: resolve_frequency(degree, octave, tuning, ref_hz), vel, pad: pad.min(255) as u8 }
+}
+
 /// One device automation lane (`voice.<i>.…`) resolved for a channel.
 struct VoiceLane {
     voice: usize,
@@ -1285,6 +1331,30 @@ impl PatternPlayer {
         let mut p = PatternPlayer::new(cfg, bpm, 0.0, pattern_beats(cfg), false, 0.0, &[], seed, sr)?;
         p.cycle = Some(p.music.max(1));
         Ok(p)
+    }
+
+    /// The pattern's instruments with nothing written, to be played by hand
+    /// with [`PatternPlayer::strike`].
+    pub fn hand(cfg: &TrackConfig, bpm: f64, seed: u64, sr: f64) -> Result<PatternPlayer, String> {
+        let bare = crate::edit::emptied(cfg.clone());
+        let mut p = PatternPlayer::new(&bare, bpm, 0.0, pattern_beats(&bare), false, 0.0, &[], seed, sr)?;
+        for c in &mut p.channels {
+            c.events.clear();
+            c.chase.reserve(HAND_NOTES);
+            c.pending.reserve(HAND_NOTES);
+            c.msgs.reserve(HAND_NOTES);
+        }
+        Ok(p)
+    }
+
+    /// A key goes down or up: heard from the next block. More than
+    /// [`HAND_NOTES`] in one block are dropped: this never allocates.
+    pub fn strike(&mut self, s: Strike) {
+        for c in &mut self.channels {
+            if c.chase.len() < c.chase.capacity().min(HAND_NOTES) {
+                c.chase.push(Ev { at: 0, id: s.key as u64 + 1, on: s.on, freq: s.freq, vel: s.vel, pad: s.pad as usize });
+            }
+        }
     }
 
     /// Frames of music, without the tail.

@@ -475,5 +475,17 @@
   "lite.studio.dj.drop": "Drop",
   "lite.studio.dj.quant": "Pokreni na",
   "lite.studio.dj.bars": "Taktovi: {count}",
-  "lite.studio.dj.hint": "Držite pad da ga čujete; Drop vraća sve na sljedećem taktu"
+  "lite.studio.dj.hint": "Držite pad da ga čujete; Drop vraća sve na sljedećem taktu",
+  "lite.studio.rec.record": "Snimaj",
+  "lite.studio.rec.countIn": "Jedan takt prije početka",
+  "lite.studio.rec.off": "Ne snimaj",
+  "lite.studio.rec.keyboard": "Klavijatura",
+  "lite.studio.rec.microphone": "Mikrofon",
+  "lite.studio.rec.heard": "Mikrofon, čuje se s efektima (slušalice)",
+  "lite.studio.rec.noTrack": "Najprije dodajte traku",
+  "lite.studio.rec.nothing": "Ništa nije snimljeno",
+  "lite.studio.rec.noKeyboard": "Nije spojena nijedna MIDI klavijatura",
+  "lite.studio.rec.noMicrophone": "Mikrofon ne radi: {error}",
+  "lite.studio.rec.recording": "Snimanje",
+  "lite.studio.rec.snap": "Poravnaj note s mrežom"
 }

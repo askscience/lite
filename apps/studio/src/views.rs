@@ -101,6 +101,7 @@ impl Studio {
             return;
         }
         self.panes.resize(self.w);
+        self.follow_arm();
         let stacked = self.panes.is_stacked();
         let room: R = (0.0, BAR, self.w, (self.h - BAR - FOOTER).max(0.0));
         self.layout_bar();
@@ -160,6 +161,11 @@ impl Studio {
     pub fn actions(&self) -> Vec<Action<'static, Hit>> {
         let on = self.is_sounding();
         let mut v = vec![Action::named(Hit::Play, if on { "ui/stop" } else { "ui/play" }, t(if on { "plugin.studio.toolbar.stop" } else { "plugin.studio.toolbar.play" })).active(on)];
+        v.push(Action::named(Hit::Record, "ui/record", t("lite.studio.rec.record")).active(self.rec.on.is_some()));
+        v.push(Action::named(Hit::CountIn, "ui/metronome", t("lite.studio.rec.countIn")).active(!self.rec.no_count));
+        if self.off_grid() {
+            v.push(Action::named(Hit::Snap, "ui/grid", t("lite.studio.rec.snap")));
+        }
         v.push(Action::named(Hit::Loop, "ui/loop", t("plugin.studio.toolbar.loop")).active(self.looped));
         v.push(Action::named(Hit::Metronome, "ui/metronome", t("plugin.studio.toolbar.metronome")).active(self.metronome));
         for (i, b) in BODIES.iter().enumerate() {
@@ -214,6 +220,9 @@ impl Studio {
         use chrome::{Spot, Title};
         chrome::arrange(chrome::from_actions(&self.actions()), |h| match h {
             Hit::Play => Spot::new(Title::Playback).keys("Space"),
+            Hit::Record => Spot::new(Title::Playback).keys("R"),
+            Hit::CountIn => Spot::new(Title::Playback),
+            Hit::Snap => Spot::new(Title::Edit).keys("Q"),
             Hit::Loop => Spot::new(Title::Playback).keys("L").line(),
             Hit::Metronome | Hit::Tempo => Spot::new(Title::Playback),
             Hit::New => Spot::new(Title::File).keys("Ctrl+N"),
@@ -250,7 +259,11 @@ impl Studio {
         let mut x = 14.0;
         b.add((x, cy - KEY_SMALL / 2.0, KEY_SMALL, KEY_SMALL), Some(Hit::Play), Kind::Play);
         x += KEY_SMALL + 8.0;
-        for (h, icon, on) in [(Hit::Loop, "ui/loop", self.looped), (Hit::Metronome, "ui/metronome", self.metronome)] {
+        for (h, icon, on) in [(Hit::Record, "ui/record", self.rec.on.is_some()), (Hit::Loop, "ui/loop", self.looped), (Hit::Metronome, "ui/metronome", self.metronome)] {
+            // Where there is no room it is in the menu.
+            if compact && h == Hit::Metronome {
+                continue;
+            }
             b.icon((x, cy - ICON / 2.0, ICON, ICON), h, icon, on);
             x += ICON + 4.0;
         }
@@ -342,18 +355,20 @@ impl Studio {
             b.field((14.0, y + 4.0, hw - 40.0, 20.0), F::Track(tn), tr.name.clone(), "", 13.0);
             b.icon((hw - 24.0, y + 3.0, 20.0, 20.0), Hit::RemoveTrack(tn), "ui/close", false);
             let by = y + 27.0;
-            b.letter(12.0, by, Hit::Mute(tn), "M", tr.mute, false);
-            b.letter(35.0, by, Hit::Solo(tn), "S", tr.solo, true);
+            let (x, gap) = if self.compact() { (5.0, 21.0) } else { (12.0, 23.0) };
+            b.letter(x, by, Hit::Mute(tn), "M", tr.mute, false);
+            b.letter(x + gap, by, Hit::Solo(tn), "S", tr.solo, true);
+            b.letter(x + gap * 2.0, by, Hit::Arm(tn), "R", self.armed().is_some_and(|a| a.0 == t), false);
             // "+" gives the track a line; the eye hides and shows its lines,
             // with a dot while there are some out of sight.
             let shown = self.auto_open.contains(&tr.id);
-            b.icon((58.0, by, 20.0, 20.0), Hit::Connect(tn), "ui/plus", self.connect == Some(t));
-            b.icon((81.0, by, 20.0, 20.0), Hit::AutoOpen(tn), "ui/eye", shown);
+            b.icon((x + gap * 3.0, by, 20.0, 20.0), Hit::Connect(tn), "ui/plus", self.connect == Some(t));
+            b.icon((x + gap * 4.0, by, 20.0, 20.0), Hit::AutoOpen(tn), "ui/eye", shown);
             if !shown && !tr.automation.lanes.is_empty() {
-                b.add((98.0, by, 5.0, 5.0), None, Kind::Dot(tr.color));
+                b.add((x + gap * 4.0 + 17.0, by, 5.0, 5.0), None, Kind::Dot(tr.color));
             }
             if !self.compact() {
-                b.add((108.0, by + 8.0, hw - 118.0, 5.0), None, Kind::Meter(M::Track(tn)));
+                b.add((131.0, by + 8.0, hw - 141.0, 5.0), None, Kind::Meter(M::Track(tn)));
             }
             for l in 0..self.auto_lanes(t) {
                 let (ay, ln) = (y + LANE_H + l as f32 * AUTO_H, l as u8);

@@ -477,5 +477,17 @@
   "lite.studio.dj.drop": "Дроп",
   "lite.studio.dj.quant": "Запуск по",
   "lite.studio.dj.bars": "Тактів: {count}",
-  "lite.studio.dj.hint": "Утримуйте пед, щоб почути його; Дроп повертає все в наступному такті"
+  "lite.studio.dj.hint": "Утримуйте пед, щоб почути його; Дроп повертає все в наступному такті",
+  "lite.studio.rec.record": "Запис",
+  "lite.studio.rec.countIn": "Один такт перед початком",
+  "lite.studio.rec.off": "Не записувати",
+  "lite.studio.rec.keyboard": "Клавіатура",
+  "lite.studio.rec.microphone": "Мікрофон",
+  "lite.studio.rec.heard": "Мікрофон, чутно з ефектами (навушники)",
+  "lite.studio.rec.noTrack": "Спершу додайте доріжку",
+  "lite.studio.rec.nothing": "Нічого не записано",
+  "lite.studio.rec.noKeyboard": "MIDI-клавіатуру не під’єднано",
+  "lite.studio.rec.noMicrophone": "Мікрофон не працює: {error}",
+  "lite.studio.rec.recording": "Триває запис",
+  "lite.studio.rec.snap": "Вирівняти ноти за сіткою"
 }

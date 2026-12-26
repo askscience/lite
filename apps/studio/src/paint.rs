@@ -195,6 +195,9 @@ impl Studio {
 
     /// The playhead over the lanes: a line one pixel wide.
     fn paint_playhead(&self, cv: &mut Canvas) {
+        if let Some(r) = self.recorded_rect() {
+            fill_rrect(cv, r.0, r.1, r.2, r.3, 6.0, fade(theme::current().color("palette.danger"), 0.35));
+        }
         if let Some((x, r)) = self.shown.head.and_then(|x| Some((x, self.head_strip(x)?))) {
             let _ = x;
             timeline::playhead(cv, r.0 + 1.0, r.1, r.3);
@@ -282,7 +285,7 @@ impl Studio {
                 IconButton::new(name).size(*size).color(mix(muted, fg, hover)).selected(*on).paint(cv, r, hover);
             }
             Kind::Letter { s, on, warn } => {
-                let c = if *warn { th.color("control.warn") } else { accent };
+                let c = if *s == "R" { th.color("palette.danger") } else if *warn { th.color("control.warn") } else { accent };
                 fill_rrect(cv, r.0, r.1, r.2, r.3, 5.0, if *on { c } else { fade(fg, 0.07 + 0.07 * hover) });
                 text.draw_center(cv, s, r.0 + r.2 / 2.0, r.1 + 14.0, 11.0, Weight::Medium, if *on { th.color("palette.on_accent") } else { muted });
             }
@@ -726,9 +729,9 @@ impl Studio {
     pub fn roll_notes(&self) -> Vec<Note> {
         let (Some(p), Some(v)) = (self.pattern(), self.voice()) else { return Vec::new() };
         if v.notes.is_empty() {
-            return rhythm_hits(&v.rhythm, p.steps).into_iter().map(|step| Note { step, length: 1, pitch: v.degree + self.octave_steps() * v.octave }).collect();
+            return rhythm_hits(&v.rhythm, p.steps).into_iter().map(|step| Note { step: step as f32, length: 1.0, pitch: v.degree + self.octave_steps() * v.octave }).collect();
         }
-        v.notes.iter().map(|n| Note { step: n.step, length: n.length.max(1), pitch: n.degree + self.octave_steps() * n.octave }).collect()
+        v.notes.iter().map(|n| Note { step: (n.step as f64 + n.nudge) as f32, length: n.exact.unwrap_or(n.length.max(1) as f64) as f32, pitch: n.degree + self.octave_steps() * n.octave }).collect()
     }
 
     /* ── patches ── */

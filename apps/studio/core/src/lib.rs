@@ -21,7 +21,9 @@ pub mod stem;
 pub mod store;
 pub mod strip;
 pub mod voices;
+pub mod keys;
 pub mod midi;
+pub mod rec;
 pub mod sound;
 pub mod wav;
 

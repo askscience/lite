@@ -473,5 +473,17 @@
   "lite.studio.dj.drop": "Дроп",
   "lite.studio.dj.quant": "Старт на",
   "lite.studio.dj.bars": "Тактове: {count}",
-  "lite.studio.dj.hint": "Задръжте пад, за да го чуете; Дроп връща всичко на следващия такт"
+  "lite.studio.dj.hint": "Задръжте пад, за да го чуете; Дроп връща всичко на следващия такт",
+  "lite.studio.rec.record": "Запис",
+  "lite.studio.rec.countIn": "Един такт преди началото",
+  "lite.studio.rec.off": "Без запис",
+  "lite.studio.rec.keyboard": "Клавиатура",
+  "lite.studio.rec.microphone": "Микрофон",
+  "lite.studio.rec.heard": "Микрофон, чут с ефектите (слушалки)",
+  "lite.studio.rec.noTrack": "Първо добавете писта",
+  "lite.studio.rec.nothing": "Нищо не беше записано",
+  "lite.studio.rec.noKeyboard": "Няма свързана MIDI клавиатура",
+  "lite.studio.rec.noMicrophone": "Микрофонът не работи: {error}",
+  "lite.studio.rec.recording": "Записва се",
+  "lite.studio.rec.snap": "Подравняване на нотите към решетката"
 }

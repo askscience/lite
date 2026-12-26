@@ -71,6 +71,10 @@ impl<T> Consumer<T> {
         Some(v)
     }
 
+    pub fn len(&self) -> usize {
+        self.0.tail.load(Ordering::Acquire).wrapping_sub(self.0.head.load(Ordering::Relaxed))
+    }
+
     pub fn is_empty(&self) -> bool {
         self.0.head.load(Ordering::Relaxed) == self.0.tail.load(Ordering::Acquire)
     }

@@ -122,7 +122,7 @@ fn recordings_sound_like_the_export_to_the_last_bit() {
         let of = |i: usize| (plan == 0 || plan == 2 && i % 2 == 0).then(|| stems[i].clone());
         let track = |i: usize| (plan == 3).then(|| whole[i].clone());
         let m = Mixer::new(&MixerSpec { arr: &a, sr: SR, beat: 0.0, preroll: 3.0, looped: false, live: true, slots: None, stems: Some(&of), tracks: Some(&track), resolver: &NoAudio }).unwrap();
-        e.command(Cmd::Play { mixer: Box::new(m), gen: 0 });
+        e.command(Cmd::Play { mixer: Box::new(m), gen: 0, count: 0 });
         let mut got = render(&mut e, 0);
         while got[0].len() < n + late {
             if plan > 0 && got[0].len() < 230_000 {

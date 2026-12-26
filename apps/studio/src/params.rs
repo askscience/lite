@@ -404,6 +404,7 @@ impl Studio {
             S::MyFilter => ["lowpass", "highpass", "bandpass"].iter().map(|k| i18n::tn("plugin.studio.filter", k).to_string()).collect(),
             S::MyMidiKind(_) | S::AddMyMidi => midi(),
             S::Export => Format::here().iter().map(|f| f.label().to_string()).collect(),
+            S::Arm(n) => std::iter::once(t("lite.studio.rec.off")).chain(self.inputs(n as usize).iter().map(|i| Studio::input_name(*i).to_string())).collect(),
         }
     }
 
@@ -434,6 +435,7 @@ impl Studio {
             }
             S::Connect(_) => None,
             S::Export => Format::here().iter().position(|f| *f == self.format),
+            S::Arm(n) => Some(self.armed().filter(|a| a.0 == n as usize).and_then(|a| self.inputs(a.0).iter().position(|i| *i == a.1)).map_or(0, |i| i + 1)),
             S::GateRate(t) => GATES.iter().position(|g| g.0 == self.dj_value(t, Dj::GateRate)),
             S::Quant => Some(self.quant),
             S::RiserBars => Some(self.riser_bars),
@@ -482,6 +484,11 @@ impl Studio {
     pub fn choose(&mut self, s: S, i: usize) -> bool {
         let effect = |i: usize| fx::EFFECT_KINDS.get(i).map(|k| EffectConfig { kind: k.to_string(), params: fx::defaults(k), bypass: false });
         match s {
+            S::Arm(n) => {
+                let input = i.checked_sub(1).and_then(|i| self.inputs(n as usize).get(i)).copied();
+                self.arm(n as usize, input);
+                return false;
+            }
             S::Export => {
                 let Some(f) = Format::here().get(i).copied() else { return false };
                 self.format = f;

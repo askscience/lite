@@ -479,5 +479,17 @@
   "lite.studio.dj.drop": "Drop",
   "lite.studio.dj.quant": "Ibda fuq",
   "lite.studio.dj.bars": "Barri: {count}",
-  "lite.studio.dj.hint": "Żomm pad biex tisimgħu; Drop iġib lura kollox fil-barra li jmiss"
+  "lite.studio.dj.hint": "Żomm pad biex tisimgħu; Drop iġib lura kollox fil-barra li jmiss",
+  "lite.studio.rec.record": "Irrekordja",
+  "lite.studio.rec.countIn": "Battuta waħda qabel tibda",
+  "lite.studio.rec.off": "Tirrekordjax",
+  "lite.studio.rec.keyboard": "Tastiera",
+  "lite.studio.rec.microphone": "Mikrofonu",
+  "lite.studio.rec.heard": "Mikrofonu, jinstema’ bl-effetti (headphones)",
+  "lite.studio.rec.noTrack": "L-ewwel żid traċċa",
+  "lite.studio.rec.nothing": "Ma ġie rrekordjat xejn",
+  "lite.studio.rec.noKeyboard": "M’hemm l-ebda tastiera MIDI mqabbda",
+  "lite.studio.rec.noMicrophone": "Il-mikrofonu mhux jaħdem: {error}",
+  "lite.studio.rec.recording": "Qed jirrekordja",
+  "lite.studio.rec.snap": "Poġġi n-noti fuq il-grilja"
 }

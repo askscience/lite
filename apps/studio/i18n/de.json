@@ -473,5 +473,17 @@
   "lite.studio.dj.drop": "Drop",
   "lite.studio.dj.quant": "Start auf",
   "lite.studio.dj.bars": "{count} Takte",
-  "lite.studio.dj.hint": "Pad halten, um es zu hören; Drop holt beim nächsten Takt alles zurück"
+  "lite.studio.dj.hint": "Pad halten, um es zu hören; Drop holt beim nächsten Takt alles zurück",
+  "lite.studio.rec.record": "Aufnehmen",
+  "lite.studio.rec.countIn": "Einen Takt vorzählen",
+  "lite.studio.rec.off": "Nicht aufnehmen",
+  "lite.studio.rec.keyboard": "Keyboard",
+  "lite.studio.rec.microphone": "Mikrofon",
+  "lite.studio.rec.heard": "Mikrofon, mit den Effekten zu hören (Kopfhörer)",
+  "lite.studio.rec.noTrack": "Füge zuerst eine Spur hinzu",
+  "lite.studio.rec.nothing": "Es wurde nichts aufgenommen",
+  "lite.studio.rec.noKeyboard": "Kein MIDI-Keyboard angeschlossen",
+  "lite.studio.rec.noMicrophone": "Das Mikrofon funktioniert nicht: {error}",
+  "lite.studio.rec.recording": "Aufnahme",
+  "lite.studio.rec.snap": "Noten ans Raster setzen"
 }

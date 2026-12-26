@@ -475,5 +475,17 @@
   "lite.studio.dj.drop": "Drop",
   "lite.studio.dj.quant": "Palaist uz",
   "lite.studio.dj.bars": "Taktis: {count}",
-  "lite.studio.dj.hint": "Turiet padu, lai to dzirdētu; Drop visu atgriež nākamajā taktī"
+  "lite.studio.dj.hint": "Turiet padu, lai to dzirdētu; Drop visu atgriež nākamajā taktī",
+  "lite.studio.rec.record": "Ierakstīt",
+  "lite.studio.rec.countIn": "Viena takts pirms sākuma",
+  "lite.studio.rec.off": "Neierakstīt",
+  "lite.studio.rec.keyboard": "Taustiņi",
+  "lite.studio.rec.microphone": "Mikrofons",
+  "lite.studio.rec.heard": "Mikrofons, dzirdams ar efektiem (austiņas)",
+  "lite.studio.rec.noTrack": "Vispirms pievienojiet celiņu",
+  "lite.studio.rec.nothing": "Nekas netika ierakstīts",
+  "lite.studio.rec.noKeyboard": "Nav pievienota neviena MIDI klaviatūra",
+  "lite.studio.rec.noMicrophone": "Mikrofons nedarbojas: {error}",
+  "lite.studio.rec.recording": "Notiek ierakstīšana",
+  "lite.studio.rec.snap": "Novietot notis uz režģa"
 }

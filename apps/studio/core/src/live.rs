@@ -17,13 +17,15 @@
 use crate::clip::{ClipPlayer, ClipSource};
 use crate::dsp::util::db_to_gain;
 use crate::dsp::BLOCK;
-use crate::engine::{Arrangement, ArrangementTrack, MAX_CLIPS, MAX_TRACKS};
+use crate::engine::{Arrangement, ArrangementTrack, Strike, TrackConfig, MAX_CLIPS, MAX_TRACKS};
 use crate::mix::effective_sends;
-use crate::ring::Producer;
+use crate::ring::{Consumer, Producer};
 use crate::strip::{Buses, Chain, Fader, FaderLanes, Key, Master, MasterLanes, Returns};
 
 /// Frames of a crossfade between two versions of the same thing (10 ms).
 const FADE: u32 = 441;
+/// Seconds an armed track may rest before the device is let go.
+const HAND_REST: f64 = 60.0;
 /// Seconds rung out after the arrangement's end.
 const END_TAIL: f64 = 4.0;
 
@@ -54,12 +56,21 @@ pub enum Param {
 pub enum Deck {
     Arranger,
     Launcher,
+    /// The armed track, played by hand.
+    Hand,
 }
 
 /// What the rest of the program tells the audio thread.
 pub enum Cmd {
-    /// Play from the mixer's position. `gen`: ignored when a stop came after.
-    Play { mixer: Box<Mixer>, gen: u32 },
+    /// Play from the mixer's position, after `count` beats of the metronome.
+    /// `gen`: ignored when a stop came after.
+    Play { mixer: Box<Mixer>, gen: u32, count: u32 },
+    /// The armed track, played by hand through its own inserts and sends; its
+    /// place among the arrangement's tracks.
+    Hand(Option<(Box<Mixer>, u8)>),
+    Strike(Strike),
+    /// Lets go of every key.
+    LetGo,
     /// The arrangement again, built to go on at clock `at` (another tempo,
     /// other tracks): crossfaded.
     Swap { mixer: Box<Mixer>, at: u64, gen: u32 },
@@ -246,6 +257,18 @@ pub fn clip_audio(c: &crate::engine::ArrangementClip, resolver: &dyn crate::audi
     }
 }
 
+/// The arrangement with one track and no clips; the returns stay as the whole
+/// project has them.
+pub fn hand_arrangement(a: &Arrangement, track: usize) -> Arrangement {
+    let mut one = Arrangement { bpm: a.bpm, tracks: a.tracks.get(track).cloned().into_iter().collect(), returns: a.returns.clone(), fx: a.fx.clone(), ..Arrangement::default() };
+    let sends = a.tracks.get(track).map(|t| effective_sends(a, t));
+    if let (Some(t), Some(s)) = (one.tracks.first_mut(), sends) {
+        t.sends = Some(s);
+    }
+    (one.returns.reverb, one.returns.delay) = crate::strip::return_params(a);
+    one
+}
+
 impl Mixer {
     pub fn new(s: &MixerSpec) -> Result<Mixer, String> {
         let a = s.arr;
@@ -328,6 +351,23 @@ impl Mixer {
         if s.looped {
             m.loop_end = Some(((a.length_beats * spb).round() as u64).max(BLOCK as u64)).filter(|e| *e > m.pos);
         }
+        Ok(m)
+    }
+
+    /// The armed track alone, to be played by hand: its instrument, or the
+    /// microphone (`mic`), through its inserts, fader and sends.
+    pub fn hand(a: &Arrangement, track: usize, play: Option<&TrackConfig>, mic: Option<Consumer<f32>>, sr: f64, resolver: &dyn crate::audio::AudioResolver) -> Result<Mixer, String> {
+        let mut one = hand_arrangement(a, track);
+        // Heard even while the others are soloed.
+        for t in &mut one.tracks {
+            (t.mute, t.solo) = (false, false);
+            t.automation.lanes.clear();
+        }
+        let mut m = Mixer::new(&MixerSpec { arr: &one, sr, beat: 0.0, preroll: 0.0, looped: false, live: true, slots: None, stems: None, tracks: None, resolver })?;
+        if let Some(p) = play {
+            m.slots[0].cur = Some(Box::new(ClipPlayer::hand(p, one.bpm, sr)?));
+        }
+        m.slots[1].cur = mic.map(|rx| Box::new(ClipPlayer::mic(rx)));
         Ok(m)
     }
 
@@ -577,6 +617,11 @@ impl Mixer {
         }
     }
 
+    /// Being recorded: no end.
+    pub fn go_on(&mut self) {
+        self.end = u64::MAX / 2;
+    }
+
     /// Past its end, and silent or 4 seconds on.
     fn is_over(&self) -> bool {
         self.loop_end.is_none_or(|e| self.pos > e) && self.pos >= self.end && (self.quiet as f64 > 0.3 * self.sr || self.pos as f64 >= self.end as f64 + END_TAIL * self.sr)
@@ -813,6 +858,8 @@ pub struct Telemetry {
     pub pos: u64,
     pub clock: u64,
     pub loop_end: u64,
+    /// Frames of the count-in left.
+    pub count: u64,
     /// Frames per beat of the arrangement playing.
     pub spb: f64,
     pub launcher: bool,
@@ -843,6 +890,11 @@ pub struct LiveEngine {
     drop_at: Option<u64>,
     quant: f32,
     previews: [Deckful; 2],
+    /// The armed track and its place; the one before, fading out.
+    hand: Option<(Box<Mixer>, u8)>,
+    hand_old: Option<(Box<Mixer>, u32)>,
+    /// Frames of the count-in left, of how many.
+    count: (u64, u64),
     master: Box<Master>,
     master_old: Option<(Box<Master>, u32)>,
     chain_next: Option<(Box<Chain>, u32)>,
@@ -917,6 +969,9 @@ impl LiveEngine {
             drop_at: None,
             quant: 4.0,
             previews: [0, 1].map(|_| Deckful { cur: None, next: None, old: None, fade: 0 }),
+            hand: None,
+            hand_old: None,
+            count: (0, 0),
             master: Box::new(Master::new(&a, sr).expect("the plain master has no effects")),
             master_old: None,
             chain_next: None,
@@ -931,7 +986,25 @@ impl LiveEngine {
 
     /// Nothing plays and the last tail is out: the device can go.
     pub fn is_idle(&self) -> bool {
-        self.arr.is_none() && self.arr_old.is_none() && !self.launching && self.launcher_old.is_none() && self.previews.iter().all(|p| p.cur.is_none() && p.old.is_none() && p.next.is_none()) && self.idle as f64 > self.sr * 0.05
+        self.arr.is_none() && self.arr_old.is_none() && !self.launching && self.launcher_old.is_none() && self.previews.iter().all(|p| p.cur.is_none() && p.old.is_none() && p.next.is_none())
+            && self.hand_old.is_none()
+            // An armed track keeps the device open while it is being played,
+            // so that the next key is heard at once.
+            && self.idle as f64 > self.sr * if self.hand.is_some() { HAND_REST } else { 0.05 }
+    }
+
+    /// A track is armed: what is played by hand must be heard soon.
+    pub fn is_by_hand(&self) -> bool {
+        self.hand.is_some()
+    }
+
+    fn set_hand(&mut self, hand: Option<(Box<Mixer>, u8)>) {
+        if hand.is_some() {
+            self.idle = 0;
+        }
+        if let Some((old, _)) = std::mem::replace(&mut self.hand, hand) {
+            throw(&mut self.trash, self.hand_old.replace((old, 0)).map(|(m, _)| Trash::Mixer(m)));
+        }
     }
 
     fn stop_arrangement(&mut self) {
@@ -947,14 +1020,28 @@ impl LiveEngine {
 
     pub fn command(&mut self, c: Cmd) {
         match c {
-            Cmd::Play { mixer, gen } => {
+            Cmd::Play { mixer, gen, count } => {
                 if gen != self.gen {
                     throw(&mut self.trash, Some(Trash::Mixer(mixer)));
                     return;
                 }
                 self.stop_arrangement();
+                let wait = (count as f64 * mixer.spb).round() as u64;
+                self.count = (wait, wait);
                 self.arr = Some(mixer);
                 self.arr_fade = 0;
+            }
+            Cmd::Hand(h) => self.set_hand(h),
+            Cmd::Strike(s) => {
+                self.idle = 0;
+                if let Some((m, _)) = &mut self.hand {
+                    m.each(0, |c| c.strike(s));
+                }
+            }
+            Cmd::LetGo => {
+                if let Some((m, _)) = &mut self.hand {
+                    m.each(0, |c| c.release());
+                }
             }
             Cmd::Swap { mixer, at, gen } => match &self.arr {
                 Some(cur) if gen == self.gen => {
@@ -985,6 +1072,7 @@ impl LiveEngine {
                 let deck_mixer = match deck {
                     Deck::Arranger => self.arr.as_mut(),
                     Deck::Launcher => self.launcher.as_mut(),
+                    Deck::Hand => None,
                 };
                 let back = match deck_mixer {
                     Some(m) => m.set_clip(slot, track, player, at, &mut self.trash),
@@ -1130,6 +1218,11 @@ impl LiveEngine {
                         m.param(p);
                     }
                 }
+                (Deck::Hand, p) => {
+                    if let Some((m, _)) = &mut self.hand {
+                        m.param(p);
+                    }
+                }
                 (Deck::Launcher, p) => {
                     if let Some(m) = &mut self.launcher {
                         m.param(p);
@@ -1166,7 +1259,12 @@ impl LiveEngine {
                 self.arr_fade = 0;
             }
         }
-        if let Some(m) = &mut self.arr {
+        if let Some((m, (left, of))) = self.arr.as_ref().zip(Some(self.count)).filter(|(_, (left, _))| *left > 0) {
+            // The count-in: only the metronome.
+            master_pos = m.pos;
+            beat = Self::beat_in(of - left, n, m.spb);
+            self.count.0 = left.saturating_sub(n as u64);
+        } else if let Some(m) = &mut self.arr {
             master_pos = m.pos;
             if self.metronome {
                 beat = Self::beat_in(m.pos, n, m.spb);
@@ -1189,7 +1287,10 @@ impl LiveEngine {
                 throw(&mut self.trash, old.map(Trash::Mixer));
             }
         }
-        for old in [&mut self.arr_old, &mut self.launcher_old] {
+        if let Some((m, _)) = &mut self.hand {
+            m.render(l, r, &mut self.trash);
+        }
+        for old in [&mut self.arr_old, &mut self.launcher_old, &mut self.hand_old] {
             let Some((m, done)) = old else { continue };
             let (mut a, mut b) = ([0.0; BLOCK], [0.0; BLOCK]);
             m.render(&mut a[..n], &mut b[..n], &mut self.trash);
@@ -1327,6 +1428,9 @@ impl LiveEngine {
             let mut n = BLOCK;
             if let Some(m) = &self.arr {
                 n = BLOCK - (m.pos % BLOCK as u64) as usize;
+                if self.count.0 > 0 {
+                    n = n.min(self.count.0 as usize);
+                }
                 if let Some(e) = m.loop_end.filter(|e| *e > m.pos) {
                     n = n.min((e - m.pos) as usize);
                 }
@@ -1346,6 +1450,7 @@ impl LiveEngine {
             pos: self.arr.as_ref().map_or(0, |m| m.pos),
             clock: self.arr.as_ref().map_or(0, |m| m.clock),
             loop_end: self.arr.as_ref().and_then(|m| m.loop_end).unwrap_or(0),
+            count: if self.arr.is_some() { self.count.0 } else { 0 },
             spb: self.arr.as_ref().map_or(0.0, |m| m.spb),
             launcher: self.launching,
             launcher_pos: self.launcher.as_ref().map_or(0, |m| m.pos),
@@ -1369,11 +1474,17 @@ impl LiveEngine {
 
     /// The peaks since the last call: a deck's track.
     pub fn take_peak(&mut self, deck: Deck, track: usize) -> f32 {
+        let hand = match (&mut self.hand, deck) {
+            (Some((m, t)), Deck::Arranger | Deck::Hand) if *t as usize == track => m.take_peak(0),
+            _ => 0.0,
+        };
         match deck {
             Deck::Arranger => self.arr.as_mut(),
             Deck::Launcher => self.launcher.as_mut(),
+            Deck::Hand => None,
         }
         .map_or(0.0, |m| m.take_peak(track))
+        .max(hand)
     }
 
     /// The peaks since the last call: the reverb and delay returns, the

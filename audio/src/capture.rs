@@ -117,40 +117,57 @@ const RECORDERS: [(&str, &str); 3] = [
     ("arecord", "arecord -q -t raw -f S16_LE -r {rate} -c 1"),
 ];
 
+/// The same with little kept back, to be heard or played along with.
+const RECORDERS_AT_ONCE: [(&str, &str); 3] = [
+    ("pw-record", "pw-record --latency 10ms --rate {rate} --channels 1 --format s16 -"),
+    ("parec", "parec --raw --latency-msec=10 --rate={rate} --channels=1 --format=s16le"),
+    ("arecord", "arecord -q -t raw -f S16_LE -r {rate} -c 1 --buffer-time=80000 --period-time=5000"),
+];
+
 fn on_path(cmd: &str) -> bool {
     std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(cmd).is_file()))
 }
 
 /// Opens `spec` for mono samples at `rate` Hz.
 pub fn open(spec: &SourceSpec, rate: u32) -> Result<Capture, String> {
+    open_raw(spec, rate, &RECORDERS).map(|raw| Capture::new(raw, Some(rate)))
+}
+
+/// The same for music: samples as the card gives them, at its own rate when it
+/// does not take `rate` ([`Capture::rate`] says), and as soon as they come.
+pub fn open_music(spec: &SourceSpec, rate: u32) -> Result<Capture, String> {
+    open_raw(spec, rate, &RECORDERS_AT_ONCE).map(|raw| Capture::new(raw, None))
+}
+
+fn open_raw(spec: &SourceSpec, rate: u32, recorders: &[(&str, &str); 3]) -> Result<Raw, String> {
     let raw = match spec {
         SourceSpec::Null => Raw::Null { rate, started: None, given: 0 },
         SourceSpec::File(p, fast) => Raw::File { dec: Decoder::open_file(p)?, buf: Vec::new(), pos: 0, fast: *fast, started: None, given: 0, ended: false },
-        SourceSpec::Pipe(cmd) => pipe(cmd.as_deref(), rate)?,
+        SourceSpec::Pipe(cmd) => pipe(cmd.as_deref(), rate, recorders)?,
         SourceSpec::Alsa(dev) => {
             let dev = dev.or_else(Device::first_capture).ok_or("no microphone")?;
             Raw::Alsa(AlsaCapture::open(dev, rate, 200).map_err(|e| e.to_string())?)
         }
         SourceSpec::Auto => {
             if crate::sink::sound_server() {
-                if let Ok(p) = pipe(None, rate) {
-                    return Ok(Capture::new(p, rate));
+                if let Ok(p) = pipe(None, rate, recorders) {
+                    return Ok(p);
                 }
             }
             match Device::first_capture().ok_or(OpenError::NoDevice).and_then(|d| AlsaCapture::open(d, rate, 200)) {
                 Ok(a) => Raw::Alsa(a),
-                Err(e) => pipe(None, rate).map_err(|pe| format!("{e}; {pe}"))?,
+                Err(e) => pipe(None, rate, recorders).map_err(|pe| format!("{e}; {pe}"))?,
             }
         }
     };
-    Ok(Capture::new(raw, rate))
+    Ok(raw)
 }
 
-fn pipe(cmd: Option<&str>, rate: u32) -> Result<Raw, String> {
+fn pipe(cmd: Option<&str>, rate: u32, recorders: &[(&str, &str); 3]) -> Result<Raw, String> {
     let line = match cmd {
         Some(c) => c.replace("{rate}", &rate.to_string()),
         None => {
-            let (_, c) = RECORDERS.iter().find(|(bin, _)| on_path(bin)).ok_or("no recorder (pw-record, parec or arecord)")?;
+            let (_, c) = recorders.iter().find(|(bin, _)| on_path(bin)).ok_or("no recorder (pw-record, parec or arecord)")?;
             c.replace("{rate}", &rate.to_string())
         }
     };
@@ -160,13 +177,15 @@ fn pipe(cmd: Option<&str>, rate: u32) -> Result<Raw, String> {
 }
 
 impl Capture {
-    fn new(raw: Raw, rate: u32) -> Capture {
+    /// `rate`: what it gives; `None`: as it comes.
+    fn new(raw: Raw, rate: Option<u32>) -> Capture {
         let (from, channels, name) = match &raw {
             Raw::Alsa(a) => (a.rate(), a.channels(), format!("alsa {} Hz {} ch", a.rate(), a.channels())),
             Raw::Pipe { rate, .. } => (*rate, 1, "pipe".to_string()),
             Raw::File { dec, .. } => (dec.rate, 2, "file".to_string()),
             Raw::Null { rate, .. } => (*rate, 1, "null".to_string()),
         };
+        let rate = rate.unwrap_or(from);
         Capture { raw, rate, conv: Converter::new(from, rate, channels), tmp: Vec::new(), name }
     }
 

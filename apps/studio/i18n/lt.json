@@ -477,5 +477,17 @@
   "lite.studio.dj.drop": "Drop",
   "lite.studio.dj.quant": "Paleisti ties",
   "lite.studio.dj.bars": "Taktai: {count}",
-  "lite.studio.dj.hint": "Laikykite padą, kad jį girdėtumėte; Drop viską grąžina kitame takte"
+  "lite.studio.dj.hint": "Laikykite padą, kad jį girdėtumėte; Drop viską grąžina kitame takte",
+  "lite.studio.rec.record": "Įrašyti",
+  "lite.studio.rec.countIn": "Vienas taktas prieš pradžią",
+  "lite.studio.rec.off": "Neįrašyti",
+  "lite.studio.rec.keyboard": "Klaviatūra",
+  "lite.studio.rec.microphone": "Mikrofonas",
+  "lite.studio.rec.heard": "Mikrofonas, girdimas su efektais (ausinės)",
+  "lite.studio.rec.noTrack": "Pirmiausia pridėkite takelį",
+  "lite.studio.rec.nothing": "Nieko neįrašyta",
+  "lite.studio.rec.noKeyboard": "Neprijungta jokia MIDI klaviatūra",
+  "lite.studio.rec.noMicrophone": "Mikrofonas neveikia: {error}",
+  "lite.studio.rec.recording": "Įrašoma",
+  "lite.studio.rec.snap": "Sulygiuoti natas su tinkleliu"
 }

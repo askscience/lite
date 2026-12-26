@@ -473,5 +473,17 @@
   "lite.studio.dj.drop": "Drop",
   "lite.studio.dj.quant": "Starten op",
   "lite.studio.dj.bars": "{count} maten",
-  "lite.studio.dj.hint": "Houd een pad ingedrukt om het te horen; Drop brengt alles op de volgende maat terug"
+  "lite.studio.dj.hint": "Houd een pad ingedrukt om het te horen; Drop brengt alles op de volgende maat terug",
+  "lite.studio.rec.record": "Opnemen",
+  "lite.studio.rec.countIn": "Eén maat aftellen",
+  "lite.studio.rec.off": "Niet opnemen",
+  "lite.studio.rec.keyboard": "Keyboard",
+  "lite.studio.rec.microphone": "Microfoon",
+  "lite.studio.rec.heard": "Microfoon, te horen met de effecten (koptelefoon)",
+  "lite.studio.rec.noTrack": "Voeg eerst een spoor toe",
+  "lite.studio.rec.nothing": "Er is niets opgenomen",
+  "lite.studio.rec.noKeyboard": "Er is geen MIDI-keyboard aangesloten",
+  "lite.studio.rec.noMicrophone": "De microfoon werkt niet: {error}",
+  "lite.studio.rec.recording": "Opname",
+  "lite.studio.rec.snap": "Noten op het raster zetten"
 }

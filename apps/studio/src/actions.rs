@@ -131,7 +131,7 @@ impl Studio {
         self.worker.send(Work::Measure(std::sync::Arc::new(self.arr.clone()), self.version));
     }
 
-    fn check_selection(&mut self) {
+    pub fn check_selection(&mut self) {
         let ok = match self.sel {
             Sel::None => true,
             Sel::Arr(i) => i < self.arr.clips.len(),
@@ -186,13 +186,7 @@ impl Studio {
 
     /// Degrees in an octave of the pattern's tuning.
     pub fn octave_steps(&self) -> i32 {
-        match self.pattern().map_or("edo12", |p| p.tuning.as_str()) {
-            "edo19" => 19,
-            "edo24" => 24,
-            "edo31" => 31,
-            "ji7" => 7,
-            _ => 12,
-        }
+        lite_studio_core::engine::octave_steps(self.pattern().map_or("edo12", |p| p.tuning.as_str()))
     }
 
     /// Reads the audio files the project and the window show.
@@ -259,6 +253,7 @@ impl Studio {
     }
 
     pub fn close(&mut self, cx: &mut Cx<Self>) {
+        self.settle();
         self.autosave(cx);
         // Work with no name yet is not thrown away with the window.
         if self.dirty && !self.arr.clips.is_empty() && self.arr_id.is_none() {
@@ -421,6 +416,8 @@ impl Studio {
     pub fn status(&self) -> String {
         t(if self.waiting.is_some() || self.worker.running > 0 && self.measure_at.is_none() && self.exporting() {
             "plugin.studio.status.rendering"
+        } else if self.rec.on.is_some() {
+            "lite.studio.rec.recording"
         } else if self.is_sounding() {
             "plugin.studio.status.playing"
         } else if self.dirty {
@@ -587,6 +584,7 @@ impl Studio {
         if self.arr.tracks.is_empty() || self.arr.clips.is_empty() {
             return self.say(cx, t("plugin.studio.toast.needTrackAndClip"), true);
         }
+        self.settle();
         self.stop_preview();
         self.waiting = Some(Instant::now());
         self.player.play(&self.arr, beat, self.looped);
@@ -595,6 +593,7 @@ impl Studio {
     }
 
     pub fn stop_all(&mut self) {
+        self.settle();
         self.player.stop();
         self.player.launch_stop_all();
         self.scenes.iter_mut().for_each(|s| *s = None);
@@ -698,6 +697,7 @@ impl Studio {
         if self.player.poll() {
             self.relayout(cx);
         }
+        self.follow_record(cx);
         let shared = self.player.shared.clone();
         let now = shared.now();
         let rate = shared.rate() as f64;
@@ -719,7 +719,13 @@ impl Studio {
                     cx.mark_area(self.win, r);
                 }
             }
+            let was = self.recorded_rect();
             self.shown.head = head;
+            // What was recorded since: up to the new playhead.
+            if let Some(now) = self.recorded_rect() {
+                let from = was.map_or(now.0, |w| (w.0 + w.2 - 8.0).max(now.0));
+                self.mark(cx, (from, now.1, now.0 + now.2 - from, now.3));
+            }
             // Knobs that follow a lane move with it.
             if now.playing && self.page == Page::Devices {
                 self.mark_automated(cx);
@@ -813,7 +819,7 @@ impl Studio {
         let now = Instant::now();
         let shared = self.player.shared.clone();
         let main = shared.take_main();
-        let quiet = shared.asleep.load(Ordering::Relaxed);
+        let quiet = shared.asleep.load(Ordering::Relaxed) && !self.rec.listens();
         let mut moved = std::mem::take(&mut self.moved);
         moved.clear();
         let mut feed = |m: M, p: f32| {
@@ -829,8 +835,11 @@ impl Studio {
         feed(M::Reverb, main[0]);
         feed(M::Delay, main[1]);
         feed(M::Master, main[2].max(main[3]));
+        let armed = self.rec.track.as_ref().and_then(|(id, _)| self.arr.tracks.iter().position(|t| t.id == *id));
+        let heard = self.rec.mic_peak();
         for t in 0..self.arr.tracks.len() {
-            feed(M::Track(t as u8), shared.take_peak(Deck::Arranger, t));
+            let mic = if armed == Some(t) { heard } else { 0.0 };
+            feed(M::Track(t as u8), shared.take_peak(Deck::Arranger, t).max(mic));
         }
         for t in 0..self.lch.tracks.len() {
             feed(M::Launch(t as u8), shared.take_peak(Deck::Launcher, t));
@@ -1519,6 +1528,13 @@ impl Studio {
                 self.player.set_metronome(self.metronome);
                 self.relayout(cx);
             }
+            Hit::Record => self.toggle_record(cx),
+            Hit::CountIn => {
+                self.rec.no_count = !self.rec.no_count;
+                self.relayout(cx);
+            }
+            Hit::Snap => self.snap(cx),
+            Hit::Arm(t) => self.open_arm(cx, t as usize),
             Hit::Detail => self.show_page(cx, self.page),
             Hit::Mixer => self.show_page(cx, Page::Mixer),
             Hit::Export => self.export(cx),

@@ -89,6 +89,8 @@ pub enum S {
     SongLength,
     /// What an export is written as; choosing exports.
     Export,
+    /// What a track is recorded from.
+    Arm(u8),
 }
 
 /// A line of text that can be edited in place.
@@ -151,6 +153,12 @@ pub enum Hit {
     Play,
     Loop,
     Metronome,
+    Record,
+    CountIn,
+    /// The played notes of the clip go on the grid.
+    Snap,
+    /// A track's R: what it is recorded from.
+    Arm(u8),
     Detail,
     Mixer,
     Export,

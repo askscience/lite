@@ -166,7 +166,7 @@ fn live_is_the_export_and_allocates_nothing() {
         let (mut l, mut r) = (vec![0.0; 2048], vec![0.0; 2048]);
         e.render(&mut l, &mut r);
         let m = Mixer::new(&MixerSpec { arr: a, sr: SR, beat: 0.0, preroll: 0.0, looped: false, live: true, slots: None, stems: None, tracks: None, resolver: &NoAudio }).unwrap();
-        e.command(Cmd::Play { mixer: Box::new(m), gen: 0 });
+        e.command(Cmd::Play { mixer: Box::new(m), gen: 0, count: 0 });
         let n = want.len().min(88_200);
         let (mut l, mut r) = (vec![0.0; n + late], vec![0.0; n + late]);
         COUNT.with(|c| c.set(Some(0)));

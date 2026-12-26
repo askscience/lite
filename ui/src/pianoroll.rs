@@ -25,11 +25,11 @@ pub struct PianoRoll {
     pub cell: (f32, f32),
 }
 
-/// A bar on the roll.
+/// A bar on the roll, in steps: played notes start and end between them.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Note {
-    pub step: u32,
-    pub length: u32,
+    pub step: f32,
+    pub length: f32,
     pub pitch: i32,
 }
 
@@ -55,7 +55,7 @@ impl PianoRoll {
     }
 
     pub fn rect(&self, n: &Note) -> R {
-        (n.step as f32 * self.cell.0 + 1.0, self.row_y(n.pitch) + 1.0, n.length.max(1) as f32 * self.cell.0 - 2.0, self.cell.1 - 2.0)
+        (n.step * self.cell.0 + 1.0, self.row_y(n.pitch) + 1.0, (n.length * self.cell.0 - 2.0).max(3.0), self.cell.1 - 2.0)
     }
 
     pub fn pitch_at(&self, y: f32) -> i32 {
@@ -146,12 +146,14 @@ mod tests {
     fn notes_are_found_where_they_are_drawn() {
         let p = PianoRoll { steps: 16, low: -36, high: 48, cell: (28.0, 16.0) };
         assert_eq!(p.size(), (448.0, 85.0 * 16.0));
-        let notes = [Note { step: 2, length: 3, pitch: 0 }, Note { step: 4, length: 1, pitch: 0 }];
+        let notes = [Note { step: 2.0, length: 3.0, pitch: 0 }, Note { step: 4.0, length: 1.0, pitch: 0 }];
         let r = p.rect(&notes[0]);
         assert_eq!(p.at(&notes, r.0 + 2.0, r.1 + 2.0), Some(Hit::Note(0)));
         assert_eq!(p.at(&notes, r.0 + r.2 - 2.0, r.1 + 2.0), Some(Hit::End(1)), "the later note is on top");
         assert_eq!(p.at(&notes, 1.0, 1.0), Some(Hit::Empty { step: 0, pitch: 48 }));
         assert_eq!(p.at(&notes, -1.0, 1.0), None);
+        let played = p.rect(&Note { step: 2.25, length: 0.01, pitch: 0 });
+        assert_eq!((played.0, played.2), (2.25 * 28.0 + 1.0, 3.0), "between two steps, and never too thin to see");
         assert_eq!((p.pitch_at(p.row_y(-36) + 3.0), p.step_at(9999.0)), (-36, 15));
     }
 }

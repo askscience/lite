@@ -32,9 +32,9 @@ use lite_audio::sink::{self, Sink, Spec};
 use crate::ahead::{self, Due, Gauge, Span};
 use crate::audio::{AudioResolver, HomeResolver};
 use crate::clip::{clip_seed, own_master, ClipPlayer, ClipSource};
-use crate::engine::{pattern_arrangement, voice_params, Arrangement, ArrangementClip, ArrangementTrack, AutomationLane, EffectConfig, TrackConfig, VoiceConfig, MAX_CLIPS, MAX_TRACKS};
+use crate::engine::{pattern_arrangement, voice_params, Arrangement, ArrangementClip, ArrangementTrack, AutomationLane, EffectConfig, Strike, TrackConfig, VoiceConfig, MAX_CLIPS, MAX_TRACKS};
 use crate::fx;
-use crate::live::{clip_audio, end_beats, is_open, Cmd, Deck, LiveEngine, Mixer, MixerSpec, Param, Preview, SlotId, Trash};
+use crate::live::{clip_audio, end_beats, hand_arrangement, is_open, Cmd, Deck, LiveEngine, Mixer, MixerSpec, Param, Preview, SlotId, Trash};
 use crate::mix::effective_sends;
 use crate::ring::{ring, Consumer, Producer};
 use crate::stem::{ClipRecipe, Pool, Recipe, Stem, StemKey, Store, TrackRecipe, Want};
@@ -71,6 +71,8 @@ impl Tuning {
 const PREROLL: f64 = 3.0;
 /// The most kept ahead of the device after underruns, milliseconds.
 const MOST_AHEAD: u32 = 200;
+/// The same while a track is played by hand: a key has to be heard at once.
+const HAND_AHEAD: u32 = 12;
 
 /* ── what the audio thread publishes ────────────────────────── */
 
@@ -83,6 +85,8 @@ pub struct Shared {
     pos: AtomicU64,
     clock: AtomicU64,
     loop_end: AtomicU64,
+    /// Frames of the count-in left.
+    count: AtomicU64,
     launching: AtomicBool,
     launcher_pos: AtomicU64,
     launcher_clock: AtomicU64,
@@ -121,6 +125,11 @@ pub struct Now {
     pub playing: bool,
     /// Frames on the arrangement's timeline.
     pub pos: f64,
+    /// The same, below zero from the start while the count-in runs: where a
+    /// key struck now belongs.
+    pub hand: f64,
+    /// Frames of the count-in left.
+    pub count: f64,
     pub launching: bool,
     pub launcher_pos: f64,
     pub preview: Option<f64>,
@@ -148,6 +157,7 @@ impl Shared {
         self.pos.store(t.pos, Ordering::Relaxed);
         self.clock.store(t.clock, Ordering::Relaxed);
         self.loop_end.store(t.loop_end, Ordering::Relaxed);
+        self.count.store(t.count, Ordering::Relaxed);
         self.spb.store(t.spb.to_bits(), Ordering::Relaxed);
         self.launching.store(t.launcher, Ordering::Relaxed);
         self.launcher_pos.store(t.launcher_pos, Ordering::Relaxed);
@@ -194,13 +204,17 @@ impl Shared {
             let since = s.ns().saturating_sub(s.stamp.load(r)) as f64 / 1e9 * rate;
             let behind = (s.delay.load(r) as f64 - since).max(0.0);
             let end = s.loop_end.load(r) as f64;
+            let count = s.count.load(r) as f64;
             let mut pos = s.pos.load(r) as f64 - behind;
+            let hand = pos - count;
             if pos < 0.0 && end > 0.0 && s.clock.load(r) as f64 > s.pos.load(r) as f64 {
                 pos += end;
             }
             Now {
                 playing: s.playing.load(r),
                 pos: pos.max(0.0),
+                hand: if pos >= 0.0 && count == 0.0 { pos } else { hand },
+                count: (count + behind).min(if count > 0.0 { f64::MAX } else { 0.0 }),
                 launching: s.launching.load(r),
                 launcher_pos: (s.launcher_pos.load(r) as f64 - behind).max(0.0),
                 preview: s.preview.load(r).checked_sub(1).map(|p| (p as f64 - behind).max(0.0)),
@@ -270,10 +284,10 @@ fn raise(a: &AtomicU32, v: f32) {
 const LINGER: Duration = Duration::from_secs(3);
 
 /// Real time when the system lets us, else the priority it gave us.
-fn go_real_time() {
+pub(crate) fn go_real_time(priority: i32) {
     // SAFETY: plain system calls on this thread; failing changes nothing.
     unsafe {
-        let p = libc::sched_param { sched_priority: 10, ..std::mem::zeroed() };
+        let p = libc::sched_param { sched_priority: priority, ..std::mem::zeroed() };
         libc::sched_setscheduler(0, libc::SCHED_RR | libc::SCHED_RESET_ON_FORK, &p);
     }
 }
@@ -306,7 +320,7 @@ impl AudioThread {
     }
 
     fn run(mut self) {
-        go_real_time();
+        go_real_time(10);
         crate::dsp::util::denormals_off();
         let n = self.tuning.chunk;
         let rate = self.shared.rate();
@@ -356,7 +370,8 @@ impl AudioThread {
         let mut conv: Vec<i16> = Vec::with_capacity(n * 16);
         let budget = n as f64 / rate as f64;
         let frames = |ms: u32| (ms as u64 * out_rate as u64 / 1000).max(n as u64);
-        let (mut ahead, most) = (frames(self.tuning.buffer_ms), frames(MOST_AHEAD));
+        // With nobody playing by hand, and with somebody.
+        let (mut aheads, most) = ([frames(self.tuning.buffer_ms), frames(HAND_AHEAD)], frames(MOST_AHEAD));
         let mut last = Instant::now();
         let mut load = 0.0f64;
         let mut started = false;
@@ -370,11 +385,12 @@ impl AudioThread {
             // Never more than the buffer ahead of what is heard: a pipe into
             // a sound server would take much more, and answer late.
             let waiting = sink.delay();
-            if waiting > ahead {
-                std::thread::sleep(Duration::from_secs_f64((waiting - ahead) as f64 / out_rate as f64));
+            let ahead = &mut aheads[self.engine.is_by_hand() as usize];
+            if waiting > *ahead {
+                std::thread::sleep(Duration::from_secs_f64((waiting - *ahead) as f64 / out_rate as f64));
             } else if waiting == 0 && started {
                 self.shared.late.fetch_add(1, Ordering::Relaxed);
-                ahead = (ahead * 3 / 2).min(most);
+                *ahead = (*ahead * 3 / 2).min(most);
             }
             let t = Instant::now();
             self.engine.render(l, r);
@@ -430,6 +446,8 @@ struct Project {
     arr: Arc<Arrangement>,
     slots: HashMap<u32, SlotId>,
     looped: bool,
+    /// Being recorded: the timeline goes on after the last clip.
+    open: bool,
     /// Where playback starts from, beats.
     from: f64,
     /// Clips playing from a recording: a knob cannot be turned in one.
@@ -437,7 +455,9 @@ struct Project {
 }
 
 enum Job {
-    Play { beat: f64, gen: u32 },
+    Play { beat: f64, gen: u32, start: Start },
+    /// The armed track, built to be played by hand.
+    Hand(Option<Box<Hand>>),
     /// The mixer again, at the same place in the music.
     Reload,
     /// A clip changed, came or went.
@@ -458,6 +478,23 @@ enum Job {
     /// The project changed: render ahead what it needs.
     Plan,
     Quit,
+}
+
+/// How a playback begins.
+#[derive(Clone, Debug, Default)]
+struct Start {
+    /// Beats of the count-in.
+    count: u32,
+    /// Something that has to be running first (the microphone).
+    after: Option<Arc<AtomicBool>>,
+}
+
+/// A track armed: what it is played with.
+struct Hand {
+    arr: Arc<Arrangement>,
+    track: usize,
+    play: Option<TrackConfig>,
+    mic: Option<Consumer<f32>>,
 }
 
 /// The launcher: its tracks and the pattern each one plays or should.
@@ -565,7 +602,7 @@ impl Common {
                 (Job::Track { track: a, .. }, Job::Track { track: b, .. }) => a == b,
                 (Job::Clip { slot: a, .. }, Job::Clip { slot: b, .. }) => a == b,
                 (Job::Chain { track: a }, Job::Chain { track: b }) => a == b,
-                (Job::MasterChain, Job::MasterChain) | (Job::Master, Job::Master | Job::MasterChain) => true,
+                (Job::Hand(_), Job::Hand(_)) | (Job::MasterChain, Job::MasterChain) | (Job::Master, Job::Master | Job::MasterChain) => true,
                 (Job::Relaunch { track: a, .. }, Job::Relaunch { track: b, .. }) => a == b,
                 (Job::Launch { tracks: a, .. }, Job::Relaunch { track: b, .. }) => a.contains(b),
                 (Job::Launch { tracks: a, .. }, Job::Launch { tracks: b, .. }) => b.iter().all(|t| a.contains(t)),
@@ -1163,6 +1200,7 @@ impl Builder {
         let (clock, pos, end) = s.read(|s| match deck {
             Deck::Arranger => (s.clock.load(r), s.pos.load(r), s.loop_end.load(r)),
             Deck::Launcher => (s.launcher_clock.load(r), s.launcher_pos.load(r), 0),
+            Deck::Hand => (0, 0, 0),
         });
         let ahead = ((secs * 1.5 + 0.012) * s.rate() as f64) as u64 + 2 * self.c.tuning.chunk as u64;
         let mut at = pos + ahead;
@@ -1188,14 +1226,27 @@ impl Builder {
     fn mixer(&self, arr: &Arrangement, slots: &[SlotId], beat: f64, looped: bool, stems: &HashMap<u32, Arc<Stem>>) -> Result<Box<Mixer>, String> {
         let of = |i: usize| stems.get(&arr.clips[i].uid).cloned();
         let track = |t: usize| stems.get(&(TRACKS + t as u32)).cloned();
-        Mixer::new(&MixerSpec { arr, sr: self.c.shared.rate() as f64, beat, preroll: PREROLL, looped, live: true, slots: Some(slots), stems: Some(&of), tracks: Some(&track), resolver: &self.c.resolver }).map(Box::new)
+        Mixer::new(&MixerSpec { arr, sr: self.c.shared.rate() as f64, beat, preroll: PREROLL, looped, live: true, slots: Some(slots), stems: Some(&of), tracks: Some(&track), resolver: &self.c.resolver }).map(|mut m| {
+            if lock(&self.c.project).open {
+                m.go_on();
+            }
+            Box::new(m)
+        })
     }
 
     fn job(&mut self, job: Job) -> Result<(), String> {
         let c = self.c.clone();
         let sr = c.shared.rate() as f64;
         match job {
-            Job::Play { beat, gen } => {
+            Job::Hand(None) => lock(&c.tx).send(Cmd::Hand(None)),
+            Job::Hand(Some(h)) => {
+                let since = c.begin();
+                let m = Mixer::hand(&h.arr, h.track, h.play.as_ref(), h.mic, sr, &c.resolver);
+                let e = m.as_ref().err().cloned();
+                c.finish(since, Deck::Hand, m.ok().map(|m| Cmd::Hand(Some((Box::new(m), h.track as u8)))));
+                return e.map_or(Ok(()), Err);
+            }
+            Job::Play { beat, gen, start } => {
                 let looped = lock(&c.project).looped;
                 let stems = self.head_start(beat, looped, || c.gen.load(Ordering::Acquire) == gen);
                 if c.gen.load(Ordering::Acquire) != gen {
@@ -1212,7 +1263,13 @@ impl Builder {
                 self.playing_from(&stems);
                 self.since = Instant::now();
                 let e = m.as_ref().err().cloned();
-                c.finish(since, Deck::Arranger, m.ok().map(|mixer| Cmd::Play { mixer, gen }));
+                if let Some(ready) = &start.after {
+                    let end = Instant::now() + Duration::from_secs(2);
+                    while !ready.load(Ordering::Acquire) && Instant::now() < end {
+                        std::thread::sleep(Duration::from_millis(1));
+                    }
+                }
+                c.finish(since, Deck::Arranger, m.ok().map(|mixer| Cmd::Play { mixer, gen, count: start.count }));
                 if let Some(e) = e {
                     return Err(e);
                 }
@@ -1547,6 +1604,8 @@ pub struct Player {
     /// The arrangement the audio thread was last told of.
     last: Arc<Arrangement>,
     launch: LaunchSet,
+    /// The armed track as the audio thread was last told of it.
+    armed: Option<Armed>,
     /// Playing, or about to; and whether it was seen to.
     want: bool,
     heard: bool,
@@ -1584,7 +1643,7 @@ impl Player {
             tx: Mutex::new(Tx { ring: cmd_tx, seq: 0, log: Vec::new(), building: 0, audio: audio.thread().clone() }),
             jobs: Mutex::new(Default::default()),
             ready: Condvar::new(),
-            project: Mutex::new(Project { arr: Arc::new(Arrangement::default()), slots: HashMap::new(), looped: false, from: 0.0, recorded: HashSet::new() }),
+            project: Mutex::new(Project { arr: Arc::new(Arrangement::default()), slots: HashMap::new(), looped: false, open: false, from: 0.0, recorded: HashSet::new() }),
             shared: shared.clone(),
             tuning,
             resolver: HomeResolver { home },
@@ -1619,7 +1678,7 @@ impl Player {
                 }
                 .run()
             }).expect("a thread");
-        Player { c, shared, events: erx, wake: near, quit, threads: vec![audio, builder], last: Arc::new(Arrangement::default()), launch: LaunchSet::default(), want: false, heard: false, collected: Instant::now() }
+        Player { c, shared, events: erx, wake: near, quit, threads: vec![audio, builder], last: Arc::new(Arrangement::default()), launch: LaunchSet::default(), armed: None, want: false, heard: false, collected: Instant::now() }
     }
 
     /// Makes the engine and its helpers take `factor` times as long: how the
@@ -1675,16 +1734,43 @@ impl Player {
     }
 
     pub fn play(&mut self, a: &Arrangement, beat: f64, looped: bool) {
+        self.start(a, beat, looped, false, Start::default());
+    }
+
+    /// Plays to record over it: `count` beats of the metronome first, and no
+    /// end. `after`: what has to be running before it starts.
+    pub fn play_to_record(&mut self, a: &Arrangement, beat: f64, looped: bool, count: u32, after: Option<Arc<AtomicBool>>) {
+        self.start(a, beat, looped, true, Start { count, after });
+    }
+
+    /// A recording begins over what plays: no end from now on.
+    pub fn open_end(&mut self) {
+        lock(&self.c.project).open = true;
+        self.send(Cmd::End(u64::MAX / 2));
+    }
+
+    /// The recording is over: the song ends again where its clips do.
+    pub fn close(&mut self) {
+        if std::mem::take(&mut lock(&self.c.project).open) {
+            self.send(Cmd::End(self.end_frame(&self.last)));
+        }
+    }
+
+    fn end_frame(&self, a: &Arrangement) -> u64 {
+        (end_beats(a) * self.shared.rate() as f64 * 60.0 / a.bpm).ceil() as u64
+    }
+
+    fn start(&mut self, a: &Arrangement, beat: f64, looped: bool, open: bool, start: Start) {
         self.sync(a);
         self.stop_only();
         self.want = true;
         self.heard = false;
         {
             let mut p = lock(&self.c.project);
-            (p.looped, p.from) = (looped, beat);
+            (p.looped, p.open, p.from) = (looped, open, beat);
         }
         let gen = self.c.gen.load(Ordering::Acquire);
-        self.c.push(Job::Play { beat, gen });
+        self.c.push(Job::Play { beat, gen, start });
     }
 
     fn stop_only(&mut self) {
@@ -1730,6 +1816,41 @@ impl Player {
     /// The gain into the limiter the last loudness measure asked for.
     pub fn set_trim(&mut self, db: f64) {
         self.send(Cmd::Trim(db));
+    }
+
+    /* ── by hand ── */
+
+    /// Arms a track to be played by hand with `play` (one instrument), or
+    /// with the microphone; `None`: nobody plays. Called again whenever the
+    /// project changes: only what differs is built.
+    pub fn arm(&mut self, a: &Arrangement, hand: Option<(usize, Option<&TrackConfig>)>, mic: Option<Consumer<f32>>) {
+        let Some((track, play)) = hand.filter(|h| h.0 < a.tracks.len()) else {
+            if self.armed.take().is_some() {
+                self.c.push(Job::Hand(None));
+            }
+            return;
+        };
+        let new = Armed { track, arr: hand_arrangement(a, track), play: play.cloned(), mic: mic.is_some() || self.armed.as_ref().is_some_and(|o| o.mic && o.track == track && play.is_none()) };
+        let moves = self.armed.as_ref().filter(|_| mic.is_none()).and_then(|old| old.moves(&new));
+        match moves {
+            Some(m) => m.into_iter().for_each(|m| self.param(Deck::Hand, m)),
+            // What cannot be moved in place takes the microphone's line with
+            // it: the window arms it again.
+            None => self.c.push(Job::Hand(Some(Box::new(Hand { arr: Arc::new(a.clone()), track, play: new.play.clone(), mic })))),
+        }
+        self.armed = Some(new);
+    }
+
+    /// Whether arming `track` for the microphone again, as `a` is now, needs
+    /// its line anew.
+    pub fn wants_mic(&self, a: &Arrangement, track: usize) -> bool {
+        let new = Armed { track, arr: hand_arrangement(a, track), play: None, mic: true };
+        self.armed.as_ref().and_then(|o| o.moves(&new)).is_none()
+    }
+
+    /// A line to the armed track, for the thread that reads the keyboard.
+    pub fn line(&self) -> Line {
+        Line { c: self.c.clone() }
     }
 
     /* ── previews ── */
@@ -1876,10 +1997,15 @@ impl Player {
             self.c.push(Job::Reload);
             return;
         }
-        let rate = self.shared.rate() as f64;
         if end_beats(&old) != end_beats(&new) || old.length_beats != new.length_beats {
-            self.send(Cmd::End((end_beats(&new) * rate * 60.0 / new.bpm).ceil() as u64));
-            if lock(&self.c.project).looped {
+            let (looped, open) = {
+                let p = lock(&self.c.project);
+                (p.looped, p.open)
+            };
+            if !open {
+                self.send(Cmd::End(self.end_frame(&new)));
+            }
+            if looped {
                 self.send(Cmd::Loop(Some(self.loop_frame(&new))));
             }
         }
@@ -1992,6 +2118,73 @@ impl Player {
             Some(m) => m.into_iter().for_each(|(slot, key, v)| self.param(Deck::Arranger, Param::TrackFx { track, slot, key, v })),
             None => self.c.push(Job::Chain { track: track as usize }),
         }
+    }
+}
+
+/// The armed track, to see what changed of it.
+#[derive(Clone, Debug, PartialEq)]
+struct Armed {
+    track: usize,
+    arr: Arrangement,
+    play: Option<TrackConfig>,
+    mic: bool,
+}
+
+impl Armed {
+    /// The parameters that moved, or `None` when it has to be built again.
+    fn moves(&self, new: &Armed) -> Option<Vec<Param>> {
+        if self.track != new.track || self.mic != new.mic || self.arr.bpm != new.arr.bpm || self.arr.returns != new.arr.returns || self.arr.fx != new.arr.fx {
+            return None;
+        }
+        let mut out = match (&self.play, &new.play) {
+            (Some(a), Some(b)) => pattern_moves(a, b, 0)?,
+            (None, None) => Vec::new(),
+            _ => return None,
+        };
+        let (s, t) = (self.arr.tracks.first()?, new.arr.tracks.first()?);
+        out.extend(chain_moves(&s.fx, &t.fx)?.into_iter().map(|(slot, key, v)| Param::TrackFx { track: 0, slot, key, v }));
+        if s.level != t.level {
+            out.push(Param::Level { track: 0, v: t.level });
+        }
+        if s.pan != t.pan {
+            out.push(Param::Pan { track: 0, v: t.pan });
+        }
+        let (a, b) = (s.sends.unwrap_or_default(), t.sends.unwrap_or_default());
+        if a != b {
+            out.push(Param::SendReverb { track: 0, v: b.reverb as f32 });
+            out.push(Param::SendDelay { track: 0, v: b.delay as f32 });
+        }
+        Some(out)
+    }
+}
+
+/// Plays the armed track from another thread.
+#[derive(Clone)]
+pub struct Line {
+    c: Arc<Common>,
+}
+
+impl Line {
+    pub fn strike(&self, s: Strike) {
+        lock(&self.c.tx).send(Cmd::Strike(s));
+    }
+
+    pub fn let_go(&self) {
+        lock(&self.c.tx).send(Cmd::LetGo);
+    }
+
+    /// The tempo playing.
+    pub fn bpm(&self) -> f64 {
+        let spb = f64::from_bits(self.c.shared.spb.load(Ordering::Relaxed));
+        if spb > 0.0 { self.c.shared.rate() as f64 * 60.0 / spb } else { 120.0 }
+    }
+
+    /// The beat heard now, below the first one during the count-in; `None`
+    /// when nothing plays.
+    pub fn beat(&self) -> Option<f64> {
+        let now = self.c.shared.now();
+        let spb = f64::from_bits(self.c.shared.spb.load(Ordering::Relaxed));
+        (now.playing && spb > 0.0).then(|| now.hand / spb)
     }
 }
 

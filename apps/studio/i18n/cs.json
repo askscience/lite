@@ -477,5 +477,17 @@
   "lite.studio.dj.drop": "Drop",
   "lite.studio.dj.quant": "Spouštět na",
   "lite.studio.dj.bars": "Takty: {count}",
-  "lite.studio.dj.hint": "Podržením padu ho uslyšíte; Drop vrátí vše v dalším taktu"
+  "lite.studio.dj.hint": "Podržením padu ho uslyšíte; Drop vrátí vše v dalším taktu",
+  "lite.studio.rec.record": "Nahrát",
+  "lite.studio.rec.countIn": "Jeden takt předem",
+  "lite.studio.rec.off": "Nenahrávat",
+  "lite.studio.rec.keyboard": "Klávesy",
+  "lite.studio.rec.microphone": "Mikrofon",
+  "lite.studio.rec.heard": "Mikrofon, slyšet s efekty (sluchátka)",
+  "lite.studio.rec.noTrack": "Nejprve přidejte stopu",
+  "lite.studio.rec.nothing": "Nic nebylo nahráno",
+  "lite.studio.rec.noKeyboard": "Není připojena žádná klaviatura MIDI",
+  "lite.studio.rec.noMicrophone": "Mikrofon nefunguje: {error}",
+  "lite.studio.rec.recording": "Nahrávání",
+  "lite.studio.rec.snap": "Zarovnat noty na mřížku"
 }

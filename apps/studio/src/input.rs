@@ -547,6 +547,13 @@ impl Studio {
         }
     }
 
+    /// The list of a track's R, under it.
+    pub fn open_arm(&mut self, cx: &mut Cx<Self>, t: usize) {
+        let v = self.view(V::Arr);
+        let r = v.items.iter().find(|i| i.hit == Some(Hit::Arm(t as u8))).and_then(|i| v.on_screen(i));
+        self.open_select(cx, S::Arm(t as u8), r.unwrap_or((14.0, self.h - 60.0, 20.0, 20.0)));
+    }
+
     fn open_select(&mut self, cx: &mut Cx<Self>, s: S, r: (f32, f32, f32, f32)) {
         let items = self.options(s);
         if items.is_empty() {
@@ -1300,6 +1307,8 @@ impl Studio {
                 Some('l') => self.press(cx, Hit::Loop, 0.0, 0.0),
                 Some('c') => self.press(cx, Hit::Cut, 0.0, 0.0),
                 Some('z') => self.press(cx, Hit::ZoomFit, 0.0, 0.0),
+                Some('r') => self.toggle_record(cx),
+                Some('q') => self.snap(cx),
                 Some(c @ ('m' | 's')) if self.body != Body::Launcher => {
                     if let Some(t) = self.arr_clip().and_then(|c| edit::track_of(&self.arr, c)) {
                         if c == 'm' {

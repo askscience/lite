@@ -1197,7 +1197,7 @@ state and does the edits.
 - `stepgrid`: `StepGrid`, rows of cells with a level each, accents every four
   steps, the column that sounds; `at` gives row and step.
 - `pianoroll`: `PianoRoll`, rows of notes for any tuning (the app says which
-  degrees are black and their names), `at` tells a note's body from its right
+  degrees are black and their names), at any place between the steps, `at` tells a note's body from its right
   edge, the key column.
 - `fader`: a vertical fader on a dB scale (`place`/`gain` convert), and
   `Meter` (fast attack, slow fall, peak hold, clip light). `Meter::moved` says

@@ -473,5 +473,17 @@
   "lite.studio.dj.drop": "Drop",
   "lite.studio.dj.quant": "Käivita",
   "lite.studio.dj.bars": "{count} takti",
-  "lite.studio.dj.hint": "Hoia padja all, et seda kuulda; Drop toob järgmisel taktil kõik tagasi"
+  "lite.studio.dj.hint": "Hoia padja all, et seda kuulda; Drop toob järgmisel taktil kõik tagasi",
+  "lite.studio.rec.record": "Salvesta",
+  "lite.studio.rec.countIn": "Üks takt ette",
+  "lite.studio.rec.off": "Ära salvesta",
+  "lite.studio.rec.keyboard": "Klaviatuur",
+  "lite.studio.rec.microphone": "Mikrofon",
+  "lite.studio.rec.heard": "Mikrofon, kuuldav efektidega (kõrvaklapid)",
+  "lite.studio.rec.noTrack": "Lisa kõigepealt rada",
+  "lite.studio.rec.nothing": "Midagi ei salvestatud",
+  "lite.studio.rec.noKeyboard": "MIDI-klaviatuuri pole ühendatud",
+  "lite.studio.rec.noMicrophone": "Mikrofon ei tööta: {error}",
+  "lite.studio.rec.recording": "Salvestamine",
+  "lite.studio.rec.snap": "Vii noodid ruudustikule"
 }

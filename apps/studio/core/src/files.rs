@@ -47,12 +47,7 @@ pub fn save_in(home: &Path, folder: &str, name: &str, wav: &[u8]) -> Result<Stri
 pub fn save_as(home: &Path, folder: &str, base: &str, ext: &str, bytes: &[u8]) -> Result<String, String> {
     let dir = home.join(folder);
     std::fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
-    let mut file = format!("{base}.{ext}");
-    let mut n = 2;
-    while dir.join(&file).exists() {
-        file = format!("{base}-{n}.{ext}");
-        n += 1;
-    }
+    let file = free_name(&dir, base, ext);
     // Whole or not at all: a full disk leaves no half song behind.
     let part = dir.join(format!(".{file}.part"));
     std::fs::write(&part, bytes).and_then(|_| std::fs::rename(&part, dir.join(&file))).map_err(|e| {
@@ -60,6 +55,12 @@ pub fn save_as(home: &Path, folder: &str, base: &str, ext: &str, bytes: &[u8]) -
         format!("cannot write the export: {e}")
     })?;
     Ok(format!("{folder}/{file}"))
+}
+
+/// `<base>.<ext>` when `dir` has none, else `-2`, `-3`...
+pub fn free_name(dir: &Path, base: &str, ext: &str) -> String {
+    let name = |n: u32| if n < 2 { format!("{base}.{ext}") } else { format!("{base}-{n}.{ext}") };
+    (1..).map(name).find(|f| !dir.join(f).exists()).unwrap_or_default()
 }
 
 /// A file chosen anywhere, as a path under `home` a project can keep: its own

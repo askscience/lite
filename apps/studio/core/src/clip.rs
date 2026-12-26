@@ -10,7 +10,8 @@ use std::sync::Arc;
 
 use crate::dsp::util::db_to_gain;
 use crate::dsp::BLOCK;
-use crate::engine::{pattern_arrangement, pattern_beats, ArrangementClip, AudioClipConfig, AutomationLane, PatternPlayer, TrackConfig};
+use crate::engine::{pattern_arrangement, pattern_beats, ArrangementClip, AudioClipConfig, AutomationLane, PatternPlayer, Strike, TrackConfig};
+use crate::ring::Consumer;
 use crate::stem::Stem;
 use crate::strip::Master;
 use crate::wav::Decoded;
@@ -190,6 +191,46 @@ enum Source {
     /// Rendered ahead.
     Stem(Recorded),
     Audio(AudioPlayer),
+    /// Instruments played by hand: sounds when struck, never ends.
+    Hand(Box<PatternPlayer>),
+    /// The microphone, as it comes.
+    Mic(Mic),
+}
+
+/// Sound from another thread, a frame at a time.
+struct Mic {
+    rx: Consumer<f32>,
+    /// Waiting until enough is there to go on without gaps.
+    filling: bool,
+}
+
+/// Frames of the microphone kept before they are heard, and the most that may
+/// wait: more means the two clocks drifted apart.
+const MIC_AHEAD: usize = 256;
+const MIC_MOST: usize = 1024;
+
+impl Mic {
+    fn read(&mut self, l: &mut [f32], r: &mut [f32]) -> bool {
+        let there = self.rx.len();
+        if there > MIC_MOST {
+            for _ in 0..there - MIC_AHEAD {
+                self.rx.pop();
+            }
+        }
+        if self.filling && there < MIC_AHEAD {
+            return true;
+        }
+        self.filling = false;
+        for (x, y) in l.iter_mut().zip(r) {
+            let Some(v) = self.rx.pop() else {
+                self.filling = true;
+                break;
+            };
+            *x += v;
+            *y += v;
+        }
+        true
+    }
 }
 
 /// A stem being played, and what still sounds of it after a jump.
@@ -296,6 +337,22 @@ impl ClipPlayer {
         ClipPlayer::over(Source::Stem(Recorded { stem, ghost: None, missed: 0 }), 0, 1.0)
     }
 
+    /// The instruments of a pattern, played by hand.
+    pub fn hand(cfg: &TrackConfig, bpm: f64, sr: f64) -> Result<ClipPlayer, String> {
+        Ok(ClipPlayer::over(Source::Hand(Box::new(PatternPlayer::hand(cfg, bpm, clip_seed(""), sr)?)), 0, 1.0))
+    }
+
+    /// The microphone, from the thread that reads it.
+    pub fn mic(rx: Consumer<f32>) -> ClipPlayer {
+        ClipPlayer::over(Source::Mic(Mic { rx, filling: true }), 0, 1.0)
+    }
+
+    pub fn strike(&mut self, s: Strike) {
+        if let Source::Hand(p) = &mut self.src {
+            p.strike(s);
+        }
+    }
+
     /// The stem it plays, if any.
     pub fn stem(&self) -> Option<&Arc<Stem>> {
         match &self.src {
@@ -322,7 +379,7 @@ impl ClipPlayer {
         match &self.src {
             Source::Pattern(p) => p.cycle(),
             // A recorded loop goes round by itself.
-            Source::Audio(_) | Source::Stem(_) => None,
+            _ => None,
         }
     }
 
@@ -338,6 +395,7 @@ impl ClipPlayer {
             + match &self.src {
                 Source::Pattern(p) => p.cycle().map_or(p.p.music_frames() as i64, |_| i64::MAX / 4),
                 Source::Audio(a) => a.len() as i64,
+                Source::Hand(_) | Source::Mic(_) => 0,
                 Source::Stem(s) => s.stem.cycle.map_or(s.stem.music as i64, |_| i64::MAX / 4),
             }
     }
@@ -402,7 +460,8 @@ impl ClipPlayer {
                 let left = self.local - (self.len - self.pos) as i64;
                 s.leave(s.stem.unwound(left));
             }
-            Source::Audio(_) => {}
+            Source::Hand(p) => p.release(),
+            Source::Audio(_) | Source::Mic(_) => {}
         }
     }
 
@@ -429,14 +488,18 @@ impl ClipPlayer {
     }
 
     pub fn set_param(&mut self, voice: usize, key: &str, v: f64) {
-        if let Source::Pattern(p) = &mut self.src {
-            p.p.set_param(voice, key, v);
+        match &mut self.src {
+            Source::Pattern(p) => p.p.set_param(voice, key, v),
+            Source::Hand(p) => p.set_param(voice, key, v),
+            _ => {}
         }
     }
 
     pub fn set_fx(&mut self, voice: usize, fx: usize, key: &str, v: f64) {
-        if let Source::Pattern(p) = &mut self.src {
-            p.p.set_fx(voice, fx, key, v);
+        match &mut self.src {
+            Source::Pattern(p) => p.p.set_fx(voice, fx, key, v),
+            Source::Hand(p) => p.set_fx(voice, fx, key, v),
+            _ => {}
         }
     }
 
@@ -463,6 +526,11 @@ impl ClipPlayer {
             Source::Pattern(p) if self.local < 0 => !self.waiting && p.ring(l, r),
             Source::Pattern(p) => p.render(self.local as usize, l, r),
             Source::Audio(_) if self.local < 0 => false,
+            Source::Hand(p) => {
+                p.ring(l, r);
+                true
+            }
+            Source::Mic(m) => m.read(l, r),
             Source::Stem(s) => {
                 let ringing = s.ring(l, r);
                 (self.local >= 0 && s.stem.read(self.local as usize, 1.0, 0.0, l, r, &mut s.missed)) | ringing

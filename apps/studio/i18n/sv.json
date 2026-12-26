@@ -473,5 +473,17 @@
   "lite.studio.dj.drop": "Drop",
   "lite.studio.dj.quant": "Starta på",
   "lite.studio.dj.bars": "{count} takter",
-  "lite.studio.dj.hint": "Håll ner en pad för att höra den; Drop tar tillbaka allt på nästa takt"
+  "lite.studio.dj.hint": "Håll ner en pad för att höra den; Drop tar tillbaka allt på nästa takt",
+  "lite.studio.rec.record": "Spela in",
+  "lite.studio.rec.countIn": "Räkna in en takt",
+  "lite.studio.rec.off": "Spela inte in",
+  "lite.studio.rec.keyboard": "Klaviatur",
+  "lite.studio.rec.microphone": "Mikrofon",
+  "lite.studio.rec.heard": "Mikrofon, hörs med effekterna (hörlurar)",
+  "lite.studio.rec.noTrack": "Lägg till ett spår först",
+  "lite.studio.rec.nothing": "Inget spelades in",
+  "lite.studio.rec.noKeyboard": "Inget MIDI-klaviatur är anslutet",
+  "lite.studio.rec.noMicrophone": "Mikrofonen fungerar inte: {error}",
+  "lite.studio.rec.recording": "Spelar in",
+  "lite.studio.rec.snap": "Lägg noterna på rutnätet"
 }

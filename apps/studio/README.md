@@ -30,6 +30,16 @@ pane stack.
   Ctrl+E; a thin line shows where, Shift leaves the grid), duplicate (Ctrl+D).
   Audio clips have gain, offset and fades, and their track's effects and sends
   are under Devices.
+- **Recording**: a track's R asks from what: the keyboard, the microphone, or
+  the microphone heard through the track's effects (for headphones). An armed
+  keyboard plays the track's instrument at once; any MIDI keyboard works, also
+  plugged in later. The record button (R) starts after one bar of the
+  metronome (Playback menu, "Count in one bar") or, while playing, right there; R
+  again or Space ends it. What was played becomes a clip, over what was there;
+  round a loop the turns add up. Notes keep the time they were played at; Q
+  puts them on the grid. The microphone writes a WAV in
+  `~/Music/Studio/Recorded`, count-in included (the clip starts after it), and
+  the clip is placed counting the card's delay both ways.
 - **Launcher**: a grid of loops that start and stop together, whole scenes at
   once. Its state is `launcher.json`. A split view shows both.
 - **DJ** (while the launcher is shown): per track a filter, echo, reverb, gate,
@@ -60,7 +70,8 @@ A project with a name saves itself 3 seconds after the last edit. Undo
 (Ctrl+Z) and redo (Ctrl+Shift+Z) keep 100 steps, the assistant's changes among
 them.
 
-Keys: Space play and stop, Enter back to the start, L loop, C cut, Z fit the zoom, M and S mute
+Keys: Space play and stop, Enter back to the start, L loop, C cut, Z fit the zoom, R record, Q notes on
+the grid, M and S mute
 and solo the selected clip's track (arranger), Delete or Backspace delete, Ctrl+S save, Ctrl+Z
 undo, Ctrl+Shift+Z or Ctrl+Y redo, Ctrl+E split at the playhead, Ctrl+Shift+E export, Ctrl+D
 duplicate, Ctrl+N new project, Ctrl+O open, Ctrl+F search the browser, Esc close or go back.
@@ -111,7 +122,7 @@ projects.
 - `~/.local/share/lite/studio/launcher.json`: the launcher.
 - `~/.local/share/lite/studio/soundfonts/*.sf2`: SoundFonts for `sfkit`.
 - `~/.local/share/lite/studio/songs/*.json`: AI songs under way (0600, no key).
-- `~/Music/Studio/*`: exports, `Imported/` in it: files brought in from outside `~/Music`. `~/Music/Generated/*.wav`: AI songs.
+- `~/Music/Studio/*`: exports, `Imported/` in it: files brought in from outside `~/Music`, `Recorded/`: the microphone. `~/Music/Generated/*.wav`: AI songs.
 
 ## Messages
 

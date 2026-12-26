@@ -476,5 +476,17 @@
   "lite.studio.dj.drop": "Drop",
   "lite.studio.dj.quant": "Avvia su",
   "lite.studio.dj.bars": "{count} battute",
-  "lite.studio.dj.hint": "Tieni premuto un pad per sentirlo; Drop riporta tutto alla battuta successiva"
+  "lite.studio.dj.hint": "Tieni premuto un pad per sentirlo; Drop riporta tutto alla battuta successiva",
+  "lite.studio.rec.record": "Registra",
+  "lite.studio.rec.countIn": "Una battuta prima di iniziare",
+  "lite.studio.rec.off": "Non registrare",
+  "lite.studio.rec.keyboard": "Tastiera",
+  "lite.studio.rec.microphone": "Microfono",
+  "lite.studio.rec.heard": "Microfono, ascoltato con gli effetti (cuffie)",
+  "lite.studio.rec.noTrack": "Aggiungi prima una traccia",
+  "lite.studio.rec.nothing": "Non è stato registrato nulla",
+  "lite.studio.rec.noKeyboard": "Nessuna tastiera MIDI collegata",
+  "lite.studio.rec.noMicrophone": "Il microfono non funziona: {error}",
+  "lite.studio.rec.recording": "Registrazione",
+  "lite.studio.rec.snap": "Metti le note sulla griglia"
 }

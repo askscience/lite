@@ -216,12 +216,7 @@ pub fn put_in(a: &mut Arrangement, bytes: &[u8], start: f64) -> Result<usize, St
                 NoteOverride::played((n.start - at) * 4.0, (n.end - n.start) * 4.0, deg, oct, n.velocity)
             }));
             let steps = bars * 16;
-            for n in v.notes.iter_mut().filter(|n| n.step >= steps) {
-                // Just before the bar line, not on the next one.
-                n.nudge += (n.step + 1 - steps) as f64;
-                n.step = steps - 1;
-            }
-            edit::rhythm_from_notes(&mut v, steps);
+            within(&mut v, steps);
             let pattern = TrackConfig { title: p.name.clone(), bpm: new.bpm, steps, voices: vec![v], ..TrackConfig::default() };
             match &track {
                 None => {
@@ -240,6 +235,15 @@ pub fn put_in(a: &mut Arrangement, bytes: &[u8], start: f64) -> Result<usize, St
     edit::fit_length(&mut new, &edit::Durations::new());
     *a = new;
     Ok(parts.len())
+}
+
+/// Notes just before the last bar line belong to it, not to the next bar.
+pub(crate) fn within(v: &mut VoiceConfig, steps: u32) {
+    for n in v.notes.iter_mut().filter(|n| n.step >= steps) {
+        n.nudge += (n.step + 1 - steps) as f64;
+        n.step = steps - 1;
+    }
+    edit::rhythm_from_notes(v, steps);
 }
 
 /// The keys of a drum part, the most played ones on the sixteen pads.
@@ -272,7 +276,7 @@ fn voice_for(p: &Part) -> VoiceConfig {
 /// Cuts a part in clips of up to [`BARS`] bars: (first beat, bars, notes).
 /// Bars without notes are left out, and a cut goes where the fewest notes
 /// sound across it, since a clip's notes end with it.
-fn cut(notes: &[Note]) -> Vec<(f64, u32, Vec<Note>)> {
+pub(crate) fn cut(notes: &[Note]) -> Vec<(f64, u32, Vec<Note>)> {
     let bar = |b: f64| (b / 4.0 + 0.03).floor().max(0.0) as u32;
     let mut out = Vec::new();
     let mut i = 0;
