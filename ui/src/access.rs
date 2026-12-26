@@ -306,8 +306,24 @@ pub(crate) fn veil(cv: &Canvas) {
 pub fn card(cv: &Canvas, r: R) {
     if cv.asks() {
         let dialog = MAKING.with(|m| std::mem::take(&mut m.borrow_mut().veiled));
+        if dialog {
+            bury(cv, r);
+        }
         put(cv, r, Info::new(if dialog { Role::Dialog } else { Role::Group }, ""));
     }
+}
+
+/// A dialog covers `r`: the texts and icons under it are not on screen any more, and must
+/// not name what the dialog holds.
+#[cold]
+fn bury(cv: &Canvas, r: R) {
+    let (r, _) = cv.on_surface(r);
+    MAKING.with(|m| {
+        let m = &mut *m.borrow_mut();
+        m.words.retain(|w| !holds_point(r, w.at));
+        m.icons.retain(|w| !holds_point(r, w.at));
+    });
+    crate::trace::bury(r);
 }
 
 /// A menu is on the surface: the arrows go to it even before the keyboard was used
@@ -374,7 +390,9 @@ impl Tree {
                 let h = &nodes[j];
                 h.role.holds() && j != i && (j < i || h.role == Role::Scroll) && holds_point(h.rect, c) && (area(h.rect), i) > (area(nodes[i].rect), j)
             };
-            let parent = (0..nodes.len()).filter(|&j| fits(j)).min_by(|&a, &b| area(nodes[a].rect).total_cmp(&area(nodes[b].rect)).then(b.cmp(&a)));
+            // What a dialog covers holds nothing of the dialog's.
+            let floor = nodes[..i].iter().rposition(|n| n.role == Role::Dialog && holds_point(n.rect, c)).unwrap_or(0);
+            let parent = (floor..nodes.len()).filter(|&j| fits(j)).min_by(|&a, &b| area(nodes[a].rect).total_cmp(&area(nodes[b].rect)).then(b.cmp(&a)));
             nodes[i].parent = parent;
         }
         Tree { nodes, ..Tree::default() }
@@ -383,7 +401,8 @@ impl Tree {
     /// Names what has no name: a text names the smallest control it is in, then an
     /// icon stands for one without a text.
     pub(crate) fn name(&mut self) {
-        for w in std::mem::take(&mut self.words) {
+        let words = std::mem::take(&mut self.words);
+        for w in &words {
             let Some(i) = self.smallest_at(w.at) else { continue };
             let name = &mut self.nodes[i].info.name;
             if (name.is_empty() || name.starts_with('\u{0}')) && name.len() < 160 {
@@ -397,10 +416,31 @@ impl Tree {
                 n.info.name.remove(0);
             }
         }
+        self.name_switches(&words);
         for w in std::mem::take(&mut self.icons) {
             if let Some(i) = self.smallest_at(w.at).filter(|&i| self.nodes[i].info.icon.is_empty()) {
                 self.nodes[i].info.icon = w.s;
             }
+        }
+    }
+
+    /// A switch has its label beside it: the first line at its left, in no other control
+    /// but the row that holds both.
+    fn name_switches(&mut self, words: &[Word]) {
+        for i in 0..self.nodes.len() {
+            let n = &self.nodes[i];
+            if n.role != Role::Switch || !n.info.name.is_empty() {
+                continue;
+            }
+            let (r, c) = (n.rect, center(n.rect));
+            // Several in a row are marks of something (days): no line beside them is theirs.
+            if self.nodes.iter().enumerate().any(|(j, o)| j != i && o.role == Role::Switch && o.rect.1 < r.1 + r.3 && r.1 < o.rect.1 + o.rect.3) {
+                continue;
+            }
+            let beside = |w: &&Word| w.at.0 < r.0 && (w.at.1 - c.1).abs() < r.3 && self.smallest_at(w.at).map_or(true, |h| holds_point(self.nodes[h].rect, c));
+            let Some(first) = words.iter().filter(beside).map(|w| w.at.1).min_by(f32::total_cmp) else { continue };
+            let label: Vec<&str> = words.iter().filter(beside).filter(|w| (w.at.1 - first).abs() < 2.0).map(|w| w.s.trim()).collect();
+            self.nodes[i].info.name = label.join(" ");
         }
     }
 
@@ -688,6 +728,27 @@ pub(crate) mod tests {
         t.name();
         let names: Vec<&str> = t.nodes.iter().map(|n| n.info.name.as_str()).collect();
         assert_eq!(names, ["Milk 2 l", "x", "Given"]);
+    }
+
+    #[test]
+    fn what_a_dialog_covers_holds_nothing_of_it() {
+        // A list whose bar comes after its rows, and a dialog over it.
+        let t = tree(vec![
+            node(Role::Row, "under", (0.0, 100.0, 200.0, 40.0)),
+            node(Role::Scroll, "", (0.0, 80.0, 200.0, 500.0)),
+            node(Role::Dialog, "", (50.0, 90.0, 600.0, 400.0)),
+            node(Role::Button, "up", (60.0, 120.0, 30.0, 30.0)),
+        ]);
+        assert_eq!((t.nodes[0].parent, t.nodes[3].parent), (Some(1), Some(2)));
+        assert_eq!(names(&t), ["up"]);
+    }
+
+    #[test]
+    fn a_switch_is_named_by_the_label_beside_it() {
+        let mut t = Tree::from_nodes(vec![node(Role::Switch, "", (300.0, 10.0, 44.0, 26.0)), node(Role::Button, "Other", (0.0, 60.0, 80.0, 30.0))]);
+        t.words = [((10.0, 16.0), "Night light".into()), ((10.0, 34.0), "Warmer colours after sunset".into()), ((10.0, 75.0), "Other".into())].into_iter().map(|(at, s)| Word { at, s }).collect();
+        t.name();
+        assert_eq!(t.nodes[0].info.name, "Night light");
     }
 
     #[test]
