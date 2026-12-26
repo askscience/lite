@@ -371,7 +371,6 @@ jobs:
         env:
           APPS: ${{ needs.plan.outputs.app }}
           VERSIONS: ${{ needs.plan.outputs.version }}
-          KIND: ${{ needs.plan.outputs.kind }}
           FORMAT: ${{ matrix.format }}
         run: |
           set -eu
