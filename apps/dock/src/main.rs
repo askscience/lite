@@ -28,7 +28,6 @@
 //! lite-chat; `player ...` from lite-music-player; `tone is ...` from the window in use
 //! (docs/messages.md); `media`, `cover` and `shot` from its own threads.
 
-mod ai;
 mod now;
 mod shot;
 mod strip;
@@ -42,7 +41,7 @@ use std::time::{Duration, Instant};
 use lite_core::apps::{self, App as DesktopApp};
 use lite_core::settings::DOCK_SIZES;
 use lite_core::theme::n;
-use lite_core::{bus, sway, Settings};
+use lite_core::{ai, bus, sway, Settings};
 use lite_ui::anim::{self, Anim, Ease, Fades};
 use lite_ui::app::{self, Anchor, App, Cx, Id, KeyboardInteractivity, Layer, LayerSpec, Pointer, BTN_LEFT, BTN_MIDDLE, BTN_RIGHT};
 use lite_ui::assistant::{self, now_ms};

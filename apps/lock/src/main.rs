@@ -186,6 +186,7 @@ fn supervise() -> i32 {
     let done = |code: i32| {
         let _ = std::fs::remove_file(mark_path());
         bus::send(APP, "unlocked");
+        bus::send(bus::TOUCHBAR, "unlocked");
         code
     };
     loop {
@@ -208,6 +209,7 @@ fn supervise() -> i32 {
                         was_locked = true;
                         say_locked();
                         bus::send(APP, "locked");
+                        bus::send(bus::TOUCHBAR, "locked");
                     }
                     line.clear();
                 }

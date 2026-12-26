@@ -19,6 +19,8 @@ pub const WIDGETS: &str = "lite-widgets";
 pub const NOTIFICATIONS: &str = "lite-notifications";
 pub const KEYBOARD: &str = "lite-keyboard";
 pub const OVERVIEW: &str = "lite-overview";
+/// The strip over the keys of a MacBook Pro.
+pub const TOUCHBAR: &str = "lite-touchbar";
 pub const CLIPBOARD: &str = "lite-clipboard";
 /// The idle watch (`lite-lock --daemon`); the lock screen itself is [`LOCK_SCREEN`].
 pub const LOCK: &str = "lite-lock";
@@ -69,14 +71,15 @@ pub fn panel_closed(me: &str) {
 
 /// The settings file changed: the apps that show settings read it again.
 pub fn settings_changed() {
-    for app in [BAR, DOCK, BACKGROUND, SETTINGS, LOCK, CLIPBOARD] {
+    for app in [BAR, DOCK, BACKGROUND, SETTINGS, LOCK, CLIPBOARD, TOUCHBAR] {
         send(app, "reload");
     }
 }
 
-/// Volume, Wi-Fi or battery changed: the bar reads them again.
+/// Volume, light, Wi-Fi or battery changed: who shows them reads them again.
 pub fn status_changed() {
     send(BAR, "status");
+    send(TOUCHBAR, "status");
 }
 
 /// Command line of a panel app (`open`, `close`, `toggle`).

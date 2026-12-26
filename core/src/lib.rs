@@ -15,6 +15,7 @@
 //! - [`print`]: the print dialog (Scan & Print) for any app's document.
 //! - [`overlay`]: the host of a full-screen panel, with its fades.
 
+pub mod ai;
 pub mod apps;
 pub mod bus;
 pub mod displays;

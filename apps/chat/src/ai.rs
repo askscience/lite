@@ -70,8 +70,10 @@ pub struct Status {
     pub voice: &'static str,
 }
 
-fn send(msg: &str) {
+/// Tells who shows the assistant: the dock and the Touch Bar.
+pub fn send(msg: &str) {
     lite_ui::app::send("lite-dock", msg);
+    lite_ui::app::send("lite-touchbar", msg);
 }
 
 /// What the dock was last told.

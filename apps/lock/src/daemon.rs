@@ -340,6 +340,10 @@ pub fn watch() -> i32 {
             while let Ok(n) = sock.recv(&mut buf) {
                 match std::str::from_utf8(&buf[..n]).unwrap_or("").trim() {
                     "lock" => lock_soon(),
+                    // A Touch Bar that started asks what it may show.
+                    "touchbar" => {
+                        lite_core::bus::send(lite_core::bus::TOUCHBAR, if locked { "locked" } else { "unlocked" });
+                    }
                     "reload" => set = Settings::load(),
                     "locked" => locked = true,
                     "unlocked" => {

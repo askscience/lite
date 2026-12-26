@@ -523,7 +523,8 @@ pub enum Request<'a> {
     Ask { reply_to: &'a str },
     /// The same, and again whenever it changes.
     Watch { reply_to: &'a str },
-    Unwatch,
+    /// Without a name: the bar at the top, which was the only one once.
+    Unwatch { who: &'a str },
     /// Run the entry `id`.
     Run(u32),
 }
@@ -538,7 +539,7 @@ pub fn request(msg: &str) -> Option<Request<'_>> {
     match verb {
         "ask" if plain => Some(Request::Ask { reply_to: arg }),
         "watch" if plain => Some(Request::Watch { reply_to: arg }),
-        "unwatch" => Some(Request::Unwatch),
+        "unwatch" if plain || arg.is_empty() => Some(Request::Unwatch { who: if plain { arg } else { "lite-bar" } }),
         "run" => arg.trim().parse().ok().map(Request::Run),
         _ => None,
     }
@@ -690,7 +691,7 @@ mod tests {
     fn requests() {
         assert_eq!(request("app-menu ask lite-bar"), Some(Request::Ask { reply_to: "lite-bar" }));
         assert_eq!(request("app-menu watch lite-bar"), Some(Request::Watch { reply_to: "lite-bar" }));
-        assert_eq!(request("app-menu unwatch"), Some(Request::Unwatch));
+        assert!(matches!(request("app-menu unwatch"), Some(Request::Unwatch { .. })));
         assert_eq!(request("app-menu watch a/b"), None);
         assert_eq!(request("app-menu run 7"), Some(Request::Run(7)));
         assert_eq!(request("app-menu ask ../etc"), None);

@@ -1525,7 +1525,7 @@ impl Chat {
             voice::Outcome::Error(key) => {
                 self.show(cx);
                 self.notice(cx, t(key));
-                lite_ui::app::send("lite-dock", "ai state error");
+                ai::send("ai state error");
             }
             voice::Outcome::Download(p) => {
                 if self.shown() {
@@ -1776,7 +1776,7 @@ impl Chat {
                     // No voice daemon installed: say so where the user can type instead.
                     self.show(cx);
                     self.notice(cx, t("lite.chat.voice_unavailable"));
-                    lite_ui::app::send("lite-dock", "ai state error");
+                    ai::send("ai state error");
                 }
                 self.update_link();
             }

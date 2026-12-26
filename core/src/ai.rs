@@ -1,8 +1,8 @@
-//! The assistant at the left end of the dock: what lite-chat tells it, what its gestures and its
-//! menu send back. The field of dots and the gestures are lite-ui's `assistant`; the
+//! The assistant's place in the dock and in the Touch Bar: what lite-chat tells it, what its
+//! gestures and its menu send back. The field of dots and the gestures are lite-ui's `assistant`; the
 //! messages are listed in docs/messages.md.
 
-use lite_core::bus;
+use crate::bus;
 use lite_ui::assistant::{Assistant, Gesture, Voice};
 use lite_ui::i18n;
 use lite_ui::menu::{Entry, Item};
@@ -29,7 +29,7 @@ pub mod id {
     pub const SETTINGS: u32 = 10;
 }
 
-/// What the dock knows of the assistant.
+/// What is known of the assistant.
 pub struct Ai {
     pub face: Assistant,
     /// The last state lite-chat reported (the field may show another one

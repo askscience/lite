@@ -442,7 +442,8 @@ pub struct Cx<A: App> {
     /// The window that keeps the screen on ([`crate::awake`]).
     pub(crate) awake: crate::awake::Awake,
     /// Who follows the window menu, while somebody does ([`chrome`]).
-    menu_watch: Option<MenuWatch>,
+    /// Who follows the window's menus: the bar at the top, the Touch Bar.
+    menu_watch: Vec<MenuWatch>,
     /// The programs that follow the window's tone ([`crate::tone`]).
     tone_watch: crate::tone::Watchers,
     /// The windows' edges ([`crate::edges`]).
@@ -919,7 +920,7 @@ impl<A: App> Cx<A> {
     /// for a burst, and only while somebody shows it. The runtime calls it after
     /// input and messages; an app does when its menus change by themselves.
     pub fn menu_changed(&mut self) {
-        if let Some(w) = self.menu_watch.as_mut().filter(|w| w.due.is_none()) {
+        for w in self.menu_watch.iter_mut().filter(|w| w.due.is_none()) {
             w.due = Some(Instant::now() + chrome::SETTLE);
         }
     }
@@ -1200,9 +1201,10 @@ impl<A: App> Runtime<A> {
             chrome::Request::Watch { reply_to } => {
                 let sent = self.menu_reply(name);
                 send(reply_to, &sent);
-                self.cx.menu_watch = Some(MenuWatch { to: reply_to.to_string(), sent, due: None });
+                self.cx.menu_watch.retain(|w| w.to != reply_to);
+                self.cx.menu_watch.push(MenuWatch { to: reply_to.to_string(), sent, due: None });
             }
-            chrome::Request::Unwatch => self.cx.menu_watch = None,
+            chrome::Request::Unwatch { who } => self.cx.menu_watch.retain(|w| w.to != who),
             chrome::Request::Run(action) => {
                 if let Some(id) = self.menu_window() {
                     self.with(|app, cx| app.window_menu_run(cx, id, action));
@@ -1216,19 +1218,19 @@ impl<A: App> Runtime<A> {
     /// Sends the window's menu to who follows it, when it is time to look and it is
     /// not what was sent last.
     fn follow_menu(&mut self, name: &str) {
-        if !self.cx.menu_watch.as_ref().and_then(|w| w.due).is_some_and(|at| Instant::now() >= at) {
+        let at = Instant::now();
+        if !self.cx.menu_watch.iter().any(|w| w.due.is_some_and(|d| at >= d)) {
             return;
         }
         let now = self.menu_reply(name);
-        let Some(w) = self.cx.menu_watch.as_mut() else { return };
-        w.due = None;
-        if w.sent != now {
-            w.sent = now;
-            // Nobody there any more: nothing to follow.
-            if !send(&w.to, &w.sent) {
-                self.cx.menu_watch = None;
+        // One that is not there any more has nothing to follow.
+        self.cx.menu_watch.retain_mut(|w| {
+            w.due = None;
+            w.sent == now || {
+                w.sent.clone_from(&now);
+                send(&w.to, &w.sent)
             }
-        }
+        });
     }
 
     /// The tint of the window in use, for who stands in its tone ([`crate::tone`]).
@@ -1514,7 +1516,7 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
             touch: None,
             fingers: Default::default(),
             finger_on: 0,
-            menu_watch: None,
+            menu_watch: Vec::new(),
             tone_watch: Default::default(),
             edges: Default::default(),
             nav: Default::default(),
@@ -1585,7 +1587,7 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
             let ms = at.saturating_duration_since(Instant::now()).as_millis().min(i32::MAX as u128) as i32 + 1;
             timeout = if timeout < 0 { ms } else { timeout.min(ms) };
         }
-        if let Some(at) = rt.cx.menu_watch.as_ref().and_then(|w| w.due) {
+        if let Some(at) = rt.cx.menu_watch.iter().filter_map(|w| w.due).min() {
             let ms = at.saturating_duration_since(Instant::now()).as_millis() as i32 + 1;
             timeout = if timeout < 0 { ms } else { timeout.min(ms) };
         }
@@ -2358,7 +2360,7 @@ impl<A: App> Dispatch<WlKeyboard, ()> for Runtime<A> {
                 if rt.cx.is_window(id) {
                     // Another window of the app: its menus, at once.
                     if rt.cx.last_window.replace(id) != Some(id) {
-                        if let Some(w) = rt.cx.menu_watch.as_mut() {
+                        for w in &mut rt.cx.menu_watch {
                             w.due = Some(Instant::now());
                         }
                     }

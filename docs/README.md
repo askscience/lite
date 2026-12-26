@@ -19,6 +19,7 @@ package each part, and how to install the whole session.
 | [video.md](video.md) | video playback: the ffmpeg engine, subsurfaces, VA-API, YouTube through yt-dlp, measurements |
 | [games.md](games.md) | Happy Walk and Oorbit, native: engines, saves, LiteAura's sources, tests, frame rates |
 | [lite-ui.md](lite-ui.md) | the UI library and its app runtime |
+| [touchbar.md](touchbar.md) | the Touch Bar of a MacBook Pro: what it shows, how it gets the panel and the keys |
 | [development.md](development.md) | writing a new app or panel |
 | [porting.md](porting.md) | turning a LiteAura plugin into a Lite app, translations |
 | [widgets.md](widgets.md) | desktop widgets: the grid, edit mode, manifests, writing an app's widgets |

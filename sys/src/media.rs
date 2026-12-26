@@ -113,6 +113,20 @@ pub fn pick(lite: Option<&Track>, other: Option<&Track>) -> Option<Track> {
     }
 }
 
+/// The file of a cover: itself, or for one from the network the small copy Lite Music
+/// keeps of what it shows (its `covers.rs`). Nobody here goes to the network.
+pub fn cover_file(source: &str) -> Option<std::path::PathBuf> {
+    if source.starts_with('/') {
+        return Some(source.into());
+    }
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in source.bytes() {
+        hash = (hash ^ b as u64).wrapping_mul(0x100_0000_01b3);
+    }
+    let home = std::env::var_os("HOME")?;
+    Some(std::path::PathBuf::from(home).join(".cache/lite/music/thumbs").join(format!("{hash:016x}"))).filter(|f| f.is_file())
+}
+
 /// Follows the MPRIS players: the one that plays, else one that is paused. `wake` runs
 /// on the thread when `out` changed.
 pub fn follow(out: Arc<Mutex<Option<Track>>>, wake: impl Fn() + Send + 'static) {

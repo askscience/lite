@@ -2,7 +2,6 @@
 //! else a player on the session bus ([`lite_sys::media`]); its cover melting into the
 //! strip (in plain greys a small square), made on a thread when the track changes.
 
-use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
@@ -115,7 +114,7 @@ impl Now {
         self.wanted = Some(key.clone());
         let out = self.made.clone();
         std::thread::spawn(move || {
-            let pm = file_of(&key.source).and_then(|f| lite_ui::image::cover_file(&f, key.size.0, key.size.1, CUT)).map(|mut pm| {
+            let pm = media::cover_file(&key.source).and_then(|f| lite_ui::image::cover_file(&f, key.size.0, key.size.1, CUT)).map(|mut pm| {
                 if key.melts {
                     melt(&mut pm, key.radius as f32);
                 } else {
@@ -140,20 +139,6 @@ impl Now {
         self.cover = pm.map(|p| (key, Rc::new(p)));
         true
     }
-}
-
-/// The file of a cover: itself, or for one from the network the small copy Lite Music
-/// keeps of what it shows (its `covers.rs`). The dock never goes to the network.
-fn file_of(source: &str) -> Option<PathBuf> {
-    if source.starts_with('/') {
-        return Some(source.into());
-    }
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for b in source.bytes() {
-        hash = (hash ^ b as u64).wrapping_mul(0x100_0000_01b3);
-    }
-    let home = std::env::var_os("HOME")?;
-    Some(PathBuf::from(home).join(".cache/lite/music/thumbs").join(format!("{hash:016x}"))).filter(|f| f.is_file())
 }
 
 /// Fades `pm` out towards its left and cuts the corners of its right end.

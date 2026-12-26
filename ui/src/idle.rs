@@ -6,6 +6,7 @@
 //! nothing in between. A film that keeps the screen on ([`crate::app::App::keeps_awake`])
 //! counts as somebody there.
 
+use std::os::fd::{AsFd, BorrowedFd};
 use std::time::Duration;
 
 use wayland_client::globals::{registry_queue_init, GlobalListContents};
@@ -60,6 +61,41 @@ impl Idle {
         let timer = notifier.get_idle_notification(after.as_millis().min(u32::MAX as u128) as u32, &seat, &qh, ());
         let _ = conn.flush();
         Some(Idle { queue, state: State::default(), notifier, timer })
+    }
+
+    /// The same for a program without a surface: on a connection of its own, to wait on
+    /// ([`Idle::fd`]) and read ([`Idle::read`]).
+    pub fn alone(after: Duration) -> Option<Idle> {
+        let conn = Connection::connect_to_env().ok()?;
+        let (globals, queue) = registry_queue_init::<State>(&conn).ok()?;
+        let qh = queue.handle();
+        let seat: WlSeat = globals.bind(&qh, 1..=1, ()).ok()?;
+        let notifier: ExtIdleNotifierV1 = globals.bind(&qh, 1..=1, ()).ok()?;
+        let timer = notifier.get_idle_notification(after.as_millis().min(u32::MAX as u128) as u32, &seat, &qh, ());
+        let _ = conn.flush();
+        Some(Idle { queue, state: State::default(), notifier, timer })
+    }
+
+    pub fn fd(&self) -> BorrowedFd<'_> {
+        self.queue.as_fd()
+    }
+
+    /// Reads what is waiting on a connection of its own; `None` when it is gone.
+    pub fn read(&mut self) -> Option<bool> {
+        if let Some(g) = self.queue.prepare_read() {
+            match g.read() {
+                Err(wayland_client::backend::WaylandError::Io(e)) if e.kind() == std::io::ErrorKind::WouldBlock => {}
+                Err(_) => return None,
+                Ok(_) => {}
+            }
+        }
+        self.queue.dispatch_pending(&mut self.state).ok()?;
+        Some(self.state.idle)
+    }
+
+    /// What was read last.
+    pub fn is(&self) -> bool {
+        self.state.idle
     }
 
     /// Whether nobody is there now.

@@ -4747,6 +4747,7 @@ dependencies = [
 name = "lite-touchbar"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "lite-core",
  "lite-sys",
  "lite-ui",

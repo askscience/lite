@@ -45,6 +45,9 @@ printf reload | socat - UNIX-SENDTO:$XDG_RUNTIME_DIR/lite/lite-dock.sock
 | lite-dock | `ai open <0\|1>` | the chat panel is shown or hidden (the menu's Close chat) | lite-chat |
 | lite-dock | `ai think <on\|off\|unsupported>` | the menu's Thinking switch | lite-chat |
 | lite-dock | `ai name <text>` | the assistant's name, the menu's heading | lite-chat |
+| lite-touchbar | `locked`, `unlocked` | the session was locked or unlocked, also the answer to `touchbar`: over a locked session the Touch Bar shows only sound, light and clock | lite-lock |
+| lite-touchbar | `reload`, `status`, `ai ...`, `player <json>`, `app-menu items ...` | the same as for the dock and the bar | settings, lite-quick, lite-chat, lite-music-player, any lite-ui window app |
+| lite-lock | `touchbar` | a Touch Bar started: is the session locked? | lite-touchbar |
 | lite-dock | `player <json>` | what plays, for the right end of the dock ([The music player](#the-music-player)) | lite-music-player |
 | lite-dock, lite-bar, lite-quick, lite-power, lite-notifications, lite-launcher | `tone is <app> <hue> <chroma>`, `tone is <app> none` | the tone of an app's window, the answer to `tone watch` or `ask` ([The tone of a window](#the-tone-of-a-window)) | any lite-ui window app |
 | lite-launcher | `open`, `close`, `toggle` | show or hide | bar, sway keys |
@@ -82,7 +85,7 @@ printf reload | socat - UNIX-SENDTO:$XDG_RUNTIME_DIR/lite/lite-dock.sock
 | lite-chat | `stop` | stop the running answer | the assistant's dots (double tap during an answer) |
 | lite-chat | `wake-word <on\|off>` | the wake word switch (ignored until there is voice) | the menu of the assistant's dots |
 | lite-chat | `reload` | the assistant's settings changed: read `ai.json` again | lite-settings (Assistant page) |
-| lite-chat | `ai sync` | the dock (re)started: send it the whole `ai ...` state again | lite-dock |
+| lite-chat | `ai sync` | the dock (re)started: send it the whole `ai ...` state again | lite-dock, lite-touchbar |
 | lite-theme | `open`, `close`, `toggle` | show or hide | settings, desktop entry |
 | lite-widgets | `edit`, `add`, `done` | widget edit mode (see [widgets.md](widgets.md)) | background (right click) |
 | lite-calculator | `refresh` | the history changed: read it again | its MCP server |
@@ -93,14 +96,14 @@ printf reload | socat - UNIX-SENDTO:$XDG_RUNTIME_DIR/lite/lite-dock.sock
 | lite-files-share | `wake`, `restart`, `quit` | start Gokapi now, stop it so the next request starts it with a new config, stop the share daemon | lite-files (window) |
 | lite-studio | `show`, `open <id>`, `play`, `stop`, `track <id>`, `changed <id>`, `refresh`, `song <id>`, `provider` | raise the window, open a project, play or stop it, put a saved pattern on a new track, take in a project the assistant changed (asks first when there are unsaved edits), read the lists again, take in an AI song that moved on or ended, read who writes AI songs | its widget, its MCP server, its own `--song-job` process, lite-settings (Assistant page) |
 | lite-music | `show`, `open <path>`, `refresh`, `refresh recent`, `scan`, `scan full`, `roots`, `debug …` | raise the window, play a file, read the library again, scan (`roots`: the folders changed), tests | its widget, its MCP server, the player |
-| lite-music, lite-music-widgets, lite-dock | `player <json>` | the player's state changed (see below) | lite-music-player |
+| lite-music, lite-music-widgets, lite-dock, lite-touchbar | `player <json>` | the player's state changed (see below) | lite-music-player |
 | lite-music-player | the commands below | play, pause, queue, tune in | lite-music, its widget, its MCP server, lite-feeds |
 | lite-videos | `show`, `refresh`, `scan`, `scan full`, `open <json paths>`, `play <json>`, `control <json>`, `debug …` | raise the window, read the library again, scan, play files, play videos by id (`video_ids`, `start`, `start_at_s`, `fullscreen`), a player command (`command`, `value`: the `videos_control` commands), tests | its widget, its MCP server |
 | lite-store | `search <q>`, `app <id>`, `updates`, `installed`, `reload` | search, show an app (package or AppStream id), show a tab; read the installed packages, updates and catalogue again | `lite-store` on the command line, its MCP server |
 | lite-keyboard | `toggle`, `open`, `close`, `settings`, `reload`, `forget`, `state` | show or hide the keyboard, open its settings window, read `keyboard.json` again, forget the learned words, tell the bar its state | lite-bar, sway keys, the command line |
 | lite-notifications | `notify <json>`, `withdraw <app> <key>` | show a notification (replacing the one with the same `app` and `key`), take one back ([notifications.md](notifications.md#from-lite-apps)) | lite-store `--check-updates`, lite-contacts `--check-birthdays`, lite-mail |
 | lite-notifications | `toggle [x w [app]]`, `open [x w [app]]`, `close`, `dnd on\|off\|toggle`, `hold <pid>\|off`, `clear`, `state`, `check <name>` | the center under the bell at `x` (width `w`) in the tone of the window of `app`, do not disturb, no banners while that process records the screen (lite-capture sends it; urgent ones still show), clear the history, send the bar its state, run a periodic check now | lite-bar, the command line |
-| any lite-ui window app | `app-menu ask\|watch <reply-to>`, `app-menu unwatch`, `app-menu run <n>` | send the focused window's menus to `<reply-to>` (`watch`: again whenever they change); run row `n` ([Window menus](#window-menus)) | lite-bar |
+| any lite-ui window app | `app-menu ask\|watch <reply-to>`, `app-menu unwatch [reply-to]`, `app-menu run <n>` | send the focused window's menus to `<reply-to>` (`watch`: again whenever they change); run row `n` ([Window menus](#window-menus)). Several may watch; `unwatch` without a name means lite-bar | lite-bar, lite-touchbar |
 | any lite-ui window app | `tone ask\|watch <reply-to>`, `tone unwatch <reply-to>` | send the tone of the window to `<reply-to>` (`watch`: again whenever it changes) ([The tone of a window](#the-tone-of-a-window)) | lite-dock (`watch`), lite-launcher and the bar's menus (`ask`) |
 | `<app>-widgets` | `reload`, `refresh` | layout or data changed | lite-widgets, the app |
 | lite-voice | `listen <app>`, `speak <app> <text>`, `stop`, `preload`, `download <app> <lang> [small\|large]`, `remove <app> <lang> [small\|large]`, `download <app> piper <voice>`, `remove <app> piper <voice>`, `status <app>`, `unload`, `reload`, `state`, `ping`, `quit` | listen once, speak, stop, load the model, download or delete one, report the status, free the model, read the settings | lite-chat (for the assistant's dots in the dock), lite-settings (Voice), `lite-voice` on the command line |
@@ -147,7 +150,7 @@ runtime folder the player reads and deletes).
 
 On every change (track, state, a seek, volume, modes, the queue, a station's
 title) the player writes `$XDG_RUNTIME_DIR/lite/music-player.json` and sends
-`player <json>` to `lite-music`, `lite-music-widgets`, `lite-dock` and the subscribers:
+`player <json>` to `lite-music`, `lite-music-widgets`, `lite-dock`, `lite-touchbar` and the subscribers:
 
 ```json
 {"state":"playing","kind":"track","track_id":"…","title":"…","artist":"…","album":"…",

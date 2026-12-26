@@ -14,3 +14,4 @@ lite-ui = { path = "../../ui", version = "0.1.0" }
 lite-core = { path = "../../core", version = "0.1.0" }
 lite-sys = { path = "../../sys", version = "0.1.0" }
 serde_json = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }

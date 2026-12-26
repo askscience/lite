@@ -4,24 +4,16 @@
 
 use std::rc::Rc;
 
-use lite_core::theme::{accent, app_icon, c};
+use lite_core::theme::{app_icon, c};
 use lite_ui::assistant::Assistant;
-use lite_ui::canvas::{clipped, fill_circle, fill_rrect};
-use lite_ui::color::{fade, mix, on_dark, over, rgba};
+use lite_ui::canvas::clipped;
+use lite_ui::color::{fade, on_dark, over, rgba};
+use lite_ui::strip::{self, key, middle, plate, slider, Ink, Key, APART, APP, GAP, ICON, KEY, TEXT};
 use lite_ui::tiny_skia::{Color, Pixmap};
 use lite_ui::{icon, media, Canvas, Text, Weight, R};
 
-/// The height of the bar in logical pixels: two device pixels each, as on the main screen.
-pub const H: f32 = 30.0;
-const EDGE: f32 = 1.0;
-const RADIUS: f32 = 8.0;
-const GAP: f32 = 4.0;
-/// Between two groups.
-const APART: f32 = 12.0;
-const KEY: f32 = 40.0;
-const APP: f32 = 36.0;
-const TEXT: f32 = 12.5;
-const ICON: f32 = 17.0;
+pub use lite_ui::strip::H;
+
 /// The cover of what plays, made at twice this in device pixels.
 pub const COVER: f32 = 22.0;
 
@@ -67,7 +59,7 @@ pub struct Slot {
     pub name: String,
     /// An icon of the library, for an app of Lite's; else the entry's own.
     pub glyph: Option<String>,
-    pub app: Option<lite_core::apps::App>,
+    pub app: Option<Rc<lite_core::apps::App>>,
     pub running: bool,
     pub focused: bool,
 }
@@ -95,7 +87,6 @@ pub struct Track {
 
 pub struct Battery {
     pub percent: u32,
-    pub charging: bool,
     pub icon: &'static str,
     pub low: bool,
 }
@@ -105,8 +96,10 @@ pub struct State {
     pub mode: Mode,
     pub assistant: Assistant,
     pub apps: Vec<Slot>,
-    /// The app in use and its color.
-    pub hue: Option<Color>,
+    /// Without lite-chat there is no assistant.
+    pub no_assistant: bool,
+    /// The session is locked: only sound, light and clock.
+    pub locked: bool,
     pub controls: Vec<Control>,
     pub track: Option<Track>,
     /// 0 to 1, and whether it is muted.
@@ -130,29 +123,20 @@ pub struct Layout {
     pub full: f32,
 }
 
-fn key(x: f32, w: f32) -> R {
-    (x, EDGE, w, H - 2.0 * EDGE)
-}
-
 pub fn time(s: f32) -> String {
     let s = s.max(0.0) as u32;
     format!("{}:{:02}", s / 60, s % 60)
 }
 
 impl Control {
-    fn width(&self, text: &Text, labels: bool) -> f32 {
-        let says = (labels || self.icon.is_none()).then(|| text.width(&self.label, TEXT, Weight::Medium));
-        match (self.icon.is_some(), says) {
-            (true, Some(w)) => 10.0 + ICON + 6.0 + w + 12.0,
-            (false, Some(w)) => w + 22.0,
-            _ => KEY,
-        }
+    fn key(&self, named: bool, pressed: bool) -> Key<'_> {
+        Key { icon: self.icon.as_deref(), label: &self.label, named, on: self.on, main: self.main, disabled: self.disabled, pressed }
     }
 }
 
 /// The controls that fit: with their names when there is room, else the icons alone.
 fn labels(s: &State, text: &Text, room: f32) -> bool {
-    s.controls.iter().map(|k| k.width(text, true) + GAP).sum::<f32>() <= room
+    s.controls.iter().map(|k| k.key(true, false).width(text) + GAP).sum::<f32>() <= room
 }
 
 impl Layout {
@@ -167,9 +151,15 @@ impl Layout {
             Mode::Slide(level) => {
                 l.zones.push((Hit::Back, key(0.0, KEY)));
                 let mut end = w;
-                if level == Level::Sound {
+                // Beside the sound its mute, beside a light the other one.
+                let beside = match level {
+                    Level::Sound => Some(Hit::Mute),
+                    Level::Screen => s.keyboard.map(|_| Hit::Level(Level::Keyboard)),
+                    Level::Keyboard => s.screen.map(|_| Hit::Level(Level::Screen)),
+                };
+                if let Some(hit) = beside {
                     end -= KEY;
-                    l.zones.push((Hit::Mute, key(end, KEY)));
+                    l.zones.push((hit, key(end, KEY)));
                     end -= GAP;
                 }
                 l.zones.push((Hit::Slider, key(KEY + GAP, end - KEY - GAP)));
@@ -189,7 +179,10 @@ impl Layout {
     }
 
     fn home(&mut self, s: &State, text: &Text) {
-        self.zones.push((Hit::Assistant, key(0.0, 66.0)));
+        let assistant = !s.no_assistant && !s.locked;
+        if assistant {
+            self.zones.push((Hit::Assistant, key(0.0, 66.0)));
+        }
         // From the right: the clock with the battery, the light and the sound, what plays.
         let mut x = self.w;
         let mut put = |zones: &mut Vec<(Hit, R)>, hit, w: f32, gap: f32| {
@@ -204,12 +197,15 @@ impl Layout {
                 end = put(&mut self.zones, Hit::Level(level), KEY, GAP);
             }
         }
-        if s.track.is_some() {
-            end = put(&mut self.zones, Hit::Toggle, KEY - 6.0, 0.0);
-            end = put(&mut self.zones, Hit::Track, 150.0, 0.0) + end * 0.0;
+        if s.track.is_some() && !s.locked {
+            put(&mut self.zones, Hit::Toggle, KEY - 6.0, 0.0);
+            end = put(&mut self.zones, Hit::Track, 150.0, 0.0);
         }
-        let start = 66.0 + APART;
+        let start = if assistant { 66.0 + APART } else { 0.0 };
         self.strip = (start, 0.0, (end - APART - start).max(0.0), H);
+        if s.locked {
+            return;
+        }
         let mut x = start - s.scroll;
         for i in 0..s.apps.len() {
             self.zones.push((Hit::App(i), key(x, APP)));
@@ -219,7 +215,7 @@ impl Layout {
             x += APART;
             let named = labels(s, text, start + self.strip.2 - x);
             for (i, k) in s.controls.iter().enumerate() {
-                let w = k.width(text, named);
+                let w = k.key(named, false).width(text);
                 self.zones.push((Hit::Control(i), key(x, w)));
                 x += w + GAP;
             }
@@ -252,32 +248,9 @@ fn clock_width(s: &State, text: &Text) -> f32 {
     battery + clock + 8.0
 }
 
-struct Ink {
-    text: Color,
-    dim: Color,
-    plate: Color,
-    accent: Color,
-}
-
-impl Ink {
-    fn now() -> Ink {
-        let black = rgba(0, 0, 0, 1.0);
-        // A light theme's ink is dark: here the ground is black in every theme.
-        Ink { text: rgba(240, 243, 250, 1.0), dim: rgba(240, 243, 250, 0.62), plate: rgba(255, 255, 255, 0.11), accent: on_dark(accent(), black) }
-    }
-}
-
-fn plate(cv: &mut Canvas, r: R, color: Color, pressed: bool) {
-    fill_rrect(cv, r.0, r.1, r.2, r.3, RADIUS, if pressed { over(color, rgba(255, 255, 255, 0.18)) } else { color });
-}
-
-fn middle(size: f32) -> f32 {
-    lite_ui::text::baseline(0.0, H, size)
-}
-
 pub fn paint(cv: &mut Canvas, text: &mut Text, s: &State, l: &Layout) {
     let ink = Ink::now();
-    cv.fill(rgba(0, 0, 0, 1.0));
+    cv.fill(strip::black());
     match s.mode {
         Mode::Home => home(cv, text, s, l, &ink),
         Mode::Keys => {
@@ -300,18 +273,28 @@ fn round(cv: &mut Canvas, l: &Layout, s: &State, ink: &Ink, hit: Hit, glyph: &st
     }
 }
 
-fn home(cv: &mut Canvas, text: &mut Text, s: &State, l: &Layout, ink: &Ink) {
+fn assistant(cv: &mut Canvas, s: &State, l: &Layout, ink: &Ink) {
     if let Some(r) = l.rect(Hit::Assistant) {
         plate(cv, r, over(rgba(18, 19, 24, 1.0), fade(ink.accent, 0.16)), s.pressed == Some(Hit::Assistant));
-        s.assistant.paint(cv, r, RADIUS, s.assistant.ink(ink.accent));
+        s.assistant.paint(cv, r, strip::radius(), s.assistant.ink(ink.accent));
     }
-    let hue = on_dark(s.hue.unwrap_or(ink.accent), rgba(0, 0, 0, 1.0));
+}
+
+/// The assistant's dots alone, for the steps in which nothing else moves.
+pub fn paint_field(cv: &mut Canvas, s: &State, l: &Layout) {
+    cv.fill(strip::black());
+    assistant(cv, s, l, &Ink::now());
+}
+
+fn home(cv: &mut Canvas, text: &mut Text, s: &State, l: &Layout, ink: &Ink) {
+    assistant(cv, s, l, ink);
+    let hue = ink.accent;
     let named = l.zones.iter().any(|(h, r)| matches!(h, Hit::Control(i) if s.controls[*i].icon.is_some() && r.2 > KEY));
     clipped(cv, l.strip, |cv| {
         for (hit, r) in &l.zones {
             match hit {
                 Hit::App(i) => app(cv, text, &s.apps[*i], *r, s.pressed == Some(*hit), hue, ink),
-                Hit::Control(i) => control(cv, text, &s.controls[*i], *r, named, s.pressed == Some(*hit), hue, ink),
+                Hit::Control(i) => s.controls[*i].key(named, s.pressed == Some(*hit)).paint(cv, text, *r, hue, ink),
                 _ => {}
             }
         }
@@ -335,7 +318,7 @@ fn home(cv: &mut Canvas, text: &mut Text, s: &State, l: &Layout, ink: &Ink) {
     if let Some(r) = l.rect(Hit::Clock) {
         let mut x = r.0;
         if let Some(b) = &s.battery {
-            let color = if b.low { on_dark(c("palette.danger"), rgba(0, 0, 0, 1.0)) } else { ink.dim };
+            let color = if b.low { on_dark(c("palette.danger"), strip::black()) } else { ink.dim };
             icon::draw(cv, b.icon, x + ICON / 2.0, H / 2.0, ICON, color);
             x += ICON + 5.0;
             x = text.draw(cv, &format!("{}%", b.percent), x, middle(TEXT), TEXT, Weight::Regular, color) + 12.0;
@@ -345,45 +328,12 @@ fn home(cv: &mut Canvas, text: &mut Text, s: &State, l: &Layout, ink: &Ink) {
 }
 
 fn app(cv: &mut Canvas, text: &mut Text, a: &Slot, r: R, pressed: bool, hue: Color, ink: &Ink) {
-    if a.focused || pressed {
-        fill_rrect(cv, r.0 + 1.0, r.1, r.2 - 2.0, r.3, RADIUS, if a.focused { fade(hue, 0.30) } else { ink.plate });
-    }
-    let (cx, side) = (r.0 + r.2 / 2.0, 20.0);
-    let top = if a.running { 3.6 } else { (H - side) / 2.0 };
+    let (x, y, side, _) = strip::app(cv, r, a.running, a.focused, pressed, hue, ink);
     match &a.glyph {
         Some(g) => {
-            icon::draw(cv, g, cx, top + side / 2.0, side, ink.text);
+            icon::draw(cv, g, x + side / 2.0, y + side / 2.0, side, ink.text);
         }
-        None => app_icon(cv, text, a.app.as_ref(), &a.name, cx - side / 2.0, top, side),
-    }
-    if a.running {
-        let w = if a.focused { 10.0 } else { 3.0 };
-        fill_rrect(cv, cx - w / 2.0, 25.2, w, 2.2, 1.1, if a.focused { hue } else { ink.dim });
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn control(cv: &mut Canvas, text: &mut Text, k: &Control, r: R, named: bool, pressed: bool, hue: Color, ink: &Ink) {
-    let (ground, color) = if k.main {
-        (hue, rgba(12, 14, 20, 1.0))
-    } else if k.on {
-        (fade(hue, 0.34), mix(hue, ink.text, 0.7))
-    } else {
-        (ink.plate, ink.text)
-    };
-    let color = if k.disabled { fade(color, 0.4) } else { color };
-    plate(cv, r, ground, pressed && !k.disabled);
-    match &k.icon {
-        Some(g) if !named => {
-            icon::draw(cv, g, r.0 + r.2 / 2.0, H / 2.0, ICON, color);
-        }
-        Some(g) => {
-            icon::draw(cv, g, r.0 + 10.0 + ICON / 2.0, H / 2.0, ICON, color);
-            text.draw(cv, &k.label, r.0 + 10.0 + ICON + 6.0, middle(TEXT), TEXT, Weight::Medium, color);
-        }
-        None => {
-            text.draw_center(cv, &k.label, r.0 + r.2 / 2.0, middle(TEXT), TEXT, Weight::Medium, color);
-        }
+        None => app_icon(cv, text, a.app.as_deref(), &a.name, x, y, side),
     }
 }
 
@@ -392,15 +342,6 @@ fn cover(cv: &mut Canvas, t: &Track, r: R) {
         Some(pm) => cv.draw_device_pixmap(r.0, r.1, pm.as_ref().as_ref(), &Default::default()),
         None => media::artwork(cv, r, None, "ui/music", media::Shape::Square),
     }
-}
-
-/// A track as high as a finger: filled up to the value, its handle a bright edge.
-fn track(cv: &mut Canvas, r: R, value: f32, color: Color, ink: &Ink) {
-    let (h, y) = (14.0, (H - 14.0) / 2.0);
-    fill_rrect(cv, r.0, y, r.2, h, h / 2.0, ink.plate);
-    let end = r.0 + h + (r.2 - h) * value.clamp(0.0, 1.0);
-    fill_rrect(cv, r.0, y, end - r.0, h, h / 2.0, color);
-    fill_circle(cv, end - h / 2.0, H / 2.0, 10.0, rgba(255, 255, 255, 1.0));
 }
 
 fn slide(cv: &mut Canvas, text: &mut Text, s: &State, l: &Layout, level: Level, ink: &Ink) {
@@ -415,10 +356,12 @@ fn slide(cv: &mut Canvas, text: &mut Text, s: &State, l: &Layout, level: Level, 
     };
     if let Some(r) = l.rect(Hit::Slider) {
         icon::draw(cv, glyph, r.0 + 16.0, H / 2.0, ICON + 2.0, if off { ink.dim } else { ink.text });
-        track(cv, rail(r), value, if off { ink.dim } else { ink.accent }, ink);
+        slider(cv, rail(r), value, if off { ink.dim } else { ink.accent }, ink);
         text.draw_right(cv, &format!("{}%", (value * 100.0).round() as u32), r.0 + r.2 - 8.0, middle(13.0), 13.0, Weight::Medium, ink.text);
     }
     round(cv, l, s, ink, Hit::Mute, "hud/volume-muted");
+    round(cv, l, s, ink, Hit::Level(Level::Keyboard), "ui/keyboard");
+    round(cv, l, s, ink, Hit::Level(Level::Screen), "ui/brightness");
 }
 
 /// The part of a slider's place that is its track.
@@ -442,7 +385,7 @@ fn player(cv: &mut Canvas, text: &mut Text, s: &State, l: &Layout, ink: &Ink) {
     text.draw_fit(cv, &t.title, x + 36.0, 13.3, 12.0, Weight::Medium, ink.text, w - 44.0);
     text.draw_fit(cv, &t.artist, x + 36.0, 25.0, 10.5, Weight::Regular, ink.dim, w - 44.0);
     if let (Some(r), Some((at, len))) = (l.rect(Hit::Seek), t.time) {
-        track(cv, seek_rail(r), at / len.max(1.0), ink.accent, ink);
+        slider(cv, seek_rail(r), at / len.max(1.0), ink.accent, ink);
         text.draw(cv, &time(at), r.0, middle(TEXT), TEXT, Weight::Regular, ink.dim);
         text.draw_right(cv, &time(len), r.0 + r.2 - 2.0, middle(TEXT), TEXT, Weight::Regular, ink.dim);
     }

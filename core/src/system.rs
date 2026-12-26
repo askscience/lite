@@ -32,7 +32,12 @@ impl Backlight {
         // A test in a private session names a folder of its own: the lights of the
         // machine it runs on stay as they are.
         let base = std::env::var_os("LITE_SYS_CLASS").map_or_else(|| PathBuf::from("/sys/class"), PathBuf::from);
-        let dir = std::fs::read_dir(base.join(class)).ok()?.flatten().find(|e| e.file_name().to_string_lossy().contains(name))?.path();
+        let dir = std::fs::read_dir(base.join(class)).ok()?.flatten().find(|e| {
+            let n = e.file_name();
+            let n = n.to_string_lossy();
+            // The light of a Touch Bar is not the screen's.
+            n.contains(name) && !n.starts_with("appletb")
+        })?.path();
         let max = std::fs::read_to_string(dir.join("max_brightness")).ok()?.trim().parse().ok()?;
         (max > 0).then_some(Backlight { path: dir, max, min })
     }

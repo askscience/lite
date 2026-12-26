@@ -3,7 +3,6 @@
 
 use std::rc::Rc;
 
-use lite_ui::color::of_name;
 use lite_ui::hosted::Hosted;
 use lite_ui::tiny_skia::{IntSize, Pixmap};
 use lite_ui::Text;
@@ -21,9 +20,8 @@ fn control(label: &str, icon: &str) -> Control {
 }
 
 fn home(focused: &str) -> State {
-    let mut s = State { clock: "21:47".into(), sound: Some((0.62, false)), screen: Some(0.7), battery: Some(Battery { percent: 84, charging: false, icon: "hud/battery-3", low: false }), ..State::default() };
+    let mut s = State { clock: "21:47".into(), sound: Some((0.62, false)), screen: Some(0.7), battery: Some(Battery { percent: 84, icon: "hud/battery-3", low: false }), ..State::default() };
     s.apps = ["files", "browser", "mail", "music", "studio", "word", "photos", "terminal"].map(|a| slot(a, ["files", "music", "browser"].contains(&a) || a == focused, a == focused)).into();
-    s.hue = Some(of_name(focused, 0.78));
     for i in 0..60 {
         s.assistant.tick(i as f64 * 60.0);
     }
