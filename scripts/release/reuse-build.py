@@ -30,7 +30,7 @@ version_of = importlib.import_module("one-app").version_of
 REPO = os.environ["GITHUB_REPOSITORY"]
 SHA = os.environ["GITHUB_SHA"]
 # What runs after the archives are made. Everything else may end up in one.
-HARMLESS = (".github/", "docs/", "scripts/release/smoke-test.sh", "scripts/release/build-repo.sh",
+HARMLESS = (".github/", "docs/", "CHANGELOG.md", "scripts/release/smoke-test.sh", "scripts/release/build-repo.sh",
             "scripts/release/nfpm-configs.py", "scripts/release/one-app.py", "scripts/release/reuse-build.py")
 
 
@@ -39,7 +39,7 @@ def api(path):
 
 
 # What packages are made with, besides the programs.
-PACKAGING = (".github/", "docs/", "packaging/", "scripts/release/", "scripts/package.sh")
+PACKAGING = (".github/", "docs/", "CHANGELOG.md", "packaging/", "scripts/release/", "scripts/package.sh")
 
 
 def same_programs(old, harmless=HARMLESS):

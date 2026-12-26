@@ -1,0 +1,121 @@
+# Changelog
+
+The versions of Lite's packages, newest first. Made by `scripts/release/changelog.py` from the notes
+of each package (`apps/<app>/store/changes.json`); the same list is on <https://liteaura.eu/changelog/>.
+
+## 25 December 2026
+
+### Wallpaper 0.2.1
+
+- The desktop's menu blurs what is under it when the blur is on.
+
+### Top bar 0.2.1
+
+- Over a full screen window, hold the pointer at the top edge: the bar comes and the window moves below it.
+- With the blur on, the bar's menus are frosted glass too.
+
+### Browser 0.5.1
+
+- The toolbar no longer stays black until the window is resized.
+- Menus blur what is under them when the blur is on.
+
+### Chat 0.2.3
+
+- Starts the local model (Qwen4 on Strata) installed from Settings, on any distribution.
+
+### Chat 0.2.1
+
+- Attached files show as previews, both before sending and in the chat.
+- Models that can see pictures now receive them; every model gets the file's path.
+- The file chooser shows thumbnails of pictures and PDFs, and a preview of the selected file.
+- On touch screens: tap, long press for the menu, and scrolling with a finger.
+
+### Clock 0.2.8
+
+- No more crash when Clock is opened just after the assistant set an alarm.
+
+### Dock 0.2.1
+
+- Over a full screen window, the dock comes when the pointer touches the bottom edge.
+
+### Notifications 0.1.7
+
+- The updates notification follows what gets installed, also from a terminal.
+
+### PDF 0.5.2
+
+- Pages are drawn in the right place while you scroll past their top.
+- Scrolling a document uses less processor.
+- Uses the Lite UI library shared by all apps: a smaller download.
+
+### Session 0.2.2
+
+- The desktop and the login screen start with NVIDIA's own driver too.
+
+### Session 0.2.1
+
+- A window takes the focus on a click, not when the pointer passes over it.
+- With the blur on, the desktop's menu and the bar's menus are blurred too.
+
+### Settings 0.2.3
+
+- The local model (Qwen4 on Strata) installs from Assistant, on any distribution with a supported Radeon and without a password.
+- The AI chosen while installing Lite is set up at the first sign-in: Settings opens on the Assistant and shows the downloads.
+
+### Store 0.2.0
+
+- The updates notification goes away, or is corrected, as soon as the updates are installed, also from a terminal.
+- Packages the system holds back are no longer offered as updates.
+- The updates page reads again what is installed when you come back to it.
+
+### Studio 0.2.6
+
+- Opens on an empty project; new tracks and clips are empty.
+- Save, export and errors are announced; Undo and Redo are always on the bar.
+- Clips of a track no longer overlap; Del in the editor removes only the note.
+- Uses the Lite UI library shared by all apps: a smaller download.
+
+### Lite UI 0.1.0
+
+- The library Lite's apps draw with is a package of its own: a correction to it updates this package alone.
+- Page views scroll by moving what is on screen, and pictures past the top are drawn in the right place.
+
+### Videos 0.2.1
+
+- In full screen the buttons of the control bar work again.
+- The wheel over the subtitles or speed menu scrolls the list instead of changing the volume.
+
+### Videos 0.2.0
+
+- Home shows that it is loading instead of saying there is nothing to show.
+
+### Word 0.2.4
+
+- Scrolling a document uses much less processor.
+- The ruler at the side measures the page you are reading.
+- Uses the Lite UI library shared by all apps: a smaller download.
+
+### Calc 0.1.9, Calendar 0.3.2, Capture 0.3.3, Contacts 0.2.7, Editor 0.2.2, Feeds 0.2.5, Impress 0.2.0, Mail 0.3.1, Music 0.3.1, Notes 0.2.5, PDF 0.5.1, Photos 0.3.3, Reader 0.2.6, Settings 0.2.1, Videos 0.2.2, Word 0.2.3
+
+- The file chooser shows thumbnails of pictures and PDFs, and a preview of the selected file.
+- On touch screens: tap, long press for the menu, and scrolling with a finger.
+
+### Wallpaper 0.2.2, Top bar 0.2.2, Calc 0.2.0, Calculator 0.2.8, Calendar 0.3.3, Capture 0.3.4, Chat 0.2.2, Clipboard 0.1.3, Clock 0.2.9, Contacts 0.2.8, Dock 0.2.2, Editor 0.2.3, Feeds 0.2.6, Files 0.3.5, Impress 0.2.1, Keyboard 0.2.1, Launcher 0.2.1, Lock screen 0.1.4, Login screen 0.1.1, Mail 0.3.2, Monitor 0.2.5, Music 0.3.2, Notes 0.2.6, Notifications 0.1.8, Overview 0.1.3, Photos 0.3.4, Password request 0.2.0, Power menu 0.2.1, Quick menus 0.2.1, Reader 0.2.7, Recorder 0.1.9, Scan & Print 0.2.7, Screenshot 0.2.0, Settings 0.2.2, Store 0.2.1, Tasks 0.2.9, Terminal 0.2.2, Theme 0.2.1, Traveler 0.2.9, Videos 0.2.3, Widgets 0.2.1
+
+- Uses the Lite UI library shared by all apps: a smaller download.
+
+## 24 December 2026
+
+### Lock screen 0.1.3
+
+- The lock screen shares its layout with the new login screen.
+
+### Music 0.3.0
+
+- Home shows the track that is playing, with its picture.
+- Larger pictures from Audius and Jamendo.
+
+### Studio 0.2.5
+
+- Automation lines from any knob with +, a cut tool, undo and redo.
+- Devices on audio tracks and DJ effects in the clip launcher.

@@ -335,6 +335,8 @@ its version or release.
 - **Changelog**: `<folder>/store/changes.json` (`packaging/changes/<package>.json` for a package without a folder),
   newest release first, `en` required (`scripts/release/changes.py`). It becomes the deb and rpm changelogs and the
   releases software centres show. A new version gets its entry in the same commit.
+  [`CHANGELOG.md`](../CHANGELOG.md) and `docs/changelog.json` gather them all (`scripts/release/changelog.py`, run
+  after writing one); [liteaura.eu/changelog](https://liteaura.eu/changelog/) reads the JSON from master.
 - **Descriptions**: a synopsis of at most 70 characters and the app's own long description.
 - **Copyright**: deb packages carry `/usr/share/doc/<package>/copyright`.
 - **Software centres**: every app's AppStream data, installed in `/usr/share/metainfo` and published in the
