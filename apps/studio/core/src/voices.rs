@@ -48,7 +48,7 @@ pub fn needs_soundfont(kind: &str) -> bool {
 pub const MAX_VOICES: usize = 16;
 
 pub fn is_kind(kind: &str) -> bool {
-    KINDS.contains(&kind)
+    KINDS.contains(&kind) || crate::plug::is(kind)
 }
 
 pub fn is_drum(kind: &str) -> bool {
@@ -56,7 +56,7 @@ pub fn is_drum(kind: &str) -> bool {
 }
 
 pub fn is_melodic(kind: &str) -> bool {
-    MELODIC_KINDS.contains(&kind)
+    MELODIC_KINDS.contains(&kind) || crate::plug::is(kind)
 }
 
 /// A self-describing parameter (mirrors the JSON `synth` map).
@@ -301,6 +301,7 @@ pub fn param_defs_for(kind: &str) -> &'static [ParamDef] {
         "sample" => SAMPLE_PARAMS,
         "sampler" => SAMPLER_PARAMS,
         "sfkit" => SFKIT_PARAMS,
+        k if crate::plug::is(k) => crate::plug::defs(k),
         k if is_melodic(k) => MELODIC_PARAMS,
         _ => &[],
     }

@@ -32,6 +32,7 @@ pub const DEG_HI: i32 = 48;
 /// An instrument's name.
 pub fn kind_label(kind: &str) -> &'static str {
     match kind {
+        k if crate::plug::is(k) => crate::plug::label(k),
         "kick" => "Kick",
         "snare" => "Snare",
         "hat" => "Hat",

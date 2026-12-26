@@ -85,7 +85,7 @@ const AT_ONCE: usize = 12;
 
 /// How many times an effect's controls fill the room for them.
 pub fn pages(kind: &str) -> usize {
-    if plug::is(kind) { fx::param_defs(kind).len().div_ceil(AT_ONCE).max(1) } else { 1 }
+    if plug::is(kind) { plug::defs(kind).len().div_ceil(AT_ONCE).max(1) } else { 1 }
 }
 
 fn split_named(defs: &'static [ParamDef]) -> (Vec<&'static ParamDef>, Vec<&'static ParamDef>) {
@@ -1071,6 +1071,26 @@ impl Studio {
         w
     }
 
+    /// The controls of a plug-in that is a clip's instrument.
+    fn plugin_voice(&self, b: &mut Build, x: f32, h: f32, kind: &str) -> f32 {
+        let Some(k) = plug::known(kind) else {
+            let w = self.card_with(b, x, h, kind_label(kind), 1, true, &[], &[], &[], 210.0);
+            b.text((x + 10.0, 38.0, w - 20.0, 40.0), t("lite.studio.plugin.missing"), 12.5, Tone::Muted, At::Left);
+            return w;
+        };
+        let (defs, page, pages) = self.some_knobs(kind, INSTRUMENT);
+        let (lists, knobs) = split_named(defs);
+        let lists: Vec<S> = lists.iter().map(|d| S::Named(P::Synth(d.key))).collect();
+        let knobs: Vec<P> = knobs.iter().map(|d| P::Synth(d.key)).collect();
+        let mut title = if k.vendor.is_empty() { k.name } else { k.vendor }.to_string();
+        let mut tools = Vec::new();
+        if pages > 1 {
+            title += &format!(" \u{b7} {}/{pages}", page + 1);
+            tools = vec![(Hit::MoreKnobs(INSTRUMENT, true), "ui/chevron-right", false), (Hit::MoreKnobs(INSTRUMENT, false), "ui/chevron-left", false)];
+        }
+        self.card(b, x, h, &title, device("Oscillator"), false, &tools, &lists, &knobs)
+    }
+
     /// A track's own devices: its inserts, then its place in the mix.
     fn track_cards(&self, b: &mut Build, mut x: f32, h: f32, t: usize) -> f32 {
         let Some(tr) = self.arr.tracks.get(t) else { return x };
@@ -1165,8 +1185,11 @@ impl Studio {
             b.select((px, 68.0, 120.0, 28.0), S::PadKind, self.select_label(S::PadKind));
             x += w + gap;
         }
+        if plug::is(&v.kind) {
+            x += self.plugin_voice(&mut b, x, h, &v.kind) + gap;
+        }
         // One card per group of its parameters.
-        let defs = voices::param_defs_for(&v.kind);
+        let defs = if plug::is(&v.kind) { &[] } else { voices::param_defs_for(&v.kind) };
         let mut groups: Vec<&str> = Vec::new();
         for d in defs {
             if !groups.contains(&d.group) {
@@ -1601,6 +1624,9 @@ impl Studio {
                     if hit(kind_label(k)) || hit(desc) {
                         row(b, y, Entry::Kind(i), kind_label(k).into(), desc.into(), None, Some(i as u32), false, &[]);
                     }
+                }
+                for p in plug::instruments().into_iter().filter(|p| hit(p.name) || hit(p.vendor)) {
+                    row(b, y, Entry::Plugin(p.kind), p.name.into(), p.vendor.into(), Some("ui/plugins"), None, false, &[]);
                 }
                 for (kind, sub) in [("synthme", "plugin.studio.browser.customInstrument"), ("grid", "plugin.studio.browser.modularPatch")] {
                     for (i, p) in self.presets.iter().enumerate().filter(|(_, p)| p.1 == kind && hit(&p.2)) {

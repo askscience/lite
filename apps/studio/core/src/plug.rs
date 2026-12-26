@@ -1,5 +1,5 @@
-//! Plug-ins from outside, as effects of a track or of the master: which there
-//! are, and one playing. Each runs in a process of its own (`apps/studio/host`),
+//! Plug-ins from outside, as effects of a track or of the master and as
+//! instruments of a clip: which there are, and one playing. Each runs in a process of its own (`apps/studio/host`),
 //! kept a while after its chain is gone: a chain is made again at almost every
 //! edit, and a plug-in takes longer to start than a knob to turn.
 //!
@@ -7,15 +7,16 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, RwLock, Weak};
 use std::time::{Duration, Instant};
 
-use lite_studio_host::{files, folders, scan, Event, Guest, Param, Place, Player, Plugin, PARAM, RESET};
+use lite_studio_host::{files, folders, scan, Event, Guest, Param, Place, Player, Plugin, NOTE_OFF, NOTE_ON, PARAM, RESET, TUNE};
 use serde::{Deserialize, Serialize};
 
 use crate::engine::{Arrangement, EffectConfig};
 use crate::voices::ParamDef;
+use crate::dsp::synth::{NoteKind, NoteMsg};
 
 const PREFIX: &str = "clap:";
 /// How long a plug-in waits for another chain, and how many do.
@@ -89,12 +90,21 @@ pub fn known(kind: &str) -> Option<&'static Known> {
     KNOWN.read().unwrap_or_else(|e| e.into_inner()).iter().find(|k| k.kind == kind).copied()
 }
 
-/// Those that can stand on a track, by name.
-pub fn effects() -> Vec<&'static Known> {
+fn by_name(which: impl Fn(&Known) -> bool) -> Vec<&'static Known> {
     remembered();
-    let mut v: Vec<_> = KNOWN.read().unwrap_or_else(|e| e.into_inner()).iter().copied().filter(|k| k.about.ins > 0 && k.about.outs > 0).collect();
+    let mut v: Vec<_> = KNOWN.read().unwrap_or_else(|e| e.into_inner()).iter().copied().filter(|k| k.about.outs > 0 && which(k)).collect();
     v.sort_by_key(|k| k.name.to_lowercase());
     v
+}
+
+/// Those that can stand on a track, by name.
+pub fn effects() -> Vec<&'static Known> {
+    by_name(|k| k.about.ins > 0 && !k.plays())
+}
+
+/// Those that play a clip's notes, by name.
+pub fn instruments() -> Vec<&'static Known> {
+    by_name(Known::plays)
 }
 
 /// The number in a parameter's key.
@@ -107,6 +117,11 @@ fn leak(s: &str) -> &'static str {
 }
 
 impl Known {
+    /// Whether it is an instrument.
+    pub fn plays(&self) -> bool {
+        self.about.notes && self.about.features.iter().any(|f| f == "instrument")
+    }
+
     /// Its parameters, read when somebody asks: a plug-in may have thousands.
     pub fn defs(&self) -> &'static [ParamDef] {
         self.defs.get_or_init(|| {
@@ -447,6 +462,240 @@ impl Drop for Plug {
         let mut v = idle();
         if v.len() < MOST {
             v.push(i);
+        }
+    }
+}
+
+/* ── as an instrument ───────────────────────────────────────── */
+
+/// The clips of a track that play the same plug-in: thirty of them must not
+/// start thirty processes. Two are enough, for the end of one clip to ring
+/// under the start of the next.
+struct Seats {
+    kind: String,
+    rate: f64,
+    /// Whose clips they are, and which writing to a file (0: live).
+    who: (u64, u64),
+    seats: [OnceLock<Mutex<Seat>>; 2],
+}
+
+struct Seat {
+    plug: Plug,
+    /// Who plays it, and since when; 0: nobody.
+    owner: u64,
+    since: u64,
+    /// No key is down: it only rings.
+    ringing: bool,
+    /// The values it has now.
+    has: Vec<(u32, f64)>,
+}
+
+static SEATS: Mutex<Vec<Weak<Seats>>> = Mutex::new(Vec::new());
+/// Gives everyone who plays a number, and every start its place in time.
+static COUNT: AtomicU64 = AtomicU64::new(1);
+
+fn count() -> u64 {
+    COUNT.fetch_add(1, Ordering::Relaxed)
+}
+
+thread_local!(static WRITES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) });
+
+/// While it is held, the instruments made on this thread are for a file:
+/// apart from those heard now, and waited for as long as they take.
+pub struct Writing(u64);
+
+pub fn writing() -> Writing {
+    Writing(WRITES.replace(count()))
+}
+
+impl Drop for Writing {
+    fn drop(&mut self) {
+        WRITES.set(self.0);
+    }
+}
+
+/// The most values sent in one block: notes need room too.
+const VALUES: usize = 128;
+/// Below this it is silence, and so many seconds of it end a sound; one that
+/// never ends is let go after the longest tail.
+const SILENCE: f32 = 1e-5;
+const RINGS: f64 = 1.0;
+const LONGEST: f64 = 20.0;
+
+/// A plug-in that plays the notes of one voice of one clip.
+pub struct Inst {
+    at: Option<Arc<Seats>>,
+    me: u64,
+    /// The seat it plays on.
+    seat: Option<usize>,
+    values: Vec<(u32, f64)>,
+    /// Some of them were not sent yet.
+    dirty: bool,
+    /// The keys that are down: the note's number and its key.
+    held: Vec<(u32, i32)>,
+    let_go: bool,
+    /// Frames of silence, and since the last key went up.
+    silent: usize,
+    alone: usize,
+    rate: f64,
+    pub place: Place,
+}
+
+/// Every key there is.
+const KEYS: usize = 128;
+
+impl Inst {
+    /// `params` are all the values it starts from; `who`, the same for the
+    /// clips of a track.
+    pub fn build(kind: &str, params: &HashMap<String, f64>, who: u64, rate: f64) -> Inst {
+        let values: Vec<(u32, f64)> = defs(kind).iter().filter_map(|d| Some((number(d.key)?, params.get(d.key).copied().unwrap_or(d.default)))).collect();
+        let mut inst = Inst { at: None, me: count(), seat: None, values, dirty: false, held: Vec::with_capacity(KEYS), let_go: false, silent: 0, alone: 0, rate, place: Place::default() };
+        if known(kind).is_none() {
+            return inst;
+        }
+        let writes = WRITES.get();
+        let who = (who, writes);
+        let seats = {
+            let mut all = SEATS.lock().unwrap_or_else(|e| e.into_inner());
+            all.retain(|s| s.strong_count() > 0);
+            all.iter().filter_map(Weak::upgrade).find(|s| s.kind == kind && s.rate == rate && s.who == who).unwrap_or_else(|| {
+                let s = Arc::new(Seats { kind: kind.into(), rate, who, seats: Default::default() });
+                all.push(Arc::downgrade(&s));
+                s
+            })
+        };
+        // The second when there is a second clip.
+        if let Some(free) = seats.seats.iter().find(|s| s.get().is_none()) {
+            free.get_or_init(|| {
+                let own = |(d, (_, v)): (&ParamDef, &(u32, f64))| (d.default != *v).then(|| (d.key.to_string(), *v));
+                let e = EffectConfig { kind: kind.into(), params: defs(kind).iter().zip(&inst.values).filter_map(own).collect(), ..EffectConfig::default() };
+                let mut plug = Plug::build(&e, rate);
+                if writes != 0 {
+                    plug.written();
+                }
+                Mutex::new(Seat { plug, owner: 0, since: 0, ringing: false, has: inst.values.clone() })
+            });
+        }
+        inst.at = Some(seats);
+        inst
+    }
+
+    pub fn set_param(&mut self, key: &str, v: f64) {
+        if let Some(x) = number(key).and_then(|n| self.values.iter_mut().find(|x| x.0 == n)) {
+            x.1 = v;
+            self.dirty = true;
+        }
+    }
+
+    /// Every key goes up at the next block.
+    pub fn all_off(&mut self) {
+        self.let_go = true;
+    }
+
+    pub fn is_active(&self) -> bool {
+        self.seat.is_some()
+    }
+
+    /// Takes a free seat, or the one that only rings, or the oldest. Never
+    /// waits: one in use this very moment is somebody else's.
+    fn sit(&mut self) {
+        let Some(at) = &self.at else { return };
+        let of = |i: usize| at.seats[i].get().and_then(|s| s.try_lock().ok());
+        let best = (0..at.seats.len()).filter_map(|i| of(i).map(|s| ((s.owner != 0, !s.ringing, s.since), i))).min();
+        let Some(mut s) = best.and_then(|(_, i)| of(i)) else { return };
+        s.plug.reset();
+        (s.owner, s.since, s.ringing) = (self.me, count(), false);
+        self.seat = best.map(|b| b.1);
+        self.dirty = true;
+        self.held.clear();
+        (self.silent, self.alone) = (0, 0);
+    }
+
+    /// One block, into `l` and `r`, which are silent.
+    pub fn render(&mut self, l: &mut [f32], r: &mut [f32], notes: &[NoteMsg]) {
+        if self.seat.is_none() {
+            self.let_go = false;
+            if notes.iter().any(|n| matches!(n.kind, NoteKind::On { .. })) {
+                self.sit();
+            }
+        }
+        let (Some(at), Some(i)) = (&self.at, self.seat) else { return };
+        let Some(mut s) = at.seats[i].get().and_then(|s| s.try_lock().ok()) else { return };
+        if s.owner != self.me {
+            // Somebody needed it more.
+            self.seat = None;
+            return;
+        }
+        let Seat { plug, has, ringing, .. } = &mut *s;
+        let Some((_, p)) = &mut plug.run else {
+            s.owner = 0;
+            self.seat = None;
+            return;
+        };
+        if self.dirty {
+            let mut sent = 0;
+            for (new, old) in self.values.iter().zip(has.iter_mut()).filter(|(a, b)| a.1 != b.1).take(VALUES) {
+                p.send(Event { what: PARAM, id: new.0, value: new.1, ..Default::default() });
+                old.1 = new.1;
+                sent += 1;
+            }
+            self.dirty = sent == VALUES;
+        }
+        if std::mem::take(&mut self.let_go) {
+            for (id, key) in self.held.drain(..) {
+                p.send(Event { what: NOTE_OFF, id, key, ..Default::default() });
+            }
+        }
+        for n in notes {
+            let (time, id) = (n.at as u32, n.id as u32 & 0x7fff_ffff);
+            match n.kind {
+                NoteKind::On { freq, velocity } => {
+                    let exact = 69.0 + 12.0 * (freq / 440.0).log2();
+                    if !exact.is_finite() || self.held.len() == KEYS {
+                        continue;
+                    }
+                    let key = exact.round().clamp(0.0, 127.0);
+                    p.send(Event { time, what: NOTE_ON, id, key: key as i32, value: velocity.clamp(0.0, 1.0) });
+                    if (exact - key).abs() > 0.005 {
+                        p.send(Event { time, what: TUNE, id, key: key as i32, value: exact - key });
+                    }
+                    self.held.push((id, key as i32));
+                }
+                NoteKind::Off => {
+                    if let Some(k) = self.held.iter().position(|h| h.0 == id) {
+                        let (_, key) = self.held.remove(k);
+                        p.send(Event { time, what: NOTE_OFF, id, key, ..Default::default() });
+                    }
+                }
+            }
+        }
+        *ringing = self.held.is_empty();
+        plug.place = self.place;
+        plug.process(l, r, None);
+        if !self.held.is_empty() || l.iter().chain(r.iter()).any(|x| x.abs() > SILENCE) {
+            self.silent = 0;
+        } else {
+            self.silent += l.len();
+        }
+        self.alone = if self.held.is_empty() { self.alone + l.len() } else { 0 };
+        if self.silent as f64 > RINGS * self.rate || self.alone as f64 > LONGEST * self.rate {
+            s.owner = 0;
+            self.seat = None;
+        }
+    }
+}
+
+/// How many processes play instruments live.
+pub fn seated() -> usize {
+    SEATS.lock().unwrap_or_else(|e| e.into_inner()).iter().filter_map(Weak::upgrade).filter(|s| s.who.1 == 0).map(|s| s.seats.iter().filter(|s| s.get().is_some()).count()).sum()
+}
+
+impl Drop for Inst {
+    fn drop(&mut self) {
+        let Some(s) = self.at.as_ref().zip(self.seat).and_then(|(at, i)| at.seats[i].get()) else { return };
+        let mut s = s.lock().unwrap_or_else(|e| e.into_inner());
+        if s.owner == self.me {
+            s.owner = 0;
         }
     }
 }

@@ -1388,6 +1388,10 @@ impl Studio {
                     edit::apply_preset(v, &params);
                 });
             }
+            (Entry::Plugin(k), _) if lite_studio_core::plug::known(k).is_some_and(|k| k.plays()) => self.take_sound(cx, edit::kind_label(k), edit::simple_pattern(k), |v| {
+                v.kind = k.into();
+                v.synth.clear();
+            }),
             (Entry::Plugin(k), _) => self.add_insert(cx, k),
             (Entry::Effect(i), _) if matches!(self.browse, Browse::Insert(_)) => self.add_insert(cx, lite_studio_core::fx::EFFECT_KINDS[i]),
             (Entry::Effect(i), _) => {
@@ -1993,7 +1997,8 @@ impl Studio {
             Hit::PickSound => self.open_browser(cx, Tab::Audio, Browse::Sample),
             Hit::PickSpace(s) => self.open_browser(cx, Tab::Audio, Browse::Space(s)),
             Hit::MoreKnobs(s, on) => {
-                let all = self.effect(s).map_or(1, |e| crate::views::pages(&e.kind));
+                let kind = if s == INSTRUMENT { self.voice().map(|v| &v.kind) } else { self.effect(s).map(|e| &e.kind) };
+                let all = kind.map_or(1, |k| crate::views::pages(k));
                 let p = self.plug_page.entry(s).or_default();
                 *p = (*p + if on { 1 } else { all - 1 }) % all;
                 self.relayout(cx);

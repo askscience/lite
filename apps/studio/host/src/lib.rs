@@ -38,6 +38,8 @@ pub const NOTE_OFF: u32 = 2;
 pub const PARAM: u32 = 3;
 /// Everything that sounds stops: playback jumped.
 pub const RESET: u32 = 4;
+/// How far a sounding note is from its key, in semitones.
+pub const TUNE: u32 = 5;
 
 /// The files the program finds open.
 pub const SOCKET: i32 = 3;
@@ -487,7 +489,15 @@ impl Player {
             page.side[1][..n].copy_from_slice(&b[..n]);
         }
         // In order of time, as plug-ins expect them.
-        self.pending.sort_unstable_by_key(|e| e.time);
+        // By hand: they are nearly sorted, those of one moment stay as they
+        // were sent, and nothing is allocated.
+        for i in 1..self.pending.len() {
+            let mut j = i;
+            while j > 0 && self.pending[j - 1].time > self.pending[j].time {
+                self.pending.swap(j - 1, j);
+                j -= 1;
+            }
+        }
         page.event[..self.pending.len()].copy_from_slice(&self.pending);
         page.events = self.pending.len() as u32;
         self.pending.clear();

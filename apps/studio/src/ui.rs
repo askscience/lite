@@ -166,6 +166,9 @@ pub enum Slot {
     Mine(u8),
 }
 
+/// A voice's instrument, where a plug-in's pages are remembered.
+pub const INSTRUMENT: Slot = Slot::Voice(u8::MAX);
+
 impl Slot {
     pub fn knob(self, k: Key) -> P {
         match self {

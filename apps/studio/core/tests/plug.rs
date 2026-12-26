@@ -87,7 +87,7 @@ fn a_value_is_written_by_the_plugin_before_it_plays() {
     ready();
     let (tx, rx) = std::sync::mpsc::channel();
     let tx = std::sync::Mutex::new(tx);
-    plug::when_ready(move || drop(tx.lock().unwrap().send(())));
+    plug::when_ready(move || tx.lock().unwrap().send(()).unwrap_or(()));
     let write = || plug::text("clap:good.gain", "p7", 1.5);
     if write().is_none() {
         rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
@@ -130,4 +130,62 @@ fn what_comes_late_is_waited_for() {
     let plain = mixer(&routed(json!([]), json!([]))).render_offline(44_100).0;
     let d = far(&x[300..], &plain);
     assert!(d < 2e-3, "{d}");
+}
+
+/// Clips of one track played by the test instrument.
+fn played(clips: Value) -> Arrangement {
+    parse_arrangement(&json!({"title": "tone", "bpm": 120, "length_beats": 16, "fx": {"glue": 0.0}, "tracks": [{"id": "t", "level": 1.0}], "clips": clips})).unwrap()
+}
+
+fn tone(start: f64, beats: f64, voice: Value) -> Value {
+    let mut v = json!({"kind": "clap:good.tone", "level": 1.0, "accent": 0.0, "rhythm": "x---------------"});
+    v.as_object_mut().unwrap().extend(voice.as_object().unwrap().clone());
+    json!({"track": "t", "start": start, "length_beats": beats, "pattern": {"voices": [v]}})
+}
+
+#[test]
+fn an_instrument_plays_the_notes_of_its_clips() {
+    use lite_studio_core::mix::{render_mix, MixOptions};
+    ready();
+    let kinds = |v: Vec<&'static plug::Known>| v.iter().map(|k| k.kind).collect::<Vec<_>>();
+    assert_eq!(kinds(plug::instruments()), ["clap:good.tone"]);
+    assert!(!kinds(plug::effects()).contains(&"clap:good.tone"));
+    // Thirty clips, one after the other, every second one twice as loud.
+    let clips: Vec<Value> = (0..30).map(|i| tone(i as f64 * 0.5, 0.5, json!({"synth": {"p7": 1.0 + (i % 2) as f64}}))).collect();
+    let a = played(json!(clips));
+    let mut m = Mixer::new(&MixerSpec { arr: &a, sr: 48_000.0, beat: 0.0, preroll: 0.0, looped: false, live: false, slots: None, stems: None, tracks: None, resolver: &NoAudio }).unwrap();
+    assert!(plug::seated() <= 4, "{} processes", plug::seated());
+    let x = m.render_offline(48_000 * 8).0;
+    // Clips start every 12000 frames.
+    let at = |i: usize| x[i * 12_000 + 3000];
+    assert!(at(0) > 0.01, "{}", at(0));
+    for i in 0..30 {
+        let want = at(0) * (1 + i % 2) as f32;
+        assert!((at(i) - want).abs() < want * 0.02, "clip {i}: {} for {want}", at(i));
+    }
+    drop(m);
+    // The same in a file.
+    let f = render_mix(&a, &NoAudio, &MixOptions::export()).unwrap();
+    let c = &f.master.channels[0];
+    let sr = c.len() as f64 / f.frames as f64;
+    assert!(sr > 0.0 && loud(c) > 0.01);
+}
+
+#[test]
+fn an_instrument_keeps_to_the_tuning_and_to_its_knobs() {
+    ready();
+    let play = |tuning: &str, degree: i32, line: Value| {
+        let mut a = tone(0.0, 4.0, json!({"degree": degree}));
+        a["pattern"]["tuning"] = json!(tuning);
+        let mut a = serde_json::to_value(played(json!([a]))).unwrap();
+        a["tracks"][0]["automation"] = json!({"lanes": line});
+        heard(&parse_arrangement(&a).unwrap())
+    };
+    let flat = play("edo12", 0, json!([]));
+    let up = play("edo24", 1, json!([]));
+    // A quarter tone of a value that is the key itself.
+    let step = flat[3000] / up[3000];
+    assert!(step < 0.9999 && step > 0.985, "{step}");
+    let line = play("edo12", 0, json!([{"param": "voice.0.p7", "points": [{"beat": 0.0, "value": 0.0}, {"beat": 0.5, "value": 2.0}]}]));
+    assert!(line[2000] < line[4000]);
 }

@@ -30,7 +30,7 @@ use clap_sys::plugin::clap_plugin;
 use clap_sys::process::{clap_process, CLAP_PROCESS_ERROR};
 use clap_sys::stream::{clap_istream, clap_ostream};
 use clap_sys::version::{clap_version_is_compatible, CLAP_VERSION};
-use lite_studio_host::{wait, wake, Block, Memory, Param, Plugin, BLOCK, DONE, MEMORY, NOTE_OFF, NOTE_ON, PARAM, REST, SOCKET, WORK};
+use lite_studio_host::{wait, wake, Block, Memory, Param, Plugin, BLOCK, DONE, MEMORY, NOTE_OFF, NOTE_ON, TUNE, PARAM, REST, SOCKET, WORK};
 use serde_json::{json, Value};
 
 /* ── what the plug-in asks of us ────────────────────────────── */
@@ -387,6 +387,7 @@ union Any {
     head: clap_event_header,
     note: clap_event_note,
     param: clap_event_param_value,
+    express: clap_event_note_expression,
 }
 
 unsafe extern "C" fn how_many(l: *const clap_input_events) -> u32 {
@@ -499,6 +500,9 @@ fn play(p: Loaded, memory: Memory, on: std::sync::Arc<Running>) {
                 }),
                 PARAM => events.push(Any {
                     param: clap_event_param_value { header: head(std::mem::size_of::<clap_event_param_value>(), CLAP_EVENT_PARAM_VALUE), param_id: e.id, cookie: std::ptr::null_mut(), note_id: -1, port_index: -1, channel: -1, key: -1, value: e.value },
+                }),
+                TUNE => events.push(Any {
+                    express: clap_event_note_expression { header: head(std::mem::size_of::<clap_event_note_expression>(), CLAP_EVENT_NOTE_EXPRESSION), expression_id: CLAP_NOTE_EXPRESSION_TUNING, note_id: e.id as i32, port_index: 0, channel: 0, key: e.key as i16, value: e.value },
                 }),
                 // SAFETY: the audio thread's to call.
                 _ => unsafe {

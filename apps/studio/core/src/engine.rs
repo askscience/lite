@@ -738,6 +738,7 @@ enum Instrument {
     Grid(Box<GridEngine>),
     Sampler(Box<Sampler>),
     Sample(Box<SamplePlayer>),
+    Plugin(Box<crate::plug::Inst>),
 }
 
 /// The Web Audio `StereoPannerNode` law for a stereo input, implemented
@@ -768,7 +769,7 @@ pub fn voice_params(v: &VoiceConfig) -> HashMap<String, f64> {
             params.insert(k.clone(), *val);
         }
     }
-    apply_macros(&mut params, &v.macros);
+    apply_macros(&v.kind, &mut params, &v.macros);
     params
 }
 
@@ -831,6 +832,8 @@ impl Channel {
         } else if v.kind == "sample" {
             let get = |k: &str| params.get(k).copied().unwrap_or(0.0);
             Instrument::Sample(Box::new(SamplePlayer::new(v.sample.as_ref(), get, sr)?))
+        } else if crate::plug::is(&v.kind) {
+            Instrument::Plugin(Box::new(crate::plug::Inst::build(&v.kind, &params, seed ^ (vi as u64) << 32, sr)))
         } else if voices::is_drum(&v.kind) {
             let mut d = Drum::from_kind(&v.kind, seed ^ vi as u64);
             d.set_sample_rate(sr);
@@ -912,6 +915,7 @@ impl Channel {
                 }
                 Instrument::Drum(d) => d.set_param(path, value),
                 Instrument::Sample(s) => s.set_param(path, value),
+                Instrument::Plugin(p) => p.set_param(path, value),
                 Instrument::Drumkit(pads) => {
                     for d in pads.iter_mut() {
                         d.set_param(path, value);
@@ -930,6 +934,7 @@ impl Channel {
             Instrument::Grid(g) => g.is_active(),
             Instrument::Sampler(s) => s.is_active(),
             Instrument::Sample(s) => s.is_active(),
+            Instrument::Plugin(p) => p.is_active(),
         }
     }
 
@@ -1004,13 +1009,14 @@ impl Channel {
             self.params_dirty = false;
         }
         self.msgs.clear();
-        let one_shot = !matches!(self.instrument, Instrument::Synth(_) | Instrument::Sampler(_) | Instrument::Sample(_));
+        let one_shot = !matches!(self.instrument, Instrument::Synth(_) | Instrument::Sampler(_) | Instrument::Sample(_) | Instrument::Plugin(_));
         if self.release {
             self.release = false;
             match &mut self.instrument {
                 Instrument::Synth(s) => s.all_off(),
                 Instrument::Sampler(s) => s.all_off(),
                 Instrument::Sample(s) => s.all_off(),
+                Instrument::Plugin(p) => p.all_off(),
                 Instrument::Grid(g) => g.note_off(),
                 Instrument::Drum(_) | Instrument::Drumkit(_) => {}
             }
@@ -1111,6 +1117,7 @@ impl Channel {
             Instrument::Sample(s) => {
                 s.render(&mut self.scratch_l[..frames], &mut self.scratch_r[..frames], &self.msgs, frames);
             }
+            Instrument::Plugin(p) => p.render(&mut self.scratch_l[..frames], &mut self.scratch_r[..frames], &self.msgs),
         }
         self.pending.clear();
         if was_active {
@@ -1146,14 +1153,14 @@ pub fn macro_target(base: f64, knob: f64, amount: f64, min: f64, max: f64) -> f6
 /// Expand a macro rack into parameter values. Each entry starts from its
 /// stored base — the value at the knob's centre — so a target the window
 /// already moved is not moved twice.
-fn apply_macros(params: &mut HashMap<String, f64>, macros: &[MacroConfig]) {
+fn apply_macros(kind: &str, params: &mut HashMap<String, f64>, macros: &[MacroConfig]) {
     for mac in macros.iter().take(8) {
         for entry in &mac.entries {
             if entry.path.is_empty() {
                 continue;
             }
             let base = entry.base.unwrap_or_else(|| params.get(&entry.path).copied().unwrap_or(0.0));
-            let v = match voices::param_def(&entry.path) {
+            let v = match voices::param_defs_for(kind).iter().find(|d| d.key == entry.path).or_else(|| voices::param_def(&entry.path)) {
                 Some(d) => macro_target(base, mac.value, entry.amount, d.min, d.max),
                 None => base + (mac.value.clamp(0.0, 1.0) - 0.5) * 2.0 * entry.amount,
             };
@@ -1490,6 +1497,15 @@ impl PatternPlayer {
         }
     }
 
+    /// Tells the plug-ins where the song is.
+    fn place(&mut self, at: usize, playing: bool) {
+        for c in &mut self.channels {
+            if let Instrument::Plugin(p) = &mut c.instrument {
+                p.place = lite_studio_host::Place { playing, tempo: c.sr * 60.0 / self.spb, beat: self.base_beat + at as f64 / self.spb };
+            }
+        }
+    }
+
     /// Renders the block at clip frame `start` (at most [`BLOCK`] frames),
     /// adding into `l`/`r`. False when nothing sounds nor will.
     pub fn render(&mut self, start: usize, l: &mut [f32], r: &mut [f32]) -> bool {
@@ -1506,6 +1522,7 @@ impl PatternPlayer {
             return false;
         }
         self.apply_lanes(at);
+        self.place(at, true);
         let mut any = self.cycle.is_some();
         for ch in self.channels.iter_mut() {
             if !ch.is_active() {
@@ -1520,6 +1537,7 @@ impl PatternPlayer {
     /// Renders what still rings, starting no note. False when silent.
     pub fn ring(&mut self, l: &mut [f32], r: &mut [f32]) -> bool {
         let frames = l.len();
+        self.place(0, false);
         let mut any = false;
         for ch in self.channels.iter_mut().filter(|c| c.rings() || c.release) {
             any = true;
@@ -1591,6 +1609,7 @@ pub fn render_pattern_clip(
     seed: u64,
     sr: f64,
 ) -> Result<(Vec<f32>, Vec<f32>), String> {
+    let _writes = crate::plug::writing();
     let mut p = PatternPlayer::new(cfg, bpm, base_beat, clip_beats, looped, offset_beats, lanes, seed, sr)?;
     let (music, max_total) = (p.music, p.max_total);
     let mut l = vec![0.0f32; max_total];

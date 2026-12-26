@@ -228,6 +228,7 @@ impl Recipe {
     /// Its player, the room it may need, and the loop it goes round.
     #[allow(clippy::type_complexity)]
     fn begin(&self, store: &Store) -> Result<(Maker, usize, Option<(usize, usize)>), String> {
+        let _writes = crate::plug::writing();
         match self {
             Recipe::Clip(r) => {
                 if r.endless {
@@ -306,6 +307,7 @@ impl TrackRecipe {
     /// The track playing from its start: clips from their recordings where
     /// `store` has them whole.
     pub fn player(&self, store: Option<&Store>) -> Result<TrackPlayer, String> {
+        let _writes = crate::plug::writing();
         let mut clips = Vec::with_capacity(self.clips.len());
         for (c, k) in &self.clips {
             let stem = k.and_then(|k| store?.get(k)).filter(|s| s.is_done());

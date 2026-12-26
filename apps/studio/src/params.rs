@@ -153,6 +153,7 @@ impl Studio {
     pub fn written(&self, p: P, v: f64) -> String {
         match p {
             P::Synth("root") => edit::degree_label(v.round() as i32 - 69, "edo12"),
+            P::Synth(k) => self.voice().filter(|x| plug::is(&x.kind)).and_then(|x| plug::text(&x.kind, k, v)).unwrap_or_else(|| number(v)),
             _ => self.plugin_text(p, v).unwrap_or_else(|| number(v)),
         }
     }
@@ -544,7 +545,8 @@ impl Studio {
             S::Swing => SWINGS.iter().map(|(_, k)| i18n::tn("plugin.studio.swing", k).to_string()).collect(),
             S::Hits => (0..=self.pattern().map_or(16, |p| p.steps)).map(|n| n.to_string()).collect(),
             S::Rotation => (0..self.pattern().map_or(16, |p| p.steps)).map(|n| n.to_string()).collect(),
-            S::Kind => edit::KINDS.iter().map(|k| kind_label(k).to_string()).collect(),
+            // A plug-in is chosen in the browser; the one there is has its name.
+            S::Kind => edit::KINDS.iter().copied().chain(self.voice().map(|v| v.kind.as_str()).filter(|k| plug::is(k))).map(|k| kind_label(k).to_string()).collect(),
             S::PadKind => self.pad_kinds().iter().map(|k| kind_label(k).to_string()).collect(),
             S::MyWave(_) => WAVES.iter().map(|w| i18n::tn("plugin.studio.wave", w).to_string()).collect(),
             S::Named(p) => self.spec(p).choices.iter().map(|c| c.to_string()).collect(),
@@ -586,7 +588,7 @@ impl Studio {
             S::Swing => p.and_then(|p| near(p.swing, &SWINGS)),
             S::Hits => Some(self.fill.0 as usize),
             S::Rotation => Some(self.fill.1 as usize),
-            S::Kind => self.voice().and_then(|v| edit::KINDS.iter().position(|k| *k == v.kind)),
+            S::Kind => self.voice().and_then(|v| edit::KINDS.iter().position(|k| *k == v.kind).or(plug::is(&v.kind).then_some(edit::KINDS.len()))),
             S::PadKind => self.voice().and_then(|v| v.pads.get(self.pad)).and_then(|p| self.pad_kinds().iter().position(|k| *k == p.kind)),
             S::Named(p) => Some(self.value(p).round().max(0.0) as usize),
             S::MacroPath(i, e) => {

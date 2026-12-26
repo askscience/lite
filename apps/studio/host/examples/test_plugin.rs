@@ -1,6 +1,6 @@
 //! Plug-ins for the tests: one that turns the sound up or down, one that is
 //! late by 100 frames or, in its second mode, 200, one that crashes when it is
-//! opened, one that crashes while it plays.
+//! opened, one that crashes while it plays; and an instrument.
 
 use std::cell::Cell;
 use std::ffi::{c_char, c_void, CStr};
@@ -9,6 +9,7 @@ use clap_sys::entry::clap_plugin_entry;
 use clap_sys::events::*;
 use clap_sys::ext::audio_ports::*;
 use clap_sys::ext::latency::*;
+use clap_sys::ext::note_ports::*;
 use clap_sys::ext::params::*;
 use clap_sys::ext::state::*;
 use clap_sys::factory::plugin_factory::*;
@@ -20,13 +21,15 @@ use clap_sys::version::CLAP_VERSION;
 
 struct Features([*const c_char; 2]);
 unsafe impl Sync for Features {}
-static FEATURES: Features = Features([c"audio-effect".as_ptr(), std::ptr::null()]);
+static EFFECT: Features = Features([c"audio-effect".as_ptr(), std::ptr::null()]);
+static INSTRUMENT: Features = Features([c"instrument".as_ptr(), std::ptr::null()]);
 
-const fn desc(id: &'static CStr, name: &'static CStr) -> clap_plugin_descriptor {
+const fn desc(id: &'static CStr, name: &'static CStr, what: &'static Features) -> clap_plugin_descriptor {
     let e = c"".as_ptr();
-    clap_plugin_descriptor { clap_version: CLAP_VERSION, id: id.as_ptr(), name: name.as_ptr(), vendor: c"Lite".as_ptr(), url: e, manual_url: e, support_url: e, version: c"1".as_ptr(), description: e, features: &raw const FEATURES.0 as *const _ }
+    clap_plugin_descriptor { clap_version: CLAP_VERSION, id: id.as_ptr(), name: name.as_ptr(), vendor: c"Lite".as_ptr(), url: e, manual_url: e, support_url: e, version: c"1".as_ptr(), description: e, features: &raw const what.0 as *const _ }
 }
-static DESCS: [clap_plugin_descriptor; 4] = [desc(c"bad.open", c"Bad to open"), desc(c"good.gain", c"Gain"), desc(c"bad.play", c"Bad to play"), desc(c"good.late", c"Late")];
+static DESCS: [clap_plugin_descriptor; 5] =
+    [desc(c"bad.open", c"Bad to open", &EFFECT), desc(c"good.gain", c"Gain", &EFFECT), desc(c"bad.play", c"Bad to play", &EFFECT), desc(c"good.late", c"Late", &EFFECT), desc(c"good.tone", c"Tone", &INSTRUMENT)];
 
 struct Me {
     gain: Cell<f64>,
@@ -34,6 +37,8 @@ struct Me {
     late: Cell<u32>,
     kept: std::cell::UnsafeCell<[[f32; 256]; 2]>,
     at: Cell<usize>,
+    /// The keys that are down, of the instrument: number, pitch, strength.
+    keys: std::cell::RefCell<Vec<(i32, f64, f64)>>,
     host: *const clap_host,
 }
 
@@ -61,6 +66,9 @@ unsafe extern "C" fn yes(_: *const clap_plugin) -> bool {
     true
 }
 unsafe extern "C" fn no(_: *const clap_plugin) {}
+unsafe extern "C" fn reset(p: *const clap_plugin) {
+    me(p).keys.borrow_mut().clear();
+}
 unsafe extern "C" fn process(p: *const clap_plugin, x: *const clap_process) -> clap_process_status {
     let (x, m) = (&*x, me(p));
     let ev = &*x.in_events;
@@ -73,6 +81,34 @@ unsafe extern "C" fn process(p: *const clap_plugin, x: *const clap_process) -> c
                 (*m.host).request_restart.unwrap()(m.host);
             }
         }
+    }
+    if is(p, c"good.tone") {
+        // A steady value while keys are down: their pitch and strength.
+        let (mut i, n) = (0, ev.size.unwrap()(ev));
+        for k in 0..x.frames_count {
+            while i < n && (*ev.get.unwrap()(ev, i)).time <= k {
+                let e = ev.get.unwrap()(ev, i);
+                i += 1;
+                let mut keys = m.keys.borrow_mut();
+                match (*e).type_ {
+                    CLAP_EVENT_NOTE_ON => {
+                        let e = &*(e as *const clap_event_note);
+                        keys.push((e.note_id, e.key as f64, e.velocity));
+                    }
+                    CLAP_EVENT_NOTE_OFF => keys.retain(|x| x.0 != (*(e as *const clap_event_note)).note_id),
+                    CLAP_EVENT_NOTE_EXPRESSION => {
+                        let e = &*(e as *const clap_event_note_expression);
+                        keys.iter_mut().filter(|x| x.0 == e.note_id).for_each(|x| x.1 += e.value);
+                    }
+                    _ => {}
+                }
+            }
+            let v: f64 = m.keys.borrow().iter().map(|x| x.1 / 1000.0 * x.2).sum();
+            for c in 0..2 {
+                *(*(*x.audio_outputs).data32.add(c)).add(k as usize) = (v * m.gain.get()) as f32;
+            }
+        }
+        return CLAP_PROCESS_CONTINUE;
     }
     if is(p, c"bad.play") && m.gain.get() > 1.0 {
         libc::abort();
@@ -103,8 +139,18 @@ unsafe extern "C" fn process(p: *const clap_plugin, x: *const clap_process) -> c
 fn put(to: &mut [c_char], s: &CStr) {
     to.iter_mut().zip(s.to_bytes_with_nul()).for_each(|(a, b)| *a = *b as c_char);
 }
-unsafe extern "C" fn port_count(_: *const clap_plugin, input: bool) -> u32 {
-    1 + input as u32
+unsafe extern "C" fn port_count(p: *const clap_plugin, input: bool) -> u32 {
+    match (is(p, c"good.tone"), input) {
+        (true, input) => !input as u32,
+        (_, input) => 1 + input as u32,
+    }
+}
+unsafe extern "C" fn note_count(p: *const clap_plugin, input: bool) -> u32 {
+    (input && is(p, c"good.tone")) as u32
+}
+unsafe extern "C" fn note_port(_: *const clap_plugin, _: u32, _: bool, o: *mut clap_note_port_info) -> bool {
+    ((*o).id, (*o).supported_dialects, (*o).preferred_dialect) = (0, CLAP_NOTE_DIALECT_CLAP, CLAP_NOTE_DIALECT_CLAP);
+    true
 }
 unsafe extern "C" fn port(_: *const clap_plugin, i: u32, _: bool, o: *mut clap_audio_port_info) -> bool {
     (*o).id = i;
@@ -148,6 +194,7 @@ unsafe extern "C" fn load(p: *const clap_plugin, s: *const clap_istream) -> bool
     ok
 }
 static PORTS: clap_plugin_audio_ports = clap_plugin_audio_ports { count: Some(port_count), get: Some(port) };
+static NOTES: clap_plugin_note_ports = clap_plugin_note_ports { count: Some(note_count), get: Some(note_port) };
 static LATENCY: clap_plugin_latency = clap_plugin_latency { get: Some(late) };
 static PARAMS: clap_plugin_params = clap_plugin_params { count: Some(count), get_info: Some(info), get_value: Some(value), value_to_text: Some(write), text_to_value: Some(read), flush: Some(flush) };
 static STATE: clap_plugin_state = clap_plugin_state { save: Some(save), load: Some(load) };
@@ -155,6 +202,7 @@ static STATE: clap_plugin_state = clap_plugin_state { save: Some(save), load: So
 unsafe extern "C" fn extension(_: *const clap_plugin, id: *const c_char) -> *const c_void {
     match CStr::from_ptr(id) {
         i if i == CLAP_EXT_AUDIO_PORTS => &PORTS as *const _ as *const c_void,
+        i if i == CLAP_EXT_NOTE_PORTS => &NOTES as *const _ as *const c_void,
         i if i == CLAP_EXT_LATENCY => &LATENCY as *const _ as *const c_void,
         i if i == CLAP_EXT_PARAMS => &PARAMS as *const _ as *const c_void,
         i if i == CLAP_EXT_STATE => &STATE as *const _ as *const c_void,
@@ -169,7 +217,7 @@ unsafe extern "C" fn which(_: *const clap_plugin_factory, i: u32) -> *const clap
 }
 unsafe extern "C" fn create(_: *const clap_plugin_factory, host: *const clap_host, id: *const c_char) -> *const clap_plugin {
     let Some(d) = DESCS.iter().find(|d| CStr::from_ptr(d.id) == CStr::from_ptr(id)) else { return std::ptr::null() };
-    let data = Box::into_raw(Box::new(Me { gain: Cell::new(1.0), mode: Cell::new(0.0), late: Cell::new(0), kept: std::cell::UnsafeCell::new([[0.0; 256]; 2]), at: Cell::new(0), host })) as *mut c_void;
+    let data = Box::into_raw(Box::new(Me { gain: Cell::new(1.0), mode: Cell::new(0.0), late: Cell::new(0), kept: std::cell::UnsafeCell::new([[0.0; 256]; 2]), at: Cell::new(0), keys: Default::default(), host })) as *mut c_void;
     Box::into_raw(Box::new(clap_plugin {
         desc: d,
         plugin_data: data,
@@ -179,7 +227,7 @@ unsafe extern "C" fn create(_: *const clap_plugin_factory, host: *const clap_hos
         deactivate: Some(no),
         start_processing: Some(yes),
         stop_processing: Some(no),
-        reset: Some(no),
+        reset: Some(reset),
         process: Some(process),
         get_extension: Some(extension),
         on_main_thread: Some(no),
