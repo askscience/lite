@@ -3989,6 +3989,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "lite-habits"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "lite-core",
+ "lite-ui",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "lite-hw"
 version = "0.1.0"
 dependencies = [

@@ -343,3 +343,7 @@ memory = 4096
 [package.lite-voice]
 depends = []
 recommends = ["alsa"]
+
+# New: out of every release until it is finished.
+[package.lite-habits]
+hold = true

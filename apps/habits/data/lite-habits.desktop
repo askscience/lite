@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Habits
+Comment=Habits kept day by day, with the last week of each
+Exec=lite-habits
+Icon=lite-habits
+Terminal=false
+Categories=Utility;
+StartupWMClass=lite-habits
