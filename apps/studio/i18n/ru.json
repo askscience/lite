@@ -527,5 +527,9 @@
   "plugin.studio.param.reverse": "Задом наперёд",
   "plugin.studio.kindDesc.sample": "Звуковой файл, целиком или нарезанный",
   "lite.studio.space.choose": "Выбрать записанное пространство",
-  "lite.studio.eq.hint": "Перетащите точку, чтобы сдвинуть её полосу. Двойной щелчок сбрасывает её."
+  "lite.studio.eq.hint": "Перетащите точку, чтобы сдвинуть её полосу. Двойной щелчок сбрасывает её.",
+  "lite.studio.plugin.all": "Плагины…",
+  "lite.studio.plugin.more": "Другие регуляторы",
+  "lite.studio.plugin.missing": "Не установлен на этом компьютере",
+  "lite.studio.plugin.stopped": "{name} перестал работать. Выключите и снова включите его."
 }

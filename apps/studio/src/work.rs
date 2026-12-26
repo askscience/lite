@@ -44,6 +44,8 @@ pub enum Done {
     Exported(Result<(String, Option<f64>), String>),
     Brought(Vec<Result<String, String>>, f64),
     PatternSaved(Result<String, String>),
+    /// More plug-ins were found.
+    Plugins,
 }
 
 pub struct Worker {
@@ -57,8 +59,10 @@ impl Worker {
     pub fn new(home: PathBuf) -> Worker {
         let (tx, jobs) = channel::<Work>();
         let (out, rx) = channel();
+        let found = out.clone();
         let (near, far) = std::os::unix::net::UnixStream::pair().expect("a socket pair");
         let _ = near.set_nonblocking(true);
+        let bell = far.try_clone().expect("a socket");
         let _ = std::thread::Builder::new().name("studio-work".into()).spawn(move || {
             lite_studio_core::rt::give_way(15);
             let mut held: Option<Work> = None;
@@ -85,6 +89,20 @@ impl Worker {
                 let _ = std::io::Write::write(&mut &far, &[1]);
             }
         });
+        if let (Ok(bell), found) = (bell.try_clone(), found.clone()) {
+            lite_studio_core::plug::when_ready(move || {
+                let _ = found.send(Done::Plugins);
+                let _ = std::io::Write::write(&mut &bell, &[1]);
+            });
+        }
+        // New plug-ins take a while to open: meanwhile the rest goes on.
+        let _ = std::thread::Builder::new().name("studio-plugins".into()).spawn(move || {
+            lite_studio_core::rt::give_way(15);
+            lite_studio_core::plug::find(|| {
+                let _ = found.send(Done::Plugins);
+                let _ = std::io::Write::write(&mut &bell, &[1]);
+            });
+        });
         Worker { tx, rx, wake: near, running: 0 }
     }
 
@@ -101,7 +119,7 @@ impl Worker {
         let mut buf = [0u8; 64];
         while matches!(std::io::Read::read(&mut &self.wake, &mut buf), Ok(n) if n > 0) {}
         let v: Vec<Done> = self.rx.try_iter().collect();
-        self.running = self.running.saturating_sub(v.len());
+        self.running = self.running.saturating_sub(v.iter().filter(|d| !matches!(d, Done::Plugins)).count());
         v
     }
 }

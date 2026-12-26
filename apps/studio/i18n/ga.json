@@ -529,5 +529,9 @@
   "plugin.studio.param.reverse": "Droim ar ais",
   "plugin.studio.kindDesc.sample": "Comhad fuaime, iomlán nó ina shlisní",
   "lite.studio.space.choose": "Roghnaigh spás taifeadta",
-  "lite.studio.eq.hint": "Tarraing ponc chun a bhanda a bhogadh. Athshocraíonn déchliceáil é."
+  "lite.studio.eq.hint": "Tarraing ponc chun a bhanda a bhogadh. Athshocraíonn déchliceáil é.",
+  "lite.studio.plugin.all": "Breiseáin…",
+  "lite.studio.plugin.more": "Tuilleadh rialtán",
+  "lite.studio.plugin.missing": "Níl sé suiteáilte ar an ríomhaire seo",
+  "lite.studio.plugin.stopped": "Stop {name} ag obair. Múch é agus cuir ar siúl arís é."
 }

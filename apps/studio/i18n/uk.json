@@ -527,5 +527,9 @@
   "plugin.studio.param.reverse": "Навпаки",
   "plugin.studio.kindDesc.sample": "Звуковий файл, цілий або нарізаний",
   "lite.studio.space.choose": "Вибрати записаний простір",
-  "lite.studio.eq.hint": "Перетягніть точку, щоб зсунути її смугу. Подвійне клацання скидає її."
+  "lite.studio.eq.hint": "Перетягніть точку, щоб зсунути її смугу. Подвійне клацання скидає її.",
+  "lite.studio.plugin.all": "Плагіни…",
+  "lite.studio.plugin.more": "Інші регулятори",
+  "lite.studio.plugin.missing": "Не встановлено на цьому комп’ютері",
+  "lite.studio.plugin.stopped": "{name} перестав працювати. Вимкніть і знову ввімкніть його."
 }

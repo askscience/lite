@@ -525,5 +525,9 @@
   "plugin.studio.param.reverse": "Al revés",
   "plugin.studio.kindDesc.sample": "Un archivo de sonido, entero o en trozos",
   "lite.studio.space.choose": "Elegir un espacio grabado",
-  "lite.studio.eq.hint": "Arrastra un punto para mover su banda. Con doble clic vuelve a cero."
+  "lite.studio.eq.hint": "Arrastra un punto para mover su banda. Con doble clic vuelve a cero.",
+  "lite.studio.plugin.all": "Plug-ins…",
+  "lite.studio.plugin.more": "Más controles",
+  "lite.studio.plugin.missing": "No está instalado en este equipo",
+  "lite.studio.plugin.stopped": "{name} ha dejado de funcionar. Apágalo y enciéndelo para reiniciarlo."
 }

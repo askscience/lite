@@ -525,5 +525,9 @@
   "plugin.studio.param.reverse": "Unatrag",
   "plugin.studio.kindDesc.sample": "Zvučna datoteka, cijela ili u kriškama",
   "lite.studio.space.choose": "Odaberi snimljeni prostor",
-  "lite.studio.eq.hint": "Povucite točku da pomaknete njezin pojas. Dvoklik ga vraća."
+  "lite.studio.eq.hint": "Povucite točku da pomaknete njezin pojas. Dvoklik ga vraća.",
+  "lite.studio.plugin.all": "Dodaci…",
+  "lite.studio.plugin.more": "Više kontrola",
+  "lite.studio.plugin.missing": "Nije instalirano na ovom računalu",
+  "lite.studio.plugin.stopped": "{name} je prestao raditi. Isključite ga i ponovno uključite."
 }

@@ -527,5 +527,9 @@
   "plugin.studio.param.reverse": "Od tyłu",
   "plugin.studio.kindDesc.sample": "Plik dźwiękowy, cały lub w plastrach",
   "lite.studio.space.choose": "Wybierz nagraną przestrzeń",
-  "lite.studio.eq.hint": "Przeciągnij punkt, aby przesunąć jego pasmo. Podwójne kliknięcie je zeruje."
+  "lite.studio.eq.hint": "Przeciągnij punkt, aby przesunąć jego pasmo. Podwójne kliknięcie je zeruje.",
+  "lite.studio.plugin.all": "Wtyczki…",
+  "lite.studio.plugin.more": "Więcej regulatorów",
+  "lite.studio.plugin.missing": "Nie zainstalowano na tym komputerze",
+  "lite.studio.plugin.stopped": "Wtyczka {name} przestała działać. Wyłącz ją i włącz ponownie."
 }

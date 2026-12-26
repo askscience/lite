@@ -10,7 +10,7 @@ use lite_studio_core::sound::Format;
 use lite_studio_core::edit::{self, kind_label};
 use lite_studio_core::engine::{BusSend, EffectConfig, MidiFxConfig, TUNINGS};
 use lite_studio_core::voices::{self, ParamDef};
-use lite_studio_core::{fx, grid, mods, route};
+use lite_studio_core::{fx, grid, mods, plug, route};
 use lite_ui::i18n;
 
 use lite_studio_core::dj::Key as Dj;
@@ -153,8 +153,15 @@ impl Studio {
     pub fn written(&self, p: P, v: f64) -> String {
         match p {
             P::Synth("root") => edit::degree_label(v.round() as i32 - 69, "edo12"),
-            _ => number(v),
+            _ => self.plugin_text(p, v).unwrap_or_else(|| number(v)),
         }
+    }
+
+    /// A plug-in writes its own values, with their units.
+    fn plugin_text(&self, p: P, v: f64) -> Option<String> {
+        let (slot, k) = Slot::of(p)?;
+        let e = self.effect(slot).filter(|e| plug::is(&e.kind))?;
+        plug::text(&e.kind, k, v)
     }
 
     pub fn spec(&self, p: P) -> Spec {
@@ -541,7 +548,9 @@ impl Studio {
             S::PadKind => self.pad_kinds().iter().map(|k| kind_label(k).to_string()).collect(),
             S::MyWave(_) => WAVES.iter().map(|w| i18n::tn("plugin.studio.wave", w).to_string()).collect(),
             S::Named(p) => self.spec(p).choices.iter().map(|c| c.to_string()).collect(),
-            S::AddFx | S::AddTrackFx(_) | S::AddMasterFx | S::AddMyFx => effects(),
+            S::AddFx | S::AddMyFx => effects(),
+            // The last one opens the browser on them.
+            S::AddTrackFx(_) | S::AddMasterFx => effects().into_iter().chain((!plug::effects().is_empty()).then(|| t("lite.studio.plugin.all").to_string())).collect(),
             S::MacroPath(..) => self.voice().map(|v| edit::voice_knobs(v).iter().map(knob_name).collect()).unwrap_or_default(),
             S::Lane(t, _) => edit::automatable(&self.arr, t as usize).iter().map(|a| target_name(&a.target)).collect(),
             S::Out(n) => std::iter::once(t("plugin.studio.mixer.mainName").to_string()).chain(named(self.ways(n as usize, false))).chain(new()).collect(),

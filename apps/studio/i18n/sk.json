@@ -527,5 +527,9 @@
   "plugin.studio.param.reverse": "Odzadu",
   "plugin.studio.kindDesc.sample": "Zvukový súbor, celý alebo po dieloch",
   "lite.studio.space.choose": "Vybrať nahraný priestor",
-  "lite.studio.eq.hint": "Potiahnutím bodu posuniete jeho pásmo. Dvojklik ho vráti späť."
+  "lite.studio.eq.hint": "Potiahnutím bodu posuniete jeho pásmo. Dvojklik ho vráti späť.",
+  "lite.studio.plugin.all": "Zásuvné moduly…",
+  "lite.studio.plugin.more": "Ďalšie ovládače",
+  "lite.studio.plugin.missing": "Nie je nainštalovaný v tomto počítači",
+  "lite.studio.plugin.stopped": "{name} prestal fungovať. Vypnite ho a znova zapnite."
 }

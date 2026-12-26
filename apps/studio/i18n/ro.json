@@ -525,5 +525,9 @@
   "plugin.studio.param.reverse": "Invers",
   "plugin.studio.kindDesc.sample": "Un fișier audio, întreg sau în felii",
   "lite.studio.space.choose": "Alege un spațiu înregistrat",
-  "lite.studio.eq.hint": "Trage un punct pentru a-i muta banda. Dublul clic o readuce la zero."
+  "lite.studio.eq.hint": "Trage un punct pentru a-i muta banda. Dublul clic o readuce la zero.",
+  "lite.studio.plugin.all": "Pluginuri…",
+  "lite.studio.plugin.more": "Mai multe comenzi",
+  "lite.studio.plugin.missing": "Nu este instalat pe acest computer",
+  "lite.studio.plugin.stopped": "{name} nu mai funcționează. Opriți-l și porniți-l din nou."
 }

@@ -527,5 +527,9 @@
   "plugin.studio.param.reverse": "Atbulai",
   "plugin.studio.kindDesc.sample": "Garso failas, visas arba dalimis",
   "lite.studio.space.choose": "Pasirinkti įrašytą erdvę",
-  "lite.studio.eq.hint": "Vilkite tašką, kad perkeltumėte jo juostą. Dukart spustelėjus ji atstatoma."
+  "lite.studio.eq.hint": "Vilkite tašką, kad perkeltumėte jo juostą. Dukart spustelėjus ji atstatoma.",
+  "lite.studio.plugin.all": "Papildiniai…",
+  "lite.studio.plugin.more": "Daugiau valdiklių",
+  "lite.studio.plugin.missing": "Neįdiegta šiame kompiuteryje",
+  "lite.studio.plugin.stopped": "{name} nustojo veikti. Išjunkite ir vėl įjunkite, kad paleistumėte iš naujo."
 }

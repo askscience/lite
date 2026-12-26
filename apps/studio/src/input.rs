@@ -602,6 +602,18 @@ impl Studio {
     }
 
     fn chose(&mut self, cx: &mut Cx<Self>, s: S, i: usize) {
+        let owner = match s {
+            S::AddTrackFx(t) => Some(Owner::Track(t)),
+            S::AddMasterFx => Some(Owner::Master),
+            _ => None,
+        };
+        if let Some(o) = owner.filter(|_| i >= lite_studio_core::fx::EFFECT_KINDS.len()) {
+            self.open_browser(cx, Tab::Effects, Browse::Insert(o));
+            // To the plug-ins, after the effects of Studio.
+            self.layout();
+            self.views[V::Browser as usize].sy.jump(i as f32 * crate::views::ROW_H);
+            return cx.mark(self.win);
+        }
         let did = self.choose(s, i);
         if s == S::Export {
             return self.export(cx);

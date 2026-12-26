@@ -523,5 +523,9 @@
   "plugin.studio.param.reverse": "Rückwärts",
   "plugin.studio.kindDesc.sample": "Eine Audiodatei, ganz oder in Scheiben",
   "lite.studio.space.choose": "Aufgenommenen Raum wählen",
-  "lite.studio.eq.hint": "Ziehen Sie einen Punkt, um sein Band zu verschieben. Ein Doppelklick setzt es zurück."
+  "lite.studio.eq.hint": "Ziehen Sie einen Punkt, um sein Band zu verschieben. Ein Doppelklick setzt es zurück.",
+  "lite.studio.plugin.all": "Plug-ins…",
+  "lite.studio.plugin.more": "Weitere Regler",
+  "lite.studio.plugin.missing": "Auf diesem Computer nicht installiert",
+  "lite.studio.plugin.stopped": "{name} funktioniert nicht mehr. Zum Neustart aus- und wieder einschalten."
 }

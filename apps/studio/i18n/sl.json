@@ -527,5 +527,9 @@
   "plugin.studio.param.reverse": "Nazaj",
   "plugin.studio.kindDesc.sample": "Zvočna datoteka, cela ali v rezinah",
   "lite.studio.space.choose": "Izberi posnet prostor",
-  "lite.studio.eq.hint": "Povlecite piko, da premaknete njen pas. Dvojni klik ga ponastavi."
+  "lite.studio.eq.hint": "Povlecite piko, da premaknete njen pas. Dvojni klik ga ponastavi.",
+  "lite.studio.plugin.all": "Vtičniki…",
+  "lite.studio.plugin.more": "Več kontrolnikov",
+  "lite.studio.plugin.missing": "Ni nameščeno v tem računalniku",
+  "lite.studio.plugin.stopped": "{name} je prenehal delovati. Izklopite ga in znova vklopite."
 }

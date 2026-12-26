@@ -525,5 +525,9 @@
   "plugin.studio.param.reverse": "Atpakaļgaitā",
   "plugin.studio.kindDesc.sample": "Skaņas fails, vesels vai šķēlēs",
   "lite.studio.space.choose": "Izvēlēties ierakstītu telpu",
-  "lite.studio.eq.hint": "Velciet punktu, lai pārvietotu tā joslu. Dubultklikšķis to atiestata."
+  "lite.studio.eq.hint": "Velciet punktu, lai pārvietotu tā joslu. Dubultklikšķis to atiestata.",
+  "lite.studio.plugin.all": "Spraudņi…",
+  "lite.studio.plugin.more": "Vairāk vadīklu",
+  "lite.studio.plugin.missing": "Nav instalēts šajā datorā",
+  "lite.studio.plugin.stopped": "{name} pārstāja darboties. Izslēdziet un atkal ieslēdziet to."
 }

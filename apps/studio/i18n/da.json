@@ -523,5 +523,9 @@
   "plugin.studio.param.reverse": "Baglæns",
   "plugin.studio.kindDesc.sample": "En lydfil, hel eller i skiver",
   "lite.studio.space.choose": "Vælg et optaget rum",
-  "lite.studio.eq.hint": "Træk i et punkt for at flytte dets bånd. Dobbeltklik nulstiller det."
+  "lite.studio.eq.hint": "Træk i et punkt for at flytte dets bånd. Dobbeltklik nulstiller det.",
+  "lite.studio.plugin.all": "Plug-ins…",
+  "lite.studio.plugin.more": "Flere knapper",
+  "lite.studio.plugin.missing": "Ikke installeret på denne computer",
+  "lite.studio.plugin.stopped": "{name} holdt op med at virke. Slå det fra og til igen for at genstarte det."
 }

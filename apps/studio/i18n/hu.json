@@ -523,5 +523,9 @@
   "plugin.studio.param.reverse": "Visszafelé",
   "plugin.studio.kindDesc.sample": "Hangfájl, egészben vagy szeletekben",
   "lite.studio.space.choose": "Felvett tér kiválasztása",
-  "lite.studio.eq.hint": "Húzzon egy pontot a sávja mozgatásához. A dupla kattintás visszaállítja."
+  "lite.studio.eq.hint": "Húzzon egy pontot a sávja mozgatásához. A dupla kattintás visszaállítja.",
+  "lite.studio.plugin.all": "Bővítmények…",
+  "lite.studio.plugin.more": "További vezérlők",
+  "lite.studio.plugin.missing": "Nincs telepítve ezen a számítógépen",
+  "lite.studio.plugin.stopped": "A(z) {name} leállt. Az újraindításhoz kapcsolja ki, majd be."
 }

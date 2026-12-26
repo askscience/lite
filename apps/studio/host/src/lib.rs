@@ -14,8 +14,8 @@ use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::mpsc::{channel, Receiver};
-use std::sync::{Arc, Mutex};
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -273,6 +273,21 @@ pub struct Guest {
     pub latency: u32,
 }
 
+/// Starts a program from a thread that never ends: one that goes with its
+/// parent goes with the thread it was started from.
+fn spawn(cmd: Command) -> std::io::Result<Child> {
+    type Ask = (Command, Sender<std::io::Result<Child>>);
+    static TO: OnceLock<Mutex<Sender<Ask>>> = OnceLock::new();
+    let to = TO.get_or_init(|| {
+        let (tx, rx) = channel::<Ask>();
+        std::thread::spawn(move || rx.iter().for_each(|(mut c, back)| drop(back.send(c.spawn()))));
+        Mutex::new(tx)
+    });
+    let (tx, rx) = channel();
+    let _ = to.lock().unwrap_or_else(|e| e.into_inner()).send((cmd, tx));
+    rx.recv().unwrap_or_else(|_| Err(std::io::ErrorKind::Other.into()))
+}
+
 impl Guest {
     /// Starts `program` and loads plug-in `id` of `file` in it.
     pub fn start(program: &Path, file: &Path, id: &str, rate: f64) -> Result<Guest, String> {
@@ -299,12 +314,12 @@ impl Guest {
                 if a < 0 || b < 0 || libc::dup2(a, SOCKET) < 0 || libc::dup2(b, MEMORY) < 0 {
                     return Err(std::io::Error::last_os_error());
                 }
-                // It goes when Studio does, however that happens.
+                // It goes when Studio does, however that happens (`spawn`).
                 libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
                 Ok(())
             });
         }
-        let child = cmd.spawn().map_err(io)?;
+        let child = spawn(cmd).map_err(io)?;
         drop(far);
         let (atx, answers) = channel();
         let (stx, said) = channel();

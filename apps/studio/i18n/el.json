@@ -523,5 +523,9 @@
   "plugin.studio.param.reverse": "Αντίστροφα",
   "plugin.studio.kindDesc.sample": "Ένα αρχείο ήχου, ολόκληρο ή σε κομμάτια",
   "lite.studio.space.choose": "Επιλογή ηχογραφημένου χώρου",
-  "lite.studio.eq.hint": "Σύρετε μια κουκκίδα για να μετακινήσετε τη ζώνη της. Το διπλό κλικ την επαναφέρει."
+  "lite.studio.eq.hint": "Σύρετε μια κουκκίδα για να μετακινήσετε τη ζώνη της. Το διπλό κλικ την επαναφέρει.",
+  "lite.studio.plugin.all": "Πρόσθετα…",
+  "lite.studio.plugin.more": "Περισσότερα χειριστήρια",
+  "lite.studio.plugin.missing": "Δεν είναι εγκατεστημένο σε αυτόν τον υπολογιστή",
+  "lite.studio.plugin.stopped": "Το {name} σταμάτησε να λειτουργεί. Απενεργοποιήστε το και ενεργοποιήστε το ξανά."
 }

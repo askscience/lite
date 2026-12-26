@@ -525,5 +525,9 @@
   "plugin.studio.param.reverse": "À l’envers",
   "plugin.studio.kindDesc.sample": "Un fichier son, entier ou en tranches",
   "lite.studio.space.choose": "Choisir un espace enregistré",
-  "lite.studio.eq.hint": "Faites glisser un point pour déplacer sa bande. Un double-clic la remet à zéro."
+  "lite.studio.eq.hint": "Faites glisser un point pour déplacer sa bande. Un double-clic la remet à zéro.",
+  "lite.studio.plugin.all": "Plug-ins…",
+  "lite.studio.plugin.more": "Plus de réglages",
+  "lite.studio.plugin.missing": "Non installé sur cet ordinateur",
+  "lite.studio.plugin.stopped": "{name} a cessé de fonctionner. Désactivez-le puis réactivez-le pour le relancer."
 }

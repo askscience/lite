@@ -523,5 +523,9 @@
   "plugin.studio.param.reverse": "Baklänges",
   "plugin.studio.kindDesc.sample": "En ljudfil, hel eller i skivor",
   "lite.studio.space.choose": "Välj ett inspelat rum",
-  "lite.studio.eq.hint": "Dra en punkt för att flytta dess band. Dubbelklick återställer det."
+  "lite.studio.eq.hint": "Dra en punkt för att flytta dess band. Dubbelklick återställer det.",
+  "lite.studio.plugin.all": "Insticksprogram…",
+  "lite.studio.plugin.more": "Fler reglage",
+  "lite.studio.plugin.missing": "Inte installerat på den här datorn",
+  "lite.studio.plugin.stopped": "{name} slutade fungera. Stäng av och slå på det igen för att starta om det."
 }

@@ -523,5 +523,9 @@
   "plugin.studio.param.reverse": "Takaperin",
   "plugin.studio.kindDesc.sample": "Äänitiedosto, kokonaan tai viipaleina",
   "lite.studio.space.choose": "Valitse äänitetty tila",
-  "lite.studio.eq.hint": "Siirrä kaistaa vetämällä sen pistettä. Kaksoisnapsautus palauttaa sen."
+  "lite.studio.eq.hint": "Siirrä kaistaa vetämällä sen pistettä. Kaksoisnapsautus palauttaa sen.",
+  "lite.studio.plugin.all": "Liitännäiset…",
+  "lite.studio.plugin.more": "Lisää säätimiä",
+  "lite.studio.plugin.missing": "Ei asennettu tähän tietokoneeseen",
+  "lite.studio.plugin.stopped": "{name} lakkasi toimimasta. Käynnistä se uudelleen kytkemällä se pois ja päälle."
 }

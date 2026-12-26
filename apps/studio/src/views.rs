@@ -6,7 +6,7 @@ use lite_studio_core::dsp::sample;
 use lite_studio_core::edit::{self, kind_label};
 use lite_studio_core::engine::BUS;
 use lite_studio_core::voices::{self, ParamDef};
-use lite_studio_core::{fx, grid, mods, store};
+use lite_studio_core::{fx, grid, mods, plug, store};
 use lite_ui::button::{ButtonKind, ICON, KEY_SMALL};
 use lite_ui::chrome::{self, MenuEntry};
 use lite_ui::compact::Action;
@@ -34,7 +34,7 @@ pub const CELL_H: f32 = 44.0;
 /// The strip over the detail panel.
 pub const STRIP_H: f32 = 36.0;
 const BROWSER_W: f32 = 320.0;
-const ROW_H: f32 = 44.0;
+pub const ROW_H: f32 = 44.0;
 /// A module on the patch canvas.
 pub const MODULE_W: f32 = 172.0;
 pub const PORT_Y: f32 = 34.0;
@@ -80,6 +80,14 @@ pub fn bare(s: &str) -> &str {
 }
 
 /// Knobs with names chosen apart (lists), then the knobs, in rows.
+/// A plug-in may have hundreds of controls: this many are shown at a time.
+const AT_ONCE: usize = 12;
+
+/// How many times an effect's controls fill the room for them.
+pub fn pages(kind: &str) -> usize {
+    if plug::is(kind) { fx::param_defs(kind).len().div_ceil(AT_ONCE).max(1) } else { 1 }
+}
+
 fn split_named(defs: &'static [ParamDef]) -> (Vec<&'static ParamDef>, Vec<&'static ParamDef>) {
     defs.iter().partition(|d| !d.choices.is_empty())
 }
@@ -549,6 +557,18 @@ impl Studio {
         self.views[V::Build as usize].set(area, (0.0, 44.0), (area.2, y), b.items);
     }
 
+    /// The controls of an effect that are on screen, and which of how many
+    /// pages of them that is.
+    fn some_knobs(&self, kind: &str, slot: Slot) -> (&'static [ParamDef], usize, usize) {
+        let all = fx::param_defs(kind);
+        let pages = pages(kind);
+        if pages == 1 {
+            return (all, 0, 1);
+        }
+        let page = self.plug_page.get(&slot).map_or(0, |p| p % pages);
+        (&all[page * AT_ONCE..all.len().min((page + 1) * AT_ONCE)], page, pages)
+    }
+
     /// An effect's lists and knobs in a flow.
     fn fx_controls(&self, b: &mut Build, f: &mut Flow, kind: &str, slot: Slot) {
         if kind == "eq" {
@@ -557,7 +577,11 @@ impl Studio {
             b.add((x, y, w, 120.0), Some(Hit::Curve(slot)), Kind::Curve(slot));
             f.wrap();
         }
-        let (lists, knobs) = split_named(fx::param_defs(kind));
+        if plug::is(kind) && plug::known(kind).is_none() {
+            let (x, y) = f.next(f.width(), 40.0);
+            b.text((x, y, f.width(), 40.0), t("lite.studio.plugin.missing"), 12.5, Tone::Muted, At::Left);
+        }
+        let (lists, knobs) = split_named(self.some_knobs(kind, slot).0);
         for d in lists {
             let s = S::Named(slot.knob(d.key));
             let (x, y) = f.next(96.0, dial::H);
@@ -1025,7 +1049,22 @@ impl Studio {
             }
             _ => {}
         }
-        let w = self.card_with(b, x, h, crate::params::fx_title(e), device(&e.kind), e.bypass, &tools, lists, knobs, room);
+        let (_, page, pages) = self.some_knobs(&e.kind, slot);
+        let mut title = crate::params::fx_title(e).to_string();
+        if pages > 1 {
+            title += &format!(" \u{b7} {}/{pages}", page + 1);
+            tools.push((Hit::MoreKnobs(slot, true), "ui/chevron-right", false));
+            tools.push((Hit::MoreKnobs(slot, false), "ui/chevron-left", false));
+        }
+        let gone = plug::is(&e.kind) && plug::known(&e.kind).is_none();
+        if gone {
+            room = 210.0;
+        }
+        let w = self.card_with(b, x, h, &title, device(&e.kind), e.bypass || gone, &tools, lists, knobs, room);
+        if gone {
+            b.text((x + 10.0, 38.0, w - 20.0, 40.0), t("lite.studio.plugin.missing"), 12.5, Tone::Muted, At::Left);
+            return w;
+        }
         if room > 0.0 {
             b.add((x + w - room - 2.0, 38.0, room - 8.0, h - 54.0), Some(Hit::Curve(slot)), Kind::Curve(slot));
         }
@@ -1038,7 +1077,7 @@ impl Studio {
         let (n, gap) = (t as u8, 8.0);
         for (i, e) in tr.fx.iter().enumerate() {
             let i = i as u8;
-            let (lists, knobs) = split_named(fx::param_defs(&e.kind));
+            let (lists, knobs) = split_named(self.some_knobs(&e.kind, Slot::Track(n, i)).0);
             let mut lists: Vec<S> = lists.iter().map(|d| S::Named(P::TrackFx(n, i, d.key))).collect();
             if fx::listens(&e.kind) {
                 lists.push(S::Side(n, i));
@@ -1301,7 +1340,18 @@ impl Studio {
             let wide = area.2 >= 760.0;
             let w = if wide { 300.0 } else { area.2 };
             let mut b = Build::default();
-            b.text((12.0, 0.0, w - 48.0, 32.0), format!("{who} \u{b7} {}", crate::params::fx_title(e)), 12.5, Tone::Fg, At::Left);
+            let slot = match o {
+                Owner::Track(t) => Slot::Track(t, i),
+                Owner::Master => Slot::Master(i),
+            };
+            let (_, page, pages) = self.some_knobs(&e.kind, slot);
+            let mut title = format!("{who} \u{b7} {}", crate::params::fx_title(e));
+            if pages > 1 {
+                title += &format!(" \u{b7} {}/{pages}", page + 1);
+                b.icon((w - 62.0, 3.0, 26.0, 26.0), Hit::MoreKnobs(slot, true), "ui/chevron-right", false);
+                b.icon((w - 88.0, 3.0, 26.0, 26.0), Hit::MoreKnobs(slot, false), "ui/chevron-left", false);
+            }
+            b.text((12.0, 0.0, w - if pages > 1 { 102.0 } else { 48.0 }, 32.0), title, 12.5, Tone::Fg, At::Left);
             b.icon((w - 34.0, 3.0, 26.0, 26.0), Hit::InsertClose, "ui/close", false);
             let mut f = Flow::new(10.0, 36.0, w - 20.0, 8.0);
             let kind = e.kind.clone();
@@ -1312,10 +1362,7 @@ impl Studio {
                     b.select((x, y + 15.0, 96.0, 28.0), S::Side(n, i), self.select_label(S::Side(n, i)));
                 }
             }
-            self.fx_controls(&mut b, &mut f, &kind, match o {
-                Owner::Track(t) => Slot::Track(t, i),
-                Owner::Master => Slot::Master(i),
-            });
+            self.fx_controls(&mut b, &mut f, &kind, slot);
             let bottom = f.bottom() + 10.0;
             let r = if wide { (area.0 + area.2 - w, area.1, w, area.3) } else { (area.0, area.1, w, bottom.min(area.3 * 0.55)) };
             self.views[V::Insert as usize].set(r, (0.0, 0.0), (w, bottom), b.items);
@@ -1565,6 +1612,9 @@ impl Studio {
                 for (i, k) in fx::EFFECT_KINDS.iter().enumerate().filter(|(_, k)| hit(fx::label(k))) {
                     row(b, y, Entry::Effect(i), fx::label(k).into(), t("plugin.studio.browser.audioEffect").into(), Some("ui/fx"), None, false, &[]);
                 }
+                for p in plug::effects().into_iter().filter(|p| hit(p.name) || hit(p.vendor)) {
+                    row(b, y, Entry::Plugin(p.kind), p.name.into(), p.vendor.into(), Some("ui/plugins"), None, false, &[]);
+                }
             }
             Tab::Presets => {
                 let Some(kind) = self.voice().map(|v| v.kind.clone()) else {
@@ -1621,6 +1671,7 @@ impl Studio {
             Hit::Cut => "lite.studio.cut",
             Hit::PickSound => "lite.studio.sample.choose",
             Hit::PickSpace(_) => "lite.studio.space.choose",
+            Hit::MoreKnobs(..) => "lite.studio.plugin.more",
             Hit::Song(h) => return self.song_name(h).to_string(),
             _ => return self.actions().iter().find(|a| a.id == h).map(|a| a.label.to_string()).unwrap_or_default(),
         };

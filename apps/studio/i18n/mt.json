@@ -529,5 +529,9 @@
   "plugin.studio.param.reverse": "Bil-maqlub",
   "plugin.studio.kindDesc.sample": "Fajl tal-ħoss, sħiħ jew fi flieli",
   "lite.studio.space.choose": "Agħżel spazju rrekordjat",
-  "lite.studio.eq.hint": "Iġbed punt biex tmexxi l-medda tiegħu. Ikklikkja darbtejn biex treġġagħha lura."
+  "lite.studio.eq.hint": "Iġbed punt biex tmexxi l-medda tiegħu. Ikklikkja darbtejn biex treġġagħha lura.",
+  "lite.studio.plugin.all": "Plug-ins…",
+  "lite.studio.plugin.more": "Aktar kontrolli",
+  "lite.studio.plugin.missing": "Mhux installat fuq dan il-kompjuter",
+  "lite.studio.plugin.stopped": "{name} waqaf jaħdem. Itfih u erġa' ixgħelu biex terġa' tibdih."
 }

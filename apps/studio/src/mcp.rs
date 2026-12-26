@@ -20,6 +20,7 @@ const ARR: &str = "An arrangement: its id or exact title. Default: the most rece
 /// Serves until stdin closes; the process exit code.
 pub fn run() -> i32 {
     crate::setup_core();
+    std::thread::spawn(|| lite_studio_core::plug::find(|| {}));
     let info = ServerInfo::new(APP, env!("CARGO_PKG_VERSION")).title("Studio");
     match lite_mcp::serve_stdio(&info, INSTRUCTIONS.trim(), tools()) {
         Ok(()) => 0,

@@ -313,6 +313,8 @@ pub enum Hit {
     Curve(Slot),
     /// The recorded space of a reverb.
     PickSpace(Slot),
+    /// The next controls of a plug-in, or the ones before.
+    MoreKnobs(Slot, bool),
     ClipLight(M),
     // The builders.
     BuildPreview,

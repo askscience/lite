@@ -542,6 +542,8 @@ impl Studio {
                     }
                 }
                 Done::Library(f) => self.files = Some(f),
+                // The rows are made again below.
+                Done::Plugins => {}
                 Done::Measured(v, r) => {
                     if v == self.version {
                         match r {
@@ -689,6 +691,12 @@ impl Studio {
     }
 
     pub fn player_events(&mut self, cx: &mut Cx<Self>) {
+        if lite_studio_core::plug::started() {
+            cx.mark(self.win);
+        }
+        for name in lite_studio_core::plug::stopped() {
+            self.say(cx, i18n::tf("lite.studio.plugin.stopped", &[("name", name)]), true);
+        }
         for e in self.player.events() {
             match e {
                 PlayerEvent::Started => self.waiting = None,
@@ -1203,7 +1211,7 @@ impl Studio {
                 self.close_browser(cx);
                 self.changed(cx);
             }
-            Browse::Plain | Browse::Sample | Browse::Space(_) => {
+            Browse::Plain | Browse::Sample | Browse::Space(_) | Browse::Insert(_) => {
                 if self.voice().is_none() {
                     return self.say(cx, t("plugin.studio.toast.selectClipFirst"), true);
                 }
@@ -1380,6 +1388,8 @@ impl Studio {
                     edit::apply_preset(v, &params);
                 });
             }
+            (Entry::Plugin(k), _) => self.add_insert(cx, k),
+            (Entry::Effect(i), _) if matches!(self.browse, Browse::Insert(_)) => self.add_insert(cx, lite_studio_core::fx::EFFECT_KINDS[i]),
             (Entry::Effect(i), _) => {
                 let k = lite_studio_core::fx::EFFECT_KINDS[i];
                 match self.voice().map(|v| v.fx.len()) {
@@ -1400,6 +1410,32 @@ impl Studio {
             }
             _ => {}
         }
+    }
+
+    /// An effect from the browser: where it was asked for, or on the track of
+    /// what is selected.
+    fn add_insert(&mut self, cx: &mut Cx<Self>, kind: &str) {
+        let owner = match (self.browse, self.sel) {
+            (Browse::Insert(o), _) => Some(o),
+            (_, Sel::Arr(c)) => self.arr.clips.get(c).and_then(|c| self.arr.tracks.iter().position(|t| t.id == c.track)).map(|t| Owner::Track(t as u8)),
+            (_, Sel::Bus(t)) => Some(Owner::Track(t as u8)),
+            _ => None,
+        };
+        let list = match owner {
+            Some(Owner::Track(t)) => self.arr.tracks.get_mut(t as usize).map(|t| &mut t.fx),
+            Some(Owner::Master) => Some(&mut self.arr.master_fx),
+            None => None,
+        };
+        let (Some(owner), Some(list)) = (owner, list) else { return self.say(cx, t("plugin.studio.toast.selectClipFirst"), true) };
+        if list.len() >= edit::MAX_FX {
+            return self.say(cx, t("plugin.studio.toast.maxFx8"), true);
+        }
+        list.push(EffectConfig { kind: kind.into(), params: lite_studio_core::fx::defaults(kind), ..EffectConfig::default() });
+        self.insert = Some((owner, list.len() as u8 - 1));
+        if matches!(self.browse, Browse::Insert(_)) {
+            self.close_browser(cx);
+        }
+        self.changed(cx);
     }
 
     /* ── fields ── */
@@ -1956,6 +1992,12 @@ impl Studio {
             Hit::Presets => self.open_browser(cx, Tab::Presets, Browse::Plain),
             Hit::PickSound => self.open_browser(cx, Tab::Audio, Browse::Sample),
             Hit::PickSpace(s) => self.open_browser(cx, Tab::Audio, Browse::Space(s)),
+            Hit::MoreKnobs(s, on) => {
+                let all = self.effect(s).map_or(1, |e| crate::views::pages(&e.kind));
+                let p = self.plug_page.entry(s).or_default();
+                *p = (*p + if on { 1 } else { all - 1 }) % all;
+                self.relayout(cx);
+            }
             Hit::SavePreset => {
                 let Some(v) = self.voice() else { return };
                 let n = self.presets.iter().filter(|p| p.1 == v.kind).count() + 1;

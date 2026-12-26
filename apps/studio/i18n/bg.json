@@ -523,5 +523,9 @@
   "plugin.studio.param.reverse": "Обратно",
   "plugin.studio.kindDesc.sample": "Звуков файл, цял или на парчета",
   "lite.studio.space.choose": "Избери записано пространство",
-  "lite.studio.eq.hint": "Плъзнете точка, за да преместите лентата ѝ. Двойно щракване я нулира."
+  "lite.studio.eq.hint": "Плъзнете точка, за да преместите лентата ѝ. Двойно щракване я нулира.",
+  "lite.studio.plugin.all": "Плъгини…",
+  "lite.studio.plugin.more": "Още контроли",
+  "lite.studio.plugin.missing": "Не е инсталиран на този компютър",
+  "lite.studio.plugin.stopped": "{name} спря да работи. Изключете го и го включете отново, за да го рестартирате."
 }

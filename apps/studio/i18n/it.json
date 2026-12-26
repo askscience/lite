@@ -526,5 +526,9 @@
   "plugin.studio.param.reverse": "Al contrario",
   "plugin.studio.kindDesc.sample": "Un file audio, intero o a fette",
   "lite.studio.space.choose": "Scegli uno spazio registrato",
-  "lite.studio.eq.hint": "Trascina un punto per spostare la sua banda. Il doppio clic la azzera."
+  "lite.studio.eq.hint": "Trascina un punto per spostare la sua banda. Il doppio clic la azzera.",
+  "lite.studio.plugin.all": "Plug-in…",
+  "lite.studio.plugin.more": "Altri controlli",
+  "lite.studio.plugin.missing": "Non installato su questo computer",
+  "lite.studio.plugin.stopped": "{name} ha smesso di funzionare. Spegnilo e riaccendilo per farlo ripartire."
 }

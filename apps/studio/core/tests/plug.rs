@@ -27,14 +27,14 @@ fn ready() {
         std::fs::copy(out.join("examples/libtest_plugin.so"), dir.join("clap/test.clap")).unwrap();
         std::env::set_var("LITE_STUDIO_HOST", out.join("lite-studio-host"));
         std::env::set_var("CLAP_PATH", dir.join("clap"));
-        let cache: PathBuf = dir.join("seen.json");
-        plug::find(&cache, || {});
+        plug::use_cache(dir.join("found"));
+        plug::find(|| {});
         assert!(plug::known("clap:good.gain").is_some());
         // The second time nothing is opened.
         let t = Instant::now();
         let mut n = 0;
-        plug::find(&cache, || n += 1);
-        assert_eq!(n, 1);
+        plug::find(|| n += 1);
+        assert_eq!(n, 0);
         assert!(t.elapsed().as_millis() < 100);
     });
 }
@@ -77,5 +77,20 @@ fn a_plugin_that_is_gone_leaves_the_sound() {
     assert_eq!(heard(&song(json!([{"kind": "clap:not.here", "params": {"p1": 3.0}, "state": "00"}]))), dry);
     assert_eq!(lite_studio_core::fx::label("clap:not.here"), "not.here");
     // And one that dies while it plays.
-    assert!(loud(&heard(&song(json!([{"kind": "clap:bad.play"}])))) > 0.1);
+    assert!(loud(&heard(&song(json!([{"kind": "clap:bad.play", "params": {"p7": 2.0}}])))) > 0.1);
+    plug::tidy();
+    assert_eq!(plug::stopped(), ["Bad to play"]);
+}
+
+#[test]
+fn a_value_is_written_by_the_plugin_before_it_plays() {
+    ready();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let tx = std::sync::Mutex::new(tx);
+    plug::when_ready(move || drop(tx.lock().unwrap().send(())));
+    let write = || plug::text("clap:good.gain", "p7", 1.5);
+    if write().is_none() {
+        rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+        assert!(write().is_some());
+    }
 }

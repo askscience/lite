@@ -7,10 +7,11 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard, OnceLock, RwLock};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, RwLock, Weak};
 use std::time::{Duration, Instant};
 
-use lite_studio_host::{files, folders, scan, Event, Guest, Place, Player, Plugin, PARAM, RESET};
+use lite_studio_host::{files, folders, scan, Event, Guest, Param, Place, Player, Plugin, PARAM, RESET};
 use serde::{Deserialize, Serialize};
 
 use crate::engine::EffectConfig;
@@ -31,12 +32,45 @@ pub struct Known {
     pub kind: &'static str,
     pub name: &'static str,
     pub vendor: &'static str,
-    pub defs: &'static [ParamDef],
+    defs: OnceLock<&'static [ParamDef]>,
     pub about: Plugin,
     file: PathBuf,
 }
 
 static KNOWN: RwLock<Vec<&'static Known>> = RwLock::new(Vec::new());
+/// The folder where what was found is written down.
+static CACHE: OnceLock<PathBuf> = OnceLock::new();
+
+pub fn use_cache(dir: PathBuf) {
+    let _ = CACHE.set(dir);
+}
+
+fn list_file() -> Option<PathBuf> {
+    Some(CACHE.get()?.join("list.json"))
+}
+
+fn params_file(kind: &str) -> Option<PathBuf> {
+    let name: String = kind.strip_prefix(PREFIX)?.chars().map(|c| if c.is_ascii_alphanumeric() || "._-".contains(c) { c } else { '_' }).collect();
+    Some(CACHE.get()?.join(format!("p-{name}.json")))
+}
+
+/// What the last search found, read when it is first needed: a project with
+/// plug-ins opens before the search ends.
+fn remembered() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        for s in seen() {
+            // One that is gone is not known.
+            if s.file.exists() {
+                s.plugins.into_iter().for_each(|p| learn(&s.file, p));
+            }
+        }
+    });
+}
+
+fn seen() -> Vec<Seen> {
+    list_file().and_then(|c| std::fs::read(c).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
 
 pub fn is(kind: &str) -> bool {
     kind.starts_with(PREFIX)
@@ -46,11 +80,13 @@ pub fn known(kind: &str) -> Option<&'static Known> {
     if !is(kind) {
         return None;
     }
+    remembered();
     KNOWN.read().unwrap_or_else(|e| e.into_inner()).iter().find(|k| k.kind == kind).copied()
 }
 
 /// Those that can stand on a track, by name.
 pub fn effects() -> Vec<&'static Known> {
+    remembered();
     let mut v: Vec<_> = KNOWN.read().unwrap_or_else(|e| e.into_inner()).iter().copied().filter(|k| k.about.ins > 0 && k.about.outs > 0).collect();
     v.sort_by_key(|k| k.name.to_lowercase());
     v
@@ -65,31 +101,36 @@ fn leak(s: &str) -> &'static str {
     Box::leak(s.to_string().into_boxed_str())
 }
 
+impl Known {
+    /// Its parameters, read when somebody asks: a plug-in may have thousands.
+    pub fn defs(&self) -> &'static [ParamDef] {
+        self.defs.get_or_init(|| {
+            let mut v: Vec<Param> = params_file(self.kind).and_then(|f| std::fs::read(f).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+            // Switches after the rest: many only say what its own window shows.
+            v.sort_by_key(|d| d.stepped && (d.min, d.max) == (0.0, 1.0));
+            Vec::leak(v.iter().map(def).collect())
+        })
+    }
+}
+
+fn def(d: &Param) -> ParamDef {
+    // A list gives the place of what is chosen: only from zero is that its
+    // value too.
+    let choices: Vec<&'static str> = if d.min == 0.0 { d.choices.iter().map(|c| leak(c)).collect() } else { Vec::new() };
+    // Frequencies turn by octaves.
+    let log = !d.stepped && d.min > 0.0 && d.max / d.min >= 100.0;
+    ParamDef { key: leak(&format!("p{}", d.id)), label: leak(&d.name), group: "Plugin", min: d.min, max: d.max, step: if d.stepped { 1.0 } else { 0.0 }, default: d.default, log, choices: Vec::leak(choices) }
+}
+
+/// `p` without its parameters, which are in a file of their own.
 fn learn(file: &Path, p: Plugin) {
     let kind = format!("{PREFIX}{}", p.id);
     let mut all = KNOWN.write().unwrap_or_else(|e| e.into_inner());
-    if all.iter().any(|k| k.kind == kind && k.about == p && k.file == file) {
+    // The first file that has it wins: the user's own come first.
+    if all.iter().any(|k| k.kind == kind) {
         return;
     }
-    let defs: Vec<ParamDef> = p
-        .params
-        .iter()
-        .map(|d| {
-            // A list gives the place of what is chosen: only from zero is that
-            // its value too.
-            let choices: Vec<&'static str> = if d.min == 0.0 { d.choices.iter().map(|c| leak(c)).collect() } else { Vec::new() };
-            // Frequencies turn by octaves.
-            let log = !d.stepped && d.min > 0.0 && d.max / d.min >= 100.0;
-            ParamDef { key: leak(&format!("p{}", d.id)), label: leak(&d.name), group: leak(&d.module), min: d.min, max: d.max, step: if d.stepped { 1.0 } else { 0.0 }, default: d.default, log, choices: Vec::leak(choices) }
-        })
-        .collect();
-    let k: &'static Known = Box::leak(Box::new(Known { kind: leak(&kind), name: leak(&p.name), vendor: leak(&p.vendor), defs: Vec::leak(defs), about: p, file: file.into() }));
-    // The first file that has it wins: the user's own come first.
-    match all.iter_mut().find(|k| k.kind == kind) {
-        Some(old) if old.file == file => *old = k,
-        Some(_) => {}
-        None => all.push(k),
-    }
+    all.push(Box::leak(Box::new(Known { kind: leak(&kind), name: leak(&p.name), vendor: leak(&p.vendor), defs: OnceLock::new(), about: p, file: file.into() })));
 }
 
 /* ── which there are ────────────────────────────────────────── */
@@ -119,12 +160,13 @@ fn program() -> Option<PathBuf> {
     .clone()
 }
 
-/// Looks for plug-ins: those seen before are known at once, from `cache`, and
-/// only new files are opened. Returns when it is done; `each`, after every
-/// file that had to be opened.
-pub fn find(cache: &Path, mut each: impl FnMut()) {
+/// Looks for plug-ins: those seen before are known at once, and only new files
+/// are opened. Returns when it is done; `each`, after every file that had to
+/// be opened.
+pub fn find(mut each: impl FnMut()) {
     let Some(program) = program() else { return };
-    let mut seen: Vec<Seen> = std::fs::read(cache).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    remembered();
+    let mut seen = seen();
     let files: Vec<(PathBuf, u64, u64)> = files(&folders())
         .into_iter()
         .filter_map(|f| {
@@ -136,20 +178,24 @@ pub fn find(cache: &Path, mut each: impl FnMut()) {
     let had = seen.len();
     seen.retain(|s| files.iter().any(|(f, n, t)| (f, n, t) == (&s.file, &s.size, &s.time)));
     let mut changed = seen.len() != had;
-    seen.iter().for_each(|s| s.plugins.iter().for_each(|p| learn(&s.file, p.clone())));
-    each();
+    let _ = CACHE.get().map(std::fs::create_dir_all);
     for (file, size, time) in files {
         if seen.iter().any(|s| s.file == file) {
             continue;
         }
-        let plugins = scan(&program, &file, Duration::from_secs(10));
-        plugins.iter().for_each(|p| learn(&file, p.clone()));
+        let mut plugins = scan(&program, &file, Duration::from_secs(10));
+        for p in &mut plugins {
+            let params = std::mem::take(&mut p.params);
+            if let Some(f) = params_file(&format!("{PREFIX}{}", p.id)) {
+                let _ = serde_json::to_vec(&params).map(|b| std::fs::write(f, b));
+            }
+            learn(&file, p.clone());
+        }
         seen.push(Seen { file, size, time, plugins });
         changed = true;
         each();
     }
-    if changed {
-        let _ = cache.parent().map(std::fs::create_dir_all);
+    if let (true, Some(cache)) = (changed, list_file()) {
         let _ = serde_json::to_vec(&seen).map(|b| std::fs::write(cache, b));
     }
 }
@@ -160,7 +206,7 @@ pub fn find(cache: &Path, mut each: impl FnMut()) {
 struct Idle {
     kind: String,
     rate: f64,
-    guest: Guest,
+    guest: Arc<Guest>,
     /// Its state as it started, to go back to.
     fresh: Option<String>,
     since: Instant,
@@ -182,6 +228,113 @@ pub fn tidy() {
     };
     // Ended here, not while the list is held.
     drop(old);
+    let mut v = playing();
+    v.retain(|p| p.guest.strong_count() > 0);
+    // Only one that did not answer is looked at.
+    for p in v.iter().filter(|p| p.silent.swap(false, Ordering::Relaxed)) {
+        if p.guest.upgrade().is_some_and(|g| !g.is_alive()) {
+            STOPPED.lock().unwrap_or_else(|e| e.into_inner()).push(p.name);
+        }
+    }
+}
+
+/// One that plays, to notice when it stops.
+struct Playing {
+    guest: Weak<Guest>,
+    silent: Arc<AtomicBool>,
+    kind: &'static str,
+    name: &'static str,
+}
+
+static PLAYING: Mutex<Vec<Playing>> = Mutex::new(Vec::new());
+/// The rate of the last one.
+static RATE: AtomicU32 = AtomicU32::new(48_000);
+static STARTED: AtomicBool = AtomicBool::new(false);
+static STOPPED: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
+
+fn playing() -> MutexGuard<'static, Vec<Playing>> {
+    PLAYING.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// A value as the plug-in writes it, with its unit: any that plays says it.
+pub fn text(kind: &str, key: &str, value: f64) -> Option<String> {
+    type Said = HashMap<(String, u32, u64), Option<String>>;
+    static SAID: Mutex<Option<Said>> = Mutex::new(None);
+    let at = (kind.to_string(), number(key)?, value.to_bits());
+    let mut m = SAID.lock().unwrap_or_else(|e| e.into_inner());
+    let m = m.get_or_insert_default();
+    if let Some(s) = m.get(&at) {
+        return s.clone();
+    }
+    let Some(guest) = playing().iter().filter(|p| p.kind == kind).find_map(|p| p.guest.upgrade()) else {
+        warm(kind);
+        return None;
+    };
+    // A knob being turned leaves many behind.
+    if m.len() > 2000 {
+        m.clear();
+    }
+    let s = guest.text(at.1, value).map(|s| tidy_number(s.trim())).filter(|s| !s.is_empty());
+    m.insert(at, s.clone());
+    s
+}
+
+/// Called when one that was not playing can be asked for its values.
+static BELL: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
+
+pub fn when_ready(f: impl Fn() + Send + Sync + 'static) {
+    let _ = BELL.set(Box::new(f));
+}
+
+/// Starts a plug-in that nobody plays yet, once: playback finds it ready.
+fn warm(kind: &str) {
+    static ASKED: Mutex<Vec<(&'static str, Instant)>> = Mutex::new(Vec::new());
+    let (Some(k), Some(program), Some(bell)) = (known(kind), program(), BELL.get()) else { return };
+    let mut asked = ASKED.lock().unwrap_or_else(|e| e.into_inner());
+    asked.retain(|(_, t)| t.elapsed() < KEPT);
+    if asked.iter().any(|(x, _)| *x == k.kind) {
+        return;
+    }
+    asked.push((k.kind, Instant::now()));
+    let _ = std::thread::Builder::new().name("studio-plugin".into()).spawn(move || {
+        let rate = RATE.load(Ordering::Relaxed) as f64;
+        let guest = match Guest::start(&program, &k.file, &k.about.id, rate) {
+            Ok(g) => g,
+            Err(e) => return eprintln!("lite-studio: {}: {e}", k.name),
+        };
+        let i = Idle { kind: k.kind.into(), rate, fresh: guest.state(), guest: Arc::new(guest), since: Instant::now() };
+        playing().push(Playing { guest: Arc::downgrade(&i.guest), silent: Arc::default(), kind: k.kind, name: k.name });
+        idle().push(i);
+        STARTED.store(true, Ordering::Relaxed);
+        bell();
+    });
+}
+
+/// `80.000000 %` is `80 %`: three figures are enough.
+fn tidy_number(s: &str) -> String {
+    let end = s.find(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-' || c == '+')).unwrap_or(s.len());
+    let (n, unit) = s.split_at(end);
+    let Some(v) = n.parse::<f64>().ok().filter(|v| n.contains('.') || (unit == " Hz" && *v >= 1000.0)) else { return s.to_string() };
+    let (v, unit) = if unit == " Hz" && v >= 1000.0 { (v / 1000.0, " kHz") } else { (v, unit) };
+    let places = match v.abs() {
+        a if a >= 100.0 => 0,
+        a if a >= 10.0 => 1,
+        _ => 2,
+    };
+    let n = format!("{v:.places$}");
+    let n = if places > 0 { n.trim_end_matches('0').trim_end_matches('.') } else { &n };
+    format!("{}{unit}", if n == "-0" { "0" } else { n })
+}
+
+/// Whether one started since the last time this was asked: its values can be
+/// written now.
+pub fn started() -> bool {
+    STARTED.swap(false, Ordering::Relaxed)
+}
+
+/// The plug-ins that died since the last time this was asked.
+pub fn stopped() -> Vec<&'static str> {
+    std::mem::take(&mut *STOPPED.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
 /// A plug-in as an effect. One that is not here, or that stopped working,
@@ -190,12 +343,15 @@ pub struct Plug {
     run: Option<(Idle, Player)>,
     pub place: Place,
     patience: Duration,
+    /// It did not answer in time: said once.
+    silent: Arc<AtomicBool>,
+    told: bool,
 }
 
 impl Plug {
     pub fn build(e: &EffectConfig, rate: f64) -> Plug {
-        let none = Plug { run: None, place: Place::default(), patience: LIVE };
-        let (Some(k), Some(program)) = (known(&e.kind), program()) else { return none };
+        let mut plug = Plug { run: None, place: Place::default(), patience: LIVE, silent: Arc::default(), told: false };
+        let (Some(k), Some(program)) = (known(&e.kind), program()) else { return plug };
         let reused = {
             let mut v = idle();
             v.iter().position(|i| i.kind == e.kind && i.rate == rate).map(|i| v.swap_remove(i))
@@ -206,11 +362,11 @@ impl Plug {
             None => match Guest::start(&program, &k.file, &k.about.id, rate) {
                 Ok(guest) => {
                     let fresh = guest.state();
-                    (Idle { kind: e.kind.clone(), rate, guest, fresh, since: Instant::now() }, false)
+                    (Idle { kind: e.kind.clone(), rate, guest: Arc::new(guest), fresh, since: Instant::now() }, false)
                 }
                 Err(err) => {
                     eprintln!("lite-studio: {}: {err}", k.name);
-                    return none;
+                    return plug;
                 }
             },
         };
@@ -223,14 +379,18 @@ impl Plug {
             Some(s) => drop(i.guest.set_state(s)),
             None if again => match &i.fresh {
                 Some(s) => drop(i.guest.set_state(s)),
-                None => k.defs.iter().for_each(|d| turn(&mut player, d.key, d.default)),
+                None => k.defs().iter().for_each(|d| turn(&mut player, d.key, d.default)),
             },
             None => {}
         }
         for (key, v) in &e.params {
             turn(&mut player, key, *v);
         }
-        Plug { run: Some((i, player)), ..none }
+        playing().push(Playing { guest: Arc::downgrade(&i.guest), silent: plug.silent.clone(), kind: k.kind, name: k.name });
+        RATE.store(rate as u32, Ordering::Relaxed);
+        STARTED.store(true, Ordering::Relaxed);
+        plug.run = Some((i, player));
+        plug
     }
 
     /// Waits as long as it takes: the sound goes to a file.
@@ -252,7 +412,11 @@ impl Plug {
 
     pub fn process(&mut self, l: &mut [f32], r: &mut [f32], side: Option<(&[f32], &[f32])>) {
         if let Some((_, p)) = &mut self.run {
-            p.process(l, r, side, self.place, self.patience);
+            let answered = p.process(l, r, side, self.place, self.patience);
+            if !answered && !self.told {
+                self.silent.store(true, Ordering::Relaxed);
+            }
+            self.told = !answered;
         }
     }
 
@@ -281,7 +445,7 @@ impl Drop for Plug {
 
 /// The parameters of a kind, for a project that has it.
 pub fn defs(kind: &str) -> &'static [ParamDef] {
-    known(kind).map_or(&[], |k| k.defs)
+    known(kind).map_or(&[], |k| k.defs())
 }
 
 /// The name of a kind; one that is not here is called by its id.
@@ -293,4 +457,16 @@ pub fn label(kind: &str) -> &'static str {
     let mut m = LOST.lock().unwrap_or_else(|e| e.into_inner());
     let id = kind.strip_prefix(PREFIX).unwrap_or(kind);
     m.get_or_insert_default().entry(id.to_string()).or_insert_with(|| leak(id))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tidy_number;
+
+    #[test]
+    fn numbers_are_short_and_keep_their_unit() {
+        for (a, b) in [("80.000000", "80"), ("7600.000000", "7600"), ("1.300000 s", "1.3 s"), ("-0.000000 dB", "0 dB"), ("-inf", "-inf"), ("440 Hz", "440 Hz"), ("20000 Hz", "20 kHz"), ("Hall", "Hall")] {
+            assert_eq!(tidy_number(a), b);
+        }
+    }
 }

@@ -114,6 +114,7 @@ pub fn open_db() -> Option<Db> {
 pub fn setup_core() {
     lite_studio_core::dsp::sampler::set_dir(data_dir().join("soundfonts"));
     lite_studio_core::mix::use_recordings(cache_dir().join("stems"));
+    lite_studio_core::plug::use_cache(cache_dir().join("plugins"));
     let free = lite_hw::mem_available(std::path::Path::new("/"));
     if free > 0 {
         lite_studio_core::mix::set_memory(free * 2 / 5);
@@ -194,6 +195,8 @@ pub enum Browse {
     Sample,
     /// The recorded space of a reverb.
     Space(ui::Slot),
+    /// An effect for a track, or for the master.
+    Insert(ui::Owner),
 }
 
 impl Browse {
@@ -346,6 +349,8 @@ pub enum Entry {
     /// A saved SynthMe instrument or WaveMe patch.
     Mine(usize),
     Effect(usize),
+    /// A plug-in, by its kind.
+    Plugin(&'static str),
     Factory(usize),
     Preset(usize),
 }
@@ -445,6 +450,8 @@ pub struct Studio {
     pub sketches: RefCell<HashMap<u32, (u64, Rc<Sketch>)>>,
     pub fill: (u32, u32),
     pub insert: Option<(Owner, u8)>,
+    /// Which of its controls a plug-in shows, by the page.
+    pub plug_page: HashMap<ui::Slot, usize>,
     pub my: MySynth,
     pub patch: Patch,
 
@@ -921,6 +928,7 @@ fn main() {
             sketches: RefCell::new(HashMap::new()),
             fill: (4, 0),
             insert: None,
+            plug_page: HashMap::new(),
             my: MySynth::default(),
             patch: Patch::default(),
             fx: Fades::default(),
