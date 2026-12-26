@@ -512,5 +512,18 @@
   "lite.studio.mod.follower": "Sledovač",
   "lite.studio.clip.follow": "Držet tempo",
   "lite.studio.clip.pitch": "Výška",
-  "lite.studio.clip.tempo": "Jeho tempo"
+  "lite.studio.clip.tempo": "Jeho tempo",
+  "lite.studio.sample.slice": "Rozřezat na díly",
+  "lite.studio.sample.hint": "Dvojklikem na zvuk ho rozříznete, řez přesunete tažením",
+  "lite.studio.sample.choose": "Vyberte zvuk",
+  "plugin.studio.param.slice": "Klávesy hrají",
+  "plugin.studio.param.sense": "Citlivost",
+  "plugin.studio.param.parts": "Části",
+  "plugin.studio.param.root": "Základní klávesa",
+  "plugin.studio.param.tune": "Ladění",
+  "plugin.studio.param.start": "Začátek",
+  "plugin.studio.param.end": "Konec",
+  "plugin.studio.param.loop": "Smyčka",
+  "plugin.studio.param.reverse": "Pozpátku",
+  "plugin.studio.kindDesc.sample": "Zvukový soubor, celý nebo po dílech"
 }

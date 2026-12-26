@@ -512,5 +512,18 @@
   "lite.studio.mod.follower": "Śledzący",
   "lite.studio.clip.follow": "Trzymaj tempo",
   "lite.studio.clip.pitch": "Wysokość",
-  "lite.studio.clip.tempo": "Własne tempo"
+  "lite.studio.clip.tempo": "Własne tempo",
+  "lite.studio.sample.slice": "Potnij na plastry",
+  "lite.studio.sample.hint": "Kliknij dwukrotnie dźwięk, aby go tam przeciąć, przeciągnij cięcie, aby je przesunąć",
+  "lite.studio.sample.choose": "Wybierz dźwięk",
+  "plugin.studio.param.slice": "Klawisze grają",
+  "plugin.studio.param.sense": "Czułość",
+  "plugin.studio.param.parts": "Części",
+  "plugin.studio.param.root": "Klawisz bazowy",
+  "plugin.studio.param.tune": "Strojenie",
+  "plugin.studio.param.start": "Początek",
+  "plugin.studio.param.end": "Koniec",
+  "plugin.studio.param.loop": "Pętla",
+  "plugin.studio.param.reverse": "Od tyłu",
+  "plugin.studio.kindDesc.sample": "Plik dźwiękowy, cały lub w plastrach"
 }

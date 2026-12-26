@@ -508,5 +508,18 @@
   "lite.studio.mod.follower": "Követő",
   "lite.studio.clip.follow": "Kövesse a tempót",
   "lite.studio.clip.pitch": "Hangmagasság",
-  "lite.studio.clip.tempo": "Saját tempó"
+  "lite.studio.clip.tempo": "Saját tempó",
+  "lite.studio.sample.slice": "Szeletelés",
+  "lite.studio.sample.hint": "Dupla kattintás a hangra: ott elvágja, a vágás húzással mozgatható",
+  "lite.studio.sample.choose": "Hang kiválasztása",
+  "plugin.studio.param.slice": "A billentyűk játsszák",
+  "plugin.studio.param.sense": "Érzékenység",
+  "plugin.studio.param.parts": "Részek",
+  "plugin.studio.param.root": "Alapbillentyű",
+  "plugin.studio.param.tune": "Hangolás",
+  "plugin.studio.param.start": "Kezdet",
+  "plugin.studio.param.end": "Vég",
+  "plugin.studio.param.loop": "Ismétlés",
+  "plugin.studio.param.reverse": "Visszafelé",
+  "plugin.studio.kindDesc.sample": "Hangfájl, egészben vagy szeletekben"
 }

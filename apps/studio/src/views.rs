@@ -2,6 +2,7 @@
 //! the builders, the detail panel (editor, devices, mixer) and the browser,
 //! as lists of items at their places.
 
+use lite_studio_core::dsp::sample;
 use lite_studio_core::edit::{self, kind_label};
 use lite_studio_core::engine::BUS;
 use lite_studio_core::voices::{self, ParamDef};
@@ -19,7 +20,7 @@ use crate::params::param_label;
 use crate::paint::device;
 use crate::ui::*;
 use lite_studio_core::dj::{self, Key as Dj};
-use crate::{Ask, Drag, Body, Entry, Page, Pane, Preview, Sel, Studio, Tab, BAR, BODIES, FOOTER, PAGES, TABS, V};
+use crate::{Ask, Browse, Drag, Body, Entry, Page, Pane, Preview, Sel, Studio, Tab, BAR, BODIES, FOOTER, PAGES, TABS, V};
 
 /// The arranger's tracks: head column, lane, automation lane.
 pub const HEAD_W: f32 = 176.0;
@@ -1107,6 +1108,17 @@ impl Studio {
             let of = |named: bool| defs.iter().filter(move |d| d.group == g && d.choices.is_empty() != named);
             let lists: Vec<S> = of(true).map(|d| S::Named(P::Synth(d.key))).collect();
             let knobs: Vec<P> = of(false).map(|d| P::Synth(d.key)).collect();
+            if v.kind == "sample" && g == "Sampler" {
+                // Only what counts for how it is cut.
+                let how = edit::knob_value(v, "slice");
+                let knobs: Vec<P> = knobs.into_iter().filter(|p| !matches!(p, P::Synth("sense") if how != sample::ATTACKS) && !matches!(p, P::Synth("parts") if how != sample::EQUAL)).collect();
+                let room = 340.0;
+                let file = v.sample.as_ref().map(|s| lite_studio_core::sound::stem(s.src.rsplit('/').next().unwrap_or("")).to_string());
+                let w = self.card_with(&mut b, x, h, file.as_deref().unwrap_or(g), device(g), false, &[(Hit::PickSound, "ui/folder", false)], &lists, &knobs, room);
+                b.add((x + w - room - 2.0, 38.0, room - 8.0, h - 54.0), Some(Hit::Sound), Kind::Sound);
+                x += w + gap;
+                continue;
+            }
             x += self.card(&mut b, x, h, g, device(g), false, &[], &lists, &knobs) + gap;
         }
         for (i, e) in v.fx.iter().enumerate() {
@@ -1458,7 +1470,7 @@ impl Studio {
             }
         };
         let bin = ("ui/trash", false);
-        if tab == Tab::Audio && !searching && self.songs.on {
+        if tab == Tab::Audio && !searching && self.songs.on && self.browse != Browse::Sample {
             row(b, y, Entry::Song, t("plugin.studio.library.generate").into(), String::new(), Some("ui/magic-wand"), None, false, &[]);
         }
         match tab {
@@ -1484,12 +1496,13 @@ impl Studio {
                 None => note(b, y, t("plugin.studio.library.loading").into()),
                 Some(f) if f.is_empty() => note(b, y, t("lite.studio.library.empty").into()),
                 Some(f) => {
-                    for (i, e) in f.iter().enumerate().filter(|(_, e)| hit(&e.name)) {
+                    for (i, e) in f.iter().enumerate().filter(|(_, e)| hit(&e.name) && !(e.midi() && self.browse == Browse::Sample)) {
                         let playing = self.previewing == Preview::File(e.path.clone());
+                        let taken = self.browse == Browse::Sample && self.voice().and_then(|v| v.sample.as_ref()).is_some_and(|s| s.src == e.path);
                         let sub = format!("{} \u{b7} {}", crate::actions::size(e.bytes), if e.generated() { t("plugin.studio.library.aiTag") } else { e.path.rsplit_once('/').map_or("", |p| p.0) });
                         let play = (if playing { "ui/stop" } else { "ui/play" }, playing);
                         let tools: &[_] = if e.midi() { &[("ui/plus", false)] } else { &[play, ("ui/plus", false)] };
-                        row(b, y, Entry::Audio(i), lite_studio_core::sound::stem(&e.name).into(), sub, Some(if e.midi() { "ui/keyboard" } else { "ui/music" }), None, playing, tools);
+                        row(b, y, Entry::Audio(i), lite_studio_core::sound::stem(&e.name).into(), sub, Some(if e.midi() { "ui/keyboard" } else { "ui/music" }), None, playing || taken, tools);
                     }
                 }
             },
@@ -1572,6 +1585,7 @@ impl Studio {
             Hit::AutoHide(..) => "lite.studio.hideLine",
             Hit::Rejoin => "lite.studio.own.hint",
             Hit::Cut => "lite.studio.cut",
+            Hit::PickSound => "lite.studio.sample.choose",
             Hit::Song(h) => return self.song_name(h).to_string(),
             _ => return self.actions().iter().find(|a| a.id == h).map(|a| a.label.to_string()).unwrap_or_default(),
         };
@@ -1581,6 +1595,7 @@ impl Studio {
     /// The hint under the window for what is shown.
     pub fn hint(&self) -> &'static str {
         t(match (self.page, self.sel) {
+            (Page::Devices, _) if self.sound_cuts().is_some() => "lite.studio.sample.hint",
             (Page::Devices, _) => "plugin.studio.hint.devices",
             (Page::Mixer, _) => "plugin.studio.mixer.faderHint",
             (Page::Dj, _) => "lite.studio.dj.hint",

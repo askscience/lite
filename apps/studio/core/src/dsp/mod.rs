@@ -26,6 +26,7 @@ pub mod lfo;
 pub mod noise;
 pub mod osc;
 pub mod reverb;
+pub mod sample;
 pub mod sampler;
 pub mod simd;
 pub mod synth;

@@ -5,6 +5,7 @@
 
 use std::time::{Duration, Instant};
 
+use lite_studio_core::dsp::sample;
 use lite_studio_core::edit;
 use lite_studio_core::engine::{AutomationPoint, NoteOverride, TrackConfig, BUS};
 use lite_studio_core::grid::GridCable;
@@ -42,6 +43,7 @@ const GROUP: u32 = 91;
 const SEND_PRE: u32 = 92;
 const SEND_REMOVE: u32 = 93;
 const MOD_REMOVE: u32 = 94;
+const SLICE: u32 = 95;
 const REMOVE_LOOP: u32 = 13;
 const OWN_SOUND: u32 = 14;
 const TRACK_SOUND: u32 = 15;
@@ -151,7 +153,7 @@ impl Studio {
         let v = self.value(p);
         let value = match p {
             P::Level(_) | P::LaunchLevel(_) | P::Master | P::ReverbLevel | P::DelayLevel => format!("{} dB", fader::label(v as f32)),
-            _ => crate::params::number(v),
+            _ => self.written(p, v),
         };
         i18n::tf("plugin.studio.readout.param", &[("label", &self.spec(p).label), ("value", &value)])
     }
@@ -402,6 +404,10 @@ impl Studio {
                 self.drag = Some(Drag::Xy { at });
                 self.xy(cx, at, x, y);
             }
+            Hit::Sound => {
+                let Some(at) = self.view(V::Detail).find(h).map(|i| self.view(V::Detail).placed(i)) else { return };
+                self.press_sound(cx, at, x, double);
+            }
             Hit::Bars(t, m) => {
                 let Some(at) = self.view(V::Detail).find(h).map(|i| self.view(V::Detail).placed(i)) else { return };
                 self.drag = Some(Drag::Bars { t, m, at });
@@ -600,6 +606,9 @@ impl Studio {
         if s == S::Kind && self.page == Page::Editor && self.is_roll() {
             self.show_notes();
         }
+        if s == S::Kind {
+            self.need_sound(cx);
+        }
     }
 
     /// A knob turned to `v`: heard at once, only its own place repainted.
@@ -618,6 +627,9 @@ impl Studio {
         self.set_readout(cx, said);
         let h = if VIEWS.iter().any(|v| self.view(*v).find(Hit::Fader(p)).is_some()) { Hit::Fader(p) } else { Hit::Knob(p) };
         self.mark_hit(cx, h);
+        if matches!(p, P::Synth("start" | "end" | "sense" | "parts")) {
+            self.mark_hit(cx, Hit::Sound);
+        }
         // A macro turns other knobs; a level shows in two places.
         if matches!(p, P::Macro(_)) {
             self.mark(cx, self.view(V::Detail).area);
@@ -824,6 +836,77 @@ impl Studio {
         self.mark_hit(cx, Hit::Bars(t, m));
     }
 
+    /* ── the sound of a sampler ── */
+
+    /// On a cut: it moves, or twice, goes. Elsewhere: the slice is heard, or
+    /// twice, cut in two there.
+    fn press_sound(&mut self, cx: &mut Cx<Self>, at: lite_ui::R, x: f32, double: bool) {
+        let Some(info) = self.sound_info() else { return self.press(cx, Hit::PickSound, x, 0.0) };
+        let here = ((x - at.0) / at.2).clamp(0.0, 1.0) as f64 * info.duration;
+        let near = 6.0 * info.duration / at.2 as f64;
+        let Some(cuts) = self.sound_cuts() else { return self.hear(None, 0) };
+        // The first is where the part begins: its knob moves it.
+        let on = (1..cuts.len()).filter(|i| (cuts[*i] - here).abs() < near).min_by(|a, b| (cuts[*a] - here).abs().total_cmp(&(cuts[*b] - here).abs()));
+        match on {
+            Some(n) if double => {
+                self.cut_by_hand(cuts.iter().enumerate().skip(1).filter(|(i, _)| *i != n).map(|c| *c.1).collect());
+                self.changed(cx);
+            }
+            Some(n) => self.drag = Some(Drag::Slice { n, at }),
+            None if double && cuts.len() < sample::MAX_SLICES => {
+                let mut all: Vec<f64> = cuts[1..].to_vec();
+                all.push(here);
+                self.cut_by_hand(all);
+                self.changed(cx);
+            }
+            None => {
+                let Some(n) = cuts.iter().rposition(|c| *c <= here) else { return };
+                let root = self.voice().map_or(57.0, |v| edit::knob_value(v, "root"));
+                let semis = root + n as f64 - 69.0;
+                self.hear(Some((semis * self.octave_steps() as f64 / 12.0).round() as i32), 0);
+            }
+        }
+    }
+
+    /// The cuts after the first are these, whatever found them before.
+    fn cut_by_hand(&mut self, mut cuts: Vec<f64>) {
+        cuts.sort_by(f64::total_cmp);
+        self.with_voice(|v| {
+            if let Some(s) = &mut v.sample {
+                s.cuts = cuts;
+            }
+            edit::set_knob(v, "slice", sample::BY_HAND);
+        });
+    }
+
+    fn move_cut(&mut self, cx: &mut Cx<Self>, n: usize, at: lite_ui::R, x: f32) {
+        let (Some(cuts), Some(info)) = (self.sound_cuts(), self.sound_info()) else { return };
+        if n >= cuts.len() {
+            return;
+        }
+        let end = self.voice().map_or(1.0, |v| edit::knob_value(v, "end")) * info.duration;
+        // Never past its neighbours.
+        let (lo, hi) = (cuts[n - 1] + 0.031, cuts.get(n + 1).copied().unwrap_or(end) - 0.031);
+        if lo >= hi {
+            return;
+        }
+        let mut all = cuts[1..].to_vec();
+        all[n - 1] = (((x - at.0) / at.2) as f64 * info.duration).clamp(lo, hi);
+        self.cut_by_hand(all);
+        self.mark_hit(cx, Hit::Sound);
+    }
+
+    /// An audio clip becomes slices on a sampler.
+    fn slice_clip(&mut self, cx: &mut Cx<Self>, i: usize) {
+        let Some(info) = self.arr.clips.get(i).and_then(|c| c.audio.as_ref()).and_then(|a| self.infos.get(&a.src)).and_then(|i| i.as_ref().ok()) else { return };
+        let (duration, attacks) = (info.duration, info.attacks.clone());
+        if let Some(first) = edit::slice(&mut self.arr, i, duration, &attacks, &self.lens) {
+            self.changed(cx);
+            self.select_clip(cx, Sel::Arr(first));
+            self.show_page(cx, Page::Devices);
+        }
+    }
+
     /* ── drag ── */
 
     fn dragged(&mut self, cx: &mut Cx<Self>, x: f32, y: f32) {
@@ -835,6 +918,7 @@ impl Studio {
             Drag::Hold { .. } => {}
             Drag::Xy { at } => self.xy(cx, *at, x, y),
             Drag::Bars { t, m, at } => self.draw_bar(cx, (*t, *m), *at, x, y),
+            Drag::Slice { n, at } => self.move_cut(cx, *n, *at, x),
             Drag::Knob { hit, dial, log } => {
                 if let Hit::Knob(p) = *hit {
                     if dial.drag(y, shift) {
@@ -1037,7 +1121,7 @@ impl Studio {
                     self.changed(cx);
                 }
             }
-            Drag::Point { .. } | Drag::Steps { .. } | Drag::Bars { .. } => self.changed(cx),
+            Drag::Point { .. } | Drag::Steps { .. } | Drag::Bars { .. } | Drag::Slice { .. } => self.changed(cx),
             Drag::Note { i, before, .. } => {
                 let steps = self.pattern().map_or(16, |p| p.steps);
                 let new = self.voice().is_some_and(|v| v.notes.get(i).is_some_and(|n| *n != before) || v.rhythm != rhythm_now(v, steps));
@@ -1108,6 +1192,8 @@ impl Studio {
                 if self.arr.clips[i as usize].audio.is_none() {
                     e.push(own(self.arr.clips[i as usize].pattern.own_sound));
                     e.push(it(TO_LAUNCHER, "plugin.studio.clip.sendToLauncher", "ui/launcher"));
+                } else {
+                    e.push(it(SLICE, "lite.studio.sample.slice", "ui/grid"));
                 }
                 e.push(bad(DELETE_CLIP, "plugin.studio.ctx.deleteClip"));
                 e.push(Entry::Separator);
@@ -1175,6 +1261,7 @@ impl Studio {
             SPLIT_HERE => self.split_at(cx, i, beat),
             DUPLICATE => self.duplicate(cx),
             DELETE_CLIP => self.delete_selected(cx),
+            SLICE => self.slice_clip(cx, i),
             OWN_SOUND => {
                 self.with_pattern(|p| p.own_sound = true);
                 self.changed(cx);

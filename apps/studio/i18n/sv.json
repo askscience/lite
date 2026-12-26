@@ -508,5 +508,18 @@
   "lite.studio.mod.follower": "Följare",
   "lite.studio.clip.follow": "Följ tempot",
   "lite.studio.clip.pitch": "Tonhöjd",
-  "lite.studio.clip.tempo": "Eget tempo"
+  "lite.studio.clip.tempo": "Eget tempo",
+  "lite.studio.sample.slice": "Skär i skivor",
+  "lite.studio.sample.hint": "Dubbelklicka på ljudet för att skära där, dra ett snitt för att flytta det",
+  "lite.studio.sample.choose": "Välj ett ljud",
+  "plugin.studio.param.slice": "Tangenter spelar",
+  "plugin.studio.param.sense": "Känslighet",
+  "plugin.studio.param.parts": "Delar",
+  "plugin.studio.param.root": "Grundtangent",
+  "plugin.studio.param.tune": "Stämning",
+  "plugin.studio.param.start": "Början",
+  "plugin.studio.param.end": "Slut",
+  "plugin.studio.param.loop": "Loop",
+  "plugin.studio.param.reverse": "Baklänges",
+  "plugin.studio.kindDesc.sample": "En ljudfil, hel eller i skivor"
 }

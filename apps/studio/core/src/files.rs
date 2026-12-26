@@ -189,6 +189,8 @@ pub struct AudioInfo {
     pub lufs: f64,
     pub peak: f32,
     pub peaks: Vec<(f32, f32)>,
+    /// Where its sounds begin, in seconds, and how strong each is.
+    pub attacks: Vec<(f64, f32)>,
 }
 
 pub fn info_of(d: &Decoded, buckets: usize) -> AudioInfo {
@@ -201,12 +203,13 @@ pub fn info_of(d: &Decoded, buckets: usize) -> AudioInfo {
         lufs: report.integrated_lufs,
         peak: report.peak,
         peaks: audio::peaks(d, buckets),
+        attacks: Vec::new(),
     }
 }
 
 pub fn audio_info(home: &Path, path: &str, buckets: usize) -> Result<AudioInfo, String> {
     let p = audio::safe_join(home, path)?;
-    Ok(info_of(&*audio::load(&p)?, buckets))
+    Ok(AudioInfo { attacks: audio::attacks(&p)?, ..info_of(&*audio::load(&p)?, buckets) })
 }
 
 impl AudioInfo {

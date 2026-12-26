@@ -709,7 +709,7 @@ mod tests {
     #[test]
     fn every_kind_renders_audible_audio() {
         for kind in crate::voices::KINDS {
-            if matches!(*kind, "grid" | "sampler" | "sfkit") {
+            if matches!(*kind, "grid" | "sample" | "sampler" | "sfkit") {
                 continue;
             }
             let cfg = parse_config(&json!({"bpm":120,"steps":16,"voices":[{"kind":kind,"rhythm":"x...x...","octave":3}]})).unwrap();

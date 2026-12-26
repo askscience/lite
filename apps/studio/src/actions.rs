@@ -4,6 +4,8 @@
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
+use lite_studio_core::dsp::sample::{self, SampleConfig};
+use lite_studio_core::files::AudioInfo;
 use lite_studio_core::{midi, sound};
 use lite_studio_core::edit::{self, Launcher};
 use lite_studio_core::engine::{self, EffectConfig, MacroAssignment, MacroConfig, TrackConfig, VoiceConfig, BUS};
@@ -202,7 +204,9 @@ impl Studio {
 
     /// Reads the audio files the project and the window show.
     fn want_infos(&mut self) {
-        let missing: Vec<String> = self.arr.clips.iter().filter_map(|c| c.audio.as_ref()).map(|a| a.src.clone()).filter(|s| !self.infos.contains_key(s)).collect();
+        let patterns = self.arr.clips.iter().map(|c| &c.pattern).chain(self.lch.clips.values().flat_map(|row| row.values()));
+        let samples = patterns.flat_map(|p| &p.voices).filter_map(|v| v.sample.as_ref()).map(|s| s.src.clone()).filter(|s| !s.is_empty());
+        let missing: std::collections::BTreeSet<String> = self.arr.clips.iter().filter_map(|c| c.audio.as_ref()).map(|a| a.src.clone()).chain(samples).filter(|s| !self.infos.contains_key(s)).collect();
         for m in missing {
             self.infos.insert(m.clone(), Err(String::new()));
             self.worker.send(Work::Info(m));
@@ -1163,7 +1167,7 @@ impl Studio {
                 self.close_browser(cx);
                 self.changed(cx);
             }
-            Browse::Plain => {
+            Browse::Plain | Browse::Sample => {
                 if self.voice().is_none() {
                     return self.say(cx, t("plugin.studio.toast.selectClipFirst"), true);
                 }
@@ -1172,6 +1176,26 @@ impl Studio {
                 self.hear(None, self.pad);
             }
         }
+    }
+
+    /// A sampler with no sound yet: the files, to choose one.
+    pub fn need_sound(&mut self, cx: &mut Cx<Self>) {
+        if self.voice().is_some_and(|v| v.kind == "sample" && v.sample.is_none()) {
+            self.show_page(cx, Page::Devices);
+            self.open_browser(cx, Tab::Audio, Browse::Sample);
+        }
+    }
+
+    /// The facts of the selected sampler's file, once they are read.
+    pub fn sound_info(&self) -> Option<&AudioInfo> {
+        self.infos.get(&self.voice().filter(|v| v.kind == "sample")?.sample.as_ref()?.src)?.as_ref().ok()
+    }
+
+    /// Where the selected sampler's slices begin, in seconds; `None`: it has
+    /// none.
+    pub fn sound_cuts(&self) -> Option<Vec<f64>> {
+        let (v, i) = (self.voice()?, self.sound_info()?);
+        sample::cuts(|k| edit::knob_value(v, k), &v.sample.as_ref()?.cuts, &i.attacks, i.duration)
     }
 
     pub fn row(&mut self, cx: &mut Cx<Self>, n: usize, action: Option<u8>) {
@@ -1207,6 +1231,13 @@ impl Studio {
             (Entry::Audio(i), a) => {
                 let Some(f) = self.files.as_ref().and_then(|f| f.get(i)).cloned() else { return };
                 match a {
+                    // The browser stays: the next one is tried in its place.
+                    _ if self.browse == Browse::Sample && self.voice().is_some_and(|v| v.kind == "sample") && a != Some(0) => {
+                        self.stop_preview();
+                        self.with_voice(|v| v.sample = Some(SampleConfig { src: f.path.clone(), cuts: Vec::new() }));
+                        self.changed(cx);
+                        self.hear(None, 0);
+                    }
                     _ if f.midi() || a == Some(1) => {
                         let start = if self.player.is_playing() { self.shown.head.map_or(0.0, |x| self.scale.beat(x).floor()) } else { self.start_beat };
                         // The new track is not left under the browser.
@@ -1276,6 +1307,7 @@ impl Studio {
                         v.grid = Some(grid);
                     }
                 });
+                self.need_sound(cx);
             }
             (Entry::Mine(i), Some(_)) | (Entry::Preset(i), Some(_)) => {
                 if let Some(p) = self.presets.get(i) {
@@ -1870,6 +1902,7 @@ impl Studio {
                 }
             }
             Hit::Presets => self.open_browser(cx, Tab::Presets, Browse::Plain),
+            Hit::PickSound => self.open_browser(cx, Tab::Audio, Browse::Sample),
             Hit::SavePreset => {
                 let Some(v) = self.voice() else { return };
                 let n = self.presets.iter().filter(|p| p.1 == v.kind).count() + 1;

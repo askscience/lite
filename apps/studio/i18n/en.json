@@ -510,5 +510,18 @@
   "lite.studio.mod.follower": "Follower",
   "lite.studio.clip.follow": "Follow the tempo",
   "lite.studio.clip.pitch": "Pitch",
-  "lite.studio.clip.tempo": "Its tempo"
+  "lite.studio.clip.tempo": "Its tempo",
+  "lite.studio.sample.slice": "Cut into slices",
+  "lite.studio.sample.hint": "Double-click the sound to cut it there, drag a cut to move it",
+  "lite.studio.sample.choose": "Choose a sound",
+  "plugin.studio.param.slice": "Keys play",
+  "plugin.studio.param.sense": "Sensitivity",
+  "plugin.studio.param.parts": "Parts",
+  "plugin.studio.param.root": "Root key",
+  "plugin.studio.param.tune": "Tune",
+  "plugin.studio.param.start": "Start",
+  "plugin.studio.param.end": "End",
+  "plugin.studio.param.loop": "Loop",
+  "plugin.studio.param.reverse": "Reverse",
+  "plugin.studio.kindDesc.sample": "A sound file, whole or in slices"
 }

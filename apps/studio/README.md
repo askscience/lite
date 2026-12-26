@@ -92,6 +92,14 @@ pane stack.
   leaves the sound round each one as it is (`core/src/stretch.rs`,
   `core/src/onset.rs`). The stretched copy is made once, on every core, and
   kept in memory.
+- **Sampler**: an instrument made of a sound file. The keys play it higher and
+  lower, or, cut in slices, one slice each: at its attacks, in equal parts, or
+  by hand (double-click the sound to cut it there or to take a cut away, drag a
+  cut to move it, press a slice to hear it). "Cut into slices" in an audio
+  clip's right-click menu turns the clip into notes that play its slices where
+  they were: at another tempo every hit stays whole, and the notes can be moved.
+  What was called "Sampler", the player of SoundFont banks, is now "SoundFont";
+  projects that use it do not change.
 - **Out**: the export button asks for the format: WAV, FLAC, MP3, Ogg Vorbis,
   Opus or MIDI, into `~/Music/Studio`. Ctrl+Shift+E uses the last one. FLAC, WAV and
   MIDI are written in Rust; MP3, Ogg and Opus are shown when ffmpeg is there.

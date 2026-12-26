@@ -508,5 +508,18 @@
   "lite.studio.mod.follower": "Järgija",
   "lite.studio.clip.follow": "Järgi tempot",
   "lite.studio.clip.pitch": "Helikõrgus",
-  "lite.studio.clip.tempo": "Oma tempo"
+  "lite.studio.clip.tempo": "Oma tempo",
+  "lite.studio.sample.slice": "Lõika viiludeks",
+  "lite.studio.sample.hint": "Topeltklõps helil lõikab seal, lõike liigutamiseks lohista",
+  "lite.studio.sample.choose": "Vali heli",
+  "plugin.studio.param.slice": "Klahvid mängivad",
+  "plugin.studio.param.sense": "Tundlikkus",
+  "plugin.studio.param.parts": "Osad",
+  "plugin.studio.param.root": "Põhiklahv",
+  "plugin.studio.param.tune": "Häälestus",
+  "plugin.studio.param.start": "Algus",
+  "plugin.studio.param.end": "Lõpp",
+  "plugin.studio.param.loop": "Kordus",
+  "plugin.studio.param.reverse": "Tagurpidi",
+  "plugin.studio.kindDesc.sample": "Helifail, terve või viiludena"
 }

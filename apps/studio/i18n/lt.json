@@ -512,5 +512,18 @@
   "lite.studio.mod.follower": "Sekiklis",
   "lite.studio.clip.follow": "Sekti tempą",
   "lite.studio.clip.pitch": "Tono aukštis",
-  "lite.studio.clip.tempo": "Savas tempas"
+  "lite.studio.clip.tempo": "Savas tempas",
+  "lite.studio.sample.slice": "Supjaustyti",
+  "lite.studio.sample.hint": "Dukart spustelėkite garsą, kad jį ten perpjautumėte, pjūvį perkelkite tempdami",
+  "lite.studio.sample.choose": "Pasirinkite garsą",
+  "plugin.studio.param.slice": "Klavišai groja",
+  "plugin.studio.param.sense": "Jautrumas",
+  "plugin.studio.param.parts": "Dalys",
+  "plugin.studio.param.root": "Pagrindinis klavišas",
+  "plugin.studio.param.tune": "Derinimas",
+  "plugin.studio.param.start": "Pradžia",
+  "plugin.studio.param.end": "Pabaiga",
+  "plugin.studio.param.loop": "Ciklas",
+  "plugin.studio.param.reverse": "Atbulai",
+  "plugin.studio.kindDesc.sample": "Garso failas, visas arba dalimis"
 }

@@ -512,5 +512,18 @@
   "lite.studio.mod.follower": "Следящий",
   "lite.studio.clip.follow": "Следовать темпу",
   "lite.studio.clip.pitch": "Высота",
-  "lite.studio.clip.tempo": "Свой темп"
+  "lite.studio.clip.tempo": "Свой темп",
+  "lite.studio.sample.slice": "Нарезать",
+  "lite.studio.sample.hint": "Двойной щелчок по звуку разрезает его в этом месте, разрез можно перетащить",
+  "lite.studio.sample.choose": "Выбрать звук",
+  "plugin.studio.param.slice": "Клавиши играют",
+  "plugin.studio.param.sense": "Чувствительность",
+  "plugin.studio.param.parts": "Части",
+  "plugin.studio.param.root": "Основная клавиша",
+  "plugin.studio.param.tune": "Настройка",
+  "plugin.studio.param.start": "Начало",
+  "plugin.studio.param.end": "Конец",
+  "plugin.studio.param.loop": "Цикл",
+  "plugin.studio.param.reverse": "Задом наперёд",
+  "plugin.studio.kindDesc.sample": "Звуковой файл, целиком или нарезанный"
 }

@@ -514,5 +514,18 @@
   "lite.studio.mod.follower": "Leantóir",
   "lite.studio.clip.follow": "Lean an luas",
   "lite.studio.clip.pitch": "Airde",
-  "lite.studio.clip.tempo": "A luas féin"
+  "lite.studio.clip.tempo": "A luas féin",
+  "lite.studio.sample.slice": "Gearr ina slisní",
+  "lite.studio.sample.hint": "Déchliceáil ar an bhfuaim chun í a ghearradh ansin, tarraing gearradh chun é a bhogadh",
+  "lite.studio.sample.choose": "Roghnaigh fuaim",
+  "plugin.studio.param.slice": "Seinneann na heochracha",
+  "plugin.studio.param.sense": "Íogaireacht",
+  "plugin.studio.param.parts": "Codanna",
+  "plugin.studio.param.root": "Buneochair",
+  "plugin.studio.param.tune": "Tiúnadh",
+  "plugin.studio.param.start": "Tús",
+  "plugin.studio.param.end": "Deireadh",
+  "plugin.studio.param.loop": "Lúb",
+  "plugin.studio.param.reverse": "Droim ar ais",
+  "plugin.studio.kindDesc.sample": "Comhad fuaime, iomlán nó ina shlisní"
 }

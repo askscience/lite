@@ -392,7 +392,7 @@ fn program_of(kind: &str) -> u8 {
         "strings" => 48,
         "brass" => 61,
         "pad" => 88,
-        "sampler" => 0,
+        "sample" | "sampler" => 0,
         _ => 80,
     }
 }

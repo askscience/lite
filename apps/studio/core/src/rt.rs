@@ -2252,7 +2252,8 @@ fn voice_moves(a: &VoiceConfig, b: &VoiceConfig, slot: SlotId, voice: u8, out: &
         && a.pads == b.pads
         && a.midi == b.midi
         && a.grid == b.grid
-        && a.soundfont == b.soundfont;
+        && a.soundfont == b.soundfont
+        && a.sample == b.sample;
     if !same {
         return None;
     }
@@ -2276,6 +2277,10 @@ fn voice_moves(a: &VoiceConfig, b: &VoiceConfig, slot: SlotId, voice: u8, out: &
                 let was = pa.get(k)?;
                 if was != v {
                     let key = voices::param_defs_for(&b.kind).iter().find(|d| d.key == k)?.key;
+                    // Where a sample is cut is found out when it is built.
+                    if b.kind == "sample" && (matches!(key, "slice" | "parts" | "sense") || matches!(key, "start" | "end") && pb.get("slice").is_some_and(|s| *s != 0.0)) {
+                        return None;
+                    }
                     if matches!(key, "poly" | "unison" | "a_unison" | "b_unison") {
                         return None;
                     }

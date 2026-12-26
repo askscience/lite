@@ -510,5 +510,18 @@
   "lite.studio.mod.follower": "Seguidor",
   "lite.studio.clip.follow": "Seguir o tempo",
   "lite.studio.clip.pitch": "Tom",
-  "lite.studio.clip.tempo": "O seu tempo"
+  "lite.studio.clip.tempo": "O seu tempo",
+  "lite.studio.sample.slice": "Cortar em fatias",
+  "lite.studio.sample.hint": "Duplo clique no som para o cortar aí, arraste um corte para o mover",
+  "lite.studio.sample.choose": "Escolher um som",
+  "plugin.studio.param.slice": "As teclas tocam",
+  "plugin.studio.param.sense": "Sensibilidade",
+  "plugin.studio.param.parts": "Partes",
+  "plugin.studio.param.root": "Tecla base",
+  "plugin.studio.param.tune": "Afinação",
+  "plugin.studio.param.start": "Início",
+  "plugin.studio.param.end": "Fim",
+  "plugin.studio.param.loop": "Ciclo",
+  "plugin.studio.param.reverse": "Ao contrário",
+  "plugin.studio.kindDesc.sample": "Um ficheiro de som, inteiro ou em fatias"
 }

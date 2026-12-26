@@ -510,5 +510,18 @@
   "lite.studio.mod.follower": "Sekotājs",
   "lite.studio.clip.follow": "Sekot tempam",
   "lite.studio.clip.pitch": "Skaņas augstums",
-  "lite.studio.clip.tempo": "Savs temps"
+  "lite.studio.clip.tempo": "Savs temps",
+  "lite.studio.sample.slice": "Sagriezt šķēlēs",
+  "lite.studio.sample.hint": "Veiciet dubultklikšķi uz skaņas, lai to tur pārgrieztu, velciet griezumu, lai to pārvietotu",
+  "lite.studio.sample.choose": "Izvēlieties skaņu",
+  "plugin.studio.param.slice": "Taustiņi atskaņo",
+  "plugin.studio.param.sense": "Jutība",
+  "plugin.studio.param.parts": "Daļas",
+  "plugin.studio.param.root": "Pamattaustiņš",
+  "plugin.studio.param.tune": "Skaņojums",
+  "plugin.studio.param.start": "Sākums",
+  "plugin.studio.param.end": "Beigas",
+  "plugin.studio.param.loop": "Cilpa",
+  "plugin.studio.param.reverse": "Atpakaļgaitā",
+  "plugin.studio.kindDesc.sample": "Skaņas fails, vesels vai šķēlēs"
 }

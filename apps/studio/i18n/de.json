@@ -508,5 +508,18 @@
   "lite.studio.mod.follower": "Folger",
   "lite.studio.clip.follow": "Dem Tempo folgen",
   "lite.studio.clip.pitch": "Tonhöhe",
-  "lite.studio.clip.tempo": "Eigenes Tempo"
+  "lite.studio.clip.tempo": "Eigenes Tempo",
+  "lite.studio.sample.slice": "In Scheiben schneiden",
+  "lite.studio.sample.hint": "Doppelklick auf den Klang schneidet dort, einen Schnitt zum Verschieben ziehen",
+  "lite.studio.sample.choose": "Klang auswählen",
+  "plugin.studio.param.slice": "Tasten spielen",
+  "plugin.studio.param.sense": "Empfindlichkeit",
+  "plugin.studio.param.parts": "Teile",
+  "plugin.studio.param.root": "Grundtaste",
+  "plugin.studio.param.tune": "Stimmung",
+  "plugin.studio.param.start": "Anfang",
+  "plugin.studio.param.end": "Ende",
+  "plugin.studio.param.loop": "Schleife",
+  "plugin.studio.param.reverse": "Rückwärts",
+  "plugin.studio.kindDesc.sample": "Eine Audiodatei, ganz oder in Scheiben"
 }

@@ -511,5 +511,18 @@
   "lite.studio.mod.follower": "Inseguitore",
   "lite.studio.clip.follow": "Segui il tempo",
   "lite.studio.clip.pitch": "Intonazione",
-  "lite.studio.clip.tempo": "Il suo tempo"
+  "lite.studio.clip.tempo": "Il suo tempo",
+  "lite.studio.sample.slice": "Taglia a fette",
+  "lite.studio.sample.hint": "Doppio clic sul suono per tagliarlo lì, trascina un taglio per spostarlo",
+  "lite.studio.sample.choose": "Scegli un suono",
+  "plugin.studio.param.slice": "I tasti suonano",
+  "plugin.studio.param.sense": "Sensibilità",
+  "plugin.studio.param.parts": "Parti",
+  "plugin.studio.param.root": "Tasto base",
+  "plugin.studio.param.tune": "Accordatura",
+  "plugin.studio.param.start": "Inizio",
+  "plugin.studio.param.end": "Fine",
+  "plugin.studio.param.loop": "Ripeti",
+  "plugin.studio.param.reverse": "Al contrario",
+  "plugin.studio.kindDesc.sample": "Un file audio, intero o a fette"
 }

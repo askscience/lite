@@ -514,5 +514,18 @@
   "lite.studio.mod.follower": "Segwitur",
   "lite.studio.clip.follow": "Segwi t-tempo",
   "lite.studio.clip.pitch": "Għoli",
-  "lite.studio.clip.tempo": "It-tempo tiegħu"
+  "lite.studio.clip.tempo": "It-tempo tiegħu",
+  "lite.studio.sample.slice": "Aqta’ fi flieli",
+  "lite.studio.sample.hint": "Ikklikkja darbtejn fuq il-ħoss biex taqtgħu hemm, kaxkar qatgħa biex tmexxiha",
+  "lite.studio.sample.choose": "Agħżel ħoss",
+  "plugin.studio.param.slice": "It-tasti jdoqqu",
+  "plugin.studio.param.sense": "Sensittività",
+  "plugin.studio.param.parts": "Partijiet",
+  "plugin.studio.param.root": "Tast bażi",
+  "plugin.studio.param.tune": "Intunazzjoni",
+  "plugin.studio.param.start": "Bidu",
+  "plugin.studio.param.end": "Tmiem",
+  "plugin.studio.param.loop": "Ċiklu",
+  "plugin.studio.param.reverse": "Bil-maqlub",
+  "plugin.studio.kindDesc.sample": "Fajl tal-ħoss, sħiħ jew fi flieli"
 }

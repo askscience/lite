@@ -510,5 +510,18 @@
   "lite.studio.mod.follower": "Pratitelj",
   "lite.studio.clip.follow": "Prati tempo",
   "lite.studio.clip.pitch": "Visina tona",
-  "lite.studio.clip.tempo": "Njegov tempo"
+  "lite.studio.clip.tempo": "Njegov tempo",
+  "lite.studio.sample.slice": "Izreži na kriške",
+  "lite.studio.sample.hint": "Dvaput kliknite zvuk da ga ondje prerežete, povucite rez da ga pomaknete",
+  "lite.studio.sample.choose": "Odaberite zvuk",
+  "plugin.studio.param.slice": "Tipke sviraju",
+  "plugin.studio.param.sense": "Osjetljivost",
+  "plugin.studio.param.parts": "Dijelovi",
+  "plugin.studio.param.root": "Osnovna tipka",
+  "plugin.studio.param.tune": "Ugađanje",
+  "plugin.studio.param.start": "Početak",
+  "plugin.studio.param.end": "Kraj",
+  "plugin.studio.param.loop": "Petlja",
+  "plugin.studio.param.reverse": "Unatrag",
+  "plugin.studio.kindDesc.sample": "Zvučna datoteka, cijela ili u kriškama"
 }

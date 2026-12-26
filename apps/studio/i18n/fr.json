@@ -510,5 +510,18 @@
   "lite.studio.mod.follower": "Suiveur",
   "lite.studio.clip.follow": "Suivre le tempo",
   "lite.studio.clip.pitch": "Hauteur",
-  "lite.studio.clip.tempo": "Son tempo"
+  "lite.studio.clip.tempo": "Son tempo",
+  "lite.studio.sample.slice": "Découper en tranches",
+  "lite.studio.sample.hint": "Double-cliquez sur le son pour le couper là, faites glisser une coupe pour la déplacer",
+  "lite.studio.sample.choose": "Choisir un son",
+  "plugin.studio.param.slice": "Les touches jouent",
+  "plugin.studio.param.sense": "Sensibilité",
+  "plugin.studio.param.parts": "Parties",
+  "plugin.studio.param.root": "Touche de base",
+  "plugin.studio.param.tune": "Accord",
+  "plugin.studio.param.start": "Début",
+  "plugin.studio.param.end": "Fin",
+  "plugin.studio.param.loop": "Boucle",
+  "plugin.studio.param.reverse": "À l’envers",
+  "plugin.studio.kindDesc.sample": "Un fichier son, entier ou en tranches"
 }

@@ -27,6 +27,7 @@ pub fn sound_of(v: &VoiceConfig) -> VoiceConfig {
         midi: v.midi.clone(),
         grid: v.grid.clone(),
         soundfont: v.soundfont.clone(),
+        sample: v.sample.clone(),
     }
 }
 
@@ -95,7 +96,7 @@ pub fn follow(before: &VoiceConfig, after: &VoiceConfig, to: &mut VoiceConfig) {
     macro_rules! each {
         ($($f:ident),*) => { $(if before.$f != after.$f { to.$f = after.$f.clone(); })* };
     }
-    each!(degree, octave, wave, level, pan, accent, macros, midi, grid, soundfont);
+    each!(degree, octave, wave, level, pan, accent, macros, midi, grid, soundfont, sample);
     numbers(&before.synth, &after.synth, &mut to.synth);
     chain(&before.fx, &after.fx, &mut to.fx);
     pads(&before.pads, &after.pads, &mut to.pads);

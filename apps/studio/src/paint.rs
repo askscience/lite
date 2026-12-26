@@ -368,7 +368,7 @@ impl Studio {
                     d.press(0.0);
                 }
                 let c = self.knob_color(*p).map(dot_color);
-                dial::paint_colored(cv, text, r, if *small { SMALL } else { dial::KNOB }, &d, &spec.label, &number(v), hover, c);
+                dial::paint_colored(cv, text, r, if *small { SMALL } else { dial::KNOB }, &d, &spec.label, &self.written(*p, v), hover, c);
             }
             Kind::Fader { p, meter } => fader::paint(cv, text, r, self.value(*p) as f32, Some(self.meter(*meter)), hover),
             Kind::Meter(m) => fader::paint_meter(cv, r, self.meter(*m), false),
@@ -432,6 +432,22 @@ impl Studio {
                 for (i, v) in m.steps.iter().enumerate() {
                     let h = (r.3 * v.clamp(0.0, 1.0) as f32).max(2.0);
                     fill_rrect(cv, r.0 + i as f32 * w + 1.0, r.1 + r.3 - h, w - 2.0, h, 2.0, fade(c, if m.bypass { 0.3 } else { 0.6 + 0.25 * hover }));
+                }
+            }
+            Kind::Sound => {
+                fill_rrect(cv, r.0, r.1, r.2, r.3, 8.0, fade(fg, 0.05 + 0.03 * hover));
+                let Some(info) = self.sound_info() else {
+                    text.draw_fit(cv, lite_ui::i18n::t("lite.studio.sample.choose"), r.0 + 14.0, r.1 + r.3 / 2.0 + 4.5, 13.0, Weight::Medium, muted, r.2 - 28.0);
+                    return;
+                };
+                let c = dot_color(device("Sampler"));
+                paint_wave(cv, r, &info.peaks, 0.0, 1.0, 1.0, fade(c, 0.8));
+                let Some(v) = self.voice() else { return };
+                let (from, to) = (edit::knob_value(v, "start") as f32, edit::knob_value(v, "end") as f32);
+                bar(cv, r.0, r.1, r.2 * from, r.3, fade(th.color("palette.panel"), 0.6));
+                bar(cv, r.0 + r.2 * to, r.1, r.2 * (1.0 - to), r.3, fade(th.color("palette.panel"), 0.6));
+                for at in self.sound_cuts().unwrap_or_default() {
+                    bar(cv, r.0 + r.2 * (at / info.duration.max(0.01)) as f32 - 0.5, r.1, 1.0, r.3, fade(fg, 0.7));
                 }
             }
             // A place to press, drawn by what is under it.

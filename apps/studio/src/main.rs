@@ -190,6 +190,8 @@ pub enum Browse {
     Plain,
     AddTrack,
     AddVoice,
+    /// The file of the selected voice.
+    Sample,
 }
 
 /// The views of the window, in painting order.
@@ -301,6 +303,8 @@ pub enum Drag {
     Xy { at: R },
     /// The steps of a modulator: track, which.
     Bars { t: u8, m: u8, at: R },
+    /// A cut of a sample: which.
+    Slice { n: usize, at: R },
     /// Empty ground: the view follows the pointer.
     Pan { v: V, at: (f32, f32) },
 }

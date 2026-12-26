@@ -508,5 +508,18 @@
   "lite.studio.mod.follower": "Volger",
   "lite.studio.clip.follow": "Tempo volgen",
   "lite.studio.clip.pitch": "Toonhoogte",
-  "lite.studio.clip.tempo": "Eigen tempo"
+  "lite.studio.clip.tempo": "Eigen tempo",
+  "lite.studio.sample.slice": "In plakjes snijden",
+  "lite.studio.sample.hint": "Dubbelklik op het geluid om daar te snijden, sleep een snede om die te verplaatsen",
+  "lite.studio.sample.choose": "Kies een geluid",
+  "plugin.studio.param.slice": "Toetsen spelen",
+  "plugin.studio.param.sense": "Gevoeligheid",
+  "plugin.studio.param.parts": "Delen",
+  "plugin.studio.param.root": "Grondtoets",
+  "plugin.studio.param.tune": "Stemming",
+  "plugin.studio.param.start": "Begin",
+  "plugin.studio.param.end": "Einde",
+  "plugin.studio.param.loop": "Herhalen",
+  "plugin.studio.param.reverse": "Achterstevoren",
+  "plugin.studio.kindDesc.sample": "Een geluidsbestand, heel of in plakjes"
 }

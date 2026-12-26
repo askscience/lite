@@ -199,6 +199,12 @@ pub fn onsets(path: &Path, rate: u32) -> Result<Arc<Vec<crate::onset::Onset>>, S
     Ok(o)
 }
 
+/// The attacks of a file in seconds, with how strong each is.
+pub fn attacks(path: &Path) -> Result<Vec<(f64, f32)>, String> {
+    let rate = load(path)?.sample_rate;
+    Ok(onsets(path, rate)?.iter().map(|o| (o.at as f64 / rate as f64, o.strength)).collect())
+}
+
 /* ── Resampling ─────────────────────────────────────────────── */
 
 const TAPS: usize = 32;

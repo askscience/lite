@@ -508,5 +508,18 @@
   "lite.studio.mod.follower": "Følger",
   "lite.studio.clip.follow": "Følg tempoet",
   "lite.studio.clip.pitch": "Tonehøjde",
-  "lite.studio.clip.tempo": "Dens tempo"
+  "lite.studio.clip.tempo": "Dens tempo",
+  "lite.studio.sample.slice": "Skær i skiver",
+  "lite.studio.sample.hint": "Dobbeltklik på lyden for at skære der, træk et snit for at flytte det",
+  "lite.studio.sample.choose": "Vælg en lyd",
+  "plugin.studio.param.slice": "Tangenter spiller",
+  "plugin.studio.param.sense": "Følsomhed",
+  "plugin.studio.param.parts": "Dele",
+  "plugin.studio.param.root": "Grundtangent",
+  "plugin.studio.param.tune": "Stemning",
+  "plugin.studio.param.start": "Start",
+  "plugin.studio.param.end": "Slut",
+  "plugin.studio.param.loop": "Loop",
+  "plugin.studio.param.reverse": "Baglæns",
+  "plugin.studio.kindDesc.sample": "En lydfil, hel eller i skiver"
 }

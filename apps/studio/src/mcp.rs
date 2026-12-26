@@ -45,7 +45,7 @@ fn voice_schema() -> Value {
     json!({
         "type": "object",
         "properties": {
-            "kind": { "type": "string", "description": "kick snare hat clap tom perc rim cowbell shaker crash ride, bass sub pluck lead pad organ ep bell strings brass synthme fm, drumkit, grid, sampler, sfkit." },
+            "kind": { "type": "string", "description": "kick snare hat clap tom perc rim cowbell shaker crash ride, bass sub pluck lead pad organ ep bell strings brass synthme fm, drumkit, grid, sample (a sound file), sampler and sfkit (SoundFonts)." },
             "rhythm": { "type": "string", "description": "\"e4,0\" (hits,rotation) or \"x...x...\"." },
             "notes": { "type": "array", "items": { "type": "object" }, "description": "[{step, length, degree, octave, velocity?}]; same step = chord. drumkit: degree = pad 0-15." },
             "degree": { "type": "integer" },
@@ -60,7 +60,8 @@ fn voice_schema() -> Value {
             "macros": { "type": "array", "items": { "type": "object" } },
             "grid": { "type": "object", "description": "{modules:[{id,kind,params}], cables:[{from:[id,port],to:[id,port]}]}." },
             "wave": { "type": "string" },
-            "soundfont": { "type": "string" }
+            "soundfont": { "type": "string" },
+            "sample": { "type": "object", "description": "kind sample: {src, cuts?}; src as in audio clips, cuts in seconds. synth.slice: 0 keys play it by pitch, 1 a slice per attack, 2 equal parts (synth.parts), 3 at cuts. With slices the first is on key synth.root (MIDI, default 57 = degree 0 octave -1), the next ones a semitone up each." }
         },
         "required": ["kind"]
     })

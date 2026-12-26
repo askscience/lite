@@ -274,6 +274,9 @@ pub enum Hit {
     ModLink(u8, u8),
     /// The steps of a modulator, to draw.
     Bars(u8, u8),
+    /// The sound of a sampler, with its cuts, and the way to another.
+    Sound,
+    PickSound,
     ClipLight(M),
     // The builders.
     BuildPreview,
@@ -366,6 +369,8 @@ pub enum Kind {
     Xy,
     /// The steps of a modulator.
     Bars(u8, u8),
+    /// The sound of the selected sampler.
+    Sound,
     Dot(u32),
     Module(u8),
     Waveform,

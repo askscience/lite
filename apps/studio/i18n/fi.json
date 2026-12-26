@@ -508,5 +508,18 @@
   "lite.studio.mod.follower": "Seuraaja",
   "lite.studio.clip.follow": "Seuraa tempoa",
   "lite.studio.clip.pitch": "Sävelkorkeus",
-  "lite.studio.clip.tempo": "Oma tempo"
+  "lite.studio.clip.tempo": "Oma tempo",
+  "lite.studio.sample.slice": "Leikkaa viipaleiksi",
+  "lite.studio.sample.hint": "Kaksoisnapsauta ääntä leikataksesi siitä, siirrä leikkausta vetämällä",
+  "lite.studio.sample.choose": "Valitse ääni",
+  "plugin.studio.param.slice": "Koskettimet soittavat",
+  "plugin.studio.param.sense": "Herkkyys",
+  "plugin.studio.param.parts": "Osat",
+  "plugin.studio.param.root": "Peruskosketin",
+  "plugin.studio.param.tune": "Viritys",
+  "plugin.studio.param.start": "Alku",
+  "plugin.studio.param.end": "Loppu",
+  "plugin.studio.param.loop": "Silmukka",
+  "plugin.studio.param.reverse": "Takaperin",
+  "plugin.studio.kindDesc.sample": "Äänitiedosto, kokonaan tai viipaleina"
 }

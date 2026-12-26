@@ -19,7 +19,7 @@ pub const KINDS: &[&str] = &[
     // Pitched
     "bass", "sub", "pluck", "lead", "pad", "organ", "ep", "bell", "strings", "brass", "synthme", "fm",
     // Sampled
-    "sampler",
+    "sample", "sampler",
     // Collections
     "drumkit", "grid", "sfkit",
 ];
@@ -32,7 +32,7 @@ pub const DRUM_KINDS: &[&str] = &[
 /// Melodic kinds (the shared subtractive/FM voice engine).
 pub const MELODIC_KINDS: &[&str] = &[
     "bass", "sub", "pluck", "lead", "pad", "organ", "ep", "bell", "strings", "brass", "synthme", "fm",
-    "sampler",
+    "sample", "sampler",
 ];
 
 /// Kinds that render a user-supplied SoundFont bank (`soundfonts/*.sf2`).
@@ -197,6 +197,28 @@ static SAMPLER_PARAMS: &[ParamDef] = &[
     def("bank", "Bank", "Sampler", 0.0, 128.0, 1.0, 0.0),
 ];
 
+/// A sound file of the user's, over the keys or in slices.
+static SAMPLE_PARAMS: &[ParamDef] = &[
+    choice("slice", "Keys play", "Sampler", 0.0, crate::dsp::sample::SLICE),
+    choice("hold", "Plays", "Sampler", 0.0, &["While held", "To its end"]),
+    choice("loop", "Loop", "Sampler", 0.0, &["Once", "Loop"]),
+    choice("reverse", "Reverse", "Sampler", 0.0, &["Forwards", "Backwards"]),
+    def("start", "Start", "Sampler", 0.0, 1.0, 0.001, 0.0),
+    def("end", "End", "Sampler", 0.0, 1.0, 0.001, 1.0),
+    def("root", "Root Key", "Sampler", 0.0, 127.0, 1.0, 57.0),
+    def("tune", "Tune", "Sampler", -24.0, 24.0, 0.01, 0.0),
+    def("sense", "Sensitivity", "Sampler", 0.0, 1.0, 0.01, 1.0),
+    def("parts", "Parts", "Sampler", 2.0, 64.0, 1.0, 16.0),
+    logdef("cutoff", "Cutoff", "Filter", 20.0, 20000.0, 10.0, 20000.0),
+    def("res", "Resonance", "Filter", 0.4, 20.0, 0.1, 0.7),
+    def("attack", "Attack", "Envelope", 0.001, 5.0, 0.005, 0.001),
+    def("decay", "Decay", "Envelope", 0.001, 5.0, 0.01, 0.2),
+    def("sustain", "Sustain", "Envelope", 0.0, 1.0, 0.01, 1.0),
+    def("release", "Release", "Envelope", 0.001, 5.0, 0.01, 0.05),
+    def("vel_amp", "Vel to Amp", "Envelope", 0.0, 1.0, 0.01, 0.7),
+    def("poly", "Polyphony", "Voice", 1.0, 16.0, 1.0, 16.0),
+];
+
 /// A percussion kit in a user-supplied `.sf2` bank (channel 9, bank 128).
 static SFKIT_PARAMS: &[ParamDef] = &[
     def("program", "Kit", "Sampler", 0.0, 127.0, 1.0, 0.0),
@@ -276,6 +298,7 @@ pub fn param_defs_for(kind: &str) -> &'static [ParamDef] {
         "shaker" => SHAKER,
         "crash" => CRASH,
         "ride" => RIDE,
+        "sample" => SAMPLE_PARAMS,
         "sampler" => SAMPLER_PARAMS,
         "sfkit" => SFKIT_PARAMS,
         k if is_melodic(k) => MELODIC_PARAMS,
@@ -298,6 +321,7 @@ fn all_defs() -> impl Iterator<Item = &'static ParamDef> {
         .chain(SHAKER.iter())
         .chain(CRASH.iter())
         .chain(RIDE.iter())
+        .chain(SAMPLE_PARAMS.iter())
         .chain(SAMPLER_PARAMS.iter())
         .chain(SFKIT_PARAMS.iter())
 }
@@ -577,6 +601,7 @@ pub fn default_level(kind: &str) -> f32 {
         "fm" => 0.5,
         "drumkit" => 0.7,
         "grid" => 0.6,
+        "sample" => 0.8,
         "sampler" => 0.8,
         "sfkit" => 0.8,
         _ => 0.6,

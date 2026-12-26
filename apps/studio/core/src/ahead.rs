@@ -47,7 +47,9 @@ pub fn clip_units(p: &TrackConfig, bpm: f64) -> f64 {
     let steps = p.steps.clamp(4, 64);
     let secs = steps as f64 / 4.0 * 60.0 / bpm.max(1.0);
     let voice = |v: &crate::engine::VoiceConfig| {
-        let own = if voices::is_melodic(&v.kind) && !voices::needs_soundfont(&v.kind) {
+        let own = if v.kind == "sample" {
+            0.10
+        } else if voices::is_melodic(&v.kind) && !voices::needs_soundfont(&v.kind) {
             let s = crate::engine::voice_params(v);
             let get = |k: &str, d: f64| s.get(k).copied().unwrap_or(d);
             let notes = plan_voice(v, steps);

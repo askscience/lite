@@ -508,5 +508,18 @@
   "lite.studio.mod.follower": "Последовател",
   "lite.studio.clip.follow": "Следвай темпото",
   "lite.studio.clip.pitch": "Височина",
-  "lite.studio.clip.tempo": "Неговото темпо"
+  "lite.studio.clip.tempo": "Неговото темпо",
+  "lite.studio.sample.slice": "Нарежи на парчета",
+  "lite.studio.sample.hint": "Двоен клик върху звука го реже там, плъзнете разрез, за да го преместите",
+  "lite.studio.sample.choose": "Изберете звук",
+  "plugin.studio.param.slice": "Клавишите свирят",
+  "plugin.studio.param.sense": "Чувствителност",
+  "plugin.studio.param.parts": "Части",
+  "plugin.studio.param.root": "Основен клавиш",
+  "plugin.studio.param.tune": "Настройка",
+  "plugin.studio.param.start": "Начало",
+  "plugin.studio.param.end": "Край",
+  "plugin.studio.param.loop": "Цикъл",
+  "plugin.studio.param.reverse": "Обратно",
+  "plugin.studio.kindDesc.sample": "Звуков файл, цял или на парчета"
 }

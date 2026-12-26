@@ -508,5 +508,18 @@
   "lite.studio.mod.follower": "Ακόλουθος",
   "lite.studio.clip.follow": "Ακολούθησε το τέμπο",
   "lite.studio.clip.pitch": "Τονικό ύψος",
-  "lite.studio.clip.tempo": "Δικό του τέμπο"
+  "lite.studio.clip.tempo": "Δικό του τέμπο",
+  "lite.studio.sample.slice": "Κοπή σε κομμάτια",
+  "lite.studio.sample.hint": "Διπλό κλικ στον ήχο για κοπή εκεί, σύρετε μια κοπή για να τη μετακινήσετε",
+  "lite.studio.sample.choose": "Επιλέξτε ήχο",
+  "plugin.studio.param.slice": "Τα πλήκτρα παίζουν",
+  "plugin.studio.param.sense": "Ευαισθησία",
+  "plugin.studio.param.parts": "Μέρη",
+  "plugin.studio.param.root": "Βασικό πλήκτρο",
+  "plugin.studio.param.tune": "Κούρδισμα",
+  "plugin.studio.param.start": "Αρχή",
+  "plugin.studio.param.end": "Τέλος",
+  "plugin.studio.param.loop": "Βρόχος",
+  "plugin.studio.param.reverse": "Αντίστροφα",
+  "plugin.studio.kindDesc.sample": "Ένα αρχείο ήχου, ολόκληρο ή σε κομμάτια"
 }

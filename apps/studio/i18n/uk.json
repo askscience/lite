@@ -512,5 +512,18 @@
   "lite.studio.mod.follower": "Слідкувальник",
   "lite.studio.clip.follow": "Іти за темпом",
   "lite.studio.clip.pitch": "Висота",
-  "lite.studio.clip.tempo": "Власний темп"
+  "lite.studio.clip.tempo": "Власний темп",
+  "lite.studio.sample.slice": "Нарізати",
+  "lite.studio.sample.hint": "Подвійне клацання по звуку розрізає його там, розріз можна перетягнути",
+  "lite.studio.sample.choose": "Вибрати звук",
+  "plugin.studio.param.slice": "Клавіші грають",
+  "plugin.studio.param.sense": "Чутливість",
+  "plugin.studio.param.parts": "Частини",
+  "plugin.studio.param.root": "Основна клавіша",
+  "plugin.studio.param.tune": "Налаштування",
+  "plugin.studio.param.start": "Початок",
+  "plugin.studio.param.end": "Кінець",
+  "plugin.studio.param.loop": "Цикл",
+  "plugin.studio.param.reverse": "Навпаки",
+  "plugin.studio.kindDesc.sample": "Звуковий файл, цілий або нарізаний"
 }

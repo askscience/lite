@@ -510,5 +510,18 @@
   "lite.studio.mod.follower": "Urmăritor",
   "lite.studio.clip.follow": "Urmează tempoul",
   "lite.studio.clip.pitch": "Înălțime",
-  "lite.studio.clip.tempo": "Tempoul lui"
+  "lite.studio.clip.tempo": "Tempoul lui",
+  "lite.studio.sample.slice": "Taie în felii",
+  "lite.studio.sample.hint": "Dublu clic pe sunet pentru a-l tăia acolo, trage o tăietură pentru a o muta",
+  "lite.studio.sample.choose": "Alege un sunet",
+  "plugin.studio.param.slice": "Clapele cântă",
+  "plugin.studio.param.sense": "Sensibilitate",
+  "plugin.studio.param.parts": "Părți",
+  "plugin.studio.param.root": "Clapa de bază",
+  "plugin.studio.param.tune": "Acordaj",
+  "plugin.studio.param.start": "Început",
+  "plugin.studio.param.end": "Sfârșit",
+  "plugin.studio.param.loop": "Buclă",
+  "plugin.studio.param.reverse": "Invers",
+  "plugin.studio.kindDesc.sample": "Un fișier audio, întreg sau în felii"
 }

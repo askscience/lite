@@ -10,13 +10,14 @@ use serde::{Deserialize, Serialize};
 use crate::engine::{
     default_pads, macro_target, pattern_beats, rhythm_hits, Arrangement, ArrangementClip, ArrangementTrack, AudioClipConfig, AutomationLane, EffectConfig, MacroConfig, NoteOverride, TrackConfig, TrackSends, VoiceConfig, BUS,
 };
+use crate::dsp::sample::{self, SampleConfig};
 use crate::fx;
 use crate::rt::LaunchSet;
 use crate::voices::{self, ParamDef};
 
 /// Instruments the window offers, in its order.
-pub const KINDS: [&str; 27] = [
-    "kick", "snare", "hat", "clap", "tom", "perc", "bass", "pluck", "lead", "pad", "sub", "organ", "ep", "bell", "strings", "brass", "synthme", "grid", "drumkit", "rim", "cowbell", "shaker", "crash", "ride", "fm", "sampler", "sfkit",
+pub const KINDS: [&str; 28] = [
+    "kick", "snare", "hat", "clap", "tom", "perc", "bass", "pluck", "lead", "pad", "sub", "organ", "ep", "bell", "strings", "brass", "synthme", "grid", "drumkit", "rim", "cowbell", "shaker", "crash", "ride", "fm", "sample", "sampler", "sfkit",
 ];
 
 /// Tracks colors to choose from.
@@ -56,7 +57,8 @@ pub fn kind_label(kind: &str) -> &'static str {
         "fm" => "FM",
         "grid" => "WaveMe",
         "drumkit" => "Drum Machine",
-        "sampler" => "Sampler",
+        "sample" => "Sampler",
+        "sampler" => "SoundFont",
         "sfkit" => "SoundFont Kit",
         _ => "?",
     }
@@ -578,6 +580,66 @@ pub fn split(a: &mut Arrangement, i: usize, beat: f64, files: &Durations) -> boo
     }
     a.clips.insert(i + 1, second);
     true
+}
+
+/// An audio clip becomes notes, on its track when that has no other clip, else
+/// on a new one: its file in slices on a
+/// sampler, one a key, played where they were. `duration` and `attacks` are the
+/// file's, in seconds. The place of the first clip.
+pub fn slice(a: &mut Arrangement, i: usize, duration: f64, attacks: &[(f64, f32)], files: &Durations) -> Option<usize> {
+    /// Beats of the longest pattern.
+    const MOST: f64 = 16.0;
+    let c = a.clips.get(i)?.clone();
+    let x = c.audio.as_ref()?;
+    let of = track_of(a, &c)?;
+    let alone = a.clips.iter().filter(|o| o.track == c.track).count() == 1;
+    if !alone && a.tracks.len() >= crate::engine::MAX_TRACKS || duration <= 0.0 {
+        return None;
+    }
+    let beats = clip_beats(&c, a.bpm, files);
+    let per = x.tempo(a.bpm) / 60.0;
+    let (from, to) = (x.offset.clamp(0.0, duration), (x.offset + beats / per).clamp(0.0, duration));
+    let mut v = voice("sample", "");
+    v.octave = -2;
+    v.sample = Some(SampleConfig { src: x.src.clone(), cuts: Vec::new() });
+    v.synth = [("slice", sample::ATTACKS), ("hold", 1.0), ("poly", 1.0), ("root", 45.0), ("start", from / duration), ("end", to / duration), ("tune", x.semitones)].map(|(k, x)| (k.to_string(), x)).into();
+    let get = |k: &str| voices::param_defs_for("sample").iter().find(|d| d.key == k).map_or(0.0, |d| synth_value(&v, d));
+    let cuts = sample::cuts(get, &[], attacks, duration)?;
+    // Beats from the start of the clip.
+    let at: Vec<f64> = cuts.iter().map(|s| (s - from) * per).collect();
+    let name = if x.name.is_empty() { a.tracks[of].name.clone() } else { x.name.clone() };
+    let track = if alone {
+        a.tracks[of].kind = "instrument".into();
+        a.tracks[of].id.clone()
+    } else {
+        let new = new_track(a, &name, "instrument");
+        let old = &a.tracks[of];
+        let t = ArrangementTrack { level: old.level, pan: old.pan, sends: old.sends.clone(), fx: old.fx.clone(), out: old.out.clone(), ..new };
+        let id = t.id.clone();
+        a.tracks.insert(of + 1, t);
+        id
+    };
+    let first = a.clips.len() - 1;
+    a.clips.remove(i);
+    for bar in 0..(beats / MOST).ceil().max(1.0) as usize {
+        let start = bar as f64 * MOST;
+        let length = (beats - start).min(MOST);
+        let mut p = pattern(&name, vec![v.clone()]);
+        p.fx.clear();
+        p.steps = [4u32, 8, 16, 32, 64].into_iter().find(|n| *n as f64 / 4.0 >= length - 1e-6).unwrap_or(64);
+        for (n, b) in at.iter().enumerate().filter(|(_, b)| **b >= start - 1e-9 && **b < start + length) {
+            let end = at.get(n + 1).copied().unwrap_or(beats).min(start + length);
+            let mut note = NoteOverride::played((b - start) * 4.0, (end - b) * 4.0, n as i32, -2, 1.0);
+            // Rounded up to the step after the last.
+            if note.step >= p.steps {
+                (note.step, note.nudge) = (p.steps - 1, note.nudge + 1.0);
+            }
+            p.voices[0].notes.push(note);
+        }
+        rhythm_from_notes(&mut p.voices[0], p.steps);
+        a.clips.push(ArrangementClip { track: track.clone(), start: c.start + start, length_beats: Some(length), gain_db: c.gain_db, pattern: p, ..ArrangementClip::default() });
+    }
+    Some(first)
 }
 
 /// An audio clip follows the tempo, `own` being its file's, or goes back to its

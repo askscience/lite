@@ -120,6 +120,14 @@ const COUNTS: [usize; 4] = [4, 8, 16, 32];
 pub const RISERS: [u32; 4] = [2, 4, 8, 16];
 
 impl Studio {
+    /// A knob's value as it is written under it.
+    pub fn written(&self, p: P, v: f64) -> String {
+        match p {
+            P::Synth("root") => edit::degree_label(v.round() as i32 - 69, "edo12"),
+            _ => number(v),
+        }
+    }
+
     pub fn spec(&self, p: P) -> Spec {
         let none = || plain("", 0.0, 1.0, 0.01, 0.0);
         let kind = self.voice().map_or("kick", |v| v.kind.as_str());

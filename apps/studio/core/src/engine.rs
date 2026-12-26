@@ -19,6 +19,7 @@ use crate::mods::{self, LaneMod, Modulator, Source, Span};
 use crate::dsp::drums::Drum;
 use crate::dsp::fx::{Effect, EffectKind};
 use crate::dsp::loudness;
+use crate::dsp::sample::SamplePlayer;
 use crate::dsp::sampler::Sampler;
 use crate::dsp::synth::{NoteKind, NoteMsg, Synth};
 use crate::dsp::util::Smoother;
@@ -277,6 +278,9 @@ pub struct VoiceConfig {
     /// `sampler` / `sfkit` kinds; `None` picks the first bank found.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub soundfont: Option<String>,
+    /// The sound file of a `sample` voice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sample: Option<crate::dsp::sample::SampleConfig>,
 }
 
 impl Default for VoiceConfig {
@@ -298,6 +302,7 @@ impl Default for VoiceConfig {
             midi: Vec::new(),
             grid: None,
             soundfont: None,
+            sample: None,
         }
     }
 }
@@ -725,6 +730,7 @@ enum Instrument {
     Drumkit(Vec<Drum>),
     Grid(Box<GridEngine>),
     Sampler(Box<Sampler>),
+    Sample(Box<SamplePlayer>),
 }
 
 /// The Web Audio `StereoPannerNode` law for a stereo input, implemented
@@ -815,6 +821,9 @@ impl Channel {
             let program = params.get("program").copied().unwrap_or(0.0).round() as i32;
             let bank = params.get("bank").copied().unwrap_or(if drum { 128.0 } else { 0.0 }).round() as i32;
             Instrument::Sampler(Box::new(Sampler::new(sf, drum, program, bank, sr)?))
+        } else if v.kind == "sample" {
+            let get = |k: &str| params.get(k).copied().unwrap_or(0.0);
+            Instrument::Sample(Box::new(SamplePlayer::new(v.sample.as_ref(), get, sr)?))
         } else if voices::is_drum(&v.kind) {
             let mut d = Drum::from_kind(&v.kind, seed ^ vi as u64);
             d.set_sample_rate(sr);
@@ -898,6 +907,7 @@ impl Channel {
                     self.params_dirty = true;
                 }
                 Instrument::Drum(d) => d.set_param(path, value),
+                Instrument::Sample(s) => s.set_param(path, value),
                 Instrument::Drumkit(pads) => {
                     for d in pads.iter_mut() {
                         d.set_param(path, value);
@@ -915,6 +925,7 @@ impl Channel {
             Instrument::Drumkit(pads) => pads.iter().any(|d| d.is_active()),
             Instrument::Grid(g) => g.is_active(),
             Instrument::Sampler(s) => s.is_active(),
+            Instrument::Sample(s) => s.is_active(),
         }
     }
 
@@ -989,12 +1000,13 @@ impl Channel {
             self.params_dirty = false;
         }
         self.msgs.clear();
-        let one_shot = !matches!(self.instrument, Instrument::Synth(_) | Instrument::Sampler(_));
+        let one_shot = !matches!(self.instrument, Instrument::Synth(_) | Instrument::Sampler(_) | Instrument::Sample(_));
         if self.release {
             self.release = false;
             match &mut self.instrument {
                 Instrument::Synth(s) => s.all_off(),
                 Instrument::Sampler(s) => s.all_off(),
+                Instrument::Sample(s) => s.all_off(),
                 Instrument::Grid(g) => g.note_off(),
                 Instrument::Drum(_) | Instrument::Drumkit(_) => {}
             }
@@ -1090,6 +1102,9 @@ impl Channel {
                 }
             }
             Instrument::Sampler(s) => {
+                s.render(&mut self.scratch_l[..frames], &mut self.scratch_r[..frames], &self.msgs, frames);
+            }
+            Instrument::Sample(s) => {
                 s.render(&mut self.scratch_l[..frames], &mut self.scratch_r[..frames], &self.msgs, frames);
             }
         }
