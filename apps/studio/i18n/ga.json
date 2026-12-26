@@ -511,5 +511,8 @@
   "lite.studio.mod.not": "Ní féidir leis an cnaipe seo a bhogadh",
   "lite.studio.mod.remove": "Ná bog an cnaipe seo a thuilleadh",
   "lite.studio.mod.steps": "Céimeanna",
-  "lite.studio.mod.follower": "Leantóir"
+  "lite.studio.mod.follower": "Leantóir",
+  "lite.studio.clip.follow": "Lean an luas",
+  "lite.studio.clip.pitch": "Airde",
+  "lite.studio.clip.tempo": "A luas féin"
 }

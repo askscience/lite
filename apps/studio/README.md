@@ -84,6 +84,14 @@ pane stack.
   the browser, or dropped on the arranger; a file from outside `~/Music` is
   copied to `~/Music/Studio/Imported`. A MIDI note keeps its own time and
   length, off the grid too; into an empty project the file brings its tempo.
+- **Sound at the project's tempo**: "Follow the tempo" on an audio clip's page
+  makes it longer or shorter without changing its pitch, so that its beats fall
+  on the project's, also after the tempo changes. "Its tempo" is the one found
+  in the file, to correct when it is wrong (half, double). "Pitch" plays it
+  higher or lower at the same speed. Attacks stay sharp: a phase vocoder that
+  leaves the sound round each one as it is (`core/src/stretch.rs`,
+  `core/src/onset.rs`). The stretched copy is made once, on every core, and
+  kept in memory.
 - **Out**: the export button asks for the format: WAV, FLAC, MP3, Ogg Vorbis,
   Opus or MIDI, into `~/Music/Studio`. Ctrl+Shift+E uses the last one. FLAC, WAV and
   MIDI are written in Rust; MP3, Ogg and Opus are shown when ffmpeg is there.
@@ -260,6 +268,8 @@ the load, the share of real time the engine takes: orange from 60%, red from
 85%.
 
 ### Measured
+
+Stretching 266 s of stereo on the 4-core test server: 0.37 s to find the attacks, 0.5 s at 80 %, 0.8 s at 125 %.
 
 Netbook (Atom N2600, 1 GB), static `bonnell` build, sound to a sink that keeps
 real time, `core/tests/data/song.json` (five tracks, a pad with 5 oscillators a

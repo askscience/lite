@@ -312,7 +312,7 @@ impl TrackRecipe {
             clips.push(match stem {
                 Some(s) => ClipPlayer::recorded(s, c, self.bpm, self.sr),
                 None => {
-                    let audio = crate::live::clip_audio(c, &*self.files, self.sr)?;
+                    let audio = crate::live::clip_audio(c, self.bpm, &*self.files, self.sr)?;
                     ClipPlayer::new(&ClipSource { clip: c, lanes: &self.track.automation.lanes, audio }, self.bpm, self.sr)?
                 }
             });

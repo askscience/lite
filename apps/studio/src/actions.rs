@@ -154,6 +154,15 @@ impl Studio {
         self.relayout(cx);
     }
 
+    /// The selected clip has another length: the others make room.
+    pub fn refit(&mut self, cx: &mut Cx<Self>) {
+        if let Sel::Arr(i) = self.sel {
+            self.sel = Sel::Arr(edit::make_room(&mut self.arr, i, &self.lens));
+            edit::fit_length(&mut self.arr, &self.lens);
+        }
+        self.changed(cx);
+    }
+
     pub fn select_clip(&mut self, cx: &mut Cx<Self>, sel: Sel) {
         if self.sel != sel {
             self.stop_pattern_preview();
@@ -1843,6 +1852,13 @@ impl Studio {
                     self.changed(cx);
                 }
             }
+            Hit::Follow => {
+                let Sel::Arr(i) = self.sel else { return };
+                let Some(a) = self.audio_clip().and_then(|c| c.audio.as_ref()) else { return };
+                let own = (!a.follow).then(|| a.bpm.or(self.file_bpm()).unwrap_or(self.arr.bpm));
+                edit::follow_tempo(&mut self.arr, i, own);
+                self.refit(cx);
+            }
             Hit::WholeFile => {
                 if let Sel::Arr(i) = self.sel {
                     let c = &mut self.arr.clips[i];
@@ -1850,9 +1866,7 @@ impl Studio {
                     if let Some(a) = &mut c.audio {
                         a.offset = 0.0;
                     }
-                    self.sel = Sel::Arr(edit::make_room(&mut self.arr, i, &self.lens));
-                    edit::fit_length(&mut self.arr, &self.lens);
-                    self.changed(cx);
+                    self.refit(cx);
                 }
             }
             Hit::Presets => self.open_browser(cx, Tab::Presets, Browse::Plain),

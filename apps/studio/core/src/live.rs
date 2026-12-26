@@ -265,9 +265,9 @@ pub fn end_beats(a: &Arrangement) -> f64 {
 }
 
 /// Loads an audio clip's file at the engine's rate.
-pub fn clip_audio(c: &crate::engine::ArrangementClip, resolver: &dyn crate::audio::AudioResolver, sr: f64) -> Result<Option<std::sync::Arc<crate::wav::Decoded>>, String> {
+pub fn clip_audio(c: &crate::engine::ArrangementClip, bpm: f64, resolver: &dyn crate::audio::AudioResolver, sr: f64) -> Result<Option<std::sync::Arc<crate::wav::Decoded>>, String> {
     match &c.audio {
-        Some(a) => Ok(Some(crate::audio::load_at(&resolver.resolve(&a.src)?, sr as u32)?)),
+        Some(a) => Ok(Some(crate::audio::clip(&resolver.resolve(&a.src)?, a, bpm, sr as u32)?)),
         None => Ok(None),
     }
 }
@@ -344,7 +344,7 @@ impl Mixer {
                 m.slots[slot].cur = Some(Box::new(p));
                 continue;
             }
-            let src = ClipSource { clip: c, lanes: &a.tracks[track].automation.lanes, audio: clip_audio(c, s.resolver, sr)? };
+            let src = ClipSource { clip: c, lanes: &a.tracks[track].automation.lanes, audio: clip_audio(c, a.bpm, s.resolver, sr)? };
             let mut p = ClipPlayer::new(&src, bpm, sr).map_err(|e| format!("track `{}`: {e}", a.tracks[track].name))?;
             // The preroll below runs the last blocks; what sounded before it
             // is rendered by the clip alone.

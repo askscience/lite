@@ -509,5 +509,8 @@
   "lite.studio.mod.not": "Эту ручку он двигать не может",
   "lite.studio.mod.remove": "Больше не двигать эту ручку",
   "lite.studio.mod.steps": "Шаги",
-  "lite.studio.mod.follower": "Следящий"
+  "lite.studio.mod.follower": "Следящий",
+  "lite.studio.clip.follow": "Следовать темпу",
+  "lite.studio.clip.pitch": "Высота",
+  "lite.studio.clip.tempo": "Свой темп"
 }

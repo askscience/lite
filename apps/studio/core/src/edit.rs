@@ -425,7 +425,7 @@ pub fn clip_beats(c: &ArrangementClip, bpm: f64, files: &Durations) -> f64 {
         return b;
     }
     match &c.audio {
-        Some(a) => files.get(&a.src).map_or(4.0, |d| ((d - a.offset) * bpm / 60.0).max(0.25)),
+        Some(a) => files.get(&a.src).map_or(4.0, |d| ((d - a.offset) * a.tempo(bpm) / 60.0).max(0.25)),
         None => (pattern_beats(&c.pattern) - if c.looped { 0.0 } else { c.offset_beats }).max(0.25),
     }
 }
@@ -525,7 +525,7 @@ pub fn add_audio(a: &mut Arrangement, path: &str, name: &str, start: f64, bpm: O
         track: t.id.clone(),
         start,
         looped: false,
-        audio: Some(AudioClipConfig { src: path.into(), name: name.into(), offset: 0.0, fade_in: 0.005, fade_out: 0.05, bpm, made: None }),
+        audio: Some(AudioClipConfig { src: path.into(), name: name.into(), offset: 0.0, fade_in: 0.005, fade_out: 0.05, bpm, ..AudioClipConfig::default() }),
         pattern: TrackConfig { voices: Vec::new(), ..TrackConfig::default() },
         ..ArrangementClip::default()
     });
@@ -568,7 +568,7 @@ pub fn split(a: &mut Arrangement, i: usize, beat: f64, files: &Durations) -> boo
     second.start = at;
     second.length_beats = Some(dur - cut);
     if let (Some(x), Some(y)) = (&mut c.audio, &mut second.audio) {
-        y.offset = x.offset + cut * 60.0 / bpm;
+        y.offset = x.offset + cut * 60.0 / x.tempo(bpm);
         y.fade_in = 0.005;
         x.fade_out = 0.005;
     } else {
@@ -578,6 +578,18 @@ pub fn split(a: &mut Arrangement, i: usize, beat: f64, files: &Durations) -> boo
     }
     a.clips.insert(i + 1, second);
     true
+}
+
+/// An audio clip follows the tempo, `own` being its file's, or goes back to its
+/// own time. It plays the same part of the file.
+pub fn follow_tempo(a: &mut Arrangement, i: usize, own: Option<f64>) {
+    let bpm = a.bpm;
+    let Some(c) = a.clips.get_mut(i) else { return };
+    let Some(x) = &mut c.audio else { return };
+    let was = x.tempo(bpm);
+    (x.follow, x.bpm) = (own.is_some(), own.or(x.bpm));
+    let now = x.tempo(bpm);
+    c.length_beats = c.length_beats.map(|b| b * now / was);
 }
 
 /// Where the other clips of clip `i`'s track are: start and end.
@@ -615,7 +627,7 @@ pub fn make_room(a: &mut Arrangement, mut i: usize, files: &Durations) -> usize 
             r.length_beats = Some(end - to);
             match &mut r.audio {
                 Some(x) => {
-                    x.offset += (to - start) * 60.0 / bpm;
+                    x.offset += (to - start) * 60.0 / x.tempo(bpm);
                     x.fade_in = 0.005;
                 }
                 None => r.offset_beats += to - start,
@@ -667,7 +679,7 @@ pub fn duplicate(a: &mut Arrangement, i: usize, files: &Durations) -> Option<usi
 /// loop, of its pattern.
 pub fn longest(c: &ArrangementClip, bpm: f64, files: &Durations) -> f64 {
     match &c.audio {
-        Some(a) => files.get(&a.src).map_or(f64::MAX, |d| ((d - a.offset) * bpm / 60.0).max(0.25)),
+        Some(a) => files.get(&a.src).map_or(f64::MAX, |d| ((d - a.offset) * a.tempo(bpm) / 60.0).max(0.25)),
         None if !c.looped => (pattern_beats(&c.pattern) - c.offset_beats).max(0.25),
         None => f64::MAX,
     }
@@ -676,7 +688,7 @@ pub fn longest(c: &ArrangementClip, bpm: f64, files: &Durations) -> f64 {
 /// Moves a clip's start by `delta` beats, its music staying where it is on
 /// the timeline. `before`: the clip as it was when the drag began.
 pub fn trim_start(c: &mut ArrangementClip, before: &ArrangementClip, delta: f64, bpm: f64, files: &Durations) {
-    let spb = 60.0 / bpm;
+    let spb = 60.0 / before.audio.as_ref().map_or(bpm, |a| a.tempo(bpm));
     let dur = clip_beats(before, bpm, files);
     let off = before.audio.as_ref().map_or(before.offset_beats, |a| a.offset / spb);
     let delta = delta.clamp((-before.start).max(-off), dur - 0.25);
@@ -1058,6 +1070,15 @@ mod tests {
         trim_start(&mut a.clips[s + 1], &before, -10.0, 120.0, &files());
         let c = &a.clips[s + 1];
         assert_eq!((c.start, c.length_beats, c.audio.as_ref().unwrap().offset), (4.0, Some(20.0), 0.0));
+        // 10 s at 90 in a project at 120: 15 beats, wherever it is cut.
+        let mut b = blank("t");
+        let s = add_audio(&mut b, "Music/a.wav", "a", 0.0, Some(90.0));
+        follow_tempo(&mut b, s, Some(90.0));
+        assert_eq!(clip_beats(&b.clips[s], 120.0, &files()), 15.0);
+        assert!(split(&mut b, s, 9.0, &files()));
+        assert_eq!((b.clips[s + 1].audio.as_ref().unwrap().offset, longest(&b.clips[s + 1], 120.0, &files())), (6.0, 6.0));
+        follow_tempo(&mut b, s + 1, None);
+        assert_eq!((b.clips[s + 1].length_beats, clip_beats(&b.clips[s], 60.0, &files())), (Some(8.0), 9.0));
         let mut n = 0;
         name_clips(&mut a, &mut n);
         let ids: std::collections::HashSet<u32> = a.clips.iter().map(|c| c.uid).collect();

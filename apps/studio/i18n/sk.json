@@ -509,5 +509,8 @@
   "lite.studio.mod.not": "Týmto gombíkom hýbať nemôže",
   "lite.studio.mod.remove": "Prestať hýbať týmto gombíkom",
   "lite.studio.mod.steps": "Kroky",
-  "lite.studio.mod.follower": "Sledovač"
+  "lite.studio.mod.follower": "Sledovač",
+  "lite.studio.clip.follow": "Držať tempo",
+  "lite.studio.clip.pitch": "Výška",
+  "lite.studio.clip.tempo": "Jeho tempo"
 }

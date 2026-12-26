@@ -507,5 +507,8 @@
   "lite.studio.mod.not": "It cannot move this knob",
   "lite.studio.mod.remove": "Stop moving this knob",
   "lite.studio.mod.steps": "Steps",
-  "lite.studio.mod.follower": "Follower"
+  "lite.studio.mod.follower": "Follower",
+  "lite.studio.clip.follow": "Follow the tempo",
+  "lite.studio.clip.pitch": "Pitch",
+  "lite.studio.clip.tempo": "Its tempo"
 }

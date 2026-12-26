@@ -1588,7 +1588,7 @@ impl Builder {
         let sr = self.c.shared.rate() as f64;
         let clip = &arr.clips[i];
         let track = arr.tracks.iter().position(|t| t.id == clip.track).ok_or("a clip has no track")?;
-        let audio = clip_audio(clip, &self.c.resolver, sr)?;
+        let audio = clip_audio(clip, arr.bpm, &self.c.resolver, sr)?;
         let mut p = ClipPlayer::new(&ClipSource { clip, lanes: &arr.tracks[track].automation.lanes, audio }, arr.bpm, sr)?;
         p.prepare(pos as i64, (PREROLL * sr) as usize);
         Ok((track as u8, Box::new(p)))

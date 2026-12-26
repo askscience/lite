@@ -507,5 +507,8 @@
   "lite.studio.mod.not": "No puede mover este control",
   "lite.studio.mod.remove": "Dejar de mover este control",
   "lite.studio.mod.steps": "Pasos",
-  "lite.studio.mod.follower": "Seguidor"
+  "lite.studio.mod.follower": "Seguidor",
+  "lite.studio.clip.follow": "Seguir el tempo",
+  "lite.studio.clip.pitch": "Tono",
+  "lite.studio.clip.tempo": "Su tempo"
 }

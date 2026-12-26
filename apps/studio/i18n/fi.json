@@ -505,5 +505,8 @@
   "lite.studio.mod.not": "Se ei voi liikuttaa tätä säädintä",
   "lite.studio.mod.remove": "Lopeta tämän säätimen liikuttaminen",
   "lite.studio.mod.steps": "Askeleet",
-  "lite.studio.mod.follower": "Seuraaja"
+  "lite.studio.mod.follower": "Seuraaja",
+  "lite.studio.clip.follow": "Seuraa tempoa",
+  "lite.studio.clip.pitch": "Sävelkorkeus",
+  "lite.studio.clip.tempo": "Oma tempo"
 }

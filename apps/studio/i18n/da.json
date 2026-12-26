@@ -505,5 +505,8 @@
   "lite.studio.mod.not": "Den kan ikke bevæge denne knap",
   "lite.studio.mod.remove": "Bevæg ikke længere denne knap",
   "lite.studio.mod.steps": "Trin",
-  "lite.studio.mod.follower": "Følger"
+  "lite.studio.mod.follower": "Følger",
+  "lite.studio.clip.follow": "Følg tempoet",
+  "lite.studio.clip.pitch": "Tonehøjde",
+  "lite.studio.clip.tempo": "Dens tempo"
 }

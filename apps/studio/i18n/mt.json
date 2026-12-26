@@ -511,5 +511,8 @@
   "lite.studio.mod.not": "Ma jistax iċaqlaq din il-pum",
   "lite.studio.mod.remove": "Tibqax iċċaqlaq din il-pum",
   "lite.studio.mod.steps": "Passi",
-  "lite.studio.mod.follower": "Segwitur"
+  "lite.studio.mod.follower": "Segwitur",
+  "lite.studio.clip.follow": "Segwi t-tempo",
+  "lite.studio.clip.pitch": "Għoli",
+  "lite.studio.clip.tempo": "It-tempo tiegħu"
 }

@@ -200,7 +200,7 @@ fn render_track_stem(
         }
         let gain = db_to_gain(clip.gain_db);
         if let Some(audio) = &clip.audio {
-            let d = crate::audio::load_at(&resolver.resolve(&audio.src)?, sr as u32)?;
+            let d = crate::audio::clip(&resolver.resolve(&audio.src)?, audio, bpm, sr as u32)?;
             let p = AudioPlayer::new(d, audio, clip.length_beats, spb, sr, total - offset);
             p.render(0, gain, &mut l[offset..], &mut r[offset..]);
         } else {

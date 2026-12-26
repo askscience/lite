@@ -509,5 +509,8 @@
   "lite.studio.mod.not": "Tega gumba ne more premikati",
   "lite.studio.mod.remove": "Ne premikaj več tega gumba",
   "lite.studio.mod.steps": "Koraki",
-  "lite.studio.mod.follower": "Sledilnik"
+  "lite.studio.mod.follower": "Sledilnik",
+  "lite.studio.clip.follow": "Sledi tempu",
+  "lite.studio.clip.pitch": "Višina",
+  "lite.studio.clip.tempo": "Njegov tempo"
 }

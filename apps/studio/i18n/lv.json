@@ -507,5 +507,8 @@
   "lite.studio.mod.not": "Šo pogu tas grozīt nevar",
   "lite.studio.mod.remove": "Vairs negrozīt šo pogu",
   "lite.studio.mod.steps": "Soļi",
-  "lite.studio.mod.follower": "Sekotājs"
+  "lite.studio.mod.follower": "Sekotājs",
+  "lite.studio.clip.follow": "Sekot tempam",
+  "lite.studio.clip.pitch": "Skaņas augstums",
+  "lite.studio.clip.tempo": "Savs temps"
 }

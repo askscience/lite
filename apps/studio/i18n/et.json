@@ -505,5 +505,8 @@
   "lite.studio.mod.not": "See ei saa seda nuppu liigutada",
   "lite.studio.mod.remove": "Ära enam seda nuppu liiguta",
   "lite.studio.mod.steps": "Sammud",
-  "lite.studio.mod.follower": "Järgija"
+  "lite.studio.mod.follower": "Järgija",
+  "lite.studio.clip.follow": "Järgi tempot",
+  "lite.studio.clip.pitch": "Helikõrgus",
+  "lite.studio.clip.tempo": "Oma tempo"
 }

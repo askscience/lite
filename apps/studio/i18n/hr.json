@@ -507,5 +507,8 @@
   "lite.studio.mod.not": "Ne može pomicati ovaj gumb",
   "lite.studio.mod.remove": "Više ne pomiči ovaj gumb",
   "lite.studio.mod.steps": "Koraci",
-  "lite.studio.mod.follower": "Pratitelj"
+  "lite.studio.mod.follower": "Pratitelj",
+  "lite.studio.clip.follow": "Prati tempo",
+  "lite.studio.clip.pitch": "Visina tona",
+  "lite.studio.clip.tempo": "Njegov tempo"
 }

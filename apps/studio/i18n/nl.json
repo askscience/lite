@@ -505,5 +505,8 @@
   "lite.studio.mod.not": "Hij kan deze knop niet bewegen",
   "lite.studio.mod.remove": "Deze knop niet meer bewegen",
   "lite.studio.mod.steps": "Stappen",
-  "lite.studio.mod.follower": "Volger"
+  "lite.studio.mod.follower": "Volger",
+  "lite.studio.clip.follow": "Tempo volgen",
+  "lite.studio.clip.pitch": "Toonhoogte",
+  "lite.studio.clip.tempo": "Eigen tempo"
 }

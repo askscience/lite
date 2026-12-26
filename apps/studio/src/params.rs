@@ -140,6 +140,8 @@ impl Studio {
             P::MacroAmount(..) => plain("plugin.studio.device.amount", -1.0, 1.0, 0.01, 1.0),
             P::ClipGain => plain("plugin.studio.clip.gain", -24.0, 12.0, 0.1, 0.0),
             P::ClipOffset => plain("plugin.studio.clip.offset", 0.0, self.clip_audio_len().max(0.01), 0.01, 0.0),
+            P::ClipTempo => plain("lite.studio.clip.tempo", 40.0, 240.0, 0.01, self.file_bpm().unwrap_or(120.0)),
+            P::ClipPitch => plain("lite.studio.clip.pitch", -24.0, 24.0, 1.0, 0.0),
             P::FadeIn => plain("plugin.studio.clip.fadeIn", 0.0, 10.0, 0.01, 0.005),
             P::FadeOut => plain("plugin.studio.clip.fadeOut", 0.0, 10.0, 0.01, 0.05),
             P::Level(_) | P::LaunchLevel(_) => plain("plugin.studio.param.level", 0.0, 2.0, 0.0, 1.0),
@@ -239,6 +241,8 @@ impl Studio {
             P::MacroAmount(i, e) => v.and_then(|v| v.macros.get(i as usize)).and_then(|m| m.entries.get(e as usize)).map_or(1.0, |e| e.amount),
             P::ClipGain => self.audio_clip().map_or(0.0, |c| c.gain_db),
             P::ClipOffset => self.audio_clip().and_then(|c| c.audio.as_ref()).map_or(0.0, |a| a.offset),
+            P::ClipTempo => self.audio_clip().and_then(|c| c.audio.as_ref()?.bpm).or(self.file_bpm()).unwrap_or(120.0),
+            P::ClipPitch => self.audio_clip().and_then(|c| c.audio.as_ref()).map_or(0.0, |a| a.semitones),
             P::FadeIn => self.audio_clip().and_then(|c| c.audio.as_ref()).map_or(0.0, |a| a.fade_in),
             P::FadeOut => self.audio_clip().and_then(|c| c.audio.as_ref()).map_or(0.0, |a| a.fade_out),
             P::Level(t) => track(t).map_or(0.0, |t| t.level as f64),
@@ -335,12 +339,14 @@ impl Studio {
                     p.fx.insert(k.into(), x);
                 });
             }
-            P::ClipGain | P::ClipOffset | P::FadeIn | P::FadeOut => {
+            P::ClipGain | P::ClipOffset | P::ClipTempo | P::ClipPitch | P::FadeIn | P::FadeOut => {
                 let Sel::Arr(i) = self.sel else { return };
                 let Some(c) = self.arr.clips.get_mut(i) else { return };
                 match (p, &mut c.audio) {
                     (P::ClipGain, _) => c.gain_db = x,
                     (P::ClipOffset, Some(a)) => a.offset = x,
+                    (P::ClipTempo, Some(a)) => a.bpm = Some(x),
+                    (P::ClipPitch, Some(a)) => a.semitones = x.round(),
                     (P::FadeIn, Some(a)) => a.fade_in = x,
                     (P::FadeOut, Some(a)) => a.fade_out = x,
                     _ => {}
@@ -456,6 +462,11 @@ impl Studio {
     /// The tracks an effect of track `t` may listen to.
     fn sides(&self, t: usize) -> Vec<usize> {
         (0..self.arr.tracks.len()).filter(|from| route::may_hear(&self.arr, t, *from)).collect()
+    }
+
+    /// The tempo found in the selected clip's file.
+    pub fn file_bpm(&self) -> Option<f64> {
+        self.infos.get(&self.audio_clip()?.audio.as_ref()?.src)?.as_ref().ok()?.bpm
     }
 
     pub fn modulator(&self, t: u8, m: u8) -> Option<&mods::Modulator> {

@@ -231,7 +231,7 @@ pub fn tools() -> Vec<Tool> {
                     "master_fx": { "type": "array", "items": { "type": "object" } },
                     "returns": { "type": "object", "description": "{reverb:{size,damping,predelay,width}, delay:{sync,feedback,damp,ping_pong}, reverb_level, delay_level}." },
                     "tracks": { "type": "array", "items": { "type": "object" }, "description": "[{id, name, kind: instrument|audio|bus, color, mute, solo, level, pan, fx, sends:{reverb,delay}, out: a bus's id (none: the mix), to:[{bus,level,pre}], mods:[{kind: lfo|steps|envelope|follower, params, steps:[0..1], side: a track's id, to:[{param: as in automation, amount:-1..1}]}], automation:{lanes:[{param,points:[{beat,value}]}]}}]." },
-                    "clips": { "type": "array", "items": { "type": "object" }, "description": "[{track, start, length_beats?, loop?, gain_db?, pattern (as studio_create) | audio:{src}}]; start in beats." }
+                    "clips": { "type": "array", "items": { "type": "object" }, "description": "[{track, start, length_beats?, loop?, gain_db?, pattern (as studio_create) | audio:{src, offset (s), fade_in, fade_out, bpm (the file's own tempo), follow (true: stretched to the project's tempo), semitones}}]; start in beats." }
                 },
                 "required": ["tracks", "clips"]
             })),

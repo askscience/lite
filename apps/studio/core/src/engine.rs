@@ -1829,9 +1829,30 @@ pub struct AudioClipConfig {
     /// Tempo of the source when known (shown in the UI, used by "match tempo").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bpm: Option<f64>,
+    /// It goes at the project's tempo: made as much longer or shorter as `bpm`
+    /// is from it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub follow: bool,
+    /// Higher or lower, at the same speed.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub semitones: f64,
     /// What an AI song was asked with.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub made: Option<Made>,
+}
+
+impl AudioClipConfig {
+    /// The tempo its file goes at while the project goes at `project`: that
+    /// many beats of the clip are a minute of the file.
+    pub fn tempo(&self, project: f64) -> f64 {
+        let own = self.bpm.filter(|b| self.follow && b.is_finite() && *b > 0.0);
+        own.map_or(project, |b| b.clamp(project * crate::stretch::LIMITS.0, project * crate::stretch::LIMITS.1))
+    }
+
+    /// How many times as long as in its file it lasts.
+    pub fn slow(&self, project: f64) -> f64 {
+        self.tempo(project) / project
+    }
 }
 
 /// How an AI song came to be: kept with its clip.

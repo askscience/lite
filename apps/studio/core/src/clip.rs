@@ -33,9 +33,10 @@ pub struct AudioPlayer {
 }
 
 impl AudioPlayer {
+    /// `d`: the file, at the clip's tempo and pitch ([`crate::audio::clip`]).
     /// `max`: frames left in the render (a clip may be cut by its end).
     pub fn new(d: Arc<Decoded>, a: &AudioClipConfig, length_beats: Option<f64>, spb: f64, sr: f64, max: usize) -> AudioPlayer {
-        let start = (a.offset.max(0.0) * sr).round() as usize;
+        let start = (a.offset.max(0.0) * a.slow(60.0 * sr / spb) * sr).round() as usize;
         let avail = d.channels[0].len().saturating_sub(start);
         let len = match length_beats {
             Some(b) => ((b * spb).round() as usize).min(avail),

@@ -505,5 +505,8 @@
   "lite.studio.mod.not": "Δεν μπορεί να κινήσει αυτό το κουμπί",
   "lite.studio.mod.remove": "Να μην κινεί πια αυτό το κουμπί",
   "lite.studio.mod.steps": "Βήματα",
-  "lite.studio.mod.follower": "Ακόλουθος"
+  "lite.studio.mod.follower": "Ακόλουθος",
+  "lite.studio.clip.follow": "Ακολούθησε το τέμπο",
+  "lite.studio.clip.pitch": "Τονικό ύψος",
+  "lite.studio.clip.tempo": "Δικό του τέμπο"
 }

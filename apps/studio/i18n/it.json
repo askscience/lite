@@ -508,5 +508,8 @@
   "lite.studio.mod.not": "Non può muovere questa manopola",
   "lite.studio.mod.remove": "Non muovere più questa manopola",
   "lite.studio.mod.steps": "Passi",
-  "lite.studio.mod.follower": "Inseguitore"
+  "lite.studio.mod.follower": "Inseguitore",
+  "lite.studio.clip.follow": "Segui il tempo",
+  "lite.studio.clip.pitch": "Intonazione",
+  "lite.studio.clip.tempo": "Il suo tempo"
 }

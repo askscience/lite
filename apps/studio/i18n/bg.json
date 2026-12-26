@@ -505,5 +505,8 @@
   "lite.studio.mod.not": "Не може да движи това копче",
   "lite.studio.mod.remove": "Спри да движиш това копче",
   "lite.studio.mod.steps": "Стъпки",
-  "lite.studio.mod.follower": "Последовател"
+  "lite.studio.mod.follower": "Последовател",
+  "lite.studio.clip.follow": "Следвай темпото",
+  "lite.studio.clip.pitch": "Височина",
+  "lite.studio.clip.tempo": "Неговото темпо"
 }

@@ -507,5 +507,8 @@
   "lite.studio.mod.not": "Não pode mover este botão",
   "lite.studio.mod.remove": "Deixar de mover este botão",
   "lite.studio.mod.steps": "Passos",
-  "lite.studio.mod.follower": "Seguidor"
+  "lite.studio.mod.follower": "Seguidor",
+  "lite.studio.clip.follow": "Seguir o tempo",
+  "lite.studio.clip.pitch": "Tom",
+  "lite.studio.clip.tempo": "O seu tempo"
 }

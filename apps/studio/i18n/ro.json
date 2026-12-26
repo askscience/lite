@@ -507,5 +507,8 @@
   "lite.studio.mod.not": "Nu poate mișca acest buton",
   "lite.studio.mod.remove": "Nu mai mișca acest buton",
   "lite.studio.mod.steps": "Pași",
-  "lite.studio.mod.follower": "Urmăritor"
+  "lite.studio.mod.follower": "Urmăritor",
+  "lite.studio.clip.follow": "Urmează tempoul",
+  "lite.studio.clip.pitch": "Înălțime",
+  "lite.studio.clip.tempo": "Tempoul lui"
 }

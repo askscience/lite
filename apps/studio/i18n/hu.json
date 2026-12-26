@@ -505,5 +505,8 @@
   "lite.studio.mod.not": "Ezt a gombot nem mozgathatja",
   "lite.studio.mod.remove": "Ne mozgassa tovább ezt a gombot",
   "lite.studio.mod.steps": "Lépések",
-  "lite.studio.mod.follower": "Követő"
+  "lite.studio.mod.follower": "Követő",
+  "lite.studio.clip.follow": "Kövesse a tempót",
+  "lite.studio.clip.pitch": "Hangmagasság",
+  "lite.studio.clip.tempo": "Saját tempó"
 }

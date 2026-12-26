@@ -509,5 +509,8 @@
   "lite.studio.mod.not": "Šios rankenėlės jis sukti negali",
   "lite.studio.mod.remove": "Nebesukti šios rankenėlės",
   "lite.studio.mod.steps": "Žingsniai",
-  "lite.studio.mod.follower": "Sekiklis"
+  "lite.studio.mod.follower": "Sekiklis",
+  "lite.studio.clip.follow": "Sekti tempą",
+  "lite.studio.clip.pitch": "Tono aukštis",
+  "lite.studio.clip.tempo": "Savas tempas"
 }

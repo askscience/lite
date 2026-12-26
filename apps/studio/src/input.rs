@@ -608,8 +608,9 @@ impl Studio {
         if matches!(p, P::LaunchLevel(_) | P::LaunchPan(_)) {
             self.player.sync_launcher(&self.lch.set_for(&self.scenes));
         } else if Studio::is_project(p) {
-            // The rhythm of a voice is rebuilt when it settles.
-            if !matches!(p, P::VOctave | P::VDegree | P::VAccent) {
+            // The rhythm of a voice, or a file at another tempo, is made when
+            // it settles.
+            if !matches!(p, P::VOctave | P::VDegree | P::VAccent | P::ClipTempo | P::ClipPitch) {
                 self.edited();
             }
         }
@@ -621,7 +622,7 @@ impl Studio {
         if matches!(p, P::Macro(_)) {
             self.mark(cx, self.view(V::Detail).area);
         }
-        if matches!(p, P::ClipGain | P::ClipOffset | P::FadeIn | P::FadeOut) {
+        if matches!(p, P::ClipGain | P::ClipOffset | P::ClipTempo | P::FadeIn | P::FadeOut) {
             self.mark(cx, self.view(V::Arr).area);
             self.mark(cx, self.view(V::Detail).area);
         }
@@ -642,6 +643,7 @@ impl Studio {
                     self.hear(None, self.pad);
                 }
             }
+            P::ClipTempo | P::ClipPitch => self.refit(cx),
             P::ClipGain | P::ClipOffset | P::FadeIn | P::FadeOut => self.relayout(cx),
             // Nothing playing: the new sound is heard on its own.
             P::Synth(_) | P::VFx(..) | P::Macro(_) if !self.is_sounding() && self.previewing == crate::Preview::None => self.hear(None, self.pad),

@@ -80,6 +80,8 @@ struct Key {
     mtime: Option<SystemTime>,
     /// 0 = the file's own rate.
     rate: u32,
+    /// How much longer, in millionths, and how much higher, in cents.
+    shape: (u32, i32),
 }
 
 struct Cache {
@@ -128,7 +130,7 @@ fn key_for(path: &Path, rate: u32) -> Result<Key, String> {
     if meta.len() > MAX_FILE_BYTES {
         return Err(format!("{} is too large to import", path.display()));
     }
-    Ok(Key { path: path.to_path_buf(), len: meta.len(), mtime: meta.modified().ok(), rate })
+    Ok(Key { path: path.to_path_buf(), len: meta.len(), mtime: meta.modified().ok(), rate, shape: (1_000_000, 0) })
 }
 
 /// Decode a sound file at its own rate (cached), keeping at most two channels.
@@ -156,6 +158,45 @@ pub fn load_at(path: &Path, rate: u32) -> Result<Arc<Decoded>, String> {
     let d = Arc::new(Decoded { sample_rate: rate, channels });
     cache_put(k, d.clone());
     Ok(d)
+}
+
+/// The file at `rate` as a clip plays it: at its tempo and its pitch (cached).
+pub fn clip(path: &Path, a: &crate::engine::AudioClipConfig, bpm: f64, rate: u32) -> Result<Arc<Decoded>, String> {
+    let shape = ((a.slow(bpm) * 1e6).round() as u32, (a.semitones.clamp(-24.0, 24.0) * 100.0).round() as i32);
+    if shape == (1_000_000, 0) {
+        return load_at(path, rate);
+    }
+    let k = Key { shape, ..key_for(path, rate)? };
+    if let Some(d) = cache_get(&k) {
+        return Ok(d);
+    }
+    // One at a time: it takes every core, and two that want the same get it.
+    static MAKING: Mutex<()> = Mutex::new(());
+    let _one = MAKING.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(d) = cache_get(&k) {
+        return Ok(d);
+    }
+    let src = load_at(path, rate)?;
+    let on = onsets(path, rate)?;
+    // The exact number, not the key's: the end of a long clip is on the beat.
+    let channels = crate::stretch::shape(&src.channels, rate as f64, a.slow(bpm), shape.1 as f64 / 100.0, &on);
+    let d = Arc::new(Decoded { sample_rate: rate, channels });
+    cache_put(k, d.clone());
+    Ok(d)
+}
+
+/// The attacks of a file at `rate` (cached).
+pub fn onsets(path: &Path, rate: u32) -> Result<Arc<Vec<crate::onset::Onset>>, String> {
+    type Known = HashMap<Key, Arc<Vec<crate::onset::Onset>>>;
+    static KNOWN: OnceLock<Mutex<Known>> = OnceLock::new();
+    let known = || KNOWN.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
+    let k = key_for(path, rate)?;
+    if let Some(o) = known().get(&k) {
+        return Ok(o.clone());
+    }
+    let o = Arc::new(crate::onset::find(&load_at(path, rate)?.channels, rate as f64));
+    known().insert(k, o.clone());
+    Ok(o)
 }
 
 /* ── Resampling ─────────────────────────────────────────────── */
@@ -291,7 +332,29 @@ pub fn estimate_bpm(d: &Decoded) -> Option<f64> {
     if best.1 <= 0.0 || energy <= 0.0 || best.1 / energy < 0.05 {
         return None;
     }
-    Some((best.0 * 4.0).round() / 4.0)
+    // A quarter of a BPM is a beat lost every few minutes: the same pulse many
+    // beats on says it finer, as long as the music keeps it.
+    let soft: Vec<f64> = (0..env.len()).map(|i| env[i.saturating_sub(1)] * 0.5 + env[i] + env[(i + 1).min(env.len() - 1)] * 0.5).collect();
+    let score = |bpm: f64, beats: f64| {
+        let lag = rate * 60.0 / bpm * beats;
+        let (l0, frac) = (lag.floor() as usize, lag.fract());
+        let n = env.len().saturating_sub(l0 + 1);
+        (0..n).map(|t| soft[t] * (soft[t + l0] * (1.0 - frac) + soft[t + l0 + 1] * frac)).sum::<f64>() / n.max(1) as f64
+    };
+    let (mut found, first) = (best.0, score(best.0, 1.0));
+    for beats in [4.0, 16.0, 64.0] {
+        if env.len() < (rate * 60.0 / found * beats * 1.5) as usize {
+            break;
+        }
+        // As far as one step of the look before could be wrong.
+        let width = (found * found / (rate * 60.0) * 4.0 / beats).min(1.0);
+        let (b, s) = (-20..=20).map(|i| found + width * i as f64 / 20.0).map(|b| (b, score(b, beats))).fold((found, f64::MIN), |m, x| if x.1 > m.1 { x } else { m });
+        if s < first * 0.5 {
+            break;
+        }
+        found = b;
+    }
+    Some((found * 100.0).round() / 100.0)
 }
 
 #[cfg(test)]
@@ -323,8 +386,8 @@ mod tests {
     #[test]
     fn bpm_of_a_click_track() {
         let sr = 44_100u32;
-        let bpm = 128.0;
-        let secs = 20.0;
+        for bpm in [128.0, 97.37] {
+        let secs = 60.0;
         let n = (sr as f64 * secs) as usize;
         let mut ch = vec![0.0f32; n];
         let period = 60.0 / bpm * sr as f64;
@@ -339,6 +402,7 @@ mod tests {
         }
         let d = Decoded { sample_rate: sr, channels: vec![ch] };
         let est = estimate_bpm(&d).expect("tempo");
-        assert!((est - bpm).abs() < 1.0, "estimated {est}");
+        assert!((est - bpm).abs() < 0.05, "estimated {est}");
+        }
     }
 }

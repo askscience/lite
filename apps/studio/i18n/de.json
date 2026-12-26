@@ -505,5 +505,8 @@
   "lite.studio.mod.not": "Diesen Regler kann er nicht bewegen",
   "lite.studio.mod.remove": "Diesen Regler nicht mehr bewegen",
   "lite.studio.mod.steps": "Schritte",
-  "lite.studio.mod.follower": "Folger"
+  "lite.studio.mod.follower": "Folger",
+  "lite.studio.clip.follow": "Dem Tempo folgen",
+  "lite.studio.clip.pitch": "Tonhöhe",
+  "lite.studio.clip.tempo": "Eigenes Tempo"
 }

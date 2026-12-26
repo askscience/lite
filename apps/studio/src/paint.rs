@@ -512,7 +512,7 @@ impl Studio {
                         paint_wave(cv, (r.0 + 6.0, r.1 + 4.0, r.2 - 12.0, r.3 - 8.0), &i.peaks, 0.0, 1.0, g, fade(accent, 0.8));
                         // The part the clip plays.
                         let a = c.audio.as_ref().map_or(0.0, |a| a.offset / i.duration.max(0.01)) as f32;
-                        let b = a + (self.clip_beats(c) * 60.0 / self.arr.bpm / i.duration.max(0.01)) as f32;
+                        let b = a + (self.clip_beats(c) * 60.0 / c.audio.as_ref().map_or(self.arr.bpm, |a| a.tempo(self.arr.bpm)) / i.duration.max(0.01)) as f32;
                         let (w, x) = (r.2 - 12.0, r.0 + 6.0);
                         bar(cv, x, r.1, w * a.clamp(0.0, 1.0), r.3, fade(th.color("palette.panel"), 0.6));
                         bar(cv, x + w * b.clamp(0.0, 1.0), r.1, w * (1.0 - b.clamp(0.0, 1.0)), r.3, fade(th.color("palette.panel"), 0.6));
@@ -624,7 +624,7 @@ impl Studio {
             if let Some(info) = self.infos.get(&a.src).and_then(|i| i.as_ref().ok()) {
                 let d = info.duration.max(0.01);
                 let from = (a.offset / d) as f32;
-                let to = from + (beats as f64 * 60.0 / self.arr.bpm / d) as f32;
+                let to = from + (beats as f64 * 60.0 / a.tempo(self.arr.bpm) / d) as f32;
                 paint_wave(cv, inner, &info.peaks, from, to, lite_studio_core::dsp::util::db_to_gain(c.gain_db), ink);
                 let px = |s: f64| (s * self.arr.bpm / 60.0) as f32 * ppb;
                 for (w, left) in [(px(a.fade_in), true), (px(a.fade_out), false)] {

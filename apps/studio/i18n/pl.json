@@ -509,5 +509,8 @@
   "lite.studio.mod.not": "Nie może ruszać tym pokrętłem",
   "lite.studio.mod.remove": "Nie ruszaj już tym pokrętłem",
   "lite.studio.mod.steps": "Kroki",
-  "lite.studio.mod.follower": "Śledzący"
+  "lite.studio.mod.follower": "Śledzący",
+  "lite.studio.clip.follow": "Trzymaj tempo",
+  "lite.studio.clip.pitch": "Wysokość",
+  "lite.studio.clip.tempo": "Własne tempo"
 }

@@ -29,6 +29,9 @@ pub enum P {
     /// The selected audio clip.
     ClipGain,
     ClipOffset,
+    /// The tempo of its file, and how much higher it is played.
+    ClipTempo,
+    ClipPitch,
     FadeIn,
     FadeOut,
     /// Mixer strips.
@@ -251,6 +254,8 @@ pub enum Hit {
     Preview,
     SavePattern,
     MatchTempo,
+    /// An audio clip goes at the project's tempo, or at its own.
+    Follow,
     WholeFile,
     Presets,
     SavePreset,

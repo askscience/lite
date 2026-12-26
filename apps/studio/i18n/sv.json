@@ -505,5 +505,8 @@
   "lite.studio.mod.not": "Den kan inte flytta den här ratten",
   "lite.studio.mod.remove": "Sluta flytta den här ratten",
   "lite.studio.mod.steps": "Steg",
-  "lite.studio.mod.follower": "Följare"
+  "lite.studio.mod.follower": "Följare",
+  "lite.studio.clip.follow": "Följ tempot",
+  "lite.studio.clip.pitch": "Tonhöjd",
+  "lite.studio.clip.tempo": "Eget tempo"
 }

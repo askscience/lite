@@ -913,7 +913,8 @@ impl Studio {
         b.add((16.0, y, area.2 - 32.0, 64.0), None, Kind::Waveform);
         y += 74.0;
         let mut f = Flow::new(16.0, y, area.2 - 32.0, 14.0);
-        for p in [P::ClipGain, P::ClipOffset, P::FadeIn, P::FadeOut] {
+        let tempo = a.follow.then_some(P::ClipTempo);
+        for p in [P::ClipGain, P::ClipOffset, P::FadeIn, P::FadeOut, P::ClipPitch].into_iter().chain(tempo) {
             let (x, y) = f.next(dial::W, dial::H);
             b.knob(x, y, p, false);
         }
@@ -930,8 +931,11 @@ impl Studio {
             b.text((x, y + 28.0, 110.0, 18.0), v, 13.5, Tone::Fg, At::Left);
         }
         y = f.bottom() + 10.0;
-        let mut x = 16.0;
-        if let Some(bpm) = info.and_then(|i| i.bpm).filter(|v| (v - self.arr.bpm).abs() > 0.05) {
+        let label = t("lite.studio.clip.follow");
+        let w = self.text.borrow().width(label, 12.5, Weight::Medium) + 24.0;
+        b.add((16.0, y, w, 32.0), Some(Hit::Follow), Kind::Chip { label: label.into(), on: a.follow, dot: None });
+        let mut x = 16.0 + w + 8.0;
+        if let Some(bpm) = info.and_then(|i| i.bpm).filter(|v| !a.follow && (v - self.arr.bpm).abs() > 0.05) {
             let label = i18n::tf("plugin.studio.clip.matchTempo", &[("bpm", &crate::params::number(bpm))]);
             let w = self.text.borrow().width(&label, 13.0, Weight::Medium) + 52.0;
             b.button((x, y, w, 32.0), Hit::MatchTempo, label, Some("ui/metronome"), ButtonKind::Secondary);

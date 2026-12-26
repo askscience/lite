@@ -507,5 +507,8 @@
   "lite.studio.mod.not": "Il ne peut pas bouger ce bouton",
   "lite.studio.mod.remove": "Ne plus bouger ce bouton",
   "lite.studio.mod.steps": "Pas",
-  "lite.studio.mod.follower": "Suiveur"
+  "lite.studio.mod.follower": "Suiveur",
+  "lite.studio.clip.follow": "Suivre le tempo",
+  "lite.studio.clip.pitch": "Hauteur",
+  "lite.studio.clip.tempo": "Son tempo"
 }
