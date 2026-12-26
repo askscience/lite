@@ -11,7 +11,7 @@
 use std::collections::HashMap;
 
 use crate::dsp::delay::StereoDelay;
-use crate::dsp::fx::{Effect, EffectKind};
+use crate::dsp::fx::Effect;
 use crate::dsp::limiter::{Compressor, Limiter, MasterBus};
 use crate::dsp::reverb::Reverb;
 use crate::dsp::simd::sin_cycle;
@@ -125,8 +125,7 @@ impl Chain {
             if e.bypass {
                 continue;
             }
-            let kind = EffectKind::from_name(&e.kind).ok_or_else(|| format!("unknown effect `{}`", e.kind))?;
-            fx.push((j, Effect::new(kind, &e.params, sr)));
+            fx.push((j, Effect::build(e, sr)?));
         }
         let lanes = lanes
             .iter()

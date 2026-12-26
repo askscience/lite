@@ -625,7 +625,7 @@ impl Studio {
 
     /// Chooses option `i`. False when the choice had no effect.
     pub fn choose(&mut self, s: S, i: usize) -> bool {
-        let effect = |i: usize| fx::EFFECT_KINDS.get(i).map(|k| EffectConfig { kind: k.to_string(), params: fx::defaults(k), bypass: false, side: None });
+        let effect = |i: usize| fx::EFFECT_KINDS.get(i).map(|k| EffectConfig { kind: k.to_string(), params: fx::defaults(k), bypass: false, side: None, file: None });
         match s {
             S::Arm(n) => {
                 let input = i.checked_sub(1).and_then(|i| self.inputs(n as usize).get(i)).copied();

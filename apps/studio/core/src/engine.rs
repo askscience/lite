@@ -119,6 +119,10 @@ pub struct EffectConfig {
     /// track that [`crate::fx::listens`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub side: Option<String>,
+    /// The response of a `convolution` whose space is "File", relative to the
+    /// Files home.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
 }
 
 fn default_fx_kind() -> String {
@@ -127,7 +131,7 @@ fn default_fx_kind() -> String {
 
 impl Default for EffectConfig {
     fn default() -> Self {
-        Self { kind: "distortion".into(), params: HashMap::new(), bypass: false, side: None }
+        Self { kind: "distortion".into(), params: HashMap::new(), bypass: false, side: None, file: None }
     }
 }
 
@@ -843,10 +847,7 @@ impl Channel {
             if e.bypass {
                 continue;
             }
-            match EffectKind::from_name(&e.kind) {
-                Some(k) => effects.push(Effect::new(k, &e.params, sr)),
-                None => return Err(format!("unknown effect `{}` (one of {})", e.kind, crate::fx::EFFECT_KINDS.join(", "))),
-            }
+            effects.push(Effect::build(e, sr)?);
         }
         let tail_frames = (effects.iter().map(|e| e.tail_seconds()).fold(0.0, f64::max).min(20.0) * sr) as usize;
 

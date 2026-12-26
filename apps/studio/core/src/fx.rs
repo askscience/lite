@@ -7,7 +7,7 @@ use crate::voices::{choice, def, logdef, ParamDef};
 
 /// Effect kinds, in UI order.
 pub const EFFECT_KINDS: &[&str] =
-    &["distortion", "filter", "eq", "compressor", "delay", "reverb", "chorus", "phaser", "bitcrush"];
+    &["distortion", "filter", "eq", "compressor", "delay", "reverb", "chorus", "phaser", "bitcrush", "gate", "deesser", "convolution"];
 const DIST_MODES: &[&str] = &["Soft", "Hard", "Fold", "Tube", "Fuzz"];
 const FILTER_TYPES: &[&str] = &["LP", "HP", "BP", "Notch", "Peak"];
 
@@ -27,8 +27,38 @@ static FILTER: &[ParamDef] = &[
 ];
 static EQ: &[ParamDef] = &[
     def("low_gain", "Low Gain", "EQ", -24.0, 24.0, 0.5, 0.0),
+    logdef("low_freq", "Low Freq", "EQ", 30.0, 1000.0, 1.0, 200.0),
     def("mid_gain", "Mid Gain", "EQ", -24.0, 24.0, 0.5, 0.0),
+    logdef("mid_freq", "Mid Freq", "EQ", 40.0, 16000.0, 1.0, 1000.0),
+    def("mid_q", "Mid Q", "EQ", 0.2, 12.0, 0.1, 0.7),
+    def("mid2_gain", "Mid 2 Gain", "EQ", -24.0, 24.0, 0.5, 0.0),
+    logdef("mid2_freq", "Mid 2 Freq", "EQ", 40.0, 16000.0, 1.0, 3500.0),
+    def("mid2_q", "Mid 2 Q", "EQ", 0.2, 12.0, 0.1, 0.7),
     def("hi_gain", "High Gain", "EQ", -24.0, 24.0, 0.5, 0.0),
+    logdef("hi_freq", "High Freq", "EQ", 1000.0, 16000.0, 1.0, 6000.0),
+    logdef("low_cut", "Low Cut", "EQ", 20.0, 2000.0, 1.0, 20.0),
+    logdef("hi_cut", "High Cut", "EQ", 500.0, 20000.0, 1.0, 20000.0),
+];
+static GATE: &[ParamDef] = &[
+    def("threshold", "Threshold", "Dynamics", -80.0, 0.0, 0.5, -40.0),
+    def("range", "Range", "Dynamics", 0.0, 80.0, 1.0, 60.0),
+    def("attack", "Attack", "Dynamics", 0.1, 100.0, 0.1, 1.0),
+    def("hold", "Hold", "Dynamics", 0.0, 1000.0, 1.0, 50.0),
+    def("release", "Release", "Dynamics", 5.0, 2000.0, 1.0, 120.0),
+];
+static DEESSER: &[ParamDef] = &[
+    logdef("freq", "Frequency", "Dynamics", 2000.0, 12000.0, 10.0, 5500.0),
+    def("threshold", "Threshold", "Dynamics", -60.0, 0.0, 0.5, -30.0),
+    def("range", "Range", "Dynamics", 0.0, 24.0, 0.5, 9.0),
+];
+static CONVOLUTION: &[ParamDef] = &[
+    choice("space", "Space", "Reverb", 0.0, crate::dsp::convolve::SPACES),
+    def("mix", "Mix", "Reverb", 0.0, 1.0, 0.01, 0.25),
+    def("length", "Length", "Reverb", 0.05, 1.0, 0.01, 1.0),
+    def("predelay", "Pre-Delay", "Reverb", 0.0, 250.0, 1.0, 0.0),
+    def("width", "Width", "Reverb", 0.0, 2.0, 0.01, 1.0),
+    logdef("low_cut", "Low Cut", "Reverb", 20.0, 2000.0, 1.0, 20.0),
+    logdef("hi_cut", "High Cut", "Reverb", 500.0, 20000.0, 1.0, 20000.0),
 ];
 static COMPRESSOR: &[ParamDef] = &[
     def("threshold", "Threshold", "Dynamics", -60.0, 0.0, 0.5, -18.0),
@@ -87,13 +117,22 @@ pub fn param_defs(kind: &str) -> &'static [ParamDef] {
         "chorus" => CHORUS,
         "phaser" => PHASER,
         "bitcrush" => BITCRUSH,
+        "gate" => GATE,
+        "deesser" => DEESSER,
+        "convolution" => CONVOLUTION,
         _ => &[],
     }
 }
 
 /// Whether an effect can follow another track's sound (a sidechain).
 pub fn listens(kind: &str) -> bool {
-    kind == "compressor"
+    matches!(kind, "compressor" | "gate")
+}
+
+/// Whether a parameter is part of how an effect is made: it cannot move while
+/// playing, the effect is made again.
+pub fn is_built(kind: &str, key: &str) -> bool {
+    kind == "convolution" && matches!(key, "space" | "length")
 }
 
 /// Default parameter map for an effect kind.
@@ -113,6 +152,9 @@ pub fn label(kind: &str) -> &'static str {
         "chorus" => "Chorus",
         "phaser" => "Phaser",
         "bitcrush" => "Bitcrush",
+        "gate" => "Gate",
+        "deesser" => "De-esser",
+        "convolution" => "Convolution",
         _ => "Effect",
     }
 }

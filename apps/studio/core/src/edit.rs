@@ -1169,7 +1169,7 @@ mod tests {
     fn lanes_know_what_they_move() {
         let mut a = blank("t");
         let i = add_track(&mut a, "Lead", lead_pattern());
-        a.clips[i].pattern.voices[0].fx.push(EffectConfig { kind: "delay".into(), params: [("mix".to_string(), 0.7)].into(), bypass: false, side: None });
+        a.clips[i].pattern.voices[0].fx.push(EffectConfig { kind: "delay".into(), params: [("mix".to_string(), 0.7)].into(), bypass: false, side: None, file: None });
         a.tracks[0].fx.push(EffectConfig { kind: "filter".into(), ..EffectConfig::default() });
         let l = automatable(&a, 0);
         let find = |p: &str| l.iter().find(|x| x.path == p).unwrap_or_else(|| panic!("{p}"));

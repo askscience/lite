@@ -48,14 +48,18 @@ pub fn set_home(dir: PathBuf) {
     let _ = HOME.set(dir);
 }
 
-fn path_of(src: &str) -> Result<PathBuf, String> {
+pub(super) fn path_of(src: &str) -> Result<PathBuf, String> {
     let home = HOME.get_or_init(|| std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default());
     crate::audio::safe_join(home, src)
 }
 
 /// What the file is now: another of the same name is another sound.
 pub fn identity(s: Option<&SampleConfig>) -> String {
-    let file = s.and_then(|s| path_of(&s.src).ok());
+    s.map(|s| file_identity(&s.src)).unwrap_or_default()
+}
+
+pub fn file_identity(src: &str) -> String {
+    let file = path_of(src).ok();
     let meta = file.as_ref().and_then(|p| std::fs::metadata(p).ok());
     format!("{file:?} {:?}", meta.map(|m| (m.len(), m.modified().ok())))
 }

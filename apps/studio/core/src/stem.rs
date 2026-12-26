@@ -433,6 +433,9 @@ impl ClipRecipe {
         for v in p.voices.iter().filter(|v| v.kind == "sample") {
             text += &format!("|{}", crate::dsp::sample::identity(v.sample.as_ref()));
         }
+        for f in p.voices.iter().flat_map(|v| &v.fx).filter_map(|e| e.file.as_deref()) {
+            text += &format!("|{}", crate::dsp::sample::file_identity(f));
+        }
         ClipRecipe { key: key_of(&text), pattern: p.clone(), bpm, start, beats, looped, offset, lanes, seed, sr, endless }
     }
 

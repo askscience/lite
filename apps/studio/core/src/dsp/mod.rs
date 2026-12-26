@@ -15,11 +15,13 @@
 //! * **Alias-conscious.** Oscillators are polyBLEP band-limited; nonlinear
 //!   stages (distortion, drums, limiter) run through a 2× oversampled path.
 
+pub mod convolve;
 pub mod delay;
 pub mod drums;
 pub mod env;
 pub mod filter;
 pub mod fx;
+pub mod gate;
 pub mod limiter;
 pub mod loudness;
 pub mod lfo;

@@ -12,10 +12,12 @@
 use std::collections::HashMap;
 use std::f64::consts::{PI, TAU};
 
+use super::convolve::{self, Convolution};
 use super::delay::{
     clamp_sr, flush, param, sanitize, Chorus, DcBlock, Phaser, SilenceGate, Smooth, StereoDelay, DEFAULT_SR,
 };
 use super::filter::{Filter, FilterKind};
+use super::gate::{DeEsser, Gate};
 use super::limiter::Compressor;
 use super::reverb::Reverb;
 use super::simd::{exp, sin_cycle, tanh4, F4};
@@ -32,6 +34,9 @@ pub enum EffectKind {
     Chorus,
     Phaser,
     Bitcrush,
+    Gate,
+    DeEsser,
+    Convolution,
 }
 
 impl EffectKind {
@@ -46,6 +51,9 @@ impl EffectKind {
             "chorus" | "ensemble" => EffectKind::Chorus,
             "phaser" => EffectKind::Phaser,
             "bitcrush" | "crush" => EffectKind::Bitcrush,
+            "gate" => EffectKind::Gate,
+            "deesser" => EffectKind::DeEsser,
+            "convolution" => EffectKind::Convolution,
             _ => return None,
         })
     }
@@ -61,6 +69,9 @@ impl EffectKind {
             EffectKind::Chorus => "chorus",
             EffectKind::Phaser => "phaser",
             EffectKind::Bitcrush => "bitcrush",
+            EffectKind::Gate => "gate",
+            EffectKind::DeEsser => "deesser",
+            EffectKind::Convolution => "convolution",
         }
     }
 }
@@ -115,6 +126,19 @@ impl Biquad {
         let (c, s) = Self::w0(f, sr);
         let al = s / (2.0 * q);
         self.set((1.0 - c) * 0.5, 1.0 - c, (1.0 - c) * 0.5, 1.0 + al, -2.0 * c, 1.0 - al);
+    }
+
+    pub(crate) fn set_highpass(&mut self, f: f64, q: f64, sr: f64) {
+        let (c, s) = Self::w0(f, sr);
+        let al = s / (2.0 * q);
+        self.set((1.0 + c) * 0.5, -1.0 - c, (1.0 + c) * 0.5, 1.0 + al, -2.0 * c, 1.0 - al);
+    }
+
+    /// What it does to a tone of `f` Hz, in decibels.
+    fn response_db(&self, f: f64, sr: f64) -> f64 {
+        let w = TAU * f / sr;
+        let at = |a: f64, b: f64, c: f64| (a + b * w.cos() + c * (2.0 * w).cos()).powi(2) + (b * w.sin() + c * (2.0 * w).sin()).powi(2);
+        10.0 * (at(self.b0, self.b1, self.b2) / at(1.0, self.a1, self.a2)).max(1e-20).log10()
     }
 
     pub(crate) fn set_peak(&mut self, f: f64, gain_db: f64, q: f64, sr: f64) {
@@ -864,46 +888,104 @@ impl FilterFx {
 
 // ─────────────────────────── EQ ───────────────────────────
 
-/// Three-band EQ: low shelf (200 Hz), peak (1 kHz, Q 0.7), high shelf
-/// (6 kHz), RBJ biquads in f64 with smoothed gains. A band at exactly 0 dB is
-/// bypassed (bit-transparent).
+/// Equalizer: low cut, low shelf, two peaks, high shelf, high cut. RBJ biquads
+/// in f64; gains and frequencies glide. A band at exactly 0 dB, or a cut at
+/// the end of its range, is not there (bit-transparent).
 #[derive(Clone)]
-pub struct Eq3 {
-    bands: [[Biquad; 2]; 3],
-    gain: [f64; 3],
-    freq: [f64; 3],
-    gain_s: [Smooth; 3],
-    applied: [f64; 3],
+pub struct Equalizer {
+    bands: [[Biquad; 2]; EQ_BANDS],
+    p: [Band; EQ_BANDS],
+    gain_s: [Smooth; EQ_BANDS],
+    freq_s: [Smooth; EQ_BANDS],
+    applied: [Band; EQ_BANDS],
     sr: f64,
+    /// Frames until a gliding frequency is looked at again.
+    wait: u32,
     gate: SilenceGate,
 }
 
-const EQ_Q: f64 = 0.7;
+pub const EQ_BANDS: usize = 6;
+/// The parameters of each band: frequency, gain, width.
+pub const EQ_KEYS: [(&str, &str, &str); EQ_BANDS] =
+    [("low_cut", "", ""), ("low_freq", "low_gain", ""), ("mid_freq", "mid_gain", "mid_q"), ("mid2_freq", "mid2_gain", "mid2_q"), ("hi_freq", "hi_gain", ""), ("hi_cut", "", "")];
+const EQ_REST: [Band; EQ_BANDS] = [
+    Band { freq: 20.0, gain: 0.0, q: 0.707 },
+    Band { freq: 200.0, gain: 0.0, q: 0.7 },
+    Band { freq: 1000.0, gain: 0.0, q: 0.7 },
+    Band { freq: 3500.0, gain: 0.0, q: 0.7 },
+    Band { freq: 6000.0, gain: 0.0, q: 0.7 },
+    Band { freq: 20_000.0, gain: 0.0, q: 0.707 },
+];
 
-impl Eq3 {
+#[derive(Clone, Copy, PartialEq, Debug)]
+struct Band {
+    freq: f64,
+    gain: f64,
+    q: f64,
+}
+
+impl Band {
+    /// Whether band `i` does anything.
+    fn on(&self, i: usize) -> bool {
+        match i {
+            0 => self.freq > 20.0,
+            5 => self.freq < 20_000.0,
+            _ => self.gain != 0.0,
+        }
+    }
+
+    fn set(&self, i: usize, b: &mut Biquad, sr: f64) {
+        let f = self.freq.clamp(10.0, 0.45 * sr);
+        match i {
+            0 => b.set_highpass(f, self.q, sr),
+            1 => b.set_low_shelf(f, self.gain, sr),
+            4 => b.set_high_shelf(f, self.gain, sr),
+            5 => b.set_lowpass(f, self.q, sr),
+            _ => b.set_peak(f, self.gain, self.q.clamp(0.1, 20.0), sr),
+        }
+    }
+}
+
+/// What an equalizer with these parameters does to a tone of `hz`, in decibels.
+pub fn eq_response_db(get: impl Fn(&str) -> f64, hz: f64, sr: f64) -> f64 {
+    let mut sum = 0.0;
+    for (i, (f, g, q)) in EQ_KEYS.iter().enumerate() {
+        let or = |k: &str, d: f64| if k.is_empty() { d } else { get(k) };
+        let band = Band { freq: get(f), gain: or(g, 0.0), q: or(q, EQ_REST[i].q) };
+        if band.on(i) {
+            let mut b = Biquad::default();
+            band.set(i, &mut b, sr);
+            sum += b.response_db(hz, sr);
+        }
+    }
+    sum
+}
+
+impl Equalizer {
     pub fn new(params: &HashMap<String, f64>, sr: f64) -> Self {
         let sr = clamp_sr(sr);
-        Self {
-            bands: [[Biquad::default(); 2]; 3],
-            gain: [
-                v(params, &["low_gain"], 0.0),
-                v(params, &["mid_gain"], 0.0),
-                v(params, &["hi_gain", "high_gain"], 0.0),
-            ],
-            freq: [v(params, &["low_freq"], 200.0), v(params, &["mid_freq"], 1000.0), v(params, &["hi_freq"], 6000.0)],
-            gain_s: [Smooth::new(20.0, sr); 3],
-            applied: [0.0; 3],
+        let mut e = Self {
+            bands: Default::default(),
+            p: EQ_REST,
+            gain_s: [Smooth::new(20.0, sr); EQ_BANDS],
+            freq_s: [Smooth::new(20.0, sr); EQ_BANDS],
+            applied: [Band { freq: f64::NAN, gain: 0.0, q: 0.0 }; EQ_BANDS],
             sr,
+            wait: 0,
             gate: SilenceGate::new(sr),
+        };
+        for (k, x) in params {
+            e.set_param(k, *x);
         }
+        e
     }
 
     pub fn set_sample_rate(&mut self, sr: f64) {
         self.sr = clamp_sr(sr);
-        for s in self.gain_s.iter_mut() {
+        for s in self.gain_s.iter_mut().chain(&mut self.freq_s) {
             s.set_sample_rate(self.sr);
         }
-        self.applied = [f64::NAN; 3];
+        self.applied.iter_mut().for_each(|b| b.freq = f64::NAN);
         self.gate = SilenceGate::new(self.sr);
         self.reset();
     }
@@ -912,23 +994,14 @@ impl Eq3 {
         if !val.is_finite() {
             return;
         }
-        match key {
-            "low_gain" => self.gain[0] = val,
-            "mid_gain" => self.gain[1] = val,
-            "hi_gain" | "high_gain" => self.gain[2] = val,
-            "low_freq" => {
-                self.freq[0] = val;
-                self.applied[0] = f64::NAN;
+        let key = if key == "high_gain" { "hi_gain" } else { key };
+        for (b, (f, g, q)) in self.p.iter_mut().zip(EQ_KEYS) {
+            match key {
+                k if k == f => b.freq = val,
+                k if k == g => b.gain = val.clamp(-30.0, 30.0),
+                k if k == q => b.q = val,
+                _ => {}
             }
-            "mid_freq" => {
-                self.freq[1] = val;
-                self.applied[1] = f64::NAN;
-            }
-            "hi_freq" => {
-                self.freq[2] = val;
-                self.applied[2] = f64::NAN;
-            }
-            _ => {}
         }
     }
 
@@ -943,26 +1016,26 @@ impl Eq3 {
     pub fn tick(&mut self, l: f32, r: f32) -> (f32, f32) {
         let mut x = [sanitize(l), sanitize(r)];
         let silent_in = x[0] == 0.0 && x[1] == 0.0;
-        for b in 0..3 {
-            let g = self.gain_s[b].tick(self.gain[b].clamp(-30.0, 30.0));
-            if g != self.applied[b] || self.applied[b].is_nan() {
-                let f = self.freq[b].clamp(10.0, 0.45 * self.sr);
-                if g == 0.0 {
-                    // Entering bypass: an identity filter's state is ~0 anyway.
-                    for q in self.bands[b].iter_mut() {
-                        q.reset();
-                    }
+        let look = self.wait == 0;
+        self.wait = if look { 15 } else { self.wait - 1 };
+        for b in 0..EQ_BANDS {
+            // Frequencies glide in octaves.
+            let freq = self.freq_s[b].tick(self.p[b].freq.max(10.0).ln());
+            let gain = self.gain_s[b].tick(self.p[b].gain);
+            let was = self.applied[b];
+            if gain != was.gain || was.freq.is_nan() || look && (freq.exp() / was.freq - 1.0).abs() > 1e-5 || self.p[b].q != was.q {
+                let to = self.p[b].freq;
+                let hz = freq.exp();
+                let now = Band { freq: if (hz / to - 1.0).abs() < 1e-5 { to } else { hz }, gain, q: self.p[b].q };
+                if !now.on(b) {
+                    self.bands[b].iter_mut().for_each(Biquad::reset);
                 }
                 for q in self.bands[b].iter_mut() {
-                    match b {
-                        0 => q.set_low_shelf(f, g, self.sr),
-                        1 => q.set_peak(f, g, EQ_Q, self.sr),
-                        _ => q.set_high_shelf(f, g, self.sr),
-                    }
+                    now.set(b, q, self.sr);
                 }
-                self.applied[b] = g;
+                self.applied[b] = now;
             }
-            if g != 0.0 {
+            if self.applied[b].on(b) {
                 x[0] = self.bands[b][0].tick(x[0]);
                 x[1] = self.bands[b][1].tick(x[1]);
             }
@@ -1096,21 +1169,35 @@ impl Bitcrush {
 pub enum Effect {
     Distortion(Distortion),
     Filter(FilterFx),
-    Eq(Eq3),
+    Eq(Box<Equalizer>),
     Compressor(Comp),
     Delay(StereoDelay),
     Reverb(Reverb),
     Chorus(Chorus),
     Phaser(Phaser),
     Bitcrush(Bitcrush),
+    Gate(Gate),
+    DeEsser(DeEsser),
+    Convolution(Box<Convolution>),
 }
 
 impl Effect {
+    /// An effect as a project has it, with the file it may need.
+    pub fn build(e: &crate::engine::EffectConfig, sr: f64) -> Result<Effect, String> {
+        let kind = EffectKind::from_name(&e.kind).ok_or_else(|| format!("unknown effect `{}` (one of {})", e.kind, crate::fx::EFFECT_KINDS.join(", ")))?;
+        if kind == EffectKind::Convolution {
+            let sr = clamp_sr(sr);
+            let of = convolve::response(v(&e.params, &["space"], 0.0), e.file.as_deref(), v(&e.params, &["length"], 1.0), sr)?;
+            return Ok(Effect::Convolution(Box::new(Convolution::new(of, &e.params, sr))));
+        }
+        Ok(Effect::new(kind, &e.params, sr))
+    }
+
     pub fn new(kind: EffectKind, params: &HashMap<String, f64>, sr: f64) -> Effect {
         let mut e = match kind {
             EffectKind::Distortion => Effect::Distortion(Distortion::new(params, sr)),
             EffectKind::Filter => Effect::Filter(FilterFx::new(params, sr)),
-            EffectKind::Eq => Effect::Eq(Eq3::new(params, sr)),
+            EffectKind::Eq => Effect::Eq(Box::new(Equalizer::new(params, sr))),
             EffectKind::Compressor => Effect::Compressor(Comp::new(params, sr)),
             EffectKind::Delay => {
                 let mut d =
@@ -1141,6 +1228,14 @@ impl Effect {
                 Effect::Phaser(p)
             }
             EffectKind::Bitcrush => Effect::Bitcrush(Bitcrush::new(params)),
+            EffectKind::Gate => Effect::Gate(Gate::new(params, sr)),
+            EffectKind::DeEsser => Effect::DeEsser(DeEsser::new(params, sr)),
+            EffectKind::Convolution => {
+                let sr = clamp_sr(sr);
+                let space = v(params, &["space"], 0.0).min(convolve::FILE - 1.0);
+                let of = convolve::response(space, None, v(params, &["length"], 1.0), sr).expect("a made response needs no file");
+                Effect::Convolution(Box::new(Convolution::new(of, params, sr)))
+            }
         };
         e.set_sample_rate(sr);
         e
@@ -1157,6 +1252,9 @@ impl Effect {
             Effect::Chorus(_) => "chorus",
             Effect::Phaser(_) => "phaser",
             Effect::Bitcrush(_) => "bitcrush",
+            Effect::Gate(_) => "gate",
+            Effect::DeEsser(_) => "deesser",
+            Effect::Convolution(_) => "convolution",
         }
     }
 
@@ -1172,6 +1270,10 @@ impl Effect {
             Effect::Chorus(c) => c.set_sample_rate(sr),
             Effect::Phaser(p) => p.set_sample_rate(sr),
             Effect::Bitcrush(b) => b.set_sample_rate(sr),
+            Effect::Gate(g) => g.set_sample_rate(sr),
+            Effect::DeEsser(d) => d.set_sample_rate(sr),
+            // Its response is made for one rate.
+            Effect::Convolution(_) => {}
         }
     }
 
@@ -1231,6 +1333,28 @@ impl Effect {
                 "mix" => b.mix = val,
                 _ => {}
             },
+            Effect::Gate(g) => match key {
+                "threshold" => g.threshold = val,
+                "range" => g.range = val,
+                "attack" => g.attack = val,
+                "hold" => g.hold = val,
+                "release" => g.release = val,
+                _ => {}
+            },
+            Effect::DeEsser(d) => match key {
+                "freq" => d.freq = val,
+                "threshold" => d.threshold = val,
+                "range" => d.range = val,
+                _ => {}
+            },
+            Effect::Convolution(c) => match key {
+                "mix" => c.mix = val,
+                "predelay" => c.predelay_ms = val,
+                "width" => c.width = val,
+                "low_cut" => c.low_cut = val,
+                "hi_cut" => c.hi_cut = val,
+                _ => {}
+            },
         }
     }
 
@@ -1241,6 +1365,7 @@ impl Effect {
             Effect::Reverb(r) => (r.rt60() * 1.2 + param(r.predelay_ms, 0.0, 500.0, 0.0) * 0.001).min(30.0),
             Effect::Filter(f) => f.tail_seconds(),
             Effect::Phaser(_) => 0.1,
+            Effect::Convolution(c) => c.tail_seconds(),
             _ => 0.05,
         }
     }
@@ -1262,6 +1387,9 @@ impl Effect {
             Effect::Chorus(c) => c.reset(),
             Effect::Phaser(p) => p.reset(),
             Effect::Bitcrush(b) => b.reset(),
+            Effect::Gate(g) => g.reset(),
+            Effect::DeEsser(d) => d.reset(),
+            Effect::Convolution(c) => c.reset(),
         }
     }
 
@@ -1282,15 +1410,20 @@ impl Effect {
             Effect::Chorus(c) => each(l, r, |x, y| c.tick(x, y)),
             Effect::Phaser(p) => each(l, r, |x, y| p.tick(x, y)),
             Effect::Bitcrush(b) => each(l, r, |x, y| b.tick(x, y)),
+            Effect::Gate(g) => each(l, r, |x, y| g.tick_keyed(x, y, x, y)),
+            Effect::DeEsser(d) => each(l, r, |x, y| d.tick(x, y)),
+            Effect::Convolution(c) => each(l, r, |x, y| c.tick(x, y)),
         }
     }
 
     /// [`Effect::process`] following another sound of the same length; an
     /// effect that does not listen runs as usual.
     pub fn process_keyed(&mut self, l: &mut [f32], r: &mut [f32], kl: &[f32], kr: &[f32]) {
-        let Effect::Compressor(c) = self else { return self.process(l, r) };
-        for ((x, y), (kl, kr)) in l.iter_mut().zip(r.iter_mut()).zip(kl.iter().zip(kr)) {
-            (*x, *y) = c.c.tick_keyed(*x, *y, *kl, *kr);
+        let all = l.iter_mut().zip(r.iter_mut()).zip(kl.iter().zip(kr));
+        match self {
+            Effect::Compressor(c) => all.for_each(|((x, y), (kl, kr))| (*x, *y) = c.c.tick_keyed(*x, *y, *kl, *kr)),
+            Effect::Gate(g) => all.for_each(|((x, y), (kl, kr))| (*x, *y) = g.tick_keyed(*x, *y, *kl, *kr)),
+            _ => self.process(l, r),
         }
     }
 
@@ -1306,6 +1439,9 @@ impl Effect {
             Effect::Chorus(c) => c.tick(l, r),
             Effect::Phaser(p) => p.tick(l, r),
             Effect::Bitcrush(b) => b.tick(l, r),
+            Effect::Gate(g) => g.tick_keyed(l, r, l, r),
+            Effect::DeEsser(d) => d.tick(l, r),
+            Effect::Convolution(c) => c.tick(l, r),
         }
     }
 }
@@ -1441,7 +1577,7 @@ mod tests {
     #[test]
     fn eq_is_bit_transparent_flat_and_boosts_when_asked() {
         let sr = 48000.0;
-        let mut e = Eq3::new(&HashMap::new(), sr);
+        let mut e = Equalizer::new(&HashMap::new(), sr);
         for i in 0..1000 {
             let x = sine(i, 300.0, sr, 0.5);
             assert_eq!(e.tick(x, -x), (x, -x));
@@ -1464,8 +1600,23 @@ mod tests {
     }
 
     #[test]
+    fn the_curve_of_the_eq_is_what_it_does() {
+        let sr = 48_000.0;
+        let set: &[(&str, f64)] = &[("low_cut", 60.0), ("low_gain", 4.0), ("low_freq", 150.0), ("mid_gain", -9.0), ("mid_freq", 700.0), ("mid_q", 2.0), ("mid2_gain", 6.0), ("hi_gain", -3.0), ("hi_cut", 12_000.0)];
+        let p = params(set);
+        let rest = |k: &str| crate::fx::param_defs("eq").iter().find(|d| d.key == k).unwrap().default;
+        for hz in [40.0, 150.0, 700.0, 3500.0, 9000.0] {
+            let mut e = Effect::new(EffectKind::Eq, &p, sr);
+            let out: Vec<f64> = (0..48_000).map(|i| e.tick(sine(i, hz, sr, 0.1), 0.0).0 as f64).collect();
+            let got = 20.0 * (tone_amp(&out[24_000..], hz, sr) / 0.1).log10();
+            let said = eq_response_db(|k| p.get(k).copied().unwrap_or_else(|| rest(k)), hz, sr);
+            assert!((got - said).abs() < 0.1, "{hz}: {got} for {said}");
+        }
+    }
+
+    #[test]
     fn every_effect_is_finite_and_silent_after_its_tail() {
-        let kinds = ["distortion", "filter", "eq", "compressor", "delay", "reverb", "chorus", "phaser", "bitcrush"];
+        let kinds = ["distortion", "filter", "eq", "compressor", "delay", "reverb", "chorus", "phaser", "bitcrush", "gate", "deesser", "convolution"];
         for sr in [8000.0, 44100.0, 96000.0] {
             for k in kinds {
                 let kind = EffectKind::from_name(k).unwrap();

@@ -2221,7 +2221,7 @@ fn chain_moves(a: &[EffectConfig], b: &[EffectConfig]) -> Option<Vec<(u8, Key, f
     }
     let mut out = Vec::new();
     for (i, (x, y)) in a.iter().zip(b).enumerate() {
-        if x.kind != y.kind || x.bypass != y.bypass || x.side != y.side {
+        if x.kind != y.kind || x.bypass != y.bypass || x.side != y.side || x.file != y.file {
             return None;
         }
         if x.params == y.params {
@@ -2230,6 +2230,9 @@ fn chain_moves(a: &[EffectConfig], b: &[EffectConfig]) -> Option<Vec<(u8, Key, f
         for d in fx::param_defs(&y.kind) {
             let v = |e: &EffectConfig| e.params.get(d.key).copied().unwrap_or(d.default);
             if v(x) != v(y) {
+                if fx::is_built(&y.kind, d.key) {
+                    return None;
+                }
                 out.push((i as u8, d.key, v(y)));
             }
         }
