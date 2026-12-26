@@ -127,9 +127,9 @@ fn root() -> PathBuf {
 }
 
 /// The same engine for every distribution (`packaging/image-engine`).
-const ENGINE: &str = "";
-const ENGINE_SHA: &str = "";
-pub const ENGINE_BYTES: u64 = 0;
+const ENGINE: &str = "https://github.com/askscience/lite/releases/download/image-engine-1/image-engine-x86_64.tar.gz";
+const ENGINE_SHA: &str = "0327698e6f8fdee31e8a2df4b5440f50b7c8534213b7e17c6865c0bbb6bbbe58";
+pub const ENGINE_BYTES: u64 = 74_621_262;
 
 /// Whether there is an engine to download for this computer.
 pub fn offered() -> bool {

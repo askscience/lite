@@ -1,5 +1,6 @@
 //! Against fake servers only: no service is ever called, no engine started.
 
+use serde_json::Value;
 use super::*;
 use crate::testing::Server;
 use super::custom::Descriptor;
