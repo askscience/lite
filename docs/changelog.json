@@ -1,0 +1,1489 @@
+[
+ {
+  "package": "lite-background",
+  "name": {
+   "en": "Wallpaper",
+   "it": "Sfondo",
+   "es": "Fondo de pantalla",
+   "fr": "Fond d’écran"
+  },
+  "version": "0.2.2",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "Uses the Lite UI library shared by all apps: a smaller download."
+   ],
+   "it": [
+    "Usa la libreria Lite UI comune a tutte le app: un download più piccolo."
+   ]
+  }
+ },
+ {
+  "package": "lite-background",
+  "name": {
+   "en": "Wallpaper",
+   "it": "Sfondo",
+   "es": "Fondo de pantalla",
+   "fr": "Fond d’écran"
+  },
+  "version": "0.2.1",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "The desktop's menu blurs what is under it when the blur is on."
+   ],
+   "it": [
+    "Il menu del desktop sfoca quello che ha sotto quando la sfocatura è attiva."
+   ]
+  }
+ },
+ {
+  "package": "lite-bar",
+  "name": {
+   "en": "Top bar",
+   "it": "Barra in alto",
+   "es": "Barra superior",
+   "fr": "Barre du haut"
+  },
+  "version": "0.2.2",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "Uses the Lite UI library shared by all apps: a smaller download."
+   ],
+   "it": [
+    "Usa la libreria Lite UI comune a tutte le app: un download più piccolo."
+   ]
+  }
+ },
+ {
+  "package": "lite-bar",
+  "name": {
+   "en": "Top bar",
+   "it": "Barra in alto",
+   "es": "Barra superior",
+   "fr": "Barre du haut"
+  },
+  "version": "0.2.1",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "Over a full screen window, hold the pointer at the top edge: the bar comes and the window moves below it.",
+    "With the blur on, the bar's menus are frosted glass too."
+   ],
+   "it": [
+    "Con una finestra a tutto schermo, tieni il puntatore sul bordo alto: arriva la barra e la finestra si sposta sotto.",
+    "Con la sfocatura attiva anche i menu della barra sono in vetro."
+   ]
+  }
+ },
+ {
+  "package": "lite-browser",
+  "name": {
+   "en": "Browser",
+   "it": "Browser",
+   "es": "Navegador",
+   "fr": "Navigateur"
+  },
+  "version": "0.5.1",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "The toolbar no longer stays black until the window is resized.",
+    "Menus blur what is under them when the blur is on."
+   ],
+   "it": [
+    "La barra degli strumenti non resta più nera finché non si ridimensiona la finestra.",
+    "I menu sfocano quello che hanno sotto quando la sfocatura è attiva."
+   ]
+  }
+ },
+ {
+  "package": "lite-calc",
+  "name": {
+   "en": "Calc"
+  },
+  "version": "0.2.0",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "Uses the Lite UI library shared by all apps: a smaller download."
+   ],
+   "it": [
+    "Usa la libreria Lite UI comune a tutte le app: un download più piccolo."
+   ]
+  }
+ },
+ {
+  "package": "lite-calc",
+  "name": {
+   "en": "Calc"
+  },
+  "version": "0.1.9",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "The file chooser shows thumbnails of pictures and PDFs, and a preview of the selected file.",
+    "On touch screens: tap, long press for the menu, and scrolling with a finger."
+   ],
+   "it": [
+    "La scelta dei file mostra le miniature di immagini e PDF e un'anteprima del file selezionato.",
+    "Sugli schermi touch: tocco, pressione lunga per il menu e scorrimento col dito."
+   ]
+  }
+ },
+ {
+  "package": "lite-calculator",
+  "name": {
+   "en": "Calculator",
+   "it": "Calcolatrice",
+   "es": "Calculadora",
+   "fr": "Calculatrice"
+  },
+  "version": "0.2.8",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "Uses the Lite UI library shared by all apps: a smaller download."
+   ],
+   "it": [
+    "Usa la libreria Lite UI comune a tutte le app: un download più piccolo."
+   ]
+  }
+ },
+ {
+  "package": "lite-calendar",
+  "name": {
+   "en": "Calendar",
+   "it": "Calendario",
+   "es": "Calendario",
+   "fr": "Calendrier"
+  },
+  "version": "0.3.3",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "Uses the Lite UI library shared by all apps: a smaller download."
+   ],
+   "it": [
+    "Usa la libreria Lite UI comune a tutte le app: un download più piccolo."
+   ]
+  }
+ },
+ {
+  "package": "lite-calendar",
+  "name": {
+   "en": "Calendar",
+   "it": "Calendario",
+   "es": "Calendario",
+   "fr": "Calendrier"
+  },
+  "version": "0.3.2",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "The file chooser shows thumbnails of pictures and PDFs, and a preview of the selected file.",
+    "On touch screens: tap, long press for the menu, and scrolling with a finger."
+   ],
+   "it": [
+    "La scelta dei file mostra le miniature di immagini e PDF e un'anteprima del file selezionato.",
+    "Sugli schermi touch: tocco, pressione lunga per il menu e scorrimento col dito."
+   ]
+  }
+ },
+ {
+  "package": "lite-capture",
+  "name": {
+   "en": "Capture"
+  },
+  "version": "0.3.4",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "Uses the Lite UI library shared by all apps: a smaller download."
+   ],
+   "it": [
+    "Usa la libreria Lite UI comune a tutte le app: un download più piccolo."
+   ]
+  }
+ },
+ {
+  "package": "lite-capture",
+  "name": {
+   "en": "Capture"
+  },
+  "version": "0.3.3",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "The file chooser shows thumbnails of pictures and PDFs, and a preview of the selected file.",
+    "On touch screens: tap, long press for the menu, and scrolling with a finger."
+   ],
+   "it": [
+    "La scelta dei file mostra le miniature di immagini e PDF e un'anteprima del file selezionato.",
+    "Sugli schermi touch: tocco, pressione lunga per il menu e scorrimento col dito."
+   ]
+  }
+ },
+ {
+  "package": "lite-chat",
+  "name": {
+   "en": "Chat"
+  },
+  "version": "0.2.3",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "Starts the local model (Qwen4 on Strata) installed from Settings, on any distribution."
+   ],
+   "it": [
+    "Avvia il modello locale (Qwen4 su Strata) installato da Impostazioni, su qualsiasi distribuzione."
+   ]
+  }
+ },
+ {
+  "package": "lite-chat",
+  "name": {
+   "en": "Chat"
+  },
+  "version": "0.2.2",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "Uses the Lite UI library shared by all apps: a smaller download."
+   ],
+   "it": [
+    "Usa la libreria Lite UI comune a tutte le app: un download più piccolo."
+   ]
+  }
+ },
+ {
+  "package": "lite-chat",
+  "name": {
+   "en": "Chat"
+  },
+  "version": "0.2.1",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "Attached files show as previews, both before sending and in the chat.",
+    "Models that can see pictures now receive them; every model gets the file's path.",
+    "The file chooser shows thumbnails of pictures and PDFs, and a preview of the selected file.",
+    "On touch screens: tap, long press for the menu, and scrolling with a finger."
+   ],
+   "it": [
+    "I file allegati si vedono in anteprima, sia prima dell'invio sia nella chat.",
+    "I modelli che vedono le immagini ora le ricevono, e ogni modello ha il percorso del file.",
+    "La scelta dei file mostra le miniature di immagini e PDF e un'anteprima del file selezionato.",
+    "Sugli schermi touch: tocco, pressione lunga per il menu e scorrimento col dito."
+   ]
+  }
+ },
+ {
+  "package": "lite-clipboard",
+  "name": {
+   "en": "Clipboard",
+   "it": "Appunti",
+   "es": "Portapapeles",
+   "fr": "Presse-papiers"
+  },
+  "version": "0.1.3",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "Uses the Lite UI library shared by all apps: a smaller download."
+   ],
+   "it": [
+    "Usa la libreria Lite UI comune a tutte le app: un download più piccolo."
+   ]
+  }
+ },
+ {
+  "package": "lite-clock",
+  "name": {
+   "en": "Clock",
+   "it": "Orologio",
+   "es": "Reloj",
+   "fr": "Horloge"
+  },
+  "version": "0.2.9",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "Uses the Lite UI library shared by all apps: a smaller download."
+   ],
+   "it": [
+    "Usa la libreria Lite UI comune a tutte le app: un download più piccolo."
+   ]
+  }
+ },
+ {
+  "package": "lite-clock",
+  "name": {
+   "en": "Clock",
+   "it": "Orologio",
+   "es": "Reloj",
+   "fr": "Horloge"
+  },
+  "version": "0.2.8",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "No more crash when Clock is opened just after the assistant set an alarm."
+   ],
+   "it": [
+    "Non va più in errore se lo apri subito dopo che l'assistente ha impostato una sveglia."
+   ]
+  }
+ },
+ {
+  "package": "lite-contacts",
+  "name": {
+   "en": "Contacts",
+   "it": "Contatti",
+   "es": "Contactos",
+   "fr": "Contacts"
+  },
+  "version": "0.2.8",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "Uses the Lite UI library shared by all apps: a smaller download."
+   ],
+   "it": [
+    "Usa la libreria Lite UI comune a tutte le app: un download più piccolo."
+   ]
+  }
+ },
+ {
+  "package": "lite-contacts",
+  "name": {
+   "en": "Contacts",
+   "it": "Contatti",
+   "es": "Contactos",
+   "fr": "Contacts"
+  },
+  "version": "0.2.7",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "The file chooser shows thumbnails of pictures and PDFs, and a preview of the selected file.",
+    "On touch screens: tap, long press for the menu, and scrolling with a finger."
+   ],
+   "it": [
+    "La scelta dei file mostra le miniature di immagini e PDF e un'anteprima del file selezionato.",
+    "Sugli schermi touch: tocco, pressione lunga per il menu e scorrimento col dito."
+   ]
+  }
+ },
+ {
+  "package": "lite-dock",
+  "name": {
+   "en": "Dock",
+   "it": "Dock",
+   "es": "Dock",
+   "fr": "Dock"
+  },
+  "version": "0.2.2",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "Uses the Lite UI library shared by all apps: a smaller download."
+   ],
+   "it": [
+    "Usa la libreria Lite UI comune a tutte le app: un download più piccolo."
+   ]
+  }
+ },
+ {
+  "package": "lite-dock",
+  "name": {
+   "en": "Dock",
+   "it": "Dock",
+   "es": "Dock",
+   "fr": "Dock"
+  },
+  "version": "0.2.1",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "Over a full screen window, the dock comes when the pointer touches the bottom edge."
+   ],
+   "it": [
+    "Con una finestra a tutto schermo, la dock compare quando il puntatore tocca il bordo basso."
+   ]
+  }
+ },
+ {
+  "package": "lite-editor",
+  "name": {
+   "en": "Editor",
+   "it": "Editor",
+   "es": "Editor",
+   "fr": "Éditeur"
+  },
+  "version": "0.2.3",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "Uses the Lite UI library shared by all apps: a smaller download."
+   ],
+   "it": [
+    "Usa la libreria Lite UI comune a tutte le app: un download più piccolo."
+   ]
+  }
+ },
+ {
+  "package": "lite-editor",
+  "name": {
+   "en": "Editor",
+   "it": "Editor",
+   "es": "Editor",
+   "fr": "Éditeur"
+  },
+  "version": "0.2.2",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "The file chooser shows thumbnails of pictures and PDFs, and a preview of the selected file.",
+    "On touch screens: tap, long press for the menu, and scrolling with a finger."
+   ],
+   "it": [
+    "La scelta dei file mostra le miniature di immagini e PDF e un'anteprima del file selezionato.",
+    "Sugli schermi touch: tocco, pressione lunga per il menu e scorrimento col dito."
+   ]
+  }
+ },
+ {
+  "package": "lite-feeds",
+  "name": {
+   "en": "Feeds",
+   "it": "Feeds",
+   "es": "Feeds",
+   "fr": "Flux"
+  },
+  "version": "0.2.6",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "Uses the Lite UI library shared by all apps: a smaller download."
+   ],
+   "it": [
+    "Usa la libreria Lite UI comune a tutte le app: un download più piccolo."
+   ]
+  }
+ },
+ {
+  "package": "lite-feeds",
+  "name": {
+   "en": "Feeds",
+   "it": "Feeds",
+   "es": "Feeds",
+   "fr": "Flux"
+  },
+  "version": "0.2.5",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "The file chooser shows thumbnails of pictures and PDFs, and a preview of the selected file.",
+    "On touch screens: tap, long press for the menu, and scrolling with a finger."
+   ],
+   "it": [
+    "La scelta dei file mostra le miniature di immagini e PDF e un'anteprima del file selezionato.",
+    "Sugli schermi touch: tocco, pressione lunga per il menu e scorrimento col dito."
+   ]
+  }
+ },
+ {
+  "package": "lite-files",
+  "name": {
+   "en": "Files",
+   "it": "File",
+   "es": "Archivos",
+   "fr": "Fichiers"
+  },
+  "version": "0.3.5",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "Uses the Lite UI library shared by all apps: a smaller download."
+   ],
+   "it": [
+    "Usa la libreria Lite UI comune a tutte le app: un download più piccolo."
+   ]
+  }
+ },
+ {
+  "package": "lite-impress",
+  "name": {
+   "en": "Impress"
+  },
+  "version": "0.2.1",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "Uses the Lite UI library shared by all apps: a smaller download."
+   ],
+   "it": [
+    "Usa la libreria Lite UI comune a tutte le app: un download più piccolo."
+   ]
+  }
+ },
+ {
+  "package": "lite-impress",
+  "name": {
+   "en": "Impress"
+  },
+  "version": "0.2.0",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "The file chooser shows thumbnails of pictures and PDFs, and a preview of the selected file.",
+    "On touch screens: tap, long press for the menu, and scrolling with a finger."
+   ],
+   "it": [
+    "La scelta dei file mostra le miniature di immagini e PDF e un'anteprima del file selezionato.",
+    "Sugli schermi touch: tocco, pressione lunga per il menu e scorrimento col dito."
+   ]
+  }
+ },
+ {
+  "package": "lite-keyboard",
+  "name": {
+   "en": "Keyboard",
+   "it": "Tastiera",
+   "es": "Teclado",
+   "fr": "Clavier"
+  },
+  "version": "0.2.1",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "Uses the Lite UI library shared by all apps: a smaller download."
+   ],
+   "it": [
+    "Usa la libreria Lite UI comune a tutte le app: un download più piccolo."
+   ]
+  }
+ },
+ {
+  "package": "lite-launcher",
+  "name": {
+   "en": "Launcher",
+   "it": "Launcher",
+   "es": "Launcher",
+   "fr": "Launcher"
+  },
+  "version": "0.2.1",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "Uses the Lite UI library shared by all apps: a smaller download."
+   ],
+   "it": [
+    "Usa la libreria Lite UI comune a tutte le app: un download più piccolo."
+   ]
+  }
+ },
+ {
+  "package": "lite-lock",
+  "name": {
+   "en": "Lock screen",
+   "it": "Blocco schermo",
+   "es": "Pantalla de bloqueo",
+   "fr": "Écran de verrouillage"
+  },
+  "version": "0.1.4",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "Uses the Lite UI library shared by all apps: a smaller download."
+   ],
+   "it": [
+    "Usa la libreria Lite UI comune a tutte le app: un download più piccolo."
+   ]
+  }
+ },
+ {
+  "package": "lite-login",
+  "name": {
+   "en": "Login screen",
+   "it": "Schermata di accesso",
+   "es": "Pantalla de inicio de sesión",
+   "fr": "Écran de connexion"
+  },
+  "version": "0.1.1",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "Uses the Lite UI library shared by all apps: a smaller download."
+   ],
+   "it": [
+    "Usa la libreria Lite UI comune a tutte le app: un download più piccolo."
+   ]
+  }
+ },
+ {
+  "package": "lite-mail",
+  "name": {
+   "en": "Mail"
+  },
+  "version": "0.3.2",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "Uses the Lite UI library shared by all apps: a smaller download."
+   ],
+   "it": [
+    "Usa la libreria Lite UI comune a tutte le app: un download più piccolo."
+   ]
+  }
+ },
+ {
+  "package": "lite-mail",
+  "name": {
+   "en": "Mail"
+  },
+  "version": "0.3.1",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "The file chooser shows thumbnails of pictures and PDFs, and a preview of the selected file.",
+    "On touch screens: tap, long press for the menu, and scrolling with a finger."
+   ],
+   "it": [
+    "La scelta dei file mostra le miniature di immagini e PDF e un'anteprima del file selezionato.",
+    "Sugli schermi touch: tocco, pressione lunga per il menu e scorrimento col dito."
+   ]
+  }
+ },
+ {
+  "package": "lite-monitor",
+  "name": {
+   "en": "Monitor",
+   "it": "Monitor",
+   "es": "Monitor",
+   "fr": "Moniteur"
+  },
+  "version": "0.2.5",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "Uses the Lite UI library shared by all apps: a smaller download."
+   ],
+   "it": [
+    "Usa la libreria Lite UI comune a tutte le app: un download più piccolo."
+   ]
+  }
+ },
+ {
+  "package": "lite-music",
+  "name": {
+   "en": "Music",
+   "it": "Musica",
+   "es": "Música",
+   "fr": "Musique"
+  },
+  "version": "0.3.2",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "Uses the Lite UI library shared by all apps: a smaller download."
+   ],
+   "it": [
+    "Usa la libreria Lite UI comune a tutte le app: un download più piccolo."
+   ]
+  }
+ },
+ {
+  "package": "lite-music",
+  "name": {
+   "en": "Music",
+   "it": "Musica",
+   "es": "Música",
+   "fr": "Musique"
+  },
+  "version": "0.3.1",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "The file chooser shows thumbnails of pictures and PDFs, and a preview of the selected file.",
+    "On touch screens: tap, long press for the menu, and scrolling with a finger."
+   ],
+   "it": [
+    "La scelta dei file mostra le miniature di immagini e PDF e un'anteprima del file selezionato.",
+    "Sugli schermi touch: tocco, pressione lunga per il menu e scorrimento col dito."
+   ]
+  }
+ },
+ {
+  "package": "lite-notes",
+  "name": {
+   "en": "Notes",
+   "it": "Note",
+   "es": "Notas",
+   "fr": "Notes"
+  },
+  "version": "0.2.6",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "Uses the Lite UI library shared by all apps: a smaller download."
+   ],
+   "it": [
+    "Usa la libreria Lite UI comune a tutte le app: un download più piccolo."
+   ]
+  }
+ },
+ {
+  "package": "lite-notes",
+  "name": {
+   "en": "Notes",
+   "it": "Note",
+   "es": "Notas",
+   "fr": "Notes"
+  },
+  "version": "0.2.5",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "The file chooser shows thumbnails of pictures and PDFs, and a preview of the selected file.",
+    "On touch screens: tap, long press for the menu, and scrolling with a finger."
+   ],
+   "it": [
+    "La scelta dei file mostra le miniature di immagini e PDF e un'anteprima del file selezionato.",
+    "Sugli schermi touch: tocco, pressione lunga per il menu e scorrimento col dito."
+   ]
+  }
+ },
+ {
+  "package": "lite-notifications",
+  "name": {
+   "en": "Notifications",
+   "it": "Notifiche",
+   "es": "Notificaciones",
+   "fr": "Notifications"
+  },
+  "version": "0.1.8",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "Uses the Lite UI library shared by all apps: a smaller download."
+   ],
+   "it": [
+    "Usa la libreria Lite UI comune a tutte le app: un download più piccolo."
+   ]
+  }
+ },
+ {
+  "package": "lite-notifications",
+  "name": {
+   "en": "Notifications",
+   "it": "Notifiche",
+   "es": "Notificaciones",
+   "fr": "Notifications"
+  },
+  "version": "0.1.7",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "The updates notification follows what gets installed, also from a terminal."
+   ],
+   "it": [
+    "L'avviso degli aggiornamenti segue ciò che viene installato, anche da terminale."
+   ]
+  }
+ },
+ {
+  "package": "lite-overview",
+  "name": {
+   "en": "Overview",
+   "it": "Panoramica",
+   "es": "Vista general",
+   "fr": "Vue d’ensemble"
+  },
+  "version": "0.1.3",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "Uses the Lite UI library shared by all apps: a smaller download."
+   ],
+   "it": [
+    "Usa la libreria Lite UI comune a tutte le app: un download più piccolo."
+   ]
+  }
+ },
+ {
+  "package": "lite-pdf",
+  "name": {
+   "en": "PDF"
+  },
+  "version": "0.5.2",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "Pages are drawn in the right place while you scroll past their top.",
+    "Scrolling a document uses less processor.",
+    "Uses the Lite UI library shared by all apps: a smaller download."
+   ],
+   "it": [
+    "Le pagine sono disegnate al posto giusto quando si scorre oltre il loro inizio.",
+    "Lo scorrimento di un documento usa meno il processore.",
+    "Usa la libreria Lite UI comune a tutte le app: un download più piccolo."
+   ]
+  }
+ },
+ {
+  "package": "lite-pdf",
+  "name": {
+   "en": "PDF"
+  },
+  "version": "0.5.1",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "The file chooser shows thumbnails of pictures and PDFs, and a preview of the selected file.",
+    "On touch screens: tap, long press for the menu, and scrolling with a finger."
+   ],
+   "it": [
+    "La scelta dei file mostra le miniature di immagini e PDF e un'anteprima del file selezionato.",
+    "Sugli schermi touch: tocco, pressione lunga per il menu e scorrimento col dito."
+   ]
+  }
+ },
+ {
+  "package": "lite-photos",
+  "name": {
+   "en": "Photos",
+   "it": "Foto",
+   "es": "Fotos"
+  },
+  "version": "0.3.4",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "Uses the Lite UI library shared by all apps: a smaller download."
+   ],
+   "it": [
+    "Usa la libreria Lite UI comune a tutte le app: un download più piccolo."
+   ]
+  }
+ },
+ {
+  "package": "lite-photos",
+  "name": {
+   "en": "Photos",
+   "it": "Foto",
+   "es": "Fotos"
+  },
+  "version": "0.3.3",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "The file chooser shows thumbnails of pictures and PDFs, and a preview of the selected file.",
+    "On touch screens: tap, long press for the menu, and scrolling with a finger."
+   ],
+   "it": [
+    "La scelta dei file mostra le miniature di immagini e PDF e un'anteprima del file selezionato.",
+    "Sugli schermi touch: tocco, pressione lunga per il menu e scorrimento col dito."
+   ]
+  }
+ },
+ {
+  "package": "lite-polkit-agent",
+  "name": {
+   "en": "Password request",
+   "it": "Richiesta della password",
+   "es": "Petición de contraseña",
+   "fr": "Demande de mot de passe"
+  },
+  "version": "0.2.0",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "Uses the Lite UI library shared by all apps: a smaller download."
+   ],
+   "it": [
+    "Usa la libreria Lite UI comune a tutte le app: un download più piccolo."
+   ]
+  }
+ },
+ {
+  "package": "lite-power",
+  "name": {
+   "en": "Power menu",
+   "it": "Menu di spegnimento",
+   "es": "Menú de apagado",
+   "fr": "Menu d’arrêt"
+  },
+  "version": "0.2.1",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "Uses the Lite UI library shared by all apps: a smaller download."
+   ],
+   "it": [
+    "Usa la libreria Lite UI comune a tutte le app: un download più piccolo."
+   ]
+  }
+ },
+ {
+  "package": "lite-quick",
+  "name": {
+   "en": "Quick menus",
+   "it": "Menu rapidi",
+   "es": "Menús rápidos",
+   "fr": "Menus rapides"
+  },
+  "version": "0.2.1",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "Uses the Lite UI library shared by all apps: a smaller download."
+   ],
+   "it": [
+    "Usa la libreria Lite UI comune a tutte le app: un download più piccolo."
+   ]
+  }
+ },
+ {
+  "package": "lite-reader",
+  "name": {
+   "en": "Reader",
+   "it": "Libri",
+   "es": "Lector",
+   "fr": "Lecteur"
+  },
+  "version": "0.2.7",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "Uses the Lite UI library shared by all apps: a smaller download."
+   ],
+   "it": [
+    "Usa la libreria Lite UI comune a tutte le app: un download più piccolo."
+   ]
+  }
+ },
+ {
+  "package": "lite-reader",
+  "name": {
+   "en": "Reader",
+   "it": "Libri",
+   "es": "Lector",
+   "fr": "Lecteur"
+  },
+  "version": "0.2.6",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "The file chooser shows thumbnails of pictures and PDFs, and a preview of the selected file.",
+    "On touch screens: tap, long press for the menu, and scrolling with a finger."
+   ],
+   "it": [
+    "La scelta dei file mostra le miniature di immagini e PDF e un'anteprima del file selezionato.",
+    "Sugli schermi touch: tocco, pressione lunga per il menu e scorrimento col dito."
+   ]
+  }
+ },
+ {
+  "package": "lite-recorder",
+  "name": {
+   "en": "Recorder",
+   "it": "Registratore",
+   "es": "Grabadora",
+   "fr": "Enregistreur"
+  },
+  "version": "0.1.9",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "Uses the Lite UI library shared by all apps: a smaller download."
+   ],
+   "it": [
+    "Usa la libreria Lite UI comune a tutte le app: un download più piccolo."
+   ]
+  }
+ },
+ {
+  "package": "lite-scanprint",
+  "name": {
+   "en": "Scan & Print"
+  },
+  "version": "0.2.7",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "Uses the Lite UI library shared by all apps: a smaller download."
+   ],
+   "it": [
+    "Usa la libreria Lite UI comune a tutte le app: un download più piccolo."
+   ]
+  }
+ },
+ {
+  "package": "lite-screenshot",
+  "name": {
+   "en": "Screenshot",
+   "it": "Screenshot",
+   "es": "Captura de pantalla",
+   "fr": "Capture d'écran"
+  },
+  "version": "0.2.0",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "Uses the Lite UI library shared by all apps: a smaller download."
+   ],
+   "it": [
+    "Usa la libreria Lite UI comune a tutte le app: un download più piccolo."
+   ]
+  }
+ },
+ {
+  "package": "lite-session",
+  "name": {
+   "en": "Session",
+   "it": "Sessione",
+   "es": "Sesión",
+   "fr": "Session"
+  },
+  "version": "0.2.2",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "The desktop and the login screen start with NVIDIA's own driver too."
+   ],
+   "it": [
+    "Il desktop e la schermata di accesso partono anche con il driver originale di NVIDIA."
+   ]
+  }
+ },
+ {
+  "package": "lite-session",
+  "name": {
+   "en": "Session",
+   "it": "Sessione",
+   "es": "Sesión",
+   "fr": "Session"
+  },
+  "version": "0.2.1",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "A window takes the focus on a click, not when the pointer passes over it.",
+    "With the blur on, the desktop's menu and the bar's menus are blurred too."
+   ],
+   "it": [
+    "Una finestra prende il focus al click, non quando il puntatore ci passa sopra.",
+    "Con la sfocatura attiva sono sfocati anche il menu del desktop e quelli della barra."
+   ]
+  }
+ },
+ {
+  "package": "lite-settings",
+  "name": {
+   "en": "Settings",
+   "it": "Impostazioni"
+  },
+  "version": "0.2.3",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "The local model (Qwen4 on Strata) installs from Assistant, on any distribution with a supported Radeon and without a password.",
+    "The AI chosen while installing Lite is set up at the first sign-in: Settings opens on the Assistant and shows the downloads."
+   ],
+   "it": [
+    "Il modello locale (Qwen4 su Strata) si installa da Assistente, su qualsiasi distribuzione con una Radeon supportata e senza password.",
+    "L'AI scelta durante l'installazione di Lite viene preparata al primo accesso: le Impostazioni si aprono su Assistente e mostrano i download."
+   ]
+  }
+ },
+ {
+  "package": "lite-settings",
+  "name": {
+   "en": "Settings",
+   "it": "Impostazioni"
+  },
+  "version": "0.2.2",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "Uses the Lite UI library shared by all apps: a smaller download."
+   ],
+   "it": [
+    "Usa la libreria Lite UI comune a tutte le app: un download più piccolo."
+   ]
+  }
+ },
+ {
+  "package": "lite-settings",
+  "name": {
+   "en": "Settings",
+   "it": "Impostazioni"
+  },
+  "version": "0.2.1",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "The file chooser shows thumbnails of pictures and PDFs, and a preview of the selected file.",
+    "On touch screens: tap, long press for the menu, and scrolling with a finger."
+   ],
+   "it": [
+    "La scelta dei file mostra le miniature di immagini e PDF e un'anteprima del file selezionato.",
+    "Sugli schermi touch: tocco, pressione lunga per il menu e scorrimento col dito."
+   ]
+  }
+ },
+ {
+  "package": "lite-store",
+  "name": {
+   "en": "Store",
+   "it": "Store",
+   "es": "Tienda",
+   "fr": "Store"
+  },
+  "version": "0.2.1",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "Uses the Lite UI library shared by all apps: a smaller download."
+   ],
+   "it": [
+    "Usa la libreria Lite UI comune a tutte le app: un download più piccolo."
+   ]
+  }
+ },
+ {
+  "package": "lite-store",
+  "name": {
+   "en": "Store",
+   "it": "Store",
+   "es": "Tienda",
+   "fr": "Store"
+  },
+  "version": "0.2.0",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "The updates notification goes away, or is corrected, as soon as the updates are installed, also from a terminal.",
+    "Packages the system holds back are no longer offered as updates.",
+    "The updates page reads again what is installed when you come back to it."
+   ],
+   "it": [
+    "L'avviso degli aggiornamenti sparisce, o si corregge, appena sono installati, anche da terminale.",
+    "I pacchetti che il sistema trattiene non vengono più proposti come aggiornamenti.",
+    "La pagina degli aggiornamenti rilegge cosa è installato quando ci torni."
+   ]
+  }
+ },
+ {
+  "package": "lite-studio",
+  "name": {
+   "en": "Studio"
+  },
+  "version": "0.2.6",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "Opens on an empty project; new tracks and clips are empty.",
+    "Save, export and errors are announced; Undo and Redo are always on the bar.",
+    "Clips of a track no longer overlap; Del in the editor removes only the note.",
+    "Uses the Lite UI library shared by all apps: a smaller download."
+   ],
+   "it": [
+    "Si apre con un progetto vuoto; nuove tracce e clip sono vuote.",
+    "Salvataggio, esportazione ed errori vengono segnalati; Annulla e Ripeti sono sempre in barra.",
+    "Le clip di una traccia non si sovrappongono più; Canc nell'editor toglie solo la nota.",
+    "Usa la libreria Lite UI comune a tutte le app: un download più piccolo."
+   ]
+  }
+ },
+ {
+  "package": "lite-tasks",
+  "name": {
+   "en": "Tasks",
+   "it": "Attività",
+   "es": "Tareas",
+   "fr": "Tâches"
+  },
+  "version": "0.2.9",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "Uses the Lite UI library shared by all apps: a smaller download."
+   ],
+   "it": [
+    "Usa la libreria Lite UI comune a tutte le app: un download più piccolo."
+   ]
+  }
+ },
+ {
+  "package": "lite-terminal",
+  "name": {
+   "en": "Terminal",
+   "it": "Terminal",
+   "es": "Terminal",
+   "fr": "Terminal"
+  },
+  "version": "0.2.2",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "Uses the Lite UI library shared by all apps: a smaller download."
+   ],
+   "it": [
+    "Usa la libreria Lite UI comune a tutte le app: un download più piccolo."
+   ]
+  }
+ },
+ {
+  "package": "lite-theme",
+  "name": {
+   "en": "Theme",
+   "it": "Tema"
+  },
+  "version": "0.2.1",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "Uses the Lite UI library shared by all apps: a smaller download."
+   ],
+   "it": [
+    "Usa la libreria Lite UI comune a tutte le app: un download più piccolo."
+   ]
+  }
+ },
+ {
+  "package": "lite-traveler",
+  "name": {
+   "en": "Traveler"
+  },
+  "version": "0.2.9",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "Uses the Lite UI library shared by all apps: a smaller download."
+   ],
+   "it": [
+    "Usa la libreria Lite UI comune a tutte le app: un download più piccolo."
+   ]
+  }
+ },
+ {
+  "package": "lite-ui",
+  "name": {
+   "en": "Lite UI",
+   "it": "Lite UI",
+   "es": "Lite UI",
+   "fr": "Lite UI"
+  },
+  "version": "0.1.0",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "The library Lite's apps draw with is a package of its own: a correction to it updates this package alone.",
+    "Page views scroll by moving what is on screen, and pictures past the top are drawn in the right place."
+   ],
+   "it": [
+    "La libreria con cui le app di Lite disegnano è un pacchetto a sé: una sua correzione aggiorna solo questo.",
+    "Le viste a pagine scorrono spostando ciò che è a schermo, e le immagini oltre il bordo alto sono al posto giusto."
+   ]
+  }
+ },
+ {
+  "package": "lite-videos",
+  "name": {
+   "en": "Videos",
+   "it": "Video",
+   "es": "Vídeos",
+   "fr": "Vidéos"
+  },
+  "version": "0.2.3",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "Uses the Lite UI library shared by all apps: a smaller download."
+   ],
+   "it": [
+    "Usa la libreria Lite UI comune a tutte le app: un download più piccolo."
+   ]
+  }
+ },
+ {
+  "package": "lite-videos",
+  "name": {
+   "en": "Videos",
+   "it": "Video",
+   "es": "Vídeos",
+   "fr": "Vidéos"
+  },
+  "version": "0.2.2",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "The file chooser shows thumbnails of pictures and PDFs, and a preview of the selected file.",
+    "On touch screens: tap, long press for the menu, and scrolling with a finger."
+   ],
+   "it": [
+    "La scelta dei file mostra le miniature di immagini e PDF e un'anteprima del file selezionato.",
+    "Sugli schermi touch: tocco, pressione lunga per il menu e scorrimento col dito."
+   ]
+  }
+ },
+ {
+  "package": "lite-videos",
+  "name": {
+   "en": "Videos",
+   "it": "Video",
+   "es": "Vídeos",
+   "fr": "Vidéos"
+  },
+  "version": "0.2.1",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "In full screen the buttons of the control bar work again.",
+    "The wheel over the subtitles or speed menu scrolls the list instead of changing the volume."
+   ],
+   "it": [
+    "A schermo intero i tasti della barra di controllo funzionano di nuovo.",
+    "La rotella sul menu dei sottotitoli o della velocità scorre la lista invece di cambiare il volume."
+   ]
+  }
+ },
+ {
+  "package": "lite-videos",
+  "name": {
+   "en": "Videos",
+   "it": "Video",
+   "es": "Vídeos",
+   "fr": "Vidéos"
+  },
+  "version": "0.2.0",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "Home shows that it is loading instead of saying there is nothing to show."
+   ],
+   "it": [
+    "La Home mostra che sta caricando invece di dire che non c'è niente."
+   ]
+  }
+ },
+ {
+  "package": "lite-widgets",
+  "name": {
+   "en": "Widgets",
+   "it": "Widget",
+   "es": "Widgets",
+   "fr": "Widgets"
+  },
+  "version": "0.2.1",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "Uses the Lite UI library shared by all apps: a smaller download."
+   ],
+   "it": [
+    "Usa la libreria Lite UI comune a tutte le app: un download più piccolo."
+   ]
+  }
+ },
+ {
+  "package": "lite-word",
+  "name": {
+   "en": "Word"
+  },
+  "version": "0.2.4",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "Scrolling a document uses much less processor.",
+    "The ruler at the side measures the page you are reading.",
+    "Uses the Lite UI library shared by all apps: a smaller download."
+   ],
+   "it": [
+    "Lo scorrimento di un documento usa molto meno il processore.",
+    "Il righello a lato misura la pagina che si sta leggendo.",
+    "Usa la libreria Lite UI comune a tutte le app: un download più piccolo."
+   ]
+  }
+ },
+ {
+  "package": "lite-word",
+  "name": {
+   "en": "Word"
+  },
+  "version": "0.2.3",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "The file chooser shows thumbnails of pictures and PDFs, and a preview of the selected file.",
+    "On touch screens: tap, long press for the menu, and scrolling with a finger."
+   ],
+   "it": [
+    "La scelta dei file mostra le miniature di immagini e PDF e un'anteprima del file selezionato.",
+    "Sugli schermi touch: tocco, pressione lunga per il menu e scorrimento col dito."
+   ]
+  }
+ },
+ {
+  "package": "lite-lock",
+  "name": {
+   "en": "Lock screen",
+   "it": "Blocco schermo",
+   "es": "Pantalla de bloqueo",
+   "fr": "Écran de verrouillage"
+  },
+  "version": "0.1.3",
+  "date": "2026-12-24",
+  "changes": {
+   "en": [
+    "The lock screen shares its layout with the new login screen."
+   ],
+   "it": [
+    "La schermata di blocco condivide l'aspetto con la nuova schermata di accesso."
+   ]
+  }
+ },
+ {
+  "package": "lite-music",
+  "name": {
+   "en": "Music",
+   "it": "Musica",
+   "es": "Música",
+   "fr": "Musique"
+  },
+  "version": "0.3.0",
+  "date": "2026-12-24",
+  "changes": {
+   "en": [
+    "Home shows the track that is playing, with its picture.",
+    "Larger pictures from Audius and Jamendo."
+   ],
+   "it": [
+    "La Home mostra il brano in riproduzione, con la sua immagine.",
+    "Immagini più grandi da Audius e Jamendo."
+   ]
+  }
+ },
+ {
+  "package": "lite-studio",
+  "name": {
+   "en": "Studio"
+  },
+  "version": "0.2.5",
+  "date": "2026-12-24",
+  "changes": {
+   "en": [
+    "Automation lines from any knob with +, a cut tool, undo and redo.",
+    "Devices on audio tracks and DJ effects in the clip launcher."
+   ],
+   "it": [
+    "Linee di automazione da ogni knob con +, strumento di taglio, annulla e ripeti.",
+    "Dispositivi sulle tracce audio ed effetti da DJ nel launcher."
+   ]
+  }
+ }
+]
