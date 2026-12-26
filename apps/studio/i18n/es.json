@@ -487,5 +487,10 @@
   "lite.studio.rec.noKeyboard": "No hay ningún teclado MIDI conectado",
   "lite.studio.rec.noMicrophone": "El micrófono no funciona: {error}",
   "lite.studio.rec.recording": "Grabando",
-  "lite.studio.rec.snap": "Poner las notas en la cuadrícula"
+  "lite.studio.rec.snap": "Poner las notas en la cuadrícula",
+  "lite.studio.own.only": "Editar solo este clip",
+  "lite.studio.own.back": "Devolverle el sonido de la pista",
+  "lite.studio.own.chip": "Solo este clip",
+  "lite.studio.own.hint": "Clic: el clip vuelve a sonar como su pista",
+  "lite.studio.hideLine": "Ocultar esta línea: sigue sonando"
 }

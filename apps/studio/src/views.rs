@@ -15,6 +15,7 @@ use lite_ui::top::{self, Fill};
 use lite_ui::{dial, i18n, timeline, Text, Weight, R};
 
 use crate::params::param_label;
+use crate::paint::device;
 use crate::ui::*;
 use lite_studio_core::dj::{self, Key as Dj};
 use crate::{Ask, Drag, Body, Entry, Page, Pane, Preview, Sel, Studio, Tab, BAR, BODIES, FOOTER, PAGES, TABS, V};
@@ -23,6 +24,8 @@ use crate::{Ask, Drag, Body, Entry, Page, Pane, Preview, Sel, Studio, Tab, BAR, 
 pub const HEAD_W: f32 = 176.0;
 pub const LANE_H: f32 = 52.0;
 pub const AUTO_H: f32 = 64.0;
+/// A clip with a sound of its own.
+pub const OWN: &str = "ui/unlink";
 /// The launcher's cells.
 pub const CELL_W: f32 = 128.0;
 pub const CELL_H: f32 = 44.0;
@@ -72,20 +75,6 @@ fn add_track(b: &mut Build, y: f32, hw: f32) {
 /// Labels written "+ Something" for the web's plus: the icon says it here.
 pub fn bare(s: &str) -> &str {
     s.trim_start_matches('+').trim_start()
-}
-
-/// The group a device card belongs to, for its color.
-fn device_color(group: &str) -> u32 {
-    match group {
-        "Oscillator" | "Sampler" => 1,
-        "Filter" | "filter" | "eq" => 4,
-        "Envelope" => 3,
-        "LFO" | "chorus" | "phaser" => 6,
-        "Drum" | "Drive" | "distortion" | "bitcrush" => 0,
-        "delay" | "reverb" => 5,
-        "compressor" => 2,
-        _ => 7,
-    }
 }
 
 /// Knobs with names chosen apart (lists), then the knobs, in rows.
@@ -302,13 +291,21 @@ impl Studio {
 
     /* ── arranger ── */
 
-    fn auto_lanes(&self, t: usize) -> usize {
+    pub fn auto_lanes(&self, t: usize) -> usize {
         let tr = &self.arr.tracks[t];
-        if self.auto_open.contains(&tr.id) {
-            tr.automation.lanes.len().max(1)
+        let shown = tr.automation.lanes.iter().filter(|l| !l.hidden).count();
+        // A track without lines can be opened for its first.
+        if self.auto_open.contains(&tr.id) && tr.automation.lanes.is_empty() {
+            shown.max(1)
         } else {
-            0
+            shown
         }
+    }
+
+    /// The top of a line's lane, under its track and the lines before it.
+    pub fn auto_y(&self, t: usize, lane: usize) -> f32 {
+        let above = self.arr.tracks[t].automation.lanes.iter().take(lane).filter(|l| !l.hidden).count();
+        self.lane_y(t) + LANE_H + above as f32 * AUTO_H
     }
 
     /// The top of a track's lane in the arranger's content.
@@ -361,22 +358,28 @@ impl Studio {
             b.letter(x + gap * 2.0, by, Hit::Arm(tn), "R", self.armed().is_some_and(|a| a.0 == t), false);
             // "+" gives the track a line; the eye hides and shows its lines,
             // with a dot while there are some out of sight.
-            let shown = self.auto_open.contains(&tr.id);
+            let shown = self.auto_lanes(t) > 0;
             b.icon((x + gap * 3.0, by, 20.0, 20.0), Hit::Connect(tn), "ui/plus", self.connect == Some(t));
             b.icon((x + gap * 4.0, by, 20.0, 20.0), Hit::AutoOpen(tn), "ui/eye", shown);
-            if !shown && !tr.automation.lanes.is_empty() {
+            if tr.automation.lanes.iter().any(|l| l.hidden) {
                 b.add((x + gap * 4.0 + 17.0, by, 5.0, 5.0), None, Kind::Dot(tr.color));
             }
             if !self.compact() {
                 b.add((131.0, by + 8.0, hw - 141.0, 5.0), None, Kind::Meter(M::Track(tn)));
             }
-            for l in 0..self.auto_lanes(t) {
-                let (ay, ln) = (y + LANE_H + l as f32 * AUTO_H, l as u8);
+            let count = if self.auto_lanes(t) == 0 { 0 } else { tr.automation.lanes.len().max(1) };
+            for l in 0..count {
+                if tr.automation.lanes.get(l).is_some_and(|l| l.hidden) {
+                    continue;
+                }
+                let (ay, ln) = (self.auto_y(t, l), l as u8);
                 let has = l < tr.automation.lanes.len();
                 b.zone(Zone::Left).select((12.0, ay + 5.0, hw - if self.compact() { 20.0 } else { 82.0 }, 28.0), S::Lane(tn, ln), self.select_label(S::Lane(tn, ln)));
                 if !self.compact() {
                     let mut x = hw - 68.0;
-                    if l == 0 {
+                    if has {
+                        b.icon((x, ay + 9.0, 20.0, 20.0), Hit::AutoHide(tn, ln), "ui/eye", true);
+                    } else {
                         b.icon((x, ay + 9.0, 20.0, 20.0), Hit::AutoAdd(tn), "ui/plus", false);
                     }
                     x += 21.0;
@@ -767,6 +770,12 @@ impl Studio {
             x += w + 4.0;
         }
         b.icon((x, 4.0, 28.0, 28.0), Hit::AddVoice, "ui/plus", false);
+        if p.own_sound {
+            // These knobs turn in this clip alone: a click ends it.
+            let label = t("lite.studio.own.chip");
+            let w = self.text.borrow().width(label, 13.0, Weight::Medium) + 46.0;
+            b.add((x + 40.0, 4.0, w, 28.0), Some(Hit::Rejoin), Kind::Button { label: label.into(), icon: Some(OWN), kind: ButtonKind::Secondary, on: true });
+        }
     }
 
     /// While a line waits for its knob: what to do, a list by name, a way out.
@@ -990,7 +999,7 @@ impl Studio {
             let lists: Vec<S> = lists.iter().map(|d| S::Named(P::TrackFx(n, i, d.key))).collect();
             let knobs: Vec<P> = knobs.iter().map(|d| P::TrackFx(n, i, d.key)).collect();
             let tools = [(Hit::InsertRemove(Owner::Track(n), i), "ui/close", false), (Hit::InsertPower(Owner::Track(n), i), "ui/power", !e.bypass)];
-            x += self.card(b, x, h, fx::label(&e.kind), tr.color, e.bypass, &tools, &lists, &knobs) + gap;
+            x += self.card(b, x, h, fx::label(&e.kind), device(&e.kind), e.bypass, &tools, &lists, &knobs) + gap;
         }
         if tr.fx.len() < edit::MAX_FX {
             b.select((x, h / 2.0 - 15.0, 140.0, 30.0), S::AddTrackFx(n), bare(&self.select_label(S::AddTrackFx(n))));
@@ -1055,7 +1064,7 @@ impl Studio {
             let of = |named: bool| defs.iter().filter(move |d| d.group == g && d.choices.is_empty() != named);
             let lists: Vec<S> = of(true).map(|d| S::Named(P::Synth(d.key))).collect();
             let knobs: Vec<P> = of(false).map(|d| P::Synth(d.key)).collect();
-            x += self.card(&mut b, x, h, g, device_color(g), false, &[], &lists, &knobs) + gap;
+            x += self.card(&mut b, x, h, g, device(g), false, &[], &lists, &knobs) + gap;
         }
         for (i, e) in v.fx.iter().enumerate() {
             let n = i as u8;
@@ -1063,7 +1072,7 @@ impl Studio {
             let lists: Vec<S> = lists.iter().map(|d| S::Named(P::VFx(n, d.key))).collect();
             let knobs: Vec<P> = knobs.iter().map(|d| P::VFx(n, d.key)).collect();
             let tools = [(Hit::FxRemove(n), "ui/close", false), (Hit::FxPower(n), "ui/power", !e.bypass)];
-            x += self.card(&mut b, x, h, fx::label(&e.kind), device_color(&e.kind), e.bypass, &tools, &lists, &knobs) + gap;
+            x += self.card(&mut b, x, h, fx::label(&e.kind), device(&e.kind), e.bypass, &tools, &lists, &knobs) + gap;
         }
         if v.fx.len() < edit::MAX_FX {
             b.select((x, h / 2.0 - 15.0, 140.0, 30.0), S::AddFx, bare(&self.select_label(S::AddFx)));
@@ -1079,7 +1088,7 @@ impl Studio {
         // Eight macros, each with the knobs it drives under it.
         let mw = 156.0;
         let w = mw * 8.0 + 12.0;
-        b.add((x, 6.0, w, h - 12.0), None, Kind::Card { dot: Some(6), faded: false });
+        b.add((x, 6.0, w, h - 12.0), None, Kind::Card { dot: Some(device("macro")), faded: false });
         b.text((x + 22.0, 8.0, 200.0, 22.0), t("plugin.studio.device.macros"), 12.5, Tone::Fg, At::Left);
         for m in 0..8u8 {
             let mx = x + 8.0 + m as f32 * mw;
@@ -1249,7 +1258,7 @@ impl Studio {
             (t("plugin.studio.mixer.delayReturn"), &["feedback", "damp", "ping_pong"][..], P::DelayLevel, M::Delay, false),
         ] {
             let w = 162.0;
-            strip(&mut b, x, w, Some(5), false);
+            strip(&mut b, x, w, Some(device(if hit { "reverb" } else { "delay" })), false);
             b.text((x + 22.0, 8.0, w - 30.0, 22.0), title, 12.5, Tone::Fg, At::Left);
             let mut y = fy - 2.0;
             if !hit {
@@ -1499,6 +1508,8 @@ impl Studio {
             Hit::Detail => "plugin.studio.panel.pages",
             Hit::Connect(_) | Hit::AutoAdd(_) => "lite.studio.connect",
             Hit::AutoOpen(_) => "lite.studio.lines",
+            Hit::AutoHide(..) => "lite.studio.hideLine",
+            Hit::Rejoin => "lite.studio.own.hint",
             Hit::Cut => "lite.studio.cut",
             Hit::Song(h) => return self.song_name(h).to_string(),
             _ => return self.actions().iter().find(|a| a.id == h).map(|a| a.label.to_string()).unwrap_or_default(),

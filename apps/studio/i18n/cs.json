@@ -489,5 +489,10 @@
   "lite.studio.rec.noKeyboard": "Není připojena žádná klaviatura MIDI",
   "lite.studio.rec.noMicrophone": "Mikrofon nefunguje: {error}",
   "lite.studio.rec.recording": "Nahrávání",
-  "lite.studio.rec.snap": "Zarovnat noty na mřížku"
+  "lite.studio.rec.snap": "Zarovnat noty na mřížku",
+  "lite.studio.own.only": "Upravovat jen tento klip",
+  "lite.studio.own.back": "Vrátit mu zvuk stopy",
+  "lite.studio.own.chip": "Jen tento klip",
+  "lite.studio.own.hint": "Kliknutí: klip bude znít zase jako stopa",
+  "lite.studio.hideLine": "Skrýt tuto linku: hraje dál"
 }

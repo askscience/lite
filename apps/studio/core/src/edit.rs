@@ -134,7 +134,7 @@ pub fn audition(p: &TrackConfig, v: &VoiceConfig, degree: i32, octave: i32, pad:
     } else {
         one.rhythm = "x...".into();
     }
-    TrackConfig { title: "audition".into(), bpm: p.bpm, steps: 4, swing: 0.0, tuning: p.tuning.clone(), ref_hz: p.ref_hz, voices: vec![one], fx: Default::default() }
+    TrackConfig { title: "audition".into(), bpm: p.bpm, steps: 4, swing: 0.0, tuning: p.tuning.clone(), ref_hz: p.ref_hz, voices: vec![one], fx: Default::default(), own_sound: false }
 }
 
 const NOTE_NAMES: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
@@ -470,9 +470,10 @@ pub fn emptied(mut p: TrackConfig) -> TrackConfig {
 /// none left the one its name says, with nothing written.
 pub fn track_pattern(a: &Arrangement, track: usize) -> Option<TrackConfig> {
     let t = a.tracks.get(track).filter(|t| t.kind != "audio")?;
-    let last = a.clips.iter().filter(|c| c.track == t.id && c.audio.is_none()).max_by(|x, y| x.start.total_cmp(&y.start));
+    // One with a sound of its own only when there is no other.
+    let last = a.clips.iter().filter(|c| c.track == t.id && c.audio.is_none()).max_by(|x, y| y.pattern.own_sound.cmp(&x.pattern.own_sound).then(x.start.total_cmp(&y.start)));
     if let Some(c) = last {
-        return Some(emptied(c.pattern.clone()));
+        return Some(TrackConfig { own_sound: false, ..emptied(c.pattern.clone()) });
     }
     let named = t.name.to_lowercase();
     Some(emptied(match KINDS.iter().find(|k| named.starts_with(**k)) {
@@ -756,7 +757,7 @@ pub fn base_value(a: &Arrangement, track: usize, path: &str) -> f64 {
 pub fn lane_for<'a>(t: &'a mut ArrangementTrack, path: &str) -> &'a mut AutomationLane {
     let lanes = &mut t.automation.lanes;
     let i = lanes.iter().position(|l| l.param == path).unwrap_or_else(|| {
-        lanes.push(AutomationLane { param: path.into(), points: Vec::new() });
+        lanes.push(AutomationLane { param: path.into(), ..AutomationLane::default() });
         lanes.len() - 1
     });
     &mut lanes[i]
@@ -829,6 +830,12 @@ impl Launcher {
 
     pub fn clip_mut(&mut self, track: usize, scene: usize) -> Option<&mut TrackConfig> {
         self.clips.get_mut(&self.tracks.get(track)?.id)?.get_mut(&scene)
+    }
+
+    /// The track's other clips.
+    pub fn others(&mut self, track: usize, scene: usize) -> impl Iterator<Item = &mut TrackConfig> {
+        let row = self.tracks.get(track).and_then(|t| self.clips.get_mut(&t.id));
+        row.into_iter().flatten().filter(move |(s, _)| **s != scene).map(|(_, p)| p)
     }
 
     pub fn set(&mut self, track: usize, scene: usize, p: Option<TrackConfig>) {

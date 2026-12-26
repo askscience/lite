@@ -485,5 +485,10 @@
   "lite.studio.rec.noKeyboard": "Er is geen MIDI-keyboard aangesloten",
   "lite.studio.rec.noMicrophone": "De microfoon werkt niet: {error}",
   "lite.studio.rec.recording": "Opname",
-  "lite.studio.rec.snap": "Noten op het raster zetten"
+  "lite.studio.rec.snap": "Noten op het raster zetten",
+  "lite.studio.own.only": "Alleen deze clip bewerken",
+  "lite.studio.own.back": "Weer het geluid van het spoor geven",
+  "lite.studio.own.chip": "Alleen deze clip",
+  "lite.studio.own.hint": "Klik: de clip klinkt weer als zijn spoor",
+  "lite.studio.hideLine": "Deze lijn verbergen: ze blijft spelen"
 }

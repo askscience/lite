@@ -321,6 +321,13 @@ pub struct TrackConfig {
     pub voices: Vec<VoiceConfig>,
     /// Master FX / loudness parameters, keyed by name.
     pub fx: HashMap<String, f64>,
+    /// The clip does not follow the sound of its track (`share.rs`).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub own_sound: bool,
+}
+
+fn is_false(b: &bool) -> bool {
+    !b
 }
 
 impl Default for TrackConfig {
@@ -334,6 +341,7 @@ impl Default for TrackConfig {
             ref_hz: 440.0,
             voices: default_kit(),
             fx: HashMap::new(),
+            own_sound: false,
         }
     }
 }
@@ -1658,6 +1666,9 @@ pub struct AutomationLane {
     pub param: String,
     #[serde(default)]
     pub points: Vec<AutomationPoint>,
+    /// Out of sight in the arranger; it plays all the same.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub hidden: bool,
 }
 
 /// Automation lanes for a track.

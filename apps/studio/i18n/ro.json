@@ -487,5 +487,10 @@
   "lite.studio.rec.noKeyboard": "Nu este conectată nicio claviatură MIDI",
   "lite.studio.rec.noMicrophone": "Microfonul nu funcționează: {error}",
   "lite.studio.rec.recording": "Se înregistrează",
-  "lite.studio.rec.snap": "Aliniază notele la grilă"
+  "lite.studio.rec.snap": "Aliniază notele la grilă",
+  "lite.studio.own.only": "Editează doar acest clip",
+  "lite.studio.own.back": "Redă-i sunetul pistei",
+  "lite.studio.own.chip": "Doar acest clip",
+  "lite.studio.own.hint": "Clic: clipul sună din nou ca pista",
+  "lite.studio.hideLine": "Ascunde această linie: continuă să cânte"
 }

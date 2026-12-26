@@ -32,6 +32,53 @@ pub fn track_color(i: u32) -> Color {
     rgba(r, g, b, 1.0)
 }
 
+/// The colors of what makes a sound, from [`DEVICE`] up: one for each effect
+/// and each part of an instrument, the same wherever its knobs are.
+pub const DEVICE: u32 = 1000;
+
+/// A device's color by the name of its effect or group of knobs.
+pub fn device(name: &str) -> u32 {
+    DEVICE + match name {
+        "Filter" | "filter" => 0,
+        "eq" => 1,
+        "Drum" | "Drive" | "distortion" => 2,
+        "bitcrush" => 3,
+        "compressor" => 4,
+        "delay" => 5,
+        "reverb" => 6,
+        "chorus" => 7,
+        "phaser" => 8,
+        "Oscillator" | "Sampler" => 9,
+        "Envelope" => 10,
+        "LFO" => 11,
+        "macro" => 12,
+        _ => 13,
+    }
+}
+
+/// A card's dot: a track's color or a device's.
+pub fn dot_color(i: u32) -> Color {
+    const C: [(u8, u8, u8); 14] = [
+        (87, 200, 245),
+        (64, 214, 190),
+        (255, 93, 93),
+        (255, 134, 72),
+        (240, 205, 60),
+        (110, 150, 255),
+        (176, 128, 255),
+        (255, 130, 205),
+        (96, 214, 120),
+        (255, 180, 84),
+        (176, 220, 84),
+        (226, 116, 240),
+        (150, 160, 255),
+        (165, 172, 190),
+    ];
+    let Some(n) = i.checked_sub(DEVICE) else { return track_color(i) };
+    let (r, g, b) = C[n as usize % C.len()];
+    rgba(r, g, b, 1.0)
+}
+
 fn tone(t: Tone) -> Color {
     theme::current().color(match t {
         Tone::Fg => "palette.text",
@@ -313,11 +360,8 @@ impl Studio {
                 if matches!(&self.drag, Some(Drag::Knob { hit, .. }) if *hit == Hit::Knob(*p)) {
                     d.press(0.0);
                 }
-                if *small {
-                    dial::paint_sized(cv, text, r, SMALL, &d, &spec.label, &number(v), hover);
-                } else {
-                    dial::paint(cv, text, r, &d, &spec.label, &number(v), hover);
-                }
+                let c = self.knob_color(*p).map(dot_color);
+                dial::paint_colored(cv, text, r, if *small { SMALL } else { dial::KNOB }, &d, &spec.label, &number(v), hover, c);
             }
             Kind::Fader { p, meter } => fader::paint(cv, text, r, self.value(*p) as f32, Some(self.meter(*meter)), hover),
             Kind::Meter(m) => fader::paint_meter(cv, r, self.meter(*m), false),
@@ -346,7 +390,7 @@ impl Studio {
             Kind::Card { dot, faded } => {
                 fill_rrect(cv, r.0, r.1, r.2, r.3, 10.0, fade(fg, if *faded { 0.025 } else { 0.05 }));
                 if let Some(d) = dot {
-                    fill_circle(cv, r.0 + 12.0, r.1 + 13.0, 4.0, fade(track_color(*d), if *faded { 0.35 } else { 1.0 }));
+                    fill_circle(cv, r.0 + 12.0, r.1 + 13.0, 4.0, fade(dot_color(*d), if *faded { 0.35 } else { 1.0 }));
                 }
             }
             Kind::Chip { label, on, dot } => {
@@ -614,11 +658,15 @@ impl Studio {
             Some(a) => &a.src,
             None => &c.pattern.title,
         };
+        let own = c.audio.is_none() && c.pattern.own_sound && r.2 > 30.0;
+        if own {
+            icon::draw(cv, crate::views::OWN, r.0 + r.2 - 10.0, r.1 + 8.0, 11.0, fg);
+        }
         if r.2 > 24.0 {
             // The name stays in sight while a long clip scrolls under.
             let left = self.view(V::Arr).sx.offset() + 6.0;
             let x = if left + 60.0 < r.0 + r.2 { left.max(r.0 + 6.0) } else { r.0 + 6.0 };
-            let end = text.draw_fit(cv, name, x, r.1 + 11.0, 10.5, Weight::Medium, fade(fg, if open { 1.0 } else { 0.5 }), r.0 + r.2 - x - 6.0);
+            let end = text.draw_fit(cv, name, x, r.1 + 11.0, 10.5, Weight::Medium, fade(fg, if open { 1.0 } else { 0.5 }), r.0 + r.2 - x - if own { 20.0 } else { 6.0 });
             if c.gain_db.abs() > 0.05 && end + 50.0 < r.0 + r.2 {
                 text.draw(cv, &format!("{:+.1} dB", c.gain_db), end + 6.0, r.1 + 11.0, 9.5, Weight::Regular, th.color("palette.muted"));
             }
@@ -685,7 +733,10 @@ impl Studio {
         let color = track_color(self.lch.tracks[t].color);
         let k = if playing { 0.45 } else if queued { 0.32 } else { 0.18 };
         fill_rrect(cv, r.0, r.1, r.2, r.3, 7.0, mix(th.color("palette.panel"), color, k + 0.06 * hover));
-        text.draw_fit(cv, &p.title, r.0 + 34.0, r.1 + r.3 / 2.0 + 4.5, 12.5, Weight::Medium, fg, r.2 - 42.0);
+        text.draw_fit(cv, &p.title, r.0 + 34.0, r.1 + r.3 / 2.0 + 4.5, 12.5, Weight::Medium, fg, r.2 - if p.own_sound { 58.0 } else { 42.0 });
+        if p.own_sound {
+            icon::draw(cv, crate::views::OWN, r.0 + r.2 - 13.0, r.1 + r.3 / 2.0, 13.0, fg);
+        }
         if queued || st.stopping && playing {
             fill_rrect(cv, r.0 + 8.0, r.1 + r.3 - 4.0, r.2 - 16.0, 2.0, 1.0, th.color("palette.accent"));
         }

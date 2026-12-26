@@ -491,5 +491,10 @@
   "lite.studio.rec.noKeyboard": "Níl aon mhéarchlár MIDI ceangailte",
   "lite.studio.rec.noMicrophone": "Níl an micreafón ag obair: {error}",
   "lite.studio.rec.recording": "Ag taifeadadh",
-  "lite.studio.rec.snap": "Cuir na nótaí ar an ngreille"
+  "lite.studio.rec.snap": "Cuir na nótaí ar an ngreille",
+  "lite.studio.own.only": "Cuir an gearrthóg seo amháin in eagar",
+  "lite.studio.own.back": "Tabhair fuaim an riain ar ais di",
+  "lite.studio.own.chip": "An ghearrthóg seo amháin",
+  "lite.studio.own.hint": "Cliceáil: beidh fuaim an riain ag an ngearrthóg arís",
+  "lite.studio.hideLine": "Folaigh an líne seo: leanann sí ag seinm"
 }

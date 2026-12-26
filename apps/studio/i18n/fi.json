@@ -485,5 +485,10 @@
   "lite.studio.rec.noKeyboard": "MIDI-koskettimistoa ei ole kytketty",
   "lite.studio.rec.noMicrophone": "Mikrofoni ei toimi: {error}",
   "lite.studio.rec.recording": "Äänitetään",
-  "lite.studio.rec.snap": "Kohdista nuotit ruudukkoon"
+  "lite.studio.rec.snap": "Kohdista nuotit ruudukkoon",
+  "lite.studio.own.only": "Muokkaa vain tätä leikettä",
+  "lite.studio.own.back": "Palauta raidan ääni",
+  "lite.studio.own.chip": "Vain tämä leike",
+  "lite.studio.own.hint": "Napsauta: leike kuulostaa taas raidaltaan",
+  "lite.studio.hideLine": "Piilota tämä viiva: se vaikuttaa edelleen"
 }

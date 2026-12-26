@@ -485,5 +485,10 @@
   "lite.studio.rec.noKeyboard": "MIDI-klaviatuuri pole ühendatud",
   "lite.studio.rec.noMicrophone": "Mikrofon ei tööta: {error}",
   "lite.studio.rec.recording": "Salvestamine",
-  "lite.studio.rec.snap": "Vii noodid ruudustikule"
+  "lite.studio.rec.snap": "Vii noodid ruudustikule",
+  "lite.studio.own.only": "Muuda ainult seda klippi",
+  "lite.studio.own.back": "Anna talle raja heli tagasi",
+  "lite.studio.own.chip": "Ainult see klipp",
+  "lite.studio.own.hint": "Klõps: klipp kõlab jälle nagu rada",
+  "lite.studio.hideLine": "Peida see joon: see mängib edasi"
 }

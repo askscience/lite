@@ -9,7 +9,7 @@ use lite_studio_core::edit::{self, Launcher};
 use lite_studio_core::engine::{self, EffectConfig, MacroAssignment, MacroConfig, TrackConfig, VoiceConfig};
 use lite_studio_core::live::Deck;
 use lite_studio_core::rt::{Event as PlayerEvent, LaunchState};
-use lite_studio_core::store;
+use lite_studio_core::{share, store};
 use lite_ui::app::Cx;
 use lite_ui::dialog::{Confirm, Prompt};
 use lite_ui::fader::Meter;
@@ -323,7 +323,7 @@ impl Studio {
         self.shown.head = None;
         self.shown.time.clear();
         self.sketches.borrow_mut().clear();
-        self.auto_open = self.arr.tracks.iter().filter(|t| t.automation.lanes.iter().any(|l| !l.points.is_empty())).map(|t| t.id.clone()).collect();
+        self.auto_open.clear();
         self.check_selection();
         self.edited();
         self.history.reset(&self.arr, &self.lch);
@@ -936,7 +936,7 @@ impl Studio {
     pub fn connect_to(&mut self, t: usize, path: &str) {
         let Some(tr) = self.arr.tracks.get_mut(t) else { return };
         edit::lane_for(tr, path);
-        self.auto_open.insert(tr.id.clone());
+        tr.automation.lanes.iter_mut().filter(|l| l.param == path).for_each(|l| l.hidden = false);
         self.connect = None;
     }
 
@@ -1019,6 +1019,25 @@ impl Studio {
             }
             Err(e) => self.say(cx, e.to_string(), true),
         }
+    }
+
+    /// The selected clip sounds like the others of its track again.
+    pub fn rejoin(&mut self, cx: &mut Cx<Self>) {
+        let mut from = None;
+        self.each_follower(|to| {
+            for p in to {
+                if from.is_none() && !p.own_sound {
+                    from = Some(p.clone());
+                }
+            }
+        });
+        if let Some(p) = self.pattern_mut() {
+            match from {
+                Some(from) => share::rejoin(&from, p),
+                None => p.own_sound = false,
+            }
+        }
+        self.changed(cx);
     }
 
     fn apply_builder(&mut self, cx: &mut Cx<Self>) {
@@ -1586,7 +1605,13 @@ impl Studio {
             Hit::Mute(t) => self.mute(cx, t as usize),
             Hit::Solo(t) => self.solo(cx, t as usize),
             Hit::AutoOpen(t) => {
-                let Some(id) = self.arr.tracks.get(t as usize).map(|t| t.id.clone()) else { return };
+                let any = self.auto_lanes(t as usize) > 0;
+                let Some(tr) = self.arr.tracks.get_mut(t as usize) else { return };
+                if !tr.automation.lanes.is_empty() {
+                    tr.automation.lanes.iter_mut().for_each(|l| l.hidden = any);
+                    return self.changed(cx);
+                }
+                let id = tr.id.clone();
                 if !self.auto_open.remove(&id) {
                     self.auto_open.insert(id);
                 }
@@ -1626,6 +1651,13 @@ impl Studio {
             }
             Hit::AddTrack => self.open_browser(cx, Tab::Instruments, Browse::AddTrack),
             Hit::AutoAdd(t) => self.start_connect(cx, t as usize),
+            Hit::Rejoin => self.rejoin(cx),
+            Hit::AutoHide(t, l) => {
+                if let Some(l) = self.arr.tracks[t as usize].automation.lanes.get_mut(l as usize) {
+                    l.hidden = true;
+                }
+                self.changed(cx);
+            }
             Hit::AutoClear(t, l) => {
                 if let Some(l) = self.arr.tracks[t as usize].automation.lanes.get_mut(l as usize) {
                     l.points.clear();

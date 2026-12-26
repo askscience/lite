@@ -485,5 +485,10 @@
   "lite.studio.rec.noKeyboard": "Nincs MIDI-billentyűzet csatlakoztatva",
   "lite.studio.rec.noMicrophone": "A mikrofon nem működik: {error}",
   "lite.studio.rec.recording": "Felvétel folyamatban",
-  "lite.studio.rec.snap": "Hangok igazítása a rácshoz"
+  "lite.studio.rec.snap": "Hangok igazítása a rácshoz",
+  "lite.studio.own.only": "Csak ennek a klipnek a szerkesztése",
+  "lite.studio.own.back": "A sáv hangjának visszaadása",
+  "lite.studio.own.chip": "Csak ez a klip",
+  "lite.studio.own.hint": "Kattintás: a klip újra úgy szól, mint a sávja",
+  "lite.studio.hideLine": "Vonal elrejtése: tovább működik"
 }

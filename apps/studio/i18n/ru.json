@@ -489,5 +489,10 @@
   "lite.studio.rec.noKeyboard": "MIDI-клавиатура не подключена",
   "lite.studio.rec.noMicrophone": "Микрофон не работает: {error}",
   "lite.studio.rec.recording": "Идёт запись",
-  "lite.studio.rec.snap": "Выровнять ноты по сетке"
+  "lite.studio.rec.snap": "Выровнять ноты по сетке",
+  "lite.studio.own.only": "Изменять только этот клип",
+  "lite.studio.own.back": "Вернуть ему звук дорожки",
+  "lite.studio.own.chip": "Только этот клип",
+  "lite.studio.own.hint": "Щелчок: клип снова звучит как дорожка",
+  "lite.studio.hideLine": "Скрыть эту линию: она продолжает действовать"
 }

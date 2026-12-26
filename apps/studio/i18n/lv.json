@@ -487,5 +487,10 @@
   "lite.studio.rec.noKeyboard": "Nav pievienota neviena MIDI klaviatūra",
   "lite.studio.rec.noMicrophone": "Mikrofons nedarbojas: {error}",
   "lite.studio.rec.recording": "Notiek ierakstīšana",
-  "lite.studio.rec.snap": "Novietot notis uz režģa"
+  "lite.studio.rec.snap": "Novietot notis uz režģa",
+  "lite.studio.own.only": "Rediģēt tikai šo klipu",
+  "lite.studio.own.back": "Atdot tam celiņa skaņu",
+  "lite.studio.own.chip": "Tikai šis klips",
+  "lite.studio.own.hint": "Klikšķis: klips atkal skan kā celiņš",
+  "lite.studio.hideLine": "Paslēpt šo līniju: tā turpina skanēt"
 }

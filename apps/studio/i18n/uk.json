@@ -489,5 +489,10 @@
   "lite.studio.rec.noKeyboard": "MIDI-клавіатуру не під’єднано",
   "lite.studio.rec.noMicrophone": "Мікрофон не працює: {error}",
   "lite.studio.rec.recording": "Триває запис",
-  "lite.studio.rec.snap": "Вирівняти ноти за сіткою"
+  "lite.studio.rec.snap": "Вирівняти ноти за сіткою",
+  "lite.studio.own.only": "Змінювати лише цей кліп",
+  "lite.studio.own.back": "Повернути йому звук доріжки",
+  "lite.studio.own.chip": "Лише цей кліп",
+  "lite.studio.own.hint": "Клацання: кліп знову звучить як доріжка",
+  "lite.studio.hideLine": "Сховати цю лінію: вона й далі діє"
 }

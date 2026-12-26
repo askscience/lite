@@ -55,6 +55,7 @@ use lite_studio_core::engine::{Arrangement, ArrangementClip, EffectConfig, MidiF
 use lite_studio_core::files::{AudioInfo, Entry as AudioFile};
 use lite_studio_core::grid::{GridCable, GridModule, GridPatch};
 use lite_studio_core::rt::{Player, Tuning};
+use lite_studio_core::share;
 use lite_studio_core::store;
 use lite_studio_core::MIGRATIONS;
 use lite_ui::anim::Fades;
@@ -505,14 +506,34 @@ impl Studio {
 
     pub fn with_voice(&mut self, f: impl FnOnce(&mut VoiceConfig)) {
         let i = self.voice;
-        if let Some(v) = self.pattern_mut().and_then(|p| p.voices.get_mut(i)) {
-            f(v);
+        let Some(p) = self.pattern_mut() else { return };
+        let kinds: Vec<String> = p.voices.iter().map(|v| v.kind.clone()).collect();
+        let Some(v) = p.voices.get_mut(i) else { return };
+        let before = share::sound_of(v);
+        f(v);
+        // The other clips of the track follow, not what is written in them.
+        if !p.own_sound {
+            let after = share::sound_of(&p.voices[i]);
+            self.each_follower(|to| share::spread(&kinds, i, &before, &after, to));
+        }
+    }
+
+    /// The patterns that share the selected one's track.
+    pub fn each_follower(&mut self, f: impl FnOnce(&mut dyn Iterator<Item = &mut TrackConfig>)) {
+        match self.sel {
+            Sel::None => {}
+            Sel::Arr(i) => f(&mut share::others(&mut self.arr, i)),
+            Sel::Lch(t, s) => f(&mut self.lch.others(t, s)),
         }
     }
 
     pub fn with_pattern(&mut self, f: impl FnOnce(&mut TrackConfig)) {
-        if let Some(p) = self.pattern_mut() {
-            f(p);
+        let Some(p) = self.pattern_mut() else { return };
+        let before = p.fx.clone();
+        f(p);
+        if !p.own_sound && p.fx != before {
+            let after = p.fx.clone();
+            self.each_follower(|to| share::spread_bus(&before, &after, to));
         }
     }
 

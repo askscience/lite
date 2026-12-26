@@ -487,5 +487,10 @@
   "lite.studio.rec.noKeyboard": "Nije spojena nijedna MIDI klavijatura",
   "lite.studio.rec.noMicrophone": "Mikrofon ne radi: {error}",
   "lite.studio.rec.recording": "Snimanje",
-  "lite.studio.rec.snap": "Poravnaj note s mrežom"
+  "lite.studio.rec.snap": "Poravnaj note s mrežom",
+  "lite.studio.own.only": "Uredi samo ovaj isječak",
+  "lite.studio.own.back": "Vrati mu zvuk trake",
+  "lite.studio.own.chip": "Samo ovaj isječak",
+  "lite.studio.own.hint": "Klik: isječak opet zvuči kao traka",
+  "lite.studio.hideLine": "Sakrij ovu liniju: i dalje svira"
 }

@@ -17,6 +17,7 @@ pub mod live;
 pub mod mix;
 pub mod ring;
 pub mod rt;
+pub mod share;
 pub mod stem;
 pub mod store;
 pub mod strip;

@@ -822,6 +822,7 @@ mod tests {
         a.tracks[0].automation.lanes.push(AutomationLane {
             param: "track.level".into(),
             points: vec![AutomationPoint { beat: 0.0, value: 0.0 }, AutomationPoint { beat: 8.0, value: 0.0 }, AutomationPoint { beat: 8.01, value: 1.0 }],
+            ..AutomationLane::default()
         });
         let mix = render_mix(&a, &crate::audio::NoAudio, &MixOptions::export()).unwrap();
         let spb = 22_050usize;

@@ -204,6 +204,10 @@ pub enum Hit {
     AutoLane(u8, u8),
     AutoAdd(u8),
     AutoClear(u8, u8),
+    /// One line out of sight; the track's eye brings it back.
+    AutoHide(u8, u8),
+    /// The clip takes the sound of its track again.
+    Rejoin,
     AutoRemove(u8, u8),
     // The launcher.
     Scene(u16),

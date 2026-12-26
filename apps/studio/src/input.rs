@@ -6,7 +6,7 @@
 use std::time::{Duration, Instant};
 
 use lite_studio_core::edit;
-use lite_studio_core::engine::{AutomationPoint, NoteOverride};
+use lite_studio_core::engine::{AutomationPoint, NoteOverride, TrackConfig};
 use lite_studio_core::grid::GridCable;
 use lite_ui::app::{Cx, Id, Pointer, BTN_LEFT, BTN_RIGHT};
 use lite_ui::dialog::DialogEvent;
@@ -39,6 +39,8 @@ const SAVE: u32 = 10;
 const BROWSER: u32 = 11;
 const RENAME_LOOP: u32 = 12;
 const REMOVE_LOOP: u32 = 13;
+const OWN_SOUND: u32 = 14;
+const TRACK_SOUND: u32 = 15;
 
 fn t(k: &'static str) -> &'static str {
     i18n::t(k)
@@ -640,7 +642,7 @@ impl Studio {
     fn press_lane(&mut self, cx: &mut Cx<Self>, t: usize, l: usize, x: f32, y: f32, double: bool) {
         let v = self.view(V::Arr);
         let (lx, ly) = v.local(Zone::Main, x, y);
-        let top = self.lane_y(t) + crate::views::LANE_H + l as f32 * crate::views::AUTO_H;
+        let top = self.auto_y(t, l);
         let Some(tr) = self.arr.tracks.get(t) else { return };
         let path = tr.automation.lanes.get(l).map_or("track.level".to_string(), |l| l.param.clone());
         let (min, max) = self.lane_range(t, &path);
@@ -877,7 +879,7 @@ impl Studio {
                 self.relayout_view(cx, V::Arr);
             }
             Drag::Point { track, lane, point } => {
-                let top = self.lane_y(*track) + crate::views::LANE_H + *lane as f32 * crate::views::AUTO_H;
+                let top = self.auto_y(*track, *lane as usize);
                 let (lx, ly) = self.view(V::Arr).local(Zone::Main, x, y);
                 let path = self.arr.tracks.get(*track).and_then(|t| t.automation.lanes.get(*lane)).map(|l| l.param.clone()).unwrap_or_default();
                 let (min, max) = self.lane_range(*track, &path);
@@ -1067,6 +1069,7 @@ impl Studio {
         self.fresh();
         let it = |id, key: &'static str, icon| Entry::Item(MenuItem::new(id, t(key), icon));
         let bad = |id, key: &'static str| Entry::Item(MenuItem { danger: true, ..MenuItem::new(id, t(key), "ui/trash") });
+        let own = |on: bool| if on { it(TRACK_SOUND, "lite.studio.own.back", "ui/link") } else { it(OWN_SOUND, "lite.studio.own.only", crate::views::OWN) };
         let sounding = self.is_sounding();
         let mut e = vec![it(PLAY, if sounding { "plugin.studio.ctx.stop" } else { "plugin.studio.ctx.play" }, if sounding { "ui/stop" } else { "ui/play" }), Entry::Separator];
         self.menu_at = (0.0, 0);
@@ -1080,6 +1083,7 @@ impl Studio {
                 e.push(it(SPLIT_HERE, "plugin.studio.ctx.splitHere", "ui/scissors"));
                 e.push(it(DUPLICATE, "plugin.studio.ctx.duplicateClip", "ui/copy"));
                 if self.arr.clips[i as usize].audio.is_none() {
+                    e.push(own(self.arr.clips[i as usize].pattern.own_sound));
                     e.push(it(TO_LAUNCHER, "plugin.studio.clip.sendToLauncher", "ui/launcher"));
                 }
                 e.push(bad(DELETE_CLIP, "plugin.studio.ctx.deleteClip"));
@@ -1087,6 +1091,7 @@ impl Studio {
             }
             Some(Hit::Cell(tr, s) | Hit::CellPlay(tr, s)) if self.lch.clip(tr as usize, s as usize).is_some() => {
                 self.select_clip(cx, Sel::Lch(tr as usize, s as usize));
+                e.push(own(self.pattern().is_some_and(|p| p.own_sound)));
                 e.push(it(TO_ARRANGER, "plugin.studio.clip.sendToArrangement", "ui/arranger"));
                 e.push(bad(DELETE_CLIP, "plugin.studio.clip.remove"));
                 e.push(Entry::Separator);
@@ -1134,17 +1139,23 @@ impl Studio {
             SPLIT_HERE => self.split_at(cx, i, beat),
             DUPLICATE => self.duplicate(cx),
             DELETE_CLIP => self.delete_selected(cx),
+            OWN_SOUND => {
+                self.with_pattern(|p| p.own_sound = true);
+                self.changed(cx);
+                self.show_page(cx, Page::Devices);
+            }
+            TRACK_SOUND => self.rejoin(cx),
             TO_LAUNCHER => {
                 if let Some(c) = self.arr.clips.get(i) {
                     let name = edit::track_of(&self.arr, c).map_or_else(|| c.pattern.title.clone(), |t| self.arr.tracks[t].name.clone());
-                    let p = c.pattern.clone();
+                    let p = TrackConfig { own_sound: false, ..c.pattern.clone() };
                     self.lch.send(&name, p);
                     self.launcher_changed(cx);
                     self.say(cx, t("plugin.studio.toast.sentToLauncher"), false);
                 }
             }
             TO_ARRANGER => {
-                let Some(p) = self.pattern().cloned() else { return };
+                let Some(p) = self.pattern().map(|p| TrackConfig { own_sound: false, ..p.clone() }) else { return };
                 let name = match self.sel {
                     Sel::Lch(tr, _) => self.lch.tracks[tr].name.clone(),
                     _ => p.title.clone(),

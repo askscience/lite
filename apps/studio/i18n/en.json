@@ -487,5 +487,10 @@
   "lite.studio.rec.noKeyboard": "No MIDI keyboard is connected",
   "lite.studio.rec.noMicrophone": "The microphone does not work: {error}",
   "lite.studio.rec.recording": "Recording",
-  "lite.studio.rec.snap": "Put the notes on the grid"
+  "lite.studio.rec.snap": "Put the notes on the grid",
+  "lite.studio.own.only": "Edit only this clip",
+  "lite.studio.own.back": "Give it the track's sound back",
+  "lite.studio.own.chip": "Only this clip",
+  "lite.studio.own.hint": "Click: the clip sounds like its track again",
+  "lite.studio.hideLine": "Hide this line: it goes on playing"
 }

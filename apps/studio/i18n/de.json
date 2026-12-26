@@ -485,5 +485,10 @@
   "lite.studio.rec.noKeyboard": "Kein MIDI-Keyboard angeschlossen",
   "lite.studio.rec.noMicrophone": "Das Mikrofon funktioniert nicht: {error}",
   "lite.studio.rec.recording": "Aufnahme",
-  "lite.studio.rec.snap": "Noten ans Raster setzen"
+  "lite.studio.rec.snap": "Noten ans Raster setzen",
+  "lite.studio.own.only": "Nur diesen Clip bearbeiten",
+  "lite.studio.own.back": "Wieder den Klang der Spur verwenden",
+  "lite.studio.own.chip": "Nur dieser Clip",
+  "lite.studio.own.hint": "Klick: Der Clip klingt wieder wie seine Spur",
+  "lite.studio.hideLine": "Diese Linie ausblenden: Sie wirkt weiter"
 }

@@ -170,12 +170,19 @@ pub fn paint(cv: &mut Canvas, text: &mut Text, r: R, d: &Dial, label: &str, valu
 /// `knob + 18` tall at least.
 #[allow(clippy::too_many_arguments)]
 pub fn paint_sized(cv: &mut Canvas, text: &mut Text, r: R, knob: f32, d: &Dial, label: &str, value: &str, hover: f32) {
+    paint_colored(cv, text, r, knob, d, label, value, hover, None);
+}
+
+/// The same in a color of its own (`None`: the accent), to tell families of
+/// knobs apart. The value stays readable on light and dark grounds.
+#[allow(clippy::too_many_arguments)]
+pub fn paint_colored(cv: &mut Canvas, text: &mut Text, r: R, knob: f32, d: &Dial, label: &str, value: &str, hover: f32, color: Option<crate::tiny_skia::Color>) {
     crate::touch::grabs(cv, r);
     if !cv.visible(r.0, r.1, r.2, r.3) {
         return;
     }
     let th = theme::current();
-    let accent = th.color("palette.accent");
+    let accent = color.unwrap_or(th.color("palette.accent"));
     let cx = r.0 + r.2 / 2.0;
     let cy = r.1 + knob / 2.0;
     let set = d.is_set() || d.dragging();
@@ -190,11 +197,17 @@ pub fn paint_sized(cv: &mut Canvas, text: &mut Text, r: R, knob: f32, d: &Dial, 
     let rad = 18.0 * s;
     let start = 135f32.to_radians();
     let sweep = 270f32.to_radians();
-    stroke_arc(cv, cx, cy, rad, start, start + sweep, 3.0 * s * 0.8, th.color("control.separator"));
+    let ring = color.map_or(th.color("control.separator"), |c| fade(c, 0.32));
+    stroke_arc(cv, cx, cy, rad, start, start + sweep, 3.0 * s * 0.8, ring);
     let (f, n) = (d.fraction(), d.rest_fraction());
     let (lo, hi) = (f.min(n), f.max(n));
     stroke_arc(cv, cx, cy, rad, start + sweep * lo, start + sweep * hi, 3.0 * s * 0.8, accent);
-    let fg = if set { accent } else { th.color("palette.text") };
+    let ink = th.color("palette.text");
+    let fg = match (set, color) {
+        (true, None) => accent,
+        (true, Some(c)) => crate::color::mix(c, ink, 0.45),
+        (false, _) => ink,
+    };
     text.draw_center(cv, value, cx, (cy + 4.0).round(), if knob < 44.0 { 9.5 } else { 11.0 }, Weight::Regular, fg);
     let (ly, max, muted) = (r.1 + knob + if knob < 44.0 { 11.0 } else { 14.0 }, r.2 + 6.0, th.color("palette.muted"));
     if text.width(label, 9.0, Weight::Medium) <= max {

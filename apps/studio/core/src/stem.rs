@@ -1015,7 +1015,7 @@ mod tests {
         (later["start"], later["pattern"]["title"]) = (json!(8), json!("B"));
         let key = |v: &serde_json::Value, lanes: &[AutomationLane]| ClipRecipe::of_clip(&clip(v.clone()), lanes, 120.0, 7, 44_100.0).unwrap().key;
         assert_eq!(key(&base, &[]), key(&later, &[]));
-        let lane = [AutomationLane { param: "voice.0.cutoff".into(), points: vec![crate::engine::AutomationPoint { beat: 0.0, value: 500.0 }] }];
+        let lane = [AutomationLane { param: "voice.0.cutoff".into(), points: vec![crate::engine::AutomationPoint { beat: 0.0, value: 500.0 }], hidden: false }];
         assert_ne!(key(&base, &lane), key(&later, &lane));
         later["pattern"]["voices"][0]["synth"] = json!({ "cutoff": 501 });
         assert_ne!(key(&base, &[]), key(&later, &[]));

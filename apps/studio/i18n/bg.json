@@ -485,5 +485,10 @@
   "lite.studio.rec.noKeyboard": "Няма свързана MIDI клавиатура",
   "lite.studio.rec.noMicrophone": "Микрофонът не работи: {error}",
   "lite.studio.rec.recording": "Записва се",
-  "lite.studio.rec.snap": "Подравняване на нотите към решетката"
+  "lite.studio.rec.snap": "Подравняване на нотите към решетката",
+  "lite.studio.own.only": "Редактиране само на този клип",
+  "lite.studio.own.back": "Връщане на звука на пистата",
+  "lite.studio.own.chip": "Само този клип",
+  "lite.studio.own.hint": "Щракване: клипът отново звучи като пистата",
+  "lite.studio.hideLine": "Скриване на линията: тя продължава да действа"
 }

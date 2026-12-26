@@ -24,7 +24,9 @@ pane stack.
 
 - **Arranger**: tracks with mute, solo, meter and lines. A track's "+" opens
   its devices with the knobs that can take a line lit: the one clicked gets it
-  (Esc leaves). The eye shows or hides a track's lines. A double click on empty
+  (Esc leaves). A line's eye hides that line, the track's eye all of them or
+  brings them back; a dot says some are hidden. Hidden lines go on playing,
+  and stay hidden in the saved project. A double click on empty
   space adds a clip with the track's instrument, on the bar. Clips move (Ctrl
   copies), stretch from both ends, split (the scissors or C, Alt+click, menu,
   Ctrl+E; a thin line shows where, Shift leaves the grid), duplicate (Ctrl+D).
@@ -50,7 +52,13 @@ pane stack.
 - **Editor**: a step grid for drums (drag paints), a piano roll for the rest,
   in seven tunings; Euclidean fills, swing, 16 pads for a drum kit.
 - **Devices**: every parameter of the voice, its effects, the pattern bus and
-  macros. Knobs turn by dragging, Shift for fine, double click to reset,
+  macros. A knob changes the sound of the whole track: the same edit is made
+  in its other clips (`core/src/share.rs`), what is written in them stays. The
+  right button on a clip, "Edit only this clip", takes it out: a broken link
+  on the clip and "Only this clip" beside the knobs say so, and a click there
+  gives it the track's sound back. The launcher's tracks work the same way.
+  Every kind of effect, and every part of an instrument, has its color,
+  wherever its knobs are. Knobs turn by dragging, Shift for fine, double click to reset,
   Ctrl+wheel. A knob with a line is tinted in its track's colour.
 - **Mixer**: inserts, sends, faders in dB, reverb and delay returns, the
   master with its loudness target.

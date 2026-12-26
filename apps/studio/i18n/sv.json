@@ -485,5 +485,10 @@
   "lite.studio.rec.noKeyboard": "Inget MIDI-klaviatur är anslutet",
   "lite.studio.rec.noMicrophone": "Mikrofonen fungerar inte: {error}",
   "lite.studio.rec.recording": "Spelar in",
-  "lite.studio.rec.snap": "Lägg noterna på rutnätet"
+  "lite.studio.rec.snap": "Lägg noterna på rutnätet",
+  "lite.studio.own.only": "Redigera bara det här klippet",
+  "lite.studio.own.back": "Ge det spårets ljud igen",
+  "lite.studio.own.chip": "Bara det här klippet",
+  "lite.studio.own.hint": "Klicka: klippet låter som spåret igen",
+  "lite.studio.hideLine": "Dölj den här linjen: den spelar vidare"
 }

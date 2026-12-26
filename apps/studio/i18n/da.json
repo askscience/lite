@@ -485,5 +485,10 @@
   "lite.studio.rec.noKeyboard": "Intet MIDI-keyboard er tilsluttet",
   "lite.studio.rec.noMicrophone": "Mikrofonen virker ikke: {error}",
   "lite.studio.rec.recording": "Optager",
-  "lite.studio.rec.snap": "Sæt noderne på gitteret"
+  "lite.studio.rec.snap": "Sæt noderne på gitteret",
+  "lite.studio.own.only": "Rediger kun dette klip",
+  "lite.studio.own.back": "Giv det sporets lyd tilbage",
+  "lite.studio.own.chip": "Kun dette klip",
+  "lite.studio.own.hint": "Klik: klippet lyder igen som sporet",
+  "lite.studio.hideLine": "Skjul denne linje: den spiller videre"
 }

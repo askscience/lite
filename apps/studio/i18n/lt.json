@@ -489,5 +489,10 @@
   "lite.studio.rec.noKeyboard": "Neprijungta jokia MIDI klaviatūra",
   "lite.studio.rec.noMicrophone": "Mikrofonas neveikia: {error}",
   "lite.studio.rec.recording": "Įrašoma",
-  "lite.studio.rec.snap": "Sulygiuoti natas su tinkleliu"
+  "lite.studio.rec.snap": "Sulygiuoti natas su tinkleliu",
+  "lite.studio.own.only": "Redaguoti tik šį klipą",
+  "lite.studio.own.back": "Grąžinti takelio garsą",
+  "lite.studio.own.chip": "Tik šis klipas",
+  "lite.studio.own.hint": "Spustelėkite: klipas vėl skambės kaip takelis",
+  "lite.studio.hideLine": "Slėpti šią liniją: ji toliau veikia"
 }

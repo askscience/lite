@@ -489,5 +489,10 @@
   "lite.studio.rec.noKeyboard": "Nobena klaviatura MIDI ni priključena",
   "lite.studio.rec.noMicrophone": "Mikrofon ne deluje: {error}",
   "lite.studio.rec.recording": "Snemanje",
-  "lite.studio.rec.snap": "Poravnaj note na mrežo"
+  "lite.studio.rec.snap": "Poravnaj note na mrežo",
+  "lite.studio.own.only": "Uredi samo ta posnetek",
+  "lite.studio.own.back": "Vrni mu zvok steze",
+  "lite.studio.own.chip": "Samo ta posnetek",
+  "lite.studio.own.hint": "Klik: posnetek spet zveni kot steza",
+  "lite.studio.hideLine": "Skrij to črto: igra naprej"
 }

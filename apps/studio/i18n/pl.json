@@ -489,5 +489,10 @@
   "lite.studio.rec.noKeyboard": "Nie podłączono klawiatury MIDI",
   "lite.studio.rec.noMicrophone": "Mikrofon nie działa: {error}",
   "lite.studio.rec.recording": "Nagrywanie",
-  "lite.studio.rec.snap": "Wyrównaj nuty do siatki"
+  "lite.studio.rec.snap": "Wyrównaj nuty do siatki",
+  "lite.studio.own.only": "Edytuj tylko ten klip",
+  "lite.studio.own.back": "Przywróć mu brzmienie ścieżki",
+  "lite.studio.own.chip": "Tylko ten klip",
+  "lite.studio.own.hint": "Kliknij: klip znów brzmi jak ścieżka",
+  "lite.studio.hideLine": "Ukryj tę linię: nadal działa"
 }

@@ -251,6 +251,27 @@ impl Studio {
         }
     }
 
+    /// The color of a knob: that of the effect, or of the part of the
+    /// instrument, it belongs to. Levels, pans and such have none.
+    pub fn knob_color(&self, p: P) -> Option<u32> {
+        use crate::paint::device;
+        use lite_studio_core::dj::Key as Dj;
+        let group = |kind: &str, k: &str| voices::param_defs_for(kind).iter().find(|d| d.key == k).map(|d| device(d.group));
+        let of = |v: &[EffectConfig], i: u8| v.get(i as usize).map(|e| device(&e.kind));
+        match p {
+            P::Synth(k) => group(&self.voice()?.kind, k),
+            P::VFx(i, _) => of(&self.voice()?.fx, i),
+            P::TrackFx(t, i, _) => of(&self.arr.tracks.get(t as usize)?.fx, i),
+            P::MasterFx(i, _) => of(&self.arr.master_fx, i),
+            P::MyFx(i, _) => of(&self.my.fx, i),
+            P::SendReverb(_) | P::Reverb(_) | P::ReverbLevel | P::Dj(_, Dj::Reverb) => Some(device("reverb")),
+            P::SendDelay(_) | P::Delay(_) | P::DelayLevel | P::Dj(_, Dj::Echo) => Some(device("delay")),
+            P::Dj(_, Dj::Filter | Dj::MasterFilter) => Some(device("filter")),
+            P::Macro(_) | P::MacroAmount(..) => Some(device("macro")),
+            _ => None,
+        }
+    }
+
     /// Turns a knob; the caller follows up ([`Studio::edited`]).
     pub fn set_value(&mut self, p: P, x: f64) {
         let track = |a: &mut lite_studio_core::engine::Arrangement, t: u8, f: &mut dyn FnMut(&mut lite_studio_core::engine::ArrangementTrack)| {
@@ -277,9 +298,9 @@ impl Studio {
                 }
             }),
             P::Bus(k) => {
-                if let Some(p) = self.pattern_mut() {
+                self.with_pattern(|p| {
                     p.fx.insert(k.into(), x);
-                }
+                });
             }
             P::ClipGain | P::ClipOffset | P::FadeIn | P::FadeOut => {
                 let Sel::Arr(i) = self.sel else { return };
@@ -578,7 +599,7 @@ impl Studio {
                         lane.points.clear();
                     }
                     Some(_) => return false,
-                    None => lanes.push(lite_studio_core::engine::AutomationLane { param: a.path, points: Vec::new() }),
+                    None => lanes.push(lite_studio_core::engine::AutomationLane { param: a.path, ..Default::default() }),
                 }
             }
             S::Connect(t) => {
