@@ -149,7 +149,7 @@ box.remove();""" % (SHAPE, FRAMES, VH / 40)
         save(img, PLY / f"line-{i}.png")
     field, bullet, lock = sheet([
         (320, 48, '<div style="position:absolute;inset:0;border-radius:24px;background:rgba(255,255,255,.07);border:1px solid rgba(143,182,255,.55)"></div>'),
-        (10, 10, '<svg width=10 height=10><circle cx=5 cy=5 r=4 fill="#eef0f6"/></svg>'),
+        (10, 10, '<svg width=10 height=10 style="display:block"><circle cx=5 cy=5 r=4 fill="#eef0f6"/></svg>'),
         (28, 28, f'<div style="color:#c9d3e6;width:28px;height:28px">{line(chr(60) + "rect x=5 y=11 width=14 height=10 rx=2 />" + chr(60) + "path d=" + chr(34) + "M8 11V8a4 4 0 0 1 8 0v3" + chr(34) + "/>")}</div>')])
     save(field, PLY / "field.png")
     save(bullet, PLY / "bullet.png")
