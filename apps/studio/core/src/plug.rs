@@ -3,7 +3,8 @@
 //! kept a while after its chain is gone: a chain is made again at almost every
 //! edit, and a plug-in takes longer to start than a knob to turn.
 //!
-//! In a project one is `clap:` and its id, its parameters `p` and their number.
+//! In a project one is `clap:` or `vst3:` and its id, its parameters `p` and
+//! their number.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -18,7 +19,7 @@ use crate::engine::{Arrangement, EffectConfig};
 use crate::voices::ParamDef;
 use crate::dsp::synth::{NoteKind, NoteMsg};
 
-const PREFIX: &str = "clap:";
+const PREFIXES: [&str; 2] = ["clap:", "vst3:"];
 /// How long a plug-in waits for another chain, and how many do.
 const KEPT: Duration = Duration::from_secs(20);
 const MOST: usize = 12;
@@ -51,7 +52,7 @@ fn list_file() -> Option<PathBuf> {
 }
 
 fn params_file(kind: &str) -> Option<PathBuf> {
-    let name: String = kind.strip_prefix(PREFIX)?.chars().map(|c| if c.is_ascii_alphanumeric() || "._-".contains(c) { c } else { '_' }).collect();
+    let name: String = kind.strip_prefix(PREFIXES[0]).unwrap_or(kind).chars().map(|c| if c.is_ascii_alphanumeric() || "._-".contains(c) { c } else { '_' }).collect();
     Some(CACHE.get()?.join(format!("p-{name}.json")))
 }
 
@@ -74,7 +75,7 @@ fn seen() -> Vec<Seen> {
 }
 
 pub fn is(kind: &str) -> bool {
-    kind.starts_with(PREFIX)
+    PREFIXES.iter().any(|p| kind.starts_with(p))
 }
 
 /// Whether a project uses any.
@@ -93,7 +94,9 @@ pub fn known(kind: &str) -> Option<&'static Known> {
 fn by_name(which: impl Fn(&Known) -> bool) -> Vec<&'static Known> {
     remembered();
     let mut v: Vec<_> = KNOWN.read().unwrap_or_else(|e| e.into_inner()).iter().copied().filter(|k| k.about.outs > 0 && which(k)).collect();
-    v.sort_by_key(|k| k.name.to_lowercase());
+    // The same one in both formats is there once: CLAP, that says more.
+    v.sort_by_key(|k| (k.name.to_lowercase(), !k.kind.starts_with(PREFIXES[0])));
+    v.dedup_by(|b, a| a.name.eq_ignore_ascii_case(b.name) && !a.kind.starts_with(PREFIXES[1]) && b.kind.starts_with(PREFIXES[1]));
     v
 }
 
@@ -142,9 +145,14 @@ fn def(d: &Param) -> ParamDef {
     ParamDef { key: leak(&format!("p{}", d.id)), label: leak(&d.name), group: "Plugin", min: d.min, max: d.max, step: if d.stepped { 1.0 } else { 0.0 }, default: d.default, log, choices: Vec::leak(choices) }
 }
 
+fn kind_of(file: &Path, id: &str) -> String {
+    let vst = file.extension().is_some_and(|x| x == "vst3");
+    format!("{}{id}", PREFIXES[vst as usize])
+}
+
 /// `p` without its parameters, which are in a file of their own.
 fn learn(file: &Path, p: Plugin) {
-    let kind = format!("{PREFIX}{}", p.id);
+    let kind = kind_of(file, &p.id);
     let mut all = KNOWN.write().unwrap_or_else(|e| e.into_inner());
     // The first file that has it wins: the user's own come first.
     if all.iter().any(|k| k.kind == kind) {
@@ -206,7 +214,7 @@ pub fn find(mut each: impl FnMut()) {
         let mut plugins = scan(&program, &file, Duration::from_secs(10));
         for p in &mut plugins {
             let params = std::mem::take(&mut p.params);
-            if let Some(f) = params_file(&format!("{PREFIX}{}", p.id)) {
+            if let Some(f) = params_file(&kind_of(&file, &p.id)) {
                 let _ = serde_json::to_vec(&params).map(|b| std::fs::write(f, b));
             }
             learn(&file, p.clone());
@@ -712,7 +720,7 @@ pub fn label(kind: &str) -> &'static str {
     }
     static LOST: Mutex<Option<HashMap<String, &'static str>>> = Mutex::new(None);
     let mut m = LOST.lock().unwrap_or_else(|e| e.into_inner());
-    let id = kind.strip_prefix(PREFIX).unwrap_or(kind);
+    let id = kind.split_once(':').map_or(kind, |k| k.1);
     m.get_or_insert_default().entry(id.to_string()).or_insert_with(|| leak(id))
 }
 

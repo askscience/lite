@@ -188,23 +188,27 @@ impl Drop for Memory {
 
 /// Where plug-ins are kept: the user's own first.
 pub fn folders() -> Vec<PathBuf> {
-    let mut v: Vec<PathBuf> = std::env::var_os("CLAP_PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
-    if let Some(h) = std::env::var_os("HOME") {
-        v.push(Path::new(&h).join(".clap"));
-    }
-    for d in ["/usr/local/lib/clap", "/usr/lib/clap", "/usr/lib64/clap"] {
-        v.push(d.into());
+    let mut v = Vec::new();
+    for (own, name) in [("CLAP_PATH", "clap"), ("VST3_PATH", "vst3")] {
+        v.extend(std::env::var_os(own).iter().flat_map(std::env::split_paths));
+        v.extend(std::env::var_os("HOME").map(|h| Path::new(&h).join(format!(".{name}"))));
+        v.extend(["/usr/local/lib", "/usr/lib", "/usr/lib64"].map(|d| Path::new(d).join(name)));
     }
     v
 }
 
-/// The plug-in files under `dirs`, each once.
+/// The plug-in files under `dirs`, each once. A VST3 one is a folder.
 pub fn files(dirs: &[PathBuf]) -> Vec<PathBuf> {
     fn into(d: &Path, deep: u8, out: &mut Vec<PathBuf>) {
         let Ok(list) = std::fs::read_dir(d) else { return };
         for e in list.flatten() {
             let p = e.path();
-            if p.extension().is_some_and(|x| x == "clap") && p.is_file() {
+            let one = match p.extension().and_then(|x| x.to_str()) {
+                Some("clap") => p.is_file(),
+                Some("vst3") => true,
+                _ => false,
+            };
+            if one {
                 if let Ok(p) = p.canonicalize() {
                     if !out.contains(&p) {
                         out.push(p);
