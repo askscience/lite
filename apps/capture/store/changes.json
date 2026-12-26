@@ -1,6 +1,18 @@
 {
   "releases": [
     {
+      "version": "0.3.5",
+      "date": "2026-12-26",
+      "changes": {
+        "en": [
+          "Made for Lite UI 0.1.1, with its corrections to mouse, touch and scrolling."
+        ],
+        "it": [
+          "Fatta per Lite UI 0.1.1, con le sue correzioni a mouse, tocco e scorrimento."
+        ]
+      }
+    },
+    {
       "version": "0.3.4",
       "date": "2026-12-25",
       "changes": {

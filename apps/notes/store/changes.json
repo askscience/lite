@@ -1,6 +1,22 @@
 {
   "releases": [
     {
+      "version": "0.2.7",
+      "date": "2026-12-26",
+      "changes": {
+        "en": [
+          "Scrolling asks less of the processor, also on screens scaled to 125, 150 and 175 %.",
+          "The mouse goes on working after a touch on the screen; small touchpad moves no longer jump in menus and knobs.",
+          "In one-line fields, Ctrl with the arrows, Backspace and Delete goes by words."
+        ],
+        "it": [
+          "Scorrere pesa meno sul processore, anche con lo schermo ingrandito al 125, 150 e 175 %.",
+          "Il mouse continua a funzionare dopo un tocco sullo schermo; i piccoli movimenti del touchpad non fanno più salti in menu e manopole.",
+          "Nei campi di una riga, Ctrl con le frecce, Backspace e Canc va di parola in parola."
+        ]
+      }
+    },
+    {
       "version": "0.2.6",
       "date": "2026-12-25",
       "changes": {

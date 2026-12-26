@@ -1,6 +1,32 @@
 {
   "releases": [
     {
+      "version": "0.3.0",
+      "date": "2026-12-26",
+      "changes": {
+        "en": [
+          "CLAP and VST3 plug-ins, effects and instruments, with Studio's knobs. Each runs in a process of its own: if it stops, the music goes on.",
+          "Recording from a MIDI keyboard and from the microphone.",
+          "Opens MP3, FLAC, OGG, Opus, M4A, AIFF and MIDI files; exports FLAC, MP3, Ogg, Opus and MIDI too.",
+          "Audio clips follow the project's tempo and change pitch; a sampler plays a sound over the keys or in slices.",
+          "Modulators on any knob: LFO, steps, envelope, follower.",
+          "Track groups, sends to them, compressor and gate that listen to another track.",
+          "Equalizer with a curve and a live spectrum, gate, de-esser, convolution reverb.",
+          "A knob changes the whole track; one clip alone from its right-click menu. Automation lines hide one by one."
+        ],
+        "it": [
+          "Plug-in CLAP e VST3, effetti e strumenti, con le manopole di Studio. Ognuno gira in un processo suo: se si ferma, la musica continua.",
+          "Registrazione da tastiera MIDI e da microfono.",
+          "Apre file MP3, FLAC, OGG, Opus, M4A, AIFF e MIDI; esporta anche in FLAC, MP3, Ogg, Opus e MIDI.",
+          "Le clip audio seguono il tempo del progetto e cambiano intonazione; un campionatore suona un suono sui tasti o a fette.",
+          "Modulatori su ogni manopola: LFO, passi, inviluppo, inseguitore.",
+          "Gruppi di tracce, mandate verso di essi, compressore e gate che ascoltano un'altra traccia.",
+          "Equalizzatore con curva e spettro dal vivo, gate, de-esser, riverbero a convoluzione.",
+          "Una manopola cambia tutta la traccia; una clip sola dal suo menu col tasto destro. Le linee di automazione si nascondono una a una."
+        ]
+      }
+    },
+    {
       "version": "0.2.6",
       "date": "2026-12-25",
       "changes": {

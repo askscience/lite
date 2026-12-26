@@ -1,6 +1,6 @@
 [package]
 name = "lite-ui"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "Small CPU-drawn UI toolkit for Wayland clients: canvas, text, icons, widgets, animations and damage-tracked wl_shm surfaces"
 license = "GPL-3.0-only"
