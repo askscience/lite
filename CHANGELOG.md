@@ -3,6 +3,58 @@
 The versions of Lite's packages, newest first. Made by `scripts/release/changelog.py` from the notes
 of each package (`apps/<app>/store/changes.json`); the same list is on <https://liteaura.eu/changelog/>.
 
+## 26 December 2026
+
+### Chat 0.2.4
+
+- The box where you write is no longer painted again at every step of a scroll.
+- Scrolling asks less of the processor, also on screens scaled to 125, 150 and 175 %.
+- The mouse goes on working after a touch on the screen; small touchpad moves no longer jump in menus and knobs.
+- In one-line fields, Ctrl with the arrows, Backspace and Delete goes by words.
+
+### Feeds 0.2.7
+
+- Pictures are made once, at the size of the screen: opening and scrolling the news is lighter.
+- Scrolling asks less of the processor, also on screens scaled to 125, 150 and 175 %.
+- The mouse goes on working after a touch on the screen; small touchpad moves no longer jump in menus and knobs.
+- In one-line fields, Ctrl with the arrows, Backspace and Delete goes by words.
+
+### PDF 0.5.3
+
+- Pages made ahead are kept while scrolling.
+- Scrolling asks less of the processor, also on screens scaled to 125, 150 and 175 %.
+- The mouse goes on working after a touch on the screen; small touchpad moves no longer jump in menus and knobs.
+- In one-line fields, Ctrl with the arrows, Backspace and Delete goes by words.
+
+### Studio 0.3.0
+
+- CLAP and VST3 plug-ins, effects and instruments, with Studio's knobs. Each runs in a process of its own: if it stops, the music goes on.
+- Recording from a MIDI keyboard and from the microphone.
+- Opens MP3, FLAC, OGG, Opus, M4A, AIFF and MIDI files; exports FLAC, MP3, Ogg, Opus and MIDI too.
+- Audio clips follow the project's tempo and change pitch; a sampler plays a sound over the keys or in slices.
+- Modulators on any knob: LFO, steps, envelope, follower.
+- Track groups, sends to them, compressor and gate that listen to another track.
+- Equalizer with a curve and a live spectrum, gate, de-esser, convolution reverb.
+- A knob changes the whole track; one clip alone from its right-click menu. Automation lines hide one by one.
+
+### Lite UI 0.1.1
+
+- Scrolling asks less of the processor, also on screens scaled to 125, 150 and 175 %.
+- The mouse goes on working after a touch on the screen; small touchpad moves no longer jump in menus and knobs.
+- In one-line fields, Ctrl with the arrows, Backspace and Delete goes by words.
+- A finger moves knobs, faders and maps; the first arrow key in a menu opened with the mouse counts.
+- The interface with the apps changed: every app has a new version.
+
+### Calc 0.2.1, Calendar 0.3.4, Clock 0.3.0, Contacts 0.2.9, Editor 0.2.4, Files 0.3.6, Impress 0.2.2, Mail 0.3.3, Monitor 0.2.6, Music 0.3.3, Notes 0.2.7, Photos 0.3.5, Reader 0.2.8, Recorder 0.2.0, Settings 0.2.4, Store 0.2.2, Tasks 0.3.0, Videos 0.2.4, Word 0.2.5
+
+- Scrolling asks less of the processor, also on screens scaled to 125, 150 and 175 %.
+- The mouse goes on working after a touch on the screen; small touchpad moves no longer jump in menus and knobs.
+- In one-line fields, Ctrl with the arrows, Backspace and Delete goes by words.
+
+### Wallpaper 0.2.3, Top bar 0.2.3, Calculator 0.2.9, Capture 0.3.5, Clipboard 0.1.4, Dock 0.2.3, Keyboard 0.2.2, Launcher 0.2.2, Lock screen 0.1.5, Login screen 0.1.2, Notifications 0.1.9, Overview 0.1.4, Password request 0.2.1, Power menu 0.2.2, Quick menus 0.2.2, Scan & Print 0.2.8, Screenshot 0.2.1, Terminal 0.2.3, Theme 0.2.2, Traveler 0.3.0, Widgets 0.2.2
+
+- Made for Lite UI 0.1.1, with its corrections to mouse, touch and scrolling.
+
 ## 25 December 2026
 
 ### Wallpaper 0.2.1

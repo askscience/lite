@@ -7,6 +7,942 @@
    "es": "Fondo de pantalla",
    "fr": "Fond d’écran"
   },
+  "version": "0.2.3",
+  "date": "2026-12-26",
+  "changes": {
+   "en": [
+    "Made for Lite UI 0.1.1, with its corrections to mouse, touch and scrolling."
+   ],
+   "it": [
+    "Fatta per Lite UI 0.1.1, con le sue correzioni a mouse, tocco e scorrimento."
+   ]
+  }
+ },
+ {
+  "package": "lite-bar",
+  "name": {
+   "en": "Top bar",
+   "it": "Barra in alto",
+   "es": "Barra superior",
+   "fr": "Barre du haut"
+  },
+  "version": "0.2.3",
+  "date": "2026-12-26",
+  "changes": {
+   "en": [
+    "Made for Lite UI 0.1.1, with its corrections to mouse, touch and scrolling."
+   ],
+   "it": [
+    "Fatta per Lite UI 0.1.1, con le sue correzioni a mouse, tocco e scorrimento."
+   ]
+  }
+ },
+ {
+  "package": "lite-calc",
+  "name": {
+   "en": "Calc"
+  },
+  "version": "0.2.1",
+  "date": "2026-12-26",
+  "changes": {
+   "en": [
+    "Scrolling asks less of the processor, also on screens scaled to 125, 150 and 175 %.",
+    "The mouse goes on working after a touch on the screen; small touchpad moves no longer jump in menus and knobs.",
+    "In one-line fields, Ctrl with the arrows, Backspace and Delete goes by words."
+   ],
+   "it": [
+    "Scorrere pesa meno sul processore, anche con lo schermo ingrandito al 125, 150 e 175 %.",
+    "Il mouse continua a funzionare dopo un tocco sullo schermo; i piccoli movimenti del touchpad non fanno più salti in menu e manopole.",
+    "Nei campi di una riga, Ctrl con le frecce, Backspace e Canc va di parola in parola."
+   ]
+  }
+ },
+ {
+  "package": "lite-calculator",
+  "name": {
+   "en": "Calculator",
+   "it": "Calcolatrice",
+   "es": "Calculadora",
+   "fr": "Calculatrice"
+  },
+  "version": "0.2.9",
+  "date": "2026-12-26",
+  "changes": {
+   "en": [
+    "Made for Lite UI 0.1.1, with its corrections to mouse, touch and scrolling."
+   ],
+   "it": [
+    "Fatta per Lite UI 0.1.1, con le sue correzioni a mouse, tocco e scorrimento."
+   ]
+  }
+ },
+ {
+  "package": "lite-calendar",
+  "name": {
+   "en": "Calendar",
+   "it": "Calendario",
+   "es": "Calendario",
+   "fr": "Calendrier"
+  },
+  "version": "0.3.4",
+  "date": "2026-12-26",
+  "changes": {
+   "en": [
+    "Scrolling asks less of the processor, also on screens scaled to 125, 150 and 175 %.",
+    "The mouse goes on working after a touch on the screen; small touchpad moves no longer jump in menus and knobs.",
+    "In one-line fields, Ctrl with the arrows, Backspace and Delete goes by words."
+   ],
+   "it": [
+    "Scorrere pesa meno sul processore, anche con lo schermo ingrandito al 125, 150 e 175 %.",
+    "Il mouse continua a funzionare dopo un tocco sullo schermo; i piccoli movimenti del touchpad non fanno più salti in menu e manopole.",
+    "Nei campi di una riga, Ctrl con le frecce, Backspace e Canc va di parola in parola."
+   ]
+  }
+ },
+ {
+  "package": "lite-capture",
+  "name": {
+   "en": "Capture"
+  },
+  "version": "0.3.5",
+  "date": "2026-12-26",
+  "changes": {
+   "en": [
+    "Made for Lite UI 0.1.1, with its corrections to mouse, touch and scrolling."
+   ],
+   "it": [
+    "Fatta per Lite UI 0.1.1, con le sue correzioni a mouse, tocco e scorrimento."
+   ]
+  }
+ },
+ {
+  "package": "lite-chat",
+  "name": {
+   "en": "Chat"
+  },
+  "version": "0.2.4",
+  "date": "2026-12-26",
+  "changes": {
+   "en": [
+    "The box where you write is no longer painted again at every step of a scroll.",
+    "Scrolling asks less of the processor, also on screens scaled to 125, 150 and 175 %.",
+    "The mouse goes on working after a touch on the screen; small touchpad moves no longer jump in menus and knobs.",
+    "In one-line fields, Ctrl with the arrows, Backspace and Delete goes by words."
+   ],
+   "it": [
+    "La casella dove si scrive non viene più ridisegnata a ogni passo dello scorrimento.",
+    "Scorrere pesa meno sul processore, anche con lo schermo ingrandito al 125, 150 e 175 %.",
+    "Il mouse continua a funzionare dopo un tocco sullo schermo; i piccoli movimenti del touchpad non fanno più salti in menu e manopole.",
+    "Nei campi di una riga, Ctrl con le frecce, Backspace e Canc va di parola in parola."
+   ]
+  }
+ },
+ {
+  "package": "lite-clipboard",
+  "name": {
+   "en": "Clipboard",
+   "it": "Appunti",
+   "es": "Portapapeles",
+   "fr": "Presse-papiers"
+  },
+  "version": "0.1.4",
+  "date": "2026-12-26",
+  "changes": {
+   "en": [
+    "Made for Lite UI 0.1.1, with its corrections to mouse, touch and scrolling."
+   ],
+   "it": [
+    "Fatta per Lite UI 0.1.1, con le sue correzioni a mouse, tocco e scorrimento."
+   ]
+  }
+ },
+ {
+  "package": "lite-clock",
+  "name": {
+   "en": "Clock",
+   "it": "Orologio",
+   "es": "Reloj",
+   "fr": "Horloge"
+  },
+  "version": "0.3.0",
+  "date": "2026-12-26",
+  "changes": {
+   "en": [
+    "Scrolling asks less of the processor, also on screens scaled to 125, 150 and 175 %.",
+    "The mouse goes on working after a touch on the screen; small touchpad moves no longer jump in menus and knobs.",
+    "In one-line fields, Ctrl with the arrows, Backspace and Delete goes by words."
+   ],
+   "it": [
+    "Scorrere pesa meno sul processore, anche con lo schermo ingrandito al 125, 150 e 175 %.",
+    "Il mouse continua a funzionare dopo un tocco sullo schermo; i piccoli movimenti del touchpad non fanno più salti in menu e manopole.",
+    "Nei campi di una riga, Ctrl con le frecce, Backspace e Canc va di parola in parola."
+   ]
+  }
+ },
+ {
+  "package": "lite-contacts",
+  "name": {
+   "en": "Contacts",
+   "it": "Contatti",
+   "es": "Contactos",
+   "fr": "Contacts"
+  },
+  "version": "0.2.9",
+  "date": "2026-12-26",
+  "changes": {
+   "en": [
+    "Scrolling asks less of the processor, also on screens scaled to 125, 150 and 175 %.",
+    "The mouse goes on working after a touch on the screen; small touchpad moves no longer jump in menus and knobs.",
+    "In one-line fields, Ctrl with the arrows, Backspace and Delete goes by words."
+   ],
+   "it": [
+    "Scorrere pesa meno sul processore, anche con lo schermo ingrandito al 125, 150 e 175 %.",
+    "Il mouse continua a funzionare dopo un tocco sullo schermo; i piccoli movimenti del touchpad non fanno più salti in menu e manopole.",
+    "Nei campi di una riga, Ctrl con le frecce, Backspace e Canc va di parola in parola."
+   ]
+  }
+ },
+ {
+  "package": "lite-dock",
+  "name": {
+   "en": "Dock",
+   "it": "Dock",
+   "es": "Dock",
+   "fr": "Dock"
+  },
+  "version": "0.2.3",
+  "date": "2026-12-26",
+  "changes": {
+   "en": [
+    "Made for Lite UI 0.1.1, with its corrections to mouse, touch and scrolling."
+   ],
+   "it": [
+    "Fatta per Lite UI 0.1.1, con le sue correzioni a mouse, tocco e scorrimento."
+   ]
+  }
+ },
+ {
+  "package": "lite-editor",
+  "name": {
+   "en": "Editor",
+   "it": "Editor",
+   "es": "Editor",
+   "fr": "Éditeur"
+  },
+  "version": "0.2.4",
+  "date": "2026-12-26",
+  "changes": {
+   "en": [
+    "Scrolling asks less of the processor, also on screens scaled to 125, 150 and 175 %.",
+    "The mouse goes on working after a touch on the screen; small touchpad moves no longer jump in menus and knobs.",
+    "In one-line fields, Ctrl with the arrows, Backspace and Delete goes by words."
+   ],
+   "it": [
+    "Scorrere pesa meno sul processore, anche con lo schermo ingrandito al 125, 150 e 175 %.",
+    "Il mouse continua a funzionare dopo un tocco sullo schermo; i piccoli movimenti del touchpad non fanno più salti in menu e manopole.",
+    "Nei campi di una riga, Ctrl con le frecce, Backspace e Canc va di parola in parola."
+   ]
+  }
+ },
+ {
+  "package": "lite-feeds",
+  "name": {
+   "en": "Feeds",
+   "it": "Feeds",
+   "es": "Feeds",
+   "fr": "Flux"
+  },
+  "version": "0.2.7",
+  "date": "2026-12-26",
+  "changes": {
+   "en": [
+    "Pictures are made once, at the size of the screen: opening and scrolling the news is lighter.",
+    "Scrolling asks less of the processor, also on screens scaled to 125, 150 and 175 %.",
+    "The mouse goes on working after a touch on the screen; small touchpad moves no longer jump in menus and knobs.",
+    "In one-line fields, Ctrl with the arrows, Backspace and Delete goes by words."
+   ],
+   "it": [
+    "Le immagini si preparano una volta sola, alla misura dello schermo: aprire e scorrere le notizie pesa meno.",
+    "Scorrere pesa meno sul processore, anche con lo schermo ingrandito al 125, 150 e 175 %.",
+    "Il mouse continua a funzionare dopo un tocco sullo schermo; i piccoli movimenti del touchpad non fanno più salti in menu e manopole.",
+    "Nei campi di una riga, Ctrl con le frecce, Backspace e Canc va di parola in parola."
+   ]
+  }
+ },
+ {
+  "package": "lite-files",
+  "name": {
+   "en": "Files",
+   "it": "File",
+   "es": "Archivos",
+   "fr": "Fichiers"
+  },
+  "version": "0.3.6",
+  "date": "2026-12-26",
+  "changes": {
+   "en": [
+    "Scrolling asks less of the processor, also on screens scaled to 125, 150 and 175 %.",
+    "The mouse goes on working after a touch on the screen; small touchpad moves no longer jump in menus and knobs.",
+    "In one-line fields, Ctrl with the arrows, Backspace and Delete goes by words."
+   ],
+   "it": [
+    "Scorrere pesa meno sul processore, anche con lo schermo ingrandito al 125, 150 e 175 %.",
+    "Il mouse continua a funzionare dopo un tocco sullo schermo; i piccoli movimenti del touchpad non fanno più salti in menu e manopole.",
+    "Nei campi di una riga, Ctrl con le frecce, Backspace e Canc va di parola in parola."
+   ]
+  }
+ },
+ {
+  "package": "lite-impress",
+  "name": {
+   "en": "Impress"
+  },
+  "version": "0.2.2",
+  "date": "2026-12-26",
+  "changes": {
+   "en": [
+    "Scrolling asks less of the processor, also on screens scaled to 125, 150 and 175 %.",
+    "The mouse goes on working after a touch on the screen; small touchpad moves no longer jump in menus and knobs.",
+    "In one-line fields, Ctrl with the arrows, Backspace and Delete goes by words."
+   ],
+   "it": [
+    "Scorrere pesa meno sul processore, anche con lo schermo ingrandito al 125, 150 e 175 %.",
+    "Il mouse continua a funzionare dopo un tocco sullo schermo; i piccoli movimenti del touchpad non fanno più salti in menu e manopole.",
+    "Nei campi di una riga, Ctrl con le frecce, Backspace e Canc va di parola in parola."
+   ]
+  }
+ },
+ {
+  "package": "lite-keyboard",
+  "name": {
+   "en": "Keyboard",
+   "it": "Tastiera",
+   "es": "Teclado",
+   "fr": "Clavier"
+  },
+  "version": "0.2.2",
+  "date": "2026-12-26",
+  "changes": {
+   "en": [
+    "Made for Lite UI 0.1.1, with its corrections to mouse, touch and scrolling."
+   ],
+   "it": [
+    "Fatta per Lite UI 0.1.1, con le sue correzioni a mouse, tocco e scorrimento."
+   ]
+  }
+ },
+ {
+  "package": "lite-launcher",
+  "name": {
+   "en": "Launcher",
+   "it": "Launcher",
+   "es": "Launcher",
+   "fr": "Launcher"
+  },
+  "version": "0.2.2",
+  "date": "2026-12-26",
+  "changes": {
+   "en": [
+    "Made for Lite UI 0.1.1, with its corrections to mouse, touch and scrolling."
+   ],
+   "it": [
+    "Fatta per Lite UI 0.1.1, con le sue correzioni a mouse, tocco e scorrimento."
+   ]
+  }
+ },
+ {
+  "package": "lite-lock",
+  "name": {
+   "en": "Lock screen",
+   "it": "Blocco schermo",
+   "es": "Pantalla de bloqueo",
+   "fr": "Écran de verrouillage"
+  },
+  "version": "0.1.5",
+  "date": "2026-12-26",
+  "changes": {
+   "en": [
+    "Made for Lite UI 0.1.1, with its corrections to mouse, touch and scrolling."
+   ],
+   "it": [
+    "Fatta per Lite UI 0.1.1, con le sue correzioni a mouse, tocco e scorrimento."
+   ]
+  }
+ },
+ {
+  "package": "lite-login",
+  "name": {
+   "en": "Login screen",
+   "it": "Schermata di accesso",
+   "es": "Pantalla de inicio de sesión",
+   "fr": "Écran de connexion"
+  },
+  "version": "0.1.2",
+  "date": "2026-12-26",
+  "changes": {
+   "en": [
+    "Made for Lite UI 0.1.1, with its corrections to mouse, touch and scrolling."
+   ],
+   "it": [
+    "Fatta per Lite UI 0.1.1, con le sue correzioni a mouse, tocco e scorrimento."
+   ]
+  }
+ },
+ {
+  "package": "lite-mail",
+  "name": {
+   "en": "Mail"
+  },
+  "version": "0.3.3",
+  "date": "2026-12-26",
+  "changes": {
+   "en": [
+    "Scrolling asks less of the processor, also on screens scaled to 125, 150 and 175 %.",
+    "The mouse goes on working after a touch on the screen; small touchpad moves no longer jump in menus and knobs.",
+    "In one-line fields, Ctrl with the arrows, Backspace and Delete goes by words."
+   ],
+   "it": [
+    "Scorrere pesa meno sul processore, anche con lo schermo ingrandito al 125, 150 e 175 %.",
+    "Il mouse continua a funzionare dopo un tocco sullo schermo; i piccoli movimenti del touchpad non fanno più salti in menu e manopole.",
+    "Nei campi di una riga, Ctrl con le frecce, Backspace e Canc va di parola in parola."
+   ]
+  }
+ },
+ {
+  "package": "lite-monitor",
+  "name": {
+   "en": "Monitor",
+   "it": "Monitor",
+   "es": "Monitor",
+   "fr": "Moniteur"
+  },
+  "version": "0.2.6",
+  "date": "2026-12-26",
+  "changes": {
+   "en": [
+    "Scrolling asks less of the processor, also on screens scaled to 125, 150 and 175 %.",
+    "The mouse goes on working after a touch on the screen; small touchpad moves no longer jump in menus and knobs.",
+    "In one-line fields, Ctrl with the arrows, Backspace and Delete goes by words."
+   ],
+   "it": [
+    "Scorrere pesa meno sul processore, anche con lo schermo ingrandito al 125, 150 e 175 %.",
+    "Il mouse continua a funzionare dopo un tocco sullo schermo; i piccoli movimenti del touchpad non fanno più salti in menu e manopole.",
+    "Nei campi di una riga, Ctrl con le frecce, Backspace e Canc va di parola in parola."
+   ]
+  }
+ },
+ {
+  "package": "lite-music",
+  "name": {
+   "en": "Music",
+   "it": "Musica",
+   "es": "Música",
+   "fr": "Musique"
+  },
+  "version": "0.3.3",
+  "date": "2026-12-26",
+  "changes": {
+   "en": [
+    "Scrolling asks less of the processor, also on screens scaled to 125, 150 and 175 %.",
+    "The mouse goes on working after a touch on the screen; small touchpad moves no longer jump in menus and knobs.",
+    "In one-line fields, Ctrl with the arrows, Backspace and Delete goes by words."
+   ],
+   "it": [
+    "Scorrere pesa meno sul processore, anche con lo schermo ingrandito al 125, 150 e 175 %.",
+    "Il mouse continua a funzionare dopo un tocco sullo schermo; i piccoli movimenti del touchpad non fanno più salti in menu e manopole.",
+    "Nei campi di una riga, Ctrl con le frecce, Backspace e Canc va di parola in parola."
+   ]
+  }
+ },
+ {
+  "package": "lite-notes",
+  "name": {
+   "en": "Notes",
+   "it": "Note",
+   "es": "Notas",
+   "fr": "Notes"
+  },
+  "version": "0.2.7",
+  "date": "2026-12-26",
+  "changes": {
+   "en": [
+    "Scrolling asks less of the processor, also on screens scaled to 125, 150 and 175 %.",
+    "The mouse goes on working after a touch on the screen; small touchpad moves no longer jump in menus and knobs.",
+    "In one-line fields, Ctrl with the arrows, Backspace and Delete goes by words."
+   ],
+   "it": [
+    "Scorrere pesa meno sul processore, anche con lo schermo ingrandito al 125, 150 e 175 %.",
+    "Il mouse continua a funzionare dopo un tocco sullo schermo; i piccoli movimenti del touchpad non fanno più salti in menu e manopole.",
+    "Nei campi di una riga, Ctrl con le frecce, Backspace e Canc va di parola in parola."
+   ]
+  }
+ },
+ {
+  "package": "lite-notifications",
+  "name": {
+   "en": "Notifications",
+   "it": "Notifiche",
+   "es": "Notificaciones",
+   "fr": "Notifications"
+  },
+  "version": "0.1.9",
+  "date": "2026-12-26",
+  "changes": {
+   "en": [
+    "Made for Lite UI 0.1.1, with its corrections to mouse, touch and scrolling."
+   ],
+   "it": [
+    "Fatta per Lite UI 0.1.1, con le sue correzioni a mouse, tocco e scorrimento."
+   ]
+  }
+ },
+ {
+  "package": "lite-overview",
+  "name": {
+   "en": "Overview",
+   "it": "Panoramica",
+   "es": "Vista general",
+   "fr": "Vue d’ensemble"
+  },
+  "version": "0.1.4",
+  "date": "2026-12-26",
+  "changes": {
+   "en": [
+    "Made for Lite UI 0.1.1, with its corrections to mouse, touch and scrolling."
+   ],
+   "it": [
+    "Fatta per Lite UI 0.1.1, con le sue correzioni a mouse, tocco e scorrimento."
+   ]
+  }
+ },
+ {
+  "package": "lite-pdf",
+  "name": {
+   "en": "PDF"
+  },
+  "version": "0.5.3",
+  "date": "2026-12-26",
+  "changes": {
+   "en": [
+    "Pages made ahead are kept while scrolling.",
+    "Scrolling asks less of the processor, also on screens scaled to 125, 150 and 175 %.",
+    "The mouse goes on working after a touch on the screen; small touchpad moves no longer jump in menus and knobs.",
+    "In one-line fields, Ctrl with the arrows, Backspace and Delete goes by words."
+   ],
+   "it": [
+    "Le pagine preparate in anticipo restano pronte mentre si scorre.",
+    "Scorrere pesa meno sul processore, anche con lo schermo ingrandito al 125, 150 e 175 %.",
+    "Il mouse continua a funzionare dopo un tocco sullo schermo; i piccoli movimenti del touchpad non fanno più salti in menu e manopole.",
+    "Nei campi di una riga, Ctrl con le frecce, Backspace e Canc va di parola in parola."
+   ]
+  }
+ },
+ {
+  "package": "lite-photos",
+  "name": {
+   "en": "Photos",
+   "it": "Foto",
+   "es": "Fotos"
+  },
+  "version": "0.3.5",
+  "date": "2026-12-26",
+  "changes": {
+   "en": [
+    "Scrolling asks less of the processor, also on screens scaled to 125, 150 and 175 %.",
+    "The mouse goes on working after a touch on the screen; small touchpad moves no longer jump in menus and knobs.",
+    "In one-line fields, Ctrl with the arrows, Backspace and Delete goes by words."
+   ],
+   "it": [
+    "Scorrere pesa meno sul processore, anche con lo schermo ingrandito al 125, 150 e 175 %.",
+    "Il mouse continua a funzionare dopo un tocco sullo schermo; i piccoli movimenti del touchpad non fanno più salti in menu e manopole.",
+    "Nei campi di una riga, Ctrl con le frecce, Backspace e Canc va di parola in parola."
+   ]
+  }
+ },
+ {
+  "package": "lite-polkit-agent",
+  "name": {
+   "en": "Password request",
+   "it": "Richiesta della password",
+   "es": "Petición de contraseña",
+   "fr": "Demande de mot de passe"
+  },
+  "version": "0.2.1",
+  "date": "2026-12-26",
+  "changes": {
+   "en": [
+    "Made for Lite UI 0.1.1, with its corrections to mouse, touch and scrolling."
+   ],
+   "it": [
+    "Fatta per Lite UI 0.1.1, con le sue correzioni a mouse, tocco e scorrimento."
+   ]
+  }
+ },
+ {
+  "package": "lite-power",
+  "name": {
+   "en": "Power menu",
+   "it": "Menu di spegnimento",
+   "es": "Menú de apagado",
+   "fr": "Menu d’arrêt"
+  },
+  "version": "0.2.2",
+  "date": "2026-12-26",
+  "changes": {
+   "en": [
+    "Made for Lite UI 0.1.1, with its corrections to mouse, touch and scrolling."
+   ],
+   "it": [
+    "Fatta per Lite UI 0.1.1, con le sue correzioni a mouse, tocco e scorrimento."
+   ]
+  }
+ },
+ {
+  "package": "lite-quick",
+  "name": {
+   "en": "Quick menus",
+   "it": "Menu rapidi",
+   "es": "Menús rápidos",
+   "fr": "Menus rapides"
+  },
+  "version": "0.2.2",
+  "date": "2026-12-26",
+  "changes": {
+   "en": [
+    "Made for Lite UI 0.1.1, with its corrections to mouse, touch and scrolling."
+   ],
+   "it": [
+    "Fatta per Lite UI 0.1.1, con le sue correzioni a mouse, tocco e scorrimento."
+   ]
+  }
+ },
+ {
+  "package": "lite-reader",
+  "name": {
+   "en": "Reader",
+   "it": "Libri",
+   "es": "Lector",
+   "fr": "Lecteur"
+  },
+  "version": "0.2.8",
+  "date": "2026-12-26",
+  "changes": {
+   "en": [
+    "Scrolling asks less of the processor, also on screens scaled to 125, 150 and 175 %.",
+    "The mouse goes on working after a touch on the screen; small touchpad moves no longer jump in menus and knobs.",
+    "In one-line fields, Ctrl with the arrows, Backspace and Delete goes by words."
+   ],
+   "it": [
+    "Scorrere pesa meno sul processore, anche con lo schermo ingrandito al 125, 150 e 175 %.",
+    "Il mouse continua a funzionare dopo un tocco sullo schermo; i piccoli movimenti del touchpad non fanno più salti in menu e manopole.",
+    "Nei campi di una riga, Ctrl con le frecce, Backspace e Canc va di parola in parola."
+   ]
+  }
+ },
+ {
+  "package": "lite-recorder",
+  "name": {
+   "en": "Recorder",
+   "it": "Registratore",
+   "es": "Grabadora",
+   "fr": "Enregistreur"
+  },
+  "version": "0.2.0",
+  "date": "2026-12-26",
+  "changes": {
+   "en": [
+    "Scrolling asks less of the processor, also on screens scaled to 125, 150 and 175 %.",
+    "The mouse goes on working after a touch on the screen; small touchpad moves no longer jump in menus and knobs.",
+    "In one-line fields, Ctrl with the arrows, Backspace and Delete goes by words."
+   ],
+   "it": [
+    "Scorrere pesa meno sul processore, anche con lo schermo ingrandito al 125, 150 e 175 %.",
+    "Il mouse continua a funzionare dopo un tocco sullo schermo; i piccoli movimenti del touchpad non fanno più salti in menu e manopole.",
+    "Nei campi di una riga, Ctrl con le frecce, Backspace e Canc va di parola in parola."
+   ]
+  }
+ },
+ {
+  "package": "lite-scanprint",
+  "name": {
+   "en": "Scan & Print"
+  },
+  "version": "0.2.8",
+  "date": "2026-12-26",
+  "changes": {
+   "en": [
+    "Made for Lite UI 0.1.1, with its corrections to mouse, touch and scrolling."
+   ],
+   "it": [
+    "Fatta per Lite UI 0.1.1, con le sue correzioni a mouse, tocco e scorrimento."
+   ]
+  }
+ },
+ {
+  "package": "lite-screenshot",
+  "name": {
+   "en": "Screenshot",
+   "it": "Screenshot",
+   "es": "Captura de pantalla",
+   "fr": "Capture d'écran"
+  },
+  "version": "0.2.1",
+  "date": "2026-12-26",
+  "changes": {
+   "en": [
+    "Made for Lite UI 0.1.1, with its corrections to mouse, touch and scrolling."
+   ],
+   "it": [
+    "Fatta per Lite UI 0.1.1, con le sue correzioni a mouse, tocco e scorrimento."
+   ]
+  }
+ },
+ {
+  "package": "lite-settings",
+  "name": {
+   "en": "Settings",
+   "it": "Impostazioni"
+  },
+  "version": "0.2.4",
+  "date": "2026-12-26",
+  "changes": {
+   "en": [
+    "Scrolling asks less of the processor, also on screens scaled to 125, 150 and 175 %.",
+    "The mouse goes on working after a touch on the screen; small touchpad moves no longer jump in menus and knobs.",
+    "In one-line fields, Ctrl with the arrows, Backspace and Delete goes by words."
+   ],
+   "it": [
+    "Scorrere pesa meno sul processore, anche con lo schermo ingrandito al 125, 150 e 175 %.",
+    "Il mouse continua a funzionare dopo un tocco sullo schermo; i piccoli movimenti del touchpad non fanno più salti in menu e manopole.",
+    "Nei campi di una riga, Ctrl con le frecce, Backspace e Canc va di parola in parola."
+   ]
+  }
+ },
+ {
+  "package": "lite-store",
+  "name": {
+   "en": "Store",
+   "it": "Store",
+   "es": "Tienda",
+   "fr": "Store"
+  },
+  "version": "0.2.2",
+  "date": "2026-12-26",
+  "changes": {
+   "en": [
+    "Scrolling asks less of the processor, also on screens scaled to 125, 150 and 175 %.",
+    "The mouse goes on working after a touch on the screen; small touchpad moves no longer jump in menus and knobs.",
+    "In one-line fields, Ctrl with the arrows, Backspace and Delete goes by words."
+   ],
+   "it": [
+    "Scorrere pesa meno sul processore, anche con lo schermo ingrandito al 125, 150 e 175 %.",
+    "Il mouse continua a funzionare dopo un tocco sullo schermo; i piccoli movimenti del touchpad non fanno più salti in menu e manopole.",
+    "Nei campi di una riga, Ctrl con le frecce, Backspace e Canc va di parola in parola."
+   ]
+  }
+ },
+ {
+  "package": "lite-studio",
+  "name": {
+   "en": "Studio"
+  },
+  "version": "0.3.0",
+  "date": "2026-12-26",
+  "changes": {
+   "en": [
+    "CLAP and VST3 plug-ins, effects and instruments, with Studio's knobs. Each runs in a process of its own: if it stops, the music goes on.",
+    "Recording from a MIDI keyboard and from the microphone.",
+    "Opens MP3, FLAC, OGG, Opus, M4A, AIFF and MIDI files; exports FLAC, MP3, Ogg, Opus and MIDI too.",
+    "Audio clips follow the project's tempo and change pitch; a sampler plays a sound over the keys or in slices.",
+    "Modulators on any knob: LFO, steps, envelope, follower.",
+    "Track groups, sends to them, compressor and gate that listen to another track.",
+    "Equalizer with a curve and a live spectrum, gate, de-esser, convolution reverb.",
+    "A knob changes the whole track; one clip alone from its right-click menu. Automation lines hide one by one."
+   ],
+   "it": [
+    "Plug-in CLAP e VST3, effetti e strumenti, con le manopole di Studio. Ognuno gira in un processo suo: se si ferma, la musica continua.",
+    "Registrazione da tastiera MIDI e da microfono.",
+    "Apre file MP3, FLAC, OGG, Opus, M4A, AIFF e MIDI; esporta anche in FLAC, MP3, Ogg, Opus e MIDI.",
+    "Le clip audio seguono il tempo del progetto e cambiano intonazione; un campionatore suona un suono sui tasti o a fette.",
+    "Modulatori su ogni manopola: LFO, passi, inviluppo, inseguitore.",
+    "Gruppi di tracce, mandate verso di essi, compressore e gate che ascoltano un'altra traccia.",
+    "Equalizzatore con curva e spettro dal vivo, gate, de-esser, riverbero a convoluzione.",
+    "Una manopola cambia tutta la traccia; una clip sola dal suo menu col tasto destro. Le linee di automazione si nascondono una a una."
+   ]
+  }
+ },
+ {
+  "package": "lite-tasks",
+  "name": {
+   "en": "Tasks",
+   "it": "Attività",
+   "es": "Tareas",
+   "fr": "Tâches"
+  },
+  "version": "0.3.0",
+  "date": "2026-12-26",
+  "changes": {
+   "en": [
+    "Scrolling asks less of the processor, also on screens scaled to 125, 150 and 175 %.",
+    "The mouse goes on working after a touch on the screen; small touchpad moves no longer jump in menus and knobs.",
+    "In one-line fields, Ctrl with the arrows, Backspace and Delete goes by words."
+   ],
+   "it": [
+    "Scorrere pesa meno sul processore, anche con lo schermo ingrandito al 125, 150 e 175 %.",
+    "Il mouse continua a funzionare dopo un tocco sullo schermo; i piccoli movimenti del touchpad non fanno più salti in menu e manopole.",
+    "Nei campi di una riga, Ctrl con le frecce, Backspace e Canc va di parola in parola."
+   ]
+  }
+ },
+ {
+  "package": "lite-terminal",
+  "name": {
+   "en": "Terminal",
+   "it": "Terminal",
+   "es": "Terminal",
+   "fr": "Terminal"
+  },
+  "version": "0.2.3",
+  "date": "2026-12-26",
+  "changes": {
+   "en": [
+    "Made for Lite UI 0.1.1, with its corrections to mouse, touch and scrolling."
+   ],
+   "it": [
+    "Fatta per Lite UI 0.1.1, con le sue correzioni a mouse, tocco e scorrimento."
+   ]
+  }
+ },
+ {
+  "package": "lite-theme",
+  "name": {
+   "en": "Theme",
+   "it": "Tema"
+  },
+  "version": "0.2.2",
+  "date": "2026-12-26",
+  "changes": {
+   "en": [
+    "Made for Lite UI 0.1.1, with its corrections to mouse, touch and scrolling."
+   ],
+   "it": [
+    "Fatta per Lite UI 0.1.1, con le sue correzioni a mouse, tocco e scorrimento."
+   ]
+  }
+ },
+ {
+  "package": "lite-traveler",
+  "name": {
+   "en": "Traveler"
+  },
+  "version": "0.3.0",
+  "date": "2026-12-26",
+  "changes": {
+   "en": [
+    "Made for Lite UI 0.1.1, with its corrections to mouse, touch and scrolling."
+   ],
+   "it": [
+    "Fatta per Lite UI 0.1.1, con le sue correzioni a mouse, tocco e scorrimento."
+   ]
+  }
+ },
+ {
+  "package": "lite-ui",
+  "name": {
+   "en": "Lite UI",
+   "it": "Lite UI",
+   "es": "Lite UI",
+   "fr": "Lite UI"
+  },
+  "version": "0.1.1",
+  "date": "2026-12-26",
+  "changes": {
+   "en": [
+    "Scrolling asks less of the processor, also on screens scaled to 125, 150 and 175 %.",
+    "The mouse goes on working after a touch on the screen; small touchpad moves no longer jump in menus and knobs.",
+    "In one-line fields, Ctrl with the arrows, Backspace and Delete goes by words.",
+    "A finger moves knobs, faders and maps; the first arrow key in a menu opened with the mouse counts.",
+    "The interface with the apps changed: every app has a new version."
+   ],
+   "it": [
+    "Scorrere pesa meno sul processore, anche con lo schermo ingrandito al 125, 150 e 175 %.",
+    "Il mouse continua a funzionare dopo un tocco sullo schermo; i piccoli movimenti del touchpad non fanno più salti in menu e manopole.",
+    "Nei campi di una riga, Ctrl con le frecce, Backspace e Canc va di parola in parola.",
+    "Un dito muove manopole, cursori e mappe; la prima freccia in un menu aperto col mouse conta.",
+    "È cambiata l'interfaccia con le app: tutte hanno una versione nuova."
+   ]
+  }
+ },
+ {
+  "package": "lite-videos",
+  "name": {
+   "en": "Videos",
+   "it": "Video",
+   "es": "Vídeos",
+   "fr": "Vidéos"
+  },
+  "version": "0.2.4",
+  "date": "2026-12-26",
+  "changes": {
+   "en": [
+    "Scrolling asks less of the processor, also on screens scaled to 125, 150 and 175 %.",
+    "The mouse goes on working after a touch on the screen; small touchpad moves no longer jump in menus and knobs.",
+    "In one-line fields, Ctrl with the arrows, Backspace and Delete goes by words."
+   ],
+   "it": [
+    "Scorrere pesa meno sul processore, anche con lo schermo ingrandito al 125, 150 e 175 %.",
+    "Il mouse continua a funzionare dopo un tocco sullo schermo; i piccoli movimenti del touchpad non fanno più salti in menu e manopole.",
+    "Nei campi di una riga, Ctrl con le frecce, Backspace e Canc va di parola in parola."
+   ]
+  }
+ },
+ {
+  "package": "lite-widgets",
+  "name": {
+   "en": "Widgets",
+   "it": "Widget",
+   "es": "Widgets",
+   "fr": "Widgets"
+  },
+  "version": "0.2.2",
+  "date": "2026-12-26",
+  "changes": {
+   "en": [
+    "Made for Lite UI 0.1.1, with its corrections to mouse, touch and scrolling."
+   ],
+   "it": [
+    "Fatta per Lite UI 0.1.1, con le sue correzioni a mouse, tocco e scorrimento."
+   ]
+  }
+ },
+ {
+  "package": "lite-word",
+  "name": {
+   "en": "Word"
+  },
+  "version": "0.2.5",
+  "date": "2026-12-26",
+  "changes": {
+   "en": [
+    "Scrolling asks less of the processor, also on screens scaled to 125, 150 and 175 %.",
+    "The mouse goes on working after a touch on the screen; small touchpad moves no longer jump in menus and knobs.",
+    "In one-line fields, Ctrl with the arrows, Backspace and Delete goes by words."
+   ],
+   "it": [
+    "Scorrere pesa meno sul processore, anche con lo schermo ingrandito al 125, 150 e 175 %.",
+    "Il mouse continua a funzionare dopo un tocco sullo schermo; i piccoli movimenti del touchpad non fanno più salti in menu e manopole.",
+    "Nei campi di una riga, Ctrl con le frecce, Backspace e Canc va di parola in parola."
+   ]
+  }
+ },
+ {
+  "package": "lite-background",
+  "name": {
+   "en": "Wallpaper",
+   "it": "Sfondo",
+   "es": "Fondo de pantalla",
+   "fr": "Fond d’écran"
+  },
   "version": "0.2.2",
   "date": "2026-12-25",
   "changes": {
