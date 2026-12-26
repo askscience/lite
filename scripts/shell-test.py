@@ -867,7 +867,8 @@ def keys(s):
 
 
 def settings(s):
-    s.start("lite-settings")
+    # Without a word it waits unseen, as the session starts it.
+    s.start("lite-settings", "open")
     # A word sent before the window is there would open one of its own, and wait with it.
     s.check("settings opens", s.until(lambda: s.sway.window("lite-settings"), 20))
     time.sleep(0.6)
