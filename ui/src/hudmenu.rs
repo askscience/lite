@@ -446,7 +446,7 @@ impl Part {
     fn zones(&self, text: &impl Metrics, r: R, out: &mut Vec<(R, u32)>) {
         match self {
             Part::Figure(f) => {
-                let mut end = r.0 + r.2;
+                let mut end = figure_end(r, f);
                 for b in f.buttons.iter().rev() {
                     let br = (end - ROUND, r.1 + (BIG - ROUND) / 2.0, ROUND, ROUND);
                     if !b.disabled {
@@ -498,6 +498,11 @@ fn row_rect(r: R) -> R {
     (r.0 - INSET, r.1, r.2 + 2.0 * INSET, r.3)
 }
 
+/// Where the round buttons of figure `f` end: before its switch.
+fn figure_end(r: R, f: &Figure) -> f32 {
+    if f.switch.is_some() { switch_rect(r).0 - 8.0 } else { r.0 + r.2 }
+}
+
 fn switch_rect(r: R) -> R {
     (r.0 + r.2 - widgets::SWITCH_W, r.1 + (BIG - widgets::SWITCH_H) / 2.0, widgets::SWITCH_W, widgets::SWITCH_H)
 }
@@ -531,14 +536,13 @@ fn big_size(text: &impl Metrics, value: &str, unit_w: f32, room: f32) -> f32 {
 
 fn paint_figure(cv: &mut Canvas, text: &mut Text, r: R, f: &Figure, hover: &dyn Fn(u32) -> f32) {
     let th = theme::current();
-    let mut end = r.0 + r.2;
+    let mut end = figure_end(r, f);
     if let Some(s) = f.switch {
         let sr = switch_rect(r);
         widgets::switch(cv, sr.0, sr.1, if s.on { 1.0 } else { 0.0 });
         if s.disabled {
             fill_rrect(cv, sr.0, sr.1, sr.2, sr.3, sr.3 / 2.0, fade(th.color("palette.tone"), 0.5));
         }
-        end = sr.0 - 8.0;
     }
     for b in f.buttons.iter().rev() {
         let br = (end - ROUND, r.1 + (BIG - ROUND) / 2.0, ROUND, ROUND);

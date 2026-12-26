@@ -3,11 +3,15 @@
 //! - A tap is a left click; a finger held still and lifted is a right click.
 //! - A finger moved up or down scrolls, and the list keeps going when it is let go.
 //! - A finger moved sideways, held a moment before moving, or starting in the header
-//!   drags: sliders, the seek bar, moving the window.
+//!   drags: sliders, the seek bar, moving the window. So does one on a control that goes
+//!   up and down itself, which says so when it is painted ([`grabs`]).
 //!
 //! Only the first finger counts.
 
 use crate::app::Pointer;
+use crate::canvas::Canvas;
+use crate::geom::{inside, R};
+use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
 const BTN_LEFT: u32 = 0x110;
@@ -42,11 +46,57 @@ enum Phase {
     Stop,
 }
 
+thread_local! {
+    /// The surface being painted, and where on each are the controls that take a finger.
+    static GRABS: RefCell<(usize, Vec<(usize, R)>)> = const { RefCell::new((0, Vec::new())) };
+}
+
+/// `r` is a control moved up and down (a knob, a fader, a map): a finger there drags it
+/// at once instead of scrolling. Called when painting.
+pub(crate) fn grabs(cv: &Canvas, r: R) {
+    let (r, clip) = cv.on_surface(r);
+    let (x0, y0) = (r.0.max(clip.0), r.1.max(clip.1));
+    let seen = (x0, y0, (r.0 + r.2).min(clip.0 + clip.2) - x0, (r.1 + r.3).min(clip.1 + clip.3) - y0);
+    if seen.2 < 1.0 || seen.3 < 1.0 {
+        return;
+    }
+    GRABS.with(|g| {
+        let g = &mut *g.borrow_mut();
+        let id = g.0;
+        // The same control again, or a piece of it.
+        if !g.1.iter().any(|(i, o)| *i == id && inside(*o, seen.0 + 0.5, seen.1 + 0.5) && inside(*o, seen.0 + seen.2 - 0.5, seen.1 + seen.3 - 0.5)) {
+            g.1.push((id, seen));
+        }
+    });
+}
+
+/// Surface `id` is about to be painted; `whole`: all of it, so what was there is gone.
+pub(crate) fn painting(id: usize, whole: bool) {
+    GRABS.with(|g| {
+        let g = &mut *g.borrow_mut();
+        g.0 = id;
+        if whole {
+            g.1.retain(|(i, _)| *i != id);
+        }
+    });
+}
+
+/// Whether surface `id` has such controls.
+pub(crate) fn has_grabs(id: usize) -> bool {
+    GRABS.with(|g| g.borrow().1.iter().any(|(i, _)| *i == id))
+}
+
+fn grabbed(id: usize, x: f32, y: f32) -> bool {
+    GRABS.with(|g| g.borrow().1.iter().any(|(i, r)| *i == id && inside(*r, x, y)))
+}
+
 /// The first finger's state.
 #[derive(Default)]
 pub(crate) struct Touch {
     finger: Option<i32>,
     phase: Phase,
+    /// The surface it came down on.
+    on: usize,
 }
 
 pub(crate) type Events = Vec<Pointer>;
@@ -66,6 +116,11 @@ impl Touch {
         vec![Pointer::Enter { x, y }, Pointer::Motion { x, y }]
     }
 
+    /// The surface the finger that just came down is on.
+    pub(crate) fn landed(&mut self, id: usize) {
+        self.on = id;
+    }
+
     pub(crate) fn motion(&mut self, finger: i32, x: f32, y: f32, now: Instant) -> Events {
         if self.finger != Some(finger) {
             return Vec::new();
@@ -75,7 +130,7 @@ impl Touch {
                 let (dx, dy) = (x - x0, y - y0);
                 if dx.abs().max(dy.abs()) < SLOP {
                     Vec::new()
-                } else if now - since >= HOLD || dx.abs() > dy.abs() || y0 < HEADER {
+                } else if now - since >= HOLD || dx.abs() > dy.abs() || y0 < HEADER || grabbed(self.on, x0, y0) {
                     self.phase = Phase::Drag { x, y };
                     vec![Pointer::Press { button: BTN_LEFT, x: x0, y: y0 }, Pointer::Motion { x, y }]
                 } else {

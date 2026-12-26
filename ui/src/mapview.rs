@@ -287,6 +287,7 @@ impl MapView {
         if !cv.visible(v.0, v.1, v.2, v.3) {
             return;
         }
+        crate::touch::grabs(cv, v);
         let Some(p) = &self.picture else { return fill_rect(cv, v.0, v.1, v.2, v.3, background) };
         let ratio = (self.camera.zoom - p.camera.zoom).exp2() as f32;
         let (dx, dy) = self.camera.offset(p.camera.x, p.camera.y);

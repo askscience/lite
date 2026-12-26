@@ -200,10 +200,11 @@ impl Menu {
         inside(self.rect, x, y)
     }
 
-    /// Scrolls a long menu by whole rows; true when it moved.
+    /// The wheel (`dy` as [`crate::app::Pointer::Scroll`] gives it): scrolls a long menu by
+    /// whole rows; true when it moved.
     pub fn scroll(&mut self, dy: f32) -> bool {
         let max = self.items.len().saturating_sub(self.rows());
-        let to = if dy > 0.0 { (self.first + 1).min(max) } else { self.first.saturating_sub(1) };
+        let to = (self.first as i64 + crate::wheel::steps(dy, ROW_H, 1) as i64).clamp(0, max as i64) as usize;
         let moved = to != self.first;
         self.first = to;
         moved
@@ -770,7 +771,8 @@ impl ContextMenu {
         } else {
             crate::glass::card(cv, crate::glass::Kind::Menu, r, radius, th.color("control.menu"));
         }
-        access::menu(cv, r, 0, 0);
+        // Its arrows are its own ([`ContextMenu::key`]): the runtime does not take them.
+        access::add(cv, r, || Info::new(Role::Menu, ""));
         if self.max > 0.0 {
             let view = (r.0, r.1 + self.look.pad, r.2, r.3 - 2.0 * self.look.pad);
             crate::canvas::clipped(cv, view, |cv| self.paint_rows(cv, text));
@@ -944,14 +946,14 @@ mod tests {
         assert_eq!(m.first, 7);
         assert!(m.row_rect(15).is_some());
         assert!(m.row_rect(6).is_none());
-        assert!(m.scroll(1.0));
+        assert!(m.scroll(15.0));
         assert_eq!(m.first, 8);
         for _ in 0..20 {
-            m.scroll(1.0);
+            m.scroll(15.0);
         }
         assert_eq!(m.first, 11);
-        assert!(!m.scroll(1.0));
-        assert!(m.scroll(-1.0));
+        assert!(!m.scroll(15.0));
+        assert!(m.scroll(-15.0));
         assert_eq!(m.first, 10);
     }
 

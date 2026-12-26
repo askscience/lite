@@ -6,6 +6,7 @@
 
 use resvg::tiny_skia::Color;
 
+use crate::access::{self, Info, Role};
 use crate::canvas::{fill_circle, fill_rrect, Canvas};
 use crate::color::fade;
 use crate::text::{Text, Weight};
@@ -112,11 +113,13 @@ impl Swatches {
         let th = theme::current();
         let (fg, accent) = (th.color("palette.text"), th.color("palette.accent"));
         widgets::card(cv, self.r, 12.0, th.color("palette.panel"));
+        access::menu(cv, self.r, 0, 0);
         for (last, label, pick) in [(false, &self.auto, Pick::Auto), (true, &self.custom, Pick::Custom)] {
             if label.is_empty() {
                 continue;
             }
             let r = self.row(last);
+            access::add(cv, r, || Info::new(Role::MenuItem, label));
             if self.hover == Some(pick) {
                 fill_rrect(cv, r.0, r.1, r.2, r.3, 7.0, fade(fg, 0.08));
             }
@@ -127,6 +130,7 @@ impl Swatches {
         for (i, c) in self.colors.iter().enumerate() {
             let r = self.cell(i);
             let on = self.chosen == Some(*c);
+            access::add(cv, r, || Info::new(Role::MenuItem, &format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2])).on(on));
             if on || self.hover == Some(Pick::Color(*c)) {
                 fill_rrect(cv, r.0 - 2.0, r.1 - 2.0, r.2 + 4.0, r.3 + 4.0, 7.0, if on { accent } else { fade(fg, 0.4) });
             }

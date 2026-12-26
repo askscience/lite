@@ -111,8 +111,8 @@ impl Nav {
             let typed = self.typing.is_some() && !self.types() && (k.text().is_some() || matches!(k.code, code::BACKSPACE | code::DELETE));
             return steps(k) || is_arrow(k.code) || presses(k) || asks_menu(k) || matches!(k.code, code::HOME | code::END) || typed;
         }
-        let menu = access::menu_seen();
-        let for_menu = menu && (is_arrow(k.code) || matches!(k.code, code::HOME | code::END));
+        // Asked only for a key a menu wants: Shift or a letter leaves the menu waiting.
+        let for_menu = (is_arrow(k.code) || matches!(k.code, code::HOME | code::END)) && access::menu_seen();
         if !steps(k) && !for_menu {
             return false;
         }
@@ -218,7 +218,7 @@ impl Nav {
             self.on = None;
             return;
         }
-        self.for_menu = false;
+        let for_menu = std::mem::take(&mut self.for_menu);
         let modals = t.nodes.iter().filter(|n| matches!(n.role, Role::Dialog | Role::Menu)).count();
         let typing = order.iter().map(|&i| &t.nodes[i]).find(|n| n.role.types() && n.info.on).cloned();
         let first_look = self.tree.nodes.is_empty();
@@ -250,6 +250,19 @@ impl Nav {
         };
         if opened && self.focus.is_none() {
             self.focus = self.first_of_modal();
+        }
+        if for_menu {
+            // The first arrow in a menu the mouse opened: from its choice, else onto its
+            // first entry (its last, going up).
+            let chosen = self.order.iter().copied().find(|&i| self.tree.nodes[i].info.on);
+            self.focus = chosen;
+            if chosen.is_none() {
+                let k = self.queue.pop_front();
+                let up = k.is_some_and(|k| matches!(k.code, code::UP | code::END));
+                if let Some(to) = if up { self.order.last() } else { self.order.first() }.copied() {
+                    self.go(to);
+                }
+            }
         }
         self.keep();
         let moving = self.focus.and_then(|f| self.scroller(f)).is_some_and(|s| self.tree.nodes[s].info.moving);
@@ -358,6 +371,16 @@ impl Nav {
         self.land_more();
     }
 
+    /// A held arrow presses faster than a list glides: how much further part `s`, of rows
+    /// `h` tall, goes in one glide for the presses that wait. The row the keyboard is on
+    /// still shows after it.
+    fn waiting(&self, s: usize, h: f32, down: bool) -> f32 {
+        let to = if down { code::DOWN } else { code::UP };
+        let n = self.queue.iter().take_while(|q| q.code == to).count() as f32;
+        let room = (self.tree.nodes[s].rect.3 / h.max(1.0)).floor() - 2.0;
+        h * n.min(room.max(0.0))
+    }
+
     /// Brings the control into view; a field is pressed, for the typing.
     fn land_more(&mut self) {
         let Some(f) = self.focus else {
@@ -369,7 +392,8 @@ impl Nav {
         self.landing -= 1;
         if self.landing > 0 && n.role != Role::MenuItem && (above > 1.0 || below > 1.0) && n.rect.3 < 400.0 {
             if let Some(s) = self.scroller(f) {
-                let dy = if below > 1.0 { below + 10.0 } else { -above - 10.0 };
+                let more = self.waiting(s, n.rect.3, below > 1.0);
+                let dy = if below > 1.0 { below + 10.0 + more } else { -above - 10.0 - more };
                 if self.scroll(s, dy) {
                     return;
                 }
@@ -616,7 +640,8 @@ impl Nav {
         }
         // The end of what shows: more of the list, or around a menu.
         if let Some(s) = self.scroller(home) {
-            let dy = self.tree.nodes[home].rect.3 * 1.5;
+            let h = self.tree.nodes[home].rect.3;
+            let dy = h * 1.5 + self.waiting(s, h, fwd);
             if self.scroll(s, if fwd { dy } else { -dy }) {
                 self.queue.push_front(k);
                 return true;
@@ -909,6 +934,43 @@ mod tests {
         n.seen(tree(open), None);
         assert!(n.key(key(code::LEFT)));
         assert_eq!(name(&n), "Cancel");
+    }
+
+    #[test]
+    fn a_held_arrow_scrolls_once_for_all_its_presses() {
+        let mut v = vec![node(Role::Scroll, "", (0.0, 0.0, 300.0, 200.0))];
+        v[0].info.max = 1000.0;
+        for i in 0..5 {
+            v.push(node(Role::Row, &format!("row {i}"), (0.0, 40.0 * i as f32, 300.0, 40.0)));
+        }
+        let mut n = on(tree(v));
+        n.focus = Some(5);
+        n.queue = VecDeque::from([key(code::DOWN), key(code::DOWN)]);
+        assert!(n.key(key(code::DOWN)));
+        assert!(matches!(n.acts.pop_front(), Some(Act::Scroll { dy, .. }) if dy == 140.0));
+        assert_eq!(n.queue.len(), 3, "and all three move the keyboard after it");
+    }
+
+    #[test]
+    fn the_first_arrow_enters_a_menu_the_mouse_opened() {
+        let menu = |on: Option<usize>| {
+            let mut v = vec![node(Role::Button, "more", (0.0, 0.0, 30.0, 30.0)), node(Role::Menu, "", (0.0, 40.0, 200.0, 120.0))];
+            for i in 0..3 {
+                let mut n = node(Role::MenuItem, &format!("item {i}"), (0.0, 40.0 + 40.0 * i as f32, 200.0, 40.0));
+                n.parent = Some(1);
+                n.info.on = on == Some(i);
+                v.push(n);
+            }
+            tree(v)
+        };
+        for (on, code, to) in [(None, code::DOWN, "item 0"), (None, code::UP, "item 2"), (Some(1), code::DOWN, "item 2"), (Some(1), code::UP, "item 0")] {
+            let mut n = Nav { on: Some(0), for_menu: true, queue: VecDeque::from([key(code)]), ..Nav::default() };
+            n.seen(menu(on), None);
+            assert_eq!((name(&n).as_str(), n.acts.len()), (to, 0));
+            // Not on the menu's own button behind it.
+            assert!(n.key(key(code::ENTER)));
+            assert!(matches!(n.acts.pop_front(), Some(Act::Press { .. })));
+        }
     }
 
     #[test]

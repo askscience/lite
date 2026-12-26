@@ -79,6 +79,7 @@
 
 pub mod access;
 mod touch;
+mod wheel;
 mod trace;
 pub mod anim;
 pub mod app;

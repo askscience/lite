@@ -417,6 +417,9 @@ pub struct Cx<A: App> {
     pub(crate) outputs: crate::outputs::Outputs,
     keymap: Keymap,
     pointer_on: Option<Id>,
+    /// The surface the mouse itself is on and where. The compositor says so once, when it
+    /// enters; a finger moves `pointer_on` away in the meantime.
+    mouse_on: Option<(Id, f32, f32)>,
     px: f32,
     py: f32,
     quit: bool,
@@ -697,6 +700,9 @@ impl<A: App> Cx<A> {
         }
         if self.pointer_on == Some(id) {
             self.pointer_on = None;
+        }
+        if self.mouse_on.is_some_and(|m| m.0 == id) {
+            self.mouse_on = None;
         }
         if self.keyboard_on == Some(id) {
             self.keyboard_on = None;
@@ -1288,6 +1294,7 @@ impl<A: App> Runtime<A> {
                     // One call per damaged area: the tree is made when the whole surface is painted.
                     let c = cv.clip();
                     let whole = c.0 <= 0.0 && c.1 <= 0.0 && c.2 >= cv.width() as f32 - 0.5 && c.3 >= cv.height() as f32 - 0.5;
+                    crate::touch::painting(id, whole);
                     let gather = *asked & bit != 0 && whole && !nav.active();
                     if gather {
                         crate::access::begin();
@@ -1492,6 +1499,7 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
             outputs: Default::default(),
             keymap: Keymap::default(),
             pointer_on: None,
+            mouse_on: None,
             px: 0.0,
             py: 0.0,
             quit: false,
@@ -2086,6 +2094,7 @@ impl<A: App> Dispatch<WlSeat, ()> for Runtime<A> {
                     }
                 }
                 cx.pointer_on = None;
+                cx.mouse_on = None;
             }
             let has_touch = caps.contains(wl_seat::Capability::Touch);
             if has_touch && cx.touch.is_none() {
@@ -2126,17 +2135,20 @@ impl<A: App> Dispatch<WlPointer, ()> for Runtime<A> {
                 rt.cx.edges.entered(serial);
                 rt.cx.pointer_on = Some(id);
                 (rt.cx.px, rt.cx.py) = rt.local(id, surface_x, surface_y);
+                rt.cx.mouse_on = Some((id, rt.cx.px, rt.cx.py));
                 (id, Pointer::Enter { x: rt.cx.px, y: rt.cx.py })
             }
             wl_pointer::Event::Leave { .. } => {
                 rt.cx.move_pending = None;
+                rt.cx.mouse_on = None;
                 let Some(id) = rt.cx.pointer_on.take() else { return };
                 (id, Pointer::Leave)
             }
             wl_pointer::Event::Motion { surface_x, surface_y, .. } => {
-                let Some(id) = rt.cx.pointer_on else { return };
+                let Some(id) = rt.mouse(conn) else { return };
                 crate::glass::pointer(false);
                 (rt.cx.px, rt.cx.py) = rt.local(id, surface_x, surface_y);
+                rt.cx.mouse_on = Some((id, rt.cx.px, rt.cx.py));
                 let waits = rt.cx.move_pending.is_some();
                 rt.cx.follow_move(id, rt.cx.px, rt.cx.py);
                 if waits && rt.cx.move_pending.is_none() {
@@ -2145,7 +2157,7 @@ impl<A: App> Dispatch<WlPointer, ()> for Runtime<A> {
                 (id, Pointer::Motion { x: rt.cx.px, y: rt.cx.py })
             }
             wl_pointer::Event::Button { serial, button, state: WEnum::Value(bs), .. } => {
-                let Some(id) = rt.cx.pointer_on else { return };
+                let Some(id) = rt.mouse(conn) else { return };
                 crate::glass::pointer(false);
                 rt.cx.serial = serial;
                 let (x, y) = (rt.cx.px, rt.cx.py);
@@ -2161,7 +2173,7 @@ impl<A: App> Dispatch<WlPointer, ()> for Runtime<A> {
                 }
             }
             wl_pointer::Event::Axis { axis: WEnum::Value(wl_pointer::Axis::VerticalScroll), value, .. } => {
-                let Some(id) = rt.cx.pointer_on else { return };
+                let Some(id) = rt.mouse(conn) else { return };
                 (id, Pointer::Scroll { dy: value as f32 })
             }
             _ => return,
@@ -2174,6 +2186,18 @@ impl<A: App> Dispatch<WlPointer, ()> for Runtime<A> {
 }
 
 impl<A: App> Runtime<A> {
+    /// The surface the mouse is on. After a finger the mouse is still where it was, and the
+    /// compositor does not say again that it entered: the app hears it here.
+    fn mouse(&mut self, conn: &Connection) -> Option<Id> {
+        if self.cx.pointer_on.is_none() {
+            let (id, x, y) = self.cx.mouse_on.filter(|m| self.cx.exists(m.0))?;
+            self.cx.pointer_on = Some(id);
+            (self.cx.px, self.cx.py) = (x, y);
+            self.deliver(conn, id, Pointer::Enter { x, y });
+        }
+        self.cx.pointer_on
+    }
+
     /// A pointer event of surface `id`, from the mouse or a finger.
     fn deliver(&mut self, conn: &Connection, id: Id, ev: Pointer) {
         let rt = self;
@@ -2249,6 +2273,12 @@ impl<A: App> Runtime<A> {
         let events = self.cx.fingers.down(finger, x, y, Instant::now());
         if !events.is_empty() {
             self.cx.finger_on = id;
+            self.cx.fingers.landed(id);
+            if crate::touch::has_grabs(id) {
+                // Where they are after what scrolled or closed since: a paint tells it
+                // before the finger has moved far.
+                self.cx.mark(id);
+            }
         }
         self.fingers(conn, id, events);
     }

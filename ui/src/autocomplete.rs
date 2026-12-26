@@ -226,7 +226,7 @@ impl Autocomplete {
             return false;
         }
         let max = n - MAX_ROWS;
-        let next = if dy > 0.0 { (self.first + 1).min(max) } else { self.first.saturating_sub(1) };
+        let next = (self.first as i64 + crate::wheel::steps(dy, self.row_h(), 1) as i64).clamp(0, max as i64) as usize;
         let moved = next != self.first;
         self.first = next;
         moved
@@ -344,8 +344,8 @@ mod tests {
         assert_eq!(a.first, 2);
         let r = a.rows[0];
         assert_eq!(a.row_at(r.0 + 1.0, r.1 + 1.0), Some(2));
-        assert!(a.scroll(1.0));
-        assert!(!a.scroll(1.0) || a.first == 4);
+        assert!(a.scroll(15.0));
+        assert!(!a.scroll(15.0) || a.first == 4);
         a.set(Vec::new());
         assert!(!a.is_open());
     }

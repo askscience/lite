@@ -166,10 +166,11 @@ impl ImageView {
         true
     }
 
-    /// One wheel notch (negative `dy`: in) around the pointer.
+    /// The wheel around the pointer (negative `dy`: in), a touchpad and a finger as far as
+    /// they move. Exactly 1 or -1 is a whole [`STEP`]: a key.
     pub fn wheel(&mut self, dy: f32, px: f32, py: f32) -> bool {
-        let z = if dy < 0.0 { self.zoom * STEP } else { self.zoom / STEP };
-        self.zoom_at(z, px, py)
+        let n = if dy.abs() == 1.0 { dy } else { crate::wheel::turns(dy) };
+        self.zoom_at(self.zoom * STEP.powf(-n), px, py)
     }
 
     /// Fit, or actual size around the point (a double click, `0`).

@@ -180,6 +180,28 @@ impl TextField {
         }
     }
 
+    /// Where a key goes from the cursor: the piece beside it, with Ctrl the word. A
+    /// password does not say where its words are: all of it.
+    fn reach(&self, dir: i32, word: bool) -> usize {
+        if !word {
+            return self.step(dir);
+        }
+        let len = self.text.chars().count();
+        if self.secret {
+            return if dir < 0 { 0 } else { len };
+        }
+        let is = |c: char| c.is_alphanumeric() || c == '_';
+        // Over what is between the words, then over one.
+        if dir < 0 {
+            let at = self.byte(self.cursor);
+            let before = self.text[..at].trim_end_matches(|c| !is(c)).trim_end_matches(is);
+            before.chars().count()
+        } else {
+            let after = &self.text[self.byte(self.cursor)..];
+            len - after.trim_start_matches(|c| !is(c)).trim_start_matches(is).chars().count()
+        }
+    }
+
     /// Inserts `s` at the cursor (paste, say), keeping only the allowed chars.
     pub fn insert(&mut self, s: &str) -> bool {
         let mut changed = false;
@@ -201,23 +223,23 @@ impl TextField {
         match k.code {
             code::ENTER => return FieldEvent::Submit,
             code::BACKSPACE if self.cursor > 0 => {
-                let to = self.step(-1);
+                let to = self.reach(-1, k.ctrl);
                 let (a, b) = (self.byte(to), self.byte(self.cursor));
                 self.text.replace_range(a..b, "");
                 self.cursor = to;
                 return FieldEvent::Changed;
             }
             code::DELETE if self.cursor < len => {
-                let (a, b) = (self.byte(self.cursor), self.byte(self.step(1)));
+                let (a, b) = (self.byte(self.cursor), self.byte(self.reach(1, k.ctrl)));
                 self.text.replace_range(a..b, "");
                 return FieldEvent::Changed;
             }
             code::LEFT if self.cursor > 0 => {
-                self.cursor = self.step(-1);
+                self.cursor = self.reach(-1, k.ctrl);
                 return FieldEvent::Moved;
             }
             code::RIGHT if self.cursor < len => {
-                self.cursor = self.step(1);
+                self.cursor = self.reach(1, k.ctrl);
                 return FieldEvent::Moved;
             }
             code::HOME => {

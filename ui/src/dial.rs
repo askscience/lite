@@ -97,8 +97,9 @@ impl Dial {
     /// The wheel (positive `dy`: down); true when the value changed.
     pub fn wheel(&mut self, dy: f32, fine: bool) -> bool {
         let step = if self.step > 0.0 { self.step } else { (self.max - self.min) / 100.0 };
-        let n = if fine { 1.0 } else { 5.0 };
-        self.set(self.value + if dy < 0.0 { step * n } else { -step * n })
+        // Five steps for a click of the wheel, one with Shift.
+        let n = if fine { crate::wheel::steps(dy, crate::wheel::CLICK, 1) } else { crate::wheel::steps(dy, crate::wheel::CLICK / 5.0, 5) };
+        self.set(self.value - step * n as f32)
     }
 
     /// Back to rest (double click, Delete); true when it changed.
@@ -169,6 +170,7 @@ pub fn paint(cv: &mut Canvas, text: &mut Text, r: R, d: &Dial, label: &str, valu
 /// `knob + 18` tall at least.
 #[allow(clippy::too_many_arguments)]
 pub fn paint_sized(cv: &mut Canvas, text: &mut Text, r: R, knob: f32, d: &Dial, label: &str, value: &str, hover: f32) {
+    crate::touch::grabs(cv, r);
     if !cv.visible(r.0, r.1, r.2, r.3) {
         return;
     }
@@ -219,7 +221,7 @@ mod tests {
         assert!(d.release());
         assert!(!d.release());
         assert!(d.is_set());
-        assert!(d.wheel(-1.0, false));
+        assert!(d.wheel(-15.0, false));
         assert_eq!(d.value(), 9.0);
         assert!(d.reset());
         assert!(!d.is_set());

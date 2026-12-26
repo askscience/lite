@@ -459,8 +459,14 @@ bridge needs no word from the apps.
 `touch.rs` turns the first finger into the pointer events apps already handle:
 a tap is a left click, a finger held still and lifted a right click; moving up
 or down scrolls (and coasts), moving sideways, holding before moving or starting
-in the header drags. There is no pinch yet. With `LITE_UI_TRACE` set, tests can
+in the header drags. On what goes up and down itself (`dial`, `fader`, `mapview`:
+they say so with `touch::grabs` when painted) moving up or down drags at once. There
+is no pinch yet. After a finger the mouse goes on from where it was. With `LITE_UI_TRACE` set, tests can
 send `touch down X Y`, `touch move X Y` and `touch up` to the app's socket.
+
+Where things move by whole steps (a menu's rows, a knob) `wheel::steps` counts them: a
+click of the wheel is one, the small moves of a touchpad or a finger add up to one. An app
+that takes `Pointer::Scroll` by its sign alone goes far too fast under a touchpad.
 
 ## Drawing
 

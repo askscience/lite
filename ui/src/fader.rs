@@ -199,6 +199,7 @@ pub fn paint(cv: &mut Canvas, text: &mut Text, r: R, value: f32, meter: Option<&
     }
     let th = theme::current();
     let (fg, muted, accent) = (th.color("palette.text"), th.color("palette.muted"), th.color("palette.accent"));
+    crate::touch::grabs(cv, r);
     let t = track(r);
     let pad = crate::nav::SLIDER_PAD;
     access::add(cv, (r.0, t.1 - pad, r.2, t.3 + 2.0 * pad), || Info::new(Role::Slider, "").value(place(value)));
