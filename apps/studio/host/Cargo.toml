@@ -13,6 +13,10 @@ path = "src/lib.rs"
 name = "lite-studio-host"
 path = "src/main.rs"
 
+[features]
+# Builds the plug-ins of the tests (tests/native): static targets cannot.
+test-plugins = []
+
 [dependencies]
 clap-sys = "0.5"
 libc = "0.2"
@@ -24,7 +28,9 @@ vst3 = "0.3.0"
 [[example]]
 name = "test_plugin"
 crate-type = ["cdylib"]
+required-features = ["test-plugins"]
 
 [[example]]
 name = "test_vst"
 crate-type = ["cdylib"]
+required-features = ["test-plugins"]

@@ -10,18 +10,14 @@ use lite_studio_core::live::{Mixer, MixerSpec};
 use lite_studio_core::plug;
 use serde_json::{json, Value};
 
+#[path = "../../host/tests/native/mod.rs"]
+mod native;
+
 /// The host and the plug-in of its tests, found as Studio finds them.
 fn ready() {
     static MADE: Once = Once::new();
     MADE.call_once(|| {
-        let mut c = std::process::Command::new(env!("CARGO"));
-        c.args(["build", "-q", "-p", "lite-studio-host", "--bins", "--examples"]);
-        if !cfg!(debug_assertions) {
-            c.arg("--release");
-        }
-        assert!(c.status().unwrap().success());
-        // Programs land in target/, whatever folder the build itself uses.
-        let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../target").join(if cfg!(debug_assertions) { "debug" } else { "release" });
+        let out = native::built();
         let dir = std::env::temp_dir().join(format!("lite-plug-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("clap")).unwrap();
         std::fs::copy(out.join("examples/libtest_plugin.so"), dir.join("clap/test.clap")).unwrap();

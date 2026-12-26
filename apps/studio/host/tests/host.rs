@@ -7,22 +7,14 @@ use lite_studio_host::*;
 
 const PATIENCE: Duration = Duration::from_millis(500);
 
+mod native;
+
 fn program() -> PathBuf {
-    env!("CARGO_BIN_EXE_lite-studio-host").into()
+    native::built().join("lite-studio-host")
 }
 
-/// The plug-in of the tests; cargo does not build it by itself for them.
 fn file() -> PathBuf {
-    static MADE: std::sync::Once = std::sync::Once::new();
-    MADE.call_once(|| {
-        let mut c = std::process::Command::new(env!("CARGO"));
-        c.args(["build", "-q", "-p", "lite-studio-host", "--examples"]);
-        if !cfg!(debug_assertions) {
-            c.arg("--release");
-        }
-        assert!(c.status().unwrap().success());
-    });
-    program().parent().unwrap().join("examples/libtest_plugin.so")
+    native::built().join("examples/libtest_plugin.so")
 }
 
 fn gain(id: &str) -> Guest {
