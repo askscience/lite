@@ -37,6 +37,20 @@ pub fn fixed(cv: &Canvas, r: R, solid: bool) {
     crate::motion::fixed(Fixed { r: cv.on_surface(r).0, solid });
 }
 
+/// Whether `r` lies in what stays, one part of it or several below each other.
+pub(crate) fn covered(fixed: &[Fixed], r: R) -> bool {
+    let mut y = r.1;
+    while y < r.1 + r.3 {
+        let under = |f: &&Fixed| f.r.0 - 1.0 <= r.0 && f.r.0 + f.r.2 + 1.0 >= r.0 + r.2 && f.r.1 - 1.0 <= y;
+        let end = fixed.iter().filter(under).map(|f| f.r.1 + f.r.3 + 1.0).fold(y, f32::max);
+        if end <= y + 1.0 {
+            return end >= r.1 + r.3;
+        }
+        y = end;
+    }
+    true
+}
+
 /// What a scroll asks for: its part of the surface at `offset`.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Mark {
@@ -152,6 +166,20 @@ pub(crate) fn step(pane: Pane, offset: f32, s: f32, size: (u32, u32), rows: (f32
             return None;
         }
     }
+    // What lies over the page as a whole hides what is still under it too: a bar on a tone.
+    // A row that it covers in part does not count.
+    for f in fixed.iter().filter(|f| f.solid && f.r.0 * s <= view.x as f32 + 1.0 && (f.r.0 + f.r.2) * s >= (view.x + view.w) as f32 - 1.0) {
+        let (y0, y1) = ((f.r.1 * s - 1e-3).ceil().max(0.0) as u32, ((f.r.1 + f.r.3) * s + 1e-3).floor().max(0.0) as u32);
+        for p in &mut paint {
+            let end = p.y + p.h;
+            if y0 <= p.y && y1 > p.y {
+                (p.y, p.h) = (y1.min(end), end - y1.min(end));
+            } else if y1 >= end && y0 < end {
+                p.h = y0 - p.y;
+            }
+        }
+    }
+    paint.retain(|p| p.h > 0);
     // Moving little of it saves nothing.
     if bottom - top < 32 || up.abs() * 10 > (bottom - top) * 7 {
         return None;
@@ -399,6 +427,27 @@ mod tests {
         marks.ask(mark(1, 5.0), shown);
         marks.ask(mark(1, 9.0), shown);
         assert_eq!(marks.take().iter().map(|m| (m.moves, m.offset)).collect::<Vec<_>>(), [(true, 9.0)]);
+    }
+
+    #[test]
+    fn a_field_over_two_parts_that_stay_does_not_scroll() {
+        let fixed = [((0.0, 500.0, 400.0, 40.0), false), ((0.0, 540.0, 400.0, 60.0), true)].map(|(r, solid)| Fixed { r, solid });
+        assert!(covered(&fixed, (20.0, 520.0, 300.0, 60.0)) && covered(&fixed, (0.0, 499.5, 400.0, 101.0)));
+        assert!(!covered(&fixed, (20.0, 480.0, 300.0, 60.0)) && !covered(&fixed, (20.0, 520.0, 300.0, 90.0)));
+        assert!(!covered(&fixed[1..], (20.0, 520.0, 300.0, 60.0)) && !covered(&[], (0.0, 0.0, 10.0, 10.0)));
+    }
+
+    #[test]
+    fn a_solid_bar_hides_the_tone_under_it() {
+        let pane = Pane { view: (0.0, 0.0, 400.0, 600.0), offset: 100.0 };
+        let fixed = [((0.0, 0.0, 400.0, 260.0), false), ((0.0, 0.0, 400.0, 54.0), true), ((0.0, 540.0, 400.0, 60.0), true), ((0.0, 500.0, 400.0, 40.0), false)];
+        let fixed = fixed.map(|(r, solid)| Fixed { r, solid });
+        let s = step(pane, 110.0, 1.0, (400, 600), (0.0, 600.0), &fixed, &[]).unwrap();
+        assert_eq!((s.area.y, s.area.h), (260, 240));
+        assert_eq!(s.paint, [IRect { x: 0, y: 54, w: 400, h: 206 }, IRect { x: 0, y: 500, w: 400, h: 40 }, IRect { x: 0, y: 490, w: 400, h: 10 }]);
+        // A row covered in part is painted.
+        let s = step(pane, 104.0, 1.25, (500, 750), (0.0, 600.0), &fixed, &[]).unwrap();
+        assert_eq!(s.paint[0], IRect { x: 0, y: 67, w: 500, h: 258 });
     }
 
     #[test]

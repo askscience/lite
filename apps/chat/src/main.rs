@@ -2018,8 +2018,7 @@ impl Chat {
         let a = self.area();
         let b = self.box_rect();
         let from = b.1 - BOX_REACH;
-        // It stays while the talk scrolls under it.
-        lite_ui::slide::fixed(cv, (a.0, from, a.2, self.h - from), false);
+        still_foot(cv, (a.0, from, a.2, self.h - from));
         if !cv.visible(a.0, from, a.2, self.h - from) {
             return self.keep_hits(Zone::Composer);
         }
@@ -2193,7 +2192,7 @@ impl Chat {
             pk.scroll.paint_bar(cv, a);
         }
         let foot = BOX_REACH + BOX_PAD + PILL_H;
-        lite_ui::slide::fixed(cv, (a.0, self.h - foot, a.2, foot), false);
+        still_foot(cv, (a.0, self.h - foot, a.2, foot));
         fade_foot(cv, (a.0, self.h - foot, a.2, foot));
         let b = Button::new(t("lite.chat.continue"), ButtonKind::Primary);
         let bw = b.width(text);
@@ -2279,11 +2278,23 @@ impl Chat {
     }
 }
 
+/// How far down the talk shows through a foot `h` high.
+fn foot_deep(h: f32) -> f32 {
+    (h * 0.34).round()
+}
+
+/// The foot `r` stays while the talk scrolls under it, and only its first rows change.
+fn still_foot(cv: &Canvas, r: R) {
+    let deep = foot_deep(r.3);
+    lite_ui::slide::fixed(cv, (r.0, r.1 + deep, r.2, r.3 - deep), c("palette.panel").alpha() >= 1.0);
+    lite_ui::slide::fixed(cv, (r.0, r.1, r.2, deep), false);
+}
+
 /// The page over what scrolls under the box one writes in, down `r`: from nothing to all of
 /// it in the first third.
 fn fade_foot(cv: &mut Canvas, r: R) {
     let page = c("palette.panel");
-    let deep = (r.3 * 0.34).round();
+    let deep = foot_deep(r.3);
     let mut y = r.1;
     while y < r.1 + deep {
         let k = (y + 1.0 - r.1) / deep;

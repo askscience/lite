@@ -47,6 +47,18 @@ pub enum Fit {
     Cover { w: u32, h: u32, round: u32 },
 }
 
+impl Fit {
+    /// A box cut to size, in the pixels of a screen at scale `s`. A whole picture is
+    /// kept no wider than [`DISK_MAX`] and stays as it is.
+    pub fn at(self, s: f32) -> Fit {
+        let px = |v: u32| (v as f32 * s).round() as u32;
+        match self {
+            Fit::Cover { w, h, round } => Fit::Cover { w: px(w), h: px(h), round: px(round) },
+            whole => whole,
+        }
+    }
+}
+
 pub type Key = (String, Fit);
 
 #[derive(Clone, Debug)]
@@ -63,6 +75,8 @@ struct Done(Key, Option<(Pixmap, u32, u32)>);
 #[derive(Default)]
 struct Queue {
     reqs: VecDeque<Req>,
+    /// Being made, or made and not taken yet: not to be made again.
+    out: HashSet<Key>,
     running: bool,
 }
 
@@ -73,7 +87,7 @@ pub struct Images {
     wake: UnixStream,
     tell: Arc<Mutex<UnixStream>>,
     cache: HashMap<Key, (Rc<Pixmap>, u64)>,
-    /// Natural sizes of the sources seen, by URL.
+    /// Natural sizes of the sources an article shows, by URL.
     pub sizes: HashMap<String, (u32, u32)>,
     bytes: usize,
     clock: u64,
@@ -134,24 +148,25 @@ impl Images {
     /// The pictures wanted now, in order, replacing the earlier list; those made
     /// or failed already are left out.
     pub fn want(&mut self, reqs: Vec<Req>) {
-        let fresh: Vec<Req> = reqs.into_iter().filter(|r| {
+        // What is wanted and already made counts as used, the most urgent last: else it is
+        // dropped for the next one, and made again.
+        let mut fresh: Vec<Req> = Vec::new();
+        for r in reqs.into_iter().rev() {
             let k = (r.url.clone(), r.fit);
-            !self.cache.contains_key(&k) && !self.failed.contains(&k)
-        }).collect();
-        // Those not wanted any more are not being made.
-        self.asked.retain(|k| fresh.iter().any(|r| r.url == k.0 && r.fit == k.1));
-        if fresh.is_empty() {
-            if let Ok(mut q) = self.shared.0.lock() {
-                q.reqs.clear();
+            if self.get(&k).is_none() && !self.failed.contains(&k) {
+                fresh.push(r);
             }
-            return;
         }
-        for r in &fresh {
-            self.asked.insert((r.url.clone(), r.fit));
-        }
+        fresh.reverse();
         let start = {
             let Ok(mut q) = self.shared.0.lock() else { return };
+            fresh.retain(|r| !q.out.contains(&(r.url.clone(), r.fit)));
+            // Those not wanted any more are not being made.
+            self.asked = q.out.iter().cloned().chain(fresh.iter().map(|r| (r.url.clone(), r.fit))).collect();
             q.reqs = fresh.into();
+            if q.reqs.is_empty() {
+                return;
+            }
             let start = !q.running;
             q.running = true;
             start
@@ -178,10 +193,15 @@ impl Images {
         let mut any = false;
         while let Ok(Done(key, res)) = self.rx.try_recv() {
             self.asked.remove(&key);
+            if let Ok(mut q) = self.shared.0.lock() {
+                q.out.remove(&key);
+            }
             any = true;
             match res {
                 Some((pm, w, h)) => {
-                    self.sizes.insert(key.0.clone(), (w, h));
+                    if matches!(key.1, Fit::Width { .. }) {
+                        self.sizes.insert(key.0.clone(), (w, h));
+                    }
                     if let Some((old, _)) = self.cache.get(&key) {
                         self.bytes = self.bytes.saturating_sub(old.data().len());
                     }
@@ -198,8 +218,13 @@ impl Images {
         any
     }
 
+    /// Bytes of pixmaps kept at the screen's size.
+    pub fn budget() -> usize {
+        lite_ui::canvas::picture_budget(BUDGET)
+    }
+
     fn trim(&mut self) {
-        let budget = lite_ui::canvas::picture_budget(BUDGET);
+        let budget = Images::budget();
         while self.bytes > budget && self.cache.len() > 1 {
             let Some(old) = self.cache.iter().min_by_key(|(_, (_, used))| *used).map(|(k, _)| k.clone()) else { break };
             if let Some((pm, _)) = self.cache.remove(&old) {
@@ -224,6 +249,7 @@ fn work(shared: Arc<(Mutex<Queue>, Condvar)>, tx: Sender<Done>, tell: Arc<Mutex<
             let Ok(mut q) = lock.lock() else { return };
             loop {
                 if let Some(r) = q.reqs.pop_front() {
+                    q.out.insert((r.url.clone(), r.fit));
                     break r;
                 }
                 let (g, timeout) = match cv.wait_timeout(q, IDLE) {
@@ -252,7 +278,7 @@ fn disk_name(url: &str) -> String {
 /// The source, from the disk cache or the network (then kept on disk).
 fn source(rt: &tokio::runtime::Runtime, dir: &Path, req: &Req) -> Option<DynamicImage> {
     let name = disk_name(&req.url);
-    if let Some(img) = std::fs::read(dir.join(&name)).ok().and_then(|b| image::load_from_memory(&b).ok()) {
+    if let Some(img) = std::fs::read(dir.join(&name)).ok().and_then(|b| kept(&b, req.fit)) {
         return Some(img);
     }
     let u = fetch::check_url(&req.url).ok()?;
@@ -277,6 +303,18 @@ fn source(rt: &tokio::runtime::Runtime, dir: &Path, req: &Req) -> Option<Dynamic
     let img = decode(&bytes, DISK_MAX)?;
     store(dir, &name, &img);
     Some(img)
+}
+
+/// A copy from the disk, a JPEG read at a reduced scale when `fit` is a small box.
+fn kept(bytes: &[u8], fit: Fit) -> Option<DynamicImage> {
+    if let (Fit::Cover { w, h, .. }, Ok(image::ImageFormat::Jpeg)) = (fit, image::guess_format(bytes)) {
+        let mut dec = image::codecs::jpeg::JpegDecoder::new(std::io::Cursor::new(bytes)).ok()?;
+        // Twice the box: the last halving is the filter's, which is smoother.
+        let side = |v: u32| (v * 2).clamp(1, u16::MAX as u32) as u16;
+        dec.scale(side(w), side(h)).ok()?;
+        return DynamicImage::from_decoder(dec).ok();
+    }
+    image::load_from_memory(bytes).ok()
 }
 
 /// Decodes `bytes` no wider than `max` px (a JPEG at a reduced DCT scale).
@@ -354,7 +392,7 @@ pub fn picture(url: &str, w: u32, h: u32) -> Option<Pixmap> {
 /// The whole picture at `url`, as large as it is kept: for a page's head, off the UI thread.
 pub fn whole(url: &str, private_ok: bool) -> Option<Pixmap> {
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().ok()?;
-    let img = source(&rt, &cache_dir(), &Req { url: url.to_string(), fit: Fit::Cover { w: 1, h: 1, round: 0 }, private_ok })?;
+    let img = source(&rt, &cache_dir(), &Req { url: url.to_string(), fit: Fit::Width { room: DISK_MAX, base: 16 }, private_ok })?;
     premultiplied(img.to_rgba8(), 0.0)
 }
 

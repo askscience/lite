@@ -394,6 +394,7 @@ impl Feeds {
         let saved = self.tab == Tab::Saved;
         let radius = th.round(10.0);
         let Feeds { rows, list, text, fx, images, .. } = self;
+        let fit = THUMB_FIT.at(cv.scale());
         clipped(cv, b, |cv| {
             for &(i, r) in &vis {
                 if !cv.visible(r.0 - 12.0, r.1, r.2 + 24.0, r.3) {
@@ -402,7 +403,7 @@ impl Feeds {
                 let row = &rows[i];
                 data::row_ground(cv, (r.0 - parts::ROW_PAD, r.1, r.2 + 2.0 * parts::ROW_PAD, r.3), false, fx.get(Hit::Row(i as u32)));
                 let tr = (r.0, r.1 + (r.3 - THUMB.1) / 2.0, THUMB.0, THUMB.1);
-                match images.get(&(row.image.clone(), THUMB_FIT)).filter(|_| show_thumbs && !row.image.is_empty()) {
+                match images.get(&(row.image.clone(), fit)).filter(|_| show_thumbs && !row.image.is_empty()) {
                     Some(pm) => draw_picture(cv, &pm, tr),
                     None => {
                         fill_rrect(cv, tr.0, tr.1, tr.2, tr.3, radius, th.color("palette.soft"));

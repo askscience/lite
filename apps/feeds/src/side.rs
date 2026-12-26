@@ -62,7 +62,10 @@ enum Glyph {
 /// Draws `pm` into `r`: whole pixels when it has the box's size, scaled otherwise.
 pub fn draw_picture(cv: &mut Canvas, pm: &Pixmap, r: R) {
     let (x, y) = (r.0.round(), r.1.round());
-    if (pm.width() as f32 - r.2).abs() < 1.0 && (pm.height() as f32 - r.3).abs() < 1.0 {
+    let s = cv.scale();
+    if (pm.width() as f32 - r.2 * s).abs() < 1.0 && (pm.height() as f32 - r.3 * s).abs() < 1.0 {
+        cv.draw_device_pixmap(x, y, pm.as_ref(), &PixmapPaint::default());
+    } else if (pm.width() as f32 - r.2).abs() < 1.0 && (pm.height() as f32 - r.3).abs() < 1.0 {
         cv.draw_pixmap(x as i32, y as i32, pm.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
     } else {
         let (kx, ky) = (r.2 / pm.width().max(1) as f32, r.3 / pm.height().max(1) as f32);
@@ -253,7 +256,7 @@ impl Feeds {
                     }
                     SideKind::Feed(f, nested) => {
                         let f = &feeds[f];
-                        let pm = if f.icon_url.is_empty() { None } else { images.get(&(f.icon_url.clone(), ICON_FIT)) };
+                        let pm = if f.icon_url.is_empty() { None } else { images.get(&(f.icon_url.clone(), ICON_FIT.at(cv.scale()))) };
                         let active = *scope == Scope::Feed(f.id.clone());
                         paint_row(cv, text, r, nested as u8, Glyph::Feed(pm, model::initial(&f.title)), &f.title, f.unread, active, false, hover, f.failing);
                     }
