@@ -57,7 +57,7 @@ pub static MODELS: [WhisperModel; 2] = [
             VOCABULARY,
             ("model.bin", 75_538_270, "dcb76c6586fc06cbdac6dd21f14cfd129cc4cdd9dce19bf4ffa62e59cbe6e6d1"),
         ],
-        ram_mib: 150,
+        ram_mib: 170,
     },
     WhisperModel {
         id: "small",
@@ -110,9 +110,9 @@ const HELPER_VERSION: u32 = 1;
 const HELPER_URL: Option<&str> = Some("https://askscience.github.io/lite-packages/voice/lite-voice-whisper-1-x86_64-musl.zip");
 #[cfg(not(target_arch = "x86_64"))]
 const HELPER_URL: Option<&str> = None;
-const HELPER_ZIP_SIZE: u64 = 0;
+const HELPER_ZIP_SIZE: u64 = 7_986_706;
 /// publish.yml reads this line.
-const HELPER_ZIP_SHA256: &str = "";
+const HELPER_ZIP_SHA256: &str = "ae9ad454fd0480a34b627c2b185e4b8755d5bc05e30c04146a0235d75f74d3c6";
 
 pub fn root() -> PathBuf {
     crate::paths::data_dir().join("whisper")
@@ -248,7 +248,7 @@ pub struct Process {
 
 /// Threads for the helper: the cores, not their second threads, eight at the most.
 fn threads() -> usize {
-    std::thread::available_parallelism().map_or(2, |n| n.get()).clamp(1, 8)
+    lite_hw::machine().cpu.physical_cores.clamp(1, 8)
 }
 
 impl Process {

@@ -1094,6 +1094,19 @@ the model while the microphone is already recording (the first words are not
 lost), and drops it after `unload_seconds` (60 s on the minimal tier, 300 s
 mid, 600 s strong). eSpeak NG keeps no model in memory.
 
+### Faster Whisper (lite-voice-whisper)
+
+2026-12-27, eleven seconds of English (`jfk.flac`, Whisper's own sample), int8, the words
+right on all; the same static file ran on Debian 13, Fedora 45 and Alpine 3.25.
+
+| Machine | Model | Load | Whole utterance (beam 5) | While speaking (beam 1) | Memory |
+|---|---|---:|---:|---:|---:|
+| Core i3-4130 (2 cores, AVX2) | tiny | 0.2 s | 0.8-1.0 s | 0.7 s | 168 MB |
+| Core i3-4130 | small | 0.8 s | 4.7 s | 3.9-4.5 s | 522 MB |
+| AMD E1-2500 (2 cores, AVX, 1.4 GHz) | tiny | 0.7 s | 5.4 s | 4.7-5.0 s | 168 MB |
+
+One thread per core: with the second threads too tiny takes 1.2 s on the i3, small 4.4 s.
+
 ### Piper (lite-voice-piper)
 
 The helper is a separate download, so lite-voice itself grew only by the

@@ -39,7 +39,7 @@ What runs where. **Done** is in this release; *next* is designed below.
 |---|---|---|---|---|---|
 | minimal | remote when set up, then **Vosk small** | 40-140 MB | about 250 MB, freed after 60 s | remote when set up, then **eSpeak NG**; **Piper** x_low or low only when chosen ("slow on this machine") | about 3 MB; Piper about 220 MB |
 | mid | **Faster Whisper** once a model is downloaded, else **Vosk small**, then remote | 40-140 MB | about 250 MB, freed after 5 min | **Piper** x_low to medium once a voice is downloaded, else **eSpeak NG** | 3 MB; Piper 200-300 MB, freed after 5 min |
-| strong | **Faster Whisper** once a model is downloaded, else **Vosk large** once downloaded (an `lgraph` model, or the full one), else small | 100 MB-2 GB; Whisper 72-461 MB | 1-6 GB; Whisper 150-550 MB | **Piper**, every quality, once downloaded, else **eSpeak NG** | Piper 200-400 MB |
+| strong | **Faster Whisper** once a model is downloaded, else **Vosk large** once downloaded (an `lgraph` model, or the full one), else small | 100 MB-2 GB; Whisper 72-461 MB | 1-6 GB; Whisper 170-520 MB | **Piper**, every quality, once downloaded, else **eSpeak NG** | Piper 200-400 MB |
 | gpu | as strong; *next*: Whisper large-v3 turbo on the card | 1.6 GB | 2-3 GB of VRAM | as strong; **Qwen3-TTS** on the card when chosen; *next*: Supertonic, Kokoro | 1-4 GB of VRAM |
 
 Remote engines (any tier) are OpenAI-compatible endpoints chosen among
