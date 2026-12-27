@@ -1,0 +1,27 @@
+#!/bin/sh
+# Leaves the big screen drivers this computer does not use, with their firmware, out of the kernel's first files.
+# Plymouth's own hook brings every screen driver in: 80 MB to read and unpack at each start, and a driver that
+# only looks at a card and gives way still takes its time (amdgpu beside radeon: 16 seconds on an AMD E1).
+# Whatever is left out loads from the disk a moment later, so a card changed later works too.
+PREREQ="plymouth"
+prereqs() { echo "$PREREQ"; }
+case "$1" in prereqs) prereqs; exit 0 ;; esac
+. /usr/share/initramfs-tools/hook-functions
+[ "${MODULES:-most}" = most ] || exit 0
+used=" "
+for driver in /sys/class/drm/card*/device/driver; do
+    [ -e "$driver" ] && used="$used$(basename "$(readlink -f "$driver")") "
+done
+# No screen driver at work says nothing about the computer (an image being made, the "safe graphics" start).
+[ "$used" != " " ] || exit 0
+for driver in amdgpu radeon nouveau i915 xe; do
+    case "$used" in *" $driver "*) continue ;; esac
+    # i915 also comes behind the module that lends it to virtual machines.
+    [ "$driver" = i915 ] && driver="(i915|kvmgt)"
+    # Hooks only name modules (manual_add_modules); they are copied, with their firmware, after the last hook.
+    if [ -n "${__MODULES_TO_ADD:-}" ] && [ -f "$__MODULES_TO_ADD" ]; then
+        grep -v -E "(^|/)$driver(\.ko.*)?\$" "$__MODULES_TO_ADD" > "$__MODULES_TO_ADD.lite" || true
+        mv "$__MODULES_TO_ADD.lite" "$__MODULES_TO_ADD"
+    fi
+done
+exit 0

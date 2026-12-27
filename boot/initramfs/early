@@ -1,0 +1,20 @@
+#!/bin/sh
+# Older AMD cards are named by two drivers: radeon draws, amdgpu looks and gives way, and on a slow processor the look
+# holds the start for many seconds. When every AMD card here is one of those, amdgpu waits for the disk.
+# For the live image, whose first files have every driver (hook does the rest on an installed system).
+PREREQ=""
+prereqs() { echo "$PREREQ"; }
+case "$1" in prereqs) prereqs; exit 0 ;; esac
+found=
+for card in /sys/bus/pci/devices/*; do
+    read -r maker < "$card/vendor"
+    read -r class < "$card/class"
+    case "$maker $class" in "0x1002 0x03"*) ;; *) continue ;; esac
+    read -r alias < "$card/modalias"
+    case " $(modprobe -R "$alias" 2>/dev/null | tr '\n' ' ')" in
+        *" radeon "*) found=1 ;;
+        *) exit 0 ;;
+    esac
+done
+[ -z "$found" ] || { mkdir -p /etc/modprobe.d; echo "blacklist amdgpu" > /etc/modprobe.d/lite-amdgpu-later.conf; }
+exit 0
