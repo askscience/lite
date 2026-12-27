@@ -5,6 +5,7 @@
 //! click (docs/lite-ui.md, "Hit lists and partial paints").
 
 use lite_studio_core::strip::Key;
+use crate::maker::{Source, G};
 use crate::notes_fx::NoteFx;
 use lite_ui::button::ButtonKind;
 use lite_ui::canvas::fill_rrect;
@@ -64,11 +65,7 @@ pub enum P {
     Main(Key),
     LaunchLevel(u8),
     LaunchPan(u8),
-    /// The instrument being built.
-    MySynth(Key),
-    MyMidi(u8, Key),
-    MyFx(u8, Key),
-    /// The patch being built: module, parameter.
+    /// A module of the instrument's patch: which, parameter.
     Patch(u8, Key),
     /// A live knob of the launcher: track, which.
     Dj(u8, lite_studio_core::dj::Key),
@@ -113,11 +110,18 @@ pub enum S {
     ModCount(u8, u8),
     DelaySync,
     Loudness,
-    MyWave(u8),
-    MyFilter,
-    MyMidiKind(u8),
-    AddMyMidi,
-    AddMyFx,
+    /// The instrument SynthMe or WaveMe is open on, and its sound.
+    Maker,
+    Sounds,
+    /// What the instrument's own LFO, envelope or keys move next.
+    AddRoute,
+    /// An effect, on the sound or on the notes.
+    AddAny,
+    AddModule,
+    /// The notes a patch plays together.
+    PatchNotes,
+    /// The knobs of a macro: choosing one puts it in, or takes it out.
+    MacroKnobs(u8),
     SongLength,
     /// What an export is written as; choosing exports.
     Export,
@@ -135,8 +139,8 @@ pub enum F {
     Track(u8),
     LaunchTrack(u8),
     Project(u16),
-    MyName,
-    PatchName,
+    /// The name a sound is saved under.
+    Sound,
     Search,
     SongTitle,
 }
@@ -171,7 +175,7 @@ pub enum Owner {
 }
 
 /// An effect, wherever it stands: on the selected voice, on a track, on the
-/// master, on the instrument being built.
+/// master.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Slot {
     Voice(u8),
@@ -179,7 +183,6 @@ pub enum Slot {
     Pad(u8),
     Track(u8, u8),
     Master(u8),
-    Mine(u8),
 }
 
 /// A voice's instrument, where a plug-in's pages are remembered.
@@ -192,7 +195,6 @@ impl Slot {
             Slot::Pad(i) => P::PadFx(i, k),
             Slot::Track(t, i) => P::TrackFx(t, i, k),
             Slot::Master(i) => P::MasterFx(i, k),
-            Slot::Mine(i) => P::MyFx(i, k),
         }
     }
 
@@ -203,7 +205,6 @@ impl Slot {
             P::PadFx(i, k) => (Slot::Pad(i), k),
             P::TrackFx(t, i, k) => (Slot::Track(t, i), k),
             P::MasterFx(i, k) => (Slot::Master(i), k),
-            P::MyFx(i, k) => (Slot::Mine(i), k),
             _ => return None,
         })
     }
@@ -350,17 +351,43 @@ pub enum Hit {
     /// The next controls of a plug-in, or the ones before.
     MoreKnobs(Slot, bool),
     ClipLight(M),
-    // The builders.
-    BuildPreview,
-    BuildReset,
-    BuildApply,
-    BuildSave,
-    BuildClose,
-    MyMidiRemove(u8),
-    MyFxRemove(u8),
-    AddModule(u8),
+    // SynthMe and WaveMe.
+    MakerSounds,
+    NewMaker,
+    /// The sound before, or the next.
+    StepSound(bool),
+    SaveSound,
+    Vary,
+    /// The second of the two versions, or the first.
+    Compare(bool),
+    /// The list: its kinds; a sound, to take, hear, prefer, delete.
+    Shelf(u8),
+    Sounds(u16, u8),
+    OscPower(u8),
+    /// A named value: the next, or the one before.
+    Turn(P, bool),
+    Pick(P, u8),
+    Graph(G),
+    Slide(P),
+    /// The filter's envelope, not the volume's.
+    EnvOf(bool),
+    LfoOf(u8),
+    AddLfo,
+    /// What is dragged onto a knob to move it.
+    Source(Source),
+    RouteOff(Key),
+    ModOff(u8, u8, u8),
+    /// Its devices, whole.
+    MakerDevices,
+    AddModule,
     Module(u8),
+    ModulePower(u8),
     ModuleRemove(u8),
+    /// Closer, farther, 0: whole.
+    PatchZoom(i8),
+    Tidy,
+    Map,
+    MacroMenu(u8),
     Port(u8, u8, bool),
     Canvas,
     // The browser.
@@ -451,6 +478,15 @@ pub enum Kind {
     Curve(Slot),
     Dot(u32),
     Module(u8),
+    /// A curve of SynthMe or WaveMe.
+    Graph(G),
+    Slide { p: P, up: bool },
+    /// The sound as it is heard.
+    Scope,
+    /// The whole patch, small.
+    Map,
+    /// An empty place for a knob.
+    Hollow,
     Waveform,
     LoadBar,
     /// The key button of the player.

@@ -542,5 +542,20 @@
   "lite.studio.plugin.all": "Плагины…",
   "lite.studio.plugin.more": "Другие регуляторы",
   "lite.studio.plugin.missing": "Не установлен на этом компьютере",
-  "lite.studio.plugin.stopped": "{name} перестал работать. Выключите и снова включите его."
+  "lite.studio.plugin.stopped": "{name} перестал работать. Выключите и снова включите его.",
+  "lite.studio.maker.all": "Все",
+  "lite.studio.maker.edited": "изменён",
+  "lite.studio.maker.hint": "Перетащите ручку-источник на регулятор: она будет им двигать · двойной щелчок: исходное значение",
+  "lite.studio.maker.keys": "Клавиши",
+  "lite.studio.maker.mine": "Мои звуки",
+  "lite.studio.maker.moves": "Модуляция",
+  "lite.studio.maker.new": "Новая дорожка с {name}",
+  "lite.studio.maker.none": "Ни одна дорожка пока не играет {name}",
+  "lite.studio.maker.voices": "Голоса: {count}",
+  "lite.studio.maker.pitch": "Высота",
+  "lite.studio.maker.velocity": "Сила нажатия",
+  "lite.studio.maker.vary": "Вариация этого звука",
+  "lite.studio.maker.compare": "Сравнить две версии",
+  "lite.studio.maker.tidy": "Упорядочить модули",
+  "lite.studio.maker.patch": "Тяните от одного порта к другому или на пустое место для нового модуля · двойной щелчок: добавить · Del: удалить"
 }

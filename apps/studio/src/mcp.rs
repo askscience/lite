@@ -59,7 +59,7 @@ fn voice_schema() -> Value {
             "midi": { "type": "array", "items": { "type": "object" } },
             "pads": { "type": "array", "items": { "type": "object" } },
             "macros": { "type": "array", "items": { "type": "object" } },
-            "grid": { "type": "object", "description": "{modules:[{id,kind,params}], cables:[{from:[id,port],to:[id,port]}]}." },
+            "grid": { "type": "object", "description": "{modules:[{id,kind,params,off}], cables:[{from:[id,port],to:[id,port]}], voices}: voices is how many notes sound together; macros and lines name a knob grid.<module id>.<key>." },
             "wave": { "type": "string" },
             "soundfont": { "type": "string" },
             "sample": { "type": "object", "description": "kind sample: {src, cuts?}; src as in audio clips, cuts in seconds. synth.slice: 0 keys play it by pitch, 1 a slice per attack, 2 equal parts (synth.parts), 3 at cuts. With slices the first is on key synth.root (MIDI, default 57 = degree 0 octave -1), the next ones a semitone up each." }

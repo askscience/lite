@@ -542,5 +542,20 @@
   "lite.studio.plugin.all": "Vtičniki…",
   "lite.studio.plugin.more": "Več kontrolnikov",
   "lite.studio.plugin.missing": "Ni nameščeno v tem računalniku",
-  "lite.studio.plugin.stopped": "{name} je prenehal delovati. Izklopite ga in znova vklopite."
+  "lite.studio.plugin.stopped": "{name} je prenehal delovati. Izklopite ga in znova vklopite.",
+  "lite.studio.maker.all": "Vse",
+  "lite.studio.maker.edited": "spremenjeno",
+  "lite.studio.maker.hint": "Povlecite ročico na gumb: premikala ga bo · dvoklik: začetna vrednost",
+  "lite.studio.maker.keys": "Tipke",
+  "lite.studio.maker.mine": "Moji zvoki",
+  "lite.studio.maker.moves": "Modulacija",
+  "lite.studio.maker.new": "Nova steza z {name}",
+  "lite.studio.maker.none": "Nobena steza še ne igra {name}",
+  "lite.studio.maker.voices": "Glasovi: {count}",
+  "lite.studio.maker.pitch": "Višina",
+  "lite.studio.maker.velocity": "Moč udarca",
+  "lite.studio.maker.vary": "Različica tega zvoka",
+  "lite.studio.maker.compare": "Primerjaj dve različici",
+  "lite.studio.maker.tidy": "Uredi module",
+  "lite.studio.maker.patch": "Povlecite z enega priključka na drugega ali na prazno mesto za nov modul · dvoklik: dodaj · Del: odstrani"
 }

@@ -1,4 +1,4 @@
-//! The note effects (arpeggiator, chords, scale...) of an instrument and of SynthMe: their
+//! The note effects (arpeggiator, chords, scale...) of an instrument: their
 //! cards, and the row where the arpeggiator's steps and a chord's own notes are drawn.
 
 use lite_studio_core::engine::MidiFxConfig;
@@ -21,16 +21,15 @@ const STRIP: f32 = 14.0;
 /// How wide the row is in a card.
 pub const WIDTH: f32 = 340.0;
 
-/// Which note effect: one of the instrument in hand, or of SynthMe.
+/// Which note effect of the instrument in hand.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct NoteFx {
-    pub mine: bool,
     pub i: u8,
 }
 
 impl NoteFx {
     pub fn knob(self, k: Key) -> P {
-        if self.mine { P::MyMidi(self.i, k) } else { P::VMidi(self.i, k) }
+        P::VMidi(self.i, k)
     }
 }
 
@@ -105,8 +104,7 @@ fn bars(kind: &str, r: R) -> R {
 
 impl Studio {
     pub fn note_fx(&self, at: NoteFx) -> Option<&MidiFxConfig> {
-        let of = if at.mine { &self.my.midi } else { &self.voice()?.midi };
-        of.get(at.i as usize)
+        self.voice()?.midi.get(at.i as usize)
     }
 
     /// The lane the row of `m` shows.

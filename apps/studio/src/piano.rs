@@ -18,9 +18,12 @@ use lite_ui::{theme, Canvas, Text, Weight, R};
 
 use crate::record::Input;
 use crate::ui::{Build, Hit, Kind, Tone, At, Zone, P};
-use crate::{Body, Drag, Sel, Studio, V};
+use crate::{Drag, Sel, Studio, V};
 
-pub const PIANO_H: f32 = 138.0;
+const PIANO_H: f32 = 138.0;
+/// On the pages of the two synths it stays under what is being made: low, and smaller.
+const LOW_H: f32 = 82.0;
+const LOW_SIDE: f32 = 96.0;
 /// As many octaves as fit, and wide keys rather than more.
 const OCTAVES: i32 = 5;
 /// The octave, the strength and the pedal, beside the keys.
@@ -72,13 +75,8 @@ impl Studio {
     }
 
     /// What the piano plays and where: the track, or `None` for what has no track in the
-    /// arranger (a clip of the launcher, the instrument being built).
+    /// arranger (a clip of the launcher).
     fn played(&self) -> Option<(Option<usize>, TrackConfig)> {
-        if matches!(self.body, Body::SynthMe | Body::WaveMe) {
-            let mut p = self.builder_pattern();
-            p.voices[0].octave = 0;
-            return Some((None, edit::emptied(p)));
-        }
         if let Sel::Lch(..) = self.sel {
             if let Some(p) = self.pattern() {
                 let v = p.voices.get(self.voice).or(p.voices.first())?.clone();
@@ -91,6 +89,15 @@ impl Studio {
         match t {
             Some(t) => Some((Some(t), self.hand(t)?)),
             None => Some((None, edit::emptied(edit::lead_pattern()))),
+        }
+    }
+
+    /// The height it takes at the foot of the window.
+    pub fn piano_h(&self) -> f32 {
+        match self.piano.open {
+            true if self.is_maker() => LOW_H,
+            true => PIANO_H,
+            false => 0.0,
         }
     }
 
@@ -310,6 +317,15 @@ impl Studio {
 
     pub fn build_piano(&mut self, area: R) {
         let mut b = Build::default();
+        if self.is_maker() {
+            b.icon((8.0, 8.0, 26.0, 26.0), Hit::KeysOctave(-1), "ui/chevron-left", false);
+            b.text((34.0, 8.0, 26.0, 26.0), format!("C{}", self.piano.low / 12 - 1), 12.0, Tone::Fg, At::Center);
+            b.icon((60.0, 8.0, 26.0, 26.0), Hit::KeysOctave(1), "ui/chevron-right", false);
+            b.add((10.0, 42.0, 74.0, 26.0), Some(Hit::Sustain), Kind::Pad { label: t("plugin.studio.param.sustain").into(), on: self.piano.sustain });
+            b.add((LOW_SIDE, 6.0, area.2 - LOW_SIDE - 8.0, area.3 - 12.0), Some(Hit::Piano), Kind::Piano);
+            self.views[V::Piano as usize].set(area, (0.0, 0.0), (area.2, area.3), b.items);
+            return;
+        }
         let kit = self.kit().is_some();
         let name = match self.played() {
             Some((Some(t), _)) => self.arr.tracks[t].name.clone(),

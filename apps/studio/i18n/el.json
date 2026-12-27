@@ -538,5 +538,20 @@
   "lite.studio.plugin.all": "Πρόσθετα…",
   "lite.studio.plugin.more": "Περισσότερα χειριστήρια",
   "lite.studio.plugin.missing": "Δεν είναι εγκατεστημένο σε αυτόν τον υπολογιστή",
-  "lite.studio.plugin.stopped": "Το {name} σταμάτησε να λειτουργεί. Απενεργοποιήστε το και ενεργοποιήστε το ξανά."
+  "lite.studio.plugin.stopped": "Το {name} σταμάτησε να λειτουργεί. Απενεργοποιήστε το και ενεργοποιήστε το ξανά.",
+  "lite.studio.maker.all": "Όλα",
+  "lite.studio.maker.edited": "τροποποιημένο",
+  "lite.studio.maker.hint": "Σύρετε μια λαβή σε ένα κουμπί: το κινεί · διπλό κλικ: αρχική τιμή",
+  "lite.studio.maker.keys": "Πλήκτρα",
+  "lite.studio.maker.mine": "Οι ήχοι μου",
+  "lite.studio.maker.moves": "Διαμόρφωση",
+  "lite.studio.maker.new": "Νέο κομμάτι με {name}",
+  "lite.studio.maker.none": "Κανένα κομμάτι δεν παίζει ακόμη {name}",
+  "lite.studio.maker.voices": "Φωνές: {count}",
+  "lite.studio.maker.pitch": "Τονικό ύψος",
+  "lite.studio.maker.velocity": "Ένταση κρούσης",
+  "lite.studio.maker.vary": "Μια παραλλαγή αυτού του ήχου",
+  "lite.studio.maker.compare": "Σύγκριση δύο εκδοχών",
+  "lite.studio.maker.tidy": "Τακτοποίηση των μονάδων",
+  "lite.studio.maker.patch": "Σύρετε από μια θύρα σε άλλη ή σε κενό σημείο για νέα μονάδα · διπλό κλικ: προσθήκη · Del: αφαίρεση"
 }

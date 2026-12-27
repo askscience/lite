@@ -19,7 +19,6 @@ use lite_ui::{dial, i18n, timeline, Text, Weight, R};
 use crate::notes_fx::{self, NoteFx};
 use crate::params::param_label;
 use crate::paint::device;
-use crate::piano::PIANO_H;
 use crate::ui::*;
 use lite_studio_core::dj::{self, Key as Dj};
 use crate::{Ask, Browse, Drag, Body, Entry, Page, Pane, Preview, Sel, Studio, Tab, BAR, BODIES, FOOTER, PAGES, TABS, V, VIEWS};
@@ -39,10 +38,6 @@ pub const STRIP_H: f32 = 36.0;
 const HIT_H: f32 = 30.0;
 const BROWSER_W: f32 = 320.0;
 pub const ROW_H: f32 = 44.0;
-/// A module on the patch canvas.
-pub const MODULE_W: f32 = 172.0;
-pub const PORT_Y: f32 = 34.0;
-pub const PORT_DY: f32 = 18.0;
 
 pub fn t(k: &'static str) -> &'static str {
     i18n::t(k)
@@ -106,7 +101,7 @@ impl Studio {
         self.panes.resize(self.w);
         self.follow_arm();
         let stacked = self.panes.is_stacked();
-        let keys = if self.piano.open { PIANO_H } else { 0.0 };
+        let keys = self.piano_h();
         let room: R = (0.0, BAR, self.w, (self.h - BAR - FOOTER - keys).max(0.0));
         self.layout_bar();
         for v in crate::VIEWS {
@@ -114,7 +109,10 @@ impl Studio {
                 self.views[v as usize].clear();
             }
         }
-        let builder = matches!(self.body, Body::SynthMe | Body::WaveMe);
+        let builder = self.is_maker();
+        if builder && self.made().is_none() {
+            self.aim_maker();
+        }
         let detail_h = if stacked {
             room.3
         } else if builder {
@@ -140,8 +138,7 @@ impl Studio {
                     self.build_launcher((0.0, body.1 + h, body.2, body.3 - h));
                 }
             }
-            Body::SynthMe => self.build_synthme(body),
-            Body::WaveMe => self.build_waveme(body),
+            Body::SynthMe | Body::WaveMe => self.build_maker(body),
         }
         if detail_h > 0.0 || stacked {
             let top = if stacked { room.1 } else { body.1 + body.3 };
@@ -155,7 +152,7 @@ impl Studio {
             self.build_browser(area);
         }
         if self.piano.open {
-            self.build_piano((0.0, room.1 + room.3, self.w, PIANO_H));
+            self.build_piano((0.0, room.1 + room.3, self.w, self.piano_h()));
         }
         self.place_ask();
         let text = self.text.borrow();
@@ -472,109 +469,7 @@ impl Studio {
         self.views[V::Lch as usize].set(area, (hw, 26.0), ((scenes + 1) as f32 * CELL_W, end + 46.0), b.items);
     }
 
-    /* ── builders ── */
-
-    fn build_head(&self, b: &mut Build, area: R, title: &str, f: F, name: &str, hint: &str) {
-        let compact = self.compact();
-        let mut x = 12.0;
-        if !compact {
-            let w = self.text.borrow().width(title, 14.0, Weight::Medium);
-            b.zone(Zone::Top).text((x, 0.0, w + 4.0, 44.0), title, 14.0, Tone::Fg, At::Left);
-            x += w + 16.0;
-        }
-        let w = (area.2 - x - if compact { 200.0 } else { 420.0 }).clamp(90.0, 240.0);
-        b.zone(Zone::Top).field((x, 7.0, w, 30.0), f, name, hint, 13.5);
-        x += w + 8.0;
-        let playing = self.previewing == Preview::Builder;
-        b.icon((x, 6.0, 32.0, 32.0), Hit::BuildPreview, if playing { "ui/stop" } else { "ui/play" }, playing);
-        x += 36.0;
-        if f == F::MyName {
-            b.icon((x, 6.0, 32.0, 32.0), Hit::BuildReset, "ui/refresh", false);
-            x += 36.0;
-        }
-        let save = t(if f == F::MyName { "plugin.studio.synthme.saveInstrument" } else { "plugin.studio.common.save" });
-        for (h, label, icon) in [(Hit::BuildApply, t("plugin.studio.common.applyToVoice"), "ui/check"), (Hit::BuildSave, save, "ui/save")] {
-            if compact {
-                b.icon((x, 6.0, 32.0, 32.0), h, icon, false);
-                x += 36.0;
-            } else {
-                let w = self.text.borrow().width(label, 13.0, Weight::Medium) + 28.0;
-                b.button((x, 7.0, w, 30.0), h, label, None, ButtonKind::Secondary);
-                x += w + 6.0;
-            }
-        }
-        b.icon((area.2 - 40.0, 6.0, 32.0, 32.0), Hit::BuildClose, "ui/close", false);
-    }
-
-    fn build_synthme(&mut self, area: R) {
-        let mut b = Build::default();
-        self.build_head(&mut b, area, t("plugin.studio.synthme.title"), F::MyName, &self.my.name, t("plugin.studio.synthme.namePlaceholder"));
-        b.zone(Zone::Main);
-        let w = area.2 - 32.0;
-        let mut y = 8.0;
-        let section = |b: &mut Build, y: &mut f32, label: &str| {
-            b.add((16.0, *y, w, 18.0), None, Kind::Eyebrow(label.to_string()));
-            *y += 24.0;
-        };
-        let knob = |b: &mut Build, f: &mut Flow, p: P| {
-            let (x, y) = f.next(dial::W, dial::H);
-            b.knob(x, y, p, false);
-        };
-        let list = |b: &mut Build, f: &mut Flow, s: S, label: String, w: f32| {
-            let (x, y) = f.next(w, dial::H);
-            b.select((x, y + 14.0, w, 30.0), s, label);
-        };
-        let keys = |g: &str| crate::params::MY_SYNTH.iter().filter(|d| d.group == g).map(|d| d.key).collect::<Vec<_>>();
-        for (label, group) in [("plugin.studio.synthme.oscillators", "o"), ("plugin.studio.synthme.filterDrive", "f"), ("plugin.studio.synthme.envelope", "e")] {
-            section(&mut b, &mut y, t(label));
-            let mut f = Flow::new(16.0, y, w, 10.0);
-            if group == "o" {
-                list(&mut b, &mut f, S::MyWave(0), self.select_label(S::MyWave(0)), 116.0);
-                list(&mut b, &mut f, S::MyWave(1), self.select_label(S::MyWave(1)), 116.0);
-            } else if group == "f" {
-                list(&mut b, &mut f, S::MyFilter, self.select_label(S::MyFilter), 116.0);
-            }
-            for k in keys(group) {
-                knob(&mut b, &mut f, P::MySynth(k));
-            }
-            y = f.bottom() + 14.0;
-        }
-        section(&mut b, &mut y, t("plugin.studio.synthme.midiEffects"));
-        for (i, m) in self.my.midi.iter().enumerate() {
-            let mut f = Flow::new(16.0, y, w, 10.0);
-            list(&mut b, &mut f, S::MyMidiKind(i as u8), self.select_label(S::MyMidiKind(i as u8)), 132.0);
-            let at = NoteFx { mine: true, i: i as u8 };
-            let (lists, knobs) = notes_fx::controls(m);
-            for k in lists {
-                let s = S::Named(at.knob(k));
-                list(&mut b, &mut f, s, self.select_label(s), 116.0);
-            }
-            for k in knobs {
-                knob(&mut b, &mut f, at.knob(k));
-            }
-            let (x, yy) = f.next(28.0, 28.0);
-            b.icon((x, yy + 14.0, 28.0, 28.0), Hit::MyMidiRemove(i as u8), "ui/close", false);
-            y = f.bottom() + 6.0;
-            if notes_fx::columns(m) > 0 {
-                self.note_row(&mut b, (16.0, y, w.min(notes_fx::WIDTH + 80.0), 150.0), m, at);
-                y += 160.0;
-            }
-        }
-        b.select((16.0, y, 160.0, 30.0), S::AddMyMidi, bare(&self.select_label(S::AddMyMidi)));
-        y += 44.0;
-        section(&mut b, &mut y, t("plugin.studio.synthme.effects"));
-        for (i, e) in self.my.fx.iter().enumerate() {
-            b.text((16.0, y, 120.0, 20.0), fx::label(&e.kind), 13.0, Tone::Fg, At::Left);
-            b.icon((136.0, y - 3.0, 26.0, 26.0), Hit::MyFxRemove(i as u8), "ui/close", false);
-            y += 26.0;
-            let mut f = Flow::new(16.0, y, w, 10.0);
-            self.fx_controls(&mut b, &mut f, &e.kind, Slot::Mine(i as u8));
-            y = f.bottom() + 8.0;
-        }
-        b.select((16.0, y, 160.0, 30.0), S::AddMyFx, bare(&self.select_label(S::AddMyFx)));
-        y += 44.0;
-        self.views[V::Build as usize].set(area, (0.0, 44.0), (area.2, y), b.items);
-    }
+    /* ── effects ── */
 
     /// The controls of an effect that are on screen, and which of how many
     /// pages of them that is.
@@ -625,69 +520,6 @@ impl Studio {
             ins.push(("mod", true));
         }
         (ins, grid::module_outputs(kind).iter().map(|n| (*n, *n == "ctrl")).collect())
-    }
-
-    pub fn module_h(kind: &str) -> f32 {
-        let (lists, knobs) = split_named(grid::module_params(kind));
-        let (ins, outs) = Studio::ports(kind);
-        let controls = lists.len() as f32 * 32.0 + knobs.len().div_ceil(3) as f32 * (SMALL_H + 2.0);
-        (30.0 + controls + 8.0).max(PORT_Y + ins.len().max(outs.len()) as f32 * PORT_DY + 4.0)
-    }
-
-    /// A port's center on the patch canvas.
-    pub fn port_at(&self, module: usize, port: usize, input: bool) -> Option<(f32, f32)> {
-        let m = self.patch.modules.get(module)?;
-        Some((m.x + if input { 0.0 } else { MODULE_W }, m.y + PORT_Y + port as f32 * PORT_DY))
-    }
-
-    fn build_waveme(&mut self, area: R) {
-        let mut b = Build::default();
-        self.build_head(&mut b, area, "WaveMe", F::PatchName, &self.patch.name, t("plugin.studio.grid.namePlaceholder"));
-        // The palette, under the head.
-        let mut f = Flow::new(12.0, 44.0, area.2 - 24.0, 6.0);
-        for (i, k) in grid::MODULE_KINDS.iter().enumerate() {
-            if *k == "out" {
-                continue;
-            }
-            let label = module_label(k);
-            let w = self.text.borrow().width(&label, 12.5, Weight::Medium) + 24.0;
-            let (x, y) = f.next(w, 26.0);
-            b.zone(Zone::Top).add((x, y, w, 26.0), Some(Hit::AddModule(i as u8)), Kind::Chip { label, on: false, dot: None });
-        }
-        let head = f.bottom() + 8.0;
-        b.zone(Zone::Main);
-        let (mut w, mut h) = (area.2, area.3 - head);
-        for m in &self.patch.modules {
-            w = w.max(m.x + MODULE_W + 40.0);
-            h = h.max(m.y + Studio::module_h(&m.kind) + 40.0);
-        }
-        b.add((0.0, 0.0, w, h), Some(Hit::Canvas), Kind::Cables);
-        for (i, m) in self.patch.modules.iter().enumerate() {
-            let k = i as u8;
-            b.add((m.x, m.y, MODULE_W, Studio::module_h(&m.kind)), Some(Hit::Module(k)), Kind::Module(k));
-            if m.kind != "out" {
-                b.icon((m.x + MODULE_W - 26.0, m.y + 4.0, 22.0, 22.0), Hit::ModuleRemove(k), "ui/close", false);
-            }
-            let (lists, knobs) = split_named(grid::module_params(&m.kind));
-            let mut y = m.y + 30.0;
-            for d in lists {
-                let s = S::Named(P::Patch(k, d.key));
-                b.select((m.x + 18.0, y, MODULE_W - 36.0, 28.0), s, self.select_label(s));
-                y += 32.0;
-            }
-            for (n, d) in knobs.iter().enumerate() {
-                b.knob(m.x + 17.0 + (n % 3) as f32 * 46.0, y + (n / 3) as f32 * (SMALL_H + 2.0), P::Patch(k, d.key), true);
-            }
-            let (ins, outs) = Studio::ports(&m.kind);
-            for (list, input) in [(ins, true), (outs, false)] {
-                for p in 0..list.len() {
-                    if let Some((x, y)) = self.port_at(i, p, input) {
-                        b.add((x - 10.0, y - 9.0, 20.0, 18.0), Some(Hit::Port(k, p as u8, input)), Kind::Line);
-                    }
-                }
-            }
-        }
-        self.views[V::Build as usize].set(area, (0.0, head), (w, h), b.items);
     }
 
     /* ── the detail panel ── */
@@ -1344,7 +1176,7 @@ impl Studio {
             x += self.card(&mut b, x, h, g, device(g), false, &[], &lists, &knobs) + gap;
         }
         for (i, m) in v.midi.iter().enumerate() {
-            let at = NoteFx { mine: false, i: i as u8 };
+            let at = NoteFx { i: i as u8 };
             let (lists, knobs) = notes_fx::controls(m);
             let lists: Vec<S> = lists.into_iter().map(|k| S::Named(at.knob(k))).collect();
             let knobs: Vec<P> = knobs.into_iter().map(|k| at.knob(k)).collect();
@@ -1847,6 +1679,13 @@ impl Studio {
             Hit::PickSpace(_) => "lite.studio.space.choose",
             Hit::MoreKnobs(..) => "lite.studio.plugin.more",
             Hit::Song(h) => return self.song_name(h).to_string(),
+            Hit::Vary => "lite.studio.maker.vary",
+            Hit::Compare(_) => "lite.studio.maker.compare",
+            Hit::SaveSound => "plugin.studio.synthme.saveInstrument",
+            Hit::MakerDevices => "plugin.studio.hint.devices",
+            Hit::Source(_) => "lite.studio.maker.hint",
+            Hit::Tidy => "lite.studio.maker.tidy",
+            Hit::Port(..) | Hit::Canvas | Hit::AddModule => "lite.studio.maker.patch",
             _ => return self.actions().iter().find(|a| a.id == h).map(|a| a.label.to_string()).unwrap_or_default(),
         };
         t(key).to_string()
@@ -1854,6 +1693,10 @@ impl Studio {
 
     /// The hint under the window for what is shown.
     pub fn hint(&self) -> &'static str {
+        // The keys are always there under the two synths: what to do above them comes first.
+        if self.is_maker() {
+            return t(if self.body == Body::WaveMe { "lite.studio.maker.patch" } else { "lite.studio.maker.hint" });
+        }
         if self.piano.open {
             return t("lite.studio.keys.hint");
         }
@@ -1874,7 +1717,7 @@ impl Studio {
     /// Panes that may be shown stacked over the body.
     pub fn pane_of(v: V) -> Pane {
         match v {
-            V::Arr | V::Lch | V::Build => Pane::Body,
+            V::Arr | V::Lch | V::Head | V::Sounds | V::Build | V::Foot => Pane::Body,
             V::Strip | V::Detail | V::Insert | V::Piano => Pane::Detail,
             V::Browser => Pane::Browser,
         }

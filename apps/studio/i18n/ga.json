@@ -544,5 +544,20 @@
   "lite.studio.plugin.all": "Breiseáin…",
   "lite.studio.plugin.more": "Tuilleadh rialtán",
   "lite.studio.plugin.missing": "Níl sé suiteáilte ar an ríomhaire seo",
-  "lite.studio.plugin.stopped": "Stop {name} ag obair. Múch é agus cuir ar siúl arís é."
+  "lite.studio.plugin.stopped": "Stop {name} ag obair. Múch é agus cuir ar siúl arís é.",
+  "lite.studio.maker.all": "Gach ceann",
+  "lite.studio.maker.edited": "athraithe",
+  "lite.studio.maker.hint": "Tarraing greim ar chnaipe: bogann sé é · déchliceáil: an luach tosaigh",
+  "lite.studio.maker.keys": "Eochracha",
+  "lite.studio.maker.mine": "Mo chuid fuaimeanna",
+  "lite.studio.maker.moves": "Modhnú",
+  "lite.studio.maker.new": "Rian nua le {name}",
+  "lite.studio.maker.none": "Níl aon rian ag seinm {name} fós",
+  "lite.studio.maker.voices": "Guthanna: {count}",
+  "lite.studio.maker.pitch": "Airde",
+  "lite.studio.maker.velocity": "Neart an bhuille",
+  "lite.studio.maker.vary": "Leagan eile den fhuaim seo",
+  "lite.studio.maker.compare": "Cuir dhá leagan i gcomparáid",
+  "lite.studio.maker.tidy": "Cuir na modúil in ord",
+  "lite.studio.maker.patch": "Tarraing ó phort go port eile, nó go háit fholamh do mhodúl nua · déchliceáil: cuir leis · Del: bain"
 }

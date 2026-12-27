@@ -2259,11 +2259,15 @@ fn voice_moves(a: &VoiceConfig, b: &VoiceConfig, slot: SlotId, voice: u8, out: &
         && a.accent.unwrap_or(0.0) == b.accent.unwrap_or(0.0)
         && a.pads == b.pads
         && a.midi == b.midi
-        && a.grid == b.grid
         && a.soundfont == b.soundfont
         && a.sample == b.sample;
     if !same {
         return None;
+    }
+    match (&a.grid, &b.grid) {
+        (a, b) if a == b => {}
+        (Some(a), Some(b)) => out.extend(crate::grid::moves(a, b)?.into_iter().map(|(module, key, v)| Param::Module { slot, voice, module, key, v })),
+        _ => return None,
     }
     let level = |v: &VoiceConfig| v.level.unwrap_or_else(|| voices::default_level(&v.kind));
     let pan = |v: &VoiceConfig| v.pan.unwrap_or_else(|| voices::default_pan(&v.kind));

@@ -542,5 +542,20 @@
   "lite.studio.plugin.all": "Papildiniai…",
   "lite.studio.plugin.more": "Daugiau valdiklių",
   "lite.studio.plugin.missing": "Neįdiegta šiame kompiuteryje",
-  "lite.studio.plugin.stopped": "{name} nustojo veikti. Išjunkite ir vėl įjunkite, kad paleistumėte iš naujo."
+  "lite.studio.plugin.stopped": "{name} nustojo veikti. Išjunkite ir vėl įjunkite, kad paleistumėte iš naujo.",
+  "lite.studio.maker.all": "Visi",
+  "lite.studio.maker.edited": "pakeista",
+  "lite.studio.maker.hint": "Nutempkite rankenėlę ant reguliatoriaus: ji jį judins · dvigubas spustelėjimas: pradinė reikšmė",
+  "lite.studio.maker.keys": "Klavišai",
+  "lite.studio.maker.mine": "Mano garsai",
+  "lite.studio.maker.moves": "Moduliacija",
+  "lite.studio.maker.new": "Naujas takelis su {name}",
+  "lite.studio.maker.none": "Dar nė vienas takelis negroja {name}",
+  "lite.studio.maker.voices": "Balsai: {count}",
+  "lite.studio.maker.pitch": "Aukštis",
+  "lite.studio.maker.velocity": "Smūgio stiprumas",
+  "lite.studio.maker.vary": "Šio garso variacija",
+  "lite.studio.maker.compare": "Palyginti dvi versijas",
+  "lite.studio.maker.tidy": "Sutvarkyti modulius",
+  "lite.studio.maker.patch": "Tempkite iš vieno prievado į kitą arba į tuščią vietą naujam moduliui · dvigubas spustelėjimas: pridėti · Del: pašalinti"
 }

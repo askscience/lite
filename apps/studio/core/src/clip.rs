@@ -517,6 +517,14 @@ impl ClipPlayer {
         }
     }
 
+    pub fn set_module(&mut self, voice: usize, module: usize, key: &str, v: f64) {
+        match &mut self.src {
+            Source::Pattern(p) => p.p.set_module(voice, module, key, v),
+            Source::Hand(p) => p.set_module(voice, module, key, v),
+            _ => {}
+        }
+    }
+
     pub fn set_fx(&mut self, voice: usize, fx: usize, key: &str, v: f64) {
         match &mut self.src {
             Source::Pattern(p) => p.p.set_fx(voice, fx, key, v),

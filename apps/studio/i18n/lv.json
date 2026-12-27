@@ -540,5 +540,20 @@
   "lite.studio.plugin.all": "Spraudņi…",
   "lite.studio.plugin.more": "Vairāk vadīklu",
   "lite.studio.plugin.missing": "Nav instalēts šajā datorā",
-  "lite.studio.plugin.stopped": "{name} pārstāja darboties. Izslēdziet un atkal ieslēdziet to."
+  "lite.studio.plugin.stopped": "{name} pārstāja darboties. Izslēdziet un atkal ieslēdziet to.",
+  "lite.studio.maker.all": "Visi",
+  "lite.studio.maker.edited": "mainīts",
+  "lite.studio.maker.hint": "Velciet rokturi uz pogas: tas to kustinās · dubultklikšķis: sākuma vērtība",
+  "lite.studio.maker.keys": "Taustiņi",
+  "lite.studio.maker.mine": "Manas skaņas",
+  "lite.studio.maker.moves": "Modulācija",
+  "lite.studio.maker.new": "Jauns celiņš ar {name}",
+  "lite.studio.maker.none": "Neviens celiņš vēl neatskaņo {name}",
+  "lite.studio.maker.voices": "Balsis: {count}",
+  "lite.studio.maker.pitch": "Augstums",
+  "lite.studio.maker.velocity": "Sitiena stiprums",
+  "lite.studio.maker.vary": "Šīs skaņas variācija",
+  "lite.studio.maker.compare": "Salīdzināt divas versijas",
+  "lite.studio.maker.tidy": "Sakārtot moduļus",
+  "lite.studio.maker.patch": "Velciet no viena porta uz otru vai uz tukšu vietu jaunam modulim · dubultklikšķis: pievienot · Del: noņemt"
 }

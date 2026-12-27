@@ -538,5 +538,20 @@
   "lite.studio.plugin.all": "Liitännäiset…",
   "lite.studio.plugin.more": "Lisää säätimiä",
   "lite.studio.plugin.missing": "Ei asennettu tähän tietokoneeseen",
-  "lite.studio.plugin.stopped": "{name} lakkasi toimimasta. Käynnistä se uudelleen kytkemällä se pois ja päälle."
+  "lite.studio.plugin.stopped": "{name} lakkasi toimimasta. Käynnistä se uudelleen kytkemällä se pois ja päälle.",
+  "lite.studio.maker.all": "Kaikki",
+  "lite.studio.maker.edited": "muokattu",
+  "lite.studio.maker.hint": "Vedä kahva säätimen päälle: se liikuttaa sitä · kaksoisnapsautus: alkuarvo",
+  "lite.studio.maker.keys": "Koskettimet",
+  "lite.studio.maker.mine": "Omat äänet",
+  "lite.studio.maker.moves": "Modulaatio",
+  "lite.studio.maker.new": "Uusi raita: {name}",
+  "lite.studio.maker.none": "Mikään raita ei vielä soita: {name}",
+  "lite.studio.maker.voices": "Ääniä: {count}",
+  "lite.studio.maker.pitch": "Sävelkorkeus",
+  "lite.studio.maker.velocity": "Iskuvoima",
+  "lite.studio.maker.vary": "Muunnelma tästä äänestä",
+  "lite.studio.maker.compare": "Vertaa kahta versiota",
+  "lite.studio.maker.tidy": "Järjestä moduulit",
+  "lite.studio.maker.patch": "Vedä portista toiseen tai tyhjään kohtaan uutta moduulia varten · kaksoisnapsautus: lisää · Del: poista"
 }

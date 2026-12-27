@@ -538,5 +538,20 @@
   "lite.studio.plugin.all": "Plug-ins…",
   "lite.studio.plugin.more": "Weitere Regler",
   "lite.studio.plugin.missing": "Auf diesem Computer nicht installiert",
-  "lite.studio.plugin.stopped": "{name} funktioniert nicht mehr. Zum Neustart aus- und wieder einschalten."
+  "lite.studio.plugin.stopped": "{name} funktioniert nicht mehr. Zum Neustart aus- und wieder einschalten.",
+  "lite.studio.maker.all": "Alle",
+  "lite.studio.maker.edited": "geändert",
+  "lite.studio.maker.hint": "Griff auf einen Regler ziehen: er bewegt ihn · Doppelklick: zurück zum Ausgangswert",
+  "lite.studio.maker.keys": "Tasten",
+  "lite.studio.maker.mine": "Meine Klänge",
+  "lite.studio.maker.moves": "Modulation",
+  "lite.studio.maker.new": "Neue Spur mit {name}",
+  "lite.studio.maker.none": "Noch spielt keine Spur {name}",
+  "lite.studio.maker.voices": "Stimmen: {count}",
+  "lite.studio.maker.pitch": "Tonhöhe",
+  "lite.studio.maker.velocity": "Anschlag",
+  "lite.studio.maker.vary": "Eine Variation dieses Klangs",
+  "lite.studio.maker.compare": "Zwei Versionen vergleichen",
+  "lite.studio.maker.tidy": "Module ordnen",
+  "lite.studio.maker.patch": "Von einem Anschluss zum anderen ziehen, oder ins Leere für ein neues Modul · Doppelklick: hinzufügen · Entf: entfernen"
 }

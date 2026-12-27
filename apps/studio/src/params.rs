@@ -72,21 +72,6 @@ pub const BUS: &[ParamDef] = &[
     voices::def("loudness", "LUFS", "Bus", -30.0, 0.0, 0.5, 0.0),
 ];
 
-/// SynthMe's knobs, with the ranges its page shows.
-pub const MY_SYNTH: &[ParamDef] = &[
-    voices::def("detune", "Detune", "o", -24.0, 24.0, 0.1, 0.1),
-    voices::def("mix", "Mix", "o", 0.0, 1.0, 0.05, 0.5),
-    voices::def("noise", "Noise", "o", 0.0, 1.0, 0.05, 0.0),
-    voices::logdef("cutoff", "Cutoff", "f", 20.0, 20000.0, 10.0, 2000.0),
-    voices::def("res", "Res", "f", 0.1, 20.0, 0.1, 1.0),
-    voices::def("drive", "Drive", "f", 0.25, 24.0, 0.05, 2.0),
-    voices::def("attack", "Attack", "e", 0.001, 5.0, 0.005, 0.005),
-    voices::def("decay", "Decay", "e", 0.001, 5.0, 0.01, 0.2),
-    voices::def("sustain", "Sustain", "e", 0.0, 1.0, 0.05, 0.6),
-    voices::def("release", "Release", "e", 0.001, 5.0, 0.01, 0.3),
-];
-
-const WAVES: [&str; 4] = ["sine", "triangle", "saw", "square"];
 const SWINGS: [(f64, &str); 4] = [(0.0, "straight"), (0.34, "light"), (0.67, "medium"), (1.0, "triplet")];
 const STEPS: [u32; 4] = [8, 16, 32, 64];
 /// The editor's grids, a cell in steps (sixteenths); T: three in the time of two.
@@ -202,7 +187,6 @@ impl Studio {
             P::VMidi(i, k) => self.voice().and_then(|v| v.midi.get(i as usize)).and_then(|m| find(voices::midi_fx_defs(&m.kind), k)).map_or_else(none, of),
             P::TrackFx(t, i, k) => fx_spec(self.arr.tracks.get(t as usize).and_then(|t| t.fx.get(i as usize)), k),
             P::MasterFx(i, k) => fx_spec(self.arr.master_fx.get(i as usize), k),
-            P::MyFx(i, k) => fx_spec(self.my.fx.get(i as usize), k),
             P::Bus(k) => find(BUS, k).map_or_else(none, of),
             P::Macro(i) => Spec { label: format!("M{}", i + 1), ..plain("", 0.0, 1.0, 0.01, 0.5) },
             P::MacroAmount(..) => plain("plugin.studio.device.amount", -1.0, 1.0, 0.01, 1.0),
@@ -243,9 +227,7 @@ impl Studio {
                 "master_width" => plain("plugin.studio.mixer.width", 0.0, 2.0, 0.01, 1.0),
                 _ => plain("plugin.studio.mixer.drive", 0.0, 1.0, 0.01, 0.0),
             },
-            P::MySynth(k) => find(MY_SYNTH, k).map_or_else(none, of),
-            P::MyMidi(i, k) => self.my.midi.get(i as usize).and_then(|m| find(voices::midi_fx_defs(&m.kind), k)).map_or_else(none, of),
-            P::Patch(m, k) => self.patch.modules.get(m as usize).and_then(|m| find(grid::module_params(&m.kind), k)).map_or_else(none, of),
+            P::Patch(m, k) => self.patch().and_then(|p| p.modules.get(m as usize)).and_then(|m| find(grid::module_params(&m.kind), k)).map_or_else(none, of),
             P::KeysForce => plain("lite.studio.keys.force", 0.05, 1.0, 0.01, 0.8),
             P::Dj(_, k) => match k {
                 Dj::Filter => plain("lite.studio.dj.filter", -1.0, 1.0, 0.01, 0.0),
@@ -309,7 +291,6 @@ impl Studio {
             P::VMidi(i, k) => v.and_then(|v| v.midi.get(i as usize)).map_or(0.0, |m| own(&m.params, k)),
             P::TrackFx(t, i, k) => track(t).and_then(|t| t.fx.get(i as usize)).map_or(0.0, |e| own(&e.params, k)),
             P::MasterFx(i, k) => a.master_fx.get(i as usize).map_or(0.0, |e| own(&e.params, k)),
-            P::MyFx(i, k) => self.my.fx.get(i as usize).map_or(0.0, |e| own(&e.params, k)),
             P::Bus(k) => self.pattern().map_or(0.0, |p| own(&p.fx, k)),
             P::Macro(i) => v.and_then(|v| v.macros.get(i as usize)).map_or(0.5, |m| m.value),
             P::MacroAmount(i, e) => v.and_then(|v| v.macros.get(i as usize)).and_then(|m| m.entries.get(e as usize)).map_or(1.0, |e| e.amount),
@@ -334,9 +315,7 @@ impl Studio {
             P::Main(k) => own(&a.fx, k),
             P::LaunchLevel(t) => self.lch.tracks.get(t as usize).map_or(0.0, |t| t.level as f64),
             P::LaunchPan(t) => self.lch.tracks.get(t as usize).map_or(0.0, |t| t.pan as f64),
-            P::MySynth(k) => own(&self.my.synth, k),
-            P::MyMidi(i, k) => self.my.midi.get(i as usize).map_or(0.0, |m| own(&m.params, k)),
-            P::Patch(m, k) => self.patch.modules.get(m as usize).map_or(0.0, |m| own(&m.params, k)),
+            P::Patch(m, k) => self.patch().and_then(|p| p.modules.get(m as usize)).and_then(|m| Some(grid::value(m, find(grid::module_params(&m.kind), k)?))).unwrap_or(0.0),
             P::Dj(t, k) => self.dj_value(t, k) as f64,
             P::KeysForce => self.piano.force,
         }
@@ -354,10 +333,10 @@ impl Studio {
             P::VFx(i, _) => of(&self.voice()?.fx, i),
             P::Pad(k) => group(&self.voice()?.pads.get(self.pad)?.kind, k),
             P::PadFx(i, _) => of(&self.voice()?.pads.get(self.pad)?.fx, i),
-            P::VMidi(..) | P::MyMidi(..) => Some(device("MIDI")),
+            P::VMidi(..) => Some(device("MIDI")),
             P::TrackFx(t, i, _) => of(&self.arr.tracks.get(t as usize)?.fx, i),
             P::MasterFx(i, _) => of(&self.arr.master_fx, i),
-            P::MyFx(i, _) => of(&self.my.fx, i),
+            P::Patch(m, _) => Some(crate::maker::module_color(&self.patch()?.modules.get(m as usize)?.kind)),
             P::SendReverb(_) | P::Reverb(_) | P::ReverbLevel | P::Dj(_, Dj::Reverb) => Some(device("reverb")),
             P::SendDelay(_) | P::Delay(_) | P::DelayLevel | P::Dj(_, Dj::Echo) => Some(device("delay")),
             P::To(t, n) => {
@@ -510,25 +489,11 @@ impl Studio {
                     t.pan = x as f32;
                 }
             }
-            P::MySynth(k) => {
-                self.my.synth.insert(k.into(), x);
-            }
-            P::MyMidi(i, k) => {
-                if let Some(m) = self.my.midi.get_mut(i as usize) {
-                    m.params.insert(k.into(), x);
-                }
-            }
-            P::MyFx(i, k) => {
-                if let Some(e) = self.my.fx.get_mut(i as usize) {
-                    e.params.insert(k.into(), x);
-                }
-            }
             P::Dj(t, k) => self.set_dj(t, k, x as f32),
             P::KeysForce => self.piano.force = x,
             P::Patch(m, k) => {
-                if let Some(m) = self.patch.modules.get_mut(m as usize) {
-                    m.params.insert(k.into(), x);
-                }
+                let Some(id) = self.patch().and_then(|p| p.modules.get(m as usize)).map(|m| m.id.clone()) else { return };
+                self.with_voice(|v| edit::set_knob(v, &grid::path(&id, k), x));
             }
         }
     }
@@ -539,10 +504,10 @@ impl Studio {
         }
     }
 
-    /// A knob of the project (saved, played), rather than of an instrument
-    /// being built.
+    /// A knob of the project (saved, played), rather than of what is
+    /// played with.
     pub fn is_project(p: P) -> bool {
-        !matches!(p, P::MySynth(_) | P::MyMidi(..) | P::MyFx(..) | P::Patch(..) | P::Dj(..) | P::KeysForce)
+        !matches!(p, P::Dj(..) | P::KeysForce)
     }
 
     /* ── lists ── */
@@ -598,9 +563,8 @@ impl Studio {
             // A plug-in is chosen in the browser; the one there is has its name.
             S::Kind => edit::KINDS.iter().copied().chain(self.voice().map(|v| v.kind.as_str()).filter(|k| plug::is(k))).map(|k| kind_label(k).to_string()).collect(),
             S::PadKind => self.pad_kinds().iter().map(|k| kind_label(k).to_string()).collect(),
-            S::MyWave(_) => WAVES.iter().map(|w| i18n::tn("plugin.studio.wave", w).to_string()).collect(),
             S::Named(p) => self.spec(p).choices.iter().map(|c| c.to_string()).collect(),
-            S::AddFx | S::AddMyFx | S::AddPadFx => effects(),
+            S::AddFx | S::AddPadFx => effects(),
             // The last one opens the browser on them.
             S::AddTrackFx(_) | S::AddMasterFx => effects().into_iter().chain((!plug::effects().is_empty()).then(|| t("lite.studio.plugin.all").to_string())).collect(),
             S::MacroPath(..) => self.voice().map(|v| edit::voice_knobs(v).iter().map(knob_name).collect()).unwrap_or_default(),
@@ -618,8 +582,14 @@ impl Studio {
             S::RiserBars => RISERS.iter().map(|n| i18n::tf("lite.studio.dj.bars", &[("count", &n.to_string())])).collect(),
             S::DelaySync => SYNCS.iter().map(|(_, l)| l.to_string()).collect(),
             S::Loudness => TARGETS.iter().map(|n| if *n == 0 { t("plugin.studio.mixer.loudnessOff") } else { format!("\u{2212}{} LUFS", -n) }).collect(),
-            S::MyFilter => ["lowpass", "highpass", "bandpass"].iter().map(|k| i18n::tn("plugin.studio.filter", k).to_string()).collect(),
-            S::MyMidiKind(_) | S::AddMyMidi | S::AddMidi => midi(),
+            S::AddMidi => midi(),
+            S::AddAny => effects().into_iter().chain(midi()).collect(),
+            S::Maker => self.maker_names(),
+            S::Sounds => self.sounds().into_iter().map(|s| s.name).collect(),
+            S::AddRoute => self.route_names(),
+            S::AddModule => self.addable_names(),
+            S::PatchNotes => crate::maker::NOTES.iter().map(|n| i18n::tf("lite.studio.maker.voices", &[("count", &n.to_string())])).collect(),
+            S::MacroKnobs(_) => self.voice().map(|v| edit::voice_knobs(v).iter().map(knob_name).collect()).unwrap_or_default(),
             S::Export => Format::here().iter().map(|f| f.label().to_string()).collect(),
             S::Arm(n) => std::iter::once(t("lite.studio.rec.off")).chain(self.inputs(n as usize).iter().map(|i| Studio::input_name(*i).to_string())).collect(),
         }
@@ -682,11 +652,20 @@ impl Studio {
                 let v = self.arr.fx.get("loudness").copied().unwrap_or(0.0).round() as i32;
                 TARGETS.iter().position(|t| *t == v)
             }
-            S::MyWave(i) => self.my.synth.get(if i == 0 { "o1w" } else { "o2w" }).map(|v| *v as usize),
             S::SongLength => self.songs.lengths().iter().position(|s| *s == self.songs.seconds),
-            S::MyFilter => self.my.synth.get("ftype").map(|v| *v as usize),
-            S::MyMidiKind(i) => self.my.midi.get(i as usize).and_then(|m| voices::MIDI_FX_KINDS.iter().position(|k| *k == m.kind)),
-            S::AddFx | S::AddTrackFx(_) | S::AddMasterFx | S::AddMyFx | S::AddMyMidi | S::AddMidi | S::AddPadFx => None,
+            S::Maker => self.maker_at(),
+            S::PatchNotes => self.patch().and_then(|p| crate::maker::NOTES.iter().position(|n| *n >= p.voices.max(1))),
+            S::MacroKnobs(m) => {
+                let v = self.voice()?;
+                let path = &v.macros.get(m as usize)?.entries.first()?.path;
+                edit::voice_knobs(v).iter().position(|k| k.path == *path)
+            }
+            S::Sounds => {
+                let (name, _) = self.maker_name();
+                self.sounds().iter().position(|s| s.name == name)
+            }
+            S::AddRoute | S::AddAny | S::AddModule => None,
+            S::AddFx | S::AddTrackFx(_) | S::AddMasterFx | S::AddMidi | S::AddPadFx => None,
         }
     }
 
@@ -695,14 +674,13 @@ impl Studio {
         match s {
             S::AddFx | S::AddPadFx => return t("plugin.studio.device.addEffect"),
             S::AddTrackFx(_) | S::AddMasterFx => return t("plugin.studio.mixer.addInsert"),
-            S::AddMyFx => return t("plugin.studio.synthme.addFx"),
-            S::AddMyMidi | S::AddMidi => return t("plugin.studio.synthme.addMidiFx"),
+            S::AddMidi => return t("plugin.studio.synthme.addMidiFx"),
             S::AddMod(_) => return t("lite.studio.mod.add"),
             S::AddSend(_) => return t("lite.studio.bus.send"),
             S::Out(_) => return format!("\u{2192} {}", self.chosen(s).and_then(|i| self.options(s).into_iter().nth(i)).unwrap_or_default()),
             S::Connect(_) => return t("lite.studio.parameter"),
             // Of these the value alone ("Off", "Note") would not say what it is of.
-            S::Named(p @ (P::VMidi(_, k) | P::MyMidi(_, k))) if matches!(k, "restart" | "latch" | "snap" | "quantize") => {
+            S::Named(p @ P::VMidi(_, k)) if matches!(k, "restart" | "latch" | "snap" | "quantize") => {
                 return format!("{}: {}", self.spec(p).label, self.chosen(s).and_then(|i| self.options(s).into_iter().nth(i)).unwrap_or_default());
             }
             _ => {}
@@ -767,8 +745,7 @@ impl Studio {
                     }
                 });
                 if *k == "grid" && self.voice().is_some_and(|v| v.grid.is_none()) {
-                    let patch = self.patch.patch();
-                    self.with_voice(|v| v.grid = Some(patch));
+                    self.with_voice(|v| v.grid = Some(grid::GridPatch::first()));
                 }
             }
             S::PadKind => {
@@ -846,7 +823,6 @@ impl Studio {
                 self.arr.master_fx.push(e);
                 self.insert = Some((Owner::Master, self.arr.master_fx.len() as u8 - 1));
             }
-            S::AddMyFx => self.my.fx.extend(effect(i)),
             S::MacroPath(m, e) => {
                 let Some(k) = self.voice().and_then(|v| edit::voice_knobs(v).into_iter().nth(i)) else { return false };
                 self.with_voice(|v| {
@@ -904,21 +880,34 @@ impl Studio {
                     self.arr.fx.insert("loudness".into(), *n as f64);
                 }
             },
-            S::MyWave(w) => {
-                self.my.synth.insert(if w == 0 { "o1w" } else { "o2w" }.into(), i as f64);
+            // Those that need the window are chosen there.
+            S::Maker | S::Sounds => return false,
+            S::AddAny => return self.add_any(i),
+            S::AddModule => return self.add_module(i),
+            S::AddRoute => {
+                let Some(r) = self.free_routes().get(i).copied() else { return false };
+                self.start_route(crate::maker::ROUTES[r].1);
             }
-            S::MyFilter => {
-                self.my.synth.insert("ftype".into(), i as f64);
+            S::PatchNotes => {
+                let Some(n) = crate::maker::NOTES.get(i).copied() else { return false };
+                self.with_voice(|v| v.grid.get_or_insert_with(grid::GridPatch::first).voices = n);
             }
-            S::MyMidiKind(m) => {
-                if let (Some(m), Some(k)) = (self.my.midi.get_mut(m as usize), voices::MIDI_FX_KINDS.get(i)) {
-                    *m = MidiFxConfig { kind: k.to_string(), params: HashMap::new() };
-                }
-            }
-            S::AddMyMidi => {
-                if let Some(k) = voices::MIDI_FX_KINDS.get(i) {
-                    self.my.midi.push(MidiFxConfig { kind: k.to_string(), params: HashMap::new() });
-                }
+            S::MacroKnobs(m) => {
+                let Some(k) = self.voice().and_then(|v| edit::voice_knobs(v).into_iter().nth(i)) else { return false };
+                self.with_voice(|v| {
+                    while v.macros.len() <= m as usize {
+                        v.macros.push(Default::default());
+                    }
+                    let base = edit::knob_value(v, &k.path);
+                    let e = &mut v.macros[m as usize].entries;
+                    match e.iter().position(|e| e.path == k.path) {
+                        Some(at) => {
+                            e.remove(at);
+                        }
+                        None if e.len() < 6 => e.push(lite_studio_core::engine::MacroAssignment { path: k.path.clone(), amount: 1.0, base: Some(base) }),
+                        None => {}
+                    }
+                });
             }
         }
         true
@@ -926,14 +915,26 @@ impl Studio {
 
     /// A choice that changes the project, not a tool's setting.
     pub fn is_project_choice(s: S) -> bool {
-        !matches!(s, S::Grid | S::Hits | S::Rotation | S::GateRate(_) | S::Quant | S::RiserBars | S::MyWave(_) | S::MyFilter | S::MyMidiKind(_) | S::AddMyMidi | S::AddMyFx) && !matches!(s, S::Named(p) if !Studio::is_project(p))
+        !matches!(s, S::Grid | S::Hits | S::Rotation | S::GateRate(_) | S::Quant | S::RiserBars) && !matches!(s, S::Named(p) if !Studio::is_project(p))
     }
 }
 
 fn knob_name(k: &edit::Knob) -> String {
     match k.fx {
         Some(i) => format!("FX{} {}", i + 1, k.label),
-        None => k.label.to_string(),
+        None => match &k.module {
+            Some((kind, n)) => module_knob(kind, *n, k.label),
+            None => k.label.to_string(),
+        },
+    }
+}
+
+/// "Filter 2 Cutoff": numbered only where a patch has several of a kind.
+fn module_knob(kind: &str, n: Option<usize>, label: &str) -> String {
+    let name = crate::views::module_label(kind);
+    match n {
+        Some(n) => format!("{name} {} {label}", n + 1),
+        None => format!("{name} {label}"),
     }
 }
 
@@ -948,10 +949,10 @@ pub fn mod_label(kind: &str) -> String {
 }
 
 /// The parameter alone, without what it belongs to.
-fn short_name(x: &edit::Target) -> String {
+pub fn short_name(x: &edit::Target) -> String {
     use edit::Target as T;
     match x {
-        T::Voice(_, p) | T::VoiceFx(_, _, p) | T::TrackFx(_, _, p) => p.to_string(),
+        T::Voice(_, p) | T::VoiceFx(_, _, p) | T::TrackFx(_, _, p) | T::Module(_, _, p) => p.to_string(),
         T::TrackLevel | T::VoiceLevel(_) => t("plugin.studio.param.level"),
         T::TrackPan | T::VoicePan(_) => t("plugin.studio.param.pan"),
         T::To(name) => name.clone(),
@@ -966,6 +967,7 @@ pub fn target_name(x: &edit::Target) -> String {
         T::TrackLevel => t("plugin.studio.automation.trackLevel"),
         T::TrackPan => t("plugin.studio.automation.trackPan"),
         T::Voice(v, p) => format!("{v} {p}"),
+        T::Module(k, n, p) => module_knob(k, *n, p),
         T::VoiceLevel(v) => i18n::tf("plugin.studio.automation.voiceLevel", &[("voice", v)]),
         T::VoicePan(v) => i18n::tf("plugin.studio.automation.voicePan", &[("voice", v)]),
         T::VoiceFx(v, n, p) => i18n::tf("plugin.studio.automation.voiceFxParam", &[("voice", v), ("n", &(n + 1).to_string()), ("param", p)]),
@@ -988,7 +990,7 @@ mod tests {
 
     #[test]
     fn tables_hold_their_rest_values() {
-        for d in BUS.iter().chain(MY_SYNTH) {
+        for d in BUS {
             assert!((d.min..=d.max).contains(&d.default), "{}", d.key);
         }
     }

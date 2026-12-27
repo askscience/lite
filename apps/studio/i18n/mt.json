@@ -544,5 +544,20 @@
   "lite.studio.plugin.all": "Plug-ins…",
   "lite.studio.plugin.more": "Aktar kontrolli",
   "lite.studio.plugin.missing": "Mhux installat fuq dan il-kompjuter",
-  "lite.studio.plugin.stopped": "{name} waqaf jaħdem. Itfih u erġa' ixgħelu biex terġa' tibdih."
+  "lite.studio.plugin.stopped": "{name} waqaf jaħdem. Itfih u erġa' ixgħelu biex terġa' tibdih.",
+  "lite.studio.maker.all": "Kollha",
+  "lite.studio.maker.edited": "mibdul",
+  "lite.studio.maker.hint": "Kaxkar qabda fuq pum: iċċaqalqu · klikk doppja: lura għall-valur tiegħu",
+  "lite.studio.maker.keys": "Tasti",
+  "lite.studio.maker.mine": "Il-ħsejjes tiegħi",
+  "lite.studio.maker.moves": "Modulazzjoni",
+  "lite.studio.maker.new": "Traċċa ġdida b'{name}",
+  "lite.studio.maker.none": "L-ebda traċċa għadha ma ddoqq {name}",
+  "lite.studio.maker.voices": "Vuċijiet: {count}",
+  "lite.studio.maker.pitch": "Għoli",
+  "lite.studio.maker.velocity": "Qawwa tat-tast",
+  "lite.studio.maker.vary": "Varjazzjoni ta' dan il-ħoss",
+  "lite.studio.maker.compare": "Qabbel żewġ verżjonijiet",
+  "lite.studio.maker.tidy": "Irranġa l-moduli",
+  "lite.studio.maker.patch": "Kaxkar minn port għal ieħor, jew f'post vojt għal modulu ġdid · klikk doppja: żid · Del: neħħi"
 }

@@ -542,5 +542,20 @@
   "lite.studio.plugin.all": "Wtyczki…",
   "lite.studio.plugin.more": "Więcej regulatorów",
   "lite.studio.plugin.missing": "Nie zainstalowano na tym komputerze",
-  "lite.studio.plugin.stopped": "Wtyczka {name} przestała działać. Wyłącz ją i włącz ponownie."
+  "lite.studio.plugin.stopped": "Wtyczka {name} przestała działać. Wyłącz ją i włącz ponownie.",
+  "lite.studio.maker.all": "Wszystkie",
+  "lite.studio.maker.edited": "zmieniony",
+  "lite.studio.maker.hint": "Przeciągnij uchwyt na pokrętło: będzie nim poruszać · podwójne kliknięcie: wartość początkowa",
+  "lite.studio.maker.keys": "Klawisze",
+  "lite.studio.maker.mine": "Moje brzmienia",
+  "lite.studio.maker.moves": "Modulacja",
+  "lite.studio.maker.new": "Nowa ścieżka z {name}",
+  "lite.studio.maker.none": "Żadna ścieżka nie gra jeszcze {name}",
+  "lite.studio.maker.voices": "Głosy: {count}",
+  "lite.studio.maker.pitch": "Wysokość",
+  "lite.studio.maker.velocity": "Siła uderzenia",
+  "lite.studio.maker.vary": "Wariacja tego brzmienia",
+  "lite.studio.maker.compare": "Porównaj dwie wersje",
+  "lite.studio.maker.tidy": "Uporządkuj moduły",
+  "lite.studio.maker.patch": "Przeciągnij z portu do portu albo w puste miejsce, by dodać moduł · podwójne kliknięcie: dodaj · Del: usuń"
 }

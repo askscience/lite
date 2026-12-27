@@ -538,5 +538,20 @@
   "lite.studio.plugin.all": "Plug-ins…",
   "lite.studio.plugin.more": "Meer regelaars",
   "lite.studio.plugin.missing": "Niet geïnstalleerd op deze computer",
-  "lite.studio.plugin.stopped": "{name} werkt niet meer. Zet hem uit en weer aan om hem te herstarten."
+  "lite.studio.plugin.stopped": "{name} werkt niet meer. Zet hem uit en weer aan om hem te herstarten.",
+  "lite.studio.maker.all": "Alle",
+  "lite.studio.maker.edited": "bewerkt",
+  "lite.studio.maker.hint": "Sleep een greep op een knop: hij beweegt hem · dubbelklik: terug naar de beginwaarde",
+  "lite.studio.maker.keys": "Toetsen",
+  "lite.studio.maker.mine": "Mijn klanken",
+  "lite.studio.maker.moves": "Modulatie",
+  "lite.studio.maker.new": "Nieuw spoor met {name}",
+  "lite.studio.maker.none": "Nog geen spoor speelt {name}",
+  "lite.studio.maker.voices": "Stemmen: {count}",
+  "lite.studio.maker.pitch": "Toonhoogte",
+  "lite.studio.maker.velocity": "Aanslag",
+  "lite.studio.maker.vary": "Een variatie op deze klank",
+  "lite.studio.maker.compare": "Twee versies vergelijken",
+  "lite.studio.maker.tidy": "Modules ordenen",
+  "lite.studio.maker.patch": "Sleep van de ene poort naar de andere, of naar een lege plek voor een nieuwe module · dubbelklik: toevoegen · Del: verwijderen"
 }

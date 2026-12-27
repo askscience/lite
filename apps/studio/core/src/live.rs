@@ -49,6 +49,8 @@ pub enum Param {
     ClipGain { slot: SlotId, db: f64 },
     Voice { slot: SlotId, voice: u8, key: Key, v: f64 },
     VoiceFx { slot: SlotId, voice: u8, fx: u8, key: Key, v: f64 },
+    /// Of a module of a patch.
+    Module { slot: SlotId, voice: u8, module: u8, key: Key, v: f64 },
     Reverb { key: Key, v: f64 },
     Delay { key: Key, v: f64 },
     Master { key: Key, v: f64 },
@@ -724,6 +726,7 @@ impl Mixer {
             Param::ClipGain { slot, db } => self.each(slot, |c| c.set_gain_db(db)),
             Param::Voice { slot, voice, key, v } => self.each(slot, |c| c.set_param(voice as usize, key, v)),
             Param::VoiceFx { slot, voice, fx, key, v } => self.each(slot, |c| c.set_fx(voice as usize, fx as usize, key, v)),
+            Param::Module { slot, voice, module, key, v } => self.each(slot, |c| c.set_module(voice as usize, module as usize, key, v)),
             Param::Reverb { key, v } => self.returns.set_reverb(key, v),
             Param::Delay { key, v } => self.returns.set_delay(key, v),
             Param::Master { .. } | Param::MasterFx { .. } => {}

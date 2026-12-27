@@ -538,5 +538,20 @@
   "lite.studio.plugin.all": "Bővítmények…",
   "lite.studio.plugin.more": "További vezérlők",
   "lite.studio.plugin.missing": "Nincs telepítve ezen a számítógépen",
-  "lite.studio.plugin.stopped": "A(z) {name} leállt. Az újraindításhoz kapcsolja ki, majd be."
+  "lite.studio.plugin.stopped": "A(z) {name} leállt. Az újraindításhoz kapcsolja ki, majd be.",
+  "lite.studio.maker.all": "Mind",
+  "lite.studio.maker.edited": "módosítva",
+  "lite.studio.maker.hint": "Húzz egy fogantyút egy gombra: az mozgatja · dupla kattintás: eredeti érték",
+  "lite.studio.maker.keys": "Billentyűk",
+  "lite.studio.maker.mine": "Saját hangzások",
+  "lite.studio.maker.moves": "Moduláció",
+  "lite.studio.maker.new": "Új sáv: {name}",
+  "lite.studio.maker.none": "Még egy sáv sem szól ezzel: {name}",
+  "lite.studio.maker.voices": "Szólamok: {count}",
+  "lite.studio.maker.pitch": "Hangmagasság",
+  "lite.studio.maker.velocity": "Billentéserő",
+  "lite.studio.maker.vary": "A hangzás egy változata",
+  "lite.studio.maker.compare": "Két változat összehasonlítása",
+  "lite.studio.maker.tidy": "Modulok elrendezése",
+  "lite.studio.maker.patch": "Húzz egyik csatlakozóból a másikba, vagy üres helyre új modulhoz · dupla kattintás: hozzáadás · Del: törlés"
 }

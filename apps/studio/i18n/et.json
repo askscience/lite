@@ -538,5 +538,20 @@
   "lite.studio.plugin.all": "Pluginad…",
   "lite.studio.plugin.more": "Veel juhtnuppe",
   "lite.studio.plugin.missing": "Pole sellesse arvutisse paigaldatud",
-  "lite.studio.plugin.stopped": "{name} lakkas töötamast. Taaskäivitamiseks lülita see välja ja uuesti sisse."
+  "lite.studio.plugin.stopped": "{name} lakkas töötamast. Taaskäivitamiseks lülita see välja ja uuesti sisse.",
+  "lite.studio.maker.all": "Kõik",
+  "lite.studio.maker.edited": "muudetud",
+  "lite.studio.maker.hint": "Lohista sang nupule: see liigutab seda · topeltklõps: algväärtus",
+  "lite.studio.maker.keys": "Klahvid",
+  "lite.studio.maker.mine": "Minu helid",
+  "lite.studio.maker.moves": "Modulatsioon",
+  "lite.studio.maker.new": "Uus rada: {name}",
+  "lite.studio.maker.none": "Ükski rada ei mängi veel: {name}",
+  "lite.studio.maker.voices": "Hääled: {count}",
+  "lite.studio.maker.pitch": "Helikõrgus",
+  "lite.studio.maker.velocity": "Löögitugevus",
+  "lite.studio.maker.vary": "Selle heli variatsioon",
+  "lite.studio.maker.compare": "Võrdle kahte versiooni",
+  "lite.studio.maker.tidy": "Korrasta moodulid",
+  "lite.studio.maker.patch": "Lohista ühest pordist teise või tühja kohta uue mooduli jaoks · topeltklõps: lisa · Del: eemalda"
 }

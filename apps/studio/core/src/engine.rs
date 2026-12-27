@@ -24,7 +24,7 @@ use crate::dsp::sampler::Sampler;
 use crate::dsp::synth::{NoteKind, NoteMsg, Synth};
 use crate::dsp::util::Smoother;
 use crate::dsp::{BLOCK, SR};
-use crate::grid::{GridEngine, GridPatch};
+use crate::grid::{self, GridPatch, GridSynth};
 use crate::notefx;
 use crate::voices;
 use crate::wav::encode_wav_bits;
@@ -816,7 +816,7 @@ enum Instrument {
     Synth(Box<Synth>),
     Drum(Box<Drum>),
     Drumkit(Vec<Pad>),
-    Grid(Box<GridEngine>),
+    Grid(Box<GridSynth>),
     Sampler(Box<Sampler>),
     Sample(Box<SamplePlayer>),
     Plugin(Box<crate::plug::Inst>),
@@ -927,7 +927,7 @@ impl Channel {
             Instrument::Drumkit(drums)
         } else if v.kind == "grid" {
             let patch = v.grid.as_ref().ok_or_else(|| "grid voice missing its patch".to_string())?;
-            Instrument::Grid(Box::new(GridEngine::compile(patch, seed ^ vi as u64, sr)?))
+            Instrument::Grid(Box::new(GridSynth::compile(patch, seed ^ vi as u64, sr)?))
         } else if v.kind == "sampler" || v.kind == "sfkit" {
             let drum = v.kind == "sfkit";
             let sf = crate::dsp::sampler::load(v.soundfont.as_deref())?;
@@ -1033,7 +1033,12 @@ impl Channel {
                         p.drum.set_param(path, value);
                     }
                 }
-                Instrument::Grid(_) | Instrument::Sampler(_) => {}
+                Instrument::Grid(g) => {
+                    if let Some((id, key)) = grid::of_path(path) {
+                        g.set_param(id, key, value);
+                    }
+                }
+                Instrument::Sampler(_) => {}
             },
         }
     }
@@ -1129,7 +1134,7 @@ impl Channel {
                 Instrument::Sampler(s) => s.all_off(),
                 Instrument::Sample(s) => s.all_off(),
                 Instrument::Plugin(p) => p.all_off(),
-                Instrument::Grid(g) => g.note_off(),
+                Instrument::Grid(g) => g.all_off(),
                 Instrument::Drum(_) | Instrument::Drumkit(_) => {}
             }
         }
@@ -1239,9 +1244,9 @@ impl Channel {
                     while pi < self.pending.len() && self.pending[pi].0 <= pos {
                         let ev = self.pending[pi].1;
                         if ev.on {
-                            g.note_on(ev.freq, ev.vel);
+                            g.note_on(ev.id, ev.freq, ev.vel);
                         } else {
-                            g.note_off();
+                            g.note_off(ev.id);
                         }
                         pi += 1;
                     }
@@ -1295,7 +1300,8 @@ pub fn macro_target(base: f64, knob: f64, amount: f64, min: f64, max: f64) -> f6
 fn apply_macros(kind: &str, params: &mut HashMap<String, f64>, macros: &[MacroConfig]) {
     for mac in macros.iter().take(8) {
         for entry in &mac.entries {
-            if entry.path.is_empty() {
+            // A patch holds what its macros did to it.
+            if entry.path.is_empty() || entry.path.starts_with("grid.") {
                 continue;
             }
             let base = entry.base.unwrap_or_else(|| params.get(&entry.path).copied().unwrap_or(0.0));
@@ -1516,7 +1522,10 @@ fn voice_target(v: &VoiceConfig, path: &str) -> Option<(String, Span, f64)> {
     let span = match path {
         "level" => Span::plain(0.0, 2.0),
         "pan" => Span::plain(-1.0, 1.0),
-        _ => Span::of(voices::param_defs_for(&v.kind).iter().find(|d| d.key == path)),
+        _ => match grid::of_path(path) {
+            Some((id, key)) => Span::of(v.grid.as_ref().and_then(|g| g.module(id)).and_then(|m| grid::module_params(&m.kind).iter().find(|d| d.key == key))),
+            None => Span::of(voices::param_defs_for(&v.kind).iter().find(|d| d.key == path)),
+        },
     };
     let base = match path {
         "level" | "pan" => crate::edit::knob_value(v, path),
@@ -1788,6 +1797,17 @@ impl PatternPlayer {
         if let Some(c) = self.channels.get_mut(voice) {
             c.set_param(path, value);
         }
+    }
+
+    /// Moves a parameter of the `module`-th module of a patch.
+    pub fn set_module(&mut self, voice: usize, module: usize, key: &str, value: f64) {
+        let Some(Instrument::Grid(g)) = self.channels.get_mut(voice).map(|c| &mut c.instrument) else { return };
+        let is = |p: &str| grid::of_path(p).is_some_and(|(id, k)| k == key && g.place(id) == Some(module));
+        if let Some(l) = self.lanes.iter_mut().find(|l| l.voice == voice && !l.mods.is_empty() && is(&l.path)) {
+            (l.base, l.cached) = (value, f64::NAN);
+            return;
+        }
+        g.set_nth(module, key, value);
     }
 
     /// The knob of a line that modulators push stands at `value` now: the next

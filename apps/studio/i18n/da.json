@@ -538,5 +538,20 @@
   "lite.studio.plugin.all": "Plug-ins…",
   "lite.studio.plugin.more": "Flere knapper",
   "lite.studio.plugin.missing": "Ikke installeret på denne computer",
-  "lite.studio.plugin.stopped": "{name} holdt op med at virke. Slå det fra og til igen for at genstarte det."
+  "lite.studio.plugin.stopped": "{name} holdt op med at virke. Slå det fra og til igen for at genstarte det.",
+  "lite.studio.maker.all": "Alle",
+  "lite.studio.maker.edited": "ændret",
+  "lite.studio.maker.hint": "Træk et håndtag hen på en knap: det bevæger den · dobbeltklik: startværdien",
+  "lite.studio.maker.keys": "Tangenter",
+  "lite.studio.maker.mine": "Mine lyde",
+  "lite.studio.maker.moves": "Modulation",
+  "lite.studio.maker.new": "Nyt spor med {name}",
+  "lite.studio.maker.none": "Intet spor spiller {name} endnu",
+  "lite.studio.maker.voices": "Stemmer: {count}",
+  "lite.studio.maker.pitch": "Tonehøjde",
+  "lite.studio.maker.velocity": "Anslag",
+  "lite.studio.maker.vary": "En variation af lyden",
+  "lite.studio.maker.compare": "Sammenlign to versioner",
+  "lite.studio.maker.tidy": "Sæt modulerne i orden",
+  "lite.studio.maker.patch": "Træk fra en port til en anden, eller til et tomt sted for et nyt modul · dobbeltklik: tilføj · Del: fjern"
 }

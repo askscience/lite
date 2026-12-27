@@ -7,7 +7,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::edit::{self, clip_beats, cells, cells_to_rhythm, Durations, DEG_HI, DEG_LO};
-use crate::engine::{octave_steps, rhythm_hits, Arrangement, ArrangementClip, NoteOverride, TrackConfig, VoiceConfig, BUS, MAX_CLIPS, PAD_KEY};
+use crate::engine::{octave_steps, Arrangement, ArrangementClip, NoteOverride, TrackConfig, VoiceConfig, BUS, MAX_CLIPS, PAD_KEY};
 
 /// What the clipboard carries.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

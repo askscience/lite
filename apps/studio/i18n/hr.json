@@ -540,5 +540,20 @@
   "lite.studio.plugin.all": "Dodaci…",
   "lite.studio.plugin.more": "Više kontrola",
   "lite.studio.plugin.missing": "Nije instalirano na ovom računalu",
-  "lite.studio.plugin.stopped": "{name} je prestao raditi. Isključite ga i ponovno uključite."
+  "lite.studio.plugin.stopped": "{name} je prestao raditi. Isključite ga i ponovno uključite.",
+  "lite.studio.maker.all": "Sve",
+  "lite.studio.maker.edited": "izmijenjeno",
+  "lite.studio.maker.hint": "Povucite ručicu na gumb: pomicat će ga · dvoklik: početna vrijednost",
+  "lite.studio.maker.keys": "Tipke",
+  "lite.studio.maker.mine": "Moji zvukovi",
+  "lite.studio.maker.moves": "Modulacija",
+  "lite.studio.maker.new": "Nova traka s {name}",
+  "lite.studio.maker.none": "Još nijedna traka ne svira {name}",
+  "lite.studio.maker.voices": "Glasovi: {count}",
+  "lite.studio.maker.pitch": "Visina",
+  "lite.studio.maker.velocity": "Jačina udara",
+  "lite.studio.maker.vary": "Varijacija ovog zvuka",
+  "lite.studio.maker.compare": "Usporedi dvije verzije",
+  "lite.studio.maker.tidy": "Posloži module",
+  "lite.studio.maker.patch": "Povucite s jednog priključka na drugi ili na prazno mjesto za novi modul · dvoklik: dodaj · Del: ukloni"
 }

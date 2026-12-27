@@ -541,5 +541,20 @@
   "lite.studio.plugin.all": "Plug-in…",
   "lite.studio.plugin.more": "Altri controlli",
   "lite.studio.plugin.missing": "Non installato su questo computer",
-  "lite.studio.plugin.stopped": "{name} ha smesso di funzionare. Spegnilo e riaccendilo per farlo ripartire."
+  "lite.studio.plugin.stopped": "{name} ha smesso di funzionare. Spegnilo e riaccendilo per farlo ripartire.",
+  "lite.studio.maker.all": "Tutti",
+  "lite.studio.maker.edited": "modificato",
+  "lite.studio.maker.hint": "Trascina una presa su una manopola: la muove · doppio clic: torna al suo valore",
+  "lite.studio.maker.keys": "Tasti",
+  "lite.studio.maker.mine": "I miei suoni",
+  "lite.studio.maker.moves": "Modulazione",
+  "lite.studio.maker.new": "Nuova traccia con {name}",
+  "lite.studio.maker.none": "Nessuna traccia suona ancora {name}",
+  "lite.studio.maker.voices": "Voci: {count}",
+  "lite.studio.maker.pitch": "Altezza",
+  "lite.studio.maker.velocity": "Dinamica",
+  "lite.studio.maker.vary": "Una variazione di questo suono",
+  "lite.studio.maker.compare": "Confronta due versioni",
+  "lite.studio.maker.tidy": "Metti in ordine i moduli",
+  "lite.studio.maker.patch": "Trascina da una porta a un'altra, o in un posto vuoto per un nuovo modulo · doppio clic: aggiungi · Canc: togli"
 }

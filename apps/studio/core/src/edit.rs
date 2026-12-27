@@ -12,6 +12,7 @@ use crate::engine::{
 };
 use crate::dsp::sample::{self, SampleConfig};
 use crate::fx;
+use crate::grid::{self, GridModule, GridPatch};
 use crate::rt::LaunchSet;
 use crate::voices::{self, ParamDef};
 
@@ -316,6 +317,8 @@ pub struct Knob {
     pub path: String,
     /// The effect it belongs to.
     pub fx: Option<usize>,
+    /// The module it belongs to: its kind, which of them where there are several.
+    pub module: Option<(String, Option<usize>)>,
     pub label: &'static str,
     pub min: f64,
     pub max: f64,
@@ -323,13 +326,28 @@ pub struct Knob {
 
 /// Every knob of a voice: its instrument, its output, its effects.
 pub fn voice_knobs(v: &VoiceConfig) -> Vec<Knob> {
-    let k = |path: &str, label, min, max| Knob { path: path.into(), fx: None, label, min, max };
+    let k = |path: &str, label, min, max| Knob { path: path.into(), fx: None, module: None, label, min, max };
     let mut out: Vec<Knob> = voices::param_defs_for(&v.kind).iter().map(|d| k(d.key, d.label, d.min, d.max)).collect();
+    for (g, i, m) in v.grid.iter().filter(|_| v.kind == "grid").flat_map(|g| g.modules.iter().enumerate().map(move |(i, m)| (g, i, m))) {
+        out.extend(turned(m).map(|d| Knob { path: grid::path(&m.id, d.key), fx: None, module: Some((m.kind.clone(), module_nth(g, i))), label: d.label, min: d.min, max: d.max }));
+    }
     out.extend([k("level", "Level", 0.0, 2.0), k("pan", "Pan", -1.0, 1.0), k("accent", "Accent", 0.0, 0.6)]);
     for (i, e) in v.fx.iter().enumerate() {
-        out.extend(fx::param_defs(&e.kind).iter().map(|d| Knob { path: format!("fx{i}.{}", d.key), fx: Some(i), label: d.label, min: d.min, max: d.max }));
+        out.extend(fx::param_defs(&e.kind).iter().map(|d| Knob { path: format!("fx{i}.{}", d.key), fx: Some(i), module: None, label: d.label, min: d.min, max: d.max }));
     }
     out
+}
+
+/// The knobs of a module: what is chosen from a list is not turned.
+fn turned(m: &GridModule) -> impl Iterator<Item = &'static ParamDef> {
+    grid::module_params(&m.kind).iter().filter(|d| d.choices.is_empty())
+}
+
+/// How the modules of a patch are told apart: which of its kind it is.
+pub fn module_nth(p: &GridPatch, i: usize) -> Option<usize> {
+    let kind = &p.modules.get(i)?.kind;
+    let alike = p.modules.iter().filter(|m| m.kind == *kind).count();
+    (alike > 1).then(|| p.modules[..i].iter().filter(|m| m.kind == *kind).count() + 1)
 }
 
 fn fx_path(path: &str) -> Option<(usize, &str)> {
@@ -341,6 +359,10 @@ pub fn knob_value(v: &VoiceConfig, path: &str) -> f64 {
     if let Some((i, key)) = fx_path(path) {
         let Some(e) = v.fx.get(i) else { return 0.0 };
         return fx::param_defs(&e.kind).iter().find(|d| d.key == key).map_or(0.0, |d| fx_value(e, d));
+    }
+    if let Some((id, key)) = grid::of_path(path) {
+        let m = v.grid.as_ref().and_then(|g| g.module(id));
+        return m.and_then(|m| Some(grid::value(m, grid::module_params(&m.kind).iter().find(|d| d.key == key)?))).unwrap_or(0.0);
     }
     match path {
         "level" => voice_level(v),
@@ -354,6 +376,12 @@ pub fn set_knob(v: &mut VoiceConfig, path: &str, value: f64) {
     if let Some((i, key)) = fx_path(path) {
         if let Some(e) = v.fx.get_mut(i) {
             e.params.insert(key.into(), value);
+        }
+        return;
+    }
+    if let Some((id, key)) = grid::of_path(path) {
+        if let Some(m) = v.grid.as_mut().and_then(|g| g.modules.iter_mut().find(|m| m.id == id)) {
+            m.params.insert(key.into(), value);
         }
         return;
     }
@@ -814,6 +842,8 @@ pub enum Target {
     VoiceLevel(String),
     VoicePan(String),
     VoiceFx(String, usize, &'static str),
+    /// A module's knob: the kind, which of them where there are several, the knob's name.
+    Module(String, Option<usize>, &'static str),
     SendReverb,
     SendDelay,
     /// A free send, by the name of its bus.
@@ -841,6 +871,12 @@ pub fn automatable(a: &Arrangement, track: usize) -> Vec<Automatable> {
             let kind = kind_label(&v.kind).to_string();
             for d in voices::param_defs_for(&v.kind) {
                 out.push(x(format!("voice.{i}.{}", d.key), Target::Voice(kind.clone(), d.label), d.min, d.max));
+            }
+            if let Some(g) = v.grid.as_ref().filter(|_| v.kind == "grid") {
+                for (j, m) in g.modules.iter().enumerate() {
+                    let target = |label| Target::Module(m.kind.clone(), module_nth(g, j), label);
+                    out.extend(turned(m).map(|d| x(format!("voice.{i}.{}", grid::path(&m.id, d.key)), target(d.label), d.min, d.max)));
+                }
             }
             out.push(x(format!("voice.{i}.level"), Target::VoiceLevel(kind.clone()), 0.0, 2.0));
             out.push(x(format!("voice.{i}.pan"), Target::VoicePan(kind.clone()), -1.0, 1.0));

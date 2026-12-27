@@ -128,7 +128,7 @@ Voice:
 | Drums | `kick`, `snare`, `hat`, `clap`, `tom`, `perc`, `rim`, `cowbell`, `shaker`, `crash`, `ride` |
 | Synths | `bass`, `sub`, `pluck`, `lead`, `pad`, `organ`, `ep`, `bell`, `strings`, `brass`, `synthme`, `fm` |
 | Sampled | `sampler` (preset from a user `.sf2`), `sfkit` (SoundFont drum kit) |
-| Collections | `drumkit` (16 pads), `grid` (modular patch) |
+| Collections | `drumkit` (16 pads), `grid` (modular patch: `{modules, cables, voices}`; `voices` is how many notes sound together, 1 when absent; `off: true` on a module bypasses it; macros and automation name its knobs `grid.<module id>.<key>`) |
 
 **Drums** — every decay-like control means *bigger = longer*: kick `pitch` (Hz, end
 pitch), `decay`, `sweep` (pitch drop amount), `click`, `drive`, `hold`; snare `tone`,

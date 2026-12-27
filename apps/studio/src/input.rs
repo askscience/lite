@@ -10,7 +10,6 @@ use lite_studio_core::dsp::sample;
 use lite_studio_core::edit;
 use lite_studio_core::pick;
 use lite_studio_core::engine::{AutomationPoint, NoteOverride, TrackConfig, BUS};
-use lite_studio_core::grid::GridCable;
 use lite_ui::app::{Cx, Id, Pointer, BTN_LEFT, BTN_MIDDLE, BTN_RIGHT};
 use lite_ui::dialog::DialogEvent;
 use lite_ui::fader;
@@ -22,6 +21,7 @@ use lite_ui::{i18n, pianoroll};
 
 use crate::paint::dial_of;
 use crate::picks::To;
+use crate::maker::G;
 use crate::ui::*;
 use crate::{Body, Browse, Drag, Page, Pane, Sel, Studio, Tab, BAR, V, VIEWS};
 
@@ -381,6 +381,7 @@ impl Studio {
         if self.search.focused && hit != Some(Hit::Field(F::Search)) {
             self.search.focused = false;
             self.mark(cx, self.view(V::Browser).area);
+            self.mark(cx, self.view(V::Sounds).area);
         }
         if self.songs.focus.is_some_and(|a| hit != Some(Hit::Write(a))) {
             self.song_focus(cx, None);
@@ -409,7 +410,7 @@ impl Studio {
         };
         match self.item_at(x, y).map(|(v, _)| v) {
             Some(V::Detail) => self.in_editor = self.page == Page::Editor,
-            Some(V::Arr | V::Lch | V::Build) => (self.in_editor, self.note) = (false, None),
+            Some(V::Arr | V::Lch | V::Head | V::Sounds | V::Build | V::Foot) => (self.in_editor, self.note) = (false, None),
             _ => {}
         }
         let now = Instant::now();
@@ -632,9 +633,71 @@ impl Studio {
                 self.set_readout(cx, self.readout.clone());
             }
             Hit::Roll => self.press_roll(cx, x, y, double),
+            Hit::Graph(g) => {
+                let Some(at) = VIEWS.iter().find_map(|v| self.view(*v).find(h).map(|i| self.view(*v).placed(i))) else { return };
+                if let G::Module(i) = g {
+                    self.maker.module = Some(i as usize);
+                }
+                let dots = self.curve_dots(g, at);
+                let near = |d: &(f32, f32)| (d.0 - x).hypot(d.1 - y);
+                let Some(dot) = (0..dots.len()).min_by(|a, b| near(&dots[*a]).total_cmp(&near(&dots[*b]))) else {
+                    // A wave has no dots: a press goes to the next one.
+                    if let Some(crate::maker::Shape::Wave { wave, .. }) = self.shape(g) {
+                        self.press(cx, Hit::Turn(wave, true), x, y);
+                    }
+                    return;
+                };
+                if double {
+                    if let Some(p) = self.curve_knob(g, dot as u8) {
+                        self.turned(cx, p, self.spec(p).rest);
+                        return self.settled(cx, p);
+                    }
+                }
+                self.drag = Some(Drag::Graph { g, dot: dot as u8, at });
+                self.mark_hit(cx, h);
+            }
+            Hit::Slide(p) => {
+                let Some((at, up)) = VIEWS.iter().find_map(|v| self.view(*v).find(h).map(|i| (self.view(*v).placed(i), matches!(i.kind, Kind::Slide { up: true, .. })))) else { return };
+                let s = self.spec(p);
+                if double {
+                    self.turned(cx, p, s.rest);
+                    return self.settled(cx, p);
+                }
+                self.drag = Some(Drag::Slide { p, up, at });
+                self.turned(cx, p, crate::curves::slide_at(at, up, x, y, s.min, s.max));
+            }
+            Hit::Source(s) => {
+                self.drag = Some(Drag::Source(s, (x, y)));
+                self.mark(cx, self.view(V::Build).area);
+            }
+            Hit::Map => {
+                let Some(at) = self.view(V::Foot).find(h).map(|i| self.view(V::Foot).placed(i)) else { return };
+                self.drag = Some(Drag::Map { at });
+                self.go_on_map(cx, at, x, y);
+            }
+            Hit::MakerSounds => {
+                let r = self.hit_rect(h).unwrap_or_default();
+                self.open_select(cx, S::Sounds, r);
+            }
+            Hit::MacroMenu(m) => {
+                let r = self.hit_rect(h).unwrap_or_default();
+                self.open_select(cx, S::MacroKnobs(m), (r.0, r.1, r.2.max(170.0), r.3));
+            }
+            Hit::AddModule => {
+                // In sight, a step away from the last one.
+                let (v, z) = (self.view(V::Build), self.patch_zoom());
+                let n = self.patch().map_or(0, |p| p.modules.len());
+                self.maker.next = (((v.sx.offset() + 40.0 + (n % 4) as f32 * 30.0) / z, (v.sy.offset() + 40.0 + (n % 5) as f32 * 26.0) / z), None);
+                let r = self.hit_rect(h).unwrap_or_default();
+                self.open_select(cx, S::AddModule, (r.0, r.1, 170.0, r.3));
+            }
             Hit::Module(i) => {
-                let m = &self.patch.modules[i as usize];
-                self.drag = Some(Drag::Module { i: i as usize, start: (x, y), at: (m.x, m.y) });
+                let Some(at) = self.patch().and_then(|p| crate::maker::places(p).get(i as usize).copied()) else { return };
+                if self.maker.module != Some(i as usize) {
+                    self.maker.module = Some(i as usize);
+                    self.mark(cx, self.view(V::Build).area);
+                }
+                self.drag = Some(Drag::Module { i: i as usize, start: (x, y), at, moved: false });
             }
             Hit::Port(m, p, input) => {
                 if double {
@@ -643,7 +706,16 @@ impl Studio {
                 let to = self.view(V::Build).local(Zone::Main, x, y);
                 self.drag = Some(Drag::Cable { module: m as usize, port: p as usize, input, to });
             }
-            Hit::Canvas => self.drag = Some(Drag::Pan { v: V::Build, at: (x, y) }),
+            Hit::Canvas if double => {
+                self.maker.next = (self.on_patch(x, y), None);
+                self.open_select(cx, S::AddModule, (x, y, 170.0, 2.0));
+            }
+            Hit::Canvas => {
+                if self.maker.module.take().is_some() {
+                    self.mark(cx, self.view(V::Build).area);
+                }
+                self.drag = Some(Drag::Pan { v: V::Build, at: (x, y) });
+            }
             h => self.press(cx, h, x, y),
         }
     }
@@ -678,6 +750,11 @@ impl Studio {
             self.views[V::Browser as usize].sy.jump(i as f32 * crate::views::ROW_H);
             return cx.mark(self.win);
         }
+        match s {
+            S::Maker => return self.choose_maker(cx, i),
+            S::Sounds => return self.take_maker_sound(cx, i),
+            _ => {}
+        }
         let did = self.choose(s, i);
         if s == S::Export {
             return self.export(cx);
@@ -691,8 +768,6 @@ impl Studio {
         }
         if did && Studio::is_project_choice(s) {
             self.changed(cx);
-        } else if did {
-            self.builder_changed(cx);
         } else {
             self.relayout(cx);
         }
@@ -739,6 +814,9 @@ impl Studio {
         if matches!(p, P::Macro(_)) {
             self.mark(cx, self.view(V::Detail).area);
         }
+        if self.is_maker() {
+            self.mark_made(cx, p);
+        }
         if matches!(p, P::ClipGain | P::ClipOffset | P::ClipTempo | P::FadeIn | P::FadeOut) {
             self.mark(cx, self.view(V::Arr).area);
             self.mark(cx, self.view(V::Detail).area);
@@ -750,8 +828,8 @@ impl Studio {
         if matches!(p, P::Dj(..) | P::KeysForce) {
             return;
         }
-        if !Studio::is_project(p) {
-            return self.builder_changed(cx);
+        if self.is_maker() {
+            self.relayout(cx);
         }
         match p {
             P::VOctave | P::VDegree | P::VAccent => {
@@ -765,7 +843,7 @@ impl Studio {
             P::TrackFx(_, _, "length") | P::MasterFx(_, "length") | P::VFx(_, "length") | P::PadFx(_, "length") => self.changed(cx),
             P::ClipGain | P::ClipOffset | P::FadeIn | P::FadeOut => self.relayout(cx),
             // Nothing playing: the new sound is heard on its own.
-            P::Synth(_) | P::VFx(..) | P::Pad(_) | P::PadLevel | P::PadPan | P::PadFx(..) | P::Macro(_) if !self.is_sounding() && self.previewing == crate::Preview::None => self.hear(None, self.pad),
+            P::Synth(_) | P::VFx(..) | P::Pad(_) | P::PadLevel | P::PadPan | P::PadFx(..) | P::Macro(_) | P::Patch(..) if !self.is_sounding() && self.previewing == crate::Preview::None => self.hear(None, self.pad),
             _ => {}
         }
     }
@@ -1215,13 +1293,26 @@ impl Studio {
                     self.mark(cx, self.view(V::Detail).area);
                 }
             }
-            Drag::Module { i, start, at } => {
-                if let Some(m) = self.patch.modules.get_mut(*i) {
-                    m.x = (at.0 + x - start.0).max(12.0).round();
-                    m.y = (at.1 + y - start.1).max(4.0).round();
+            Drag::Module { i, start, at, moved } => {
+                if !*moved && (x - start.0).hypot(y - start.1) < SLOP {
+                    self.drag = Some(d);
+                    return;
                 }
+                *moved = true;
+                let z = self.patch_zoom();
+                self.move_module(*i, (at.0 + (x - start.0) / z, at.1 + (y - start.1) / z));
                 self.relayout_view(cx, V::Build);
             }
+            Drag::Graph { g, dot, at } => self.drag_curve(cx, *g, *dot, *at, x, y),
+            Drag::Slide { p, up, at } => {
+                let s = self.spec(*p);
+                self.turned(cx, *p, crate::curves::slide_at(*at, *up, x, y, s.min, s.max));
+            }
+            Drag::Source(_, to) => {
+                *to = (x, y);
+                self.mark(cx, self.view(V::Build).area);
+            }
+            Drag::Map { at } => self.go_on_map(cx, *at, x, y),
             Drag::Cable { to, .. } => {
                 *to = self.view(V::Build).local(Zone::Main, x, y);
                 self.mark(cx, self.view(V::Build).area);
@@ -1264,7 +1355,7 @@ impl Studio {
                 self.settled(cx, p);
                 self.mark_hit(cx, Hit::Knob(p));
             }
-            Drag::Knob { .. } | Drag::Pan { .. } | Drag::Xy { .. } => {}
+            Drag::Knob { .. } | Drag::Pan { .. } | Drag::Xy { .. } | Drag::Map { .. } => {}
             Drag::Hold { track, key } => {
                 self.set_dj(track, key, 0.0);
                 self.relayout(cx);
@@ -1300,7 +1391,6 @@ impl Studio {
                 self.mark_hit(cx, Hit::Curve(slot));
                 self.settled(cx, slot.knob(EQ_KEYS[band].0));
             }
-            Drag::Row { on, .. } if on.mine => self.builder_changed(cx),
             Drag::Row { .. } => self.changed(cx),
             Drag::Point { .. } | Drag::Steps { .. } | Drag::Bars { .. } | Drag::Slice { .. } => self.changed(cx),
             Drag::Notes { i, before, copy, moved, new, .. } => {
@@ -1329,42 +1419,67 @@ impl Studio {
                     self.pick_clips(cx, vec![uid]);
                 }
             }
-            Drag::Module { .. } => self.relayout(cx),
-            Drag::Cable { module, port, input, .. } => {
-                if let Some(Hit::Port(m, p, i)) = self.hit_at(x, y) {
-                    self.plug(module, port, input, m as usize, p as usize, i);
+            Drag::Module { moved, .. } => {
+                if moved {
+                    self.changed(cx);
                 }
-                self.builder_changed(cx);
+            }
+            Drag::Graph { g, dot, .. } => {
+                if let Some(p) = self.curve_knob(g, dot) {
+                    self.settled(cx, p);
+                }
+            }
+            Drag::Slide { p, .. } => self.settled(cx, p),
+            Drag::Source(s, _) => {
+                self.mark(cx, self.view(V::Build).area);
+                let onto = match self.hit_at(x, y) {
+                    Some(Hit::Knob(p) | Hit::Slide(p)) => Some(p),
+                    Some(Hit::Graph(G::Filter)) => Some(P::Synth("cutoff")),
+                    _ => None,
+                };
+                if let Some(p) = onto {
+                    self.route(cx, s, p);
+                }
+            }
+            Drag::Cable { module, port, input, .. } => {
+                let (m, p) = (module, port);
+                let did = match self.hit_at(x, y) {
+                    Some(Hit::Port(m2, p2, i2)) => self.plug(m, p, input, m2 as usize, p2 as usize, i2),
+                    Some(Hit::Module(to) | Hit::Graph(G::Module(to))) => self.join(m, p, input, to as usize),
+                    Some(Hit::Canvas) => {
+                        // Nothing there yet: what it can be joined to.
+                        self.maker.next = (self.on_patch(x, y), Some((m, p, input)));
+                        self.open_select(cx, S::AddModule, (x, y, 170.0, 2.0));
+                        false
+                    }
+                    _ => false,
+                };
+                if did {
+                    self.changed(cx);
+                }
+                self.mark(cx, self.view(V::Build).area);
             }
         }
         // Whatever the drag did is one step to take back.
         self.remember();
     }
 
-    fn port_name(&self, module: usize, port: usize, input: bool) -> Option<(String, String)> {
-        let m = self.patch.modules.get(module)?;
-        let (ins, outs) = Studio::ports(&m.kind);
-        let p = if input { ins.get(port) } else { outs.get(port) }?;
-        Some((m.id.clone(), p.0.to_string()))
-    }
-
-    /// Joins two ports, an output and an input of different modules.
-    fn plug(&mut self, m: usize, p: usize, input: bool, m2: usize, p2: usize, input2: bool) {
-        if m == m2 || input == input2 {
-            return;
+    /// What shows a knob elsewhere on the page than on itself.
+    fn mark_made(&mut self, cx: &mut Cx<Self>, p: P) {
+        let v = self.view(V::Build);
+        // A way, a macro: the knob it moves is another one.
+        let wide = matches!(p, P::Macro(_) | P::ModTo(..) | P::Synth("lfo_depth" | "lfo_amp" | "lfo_pan" | "fenv" | "vel_amp" | "vel_filter" | "pw"));
+        for i in &v.items {
+            let on = match i.kind {
+                Kind::Graph(g) => wide || self.shape(g).is_some_and(|s| s.has(p)),
+                Kind::Slide { p: q, .. } | Kind::Knob { p: q, .. } => wide || q == p,
+                _ => false,
+            };
+            if let Some(r) = v.on_screen(i).filter(|_| on) {
+                self.mark(cx, inflate(r, 3.0));
+            }
         }
-        let (a, b) = if input { ((m2, p2), (m, p)) } else { ((m, p), (m2, p2)) };
-        let (Some(from), Some(to)) = (self.port_name(a.0, a.1, false), self.port_name(b.0, b.1, true)) else { return };
-        // An input takes one cable.
-        self.patch.cables.retain(|c| c.to != to);
-        self.patch.cables.push(GridCable { from, to, amount: None });
-    }
-
-    fn unplug(&mut self, cx: &mut Cx<Self>, m: usize, p: usize, input: bool) {
-        if let Some(name) = self.port_name(m, p, input) {
-            self.patch.cables.retain(|c| if input { c.to != name } else { c.from != name });
-        }
-        self.builder_changed(cx);
+        self.relayout_view(cx, V::Head);
     }
 
     /* ── the right button ── */
@@ -1651,6 +1766,10 @@ impl Studio {
         if self.search.focused {
             match k.code {
                 code::ESC => {
+                    if self.search.is_empty() && !self.browser_open {
+                        self.search.focused = false;
+                        return self.relayout(cx);
+                    }
                     if self.search.is_empty() {
                         return self.close_browser(cx);
                     }
@@ -1662,6 +1781,7 @@ impl Studio {
                         self.views[V::Browser as usize].sy.jump(0.0);
                         self.stale = true;
                         self.mark(cx, self.view(V::Browser).area);
+            self.mark(cx, self.view(V::Sounds).area);
                     }
                     FieldEvent::Moved => self.mark(cx, self.view(V::Browser).area),
                     _ => {}
@@ -1717,6 +1837,11 @@ impl Studio {
                     self.close_browser(cx);
                 } else if self.panes.is_stacked() && self.panes.top() != Pane::Body {
                     self.press(cx, Hit::Back, 0.0, 0.0);
+                }
+            }
+            code::DELETE | code::BACKSPACE if self.is_maker() => {
+                if let Some(i) = self.maker.module {
+                    self.remove_module(cx, i);
                 }
             }
             code::DELETE | code::BACKSPACE => {

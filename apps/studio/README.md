@@ -116,7 +116,25 @@ pane stack.
   hall, cathedral, plate); the folder on its card takes any sound file as the
   space. It adds no delay (`core/src/dsp/convolve.rs`). The **de-esser** turns
   down only the top of a voice, and only while it hisses.
-- **SynthMe** builds an instrument, **WaveMe** a patch of modules and cables.
+- **SynthMe** and **WaveMe** make the sound of a track, on a page each
+  (`src/maker.rs`, drawn by `src/curves.rs`). Both edit the instrument the
+  track plays: it is recorded, automated, saved and rendered like any other.
+  On top are the track, the sound (its name opens the list, the arrows try the
+  next one, "edited" when it was changed), A and B to compare two versions,
+  save, a variation by chance, and what comes out as a wave and a spectrum.
+  Below is a low keyboard, also under the computer's keys.
+  - **SynthMe**: two oscillators, the mix, the filter, the envelopes, LFOs,
+    what moves what, and the effects. The curves are the engine's own and are
+    dragged: the filter by its dot, an envelope by its three. A grip dropped on
+    a knob makes the LFO or the envelope move it; an arc around the knob shows
+    how far. The sounds are on the left, with stars for the favourites.
+  - **WaveMe**: modules with their knobs and curves, orange cables for sound
+    and blue ones for control. A cable goes from a port to another, or to an
+    empty place, which offers the modules that fit; a double click adds one,
+    Del removes the selected one. Zoom, fit, put in order, and a small map when
+    the patch is larger than the page. Up to eight macros, the same as under
+    Devices. "Voices" says how many notes sound together. Six patches are ready
+    (`grid::ready`).
 - **Browser**: projects, audio and MIDI files under `~/Music`, patterns,
   instruments, effects, presets.
 - **In**: WAV, AIFF, FLAC, MP3, OGG, Opus and M4A become a clip of audio, a

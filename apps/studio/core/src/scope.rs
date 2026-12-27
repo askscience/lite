@@ -63,6 +63,16 @@ impl Scope {
         }
     }
 
+    /// The last `n` samples, from where the sound rises through its middle, so that a
+    /// steady note stands still.
+    pub fn last(&self, n: usize) -> Vec<f32> {
+        let end = self.pos.load(Ordering::Acquire) as usize;
+        let all: Vec<f32> = (0..LOOK).map(|i| f32::from_bits(self.ring[end.wrapping_add(KEPT - LOOK + i) % KEPT].load(Ordering::Relaxed))).collect();
+        let n = n.min(LOOK / 2);
+        let from = (1..LOOK - n).find(|i| all[i - 1] <= 0.0 && all[*i] > 0.0).unwrap_or(0);
+        all[from..from + n].to_vec()
+    }
+
     pub fn push(&self, x: &[f32]) {
         let at = self.pos.load(Ordering::Relaxed);
         for (i, v) in x.iter().enumerate() {

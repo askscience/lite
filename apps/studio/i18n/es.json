@@ -540,5 +540,20 @@
   "lite.studio.plugin.all": "Plug-ins…",
   "lite.studio.plugin.more": "Más controles",
   "lite.studio.plugin.missing": "No está instalado en este equipo",
-  "lite.studio.plugin.stopped": "{name} ha dejado de funcionar. Apágalo y enciéndelo para reiniciarlo."
+  "lite.studio.plugin.stopped": "{name} ha dejado de funcionar. Apágalo y enciéndelo para reiniciarlo.",
+  "lite.studio.maker.all": "Todos",
+  "lite.studio.maker.edited": "editado",
+  "lite.studio.maker.hint": "Arrastra un asa a un mando: lo mueve · doble clic: vuelve a su valor",
+  "lite.studio.maker.keys": "Teclas",
+  "lite.studio.maker.mine": "Mis sonidos",
+  "lite.studio.maker.moves": "Modulación",
+  "lite.studio.maker.new": "Nueva pista con {name}",
+  "lite.studio.maker.none": "Ninguna pista toca {name} todavía",
+  "lite.studio.maker.voices": "Voces: {count}",
+  "lite.studio.maker.pitch": "Tono",
+  "lite.studio.maker.velocity": "Velocidad",
+  "lite.studio.maker.vary": "Una variación de este sonido",
+  "lite.studio.maker.compare": "Comparar dos versiones",
+  "lite.studio.maker.tidy": "Ordenar los módulos",
+  "lite.studio.maker.patch": "Arrastra de un puerto a otro, o a un sitio vacío para un módulo nuevo · doble clic: añadir · Supr: quitar"
 }

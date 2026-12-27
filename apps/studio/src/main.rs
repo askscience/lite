@@ -29,9 +29,11 @@
 
 mod actions;
 mod history;
+mod curves;
 mod input;
 mod jobs;
 mod mcp;
+mod maker;
 mod notes_fx;
 mod paint;
 mod params;
@@ -54,9 +56,8 @@ use std::time::{Duration, Instant};
 use lite_compat::Db;
 use lite_studio_core::dj;
 use lite_studio_core::edit::{self, Durations, Launcher, Sketch};
-use lite_studio_core::engine::{Arrangement, ArrangementClip, EffectConfig, MidiFxConfig, TrackConfig, VoiceConfig};
+use lite_studio_core::engine::{Arrangement, ArrangementClip, EffectConfig, TrackConfig, VoiceConfig};
 use lite_studio_core::files::{AudioInfo, Entry as AudioFile};
-use lite_studio_core::grid::{GridCable, GridModule, GridPatch};
 use lite_studio_core::rt::{Player, Tuning};
 use lite_studio_core::share;
 use lite_studio_core::store;
@@ -214,8 +215,11 @@ impl Browse {
 pub enum V {
     Arr,
     Lch,
-    /// The builder's page: SynthMe, WaveMe.
+    /// SynthMe, WaveMe: the head, the sounds, the page, what is under a patch.
+    Head,
+    Sounds,
     Build,
+    Foot,
     /// The strip over the detail panel.
     Strip,
     Detail,
@@ -226,71 +230,7 @@ pub enum V {
     Browser,
 }
 
-pub const VIEWS: [V; 8] = [V::Arr, V::Lch, V::Build, V::Strip, V::Detail, V::Insert, V::Piano, V::Browser];
-
-/// SynthMe's instrument.
-#[derive(Clone, Debug)]
-pub struct MySynth {
-    pub name: String,
-    pub synth: HashMap<String, f64>,
-    pub midi: Vec<MidiFxConfig>,
-    pub fx: Vec<EffectConfig>,
-}
-
-impl Default for MySynth {
-    fn default() -> MySynth {
-        let synth = [("o1w", 2.0), ("o2w", 3.0), ("detune", 0.1), ("mix", 0.5), ("noise", 0.0), ("ftype", 0.0), ("cutoff", 2000.0), ("res", 1.0), ("drive", 2.0), ("attack", 0.005), ("decay", 0.2), ("sustain", 0.6), ("release", 0.3)];
-        MySynth { name: "My Synth".into(), synth: synth.map(|(k, v)| (k.to_string(), v)).into(), midi: Vec::new(), fx: Vec::new() }
-    }
-}
-
-impl MySynth {
-    /// The page's knobs as the engine's parameters: its mix is the two
-    /// oscillators' levels, its detune the second one's pitch.
-    pub fn params(&self) -> HashMap<String, f64> {
-        let mut m = self.synth.clone();
-        if let Some(x) = m.remove("mix") {
-            m.insert("a_level".into(), 1.0 - x);
-            m.insert("b_level".into(), x);
-        }
-        if let Some(d) = m.remove("detune") {
-            m.insert("b_semi".into(), d);
-        }
-        m
-    }
-}
-
-/// A module of the patch being built, with its place on the canvas.
-#[derive(Clone, Debug)]
-pub struct Module {
-    pub id: String,
-    pub kind: String,
-    pub x: f32,
-    pub y: f32,
-    pub params: HashMap<String, f64>,
-}
-
-/// WaveMe's patch.
-#[derive(Clone, Debug)]
-pub struct Patch {
-    pub name: String,
-    pub modules: Vec<Module>,
-    pub cables: Vec<GridCable>,
-}
-
-impl Default for Patch {
-    fn default() -> Patch {
-        let m = |id: &str, kind: &str, i: f32| Module { id: id.into(), kind: kind.into(), x: 16.0 + i * 200.0, y: 24.0, params: HashMap::new() };
-        let c = |a: &str, b: &str| GridCable { from: (a.into(), "out".into()), to: (b.into(), "in".into()), amount: None };
-        Patch { name: "My Grid".into(), modules: vec![m("m1", "osc", 0.0), m("m2", "filter", 1.0), m("m3", "env", 2.0), m("m4", "out", 3.0)], cables: vec![c("m1", "m2"), c("m2", "m3"), c("m3", "m4")] }
-    }
-}
-
-impl Patch {
-    pub fn patch(&self) -> GridPatch {
-        GridPatch { modules: self.modules.iter().map(|m| GridModule { id: m.id.clone(), kind: m.kind.clone(), params: m.params.clone() }).collect(), cables: self.cables.clone() }
-    }
-}
+pub const VIEWS: [V; 11] = [V::Arr, V::Lch, V::Head, V::Sounds, V::Build, V::Foot, V::Strip, V::Detail, V::Insert, V::Piano, V::Browser];
 
 /// What the pointer is dragging.
 #[derive(Clone, Debug)]
@@ -314,7 +254,13 @@ pub enum Drag {
     Marquee(Box<picks::Drawn>),
     /// Painting steps on or off across the grid.
     Steps { on: bool, last: (usize, usize) },
-    Module { i: usize, start: (f32, f32), at: (f32, f32) },
+    Module { i: usize, start: (f32, f32), at: (f32, f32), moved: bool },
+    /// A dot of a curve.
+    Graph { g: maker::G, dot: u8, at: R },
+    Slide { p: ui::P, up: bool, at: R },
+    /// An LFO or an envelope on its way to a knob.
+    Source(maker::Source, (f32, f32)),
+    Map { at: R },
     /// A cable from a port: module, port, whether it is an input.
     Cable { module: usize, port: usize, input: bool, to: (f32, f32) },
     /// Selecting text.
@@ -470,8 +416,7 @@ pub struct Studio {
     pub insert: Option<(Owner, u8)>,
     /// Which of its controls a plug-in shows, by the page.
     pub plug_page: HashMap<ui::Slot, usize>,
-    pub my: MySynth,
-    pub patch: Patch,
+    pub maker: maker::Maker,
 
     pub fx: Fades<Hit>,
     fx_running: bool,
@@ -507,7 +452,6 @@ pub struct Studio {
 pub enum Preview {
     None,
     Pattern,
-    Builder,
     File(String),
 }
 
@@ -563,7 +507,6 @@ impl Studio {
             ui::Slot::Pad(i) => self.voice()?.pads.get(self.pad)?.fx.get(i as usize),
             ui::Slot::Track(t, i) => self.arr.tracks.get(t as usize)?.fx.get(i as usize),
             ui::Slot::Master(i) => self.arr.master_fx.get(i as usize),
-            ui::Slot::Mine(i) => self.my.fx.get(i as usize),
         }
     }
 
@@ -585,7 +528,6 @@ impl Studio {
             }
             ui::Slot::Track(t, i) => self.arr.tracks.get_mut(t as usize).and_then(|t| t.fx.get_mut(i as usize)),
             ui::Slot::Master(i) => self.arr.master_fx.get_mut(i as usize),
-            ui::Slot::Mine(i) => self.my.fx.get_mut(i as usize),
         };
         if let Some(e) = e {
             f(e)
@@ -977,8 +919,7 @@ fn main() {
             fill: (4, 0),
             insert: None,
             plug_page: HashMap::new(),
-            my: MySynth::default(),
-            patch: Patch::default(),
+            maker: Default::default(),
             fx: Fades::default(),
             fx_running: false,
             hover_cell: None,
@@ -1007,18 +948,4 @@ fn main() {
         s.command(cx, &msg);
         s
     });
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_builders_make_what_the_engine_plays() {
-        let my = MySynth::default();
-        let p = my.params();
-        assert_eq!((p["a_level"], p["b_level"], p["b_semi"], p.get("mix")), (0.5, 0.5, 0.1, None));
-        let patch = Patch::default().patch();
-        assert!(lite_studio_core::grid::GridEngine::compile(&patch, 1, 44_100.0).is_ok());
-    }
 }

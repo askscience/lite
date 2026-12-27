@@ -19,11 +19,10 @@ use lite_ui::fader::Meter;
 use lite_ui::field::TextField;
 use lite_ui::timeline::{self, Scale};
 use lite_ui::{i18n, R};
-use serde_json::json;
 
 use crate::ui::*;
 use crate::work::{Done, Work};
-use crate::{data_dir, Ask, Body, Browse, Entry, Module, MySynth, Page, Pane, Patch, Preview, Sel, Studio, Tab, APP, AUTOSAVE, BODIES, PAGES, TABS, USER, V, VIEWS};
+use crate::{data_dir, Ask, Body, Browse, Entry, Page, Pane, Preview, Sel, Studio, Tab, APP, AUTOSAVE, BODIES, PAGES, TABS, USER, V, VIEWS};
 
 /// "1:23.4".
 pub fn clock(secs: f64) -> String {
@@ -108,10 +107,6 @@ impl Studio {
                 if let Some(p) = self.pattern().cloned() {
                     self.player.preview_changed(&p, false);
                 }
-            }
-            Preview::Builder => {
-                let p = self.builder_pattern();
-                self.player.preview_changed(&p, true);
             }
             _ => {}
         }
@@ -820,7 +815,7 @@ impl Studio {
             (Slot::Voice(_), Sel::Lch(t, _)) => Spot::Track(Deck::Launcher, t as u8),
             (Slot::Voice(_), _) => Spot::Track(Deck::Arranger, edit::track_of(&self.arr, self.arr_clip()?)? as u8),
             (Slot::Master(_), _) => Spot::Main,
-            (Slot::Mine(_) | Slot::Pad(_), _) => return None,
+            (Slot::Pad(_), _) => return None,
         })
     }
 
@@ -834,15 +829,41 @@ impl Studio {
                 _ => None,
             })
         });
-        let spot = seen.and_then(|(s, _)| self.scope_of(s));
         let shared = self.player.shared.clone();
+        let maker = self.is_maker() && self.made().is_some();
+        let spot = if maker {
+            // What is only tried is not on the track.
+            if self.player.is_playing() || self.player.shared.now().launching { self.scope_of(Slot::Voice(0)) } else { Some(Spot::Main) }
+        } else {
+            seen.and_then(|(s, _)| self.scope_of(s))
+        };
         shared.scope.look(spot);
         let since = self.spectrum_at.elapsed();
-        let Some((_, r)) = seen.filter(|_| spot.is_some() && since >= Duration::from_millis(32)) else { return };
-        self.spectrum_at = Instant::now();
+        if spot.is_none() || since < Duration::from_millis(if maker && self.minimal { 90 } else { 32 }) {
+            return;
+        }
         let quiet = shared.asleep.load(Ordering::Relaxed);
         // Forty decibels a second.
-        if self.spectrum.update(&shared.scope, shared.rate() as f64, 40.0 * since.as_secs_f32().min(1.0), quiet) {
+        let fall = 40.0 * since.as_secs_f32().min(1.0);
+        if maker {
+            self.spectrum_at = Instant::now();
+            let moved = self.spectrum.update(&shared.scope, shared.rate() as f64, fall, quiet);
+            let last = shared.scope.last(480);
+            if self.follow_maker(since, quiet, last) || moved {
+                for v in [V::Head, V::Build] {
+                    let v = self.view(v);
+                    for i in v.items.iter().filter(|i| matches!(i.kind, Kind::Scope | Kind::Graph(crate::maker::G::Filter)) || !self.minimal && matches!(i.kind, Kind::Cables)) {
+                        if let Some(r) = v.on_screen(i) {
+                            cx.mark_area(self.win, r);
+                        }
+                    }
+                }
+            }
+            return;
+        }
+        let Some((_, r)) = seen else { return };
+        self.spectrum_at = Instant::now();
+        if self.spectrum.update(&shared.scope, shared.rate() as f64, fall, quiet) {
             cx.mark_area(self.win, r);
         }
     }
@@ -954,6 +975,7 @@ impl Studio {
             P::VLevel => voice(format!("voice.{v}.level")),
             P::VPan => voice(format!("voice.{v}.pan")),
             P::VFx(i, k) => voice(format!("voice.{v}.fx.{i}.{k}")),
+            P::Patch(m, k) => voice(format!("voice.{v}.{}", lite_studio_core::grid::path(&self.patch()?.modules.get(m as usize)?.id, k))),
             P::Level(t) => Some((t as usize, "track.level".into())),
             P::Pan(t) => Some((t as usize, "track.pan".into())),
             P::SendReverb(t) => Some((t as usize, "send.reverb".into())),
@@ -992,9 +1014,9 @@ impl Studio {
     }
 
     fn mark_automated(&self, cx: &mut Cx<Self>) {
-        let v = self.view(V::Detail);
+        let v = self.view(if self.is_maker() { V::Build } else { V::Detail });
         for i in &v.items {
-            if let Kind::Knob { p, .. } = i.kind {
+            if let Kind::Knob { p, .. } | Kind::Slide { p, .. } = i.kind {
                 if self.mods_of(p).is_some() || self.lane_of(p).is_some_and(|l| l.points.len() > 1) {
                     if let Some(r) = v.on_screen(i) {
                         cx.mark_area(self.win, r);
@@ -1082,49 +1104,6 @@ impl Studio {
         self.relayout(cx);
     }
 
-    /* ── builders ── */
-
-    /// The builder's sound on four beats, to hear it.
-    pub fn builder_pattern(&self) -> TrackConfig {
-        let v = VoiceConfig { octave: -1, ..self.builder_voice() };
-        TrackConfig { title: "preview".into(), bpm: self.arr.bpm, voices: vec![VoiceConfig { rhythm: "x...x...x...x...".into(), ..v }], fx: Default::default(), ..TrackConfig::default() }
-    }
-
-    fn builder_voice(&self) -> VoiceConfig {
-        if self.body == Body::WaveMe {
-            VoiceConfig { grid: Some(self.patch.patch()), ..edit::voice("grid", "x...") }
-        } else {
-            VoiceConfig { synth: self.my.params(), midi: self.my.midi.clone(), fx: self.my.fx.clone(), ..edit::voice("synthme", "x...") }
-        }
-    }
-
-    /// A builder's knob or list moved.
-    pub fn builder_changed(&mut self, cx: &mut Cx<Self>) {
-        if self.previewing == Preview::Builder {
-            let p = self.builder_pattern();
-            self.player.preview_changed(&p, true);
-        }
-        self.relayout(cx);
-    }
-
-    fn save_builder(&mut self, cx: &mut Cx<Self>) {
-        let wave = self.body == Body::WaveMe;
-        let name = if wave { self.patch.name.trim() } else { self.my.name.trim() }.to_string();
-        if name.is_empty() {
-            return self.say(cx, t(if wave { "plugin.studio.toast.namePatch" } else { "plugin.studio.toast.nameInstrument" }), true);
-        }
-        let v = self.builder_voice();
-        let params = if wave { json!({ "grid": v.grid }) } else { json!({ "synth": v.synth, "midi": v.midi, "fx": v.fx }) };
-        match store::insert_preset(&self.db, &store::new_id(), USER, if wave { "grid" } else { "synthme" }, &name, &params.to_string()) {
-            Ok(()) => {
-                self.read_lists();
-                self.say(cx, i18n::tf(if wave { "plugin.studio.toast.patchSaved" } else { "plugin.studio.toast.instrumentSaved" }, &[("name", &name)]), false);
-                self.relayout(cx);
-            }
-            Err(e) => self.say(cx, e.to_string(), true),
-        }
-    }
-
     /// The selected clip sounds like the others of its track again.
     pub fn rejoin(&mut self, cx: &mut Cx<Self>) {
         let mut from = None;
@@ -1142,33 +1121,6 @@ impl Studio {
             }
         }
         self.changed(cx);
-    }
-
-    fn apply_builder(&mut self, cx: &mut Cx<Self>) {
-        if self.voice().is_none() {
-            return self.say(cx, t("plugin.studio.toast.selectClipFirst"), true);
-        }
-        let new = self.builder_voice();
-        self.with_voice(|v| {
-            v.kind = new.kind;
-            v.synth = new.synth;
-            v.grid = new.grid;
-            v.midi = new.midi;
-            v.fx = new.fx;
-        });
-        let wave = self.body == Body::WaveMe;
-        self.changed(cx);
-        self.say(cx, t(if wave { "plugin.studio.toast.gridApplied" } else { "plugin.studio.toast.synthmeApplied" }), false);
-    }
-
-    fn add_module(&mut self, cx: &mut Cx<Self>, kind: usize) {
-        let Some(k) = lite_studio_core::grid::MODULE_KINDS.get(kind) else { return };
-        let v = self.view(V::Build);
-        let n = self.patch.modules.len();
-        // In sight, a step away from the last one.
-        let (x, y) = (v.sx.offset() + 40.0 + (n % 4) as f32 * 30.0, v.sy.offset() + 40.0 + (n % 5) as f32 * 26.0);
-        self.patch.modules.push(Module { id: format!("m{}", store::short_id()), kind: k.to_string(), x, y, params: Default::default() });
-        self.builder_changed(cx);
     }
 
     /* ── browser ── */
@@ -1309,11 +1261,7 @@ impl Studio {
                             e.file = Some(f.path.clone());
                             e.params.insert("space".into(), (lite_studio_core::dsp::convolve::SPACES.len() - 1) as f64);
                         });
-                        if matches!(s, Slot::Mine(_)) {
-                            self.builder_changed(cx);
-                        } else {
-                            self.changed(cx);
-                        }
+                        self.changed(cx);
                         if matches!(s, Slot::Voice(_) | Slot::Pad(_)) && !self.is_sounding() {
                             self.hear(None, self.pad);
                         }
@@ -1372,7 +1320,7 @@ impl Studio {
             }
             (Entry::Kind(i), _) => {
                 let k = edit::KINDS[i];
-                let grid = self.patch.patch();
+                let grid = lite_studio_core::grid::GridPatch::first();
                 let mut p = edit::simple_pattern(k);
                 if k == "grid" {
                     p.voices[0].grid = Some(grid.clone());
@@ -1485,6 +1433,14 @@ impl Studio {
         cx.mark(self.win);
     }
 
+    /// Asks for a name in a dialog.
+    pub fn ask_name(&mut self, cx: &mut Cx<Self>, f: F, value: &str) {
+        let mut p = Prompt::new(t("plugin.studio.synthme.saveInstrument").into(), value, t("plugin.studio.common.save"), t("lite.studio.cancel"));
+        p.layout(&self.text.borrow(), self.w, self.h);
+        (self.prompt, self.prompt_for) = (Some(p), f);
+        cx.mark(self.win);
+    }
+
     /// Takes in the field being edited.
     pub fn commit_field(&mut self, cx: &mut Cx<Self>) {
         let Some((f, field)) = self.editing.take() else { return };
@@ -1549,14 +1505,7 @@ impl Studio {
                 }
                 return self.relayout(cx);
             }
-            F::MyName => {
-                self.my.name = s;
-                return self.relayout(cx);
-            }
-            F::PatchName => {
-                self.patch.name = s;
-                return self.relayout(cx);
-            }
+            F::Sound => return self.save_maker(cx, &s),
             F::SongTitle => {
                 self.songs.title = s;
                 return self.relayout(cx);
@@ -1705,10 +1654,15 @@ impl Studio {
             }
             Hit::View(i) => {
                 let b = BODIES[i as usize % BODIES.len()];
-                if self.previewing == Preview::Builder {
-                    self.stop_preview();
+                let was = self.is_maker();
+                if was && self.body != b {
+                    self.search.set("");
+                    self.leave_maker(cx);
                 }
                 self.body = b;
+                if self.is_maker() {
+                    self.enter_maker(cx);
+                }
                 // Lines belong to the arranger's tracks, the live effects to
                 // the launcher.
                 if !self.shows_arranger() {
@@ -2168,47 +2122,75 @@ impl Studio {
                 }
                 self.relayout(cx);
             }
-            Hit::BuildPreview => {
-                if self.previewing == Preview::Builder {
-                    self.stop_preview();
-                } else {
-                    self.stop_preview();
-                    let p = self.builder_pattern();
-                    self.start_preview(Preview::Builder, |pl| pl.preview(0, &p, true));
-                }
+            Hit::NewMaker => {
+                self.new_maker(cx);
+                self.enter_maker(cx);
+            }
+            Hit::StepSound(on) => self.step_sound(cx, if on { 1 } else { -1 }),
+            Hit::SaveSound => self.save_sound(cx),
+            Hit::Vary => self.vary(cx),
+            Hit::Compare(second) => self.compare(cx, second),
+            Hit::Shelf(i) => {
+                self.maker.shelf = i;
+                self.views[V::Sounds as usize].sy.jump(0.0);
                 self.relayout(cx);
             }
-            Hit::BuildReset => {
-                if self.body == Body::WaveMe {
-                    self.patch = Patch::default();
-                } else {
-                    self.my = MySynth::default();
+            Hit::Sounds(n, 0) => self.take_maker_sound(cx, n as usize),
+            Hit::Sounds(n, 1) => self.try_maker_sound(n as usize),
+            Hit::Sounds(n, 2) => self.star_sound(cx, n as usize),
+            Hit::Sounds(n, _) => {
+                if let Some(id) = self.sounds().get(n as usize).and_then(|s| s.saved).and_then(|i| self.presets.get(i)).map(|p| p.0.clone()) {
+                    let _ = store::delete_preset(&self.db, &id, USER);
+                    self.read_lists();
+                    self.relayout(cx);
                 }
-                self.builder_changed(cx);
             }
-            Hit::BuildApply => self.apply_builder(cx),
-            Hit::BuildSave => self.save_builder(cx),
-            Hit::BuildClose => {
-                if self.previewing == Preview::Builder {
-                    self.stop_preview();
-                }
-                self.body = Body::Arranger;
+            Hit::OscPower(i) => self.osc_power(cx, i as usize),
+            Hit::Turn(p, on) => {
+                let n = self.spec(p).choices.len().max(1) as i32;
+                let to = (self.value(p).round() as i32 + if on { 1 } else { -1 }).rem_euclid(n);
+                self.set_value(p, to as f64);
+                self.changed(cx);
+            }
+            Hit::Pick(p, i) => {
+                self.set_value(p, i as f64);
+                self.changed(cx);
+            }
+            Hit::EnvOf(filter) => {
+                self.maker.of_filter = filter;
                 self.relayout(cx);
             }
-            Hit::MyMidiRemove(i) => {
-                self.my.midi.remove(i as usize);
-                self.builder_changed(cx);
+            Hit::LfoOf(i) => {
+                self.maker.lfo = i;
+                self.relayout(cx);
             }
-            Hit::MyFxRemove(i) => {
-                self.my.fx.remove(i as usize);
-                self.builder_changed(cx);
+            Hit::AddLfo => self.add_lfo(cx),
+            Hit::RouteOff(k) => {
+                self.set_value(P::Synth(k), 0.0);
+                self.changed(cx);
             }
-            Hit::AddModule(k) => self.add_module(cx, k as usize),
-            Hit::ModuleRemove(i) => {
-                let id = self.patch.modules.remove(i as usize).id;
-                self.patch.cables.retain(|c| c.from.0 != id && c.to.0 != id);
-                self.builder_changed(cx);
+            Hit::ModOff(t, m, k) => {
+                if let Some(m) = self.arr.tracks.get_mut(t as usize).and_then(|t| t.mods.get_mut(m as usize)).filter(|m| (k as usize) < m.to.len()) {
+                    m.to.remove(k as usize);
+                }
+                self.changed(cx);
             }
+            Hit::MakerDevices => {
+                self.leave_maker(cx);
+                self.body = if matches!(self.sel, Sel::Lch(..)) { Body::Launcher } else { Body::Arranger };
+                self.show_page(cx, Page::Devices);
+            }
+            Hit::ModulePower(i) => {
+                self.with_voice(|v| {
+                    if let Some(m) = v.grid.as_mut().and_then(|g| g.modules.get_mut(i as usize)) {
+                        m.off = !m.off;
+                    }
+                });
+                self.changed(cx);
+            }
+            Hit::ModuleRemove(i) => self.remove_module(cx, i as usize),
+            Hit::PatchZoom(by) => self.zoom_patch(cx, by),
+            Hit::Tidy => self.tidy(cx),
             Hit::Tab(i) => {
                 self.search.set("");
                 let (b, tab) = (self.browse, TABS[i as usize % TABS.len()]);

@@ -538,5 +538,20 @@
   "lite.studio.plugin.all": "Insticksprogram…",
   "lite.studio.plugin.more": "Fler reglage",
   "lite.studio.plugin.missing": "Inte installerat på den här datorn",
-  "lite.studio.plugin.stopped": "{name} slutade fungera. Stäng av och slå på det igen för att starta om det."
+  "lite.studio.plugin.stopped": "{name} slutade fungera. Stäng av och slå på det igen för att starta om det.",
+  "lite.studio.maker.all": "Alla",
+  "lite.studio.maker.edited": "ändrat",
+  "lite.studio.maker.hint": "Dra ett handtag till ett vred: det rör det · dubbelklick: ursprungsvärdet",
+  "lite.studio.maker.keys": "Tangenter",
+  "lite.studio.maker.mine": "Mina ljud",
+  "lite.studio.maker.moves": "Modulering",
+  "lite.studio.maker.new": "Nytt spår med {name}",
+  "lite.studio.maker.none": "Inget spår spelar {name} än",
+  "lite.studio.maker.voices": "Röster: {count}",
+  "lite.studio.maker.pitch": "Tonhöjd",
+  "lite.studio.maker.velocity": "Anslag",
+  "lite.studio.maker.vary": "En variation av ljudet",
+  "lite.studio.maker.compare": "Jämför två versioner",
+  "lite.studio.maker.tidy": "Ordna modulerna",
+  "lite.studio.maker.patch": "Dra från en port till en annan, eller till en tom plats för en ny modul · dubbelklick: lägg till · Del: ta bort"
 }

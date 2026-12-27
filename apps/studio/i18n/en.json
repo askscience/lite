@@ -540,5 +540,20 @@
   "lite.studio.plugin.all": "Plug-ins…",
   "lite.studio.plugin.more": "More controls",
   "lite.studio.plugin.missing": "Not installed on this computer",
-  "lite.studio.plugin.stopped": "{name} stopped working. Turn it off and on again to restart it."
+  "lite.studio.plugin.stopped": "{name} stopped working. Turn it off and on again to restart it.",
+  "lite.studio.maker.all": "All",
+  "lite.studio.maker.edited": "edited",
+  "lite.studio.maker.hint": "Drag a grip onto a knob: it moves it · double click: back to its value",
+  "lite.studio.maker.keys": "Keys",
+  "lite.studio.maker.mine": "My sounds",
+  "lite.studio.maker.moves": "Modulation",
+  "lite.studio.maker.new": "New track with {name}",
+  "lite.studio.maker.none": "No track plays {name} yet",
+  "lite.studio.maker.voices": "Voices: {count}",
+  "lite.studio.maker.pitch": "Pitch",
+  "lite.studio.maker.velocity": "Velocity",
+  "lite.studio.maker.vary": "A variation of this sound",
+  "lite.studio.maker.compare": "Compare two versions",
+  "lite.studio.maker.tidy": "Put the modules in order",
+  "lite.studio.maker.patch": "Drag from a port to another, or to an empty place for a new module · double click: add · Del: remove"
 }

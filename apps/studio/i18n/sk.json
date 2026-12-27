@@ -542,5 +542,20 @@
   "lite.studio.plugin.all": "Zásuvné moduly…",
   "lite.studio.plugin.more": "Ďalšie ovládače",
   "lite.studio.plugin.missing": "Nie je nainštalovaný v tomto počítači",
-  "lite.studio.plugin.stopped": "{name} prestal fungovať. Vypnite ho a znova zapnite."
+  "lite.studio.plugin.stopped": "{name} prestal fungovať. Vypnite ho a znova zapnite.",
+  "lite.studio.maker.all": "Všetky",
+  "lite.studio.maker.edited": "upravené",
+  "lite.studio.maker.hint": "Potiahnite úchyt na gombík: bude ním hýbať · dvojklik: pôvodná hodnota",
+  "lite.studio.maker.keys": "Klávesy",
+  "lite.studio.maker.mine": "Moje zvuky",
+  "lite.studio.maker.moves": "Modulácia",
+  "lite.studio.maker.new": "Nová stopa s {name}",
+  "lite.studio.maker.none": "Zatiaľ žiadna stopa nehrá {name}",
+  "lite.studio.maker.voices": "Hlasy: {count}",
+  "lite.studio.maker.pitch": "Výška",
+  "lite.studio.maker.velocity": "Sila úderu",
+  "lite.studio.maker.vary": "Obmena tohto zvuku",
+  "lite.studio.maker.compare": "Porovnať dve verzie",
+  "lite.studio.maker.tidy": "Usporiadať moduly",
+  "lite.studio.maker.patch": "Ťahajte z jedného portu na druhý, alebo na prázdne miesto pre nový modul · dvojklik: pridať · Del: odstrániť"
 }

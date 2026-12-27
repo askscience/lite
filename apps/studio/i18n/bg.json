@@ -538,5 +538,20 @@
   "lite.studio.plugin.all": "Плъгини…",
   "lite.studio.plugin.more": "Още контроли",
   "lite.studio.plugin.missing": "Не е инсталиран на този компютър",
-  "lite.studio.plugin.stopped": "{name} спря да работи. Изключете го и го включете отново, за да го рестартирате."
+  "lite.studio.plugin.stopped": "{name} спря да работи. Изключете го и го включете отново, за да го рестартирате.",
+  "lite.studio.maker.all": "Всички",
+  "lite.studio.maker.edited": "променен",
+  "lite.studio.maker.hint": "Плъзнете дръжка върху копче: тя го движи · двоен клик: начална стойност",
+  "lite.studio.maker.keys": "Клавиши",
+  "lite.studio.maker.mine": "Моите звуци",
+  "lite.studio.maker.moves": "Модулация",
+  "lite.studio.maker.new": "Нова писта с {name}",
+  "lite.studio.maker.none": "Още никоя писта не свири {name}",
+  "lite.studio.maker.voices": "Гласове: {count}",
+  "lite.studio.maker.pitch": "Височина",
+  "lite.studio.maker.velocity": "Сила на удара",
+  "lite.studio.maker.vary": "Вариация на този звук",
+  "lite.studio.maker.compare": "Сравняване на две версии",
+  "lite.studio.maker.tidy": "Подреждане на модулите",
+  "lite.studio.maker.patch": "Плъзнете от един порт до друг или на празно място за нов модул · двоен клик: добавяне · Del: премахване"
 }

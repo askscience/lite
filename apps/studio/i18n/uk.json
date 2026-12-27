@@ -542,5 +542,20 @@
   "lite.studio.plugin.all": "Плагіни…",
   "lite.studio.plugin.more": "Інші регулятори",
   "lite.studio.plugin.missing": "Не встановлено на цьому комп’ютері",
-  "lite.studio.plugin.stopped": "{name} перестав працювати. Вимкніть і знову ввімкніть його."
+  "lite.studio.plugin.stopped": "{name} перестав працювати. Вимкніть і знову ввімкніть його.",
+  "lite.studio.maker.all": "Усі",
+  "lite.studio.maker.edited": "змінено",
+  "lite.studio.maker.hint": "Перетягніть джерело на регулятор: воно ним рухатиме · подвійне клацання: початкове значення",
+  "lite.studio.maker.keys": "Клавіші",
+  "lite.studio.maker.mine": "Мої звуки",
+  "lite.studio.maker.moves": "Модуляція",
+  "lite.studio.maker.new": "Нова доріжка з {name}",
+  "lite.studio.maker.none": "Жодна доріжка ще не грає {name}",
+  "lite.studio.maker.voices": "Голоси: {count}",
+  "lite.studio.maker.pitch": "Висота",
+  "lite.studio.maker.velocity": "Сила натискання",
+  "lite.studio.maker.vary": "Варіація цього звуку",
+  "lite.studio.maker.compare": "Порівняти дві версії",
+  "lite.studio.maker.tidy": "Упорядкувати модулі",
+  "lite.studio.maker.patch": "Тягніть від одного порту до іншого або на порожнє місце для нового модуля · подвійне клацання: додати · Del: вилучити"
 }

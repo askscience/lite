@@ -540,5 +540,20 @@
   "lite.studio.plugin.all": "Plug-ins…",
   "lite.studio.plugin.more": "Mais controlos",
   "lite.studio.plugin.missing": "Não está instalado neste computador",
-  "lite.studio.plugin.stopped": "{name} deixou de funcionar. Desligue-o e volte a ligá-lo para o reiniciar."
+  "lite.studio.plugin.stopped": "{name} deixou de funcionar. Desligue-o e volte a ligá-lo para o reiniciar.",
+  "lite.studio.maker.all": "Todos",
+  "lite.studio.maker.edited": "editado",
+  "lite.studio.maker.hint": "Arraste uma pega para um botão: ela move-o · duplo clique: volta ao seu valor",
+  "lite.studio.maker.keys": "Teclas",
+  "lite.studio.maker.mine": "Os meus sons",
+  "lite.studio.maker.moves": "Modulação",
+  "lite.studio.maker.new": "Nova faixa com {name}",
+  "lite.studio.maker.none": "Nenhuma faixa toca ainda {name}",
+  "lite.studio.maker.voices": "Vozes: {count}",
+  "lite.studio.maker.pitch": "Altura",
+  "lite.studio.maker.velocity": "Velocidade",
+  "lite.studio.maker.vary": "Uma variação deste som",
+  "lite.studio.maker.compare": "Comparar duas versões",
+  "lite.studio.maker.tidy": "Ordenar os módulos",
+  "lite.studio.maker.patch": "Arraste de uma porta para outra, ou para um lugar vazio para um novo módulo · duplo clique: adicionar · Del: remover"
 }

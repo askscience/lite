@@ -7,7 +7,6 @@ use std::rc::Rc;
 
 use lite_studio_core::edit::{self, Sketch};
 use lite_studio_core::engine::{rhythm_hits, NoteOverride, TrackConfig, VoiceConfig};
-use lite_studio_core::grid;
 use lite_ui::button::{Button, ButtonKind, IconButton, KEY_REACH};
 use lite_ui::menu::Select;
 use lite_ui::canvas::{self, fill_circle, fill_rect, fill_rrect, Canvas};
@@ -288,6 +287,11 @@ impl Studio {
     }
 
     fn paint_over(&self, cv: &mut Canvas) {
+        if let Some(Drag::Source(s, (x, y))) = self.drag {
+            let c = dot_color(Studio::source(s).1);
+            fill_circle(cv, x, y, 9.0, fade(c, 0.3));
+            fill_circle(cv, x, y, 5.0, c);
+        }
         let mut text = self.text.borrow_mut();
         let pages = self.pages();
         self.top.paint_menu(cv, &mut text, &self.fill(&pages), |i| self.fx.get(Hit::MoreRow(i as u8)));
@@ -377,7 +381,7 @@ impl Studio {
                             let c = track_color(tr.color);
                             fill_rrect(cv, r.0, r.1 - 2.0, r.2, r.3 + 2.0, 10.0, fade(c, 0.2));
                             fill_circle(cv, r.0 + r.2 - 7.0, r.1 + 5.0, 3.5, c);
-                        } else if tr.mods.iter().any(|m| m.to.iter().any(|x| x.param == path)) {
+                        } else if !self.is_maker() && tr.mods.iter().any(|m| m.to.iter().any(|x| x.param == path)) {
                             // One it moves in violet, one its modulator takes back
                             // when pressed more so.
                             let c = dot_color(device("LFO"));
@@ -392,11 +396,45 @@ impl Studio {
                 let spec = self.spec(*p);
                 let v = self.playing_value(*p).unwrap_or_else(|| self.value(*p));
                 let mut d = dial_of(&spec, v);
+                // On the page of an instrument a ring is filled up to its value,
+                // like the faders; elsewhere it tells what was changed.
+                let filled = self.is_maker();
+                if filled {
+                    let now = d.value();
+                    d = Dial::new(now, now + 1.0, 0.0, now);
+                }
                 if matches!(&self.drag, Some(Drag::Knob { hit, .. }) if *hit == Hit::Knob(*p)) {
                     d.press(0.0);
                 }
                 let c = self.knob_color(*p).map(dot_color);
-                dial::paint_colored(cv, text, r, if *small { SMALL } else { dial::KNOB }, &d, &spec.label, &self.written(*p, v), hover, c);
+                let label = match p {
+                    P::Macro(m) => self.macro_label(*m),
+                    p => self.short_label(*p),
+                };
+                if matches!(self.drag, Some(Drag::Source(..))) && (*p == P::VLevel || *p == P::VPan || self.lane_path(*p).is_some()) {
+                    fill_rrect(cv, r.0, r.1 - 2.0, r.2, r.3 + 2.0, 10.0, fade(accent, 0.14 + 0.12 * hover));
+                }
+                dial::paint_colored(cv, text, r, if *small { SMALL } else { dial::KNOB }, &d, label.as_ref().unwrap_or(&spec.label), &self.written(*p, v), hover, c);
+                let size = if *small { SMALL } else { dial::KNOB };
+                let place = if spec.log { (v.max(1e-9) / spec.min.max(1e-9)).ln() / (spec.max / spec.min.max(1e-9)).ln() } else { (v - spec.min) / (spec.max - spec.min).max(1e-9) } as f32;
+                if filled {
+                    let zero = if spec.min < 0.0 && !spec.log { (-spec.min / (spec.max - spec.min).max(1e-9)) as f32 } else { 0.0 };
+                    let turn = |t: f32| (0.75 + 1.5 * t.clamp(0.0, 1.0)) * std::f32::consts::PI;
+                    let (cx, cy, rad) = (r.0 + r.2 / 2.0, r.1 + size / 2.0, 18.0 * size / 44.0);
+                    if (place - zero).abs() > 0.004 {
+                        let pts: Vec<(f32, f32)> = (0..=40).map(|n| turn(zero + (place - zero) * n as f32 / 40.0)).map(|a| (cx + rad * a.cos(), cy + rad * a.sin())).collect();
+                        ribbon(cv, &pts, 2.6 * size / 44.0 + 0.4, c.unwrap_or(accent));
+                    }
+                }
+                // How far what moves it takes it, around it.
+                for (i, (c, by)) in self.movers(*p).into_iter().take(2).enumerate() {
+                    let c = dot_color(c);
+                    let (cx, cy, far) = (r.0 + r.2 / 2.0, r.1 + size / 2.0, size / 2.0 + 0.5 + i as f32 * 2.5);
+                    let turn = |t: f32| (0.75 + 1.5 * t.clamp(0.0, 1.0)) * std::f32::consts::PI;
+                    let pts: Vec<(f32, f32)> = (0..=16).map(|n| turn(place + by * n as f32 / 16.0)).map(|a| (cx + far * a.cos(), cy + far * a.sin())).collect();
+                    ribbon(cv, &pts, 2.0, c);
+                    fill_circle(cv, r.0 + r.2 - 4.0 - i as f32 * 8.0, r.1 + 3.0, 2.8, c);
+                }
             }
             Kind::Fader { p, meter } => fader::paint(cv, text, r, self.value(*p) as f32, Some(self.meter(*meter)), hover),
             Kind::Meter(m) => fader::paint_meter(cv, r, self.meter(*m), false),
@@ -438,7 +476,7 @@ impl Studio {
                 let size = if r.3 < 22.0 { 10.5 } else { 12.5 };
                 text.draw_fit(cv, label, x, (r.1 + r.3 / 2.0 + size * 0.36).round(), size, Weight::Medium, if *on { accent } else { fg }, r.0 + r.2 - x - 6.0);
             }
-            Kind::Dot(c) => fill_circle(cv, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, r.2 / 2.0, track_color(*c)),
+            Kind::Dot(c) => fill_circle(cv, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, r.2 / 2.0, dot_color(*c)),
             Kind::Pad { label, on } => {
                 fill_rrect(cv, r.0, r.1, r.2, r.3, 7.0, if *on { accent } else { fade(fg, 0.07 + 0.07 * hover) });
                 let c = if *on { th.color("palette.on_accent") } else { fg };
@@ -550,6 +588,15 @@ impl Studio {
                 }
             }
             Kind::Cables => self.paint_cables(cv, r),
+            Kind::Graph(g) => self.paint_graph(cv, text, *g, r, hover),
+            Kind::Slide { p, up } => self.paint_slide(cv, r, *p, *up, hover),
+            Kind::Scope => self.paint_scope(cv, r),
+            Kind::Map => self.paint_map(cv, r),
+            Kind::Hollow => {
+                let (x, y) = (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0);
+                fill_circle(cv, x, y, r.2 / 2.0 - 3.0, fade(fg, 0.05 + 0.05 * hover));
+                icon::draw(cv, "ui/plus", x, y, 14.0, mix(muted, fg, hover));
+            }
             Kind::Module(i) => self.paint_module(cv, text, *i as usize, r, hover),
             Kind::Waveform => {
                 if let Some(c) = self.audio_clip() {
@@ -589,7 +636,7 @@ impl Studio {
             return;
         }
         // At rest a field is its text; the frame comes with the pointer.
-        let framed = matches!(f, F::Bpm | F::Clip | F::Pad | F::MyName | F::PatchName | F::SongTitle);
+        let framed = matches!(f, F::Bpm | F::Clip | F::Pad | F::SongTitle);
         if framed {
             fill_rrect(cv, r.0, r.1, r.2, r.3, 7.0, fade(th.color("palette.text"), 0.05 + 0.04 * hover));
         } else {
@@ -622,12 +669,18 @@ impl Studio {
                 b.active(playing || st.queued == Some(s)).paint(cv, (r.0 + r.2 / 2.0 - 11.0, r.1 + r.3 / 2.0 - 11.0, 22.0, 22.0), hover);
             }
             Some(Hit::Port(m, p, input)) => {
-                let Some(module) = self.patch.modules.get(m as usize) else { return };
+                let Some(module) = self.patch().and_then(|p| p.modules.get(m as usize)) else { return };
                 let (ins, outs) = Studio::ports(&module.kind);
                 let ctrl = if input { &ins } else { &outs }.get(p as usize).is_some_and(|p| p.1);
-                let c = cable_color(ctrl);
-                fill_circle(cv, r.0 + 10.0, r.1 + 9.0, 5.0 + hover, c);
-                fill_circle(cv, r.0 + 10.0, r.1 + 9.0, 2.0, th.color("palette.panel"));
+                let (x, y) = (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0);
+                // With a cable in hand, those that take it are larger.
+                let more = match self.drag {
+                    Some(Drag::Cable { module, input: from, .. }) if module != m as usize && from != input => 1.5 + hover,
+                    _ => hover,
+                };
+                fill_circle(cv, x, y, 5.0 + more, th.color("palette.panel"));
+                fill_circle(cv, x, y, 4.0 + more, cable_color(ctrl));
+                fill_circle(cv, x, y, 1.6, th.color("palette.panel"));
             }
             _ => {}
         }
@@ -881,23 +934,53 @@ impl Studio {
 
     fn paint_cables(&self, cv: &mut Canvas, r: R) {
         let th = theme::current();
-        fill_rect(cv, r.0, r.1, r.2, r.3, fade(th.color("palette.text"), 0.02));
-        for c in &self.patch.cables {
-            let find = |id: &str| self.patch.modules.iter().position(|m| m.id == id);
+        let Some(p) = self.patch() else { return };
+        // A sheet of dots, only where it is painted.
+        let (clip, step) = (cv.clip(), 22.0f32);
+        let dot = fade(th.color("palette.text"), 0.1);
+        let from = |a: f32, b: f32| ((a.max(b) - b) / step).floor().max(0.0) as i32;
+        for j in from(clip.1, r.1)..=from((clip.1 + clip.3).min(r.1 + r.3), r.1) {
+            for i in from(clip.0, r.0)..=from((clip.0 + clip.2).min(r.0 + r.2), r.0) {
+                fill_rect(cv, r.0 + i as f32 * step + 10.0, r.1 + j as f32 * step + 10.0, 1.0, 1.0, dot);
+            }
+        }
+        let heard = self.maker.wave.iter().any(|x| x.abs() > 1e-4);
+        for c in &p.cables {
+            let find = |id: &str| p.modules.iter().position(|m| m.id == id);
             let (Some(a), Some(b)) = (find(&c.from.0), find(&c.to.0)) else { continue };
-            let (_, outs) = Studio::ports(&self.patch.modules[a].kind);
-            let (ins, _) = Studio::ports(&self.patch.modules[b].kind);
+            let (_, outs) = Studio::ports(&p.modules[a].kind);
+            let (ins, _) = Studio::ports(&p.modules[b].kind);
             let (Some(o), Some(i)) = (outs.iter().position(|p| p.0 == c.from.1), ins.iter().position(|p| p.0 == c.to.1)) else { continue };
             if let (Some(p), Some(q)) = (self.port_at(a, o, false), self.port_at(b, i, true)) {
-                cable(cv, p, q, cable_color(outs[o].1));
+                cable(cv, p, q, cable_color(ins[i].1), heard.then_some(self.maker.flow));
             }
         }
         if let Some(Drag::Cable { module, port, input, to }) = &self.drag {
             if let Some(p) = self.port_at(*module, *port, *input) {
                 let (a, b) = if *input { (*to, p) } else { (p, *to) };
-                cable(cv, a, b, th.color("palette.accent"));
+                cable(cv, a, b, th.color("palette.accent"), None);
             }
         }
+    }
+
+    /// The whole patch, and the part on screen.
+    fn paint_map(&self, cv: &mut Canvas, r: R) {
+        let th = theme::current();
+        let fg = th.color("palette.text");
+        fill_rrect(cv, r.0, r.1, r.2, r.3, 8.0, fade(fg, 0.05));
+        let v = self.view(V::Build);
+        let Some(all) = v.items.first().map(|i| i.r) else { return };
+        let k = (r.2 / all.2.max(1.0), r.3 / all.3.max(1.0));
+        let small = |x: R| (r.0 + x.0 * k.0, r.1 + x.1 * k.1, (x.2 * k.0).max(2.0), (x.3 * k.1).max(2.0));
+        for i in &v.items {
+            if let Kind::Module(m) = i.kind {
+                let s = small(i.r);
+                let kind = self.patch().and_then(|p| p.modules.get(m as usize)).map_or("", |m| m.kind.as_str());
+                fill_rrect(cv, s.0, s.1, s.2, s.3, 2.0, fade(dot_color(crate::maker::module_color(kind)), 0.7));
+            }
+        }
+        let s = small((v.sx.offset(), v.sy.offset(), v.area.2.min(all.2), v.area.3.min(all.3)));
+        fill_rrect(cv, s.0, s.1, s.2, s.3, 4.0, fade(fg, 0.12));
     }
 
     /// An equalizer: what plays, the curve over it, a dot for each band.
@@ -947,14 +1030,17 @@ impl Studio {
     }
 
     fn paint_module(&self, cv: &mut Canvas, text: &mut Text, i: usize, r: R, hover: f32) {
-        let Some(m) = self.patch.modules.get(i) else { return };
+        let Some(m) = self.patch().and_then(|p| p.modules.get(i)) else { return };
         let th = theme::current();
         let fg = th.color("palette.text");
-        fill_rrect(cv, r.0 - 1.0, r.1 - 1.0, r.2 + 2.0, r.3 + 2.0, 11.0, fade(fg, 0.12 + 0.15 * hover));
+        let ring = if self.maker.module == Some(i) { th.color("palette.accent") } else { fade(fg, 0.12 + 0.15 * hover) };
+        fill_rrect(cv, r.0 - 1.0, r.1 - 1.0, r.2 + 2.0, r.3 + 2.0, 11.0, ring);
         fill_rrect(cv, r.0, r.1, r.2, r.3, 10.0, mix(th.color("palette.panel"), fg, 0.05));
-        let color = grid::MODULE_KINDS.iter().position(|k| *k == m.kind).unwrap_or(0) as u32;
-        fill_circle(cv, r.0 + 14.0, r.1 + 15.0, 4.0, track_color(color));
-        text.draw_fit(cv, &crate::views::module_label(&m.kind), r.0 + 24.0, r.1 + 19.5, 12.5, Weight::Medium, fg, r.2 - 52.0);
+        let c = dot_color(crate::maker::module_color(&m.kind));
+        fill_circle(cv, r.0 + 14.0, r.1 + 14.0, 4.0, if m.off { fade(c, 0.35) } else { c });
+        let room = r.2 - if self.patch_zoom() < 0.9 { 28.0 } else { 74.0 };
+        let size = if self.patch_zoom() < 0.6 { 10.5 } else { 12.5 };
+        text.draw_fit(cv, &crate::views::module_label(&m.kind), r.0 + 24.0, r.1 + 14.0 + size * 0.38, size, Weight::Medium, if m.off { th.color("palette.muted") } else { fg }, room);
     }
 
     pub fn meter(&self, m: M) -> &Meter {
@@ -972,14 +1058,37 @@ fn cable_color(ctrl: bool) -> Color {
     track_color(if ctrl { 5 } else { 1 })
 }
 
-fn cable(cv: &mut Canvas, a: (f32, f32), b: (f32, f32), c: Color) {
+/// A cable; `flow`: how far what runs in it is.
+fn cable(cv: &mut Canvas, a: (f32, f32), b: (f32, f32), c: Color, flow: Option<f32>) {
     let bend = ((b.0 - a.0).abs() / 2.0).clamp(24.0, 90.0);
+    let (p, q) = ((a.0 + bend, a.1), (b.0 - bend, b.1));
     let mut pb = PathBuilder::new();
     pb.move_to(a.0, a.1);
-    pb.cubic_to(a.0 + bend, a.1, b.0 - bend, b.1, b.0, b.1);
+    pb.cubic_to(p.0, p.1, q.0, q.1, b.0, b.1);
+    if let Some(path) = pb.finish() {
+        for (width, by) in [(7.0, 0.13), (2.2, 0.9)] {
+            let st = Stroke { width, line_cap: LineCap::Round, ..Stroke::default() };
+            cv.stroke_path(&path, &canvas::paint(fade(c, by)), &st, Transform::identity(), None);
+        }
+    }
+    let Some(flow) = flow else { return };
+    for i in 0..3 {
+        let t = (flow + i as f32 / 3.0).fract();
+        let (u, s) = (1.0 - t, [1.0, 3.0, 3.0, 1.0]);
+        let w = [s[0] * u * u * u, s[1] * u * u * t, s[2] * u * t * t, s[3] * t * t * t];
+        let at = |k: [f32; 4]| k.iter().zip(w).map(|(k, w)| k * w).sum::<f32>();
+        fill_circle(cv, at([a.0, p.0, q.0, b.0]), at([a.1, p.1, q.1, b.1]), 2.6, mix(c, Color::WHITE, 0.55));
+    }
+}
+
+/// A line whichever way it goes.
+fn ribbon(cv: &mut Canvas, pts: &[(f32, f32)], width: f32, c: Color) {
+    let mut pb = PathBuilder::new();
+    for (i, p) in pts.iter().enumerate() {
+        if i == 0 { pb.move_to(p.0, p.1) } else { pb.line_to(p.0, p.1) }
+    }
     if let Some(p) = pb.finish() {
-        let st = Stroke { width: 2.5, line_cap: LineCap::Round, ..Stroke::default() };
-        cv.stroke_path(&p, &canvas::paint(fade(c, 0.85)), &st, Transform::identity(), None);
+        cv.stroke_path(&p, &canvas::paint(c), &Stroke { width, line_cap: LineCap::Round, ..Stroke::default() }, Transform::identity(), None);
     }
 }
 
@@ -989,7 +1098,7 @@ pub fn curve_y(r: R, db: f64) -> f32 {
     r.1 + r.3 * (0.5 - (db / 54.0) as f32).clamp(0.02, 0.98)
 }
 
-fn polyline(cv: &mut Canvas, pts: &[(f32, f32)], width: f32, c: Color) {
+pub fn polyline(cv: &mut Canvas, pts: &[(f32, f32)], width: f32, c: Color) {
     let clip = cv.clip();
     let mut pb = PathBuilder::new();
     // Only the stretches that touch the damaged area.
@@ -1006,7 +1115,7 @@ fn polyline(cv: &mut Canvas, pts: &[(f32, f32)], width: f32, c: Color) {
 
 /// A small rectangle on whole pixels: a clip has hundreds of them, and those
 /// need no anti-aliasing.
-fn bar(cv: &mut Canvas, x: f32, y: f32, w: f32, h: f32, c: Color) {
+pub fn bar(cv: &mut Canvas, x: f32, y: f32, w: f32, h: f32, c: Color) {
     let (x0, y0) = (x.round(), y.round());
     fill_rect(cv, x0, y0, ((x + w).round() - x0).max(1.0), ((y + h).round() - y0).max(1.0), c);
 }

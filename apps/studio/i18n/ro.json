@@ -540,5 +540,20 @@
   "lite.studio.plugin.all": "Pluginuri…",
   "lite.studio.plugin.more": "Mai multe comenzi",
   "lite.studio.plugin.missing": "Nu este instalat pe acest computer",
-  "lite.studio.plugin.stopped": "{name} nu mai funcționează. Opriți-l și porniți-l din nou."
+  "lite.studio.plugin.stopped": "{name} nu mai funcționează. Opriți-l și porniți-l din nou.",
+  "lite.studio.maker.all": "Toate",
+  "lite.studio.maker.edited": "modificat",
+  "lite.studio.maker.hint": "Trage un mâner pe un buton: îl mișcă · dublu clic: valoarea inițială",
+  "lite.studio.maker.keys": "Clape",
+  "lite.studio.maker.mine": "Sunetele mele",
+  "lite.studio.maker.moves": "Modulație",
+  "lite.studio.maker.new": "Pistă nouă cu {name}",
+  "lite.studio.maker.none": "Nicio pistă nu cântă încă {name}",
+  "lite.studio.maker.voices": "Voci: {count}",
+  "lite.studio.maker.pitch": "Înălțime",
+  "lite.studio.maker.velocity": "Forța apăsării",
+  "lite.studio.maker.vary": "O variație a acestui sunet",
+  "lite.studio.maker.compare": "Compară două versiuni",
+  "lite.studio.maker.tidy": "Ordonează modulele",
+  "lite.studio.maker.patch": "Trage de la un port la altul sau într-un loc gol pentru un modul nou · dublu clic: adaugă · Del: elimină"
 }

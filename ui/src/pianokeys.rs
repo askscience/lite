@@ -97,13 +97,16 @@ impl PianoKeys {
     pub fn paint(&self, cv: &mut Canvas, text: &mut Text, down: impl Fn(i32) -> bool, lit: impl Fn(i32) -> bool, label: impl Fn(i32) -> String) {
         let th = theme::current();
         let (accent, on_accent, fg, panel) = (th.color("palette.accent"), th.color("palette.on_accent"), th.color("palette.text"), th.color("palette.panel"));
+        // Light and dark as on a real one, in a light theme and in a dark one.
+        let light = |c: crate::tiny_skia::Color| c.red() * 0.3 + c.green() * 0.6 + c.blue() * 0.1;
+        let (pale, deep) = if light(fg) > light(panel) { (mix(panel, fg, 0.92), mix(panel, fg, 0.04)) } else { (mix(panel, fg, 0.02), mix(panel, fg, 0.84)) };
         for black in [false, true] {
             for key in (self.low..=self.high).filter(|k| is_black(*k) == black) {
                 let r = self.rect(key);
                 if !cv.visible(r.0, r.1, r.2, r.3) {
                     continue;
                 }
-                let ground = if black { mix(panel, fg, 0.04) } else { mix(panel, fg, 0.24) };
+                let ground = if black { deep } else { pale };
                 let ground = if down(key) { accent } else { ground };
                 let radius = th.round(if black { 5.0 } else { 7.0 });
                 if black {
@@ -111,7 +114,7 @@ impl PianoKeys {
                     fill_rrect(cv, r.0 - 1.0, r.1 - 1.0, r.2 + 2.0, r.3 + 2.0, radius + 1.0, panel);
                 }
                 fill_rrect(cv, r.0, r.1, r.2, r.3, radius, ground);
-                let ink = if down(key) { on_accent } else { fg };
+                let ink = if down(key) { on_accent } else if black { pale } else { deep };
                 if lit(key) && !down(key) {
                     let w = (r.2 * 0.4).round();
                     fill_rrect(cv, r.0 + (r.2 - w) / 2.0, r.1 + r.3 - 8.0, w, 3.0, 1.5, fade(accent, 0.9));
@@ -121,7 +124,7 @@ impl PianoKeys {
                     let size = if black { 10.0 } else { 11.5 };
                     let tw = text.width(&s, size, Weight::Medium);
                     if tw <= r.2 {
-                        text.draw(cv, &s, (r.0 + (r.2 - tw) / 2.0).round(), (r.1 + r.3 - 15.0).round(), size, Weight::Medium, fade(ink, if down(key) { 1.0 } else { 0.75 }));
+                        text.draw(cv, &s, (r.0 + (r.2 - tw) / 2.0).round(), (r.1 + r.3 - if r.3 < 90.0 { 8.0 } else { 15.0 }).round(), size, Weight::Medium, fade(ink, if down(key) { 1.0 } else { 0.75 }));
                     }
                 }
             }
