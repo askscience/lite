@@ -147,6 +147,8 @@ pub struct Index {
     details: PathBuf,
     by_pkg: HashMap<String, usize>,
     by_id: HashMap<String, usize>,
+    /// What [`Index::lite`] found.
+    own: std::sync::OnceLock<Vec<usize>>,
 }
 
 /// Ids compare without a `.desktop` suffix (older catalogues had it).
@@ -538,11 +540,13 @@ impl Index {
         n
     }
 
-    /// Lite's own apps, desktop apps first.
-    pub fn lite(&self) -> Vec<usize> {
-        let mut v: Vec<usize> = (0..self.entries.len()).filter(|&i| self.entries[i].is_lite()).collect();
-        v.sort_by_key(|&i| (self.entries[i].kind != Kind::Desktop, self.entries[i].name.to_lowercase()));
-        v
+    /// Lite's own apps, desktop apps first. Looked for once: the home page asks at each frame.
+    pub fn lite(&self) -> &[usize] {
+        self.own.get_or_init(|| {
+            let mut v: Vec<usize> = (0..self.entries.len()).filter(|&i| self.entries[i].is_lite()).collect();
+            v.sort_by_cached_key(|&i| (self.entries[i].kind != Kind::Desktop, self.entries[i].name.to_lowercase()));
+            v
+        })
     }
 
     /// Apps worth showing big: with screenshots and an icon, the ones people know

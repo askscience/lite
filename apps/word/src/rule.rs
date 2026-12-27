@@ -24,6 +24,8 @@ pub struct Rule {
     /// Left and right margins change places on this page.
     mirrored: bool,
     gutter: f32,
+    /// The page the ruler across belongs to.
+    page: usize,
 }
 
 /// A marker on its way.
@@ -53,6 +55,17 @@ pub fn shows(me: &Word) -> bool {
 
 /// The rulers as they are now.
 pub fn now(me: &Word) -> Option<Rule> {
+    place(me, None)
+}
+
+/// The rulers after a scroll: the document and the caret are as they were, so on the same
+/// page only the places change. Reading a long document's sections again at each step costs
+/// more than painting it.
+pub fn scrolled(me: &Word) -> Option<Rule> {
+    place(me, me.rule.as_ref())
+}
+
+fn place(me: &Word, was: Option<&Rule>) -> Option<Rule> {
     if !shows(me) || me.d.s.view.mode != ViewMode::Print {
         return None;
     }
@@ -67,17 +80,20 @@ pub fn now(me: &Word) -> Option<Rule> {
     let (read, at) = (me.lay.pages.get(j)?, me.view.page_rect(j)?);
     let across = Ruler { r: (v.0, v.1 - SIZE, v.2, SIZE), upright: false, from: r.0, px, page: page.w, text: (b.x, b.x + b.w), inches: inches() };
     let down = Ruler { r: (v.0 - SIZE, v.1, SIZE, v.3), upright: true, from: at.1, px, page: read.h, text: (read.body.y, read.body.y + read.body.h), inches: inches() };
+    if let Some(was) = was.filter(|r| r.page == i) {
+        return Some(Rule { across, down, ..was.clone() });
+    }
     let doc = &me.d.s.doc;
     let rp = doc.styles.resolve_para(&doc.para_at(&me.d.s.sel.focus)?.props);
     let (x, w) = column(me, i).unwrap_or((b.x, b.w));
     let rtl = rp.bidi;
-    let place = |d: f32| if rtl { x + w - d } else { x + d };
+    let from = |d: f32| if rtl { x + w - d } else { x + d };
     let marks = Marks {
         start: x,
         end: x + w,
-        first: place(rp.indent_left + rp.indent_first),
-        left: place(rp.indent_left),
-        right: place(w - rp.indent_right),
+        first: from(rp.indent_left + rp.indent_first),
+        left: from(rp.indent_left),
+        right: from(w - rp.indent_right),
         tabs: rp
             .tabs
             .iter()
@@ -88,14 +104,14 @@ pub fn now(me: &Word) -> Option<Rule> {
                     TabAlign::Decimal => Tab::Decimal,
                     _ => Tab::Left,
                 };
-                (place(t.pos), k)
+                (from(t.pos), k)
             })
             .collect(),
         rtl,
     };
     let sections = doc.sections();
     let gutter = sections.get(page.section).map_or(0.0, |s| s.1.gutter);
-    Some(Rule { across, down, marks, tabs: rp.tabs.clone(), mirrored: doc.settings.mirror_margins && page.number.is_multiple_of(2), gutter })
+    Some(Rule { across, down, marks, tabs: rp.tabs.clone(), mirrored: doc.settings.mirror_margins && page.number.is_multiple_of(2), gutter, page: i })
 }
 
 /// Where the caret's lines may go on page `i`: its cell's text area, or its column.

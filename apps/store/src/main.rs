@@ -144,6 +144,9 @@ pub struct Store {
     pub worker: Worker,
     pub images: Option<images::Images>,
     pub index: Option<Arc<Index>>,
+    /// The home page's "picked for you" for a day and a number of columns; `None` when the
+    /// catalogue or the machine changed.
+    pub picks: Option<(u64, usize, Vec<usize>)>,
     pub backend: Option<(Kind, String, bool)>,
     pub machine: Option<Machine>,
     pub installed: HashMap<String, String>,
@@ -673,7 +676,7 @@ impl Store {
         let m = self.machine;
         let fits = |e: &lite_store_core::index::Entry| m.is_none_or(|m| m.fit(e) != lite_store_core::tiers::Fit::TooWeak);
         let new = |e: &lite_store_core::index::Entry| !self.installed.contains_key(&e.pkgname);
-        let own: Vec<usize> = ix.lite().into_iter().filter(|&i| ix.entries[i].kind == lite_store_core::appstream::Kind::Desktop && !ix.entries[i].lite_icon.is_empty() && fits(&ix.entries[i])).collect();
+        let own: Vec<usize> = ix.lite().iter().copied().filter(|&i| ix.entries[i].kind == lite_store_core::appstream::Kind::Desktop && !ix.entries[i].lite_icon.is_empty() && fits(&ix.entries[i])).collect();
         let turn = |v: &[usize]| v.get(day as usize % v.len().max(1)).copied();
         turn(&own.iter().copied().filter(|&i| new(&ix.entries[i])).collect::<Vec<_>>())
             .or_else(|| ix.featured(day, 5, |e| e.is_lite() || !fits(e) || !new(e)).into_iter().find(|&i| !self.images.as_ref().is_some_and(|im| im.failed(&ix.entries[i].icon))))
@@ -685,6 +688,7 @@ impl Store {
             Event::Backend { kind, describe, system_wide } => self.backend = Some((kind, describe, system_wide)),
             Event::Machine(m) => {
                 self.machine = Some(m);
+                self.picks = None;
                 self.about = About::default();
             }
             Event::Index(ix, _) => {
@@ -703,6 +707,7 @@ impl Store {
                     }
                 }
                 self.index = Some(ix);
+                self.picks = None;
                 self.about = About::default();
             }
             Event::Installed(m) => {
@@ -1170,6 +1175,7 @@ fn main() {
             worker,
             images: images::Images::new(),
             index: None,
+            picks: None,
             backend: None,
             machine: None,
             installed: HashMap::new(),

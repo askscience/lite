@@ -873,9 +873,8 @@ fn scroll(me: &mut Word, cx: &mut Cx<Word>, dy: f32) {
         }
         let moved = if shift { me.view.scroll_by(dy, 0.0) } else { me.view.scroll_by(0.0, dy) };
         if moved {
-            me.marks = view::marks(me);
             me.view.mark_scrolled(cx, me.sh.id);
-            me.sync(cx);
+            me.scrolled(cx);
         }
     } else if lite_ui::inside(me.lay_outline, x, y) && (!me.nav.is_stacked() || me.nav.top() == Pane::Outline) {
         if me.outline_scroll.by(dy) {

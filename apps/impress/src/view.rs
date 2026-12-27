@@ -418,7 +418,10 @@ fn paint_stage(me: &mut Impress, cv: &mut Canvas) {
     let th = theme::current();
     let (fg, accent) = (th.color("palette.text"), th.color("palette.accent"));
     let r = me.page;
-    fill_rect(cv, r.0 - 1.0, r.1 - 1.0, r.2 + 2.0, r.3 + 2.0, fade(fg, 0.25));
+    // Its edge alone: a veil under the whole slide would cost more than the slide.
+    for l in [(r.0 - 1.0, r.1 - 1.0, r.2 + 2.0, 1.0), (r.0 - 1.0, r.1 + r.3, r.2 + 2.0, 1.0), (r.0 - 1.0, r.1, 1.0, r.3), (r.0 + r.2, r.1, 1.0, r.3)] {
+        fill_rect(cv, l.0, l.1, l.2, l.3, fade(fg, 0.25));
+    }
     match me.edit {
         // Only the text changes from key to key: the rest is painted once.
         Some(_) => paint_behind(me, cv, r),

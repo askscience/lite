@@ -286,7 +286,7 @@ impl Store {
                 self.paint_list_page(cv, y, &title, list)
             }
             Page::Lite => {
-                let list = self.index.as_ref().map(|ix| ix.lite()).unwrap_or_default();
+                let list = self.index.as_ref().map(|ix| ix.lite().to_vec()).unwrap_or_default();
                 self.paint_list_page(cv, y, i18n::t("store.liteApps").to_string().as_str(), list)
             }
             Page::Search => self.paint_search_page(cv, y),
@@ -385,7 +385,7 @@ impl Store {
         y = self.tags_row(cv, y);
         y = self.notices(cv, x, y, w);
         // Lite's apps first.
-        let lite: Vec<usize> = ix.lite();
+        let lite = ix.lite();
         if !lite.is_empty() {
             let (cols, cw) = media::grid(w, if self.compact { 120.0 } else { 150.0 }, 14.0);
             y = self.shelf_head(cv, x, y, w, i18n::t("store.liteApps"), Some((i18n::tf("store.seeAllCount", &[("count", &lite.len().to_string())]), Hit::SeeLite)));
@@ -399,7 +399,11 @@ impl Store {
         let (cols, cw) = media::grid(w, if self.compact { 120.0 } else { 150.0 }, 14.0);
         let day = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() / 86400).unwrap_or(0);
         let hero = self.about.entry;
-        let picks: Vec<usize> = ix.featured(day + 1, cols * 2 + 1, |e| !fits(e) || e.is_lite()).into_iter().filter(|i| Some(*i) != hero).take(cols * 2).collect();
+        // The whole catalogue is gone through for them: again only for another day or width.
+        if self.picks.as_ref().is_none_or(|p| (p.0, p.1) != (day, cols)) {
+            self.picks = Some((day, cols, ix.featured(day + 1, cols * 2 + 1, |e| !fits(e) || e.is_lite())));
+        }
+        let picks: Vec<usize> = self.picks.iter().flat_map(|p| &p.2).copied().filter(|i| Some(*i) != hero).take(cols * 2).collect();
         if !picks.is_empty() {
             y = self.shelf_head(cv, x, y, w, i18n::t("store.pickedForYou"), None);
             for (k, &i) in picks.iter().enumerate() {

@@ -389,6 +389,27 @@ fn stretch(cv: &mut Canvas, src: PixmapRef, dst: R, clip: R, blend: bool) {
     let stride = cv.raw_width() as usize * 4;
     let (x0, y0) = (c.0.floor() as i32, c.1.floor() as i32);
     let (x1, y1) = ((c.0 + c.2).ceil() as i32, (c.1 + c.3).ceil() as i32);
+    // Already as large as it is shown, on whole pixels: there is nothing to stretch, and a copy
+    // costs a tenth of looking at four pixels for each one.
+    let near = |a: f32, b: f32| (a - b).abs() < 0.01;
+    if near(dst.2, sw as f32) && near(dst.3, sh as f32) && near(dst.0, dst.0.round()) && near(dst.1, dst.1.round()) {
+        let (dx, dy) = (dst.0.round() as i32, dst.1.round() as i32);
+        let (x0, y0) = (x0.max(dx).max(ox), y0.max(dy).max(oy));
+        let (x1, y1) = (x1.min(dx + sw as i32).min(ox + cv.raw_width() as i32), y1.min(dy + sh as i32).min(oy + cv.raw_height() as i32));
+        if x1 <= x0 || y1 <= y0 {
+            return;
+        }
+        if blend {
+            return canvas::blend_device(cv, src, (x0 - dx) as u32, (y0 - dy) as u32, (x1 - x0) as u32, (y1 - y0) as u32, x0, y0);
+        }
+        let (sdata, data, n) = (src.data(), cv.data_mut(), (x1 - x0) as usize * 4);
+        for y in y0..y1 {
+            let s = ((y - dy) as usize * sw + (x0 - dx) as usize) * 4;
+            let d = (y - oy) as usize * stride + (x0 - ox) as usize * 4;
+            data[d..d + n].copy_from_slice(&sdata[s..s + n]);
+        }
+        return;
+    }
     let (fx, fy) = (sw as f32 / dst.2, sh as f32 / dst.3);
     let sdata = src.data();
     let data = cv.data_mut();
@@ -460,6 +481,30 @@ mod tests {
         blend_scaled(&mut cv, pic.as_ref(), (0.0, 0.0, 20.0, 20.0), (0.0, 0.0, 20.0, 20.0));
         let at = |x: u32, y: u32| pm.pixel(x, y).map(|p| (p.red(), p.green(), p.alpha())).unwrap();
         assert_eq!((at(5, 3), at(5, 18)), ((200, 0, 255), (255, 255, 255)));
+    }
+
+    /// At its own size a picture is copied: the same pixels as next to that size, wherever it
+    /// is cut and wherever the canvas begins.
+    #[test]
+    fn at_its_own_size_it_is_the_picture() {
+        let mut pic = resvg::tiny_skia::Pixmap::new(30, 20).unwrap();
+        for (i, p) in pic.pixels_mut().iter_mut().enumerate() {
+            *p = resvg::tiny_skia::PremultipliedColorU8::from_rgba((i % 251) as u8, (i % 7) as u8, (i / 30) as u8, 255).unwrap();
+        }
+        for (x, y, clip, origin) in [(5.0, 4.0, (0.0, 0.0, 60.0, 40.0), (0, 0)), (-6.0, -3.0, (0.0, 0.0, 60.0, 40.0), (0, 0)), (12.0, 9.0, (15.0, 11.0, 20.0, 9.0), (14, 10)), (50.0, 30.0, (0.0, 0.0, 60.0, 40.0), (2, 3))] {
+            for blend in [false, true] {
+                let mut pm = resvg::tiny_skia::Pixmap::new(40, 24).unwrap();
+                stretch(&mut Canvas::new(pm.as_mut(), origin.0, origin.1, 60, 40), pic.as_ref(), (x, y, 30.0, 20.0), clip, blend);
+                for v in 0..24 {
+                    for u in 0..40 {
+                        let (sx, sy) = ((u + origin.0) as f32, (v + origin.1) as f32);
+                        let there = crate::geom::inside(clip, sx, sy) && sx >= x && sx < x + 30.0 && sy >= y && sy < y + 20.0;
+                        let want = if there { pic.pixel((sx - x) as u32, (sy - y) as u32) } else { Some(resvg::tiny_skia::PremultipliedColorU8::TRANSPARENT) };
+                        assert_eq!(pm.pixel(u, v), want, "{x},{y} cut {clip:?} at {u},{v}, blend {blend}");
+                    }
+                }
+            }
+        }
     }
 
     #[test]

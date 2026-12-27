@@ -718,22 +718,7 @@ impl Word {
             self.in_head = head;
             cx.mark_area(self.sh.id, self.lay_page);
         }
-        let rule = rule::now(self);
-        if rule != self.rule {
-            // Each ruler only when it changed: a scroll moves only the one down the side.
-            let (old, new) = (self.rule.as_ref(), rule.as_ref());
-            if old.map(|r| (&r.across, &r.marks)) != new.map(|r| (&r.across, &r.marks)) {
-                for r in [old, new].into_iter().flatten() {
-                    cx.mark_area(self.sh.id, r.across.r);
-                }
-            }
-            if old.map(|r| &r.down) != new.map(|r| &r.down) {
-                for r in [old, new].into_iter().flatten() {
-                    cx.mark_area(self.sh.id, r.down.r);
-                }
-            }
-            self.rule = rule;
-        }
+        self.turn_rule(cx, rule::now(self));
         let look = view::look(self);
         if look != self.look {
             let refit = look.table != self.look.table || look.style != self.look.style || look.font != self.look.font;
@@ -751,6 +736,35 @@ impl Word {
         }
         let acts = view::actions(self);
         self.sh.sync(cx, &acts, named);
+        self.tell_status(cx);
+    }
+
+    /// The page scrolled: the document did not change, only where it is on screen.
+    pub fn scrolled(&mut self, cx: &mut Cx<Self>) {
+        self.marks = view::marks(self);
+        self.turn_rule(cx, rule::scrolled(self));
+        self.tell_status(cx);
+    }
+
+    fn turn_rule(&mut self, cx: &mut Cx<Self>, rule: Option<rule::Rule>) {
+        if rule != self.rule {
+            // Each ruler only when it changed: a scroll moves only the one down the side.
+            let (old, new) = (self.rule.as_ref(), rule.as_ref());
+            if old.map(|r| (&r.across, &r.marks)) != new.map(|r| (&r.across, &r.marks)) {
+                for r in [old, new].into_iter().flatten() {
+                    cx.mark_area(self.sh.id, r.across.r);
+                }
+            }
+            if old.map(|r| &r.down) != new.map(|r| &r.down) {
+                for r in [old, new].into_iter().flatten() {
+                    cx.mark_area(self.sh.id, r.down.r);
+                }
+            }
+            self.rule = rule;
+        }
+    }
+
+    fn tell_status(&mut self, cx: &mut Cx<Self>) {
         let st = view::status(self);
         if st != self.status {
             self.status = st;
@@ -971,8 +985,7 @@ impl App for Word {
             self.event(cx, e);
         }
         if self.view.running() {
-            self.marks = view::marks(self);
-            self.sync(cx);
+            self.scrolled(cx);
         }
         self.view.mark_scrolled(cx, self.sh.id);
         if self.outline_scroll.running() {

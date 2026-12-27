@@ -206,6 +206,8 @@ impl Ruler {
             // Part of the page, at its size.
             let _page = crate::theme::unscaled();
             let mid = if self.upright { r.0 + r.2 / 2.0 } else { r.1 + r.3 / 2.0 };
+            // On whole pixels: sharp, and many times cheaper than one blurred over two.
+            let tick = (mid - 1.5).round();
             for (pt, n) in self.scale() {
                 let at = self.screen(pt).round();
                 let edge = if self.upright { (r.1, r.1 + r.3) } else { (r.0, r.0 + r.2) };
@@ -221,8 +223,8 @@ impl Ruler {
                             text.draw_center(cv, &s, at, mid + 3.0, 9.0, Weight::Regular, muted);
                         }
                     }
-                    None if self.upright => fill_rect(cv, mid - 1.5, at, 3.0, 1.0, fade(muted, 0.6)),
-                    None => fill_rect(cv, at, mid - 1.5, 1.0, 3.0, fade(muted, 0.6)),
+                    None if self.upright => fill_rect(cv, tick, at, 3.0, 1.0, fade(muted, 0.6)),
+                    None => fill_rect(cv, at, tick, 1.0, 3.0, fade(muted, 0.6)),
                 }
             }
             let Some(m) = &m else { return };
