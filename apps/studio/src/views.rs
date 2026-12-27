@@ -1063,6 +1063,39 @@ impl Studio {
         w
     }
 
+    /// The sound in hand of a drum kit, as if it were an instrument of its own: its
+    /// parameters, its level and place, its effects. Where they end.
+    fn pad_cards(&self, b: &mut Build, mut x: f32, h: f32, v: &lite_studio_core::engine::VoiceConfig) -> f32 {
+        let Some(p) = v.pads.get(self.pad) else { return x };
+        let gap = 8.0;
+        let defs = voices::param_defs_for(&p.kind);
+        let mut groups: Vec<&str> = Vec::new();
+        for d in defs {
+            if !groups.contains(&d.group) {
+                groups.push(d.group);
+            }
+        }
+        for g in groups {
+            let (lists, knobs): (Vec<&ParamDef>, Vec<&ParamDef>) = defs.iter().filter(|d| d.group == g).partition(|d| !d.choices.is_empty());
+            let lists: Vec<S> = lists.iter().map(|d| S::Named(P::Pad(d.key))).collect();
+            let knobs: Vec<P> = knobs.iter().map(|d| P::Pad(d.key)).collect();
+            x += self.card(b, x, h, &format!("{} \u{b7} {g}", p.name), device(g), false, &[], &lists, &knobs) + gap;
+        }
+        for (i, e) in p.fx.iter().enumerate() {
+            let n = i as u8;
+            let (lists, knobs) = split_named(fx::param_defs(&e.kind));
+            let lists: Vec<S> = lists.iter().map(|d| S::Named(P::PadFx(n, d.key))).collect();
+            let knobs: Vec<P> = knobs.iter().map(|d| P::PadFx(n, d.key)).collect();
+            let tools = [(Hit::PadFxRemove(n), "ui/close", false), (Hit::PadFxPower(n), "ui/power", !e.bypass)];
+            x += self.fx_card(b, x, h, e, Slot::Pad(n), &tools, &lists, &knobs) + gap;
+        }
+        if p.fx.len() < edit::MAX_FX {
+            b.select((x, h / 2.0 - 15.0, 140.0, 30.0), S::AddPadFx, bare(&self.select_label(S::AddPadFx)));
+            x += 140.0 + gap;
+        }
+        x + self.card(b, x, h, &format!("{} \u{b7} {}", p.name, t("plugin.studio.device.output")), 7, false, &[], &[], &[P::PadLevel, P::PadPan]) + gap
+    }
+
     /// The row of a note effect, over it what its bars show.
     fn note_row(&self, b: &mut Build, r: R, m: &lite_studio_core::engine::MidiFxConfig, at: NoteFx) {
         let (lanes, shown) = (notes_fx::lanes(&m.kind), self.row_lane_of(m));
@@ -1221,6 +1254,7 @@ impl Studio {
             b.field((px, 34.0, 120.0, 28.0), F::Pad, v.pads.get(self.pad).map_or("", |p| &p.name), "", 13.0);
             b.select((px, 68.0, 120.0, 28.0), S::PadKind, self.select_label(S::PadKind));
             x += w + gap;
+            x = self.pad_cards(&mut b, x, h, v) + 4.0 * gap;
         }
         if plug::is(&v.kind) {
             x += self.plugin_voice(&mut b, x, h, &v.kind) + gap;

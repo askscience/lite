@@ -171,6 +171,13 @@ impl Studio {
         let fx_spec = |e: Option<&EffectConfig>, k: &str| e.and_then(|e| find(fx::param_defs(&e.kind), k)).map_or_else(none, of);
         match p {
             P::Synth(k) => find(voices::param_defs_for(kind), k).map_or_else(none, |d| Spec { rest: voices::kind_params(kind).get(k).copied().unwrap_or(d.default), ..of(d) }),
+            P::Pad(k) => {
+                let kind = self.voice().and_then(|v| v.pads.get(self.pad)).map_or("kick", |p| p.kind.as_str());
+                find(voices::param_defs_for(kind), k).map_or_else(none, |d| Spec { rest: voices::kind_params(kind).get(k).copied().unwrap_or(d.default), ..of(d) })
+            }
+            P::PadLevel => plain("plugin.studio.param.level", 0.0, 2.0, 0.01, 1.0),
+            P::PadPan => plain("plugin.studio.param.pan", -1.0, 1.0, 0.01, 0.0),
+            P::PadFx(i, k) => fx_spec(self.voice().and_then(|v| v.pads.get(self.pad)?.fx.get(i as usize)), k),
             P::VLevel => Spec { rest: voices::default_level(kind) as f64, ..plain("plugin.studio.param.level", 0.0, 2.0, 0.01, 0.5) },
             P::VPan => Spec { rest: voices::default_pan(kind) as f64, ..plain("plugin.studio.param.pan", -1.0, 1.0, 0.01, 0.0) },
             P::VAccent => plain("plugin.studio.param.accent", 0.0, 0.6, 0.01, 0.0),
@@ -274,6 +281,10 @@ impl Studio {
         let sends = |t: u8| track(t).map(|t| lite_studio_core::mix::effective_sends(a, t)).unwrap_or_default();
         match p {
             P::Synth(k) => v.map_or(0.0, |v| edit::knob_value(v, k)),
+            P::Pad(k) => v.and_then(|v| v.pads.get(self.pad)).map_or(0.0, |p| own(&p.params, k)),
+            P::PadLevel => v.and_then(|v| v.pads.get(self.pad)?.level).unwrap_or(1.0) as f64,
+            P::PadPan => v.and_then(|v| v.pads.get(self.pad)?.pan).unwrap_or(0.0) as f64,
+            P::PadFx(i, k) => v.and_then(|v| v.pads.get(self.pad)?.fx.get(i as usize)).map_or(0.0, |e| own(&e.params, k)),
             P::VLevel => v.map_or(0.0, edit::voice_level),
             P::VPan => v.map_or(0.0, edit::voice_pan),
             P::VAccent => v.and_then(|v| v.accent).unwrap_or(0.0),
@@ -326,6 +337,8 @@ impl Studio {
         match p {
             P::Synth(k) => group(&self.voice()?.kind, k),
             P::VFx(i, _) => of(&self.voice()?.fx, i),
+            P::Pad(k) => group(&self.voice()?.pads.get(self.pad)?.kind, k),
+            P::PadFx(i, _) => of(&self.voice()?.pads.get(self.pad)?.fx, i),
             P::VMidi(..) | P::MyMidi(..) => Some(device("MIDI")),
             P::TrackFx(t, i, _) => of(&self.arr.tracks.get(t as usize)?.fx, i),
             P::MasterFx(i, _) => of(&self.arr.master_fx, i),
@@ -368,6 +381,16 @@ impl Studio {
         };
         match p {
             P::Synth(k) => self.with_voice(|v| edit::set_knob(v, k, x)),
+            P::Pad(k) => self.with_pad(|p| {
+                p.params.insert(k.into(), x);
+            }),
+            P::PadLevel => self.with_pad(|p| p.level = Some(x as f32)),
+            P::PadPan => self.with_pad(|p| p.pan = Some(x as f32)),
+            P::PadFx(i, k) => self.with_pad(|p| {
+                if let Some(e) = p.fx.get_mut(i as usize) {
+                    e.params.insert(k.into(), x);
+                }
+            }),
             P::VLevel => self.with_voice(|v| v.level = Some(x as f32)),
             P::VPan => self.with_voice(|v| v.pan = Some(x as f32)),
             P::VAccent => self.with_voice(|v| v.accent = Some(x)),
@@ -561,7 +584,7 @@ impl Studio {
             S::PadKind => self.pad_kinds().iter().map(|k| kind_label(k).to_string()).collect(),
             S::MyWave(_) => WAVES.iter().map(|w| i18n::tn("plugin.studio.wave", w).to_string()).collect(),
             S::Named(p) => self.spec(p).choices.iter().map(|c| c.to_string()).collect(),
-            S::AddFx | S::AddMyFx => effects(),
+            S::AddFx | S::AddMyFx | S::AddPadFx => effects(),
             // The last one opens the browser on them.
             S::AddTrackFx(_) | S::AddMasterFx => effects().into_iter().chain((!plug::effects().is_empty()).then(|| t("lite.studio.plugin.all").to_string())).collect(),
             S::MacroPath(..) => self.voice().map(|v| edit::voice_knobs(v).iter().map(knob_name).collect()).unwrap_or_default(),
@@ -646,14 +669,14 @@ impl Studio {
             S::SongLength => self.songs.lengths().iter().position(|s| *s == self.songs.seconds),
             S::MyFilter => self.my.synth.get("ftype").map(|v| *v as usize),
             S::MyMidiKind(i) => self.my.midi.get(i as usize).and_then(|m| voices::MIDI_FX_KINDS.iter().position(|k| *k == m.kind)),
-            S::AddFx | S::AddTrackFx(_) | S::AddMasterFx | S::AddMyFx | S::AddMyMidi | S::AddMidi => None,
+            S::AddFx | S::AddTrackFx(_) | S::AddMasterFx | S::AddMyFx | S::AddMyMidi | S::AddMidi | S::AddPadFx => None,
         }
     }
 
     /// What a list button shows.
     pub fn select_label(&self, s: S) -> String {
         match s {
-            S::AddFx => return t("plugin.studio.device.addEffect"),
+            S::AddFx | S::AddPadFx => return t("plugin.studio.device.addEffect"),
             S::AddTrackFx(_) | S::AddMasterFx => return t("plugin.studio.mixer.addInsert"),
             S::AddMyFx => return t("plugin.studio.synthme.addFx"),
             S::AddMyMidi | S::AddMidi => return t("plugin.studio.synthme.addMidiFx"),
@@ -745,6 +768,10 @@ impl Studio {
             S::AddFx => {
                 let Some(e) = effect(i) else { return false };
                 self.with_voice(|v| v.fx.push(e));
+            }
+            S::AddPadFx => {
+                let Some(e) = effect(i) else { return false };
+                self.with_pad(|p| p.fx.push(e));
             }
             S::AddMidi => {
                 let Some(k) = voices::MIDI_FX_KINDS.get(i) else { return false };

@@ -409,8 +409,17 @@ pub fn blank(title: &str) -> Arrangement {
     Arrangement { title: title.into(), length_beats: 32.0, fx: [("ceiling".to_string(), -1.0)].into(), ..Arrangement::default() }
 }
 
-/// Names the clips that have none yet.
+/// A drum kit written without pads (the assistant's, an old project's) plays the usual
+/// ones: they are written in it, so the window has them to show and to edit.
+pub fn fill_pads(p: &mut TrackConfig) {
+    for v in p.voices.iter_mut().filter(|v| v.kind == "drumkit" && v.pads.is_empty()) {
+        v.pads = default_pads();
+    }
+}
+
+/// Names the clips that have none yet, and gives kits their pads.
 pub fn name_clips(a: &mut Arrangement, next: &mut u32) {
+    a.clips.iter_mut().for_each(|c| fill_pads(&mut c.pattern));
     let mut seen = std::collections::HashSet::new();
     for c in &mut a.clips {
         if c.uid == 0 || !seen.insert(c.uid) {

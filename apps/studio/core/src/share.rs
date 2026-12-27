@@ -91,6 +91,13 @@ fn pads(before: &[PadConfig], after: &[PadConfig], to: &mut Vec<PadConfig>) {
             t.name = a.name.clone();
         }
         numbers(&b.params, &a.params, &mut t.params);
+        if b.level != a.level {
+            t.level = a.level;
+        }
+        if b.pan != a.pan {
+            t.pan = a.pan;
+        }
+        chain(&b.fx, &a.fx, &mut t.fx);
     }
 }
 

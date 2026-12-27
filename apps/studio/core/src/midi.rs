@@ -266,7 +266,7 @@ fn pad_of(p: &Part, key: u8) -> i32 {
 fn voice_for(p: &Part) -> VoiceConfig {
     let mut v = edit::voice(kind_of(p), "");
     if p.drums {
-        let mut pads: Vec<PadConfig> = drum_keys(p).iter().map(|k| PadConfig { name: drum_of(*k).1.into(), kind: drum_of(*k).0.into(), params: HashMap::new() }).collect();
+        let mut pads: Vec<PadConfig> = drum_keys(p).iter().map(|k| PadConfig { name: drum_of(*k).1.into(), kind: drum_of(*k).0.into(), ..PadConfig::default() }).collect();
         pads.extend(engine::default_pads().into_iter().skip(pads.len()));
         v.pads = pads;
     }

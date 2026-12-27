@@ -41,7 +41,9 @@ pub fn size(bytes: u64) -> String {
 
 /// The launcher as it was left.
 pub fn load_launcher() -> Launcher {
-    std::fs::read(data_dir().join("launcher.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    let mut l: Launcher = std::fs::read(data_dir().join("launcher.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    l.clips.values_mut().flat_map(|t| t.values_mut()).for_each(edit::fill_pads);
+    l
 }
 
 fn t(k: &'static str) -> &'static str {
@@ -325,6 +327,7 @@ impl Studio {
                 let playing = self.player.is_playing();
                 self.stop_all();
                 self.arr = a;
+                self.arr.clips.iter_mut().for_each(|c| edit::fill_pads(&mut c.pattern));
                 self.arr_id = Some(id.to_string());
                 self.sel = if self.arr.clips.is_empty() { Sel::None } else { Sel::Arr(0) };
                 self.begin(cx);
@@ -808,7 +811,7 @@ impl Studio {
             (Slot::Voice(_), Sel::Lch(t, _)) => Spot::Track(Deck::Launcher, t as u8),
             (Slot::Voice(_), _) => Spot::Track(Deck::Arranger, edit::track_of(&self.arr, self.arr_clip()?)? as u8),
             (Slot::Master(_), _) => Spot::Main,
-            (Slot::Mine(_), _) => return None,
+            (Slot::Mine(_) | Slot::Pad(_), _) => return None,
         })
     }
 
@@ -1302,7 +1305,7 @@ impl Studio {
                         } else {
                             self.changed(cx);
                         }
-                        if matches!(s, Slot::Voice(_)) && !self.is_sounding() {
+                        if matches!(s, Slot::Voice(_) | Slot::Pad(_)) && !self.is_sounding() {
                             self.hear(None, self.pad);
                         }
                     }
@@ -2053,6 +2056,18 @@ impl Studio {
                 self.with_voice(|v| {
                     if (i as usize) < v.fx.len() {
                         v.fx.remove(i as usize);
+                    }
+                });
+                self.changed(cx);
+            }
+            Hit::PadFxPower(i) => {
+                self.with_effect(Slot::Pad(i), |e| e.bypass = !e.bypass);
+                self.changed(cx);
+            }
+            Hit::PadFxRemove(i) => {
+                self.with_pad(|p| {
+                    if (i as usize) < p.fx.len() {
+                        p.fx.remove(i as usize);
                     }
                 });
                 self.changed(cx);

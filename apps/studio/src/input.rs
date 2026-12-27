@@ -762,10 +762,10 @@ impl Studio {
             }
             P::ClipTempo | P::ClipPitch => self.refit(cx),
             // The space is made anew at its length.
-            P::TrackFx(_, _, "length") | P::MasterFx(_, "length") | P::VFx(_, "length") => self.changed(cx),
+            P::TrackFx(_, _, "length") | P::MasterFx(_, "length") | P::VFx(_, "length") | P::PadFx(_, "length") => self.changed(cx),
             P::ClipGain | P::ClipOffset | P::FadeIn | P::FadeOut => self.relayout(cx),
             // Nothing playing: the new sound is heard on its own.
-            P::Synth(_) | P::VFx(..) | P::Macro(_) if !self.is_sounding() && self.previewing == crate::Preview::None => self.hear(None, self.pad),
+            P::Synth(_) | P::VFx(..) | P::Pad(_) | P::PadLevel | P::PadPan | P::PadFx(..) | P::Macro(_) if !self.is_sounding() && self.previewing == crate::Preview::None => self.hear(None, self.pad),
             _ => {}
         }
     }

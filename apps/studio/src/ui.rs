@@ -23,6 +23,11 @@ pub enum P {
     VOctave,
     VDegree,
     VFx(u8, Key),
+    /// The selected pad of a drum kit: its sound, its level and place, its effects.
+    Pad(Key),
+    PadLevel,
+    PadPan,
+    PadFx(u8, Key),
     /// A note effect of the voice.
     VMidi(u8, Key),
     /// The selected pattern's bus.
@@ -84,6 +89,7 @@ pub enum S {
     Named(P),
     AddFx,
     AddMidi,
+    AddPadFx,
     PadKind,
     MacroPath(u8, u8),
     Lane(u8, u8),
@@ -167,6 +173,8 @@ pub enum Owner {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Slot {
     Voice(u8),
+    /// Of the selected pad.
+    Pad(u8),
     Track(u8, u8),
     Master(u8),
     Mine(u8),
@@ -179,6 +187,7 @@ impl Slot {
     pub fn knob(self, k: Key) -> P {
         match self {
             Slot::Voice(i) => P::VFx(i, k),
+            Slot::Pad(i) => P::PadFx(i, k),
             Slot::Track(t, i) => P::TrackFx(t, i, k),
             Slot::Master(i) => P::MasterFx(i, k),
             Slot::Mine(i) => P::MyFx(i, k),
@@ -189,6 +198,7 @@ impl Slot {
     pub fn of(p: P) -> Option<(Slot, Key)> {
         Some(match p {
             P::VFx(i, k) => (Slot::Voice(i), k),
+            P::PadFx(i, k) => (Slot::Pad(i), k),
             P::TrackFx(t, i, k) => (Slot::Track(t, i), k),
             P::MasterFx(i, k) => (Slot::Master(i), k),
             P::MyFx(i, k) => (Slot::Mine(i), k),
@@ -309,6 +319,8 @@ pub enum Hit {
     FxPower(u8),
     FxRemove(u8),
     MidiRemove(u8),
+    PadFxPower(u8),
+    PadFxRemove(u8),
     /// What the bars of the note effects' rows show.
     RowLane(u8),
     /// The row of an arpeggiator or of a chord, to draw.

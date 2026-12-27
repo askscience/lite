@@ -68,7 +68,7 @@ pub fn clip_units(p: &TrackConfig, bpm: f64) -> f64 {
                 _ => 0.07,
             }
         };
-        own + chain_units(&v.fx)
+        own + chain_units(&v.fx) + v.pads.iter().map(|p| chain_units(&p.fx)).sum::<f64>()
     };
     p.voices.iter().map(voice).sum()
 }

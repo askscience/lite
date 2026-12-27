@@ -558,6 +558,7 @@ impl Studio {
     pub fn effect(&self, s: ui::Slot) -> Option<&EffectConfig> {
         match s {
             ui::Slot::Voice(i) => self.voice()?.fx.get(i as usize),
+            ui::Slot::Pad(i) => self.voice()?.pads.get(self.pad)?.fx.get(i as usize),
             ui::Slot::Track(t, i) => self.arr.tracks.get(t as usize)?.fx.get(i as usize),
             ui::Slot::Master(i) => self.arr.master_fx.get(i as usize),
             ui::Slot::Mine(i) => self.my.fx.get(i as usize),
@@ -573,6 +574,13 @@ impl Studio {
                     }
                 })
             }
+            ui::Slot::Pad(i) => {
+                return self.with_pad(|p| {
+                    if let Some(e) = p.fx.get_mut(i as usize) {
+                        f(e)
+                    }
+                })
+            }
             ui::Slot::Track(t, i) => self.arr.tracks.get_mut(t as usize).and_then(|t| t.fx.get_mut(i as usize)),
             ui::Slot::Master(i) => self.arr.master_fx.get_mut(i as usize),
             ui::Slot::Mine(i) => self.my.fx.get_mut(i as usize),
@@ -580,6 +588,16 @@ impl Studio {
         if let Some(e) = e {
             f(e)
         }
+    }
+
+    /// The pad in hand of a drum kit.
+    pub fn with_pad(&mut self, f: impl FnOnce(&mut lite_studio_core::engine::PadConfig)) {
+        let i = self.pad;
+        self.with_voice(|v| {
+            if let Some(p) = v.pads.get_mut(i) {
+                f(p)
+            }
+        });
     }
 
     pub fn with_voice(&mut self, f: impl FnOnce(&mut VoiceConfig)) {

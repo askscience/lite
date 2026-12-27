@@ -52,7 +52,8 @@ pane stack.
   on one XY pad; Drop brings everything back on the next bar. What launches
   wait for is chosen here. These are played, not saved in the project.
 - **Editor**: a step grid for drums (drag paints), a piano roll for the rest,
-  in seven tunings; Euclidean fills, swing, 16 pads for a drum kit. A rectangle
+  in seven tunings; Euclidean fills, swing, 16 pads for a drum
+  kit, each with its own knobs, effects, level and pan under Devices. A rectangle
   dragged from an empty place selects notes, Alt+drag draws one, the arrows move the
   selected ones (Shift: an octave). Copy and Paste of the right-click menu also work
   between clips and instruments: copy the notes of one, paste them in another.

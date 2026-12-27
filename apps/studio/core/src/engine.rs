@@ -176,6 +176,14 @@ pub struct PadConfig {
     /// Optional per-pad parameter overrides.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub params: HashMap<String, f64>,
+    /// Its level (1: as the drum comes) and place, before the kit's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub level: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pan: Option<f32>,
+    /// Effects on this pad alone, before the kit's.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fx: Vec<EffectConfig>,
 }
 
 fn default_pad_name() -> String {
@@ -184,7 +192,7 @@ fn default_pad_name() -> String {
 
 impl Default for PadConfig {
     fn default() -> Self {
-        Self { name: "Pad".into(), kind: "kick".into(), params: HashMap::new() }
+        Self { name: "Pad".into(), kind: "kick".into(), params: HashMap::new(), level: None, pan: None, fx: Vec::new() }
     }
 }
 
@@ -248,7 +256,7 @@ pub fn default_pads() -> Vec<PadConfig> {
         "Kick 1", "Snare", "Clap", "Hat", "Tom 1", "Perc", "Kick 2", "Snare 2", "Hat 2", "Clap 2", "Tom 2",
         "Perc 2", "Kick 3", "Hat 3", "Perc 3", "Tom 3",
     ];
-    K.iter().zip(N).map(|(k, n)| PadConfig { name: n.to_string(), kind: k.to_string(), params: HashMap::new() }).collect()
+    K.iter().zip(N).map(|(k, n)| PadConfig { name: n.to_string(), kind: k.to_string(), ..PadConfig::default() }).collect()
 }
 
 /// One voice (track) in a pattern.
@@ -780,11 +788,34 @@ impl Ev {
 enum Instrument {
     Synth(Box<Synth>),
     Drum(Box<Drum>),
-    Drumkit(Vec<Drum>),
+    Drumkit(Vec<Pad>),
     Grid(Box<GridEngine>),
     Sampler(Box<Sampler>),
     Sample(Box<SamplePlayer>),
     Plugin(Box<crate::plug::Inst>),
+}
+
+/// One sound of a drum kit, with a level, a place and effects of its own.
+struct Pad {
+    drum: Drum,
+    level: f32,
+    pan: f64,
+    fx: Vec<Effect>,
+    /// What it plays in a block, when it has effects to go through.
+    own: Option<Box<[[f32; BLOCK]; 2]>>,
+}
+
+impl Pad {
+    fn build(p: &PadConfig, seed: u64, sr: f64) -> Result<Pad, String> {
+        let mut drum = Drum::from_kind(&p.kind, seed);
+        drum.set_sample_rate(sr);
+        for (k, val) in &p.params {
+            drum.set_param(k, *val);
+        }
+        let fx = p.fx.iter().filter(|e| !e.bypass).map(|e| Effect::build(e, sr)).collect::<Result<Vec<_>, _>>()?;
+        let own = (!fx.is_empty()).then(|| Box::new([[0.0; BLOCK]; 2]));
+        Ok(Pad { drum, level: p.level.unwrap_or(1.0), pan: p.pan.unwrap_or(0.0) as f64, fx, own })
+    }
 }
 
 /// The Web Audio `StereoPannerNode` law for a stereo input, implemented
@@ -864,12 +895,7 @@ impl Channel {
             let pads = if v.pads.is_empty() { default_pads() } else { v.pads.clone() };
             let mut drums = Vec::with_capacity(pads.len().min(16));
             for (pi, pad) in pads.iter().take(16).enumerate() {
-                let mut d = Drum::from_kind(&pad.kind, seed ^ ((vi * 31 + pi) as u64));
-                d.set_sample_rate(sr);
-                for (k, val) in &pad.params {
-                    d.set_param(k, *val);
-                }
-                drums.push(d);
+                drums.push(Pad::build(pad, seed ^ ((vi * 31 + pi) as u64), sr)?);
             }
             Instrument::Drumkit(drums)
         } else if v.kind == "grid" {
@@ -907,7 +933,11 @@ impl Channel {
             }
             effects.push(Effect::build(e, sr)?);
         }
-        let tail_frames = (effects.iter().map(|e| e.tail_seconds()).fold(0.0, f64::max).min(20.0) * sr) as usize;
+        let before = match &instrument {
+            Instrument::Drumkit(pads) => pads.iter().flat_map(|p| &p.fx).map(|e| e.tail_seconds()).fold(0.0, f64::max),
+            _ => 0.0,
+        };
+        let tail_frames = ((before + effects.iter().map(|e| e.tail_seconds()).fold(0.0, f64::max)).min(20.0) * sr) as usize;
 
         let level = v.level.unwrap_or_else(|| voices::default_level(&v.kind)) as f64;
         let pan = v.pan.unwrap_or_else(|| voices::default_pan(&v.kind)) as f64;
@@ -972,8 +1002,8 @@ impl Channel {
                 Instrument::Sample(s) => s.set_param(path, value),
                 Instrument::Plugin(p) => p.set_param(path, value),
                 Instrument::Drumkit(pads) => {
-                    for d in pads.iter_mut() {
-                        d.set_param(path, value);
+                    for p in pads.iter_mut() {
+                        p.drum.set_param(path, value);
                     }
                 }
                 Instrument::Grid(_) | Instrument::Sampler(_) => {}
@@ -985,7 +1015,7 @@ impl Channel {
         match &self.instrument {
             Instrument::Synth(s) => s.active_voices() > 0,
             Instrument::Drum(d) => d.is_active(),
-            Instrument::Drumkit(pads) => pads.iter().any(|d| d.is_active()),
+            Instrument::Drumkit(pads) => pads.iter().any(|p| p.drum.is_active()),
             Instrument::Grid(g) => g.is_active(),
             Instrument::Sampler(s) => s.is_active(),
             Instrument::Sample(s) => s.is_active(),
@@ -1140,19 +1170,37 @@ impl Channel {
                         let ev = self.pending[pi].1;
                         if ev.on {
                             if let Some(pad) = pads.get_mut(ev.pad) {
-                                pad.trigger(ev.vel);
+                                pad.drum.trigger(ev.vel);
                             }
                         }
                         pi += 1;
                     }
-                    let mut v = 0.0;
+                    let (mut l, mut r) = (0.0, 0.0);
                     for pad in pads.iter_mut() {
-                        if pad.is_active() {
-                            v += pad.tick(sr);
+                        let v = if pad.drum.is_active() { pad.drum.tick(sr) } else { 0.0 };
+                        if let Some(own) = &mut pad.own {
+                            own[0][k] = v;
+                            own[1][k] = v;
+                        } else if v != 0.0 {
+                            let (pl, pr) = stereo_pan(v * pad.level, v * pad.level, pad.pan);
+                            l += pl;
+                            r += pr;
                         }
                     }
-                    self.scratch_l[k] = v;
-                    self.scratch_r[k] = v;
+                    self.scratch_l[k] = l;
+                    self.scratch_r[k] = r;
+                }
+                for pad in pads.iter_mut() {
+                    let Some(own) = &mut pad.own else { continue };
+                    let [pl, pr] = &mut **own;
+                    for e in pad.fx.iter_mut() {
+                        e.process(&mut pl[..frames], &mut pr[..frames]);
+                    }
+                    for k in 0..frames {
+                        let (l, r) = stereo_pan(pl[k] * pad.level, pr[k] * pad.level, pad.pan);
+                        self.scratch_l[k] += l;
+                        self.scratch_r[k] += r;
+                    }
                 }
             }
             Instrument::Grid(g) => {
@@ -1252,6 +1300,14 @@ fn validate(cfg: &TrackConfig) -> Result<(), String> {
             if EffectKind::from_name(&e.kind).is_none() {
                 return Err(format!("unknown effect `{}` (one of {})", e.kind, crate::fx::EFFECT_KINDS.join(", ")));
             }
+        }
+        for e in v.pads.iter().flat_map(|p| &p.fx) {
+            if EffectKind::from_name(&e.kind).is_none() && !crate::plug::is(&e.kind) {
+                return Err(format!("unknown effect `{}` (one of {})", e.kind, crate::fx::EFFECT_KINDS.join(", ")));
+            }
+        }
+        if v.pads.iter().any(|p| p.fx.len() > 8) {
+            return Err("too many effects on one pad (max 8)".into());
         }
         if v.midi.len() > 8 {
             return Err("too many MIDI effects on one voice (max 8)".into());
@@ -2367,5 +2423,59 @@ mod tests {
         // Probability 0 before humanize still drops the note.
         let drop = vec![fx("probability", "amount", 0.0), fx("humanize", "amount", 1.0)];
         assert!(apply_midi(&drop, 4, 0.0, 1.0, 0, 0, 0.8, 16, 0).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod pad_tests {
+    use super::*;
+
+    fn kit(edit: impl Fn(&mut Vec<PadConfig>)) -> Channel {
+        let mut v = crate::edit::voice("drumkit", "");
+        edit(&mut v.pads);
+        Channel::new(&v, 0, 7, 48000.0).unwrap()
+    }
+
+    /// Half a second of the pads `hit` together, unless something is still going.
+    fn play(mut c: Channel, hit: &[usize]) -> (Vec<f32>, Vec<f32>) {
+        c.events = hit.iter().map(|p| Ev { at: 0, id: 1 + *p as u64, on: true, freq: 0.0, vel: 0.9, pad: *p, start: 0, tail: false }).collect();
+        let (mut l, mut r) = (vec![0.0; 24000 / BLOCK * BLOCK], vec![0.0; 24000 / BLOCK * BLOCK]);
+        for (i, (l, r)) in l.chunks_mut(BLOCK).zip(r.chunks_mut(BLOCK)).enumerate() {
+            c.render_block(Some(i * BLOCK), BLOCK, l, r);
+        }
+        (l, r)
+    }
+
+    fn power(x: &[f32]) -> f32 {
+        x.iter().map(|v| v * v).sum()
+    }
+
+    #[test]
+    fn a_pad_has_its_own_level_place_and_effects() {
+        let plain = play(kit(|_| {}), &[0]);
+        assert!(power(&plain.0) > 0.0);
+        let soft = play(kit(|p| p[0].level = Some(0.5)), &[0]);
+        assert!((power(&soft.0) / power(&plain.0) - 0.25).abs() < 0.001);
+        let left = play(kit(|p| p[0].pan = Some(-1.0)), &[0]);
+        assert!(power(&left.0) > 0.0 && power(&left.1) < 1e-6 * power(&left.0));
+        let driven = |p: &mut Vec<PadConfig>| p[0].fx = vec![EffectConfig { kind: "distortion".into(), ..Default::default() }];
+        assert_ne!(play(kit(driven), &[0]).0, plain.0);
+        // The others stay as they were.
+        assert_eq!(play(kit(driven), &[1]).0, play(kit(|_| {}), &[1]).0);
+    }
+
+    #[test]
+    fn a_pads_knobs_show_what_it_plays() {
+        for (i, kind) in voices::DRUM_KINDS.iter().enumerate() {
+            let as_is = play(kit(|p| p[0].kind = kind.to_string()), &[0]);
+            let said = play(
+                kit(|p| {
+                    p[0].kind = kind.to_string();
+                    p[0].params = voices::param_defs_for(kind).iter().map(|d| (d.key.to_string(), voices::kind_params(kind).get(d.key).copied().unwrap_or(d.default))).collect();
+                }),
+                &[0],
+            );
+            assert!(as_is.0 == said.0, "{i} {kind}: its knobs at rest change its sound");
+        }
     }
 }
