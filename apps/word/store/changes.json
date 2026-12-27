@@ -1,6 +1,18 @@
 {
   "releases": [
     {
+      "version": "0.2.7",
+      "date": "2026-12-27",
+      "changes": {
+        "en": [
+          "Scrolling a long document asks less of the processor."
+        ],
+        "it": [
+          "Scorrere un documento lungo impegna meno il processore."
+        ]
+      }
+    },
+    {
       "version": "0.2.6",
       "date": "2026-12-27",
       "changes": {

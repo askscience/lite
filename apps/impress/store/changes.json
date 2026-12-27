@@ -1,6 +1,18 @@
 {
   "releases": [
     {
+      "version": "0.2.4",
+      "date": "2026-12-27",
+      "changes": {
+        "en": [
+          "Turning slides takes about half the time on a small computer."
+        ],
+        "it": [
+          "Cambiare diapositiva richiede circa metà del tempo su un computer piccolo."
+        ]
+      }
+    },
+    {
       "version": "0.2.3",
       "date": "2026-12-27",
       "changes": {

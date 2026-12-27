@@ -1,6 +1,20 @@
 {
   "releases": [
     {
+      "version": "0.1.3",
+      "date": "2026-12-27",
+      "changes": {
+        "en": [
+          "Pictures that already have the size they are shown at are copied, not scaled again: slides, thumbnails and previews scroll with less work.",
+          "The marks of a ruler are sharp."
+        ],
+        "it": [
+          "Le immagini che hanno già la misura a cui si vedono vengono copiate, non riscalate: diapositive, miniature e anteprime scorrono con meno lavoro.",
+          "Le tacche dei righelli sono nitide."
+        ]
+      }
+    },
+    {
       "version": "0.1.2",
       "date": "2026-12-27",
       "changes": {

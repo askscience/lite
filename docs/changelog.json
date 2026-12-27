@@ -339,6 +339,22 @@
   "name": {
    "en": "Impress"
   },
+  "version": "0.2.4",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "Turning slides takes about half the time on a small computer."
+   ],
+   "it": [
+    "Cambiare diapositiva richiede circa metà del tempo su un computer piccolo."
+   ]
+  }
+ },
+ {
+  "package": "lite-impress",
+  "name": {
+   "en": "Impress"
+  },
   "version": "0.2.3",
   "date": "2026-12-27",
   "changes": {
@@ -1007,6 +1023,27 @@
    "es": "Lite UI",
    "fr": "Lite UI"
   },
+  "version": "0.1.3",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "Pictures that already have the size they are shown at are copied, not scaled again: slides, thumbnails and previews scroll with less work.",
+    "The marks of a ruler are sharp."
+   ],
+   "it": [
+    "Le immagini che hanno già la misura a cui si vedono vengono copiate, non riscalate: diapositive, miniature e anteprime scorrono con meno lavoro.",
+    "Le tacche dei righelli sono nitide."
+   ]
+  }
+ },
+ {
+  "package": "lite-ui",
+  "name": {
+   "en": "Lite UI",
+   "it": "Lite UI",
+   "es": "Lite UI",
+   "fr": "Lite UI"
+  },
   "version": "0.1.2",
   "date": "2026-12-27",
   "changes": {
@@ -1082,6 +1119,22 @@
    ],
    "it": [
     "Fatta per la nuova versione della libreria comune di Lite, con interruttori che i programmi di accessibilità sanno nominare."
+   ]
+  }
+ },
+ {
+  "package": "lite-word",
+  "name": {
+   "en": "Word"
+  },
+  "version": "0.2.7",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "Scrolling a long document asks less of the processor."
+   ],
+   "it": [
+    "Scorrere un documento lungo impegna meno il processore."
    ]
   }
  },
