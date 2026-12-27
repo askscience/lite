@@ -354,6 +354,27 @@ impl ClipPlayer {
         }
     }
 
+    /// Where the song is now (`None`: nothing plays), for the note effects of
+    /// what is played by hand.
+    pub fn follow(&mut self, beat: Option<f64>, spb: f64) {
+        let ahead = (self.len - self.pos) as f64 / spb;
+        if let Source::Hand(p) = &mut self.src {
+            p.follow(beat.map(|b| b + ahead));
+        }
+    }
+
+    /// The keys held on `old` go on here.
+    pub fn take_over(&mut self, old: &ClipPlayer) {
+        if let (Source::Hand(p), Source::Hand(o)) = (&mut self.src, &old.src) {
+            p.take_over(o);
+        }
+    }
+
+    /// Note effects go on playing with no key being struck.
+    pub fn is_busy(&self) -> bool {
+        matches!(&self.src, Source::Hand(p) if p.is_busy())
+    }
+
     /// The stem it plays, if any.
     pub fn stem(&self) -> Option<&Arc<Stem>> {
         match &self.src {

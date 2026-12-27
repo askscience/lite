@@ -56,7 +56,7 @@ pub fn clip_units(p: &TrackConfig, bpm: f64) -> f64 {
         } else if voices::is_melodic(&v.kind) && !voices::needs_soundfont(&v.kind) {
             let s = crate::engine::voice_params(v);
             let get = |k: &str, d: f64| s.get(k).copied().unwrap_or(d);
-            let notes = plan_voice(v, steps);
+            let notes = plan_voice(v, steps, &p.tuning);
             let sounding: f64 = notes.iter().map(|n| (n.end - n.start) * 60.0 / bpm.max(1.0) + get("release", 0.2)).sum();
             let poly = (sounding / secs * 1.2).clamp(1.0, get("poly", 10.0).max(1.0));
             let oscs = get("unison", 1.0) + if get("b_level", 0.0) > 0.0 { get("b_unison", 1.0) } else { 0.0 };
