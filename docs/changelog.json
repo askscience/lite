@@ -46,6 +46,27 @@
   }
  },
  {
+  "package": "lite-settings",
+  "name": {
+   "en": "Settings",
+   "it": "Impostazioni"
+  },
+  "version": "0.4.0",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "A new window: six pages in a strip at the top, an Overview of the computer, and cards in two columns where there is room.",
+    "The Overview has the switches of Wi-Fi, Bluetooth and the assistant, the volume and its output, the screen's light, the theme, updates and sync.",
+    "Themes, backgrounds and icons are chosen from their pictures, and the window takes the color of the wallpaper."
+   ],
+   "it": [
+    "Una finestra nuova: sei pagine in una striscia in alto, una Panoramica del computer e schede in due colonne dove c'è spazio.",
+    "La Panoramica ha gli interruttori di Wi-Fi, Bluetooth e assistente, il volume e la sua uscita, la luce dello schermo, il tema, gli aggiornamenti e la sincronizzazione.",
+    "Temi, sfondi e icone si scelgono dalle loro immagini, e la finestra prende il colore dello sfondo."
+   ]
+  }
+ },
+ {
   "package": "lite-t2",
   "name": {
    "en": "Macs with the T2 chip",

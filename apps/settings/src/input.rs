@@ -141,6 +141,7 @@ impl Page {
 
 impl View {
     /// The mouse and the touchpad, of those there are; returns where they end.
+    /// Returns where the next card starts.
     pub fn paint_input(&mut self, cv: &mut Canvas, x: f32, w: f32, mut y: f32) -> f32 {
         let (set, now) = (self.input.set.clone(), self.input.now.clone());
         let speed = |chosen: Option<f32>, p: Pad| (chosen.unwrap_or(p.speed) + 1.0) / 2.0;
@@ -161,7 +162,7 @@ impl View {
             y = self.switch_row(cv, x, y, w, "settings.pointer.naturalScroll", "", Switch::MouseNatural, Pos::Middle);
             y = self.switch_row(cv, x, y, w, "settings.pointer.leftHanded", "", Switch::LeftHanded, Pos::Last) + GROUP_GAP;
         }
-        y - GROUP_GAP
+        y
     }
 
     /// The keyboard that is plugged in, or the computer's own.
@@ -176,7 +177,7 @@ impl View {
                 y = self.select_row(cv, x, y, w, "lite.settings.keyboard.second", i18n::t("lite.settings.keyboard.second.desc"), &second, Hit::KeyLayout(true), MenuKind::KeyLayout(true), Pos::Middle);
             }
             y = self.device_slider(cv, x, y, w, "settings.keyboard.repeatDelay", between(DELAY, set.delay.unwrap_or(delay) as f32), Slider::Delay, Pos::Middle);
-            y = self.device_slider(cv, x, y, w, "settings.keyboard.repeatRate", between(RATE, set.rate.unwrap_or(rate) as f32), Slider::Rate, Pos::Last);
+            y = self.device_slider(cv, x, y, w, "settings.keyboard.repeatRate", between(RATE, set.rate.unwrap_or(rate) as f32), Slider::Rate, Pos::Last) + GROUP_GAP;
         }
         y
     }

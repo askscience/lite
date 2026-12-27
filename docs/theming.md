@@ -160,7 +160,7 @@ Italian.
 |---|---|---|---|
 | `style.radius` | number 0.0 to 28.0, step 1.0 | `18` | Panel corners |
 | `style.control_radius` | number 0.0 to 20.0, step 1.0 | `11` | Control corners |
-| `style.text_scale` | number 0.8 to 1.6, step 0.05 | `1` | Text size (Settings > Display) |
+| `style.text_scale` | number 0.8 to 1.6, step 0.05 | `1` | Text size (Settings > Appearance) |
 | `style.animation_speed` | number 0.0 to 3.0, step 0.25 | `1` | Animation length |
 | `style.motion_fast` | number 0 to 400, step 10 | `110` | Milliseconds of what closes and of small answers (a press, a hover) |
 | `style.motion_normal` | number 0 to 600, step 10 | `180` | Milliseconds of what opens, and of a page change |

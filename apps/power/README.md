@@ -12,7 +12,7 @@ lite-power [open|close|toggle]
 
 - Up, Down and Enter, or a click; Esc closes.
 - Restart and shut down ask first (Enter confirms, Esc cancels).
-- Lock runs lite-lock (swaylock if that fails). Suspend locks first, unless Settings > Display says not to.
+- Lock runs lite-lock (swaylock if that fails). Suspend locks first, unless Settings > Devices says not to.
 - On a touch screen a tap is a click and a finger held still and lifted is a right click.
 
 ## Files and settings

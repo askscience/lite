@@ -622,5 +622,17 @@
   "settings.images.quality.fast": "Tapa (molta)",
   "settings.images.quality.balanced": "Cothrom",
   "settings.images.quality.high": "Ard",
-  "settings.images.quality.max": "Uasmhéid"
+  "settings.images.quality.max": "Uasmhéid",
+  "plugin.monitor.overview": "Forbhreathnú",
+  "plugin.scanprint.section.devices": "Gléasanna",
+  "net.notConnected": "Gan cheangal",
+  "audio.muted": "Balbhaithe",
+  "bt.connected": "Ceangailte",
+  "net.ethernet": "Ethernet",
+  "store.updatesCount.one": "{count} nuashonrú réidh",
+  "store.updatesCount.other": "{count} nuashonrú réidh",
+  "store.upToDate": "Tá gach rud cothrom le dáta",
+  "store.notify.update": "Nuashonraigh",
+  "lite.theme.section.icons": "Deilbhíní",
+  "plugin.capture.insp.effects": "Maisíochtaí"
 }

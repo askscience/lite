@@ -616,5 +616,17 @@
   "settings.images.quality.fast": "Γρήγορη (συνιστάται)",
   "settings.images.quality.balanced": "Ισορροπημένη",
   "settings.images.quality.high": "Υψηλή",
-  "settings.images.quality.max": "Μέγιστη"
+  "settings.images.quality.max": "Μέγιστη",
+  "plugin.monitor.overview": "Επισκόπηση",
+  "plugin.scanprint.section.devices": "Συσκευές",
+  "net.notConnected": "Μη συνδεδεμένο",
+  "audio.muted": "Σε σίγαση",
+  "bt.connected": "Συνδεδεμένο",
+  "net.ethernet": "Ethernet",
+  "store.updatesCount.one": "{count} ενημέρωση έτοιμη",
+  "store.updatesCount.other": "{count} ενημερώσεις έτοιμες",
+  "store.upToDate": "Όλα είναι ενημερωμένα",
+  "store.notify.update": "Ενημέρωση",
+  "lite.theme.section.icons": "Εικονίδια",
+  "plugin.capture.insp.effects": "Εφέ"
 }

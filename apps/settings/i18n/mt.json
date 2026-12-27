@@ -622,5 +622,17 @@
   "settings.images.quality.fast": "Mgħaġġel (rakkomandat)",
   "settings.images.quality.balanced": "Bilanċjat",
   "settings.images.quality.high": "Għoli",
-  "settings.images.quality.max": "Massimu"
+  "settings.images.quality.max": "Massimu",
+  "plugin.monitor.overview": "Ħarsa ġenerali",
+  "plugin.scanprint.section.devices": "Apparati",
+  "net.notConnected": "Mhux imqabbad",
+  "audio.muted": "Il-ħoss mitfi",
+  "bt.connected": "Imqabbad",
+  "net.ethernet": "Ethernet",
+  "store.updatesCount.one": "{count} aġġornament lest",
+  "store.updatesCount.other": "{count} aġġornamenti lesti",
+  "store.upToDate": "Kollox aġġornat",
+  "store.notify.update": "Aġġorna",
+  "lite.theme.section.icons": "Ikoni",
+  "plugin.capture.insp.effects": "Effetti"
 }

@@ -616,5 +616,17 @@
   "settings.images.quality.fast": "Бързо (препоръчано)",
   "settings.images.quality.balanced": "Балансирано",
   "settings.images.quality.high": "Високо",
-  "settings.images.quality.max": "Максимум"
+  "settings.images.quality.max": "Максимум",
+  "plugin.monitor.overview": "Общ преглед",
+  "plugin.scanprint.section.devices": "Устройства",
+  "net.notConnected": "Не е свързано",
+  "audio.muted": "Заглушено",
+  "bt.connected": "Свързано",
+  "net.ethernet": "Ethernet",
+  "store.updatesCount.one": "{count} обновление е готово",
+  "store.updatesCount.other": "{count} обновления са готови",
+  "store.upToDate": "Всичко е актуално",
+  "store.notify.update": "Актуализирай",
+  "lite.theme.section.icons": "Икони",
+  "plugin.capture.insp.effects": "Ефекти"
 }

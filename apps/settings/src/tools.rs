@@ -29,6 +29,7 @@ use lite_ui::layout::{self, Pos, Row, GROUP_GAP};
 use lite_ui::widgets::{self, SWITCH_H, SWITCH_W};
 use lite_ui::{i18n, icon, icons, inside, Canvas, Key, Text, R};
 
+use crate::cols::Cols;
 use crate::{Hit, View};
 
 /// A point of the page that does something (rows by their place in the list).
@@ -956,14 +957,15 @@ fn tool_title(t: &ToolInfo) -> String {
 }
 
 impl View {
-    pub fn paint_tools(&mut self, cv: &mut Canvas, x: f32, w: f32, y: f32) -> f32 {
+    pub fn paint_tools(&mut self, cv: &mut Canvas, cols: &mut Cols) {
         if self.tools.item().is_some() {
-            return self.paint_server(cv, x, w, y);
+            let (x, w, y) = cols.at(0);
+            let end = self.paint_server(cv, x, w, y);
+            return cols.put(0, end);
         }
-        let Some(items) = self.tools.items.take() else { return y };
-        let end = self.paint_servers(cv, x, w, y, &items);
+        let Some(items) = self.tools.items.take() else { return };
+        self.paint_servers(cv, cols, &items);
         self.tools.items = Some(items);
-        end
     }
 
     /// A row with a picture before its words; returns where it is.
@@ -986,14 +988,19 @@ impl View {
         p
     }
 
-    fn paint_servers(&mut self, cv: &mut Canvas, x: f32, w: f32, mut y: f32, items: &[Item]) -> f32 {
+    fn paint_servers(&mut self, cv: &mut Canvas, cols: &mut Cols, items: &[Item]) {
         // The user's first: they are few, and adding one is not below two dozen apps.
         for own in [true, false] {
+            let side = usize::from(!own);
+            let n = items.iter().filter(|i| i.own == own).count() + own as usize;
+            if n == 0 {
+                continue;
+            }
+            let (x, w, mut y) = cols.at(side);
             let key = if own { "lite.settings.tools.own" } else { "lite.settings.tools.apps" };
             let top = y;
             y = self.heading(cv, x, y, w, key);
             self.mark_row(key, (x, top, w, y - top));
-            let n = items.iter().filter(|i| i.own == own).count() + own as usize;
             for (row, (at, it)) in items.iter().enumerate().filter(|(_, i)| i.own == own).enumerate() {
                 let (state, bad) = self.tools.state(it);
                 // What is wrong comes first; what it is, always.
@@ -1016,9 +1023,8 @@ impl View {
                 let buttons = [("ui/plus", ToolHit::Add), ("ui/clipboard", ToolHit::Paste)];
                 y = self.tool_buttons(cv, x, y, w, "lite.settings.tools.add", tr("add"), tr("add.desc"), &buttons, Pos::of(n - 1, n));
             }
-            y += GROUP_GAP;
+            cols.put(side, y);
         }
-        y - GROUP_GAP
     }
 
     /// A row with icon buttons at its end.

@@ -622,5 +622,17 @@
   "settings.images.quality.fast": "Швидка (рекомендовано)",
   "settings.images.quality.balanced": "Збалансована",
   "settings.images.quality.high": "Висока",
-  "settings.images.quality.max": "Максимальна"
+  "settings.images.quality.max": "Максимальна",
+  "plugin.monitor.overview": "Огляд",
+  "plugin.scanprint.section.devices": "Пристрої",
+  "net.notConnected": "Не під'єднано",
+  "audio.muted": "Без звуку",
+  "bt.connected": "Під'єднано",
+  "net.ethernet": "Ethernet",
+  "store.updatesCount.one": "{count} оновлення готове",
+  "store.updatesCount.other": "{count} оновлення готові",
+  "store.upToDate": "Усе оновлено",
+  "store.notify.update": "Оновити",
+  "lite.theme.section.icons": "Значки",
+  "plugin.capture.insp.effects": "Ефекти"
 }

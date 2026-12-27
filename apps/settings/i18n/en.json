@@ -616,5 +616,17 @@
   "settings.images.quality.fast": "Fast (recommended)",
   "settings.images.quality.balanced": "Balanced",
   "settings.images.quality.high": "High",
-  "settings.images.quality.max": "Max"
+  "settings.images.quality.max": "Max",
+  "plugin.monitor.overview": "Overview",
+  "plugin.scanprint.section.devices": "Devices",
+  "net.notConnected": "Not connected",
+  "audio.muted": "Muted",
+  "bt.connected": "Connected",
+  "net.ethernet": "Ethernet",
+  "store.updatesCount.one": "{count} update ready",
+  "store.updatesCount.other": "{count} updates ready",
+  "store.upToDate": "Everything is up to date",
+  "store.notify.update": "Update",
+  "lite.theme.section.icons": "Icons",
+  "plugin.capture.insp.effects": "Effects"
 }

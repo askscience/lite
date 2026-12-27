@@ -616,5 +616,17 @@
   "settings.images.quality.fast": "Nopea (suositus)",
   "settings.images.quality.balanced": "Tasapainoinen",
   "settings.images.quality.high": "Korkea",
-  "settings.images.quality.max": "Maksimi"
+  "settings.images.quality.max": "Maksimi",
+  "plugin.monitor.overview": "Yleiskatsaus",
+  "plugin.scanprint.section.devices": "Laitteet",
+  "net.notConnected": "Ei yhteyttä",
+  "audio.muted": "Mykistetty",
+  "bt.connected": "Yhdistetty",
+  "net.ethernet": "Ethernet",
+  "store.updatesCount.one": "{count} päivitys valmiina",
+  "store.updatesCount.other": "{count} päivitystä valmiina",
+  "store.upToDate": "Kaikki on ajan tasalla",
+  "store.notify.update": "Päivitä",
+  "lite.theme.section.icons": "Kuvakkeet",
+  "plugin.capture.insp.effects": "Tehosteet"
 }

@@ -17,7 +17,7 @@ lite-clipboard [open|close|toggle|clear]
 
 ## Files and settings
 
-Settings > Desktop, Clipboard history: on or off, keep after logging out, size (`clipboard`, `clipboard_keep`, `clipboard_mb` in `settings.conf`). The history is in memory only, unless kept: then in `~/.local/state/lite/clipboard`, readable by the user only, not encrypted. 16 MB (4, 16 or 64) and 200 items; the oldest go first, pinned ones stay.
+Settings > Appearance, Clipboard history: on or off, keep after logging out, size (`clipboard`, `clipboard_keep`, `clipboard_mb` in `settings.conf`). The history is in memory only, unless kept: then in `~/.local/state/lite/clipboard`, readable by the user only, not encrypted. 16 MB (4, 16 or 64) and 200 items; the oldest go first, pinned ones stay.
 
 ## Messages
 

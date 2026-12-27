@@ -1,11 +1,11 @@
 # lite-settings
 
-Lite's settings, an ordinary window: the categories at the side, the chosen page beside them as cards of rows, and a search that finds any setting. Every change is saved at once.
+Lite's settings, an ordinary window: a strip of six pages in its top, an Overview of the computer, pages of cards in one or two columns, and a search that finds any setting. Every change is saved at once.
 
 Part of the Lite shell; it runs on its own and can be packaged on its own.
 
 ```sh
-lite-settings [open|close|toggle] [CATEGORY]         # appearance desktop display sound network sync assistant
+lite-settings [open|close|toggle] [CATEGORY]         # home appearance desktop display sound network sync assistant
                                                      # voice input keyboard language apps updates about
 lite-settings assistant|tools|voice|music|background # that page or setting
 lite-settings tailscale [PORT[:HTTPS_PORT][/PATH]]   # the Tailscale page, with Funnel for that port
@@ -17,8 +17,9 @@ lite-settings --models-daemon                        # song and speech model dow
 
 ## Use
 
-- Ctrl+F, or just type, to search. Up to 640 px wide the list and the page are one at a time; Esc goes back.
-- Pages: Appearance, Desktop (layout, window menu, dock, clipboard history, widgets), Mouse and touchpad, Keyboard, Display (brightness, screens, lock screen), Sound, Network ([Tailscale](../../docs/apps.md#tailscale)), Sync ([docs/sync.md](../../docs/sync.md)), Assistant ([docs/ai.md](../../docs/ai.md)) with its tools (MCP servers, [docs/mcp.md](../../docs/mcp.md#the-users-servers)), Voice ([docs/voice.md](../../docs/voice.md#settings)), Language, Default apps, Updates, About.
+- Ctrl+F, or just type, to search. The chips under a title go to that part of the page. The cards are in two columns where there is room, in one on a narrow window.
+- Pages: Overview (network, sound, screen, theme, assistant, updates and sync at a glance, with their switches); Appearance (themes, background, icons, effects, windows, dock, clipboard history, widgets); Devices (screens, brightness, lock screen, sound, mouse and touchpad, keyboard); Network (Wi-Fi, Bluetooth, [Tailscale](../../docs/apps.md#tailscale)), sync ([docs/sync.md](../../docs/sync.md)); Assistant ([docs/ai.md](../../docs/ai.md)), images, music, tools (MCP servers, [docs/mcp.md](../../docs/mcp.md#the-users-servers)) and voice ([docs/voice.md](../../docs/voice.md#settings)); System (updates, language, default apps, about).
+- The window takes its color from the wallpaper, as much as Appearance, Effects says.
 - On a touch screen a tap is a click and a finger held still and lifted is a right click.
 
 ## Files and settings

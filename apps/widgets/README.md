@@ -13,7 +13,7 @@ lite-widgets done        # leave edit mode
 
 ## Use
 
-- Also from the desktop's right-click menu and Settings > Desktop.
+- Also from the desktop's right-click menu and Settings > Appearance.
 - Drag a card to move it, drag its corner handle to resize, the cross removes it. A drop that does not fit is refused.
 - Add widgets: type to search, click or arrows and Enter to place. Esc closes the list, then leaves (as Done).
 - On a touch screen a tap is a click; hold a moment before dragging.

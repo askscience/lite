@@ -616,5 +616,17 @@
   "settings.images.quality.fast": "Snel (aanbevolen)",
   "settings.images.quality.balanced": "Gebalanceerd",
   "settings.images.quality.high": "Hoog",
-  "settings.images.quality.max": "Maximaal"
+  "settings.images.quality.max": "Maximaal",
+  "plugin.monitor.overview": "Overzicht",
+  "plugin.scanprint.section.devices": "Apparaten",
+  "net.notConnected": "Niet verbonden",
+  "audio.muted": "Gedempt",
+  "bt.connected": "Verbonden",
+  "net.ethernet": "Ethernet",
+  "store.updatesCount.one": "{count} update klaar",
+  "store.updatesCount.other": "{count} updates klaar",
+  "store.upToDate": "Alles is bijgewerkt",
+  "store.notify.update": "Bijwerken",
+  "lite.theme.section.icons": "Pictogrammen",
+  "plugin.capture.insp.effects": "Effecten"
 }

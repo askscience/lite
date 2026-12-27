@@ -106,7 +106,7 @@ The chips, the clock and the weather open their menus in lite-quick:
 under it. The launcher and power buttons send `toggle` to their apps. The
 button of the open panel or menu stays lit.
 
-The window's menus (LiteAura's `window_menu`, Settings > Desktop): in the menu
+The window's menus (LiteAura's `window_menu`, Settings > Appearance, Windows): in the menu
 bar (the default), the focused window's icon and name, then a title
 for each of its menus: File, Edit, View, Go, and an app's own. The name's menu
 holds what belongs to the app (its settings) and to the window (full screen,
@@ -124,7 +124,7 @@ sway. The name follows sway's `window` events on the connection the workspaces
 already use; a menu is built when it opens, and the desktop files are read the
 first time a name is needed.
 
-The bar also runs the tiles of Settings > Desktop
+The bar also runs the tiles of Settings > Appearance, Windows
 ([session.md](session.md#windows-and-tiling)): `lite-bar tiling on|off|toggle`.
 
 Nothing polls. The network chip follows the kernel (an rtnetlink socket and
@@ -323,7 +323,7 @@ The clipboard's history (Super+V): text, files and pictures, the newest first. T
 search, click or Enter to copy again; a pin keeps an item, the cross removes it, the
 bin removes all that is not pinned, the switch stops it and empties it.
 
-- In memory only, unless Settings (Desktop, Clipboard history) says to keep it after
+- In memory only, unless Settings (Appearance, Clipboard history) says to keep it after
   logging out: then in `~/.local/state/lite/clipboard`, a file per item, mode 0600,
   not encrypted. Turning that off, or the history off, deletes the files.
 - 16 MB in all by default (4, 16, 64) and 200 items. A copy larger than the limit is
@@ -412,7 +412,7 @@ Suspend, Log out, Restart, Shut down.
   machine) is not listed: the kernel's `/sys/power/state` and logind tell.
 - Up, Down and Enter work too.
 - Lock runs lite-lock ([lock.md](lock.md)), swaylock where it is missing or fails.
-- Suspend locks first, unless Settings (Display, Lock screen) says not to.
+- Suspend locks first, unless Settings (Devices, Lock screen) says not to.
 - Log out ends sway (`swaymsg exit`), so the login screen comes back.
 - Restart, Shut down and Suspend run `systemctl` where systemd runs; elsewhere
   `doas -n <prefix>/sbin/lite-powerctl` (else `sudo -n`): the doas rule of
@@ -424,11 +424,25 @@ lite-power [open|close|toggle]
 
 ## lite-settings
 
-Settings is an ordinary window (`app_id` `lite-settings`, the window menu) with the
-categories at the side, the page of the chosen one beside them and the search in the
-window's top. It is sober: no colour from the content.
+Settings is an ordinary window (`app_id` `lite-settings`, the window menu) with a strip of
+six pages in its top and the search beside it. It opens on the Overview: the computer's
+name (the one of Sync, else the host's) over the wallpaper, and a tile each for network,
+sound, screen, theme, assistant, updates and sync, with the switches one reaches for.
+Every other page has its title, a chip for each of its parts and their cards, in two
+columns from 700 px of room and in one below. The color is the wallpaper's.
 Closing the window keeps the process, so the next open is instant; the session
 starts it with no window.
+
+| Page | Categories |
+|---|---|
+| Overview | what is on now, and the way to the rest |
+| Appearance | Appearance, Desktop |
+| Devices | Display, Sound, Mouse & touchpad, Keyboard |
+| Network | Network, Sync |
+| Assistant | Assistant, Voice, Tools |
+| System | Updates, Language, Default apps, About |
+
+A category is the word of `lite-settings open` and of the search:
 
 | Category | What it holds |
 |---|---|
@@ -437,8 +451,8 @@ starts it with no window.
 | Mouse & touchpad | Of the devices there are: the touchpad's and the mouse's speed, scroll direction, tapping, typing guard, left hand |
 | Keyboard | The physical keyboard's layout, a second one, repeat delay and rate |
 | Display | Screen brightness (the backlight); for each screen its scale with the room it leaves, resolution, refresh rate, on or off, and a map to drag them into place when there are several ([session.md](session.md#screens)); Lock screen (when to lock, screens off, lock before sleep, music and notifications on it) |
-| Sound | Volume and mute (lite-sys mixer); Sound devices opens the quick menu's sound page |
-| Network | Wi-Fi and Bluetooth (links to the quick menu's pages), Remote: Tailscale and its public URL (below) |
+| Sound | Volume, mute and where the sound goes (lite-sys mixer); Sound devices opens the quick menu's sound page |
+| Network | Wi-Fi and Bluetooth (their switches; the rows open the quick menu's pages), Remote: Tailscale and its public URL (below) |
 | Sync | Settings, themes, AI services and the browser the same on one's computers ([sync.md](sync.md)): the switch, this computer's name, the computers, the servers and adding one, the recovery code, what to sync, handing over sign-ins, how they find each other, what other computers replaced |
 | Assistant | AI providers and models ([ai.md](ai.md)), and a row to Voice |
 | Voice | Lite's speech engines ([voice.md](voice.md#settings)) |
@@ -455,11 +469,13 @@ starts it with no window.
   every word of the query against category names and every setting's title,
   accents and case folded. A result opens its category, scrolls the setting
   into view and highlights it for a moment.
-- **Compact.** Up to 640 px the window is a pane stack: the category list
-  (with each category's description or current value), then the page with a
-  back button (Esc goes back).
-- **Quick menu duplicates.** Wi-Fi, Bluetooth and sound devices are links to
-  the quick menu (lite-quick) rather than a second copy.
+- **Compact.** Up to 640 px the strip shows its icons, the cards are in one column and the
+  search is a button.
+- **Off the window's thread.** Networks, sound devices, the hardware's names and the small
+  wallpapers are read by a thread, when the page that shows them opens; nothing is asked
+  again while the window rests.
+- **Quick menu.** Networks, Bluetooth devices and the sound's inputs are chosen in the quick
+  menu (lite-quick), not in a second copy.
 - **Language.** The choice is written to `~/.config/lite/language` (absent =
   Automatic); every app reads it at start (`LITE_LANG` still wins).
 

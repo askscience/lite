@@ -1,4 +1,4 @@
-//! The categories of the sidebar and the search index.
+//! The pages of the window's top, the categories they are made of and the search index.
 //!
 //! Every setting a page shows is in [`INDEX`] by the i18n key of its title,
 //! so the search finds it in any language and jumps to it: the page records
@@ -8,9 +8,11 @@
 use lite_core::text::fold;
 use lite_ui::i18n;
 
-/// A sidebar category.
+/// A category: a part of a page, or a page.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Cat {
+    /// The Overview.
+    Home,
     Appearance,
     Desktop,
     Display,
@@ -18,7 +20,7 @@ pub enum Cat {
     Network,
     Sync,
     Assistant,
-    /// The MCP servers: under Assistant, not in the sidebar.
+    /// The MCP servers: under Assistant, not in [`CATS`].
     Tools,
     Voice,
     /// The mouse and the touchpad.
@@ -30,14 +32,145 @@ pub enum Cat {
     About,
 }
 
+/// The categories with settings of their own, as the search and the launcher list them.
 pub const CATS: [Cat; 14] = [
     Cat::Appearance, Cat::Desktop, Cat::Display, Cat::Sound, Cat::Network, Cat::Sync, Cat::Assistant, Cat::Voice, Cat::Input, Cat::Keyboard, Cat::Language, Cat::Apps, Cat::Updates, Cat::About,
 ];
 
+/// A page of the strip in the window's top.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Group {
+    Home,
+    Look,
+    Devices,
+    Network,
+    Assistant,
+    System,
+}
+
+pub const GROUPS: [Group; 6] = [Group::Home, Group::Look, Group::Devices, Group::Network, Group::Assistant, Group::System];
+
+/// A part of a page that a chip under its title leads to: the name's key, the category it
+/// is in and the setting to bring into view.
+pub struct Section {
+    pub name: &'static str,
+    pub cat: Cat,
+    pub mark: &'static str,
+}
+
+const fn s(name: &'static str, cat: Cat, mark: &'static str) -> Section {
+    Section { name, cat, mark }
+}
+
+impl Group {
+    /// The category it opens on.
+    pub fn first(self) -> Cat {
+        match self {
+            Group::Home => Cat::Home,
+            Group::Look => Cat::Appearance,
+            Group::Devices => Cat::Display,
+            Group::Network => Cat::Network,
+            Group::Assistant => Cat::Assistant,
+            Group::System => Cat::Updates,
+        }
+    }
+
+    pub fn title(self) -> &'static str {
+        i18n::t(match self {
+            Group::Home => "plugin.monitor.overview",
+            Group::Look => "settings.section.appearance",
+            Group::Devices => "plugin.scanprint.section.devices",
+            Group::Network => "hud.network",
+            Group::Assistant => "settings.section.assistant",
+            Group::System => "lite.settings.about.system",
+        })
+    }
+
+    pub fn icon(self) -> &'static str {
+        match self {
+            Group::Home => "ui/home",
+            Group::Look => "ui/palette",
+            Group::Devices => "ui/monitor",
+            Group::Network => "ui/network",
+            Group::Assistant => "ui/brain",
+            Group::System => "ui/settings",
+        }
+    }
+
+    pub fn sections(self) -> &'static [Section] {
+        const LOOK: &[Section] = &[
+            s("settings.appearance.theme", Cat::Appearance, "settings.appearance.theme"),
+            s("settings.desktop.mode.windows", Cat::Desktop, "settings.desktop.layout"),
+            s("lite.settings.dock", Cat::Desktop, "lite.settings.show_dock"),
+            s("hud.clipboardHistory", Cat::Desktop, "hud.clipboardHistory"),
+            s("widgets.title", Cat::Desktop, "lite.settings.widgets_edit"),
+        ];
+        const DEVICES: &[Section] = &[
+            s("common.display", Cat::Display, "lite.settings.screens"),
+            s("hud.sound", Cat::Sound, "touchbar.volume"),
+            s("settings.section.pointer", Cat::Input, "settings.pointer.speed"),
+            s("settings.section.keyboard", Cat::Keyboard, "settings.keyboard.hwLayout"),
+            s("settings.lock.title", Cat::Display, "settings.lock.after"),
+        ];
+        const NETWORK: &[Section] = &[
+            s("net.wifi", Cat::Network, "net.wifi"),
+            s("settings.remote.ts.program", Cat::Network, "settings.remote.ts.program"),
+            s("lite.settings.section.sync", Cat::Sync, "lite.settings.sync.on"),
+        ];
+        const ASSISTANT: &[Section] = &[
+            s("settings.assistant.model", Cat::Assistant, "settings.assistant.enabled"),
+            s("settings.section.voice", Cat::Voice, "settings.voice.language"),
+            s("settings.section.images", Cat::Assistant, "settings.section.images"),
+            s("lite.settings.music.title", Cat::Assistant, "lite.settings.music.title"),
+            s("lite.settings.section.tools", Cat::Tools, "lite.settings.tools.add"),
+        ];
+        const SYSTEM: &[Section] = &[
+            s("plugins.tabUpdates", Cat::Updates, "lite.settings.updates_check"),
+            s("settings.voice.language", Cat::Language, "settings.system.interfaceLanguage"),
+            s("lite.settings.section.apps", Cat::Apps, "lite.settings.apps.web"),
+            s("plugins.about", Cat::About, "lite.settings.about.tier"),
+        ];
+        match self {
+            Group::Home => &[],
+            Group::Look => LOOK,
+            Group::Devices => DEVICES,
+            Group::Network => NETWORK,
+            Group::Assistant => ASSISTANT,
+            Group::System => SYSTEM,
+        }
+    }
+}
+
 impl Cat {
+    pub fn group(self) -> Group {
+        match self {
+            Cat::Home => Group::Home,
+            Cat::Appearance | Cat::Desktop => Group::Look,
+            Cat::Display | Cat::Sound | Cat::Input | Cat::Keyboard => Group::Devices,
+            Cat::Network | Cat::Sync => Group::Network,
+            Cat::Assistant | Cat::Voice | Cat::Tools => Group::Assistant,
+            Cat::Updates | Cat::Language | Cat::Apps | Cat::About => Group::System,
+        }
+    }
+
+    /// The categories that show together with this one, itself included.
+    pub fn page(self) -> &'static [Cat] {
+        match self {
+            Cat::Home => &[Cat::Home],
+            Cat::Appearance | Cat::Desktop => &[Cat::Appearance, Cat::Desktop],
+            Cat::Display | Cat::Sound | Cat::Input | Cat::Keyboard => &[Cat::Display, Cat::Sound, Cat::Input, Cat::Keyboard],
+            Cat::Network | Cat::Sync => &[Cat::Network, Cat::Sync],
+            Cat::Assistant => &[Cat::Assistant],
+            Cat::Voice => &[Cat::Voice],
+            Cat::Tools => &[Cat::Tools],
+            Cat::Updates | Cat::Language | Cat::Apps | Cat::About => &[Cat::Updates, Cat::Language, Cat::Apps, Cat::About],
+        }
+    }
+
     /// The word used on the command line and in messages (`lite-settings open sound`).
     pub fn id(self) -> &'static str {
         match self {
+            Cat::Home => "home",
             Cat::Appearance => "appearance",
             Cat::Desktop => "desktop",
             Cat::Input => "input",
@@ -57,21 +190,13 @@ impl Cat {
     }
 
     pub fn from_id(id: &str) -> Option<Cat> {
-        CATS.into_iter().chain([Cat::Tools]).find(|c| c.id() == id.trim())
-    }
-
-    /// The sidebar's category this page belongs to.
-    pub fn shown_as(self) -> Cat {
-        if self == Cat::Tools {
-            Cat::Assistant
-        } else {
-            self
-        }
+        CATS.into_iter().chain([Cat::Home, Cat::Tools]).find(|c| c.id() == id.trim())
     }
 
     /// Its icon in the icon library.
     pub fn icon(self) -> &'static str {
         match self {
+            Cat::Home => "ui/home",
             Cat::Appearance => "ui/palette",
             Cat::Desktop => "ui/window",
             Cat::Input => "ui/mouse",
@@ -93,6 +218,7 @@ impl Cat {
     /// The i18n key of its name (LiteAura's where it has one).
     pub fn title_key(self) -> &'static str {
         match self {
+            Cat::Home => "plugin.monitor.overview",
             Cat::Appearance => "settings.section.appearance",
             Cat::Desktop => "settings.section.desktop",
             Cat::Input => "settings.section.pointer",
@@ -113,6 +239,7 @@ impl Cat {
 
     pub fn desc_key(self) -> &'static str {
         match self {
+            Cat::Home => "lite.settings.section.about.desc",
             Cat::Appearance => "settings.section.appearance.desc",
             Cat::Desktop => "lite.settings.section.desktop.desc",
             Cat::Input => "settings.section.pointer.desc",
@@ -322,7 +449,7 @@ mod tests {
     fn every_key_has_a_message() {
         load();
         let en: serde_json::Value = serde_json::from_str(include_str!("../i18n/en.json")).unwrap();
-        for c in CATS.into_iter().chain([Cat::Tools]) {
+        for c in CATS.into_iter().chain([Cat::Home, Cat::Tools]) {
             assert!(en.get(c.title_key()).is_some(), "{}", c.title_key());
             assert!(en.get(c.desc_key()).is_some(), "{}", c.desc_key());
             assert_eq!(Cat::from_id(c.id()), Some(c));
@@ -341,6 +468,7 @@ mod tests {
         let en = en.as_object().unwrap();
         let sources = [
             include_str!("main.rs"),
+            include_str!("home.rs"),
             include_str!("defaults.rs"),
             include_str!("pages.rs"),
             include_str!("sync.rs"),
@@ -400,6 +528,23 @@ mod tests {
         assert_eq!(text.lines().count(), CATS.len() + INDEX.len());
         assert!(text.lines().all(|l| l.split('\t').count() == 5), "{text}");
         assert!(text.contains("desktop\tlite.settings.show_dock\t"));
+    }
+
+    #[test]
+    fn every_category_is_on_a_page_and_every_chip_leads_somewhere() {
+        let en: serde_json::Value = serde_json::from_str(include_str!("../i18n/en.json")).unwrap();
+        for c in CATS.into_iter().chain([Cat::Home, Cat::Tools]) {
+            assert!(c.page().contains(&c) && c.page().iter().all(|o| o.group() == c.group()), "{c:?}");
+            assert!(GROUPS.contains(&c.group()));
+        }
+        for g in GROUPS {
+            assert_eq!(g.first().group(), g);
+            for s in g.sections() {
+                assert_eq!(s.cat.group(), g, "{}", s.name);
+                assert!(en.get(s.name).is_some(), "{}", s.name);
+                assert!(INDEX.iter().any(|e| e.key == s.mark && e.cat == s.cat), "{}", s.mark);
+            }
+        }
     }
 
     #[test]

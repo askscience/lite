@@ -620,5 +620,17 @@
   "settings.images.quality.fast": "Greitas (rekomenduojama)",
   "settings.images.quality.balanced": "Subalansuota",
   "settings.images.quality.high": "Aukšta",
-  "settings.images.quality.max": "Maksimali"
+  "settings.images.quality.max": "Maksimali",
+  "plugin.monitor.overview": "Apžvalga",
+  "plugin.scanprint.section.devices": "Įrenginiai",
+  "net.notConnected": "Neprisijungta",
+  "audio.muted": "Nutildyta",
+  "bt.connected": "Prisijungta",
+  "net.ethernet": "Ethernet",
+  "store.updatesCount.one": "{count} naujinys paruoštas",
+  "store.updatesCount.other": "{count} naujiniai paruošti",
+  "store.upToDate": "Viskas atnaujinta",
+  "store.notify.update": "Atnaujinti",
+  "lite.theme.section.icons": "Piktogramos",
+  "plugin.capture.insp.effects": "Efektai"
 }
