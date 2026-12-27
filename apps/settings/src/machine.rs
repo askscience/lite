@@ -72,6 +72,15 @@ impl Machine {
         self.papers.iter().find(|p| p.0 == k).map(|p| &p.1)
     }
 
+    /// The output in use is at `volume` now: what was read before is old.
+    pub fn heard(&mut self, volume: u32, muted: bool) {
+        let Some(s) = self.sound.as_mut() else { return };
+        let id = s.current(mixer::Target::Sink).map(|n| n.id.clone());
+        if let Some(n) = s.sinks.iter_mut().find(|n| Some(&n.id) == id.as_ref()) {
+            (n.volume, n.muted) = (volume, muted);
+        }
+    }
+
     pub fn fd(&self) -> Option<BorrowedFd<'_>> {
         self.worker.as_ref().map(|w| w.2.as_fd())
     }

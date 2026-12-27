@@ -1442,6 +1442,7 @@ impl SettingsApp {
                 *muted = !*muted;
                 let on = *muted;
                 self.v.machine.ask(Ask::Mute(on));
+                self.v.machine.heard((self.v.rd.volume.map_or(0.0, |v| v.0) * 100.0).round() as u32, on);
                 self.v.sync_switches(true);
                 return self.mark(cx);
             }
@@ -1500,6 +1501,7 @@ impl SettingsApp {
             Slider::Opacity => set_theme_key("style.window_opacity", Value::from(((0.5 + v * 0.5) * 20.0).round() / 20.0)),
             Slider::Volume => {
                 self.v.machine.ask(Ask::Volume((v * 100.0).round() as u32));
+                self.v.machine.heard((v * 100.0).round() as u32, false);
                 // Moving it takes the silence away, as the menu of the bar does.
                 self.v.rd.volume = Some((v, false));
                 self.v.sync_switches(true);
