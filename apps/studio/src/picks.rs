@@ -32,8 +32,8 @@ pub enum To {
     /// After what is selected; with nothing selected notes go where they were, clips
     /// at the playhead.
     After,
-    /// On the selected clip: from a step on, or where they were.
-    Notes(Option<u32>),
+    /// On the selected clip: from a place on, in steps, or where they were.
+    Notes(Option<f64>),
     Clips { beat: f64, track: usize },
 }
 
@@ -49,8 +49,8 @@ pub struct Drawn {
     add: bool,
     clips: Vec<u32>,
     notes: Vec<usize>,
-    /// The step and pitch that take a note when it was only a click.
-    empty: Option<(u32, i32)>,
+    /// The place and row that take a note when it was only a click.
+    empty: Option<(f64, i32)>,
 }
 
 impl Studio {
@@ -131,7 +131,7 @@ impl Studio {
     /* ── the rectangle ── */
 
     /// Begins on empty ground. `empty`: where a plain click writes a note.
-    pub fn press_marquee(&mut self, cx: &mut Cx<Self>, v: V, at: (f32, f32), empty: Option<(u32, i32)>) {
+    pub fn press_marquee(&mut self, cx: &mut Cx<Self>, v: V, at: (f32, f32), empty: Option<(f64, i32)>) {
         let (ctrl, shift) = cx.modifiers();
         let add = ctrl || shift;
         let (lx, ly) = self.view(v).local(Zone::Main, at.0, at.1);
@@ -283,7 +283,7 @@ impl Studio {
     }
 
     /// The arrows: a step, a pitch.
-    pub fn nudge_notes(&mut self, cx: &mut Cx<Self>, by: (i32, i32)) {
+    pub fn nudge_notes(&mut self, cx: &mut Cx<Self>, by: (f64, i32)) {
         let (which, steps, os) = (self.picked_notes(), self.pattern().map_or(16, |p| p.steps), self.octave_steps());
         let Some(v) = self.voice() else { return };
         let before: Vec<_> = which.iter().map(|i| (*i, v.notes[*i].clone())).collect();
@@ -293,8 +293,9 @@ impl Studio {
         });
         self.changed(cx);
         if by.1 != 0 {
-            let pitch = self.note.and_then(|i| self.voice()?.notes.get(i)).map(|n| n.degree + os * n.octave);
-            self.hear(pitch, 0);
+            if let Some(row) = self.note.and_then(|i| self.voice().and_then(|v| Some(self.pitch_of(v, v.notes.get(i)?)))) {
+                self.hear_row(row);
+            }
         }
     }
 
@@ -385,16 +386,16 @@ impl Studio {
         }
     }
 
-    /// The step after the selected notes.
-    fn notes_end(&self) -> Option<u32> {
+    /// Where the selected notes end, in steps.
+    fn notes_end(&self) -> Option<f64> {
         let v = self.voice()?;
-        self.picked_notes().iter().map(|i| v.notes[*i].step + v.notes[*i].length.max(1)).max()
+        self.picked_notes().iter().map(|i| v.notes[*i].at() + v.notes[*i].steps()).max_by(f64::total_cmp)
     }
 
-    fn put_notes(&mut self, cx: &mut Cx<Self>, notes: &[pick::CopiedNote], at: Option<u32>) {
-        let voice = self.voice;
+    fn put_notes(&mut self, cx: &mut Cx<Self>, notes: &[pick::CopiedNote], at: Option<f64>) {
+        let (voice, unit) = (self.voice, self.unit());
         let mut new = Vec::new();
-        self.with_pattern(|p| new = pick::paste_notes(p, voice, notes, at, LONGEST));
+        self.with_pattern(|p| new = pick::paste_notes(p, voice, notes, at, unit, LONGEST));
         self.note = None;
         if self.is_roll() && !new.is_empty() {
             self.pick_notes(cx, new);

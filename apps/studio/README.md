@@ -51,12 +51,15 @@ pane stack.
   freeze; on the master a filter, tape stop, riser and crossfader; two effects
   on one XY pad; Drop brings everything back on the next bar. What launches
   wait for is chosen here. These are played, not saved in the project.
-- **Editor**: a step grid for drums (drag paints), a piano roll for the rest,
-  in seven tunings; Euclidean fills, swing, 16 pads for a drum
-  kit, each with its own knobs, effects, level and pan under Devices. A rectangle
-  dragged from an empty place selects notes, Alt+drag draws one, the arrows move the
-  selected ones (Shift: an octave). Copy and Paste of the right-click menu also work
-  between clips and instruments: copy the notes of one, paste them in another.
+- **Editor**: notes on a grid from 1/4 to 1/64, triplets included, chosen beside the
+  number of steps. Clicks, drags, lengths, arrows and Q follow it; notes already
+  written stay where they are. Melodies have a row for each pitch, in seven tunings;
+  a drum kit one for each of its 16 pads, a drum alone in its clip a single one. A clip
+  with several drums has a step grid with a row for each (drag paints). Euclidean
+  fills, swing. Each pad has its own knobs, effects, level and pan under Devices. A
+  rectangle dragged from an empty place selects notes, Alt+drag draws one, the arrows
+  move the selected ones (Shift: an octave). Copy and Paste of the right-click menu also
+  work between clips and instruments: copy the notes of one, paste them in another.
 - **Devices**: every parameter of the voice, its effects, the pattern bus and
   macros. Note effects (arpeggiator, chords, scale, strum, note echo...) are added
   under the sound's effects: the arpeggiator's steps and a chord's own notes are drawn

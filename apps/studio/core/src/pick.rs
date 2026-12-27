@@ -51,35 +51,41 @@ impl Copied {
 /// The key of a hit of a single drum, which has no pitch.
 const DRUM_KEY: i32 = 60;
 
-fn one_drum(v: &VoiceConfig) -> bool {
-    v.kind != "drumkit" && v.kind != "grid" && !edit::is_melodic(&v.kind)
+/// The pitches a note may have: a kit's are its pads, a drum has one.
+fn reach(v: &VoiceConfig) -> (i32, i32) {
+    match v.kind.as_str() {
+        "drumkit" => (0, 15),
+        _ if edit::is_one_drum(v) => (0, 0),
+        _ => (DEG_LO, DEG_HI),
+    }
 }
 
 /// The notes of a voice, those of `which` or all.
 pub fn copy_notes(p: &TrackConfig, voice: usize, which: Option<&[usize]>) -> Vec<CopiedNote> {
     let Some(v) = p.voices.get(voice) else { return Vec::new() };
-    if one_drum(v) {
-        return rhythm_hits(&v.rhythm, p.steps).into_iter().map(|s| CopiedNote { at: s as f64, length: 1.0, key: DRUM_KEY, velocity: None }).collect();
-    }
     let mut v = v.clone();
     edit::own_notes(&mut v, p.steps);
     let os = octave_steps(&p.tuning);
-    let key = |n: &NoteOverride| if v.kind == "drumkit" { PAD_KEY as i32 + n.degree.rem_euclid(16) } else { 69 + n.degree + os * n.octave };
+    let key = |n: &NoteOverride| match v.kind.as_str() {
+        "drumkit" => PAD_KEY as i32 + n.degree.rem_euclid(16),
+        _ if edit::is_one_drum(&v) => DRUM_KEY,
+        _ => 69 + n.degree + os * n.octave,
+    };
     let picked = v.notes.iter().enumerate().filter(|(i, _)| which.is_none_or(|w| w.contains(i)));
-    picked.map(|(_, n)| CopiedNote { at: n.step as f64 + n.nudge, length: n.exact.unwrap_or(n.length.max(1) as f64), key: key(n), velocity: n.velocity }).collect()
+    picked.map(|(_, n)| CopiedNote { at: n.at(), length: n.steps(), key: key(n), velocity: n.velocity }).collect()
 }
 
-/// Writes copied notes on a voice, whatever it is: the first one on step `at`, or all of
-/// them where they were. The pattern grows for them up to `most` steps; what is past that
+/// Writes copied notes on a voice, whatever it is: the first one at `at`, on a grid of
+/// `unit` steps, or all of them where they were. The pattern grows for them up to `most` steps; what is past that
 /// is left out. Their places in the voice.
-pub fn paste_notes(p: &mut TrackConfig, voice: usize, notes: &[CopiedNote], at: Option<u32>, most: u32) -> Vec<usize> {
+pub fn paste_notes(p: &mut TrackConfig, voice: usize, notes: &[CopiedNote], at: Option<f64>, unit: f64, most: u32) -> Vec<usize> {
     let first = notes.iter().map(|n| n.at).fold(f64::INFINITY, f64::min);
     if !first.is_finite() || p.voices.len() <= voice {
         return Vec::new();
     }
     // What is off the grid stays off it.
-    let by = at.map_or(0.0, |s| s as f64 - first.round());
-    let last = notes.iter().map(|n| (n.at + by).round() + 1.0).fold(0.0, f64::max);
+    let by = at.map_or(0.0, |s| s - (first / unit).round() * unit);
+    let last = notes.iter().map(|n| (n.at + by + 0.01).floor() + 1.0).fold(0.0, f64::max);
     while (p.steps as f64) < last && p.steps * 2 <= most {
         // Longer, with what it played where it was.
         let steps = p.steps;
@@ -92,18 +98,14 @@ pub fn paste_notes(p: &mut TrackConfig, voice: usize, notes: &[CopiedNote], at: 
     }
     let (steps, os) = (p.steps, octave_steps(&p.tuning));
     let v = &mut p.voices[voice];
-    let here = notes.iter().map(|n| (n.at + by, n)).filter(|(t, _)| *t > -0.5 && t.round() < steps as f64);
-    if one_drum(v) {
-        let mut c = cells(&v.rhythm, steps);
-        here.for_each(|(t, _)| c[t.max(0.0).round() as usize] = true);
-        v.rhythm = cells_to_rhythm(&c);
-        return Vec::new();
-    }
+    let here = notes.iter().map(|n| (n.at + by, n)).filter(|(t, _)| *t > -0.5 && t + 0.01 < steps as f64);
     edit::own_notes(v, steps);
     let from = v.notes.len();
     for (t, n) in here {
         let (degree, octave) = if v.kind == "drumkit" {
             ((n.key - PAD_KEY as i32).rem_euclid(16), 0)
+        } else if edit::is_one_drum(v) {
+            (v.degree, v.octave)
         } else {
             // Out of the editor's reach: by octaves until it is in.
             let mut d = n.key - 69;
@@ -115,9 +117,9 @@ pub fn paste_notes(p: &mut TrackConfig, voice: usize, notes: &[CopiedNote], at: 
             }
             (d.rem_euclid(os), d.div_euclid(os))
         };
-        let o = NoteOverride { velocity: n.velocity, ..NoteOverride::played(t, n.length, degree, octave, 0.5) };
+        let o = NoteOverride { degree, octave, velocity: n.velocity, ..NoteOverride::default() }.placed(t, n.length);
         // Pasted on itself it does not sound twice.
-        if !v.notes.contains(&o) {
+        if !v.notes.iter().any(|m| (m.degree, m.octave) == (degree, octave) && (m.at() - o.at()).abs() < 0.01) {
             v.notes.push(o);
         }
     }
@@ -126,29 +128,48 @@ pub fn paste_notes(p: &mut TrackConfig, voice: usize, notes: &[CopiedNote], at: 
 }
 
 /// Moves notes from where they were (`before`) by steps and by pitch, together: they stop
-/// when the first of them is at an edge.
-pub fn move_notes(v: &mut VoiceConfig, before: &[(usize, NoteOverride)], by: (i32, i32), steps: u32, os: i32) {
-    let min = before.iter().map(|(_, n)| n.step as i32).min().unwrap_or(0);
-    let max = before.iter().map(|(_, n)| (n.step + n.length.max(1)) as i32).max().unwrap_or(0);
-    let pitch = |n: &NoteOverride| n.degree + os * n.octave;
+/// when the first of them is at an edge. Up is the pad before, as they are drawn.
+pub fn move_notes(v: &mut VoiceConfig, before: &[(usize, NoteOverride)], by: (f64, i32), steps: u32, os: i32) {
+    let kit = v.kind == "drumkit";
+    let min = before.iter().map(|(_, n)| n.at()).fold(f64::INFINITY, f64::min);
+    let max = before.iter().map(|(_, n)| n.at() + n.steps()).fold(0.0, f64::max);
+    let pitch = |n: &NoteOverride| if kit { n.degree.rem_euclid(16) } else { n.degree + os * n.octave };
     let (lo, hi) = (before.iter().map(|(_, n)| pitch(n)).min().unwrap_or(0), before.iter().map(|(_, n)| pitch(n)).max().unwrap_or(0));
-    let dx = by.0.min((steps as i32 - max).max(0)).max(-min);
-    let dy = by.1.min((DEG_HI - hi).max(0)).max((DEG_LO - lo).min(0));
+    let (from, to) = if edit::is_one_drum(v) { (lo, hi) } else { reach(v) };
+    let dx = by.0.min((steps as f64 - max).max(0.0)).max(-min);
+    let dy = if kit { -by.1 } else { by.1 }.min((to - hi).max(0)).max((from - lo).min(0));
     for (i, was) in before {
         if let Some(n) = v.notes.get_mut(*i) {
-            *n = NoteOverride { step: (was.step as i32 + dx) as u32, degree: was.degree + dy, ..was.clone() };
+            *n = NoteOverride { degree: if kit { pitch(was) } else { was.degree } + dy, ..was.clone() };
+            if dx != 0.0 {
+                *n = n.placed(was.at() + dx, was.steps());
+            }
         }
     }
 }
 
-/// Makes notes longer or shorter together, from what they were.
-pub fn stretch_notes(v: &mut VoiceConfig, before: &[(usize, NoteOverride)], by: i32, steps: u32) {
+/// Makes notes longer or shorter together, from what they were, down to `least`.
+pub fn stretch_notes(v: &mut VoiceConfig, before: &[(usize, NoteOverride)], by: f64, least: f64, steps: u32) {
     for (i, was) in before {
         if let Some(n) = v.notes.get_mut(*i) {
-            n.length = (was.length.max(1) as i32 + by).clamp(1, (steps as i32 - was.step as i32).max(1)) as u32;
-            n.exact = if by == 0 { was.exact } else { None };
+            let most = (steps as f64 - was.at()).max(0.05);
+            let long = (was.steps() + by).max(least.min(was.steps())).min(most);
+            *n = if by == 0.0 { was.clone() } else { was.placed(was.at(), long) };
         }
     }
+}
+
+/// A note is not on a grid of `unit` steps.
+pub fn is_off(n: &NoteOverride, unit: f64) -> bool {
+    let off = |x: f64| (x / unit - (x / unit).round()).abs() * unit > 0.004;
+    off(n.at()) || off(n.steps())
+}
+
+/// Puts a note on a grid of `unit` steps, inside the pattern.
+pub fn snap_note(n: &NoteOverride, unit: f64, steps: u32) -> NoteOverride {
+    let on = |x: f64| (x / unit).round() * unit;
+    let last = ((steps as f64 / unit - 0.01).ceil() - 1.0).max(0.0) * unit;
+    n.placed(on(n.at()).min(last), on(n.steps()).max(unit))
 }
 
 pub fn delete_notes(v: &mut VoiceConfig, which: &[usize], steps: u32) {
@@ -308,26 +329,26 @@ mod tests {
         // Another octave of the voice does not change what sounds.
         let mut to = melody(&[]);
         to.voices[0].octave = -2;
-        let new = paste_notes(&mut to, 0, &all, None, 64);
+        let new = paste_notes(&mut to, 0, &all, None, 1.0, 64);
         assert_eq!((new.len(), copy_notes(&to, 0, Some(&new))), (3, all.clone()));
         // Again in the same place: nothing doubles.
-        assert!(paste_notes(&mut to, 0, &all, None, 64).is_empty());
+        assert!(paste_notes(&mut to, 0, &all, None, 1.0, 64).is_empty());
         // From a step on, longer when it has to be.
-        paste_notes(&mut to, 0, &all, Some(14), 64);
+        paste_notes(&mut to, 0, &all, Some(14.0), 1.0, 64);
         assert_eq!((to.steps, to.voices[0].notes.last().unwrap().step), (32, 18));
         // A drum hears only when; a kit takes the pads by key.
         let mut drum = edit::simple_pattern("kick");
         edit::clear(&mut drum.voices[0], 16);
         drum.steps = 16;
-        paste_notes(&mut drum, 0, &all, None, 64);
-        assert_eq!(rhythm_hits(&drum.voices[0].rhythm, 16), [4, 6, 8]);
+        paste_notes(&mut drum, 0, &all, None, 1.0, 64);
+        assert_eq!(edit::starts(&drum.voices[0], 16), [4.0, 6.0, 8.0]);
         let mut kit = TrackConfig { voices: vec![edit::voice("drumkit", "")], ..TrackConfig::default() };
         kit.voices[0].notes = vec![NoteOverride { step: 0, degree: 3, ..NoteOverride::default() }];
         let pads = copy_notes(&kit, 0, None);
         assert_eq!(pads[0].key, 39);
         let mut other = kit.clone();
         other.voices[0].notes.clear();
-        paste_notes(&mut other, 0, &pads, Some(5), 64);
+        paste_notes(&mut other, 0, &pads, Some(5.0), 1.0, 64);
         assert_eq!((other.voices[0].notes[0].degree, other.voices[0].notes[0].step), (3, 5));
     }
 
@@ -335,14 +356,34 @@ mod tests {
     fn notes_move_together_and_stop_together() {
         let mut v = melody(&[(2, 0), (12, 40)]).voices.remove(0);
         let was: Vec<_> = v.notes.iter().cloned().enumerate().collect();
-        move_notes(&mut v, &was, (9, 20), 16, 12);
+        move_notes(&mut v, &was, (9.0, 20), 16, 12);
         assert_eq!(v.notes.iter().map(|n| (n.step, n.degree)).collect::<Vec<_>>(), [(4, 8), (14, 48)]);
-        move_notes(&mut v, &was, (-9, 0), 16, 12);
+        move_notes(&mut v, &was, (-9.0, 0), 16, 12);
         assert_eq!(v.notes[1].step, 10);
-        stretch_notes(&mut v, &was, 1, 16);
+        stretch_notes(&mut v, &was, 1.0, 1.0, 16);
         assert_eq!(v.notes[0].length, 3);
         delete_notes(&mut v, &[0], 16);
         assert_eq!((v.notes.len(), v.notes[0].degree), (1, 40));
+    }
+
+    #[test]
+    fn notes_on_a_grid_of_64ths() {
+        let mut v = melody(&[(2, 0), (12, 0)]).voices.remove(0);
+        let was: Vec<_> = v.notes.iter().cloned().enumerate().collect();
+        move_notes(&mut v, &was, (0.25, 0), 16, 12);
+        assert_eq!(v.notes.iter().map(|n| (n.at(), n.steps())).collect::<Vec<_>>(), [(2.25, 2.0), (12.25, 2.0)]);
+        stretch_notes(&mut v, &was, -9.0, 0.25, 16);
+        assert_eq!((v.notes[0].steps(), v.notes[0].at()), (0.25, 2.0));
+        assert!(is_off(&v.notes[0], 1.0) && !is_off(&v.notes[0], 0.25));
+        assert_eq!(snap_note(&was[0].1.placed(15.8, 0.3), 1.0, 16), was[0].1.placed(15.0, 1.0));
+        // A kit's pads: up is the pad before, and there are sixteen.
+        let mut kit = edit::voice("drumkit", "");
+        kit.notes = vec![NoteOverride { degree: 3, ..NoteOverride::default() }.placed(1.0 / 3.0, 1.0 / 3.0)];
+        let was: Vec<_> = kit.notes.iter().cloned().enumerate().collect();
+        move_notes(&mut kit, &was, (0.0, 1), 16, 12);
+        assert_eq!(kit.notes[0].degree, 2);
+        move_notes(&mut kit, &was, (0.0, -40), 16, 12);
+        assert_eq!((kit.notes[0].degree, kit.notes[0].at()), (15, 1.0 / 3.0));
     }
 
     #[test]

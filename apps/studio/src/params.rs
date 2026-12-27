@@ -89,6 +89,21 @@ pub const MY_SYNTH: &[ParamDef] = &[
 const WAVES: [&str; 4] = ["sine", "triangle", "saw", "square"];
 const SWINGS: [(f64, &str); 4] = [(0.0, "straight"), (0.34, "light"), (0.67, "medium"), (1.0, "triplet")];
 const STEPS: [u32; 4] = [8, 16, 32, 64];
+/// The editor's grids, a cell in steps (sixteenths); T: three in the time of two.
+pub const GRIDS: [(f64, &str); 10] = [
+    (4.0, "1/4"),
+    (8.0 / 3.0, "1/4 T"),
+    (2.0, "1/8"),
+    (4.0 / 3.0, "1/8 T"),
+    (1.0, "1/16"),
+    (2.0 / 3.0, "1/16 T"),
+    (0.5, "1/32"),
+    (1.0 / 3.0, "1/32 T"),
+    (0.25, "1/64"),
+    (1.0 / 6.0, "1/64 T"),
+];
+/// The one it opens with: sixteenths.
+pub const GRID: usize = 4;
 const SYNCS: [(f64, &str); 7] = [(0.25, "1/16"), (0.5, "1/8"), (0.75, "1/8 \u{b7}"), (1.0, "1/4"), (1.5, "1/4 \u{b7}"), (2.0, "1/2"), (0.333, "1/8 T")];
 const TARGETS: [i32; 4] = [0, -14, -11, -9];
 
@@ -574,6 +589,7 @@ impl Studio {
         let effects = || fx::EFFECT_KINDS.iter().map(|k| fx::label(k).to_string()).collect::<Vec<_>>();
         let midi = || voices::MIDI_FX_KINDS.iter().map(|k| crate::notes_fx::label(k)).collect::<Vec<_>>();
         match s {
+            S::Grid => GRIDS.iter().map(|g| g.1.to_string()).collect(),
             S::Steps => STEPS.iter().map(|n| i18n::tp("plugin.studio.editor.steps", *n as i64, &[("count", &n.to_string())])).collect(),
             S::Tuning => TUNINGS.iter().map(|t| tuning_label(t)).collect(),
             S::Swing => SWINGS.iter().map(|(_, k)| i18n::tn("plugin.studio.swing", k).to_string()).collect(),
@@ -617,6 +633,7 @@ impl Studio {
         let p = self.pattern();
         let near = |v: f64, of: &[(f64, &str)]| of.iter().position(|x| (x.0 - v).abs() < 0.01);
         match s {
+            S::Grid => Some(self.grid_at),
             S::Steps => p.and_then(|p| STEPS.iter().position(|n| *n == p.steps)),
             S::Tuning => p.and_then(|p| TUNINGS.iter().position(|t| *t == p.tuning)),
             S::Swing => p.and_then(|p| near(p.swing, &SWINGS)),
@@ -713,6 +730,11 @@ impl Studio {
             S::Export => {
                 let Some(f) = Format::here().get(i).copied() else { return false };
                 self.format = f;
+                return false;
+            }
+            S::Grid => {
+                self.grid_at = i.min(GRIDS.len() - 1);
+                self.hover_cell = None;
                 return false;
             }
             S::Steps => {
@@ -904,7 +926,7 @@ impl Studio {
 
     /// A choice that changes the project, not a tool's setting.
     pub fn is_project_choice(s: S) -> bool {
-        !matches!(s, S::Hits | S::Rotation | S::GateRate(_) | S::Quant | S::RiserBars | S::MyWave(_) | S::MyFilter | S::MyMidiKind(_) | S::AddMyMidi | S::AddMyFx) && !matches!(s, S::Named(p) if !Studio::is_project(p))
+        !matches!(s, S::Grid | S::Hits | S::Rotation | S::GateRate(_) | S::Quant | S::RiserBars | S::MyWave(_) | S::MyFilter | S::MyMidiKind(_) | S::AddMyMidi | S::AddMyFx) && !matches!(s, S::Named(p) if !Studio::is_project(p))
     }
 }
 

@@ -4,7 +4,7 @@
 
 use lite_studio_core::dsp::sample;
 use lite_studio_core::edit::{self, kind_label};
-use lite_studio_core::engine::BUS;
+use lite_studio_core::engine::{NoteOverride, VoiceConfig, BUS};
 use lite_studio_core::voices::{self, ParamDef};
 use lite_studio_core::{fx, grid, mods, plug, store};
 use lite_ui::button::{ButtonKind, ICON, KEY_SMALL};
@@ -35,6 +35,8 @@ pub const CELL_W: f32 = 128.0;
 pub const CELL_H: f32 = 44.0;
 /// The strip over the detail panel.
 pub const STRIP_H: f32 = 36.0;
+/// A row of hits.
+const HIT_H: f32 = 30.0;
 const BROWSER_W: f32 = 320.0;
 pub const ROW_H: f32 = 44.0;
 /// A module on the patch canvas.
@@ -52,7 +54,7 @@ fn body_icon(b: Body) -> (&'static str, &'static str) {
         Body::Launcher => ("ui/launcher", "plugin.studio.toolbar.launcherLabel"),
         Body::Split => ("ui/layers", "plugin.studio.toolbar.splitLabel"),
         Body::SynthMe => ("ui/synthme", "plugin.studio.toolbar.synthmeLabel"),
-        Body::WaveMe => ("ui/grid", "plugin.studio.toolbar.gridLabel"),
+        Body::WaveMe => ("ui/waveme", "plugin.studio.toolbar.gridLabel"),
     }
 }
 
@@ -808,7 +810,7 @@ impl Studio {
         x += 34.0;
         b.field((x, 4.0, 116.0, 28.0), F::Clip, p.title.clone(), t("plugin.studio.editor.clipName"), 13.0);
         x += 122.0;
-        for (s, w) in [(S::Steps, 100.0), (S::Tuning, 88.0), (S::Swing, 118.0)] {
+        for (s, w) in [(S::Steps, 100.0), (S::Grid, 78.0), (S::Tuning, 88.0), (S::Swing, 118.0)] {
             b.select((x, 4.0, w, 28.0), s, self.select_label(s));
             x += w + 6.0;
         }
@@ -872,18 +874,34 @@ impl Studio {
         self.views[V::Detail as usize].set(area, (0.0, 0.0), (area.2, 100.0), b.items);
     }
 
-    /// The step grid's geometry: a row per voice, or per pad.
+    /// A cell of the editor's grid, in steps.
+    pub fn unit(&self) -> f64 {
+        crate::params::GRIDS[self.grid_at].0
+    }
+
+    /// The width of a step: the steps take the room there is, within reason, and more
+    /// when their parts would be too thin to click.
+    pub fn step_w(&self) -> f32 {
+        let steps = self.pattern().map_or(16, |p| p.steps) as f32;
+        let (least, most) = if self.is_roll() && !self.is_hits() { (22.0, 56.0) } else { (26.0, 44.0) };
+        let w = self.view(V::Detail).area.2 - self.notes_head();
+        (w / steps).floor().clamp(least, most).max((12.0 / self.unit() as f32).ceil())
+    }
+
+    /// The step grid's geometry: a row per voice.
     pub fn grid(&self) -> StepGrid {
         let p = self.pattern();
-        let steps = p.map_or(16, |p| p.steps as usize);
-        let rows = match self.voice() {
-            Some(v) if v.kind == "drumkit" => 16,
-            _ => p.map_or(0, |p| p.voices.len()),
-        };
-        // The cells take the width there is, within reason.
-        let w = self.view(V::Detail).area.2 - self.steps_head();
-        let cell = (w / steps as f32).floor().clamp(26.0, 44.0);
-        StepGrid { steps, rows, cell: (cell, 30.0) }
+        let cells = (p.map_or(16.0, |p| p.steps as f64) / self.unit() - 0.01).ceil() as usize;
+        StepGrid { steps: cells, rows: p.map_or(0, |p| p.voices.len()), cell: (self.step_w() * self.unit() as f32, HIT_H) }
+    }
+
+    /// What is beside the notes: names of drums, or keys.
+    fn notes_head(&self) -> f32 {
+        if self.is_roll() && !self.is_hits() {
+            pianoroll::KEYS_W
+        } else {
+            self.steps_head()
+        }
     }
 
     fn steps_head(&self) -> f32 {
@@ -894,15 +912,54 @@ impl Studio {
         }
     }
 
+    /// In steps: the notes of a melody by pitch, those of a kit by pad (the first one on
+    /// top), those of one drum in a row.
     pub fn roll(&self) -> PianoRoll {
         let steps = self.pattern().map_or(16, |p| p.steps as usize);
-        let w = self.view(V::Detail).area.2 - pianoroll::KEYS_W;
-        PianoRoll { steps, low: edit::DEG_LO, high: edit::DEG_HI, cell: ((w / steps as f32).floor().clamp(22.0, 56.0), 15.0) }
+        let (low, high, h) = match self.voice() {
+            Some(v) if v.kind == "drumkit" => (0, 15, HIT_H),
+            Some(v) if edit::is_one_drum(v) => (0, 0, HIT_H),
+            _ => (edit::DEG_LO, edit::DEG_HI, 15.0),
+        };
+        PianoRoll { steps, low, high, cell: (self.step_w(), h) }
     }
 
-    /// Notes rather than steps for the selected voice.
+    /// The row of a note on the roll.
+    pub fn pitch_of(&self, v: &VoiceConfig, n: &NoteOverride) -> i32 {
+        match v.kind.as_str() {
+            "drumkit" => 15 - n.degree.rem_euclid(16),
+            _ if edit::is_one_drum(v) => 0,
+            _ => n.degree + self.octave_steps() * n.octave,
+        }
+    }
+
+    /// The start of the cell at `x` on the roll, in steps.
+    pub fn cell_at(&self, x: f32) -> f64 {
+        let (unit, steps) = (self.unit(), self.pattern().map_or(16, |p| p.steps) as f64);
+        let last = (steps / unit - 0.01).ceil() - 1.0;
+        ((x / self.step_w()) as f64 / unit).floor().clamp(0.0, last.max(0.0)) * unit
+    }
+
+    /// What is under a point of the roll. Of a short note only the last third is its end.
+    pub fn roll_at(&self, notes: &[pianoroll::Note], x: f32, y: f32) -> Option<pianoroll::Hit> {
+        let r = self.roll();
+        match r.at(notes, x, y) {
+            Some(pianoroll::Hit::End(i)) => {
+                let (nx, _, w, _) = r.rect(&notes[i]);
+                Some(if x > nx + w * 2.0 / 3.0 { pianoroll::Hit::End(i) } else { pianoroll::Hit::Note(i) })
+            }
+            h => h,
+        }
+    }
+
+    /// Notes rather than a row of steps for each voice.
     pub fn is_roll(&self) -> bool {
-        self.voice().is_some_and(|v| edit::is_melodic(&v.kind))
+        self.voice().is_some_and(|v| !edit::is_one_drum(v)) || self.pattern().is_some_and(|p| p.voices.len() == 1)
+    }
+
+    /// The selected voice is percussion: its notes are hits.
+    pub fn is_hits(&self) -> bool {
+        self.voice().is_some_and(|v| !edit::is_melodic(&v.kind))
     }
 
     fn build_editor(&mut self, area: R) {
@@ -915,7 +972,7 @@ impl Studio {
         self.views[V::Detail as usize].area = area;
         let mut b = Build::default();
         let head = self.steps_head();
-        if self.is_roll() {
+        if self.is_roll() && !self.is_hits() {
             // The voices of the pattern stay at hand in a row over the roll.
             let r = self.roll();
             let (w, h) = r.size();
@@ -933,8 +990,9 @@ impl Studio {
             v.set(area, (pianoroll::KEYS_W, tabs + stepgrid::NUMBERS_H), (w, h), b.items);
             return;
         }
+        let roll = self.is_roll();
         let g = self.grid();
-        let (w, h) = g.size();
+        let (w, h) = if roll { self.roll().size() } else { g.size() };
         b.zone(Zone::Top).add((0.0, 0.0, w, stepgrid::NUMBERS_H), None, Kind::StepNumbers);
         b.zone(Zone::Left);
         let kit = self.voice().is_some_and(|v| v.kind == "drumkit");
@@ -962,7 +1020,8 @@ impl Studio {
             }
         }
         b.button((4.0, bottom + 4.0, head - 10.0, 28.0), Hit::AddVoice, bare(t("plugin.studio.editor.addVoice")), Some("ui/plus"), ButtonKind::Ghost);
-        b.zone(Zone::Main).add((0.0, 0.0, w, h), Some(Hit::Steps), Kind::Steps);
+        let (hit, kind) = if roll { (Hit::Roll, Kind::Roll) } else { (Hit::Steps, Kind::Steps) };
+        b.zone(Zone::Main).add((0.0, 0.0, w, h), Some(hit), kind);
         self.views[V::Detail as usize].set(area, (head, stepgrid::NUMBERS_H), (w, bottom + 38.0), b.items);
     }
 
@@ -1718,7 +1777,7 @@ impl Studio {
                 }
                 for (kind, sub) in [("synthme", "plugin.studio.browser.customInstrument"), ("grid", "plugin.studio.browser.modularPatch")] {
                     for (i, p) in self.presets.iter().enumerate().filter(|(_, p)| p.1 == kind && hit(&p.2)) {
-                        row(b, y, Entry::Mine(i), p.2.clone(), t(sub).into(), Some(if kind == "grid" { "ui/grid" } else { "ui/synthme" }), None, false, &[bin]);
+                        row(b, y, Entry::Mine(i), p.2.clone(), t(sub).into(), Some(if kind == "grid" { "ui/waveme" } else { "ui/synthme" }), None, false, &[bin]);
                     }
                 }
             }
@@ -1767,6 +1826,7 @@ impl Studio {
             Hit::Browser => "plugin.studio.toolbar.browserHint",
             Hit::View(i) => body_icon(BODIES[i as usize % BODIES.len()]).1,
             Hit::Select(S::Steps) => "plugin.studio.hint.patternLength",
+            Hit::Select(S::Grid) => "lite.studio.grid",
             Hit::Select(S::Swing) => "plugin.studio.hint.swing",
             Hit::Select(S::Tuning) => "plugin.studio.hint.tuning",
             Hit::Select(S::Hits) => "plugin.studio.hint.euclideanHits",

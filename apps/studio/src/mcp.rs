@@ -48,7 +48,7 @@ fn voice_schema() -> Value {
         "properties": {
             "kind": { "type": "string", "description": "kick snare hat clap tom perc rim cowbell shaker crash ride, bass sub pluck lead pad organ ep bell strings brass synthme fm, drumkit, grid, sample (a sound file), sampler and sfkit (SoundFonts), or a CLAP or VST3 instrument (clap:ID, vst3:ID: studio_catalog, plugins)." },
             "rhythm": { "type": "string", "description": "\"e4,0\" (hits,rotation) or \"x...x...\"." },
-            "notes": { "type": "array", "items": { "type": "object" }, "description": "[{step, length, degree, octave, velocity?}]; same step = chord. drumkit: degree = pad 0-15." },
+            "notes": { "type": "array", "items": { "type": "object" }, "description": "[{step, length, degree, octave, velocity?, nudge?, exact?}]; same step = chord. Finer than 16ths: nudge = where in the step it starts (0 to 1; 0.25 = one 64th later), exact = its length in steps (0.25 = a 64th). drumkit: degree = pad 0-15. A single drum plays its notes when its rhythm is empty." },
             "degree": { "type": "integer" },
             "octave": { "type": "integer" },
             "level": { "type": "number" },

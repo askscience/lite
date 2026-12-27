@@ -201,33 +201,65 @@ pub fn toggle_step(v: &mut VoiceConfig, step: u32, steps: u32) -> bool {
     on
 }
 
-/// A melodic voice that only has a rhythm gets its notes written out, so
-/// that editing one keeps the others.
+/// One drum: hits without a pitch. Its rhythm is a string of steps, or, once
+/// that is empty, notes.
+pub fn is_one_drum(v: &VoiceConfig) -> bool {
+    v.kind != "drumkit" && !is_melodic(&v.kind)
+}
+
+/// Writes out as notes what only has a rhythm, so that editing one keeps the
+/// others and any grid can take them.
 pub fn own_notes(v: &mut VoiceConfig, steps: u32) {
-    if v.notes.is_empty() && is_melodic(&v.kind) {
-        v.notes = rhythm_hits(&v.rhythm, steps).into_iter().map(|step| NoteOverride { step, length: 1, degree: v.degree, octave: v.octave, velocity: None, ..NoteOverride::default() }).collect();
+    let (drum, kit) = (is_one_drum(v), v.kind == "drumkit");
+    let written = if drum { v.rhythm.trim().is_empty() } else { !v.notes.is_empty() };
+    if written {
+        return;
+    }
+    let (degree, octave) = if kit { (0, 0) } else { (v.degree, v.octave) };
+    v.notes = rhythm_hits(&v.rhythm, steps).into_iter().map(|step| NoteOverride { step, degree, octave, ..NoteOverride::default() }).collect();
+    if drum || kit {
+        v.rhythm.clear();
     }
 }
 
-pub fn pad_note(v: &VoiceConfig, pad: usize, step: u32) -> Option<usize> {
-    v.notes.iter().position(|n| n.degree.rem_euclid(16) == pad as i32 && n.step == step)
-}
-
-/// Turns a hit of a drum machine's pad on or off; true when it is on now.
-pub fn toggle_pad(v: &mut VoiceConfig, pad: usize, step: u32) -> bool {
-    match pad_note(v, pad, step) {
-        Some(i) => {
-            v.notes.remove(i);
-            false
-        }
-        None => {
-            v.notes.push(NoteOverride { step, length: 1, degree: pad as i32, octave: 0, velocity: None, ..NoteOverride::default() });
-            true
-        }
+/// Where the hits of a voice are, in steps.
+pub fn starts(v: &VoiceConfig, steps: u32) -> Vec<f64> {
+    if v.notes.is_empty() || is_one_drum(v) && !v.rhythm.trim().is_empty() {
+        return rhythm_hits(&v.rhythm, steps).into_iter().map(f64::from).collect();
     }
+    v.notes.iter().map(NoteOverride::at).collect()
 }
 
+/// Turns a cell `unit` steps wide on or off (`None`: the other way round);
+/// true when it is on now. On the plain grid a drum keeps its rhythm.
+pub fn set_cell(v: &mut VoiceConfig, at: f64, unit: f64, steps: u32, want: Option<bool>) -> bool {
+    let plain = is_melodic(&v.kind) || is_one_drum(v) && (v.notes.is_empty() || !v.rhythm.trim().is_empty());
+    if unit == 1.0 && plain {
+        let now = cells(&v.rhythm, steps).get(at as usize).copied().unwrap_or(false);
+        return if want == Some(now) { now } else { toggle_step(v, at as u32, steps) };
+    }
+    own_notes(v, steps);
+    let here = |n: &NoteOverride| n.at() > at - 0.01 && n.at() < at + unit - 0.01;
+    let now = v.notes.iter().any(here);
+    if want == Some(now) {
+        return now;
+    }
+    if now {
+        v.notes.retain(|n| !here(n));
+    } else {
+        let new = NoteOverride { degree: v.degree, octave: v.octave, ..NoteOverride::default() };
+        v.notes.push(new.placed(at, unit));
+    }
+    rhythm_from_notes(v, steps);
+    !now
+}
+
+/// The rhythm its notes make. Drums have theirs in the notes alone.
 pub fn rhythm_from_notes(v: &mut VoiceConfig, steps: u32) {
+    if !is_melodic(&v.kind) {
+        v.rhythm.clear();
+        return;
+    }
     let mut c = vec![false; steps as usize];
     for n in &v.notes {
         for s in n.step..(n.step + n.length.max(1)).min(steps) {
@@ -241,9 +273,7 @@ pub fn rhythm_from_notes(v: &mut VoiceConfig, steps: u32) {
 pub fn fill(v: &mut VoiceConfig, hits: u32, rotation: u32, steps: u32) {
     v.rhythm = format!("e{hits},{rotation}");
     v.notes.clear();
-    if v.kind == "drumkit" {
-        v.notes = rhythm_hits(&v.rhythm, steps).into_iter().map(|step| NoteOverride { step, ..NoteOverride::default() }).collect();
-    } else {
+    if !is_one_drum(v) {
         own_notes(v, steps);
     }
 }
@@ -906,19 +936,22 @@ pub struct Sketch {
 pub fn sketch(p: &TrackConfig) -> Sketch {
     let mut s = Sketch { beats: pattern_beats(p) as f32, ..Sketch::default() };
     let hits = |r: &str| rhythm_hits(r, p.steps).into_iter().map(|h| (h as f32 / 4.0, 0.85)).collect::<Vec<_>>();
+    let hit = |n: &NoteOverride| ((n.at() / 4.0) as f32, n.velocity.unwrap_or(0.85) as f32);
     for v in &p.voices {
         if is_melodic(&v.kind) {
             if v.notes.is_empty() {
                 s.notes.extend(hits(&v.rhythm).into_iter().map(|(b, vel)| (b, 0.25, v.degree + 12 * v.octave, vel)));
             } else {
-                s.notes.extend(v.notes.iter().map(|n| (n.step as f32 / 4.0, n.length.max(1) as f32 / 4.0, n.degree + 12 * n.octave, n.velocity.unwrap_or(0.8) as f32)));
+                s.notes.extend(v.notes.iter().map(|n| ((n.at() / 4.0) as f32, (n.steps() / 4.0) as f32, n.degree + 12 * n.octave, n.velocity.unwrap_or(0.8) as f32)));
             }
         } else if v.kind == "drumkit" && !v.notes.is_empty() {
             let mut pads: BTreeMap<i32, Vec<(f32, f32)>> = BTreeMap::new();
             for n in &v.notes {
-                pads.entry(n.degree.rem_euclid(16)).or_default().push((n.step as f32 / 4.0, n.velocity.unwrap_or(0.85) as f32));
+                pads.entry(n.degree.rem_euclid(16)).or_default().push(hit(n));
             }
             s.drums.extend(pads.into_values());
+        } else if v.kind != "drumkit" && v.rhythm.trim().is_empty() {
+            s.drums.push(v.notes.iter().map(hit).collect());
         } else {
             s.drums.push(hits(&v.rhythm));
         }
@@ -1104,7 +1137,6 @@ mod tests {
         assert!(!toggle_step(&mut v, 0, 8));
         assert_eq!((v.notes.len(), v.notes[0].step, v.rhythm.as_str()), (1, 4, "....x..."));
         let mut v = voice("drumkit", "");
-        assert!(toggle_pad(&mut v, 3, 2) && !toggle_pad(&mut v, 3, 2) && v.notes.is_empty());
         fill(&mut v, 4, 0, 16);
         assert_eq!(v.notes.iter().map(|n| n.step).collect::<Vec<_>>(), [0, 4, 8, 12]);
         let mut v = voice("bass", "x...");
@@ -1112,6 +1144,36 @@ mod tests {
         assert_eq!(v.notes.iter().map(|n| n.step).collect::<Vec<_>>(), [1, 3, 6]);
         clear(&mut v, 8);
         assert_eq!((v.rhythm.as_str(), v.notes.len()), ("........", 0));
+    }
+
+    #[test]
+    fn drums_on_a_finer_grid() {
+        let heard = |v: &VoiceConfig| crate::engine::plan_voice(v, 16, "edo12").iter().map(|n| n.start * 4.0).collect::<Vec<_>>();
+        let mut v = voice("hat", "x...x...");
+        let was = heard(&v);
+        assert!(set_cell(&mut v, 1.0, 1.0, 16, None) && v.rhythm.starts_with("xx..x") && v.notes.is_empty(), "the plain grid keeps the rhythm");
+        set_cell(&mut v, 1.0, 1.0, 16, Some(false));
+        own_notes(&mut v, 16);
+        assert_eq!((heard(&v), v.rhythm.as_str()), (was, ""), "as notes it plays the same");
+        assert!(set_cell(&mut v, 15.75, 0.25, 16, None));
+        assert_eq!((heard(&v), starts(&v, 16)), (vec![0.0, 4.0, 15.75], vec![0.0, 4.0, 15.75]), "the last 64th is inside");
+        assert_eq!(sketch(&TrackConfig { voices: vec![v.clone()], ..TrackConfig::default() }).drums[0].last().unwrap().0, 15.75 / 4.0);
+        // Three in the time of two sixteenths; the same cell takes its hit away.
+        let third = 2.0 / 3.0;
+        for i in 0..3 {
+            assert!(set_cell(&mut v, 8.0 + i as f64 * third, third, 16, None));
+        }
+        assert_eq!(v.notes.len(), 6);
+        assert!(!set_cell(&mut v, 8.0 + third, third, 16, None) && v.notes.len() == 5);
+        // Notes left by another instrument do not sound over a rhythm.
+        let mut v = voice("kick", "x.......x.......");
+        v.notes = vec![NoteOverride { step: 3, ..NoteOverride::default() }];
+        assert_eq!(heard(&v), [0.0, 8.0]);
+        // A kit with a rhythm plays its first pad.
+        let mut v = voice("drumkit", "x...x...");
+        own_notes(&mut v, 8);
+        v.notes.clear();
+        assert!(crate::engine::plan_voice(&v, 8, "edo12").is_empty(), "the last hit taken away leaves nothing");
     }
 
     #[test]

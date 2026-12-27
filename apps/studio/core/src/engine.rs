@@ -99,8 +99,22 @@ impl NoteOverride {
 
 impl NoteOverride {
     /// How long it is, in steps.
-    fn steps(&self) -> f64 {
+    pub fn steps(&self) -> f64 {
         self.exact.filter(|l| *l > 0.0).unwrap_or(self.length.max(1) as f64)
+    }
+
+    /// Where it starts, in steps.
+    pub fn at(&self) -> f64 {
+        self.step as f64 + off_grid(self)
+    }
+
+    /// The same note from `start` on, `length` long, both in steps and on any
+    /// grid. Its step is the one it starts in, so that the last part of a
+    /// pattern is still inside.
+    pub fn placed(&self, start: f64, length: f64) -> NoteOverride {
+        let (step, after) = whole(start.max(0.0));
+        let long = length.round().max(1.0);
+        NoteOverride { step: step as u32, nudge: after, length: long as u32, exact: ((length - long).abs() > 0.004).then_some(length.max(0.05)), ..self.clone() }
     }
 }
 
@@ -675,6 +689,12 @@ fn apply_midi(
     out
 }
 
+/// The step a place is in, and how far in it.
+fn whole(at: f64) -> (f64, f64) {
+    let step = (at + 0.004).floor();
+    (step, if at - step < 0.004 { 0.0 } else { at - step })
+}
+
 fn off_grid(n: &NoteOverride) -> f64 {
     if n.nudge.is_finite() { n.nudge.clamp(-0.5, 1.0) } else { 0.0 }
 }
@@ -705,7 +725,13 @@ pub(crate) fn plan_voice(v: &VoiceConfig, steps: u32, tuning: &str) -> Vec<Plann
     } else {
         // A modular patch has its notes on the piano roll like any synth.
         let melodic = voices::is_melodic(&v.kind) || v.kind == "grid";
-        if melodic && !v.notes.is_empty() {
+        if !melodic && v.rhythm.trim().is_empty() {
+            // One drum written as notes: finer than its steps, or by hand.
+            for n in &v.notes {
+                let len = if all.is_empty() { 1.0 } else { n.steps() };
+                notes.push((n.step.min(steps.saturating_sub(1)), off_grid(n), len, v.degree, v.octave, n.velocity, 0));
+            }
+        } else if melodic && !v.notes.is_empty() {
             for n in &v.notes {
                 notes.push((n.step.min(steps.saturating_sub(1)), off_grid(n), n.steps(), n.degree, n.octave, n.velocity, 0));
             }
@@ -719,7 +745,8 @@ pub(crate) fn plan_voice(v: &VoiceConfig, steps: u32, tuning: &str) -> Vec<Plann
     let mut out = Vec::new();
     for (start, nudge, len, degree, octave, note_vel, pad) in notes {
         let base = if v.kind == "drumkit" { 0.85 } else if voices::is_drum(&v.kind) { 0.85 } else { 0.75 };
-        let vel = hit_velocity(note_vel, start, accent, base);
+        // Between two steps nothing falls on the beat.
+        let vel = hit_velocity(note_vel, if nudge.abs() < 0.1 { start } else { 1 }, accent, base);
         out.extend(apply_midi(each, start, nudge, len, degree, octave, vel, steps, pad));
     }
     if !all.is_empty() {

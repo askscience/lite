@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use lite_audio::capture::SourceSpec;
 use lite_studio_core::edit;
 use lite_studio_core::engine::TrackConfig;
+use lite_studio_core::pick;
 use lite_studio_core::rec::{self, Keys, Mic};
 use lite_ui::app::Cx;
 use lite_ui::i18n::{self, t};
@@ -217,7 +218,8 @@ impl Studio {
 
     /// Whether the open clip has notes as they were played.
     pub fn off_grid(&self) -> bool {
-        self.pattern().is_some_and(|p| p.voices.iter().flat_map(|v| &v.notes).any(|n| n.nudge != 0.0 || n.exact.is_some()))
+        let unit = self.unit();
+        self.pattern().is_some_and(|p| p.voices.iter().flat_map(|v| &v.notes).any(|n| pick::is_off(n, unit)))
     }
 
     /// Puts the notes of the open clip on the grid.
@@ -225,9 +227,11 @@ impl Studio {
         if !self.off_grid() {
             return;
         }
+        let unit = self.unit();
         self.with_pattern(|p| {
+            let steps = p.steps;
             for n in p.voices.iter_mut().flat_map(|v| &mut v.notes) {
-                (n.nudge, n.exact) = (0.0, None);
+                *n = pick::snap_note(n, unit, steps);
             }
         });
         self.changed(cx);

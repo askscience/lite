@@ -6,7 +6,7 @@
 use std::rc::Rc;
 
 use lite_studio_core::edit::{self, Sketch};
-use lite_studio_core::engine::rhythm_hits;
+use lite_studio_core::engine::{rhythm_hits, NoteOverride, TrackConfig, VoiceConfig};
 use lite_studio_core::grid;
 use lite_ui::button::{Button, ButtonKind, IconButton, KEY_REACH};
 use lite_ui::menu::Select;
@@ -16,7 +16,7 @@ use lite_ui::dial::{self, Dial};
 use lite_ui::fader::{self, Meter};
 use lite_ui::panes::{self, Frame as PaneFrame};
 use lite_ui::parts;
-use lite_ui::pianoroll::Note;
+use lite_ui::pianoroll::{Note, PianoRoll};
 use lite_ui::text::Text;
 use lite_ui::tiny_skia::{Color, LineCap, PathBuilder, Stroke, Transform};
 use lite_ui::{data, feedback, glass, icon, theme, timeline, widgets, Weight, R};
@@ -524,9 +524,8 @@ impl Studio {
             Kind::Auto { track, lane } => self.paint_lane(cv, *track as usize, *lane as usize, r),
             Kind::Cell(t, s) => self.paint_cell(cv, text, *t as usize, *s as usize, r, hover),
             Kind::StepNumbers => {
-                let g = self.grid();
-                let g = if self.is_roll() { lite_ui::stepgrid::StepGrid { cell: (self.roll().cell.0, g.cell.1), ..g } } else { g };
-                g.numbers(cv, text, r.1, self.shown.step);
+                let steps = self.pattern().map_or(16, |p| p.steps as usize);
+                lite_ui::stepgrid::StepGrid { steps, rows: 1, cell: (self.step_w(), 0.0) }.numbers(cv, text, r.1, self.shown.step);
             }
             Kind::Steps => self.paint_steps(cv, text),
             Kind::Keys => {
@@ -541,7 +540,7 @@ impl Studio {
                     _ => self.hover_cell.map(|c| c.0),
                 };
                 let notes = self.roll_notes();
-                self.roll().paint(cv, text, &notes, self.shown.step, hot, |d| edit::is_black(d, &p.tuning), |d| edit::degree_label(d, &p.tuning));
+                self.paint_roll(cv, text, p, &notes, hot);
                 // The notes Del removes, framed.
                 for n in self.framed_notes().into_iter().filter_map(|i| notes.get(i)) {
                     let (x, y, w, h) = self.roll().rect(n);
@@ -809,45 +808,73 @@ impl Studio {
 
     /* ── editor ── */
 
+    /// The notes over the lines of the grid that was chosen.
+    fn paint_roll(&self, cv: &mut Canvas, text: &mut Text, p: &TrackConfig, notes: &[Note], hot: Option<usize>) {
+        let th = theme::current();
+        let (r, unit) = (self.roll(), self.unit());
+        let ((w, h), step_w, line) = (r.size(), r.cell.0, th.color("control.separator"));
+        lite_ui::canvas::clipped(cv, (0.0, 0.0, w, h), |cv| {
+            for i in 0..=(p.steps as f64 / unit).ceil() as usize {
+                bar(cv, (i as f64 * unit) as f32 * step_w, 0.0, 1.0, h, fade(line, 0.35));
+            }
+            for beat in 0..=p.steps / 4 {
+                bar(cv, beat as f32 * 4.0 * step_w, 0.0, 1.0, h, line);
+            }
+            if let Some(s) = self.shown.step {
+                fill_rect(cv, s as f32 * step_w, 0.0, step_w, h, fade(th.color("palette.accent"), 0.12));
+            }
+            // In beats: its own lines are those of the beats and the bars.
+            let beats = PianoRoll { steps: p.steps.div_ceil(4) as usize, cell: (step_w * 4.0, r.cell.1), ..r };
+            let in_beats: Vec<Note> = notes.iter().map(|n| Note { step: n.step / 4.0, length: n.length / 4.0, pitch: n.pitch }).collect();
+            if !self.is_hits() {
+                return beats.paint(cv, text, &in_beats, None, hot, |d| edit::is_black(d, &p.tuning), |d| edit::degree_label(d, &p.tuning));
+            }
+            beats.paint(cv, text, &[], None, None, |row| row % 2 == 0, |_| String::new());
+            let kit = self.voice().filter(|v| v.kind == "drumkit");
+            for (i, n) in notes.iter().enumerate() {
+                let (x, y, w, h) = r.rect(n);
+                let c = track_color(kit.map_or(self.voice as u32, |v| v.pads.get(15 - n.pitch as usize).map_or(0, |p| crate::views::pad_color(&p.kind))));
+                fill_rrect(cv, x, y, w, h, 4.0_f32.min(w / 2.0), if hot == Some(i) { mix(c, th.color("palette.text"), 0.2) } else { c });
+            }
+        });
+    }
+
+    /// A row for each voice of a clip with several drums.
     fn paint_steps(&self, cv: &mut Canvas, text: &mut Text) {
         let Some(p) = self.pattern() else { return };
-        let g = self.grid();
-        let kit = self.voice().filter(|v| v.kind == "drumkit");
+        let (g, unit) = (self.grid(), self.unit());
         // The hits once, not per cell.
-        let on: Vec<Vec<bool>> = match kit {
-            Some(v) => (0..16)
-                .map(|pad| {
-                    let mut row = vec![false; g.steps];
-                    if v.notes.is_empty() && pad == 0 {
-                        rhythm_hits(&v.rhythm, p.steps).into_iter().for_each(|h| row[h as usize] = true);
-                    }
-                    for n in v.notes.iter().filter(|n| n.degree.rem_euclid(16) == pad) {
-                        if let Some(c) = row.get_mut(n.step as usize) {
-                            *c = true;
-                        }
-                    }
-                    row
-                })
-                .collect(),
-            None => p.voices.iter().map(|v| edit::cells(&v.rhythm, p.steps)).collect(),
+        let row = |v: &VoiceConfig| {
+            if unit == 1.0 && edit::is_melodic(&v.kind) {
+                return edit::cells(&v.rhythm, p.steps);
+            }
+            let mut on = vec![false; g.steps];
+            for at in edit::starts(v, p.steps) {
+                if let Some(c) = on.get_mut((at / unit + 0.02).max(0.0) as usize) {
+                    *c = true;
+                }
+            }
+            on
         };
-        g.paint(cv, text, self.shown.step, self.hover_cell, |row, step| {
+        let on: Vec<Vec<bool>> = p.voices.iter().map(row).collect();
+        g.paint(cv, text, None, self.hover_cell, |row, step| {
             let hit = on.get(row).and_then(|r| r.get(step)).copied().unwrap_or(false);
-            let color = match kit {
-                Some(v) => v.pads.get(row).map_or(0, |p| crate::views::pad_color(&p.kind)),
-                None => row as u32,
-            };
-            (hit.then(|| track_color(color)), String::new())
+            (hit.then(|| track_color(row as u32)), String::new())
         });
+        if let Some(s) = self.shown.step {
+            fill_rect(cv, s as f32 * self.step_w(), 0.0, self.step_w(), g.size().1, fade(theme::current().color("palette.text"), 0.12));
+        }
     }
 
     /// The selected voice's notes as the roll shows them.
     pub fn roll_notes(&self) -> Vec<Note> {
         let (Some(p), Some(v)) = (self.pattern(), self.voice()) else { return Vec::new() };
-        if v.notes.is_empty() {
-            return rhythm_hits(&v.rhythm, p.steps).into_iter().map(|step| Note { step: step as f32, length: 1.0, pitch: v.degree + self.octave_steps() * v.octave }).collect();
+        let bar = |n: &NoteOverride| Note { step: n.at() as f32, length: n.steps() as f32, pitch: self.pitch_of(v, n) };
+        if v.notes.is_empty() || edit::is_one_drum(v) && !v.rhythm.trim().is_empty() {
+            // As they will be written out.
+            return rhythm_hits(&v.rhythm, p.steps).into_iter().map(|step| if v.kind == "drumkit" { NoteOverride { step, ..NoteOverride::default() } } else { NoteOverride { step, degree: v.degree, octave: v.octave, ..NoteOverride::default() } }).map(|n| bar(&n)).collect();
         }
-        v.notes.iter().map(|n| Note { step: (n.step as f64 + n.nudge) as f32, length: n.exact.unwrap_or(n.length.max(1) as f64) as f32, pitch: n.degree + self.octave_steps() * n.octave }).collect()
+        v.notes.iter().map(bar).collect()
     }
 
     /* ── patches ── */

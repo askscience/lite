@@ -173,18 +173,13 @@ fn write(p: &mut TrackConfig, voice: usize, notes: impl Iterator<Item = (f64, No
     let (steps, swing, tuning) = (p.steps, p.swing, p.tuning.clone());
     let Some(v) = p.voices.get_mut(voice) else { return };
     let kit = v.kind == "drumkit";
-    if !kit && !voices::is_melodic(&v.kind) && v.kind != "grid" {
-        // One drum has its steps only.
-        let mut c = edit::cells(&v.rhythm, steps);
-        for (at, _) in notes {
-            c[((at * 4.0).round() as usize) % steps as usize] = true;
-        }
-        v.rhythm = edit::cells_to_rhythm(&c);
-        return;
-    }
+    let drum = edit::is_one_drum(v);
     edit::own_notes(v, steps);
     for (at, n) in notes {
-        let (degree, octave) = if kit { (n.key as i32 - engine::PAD_KEY as i32, 0) } else { engine::key_pitch(n.key, &tuning) };
+        let (degree, octave) = if drum {
+            (v.degree, v.octave)
+        } else if kit {
+            (n.key as i32 - engine::PAD_KEY as i32, 0) } else { engine::key_pitch(n.key, &tuning) };
         let mut o = NoteOverride::played(at * 4.0, (n.end - n.start) * 4.0, degree, octave, n.velocity);
         // Played on time already: the pattern's swing must not move it again.
         let late = engine::swing_offset_beats(o.step, swing) * 4.0;

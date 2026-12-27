@@ -180,7 +180,7 @@ impl Studio {
         }
         let (lx, ly) = v.local(Zone::Main, x, y);
         if self.is_roll() {
-            return match self.roll().at(&self.roll_notes(), lx, ly) {
+            return match self.roll_at(&self.roll_notes(), lx, ly) {
                 Some(pianoroll::Hit::Note(i) | pianoroll::Hit::End(i)) => Some((i, usize::MAX)),
                 _ => None,
             };
@@ -811,34 +811,20 @@ impl Studio {
         let Some(cell) = self.grid().at(lx, ly) else { return };
         let on = self.set_step(cell, None);
         self.drag = Some(Drag::Steps { on, last: cell });
+        self.voice = cell.0;
         if on {
-            let (row, _) = cell;
-            if self.voice().is_some_and(|v| v.kind == "drumkit") {
-                self.hear(None, row);
-            } else {
-                self.voice = row;
-                self.hear(None, 0);
-            }
+            self.hear(None, 0);
         }
         self.relayout_view(cx, V::Detail);
     }
 
     /// Sets a step (`None`: the other way round). Whether it is on now.
     fn set_step(&mut self, (row, step): (usize, usize), want: Option<bool>) -> bool {
-        let kit = self.voice().is_some_and(|v| v.kind == "drumkit");
-        let (i, steps) = (if kit { self.voice } else { row }, self.pattern().map_or(16, |p| p.steps));
+        let (unit, steps) = (self.unit(), self.pattern().map_or(16, |p| p.steps));
         let mut on = false;
         self.with_pattern(|p| {
-            let Some(v) = p.voices.get_mut(i) else { return };
-            if kit && v.notes.is_empty() && !v.rhythm.trim().is_empty() {
-                // A kit with only a rhythm plays its first pad: written out.
-                v.notes = lite_studio_core::engine::rhythm_hits(&v.rhythm, steps).into_iter().map(|step| NoteOverride { step, ..NoteOverride::default() }).collect();
-                v.rhythm.clear();
-            }
-            let now = if kit { edit::pad_note(v, row, step as u32).is_some() } else { edit::cells(&v.rhythm, steps).get(step).copied().unwrap_or(false) };
-            on = now;
-            if want != Some(now) {
-                on = if kit { edit::toggle_pad(v, row, step as u32) } else { edit::toggle_step(v, step as u32, steps) };
+            if let Some(v) = p.voices.get_mut(row) {
+                on = edit::set_cell(v, step as f64 * unit, unit, steps, want);
             }
         });
         on
@@ -849,8 +835,8 @@ impl Studio {
         let steps = self.pattern().map_or(16, |p| p.steps);
         // Notes written out from a rhythm become the voice's own.
         self.with_voice(|v| edit::own_notes(v, steps));
-        let os = self.octave_steps();
-        match self.roll().at(&self.roll_notes(), lx, ly) {
+        let at = self.cell_at(lx);
+        match self.roll_at(&self.roll_notes(), lx, ly) {
             Some(pianoroll::Hit::Note(i) | pianoroll::Hit::End(i)) if double => {
                 self.note = Some(i);
                 self.picks.notes.clear();
@@ -862,7 +848,12 @@ impl Studio {
                 if shift && !self.panes.is_stacked() {
                     return self.turn_note(cx, i);
                 }
-                self.hear(Some(n.degree + os * n.octave), 0);
+                if let Some(row) = self.voice().map(|v| self.pitch_of(v, &n)) {
+                    self.hear_row(row);
+                }
+                if self.is_hits() {
+                    self.pad = n.degree.rem_euclid(16) as usize;
+                }
                 // In the group it takes the group along.
                 if !self.picked_notes().contains(&i) {
                     self.picks.notes.clear();
@@ -873,9 +864,9 @@ impl Studio {
                 self.drag = Some(Drag::Notes { i, start: (x, y), before, stretch: matches!(h, pianoroll::Hit::End(_)), copy: ctrl, moved: false, new: false });
             }
             // With Alt, and by finger, the note is drawn at once.
-            Some(pianoroll::Hit::Empty { step, pitch }) if !self.panes.is_stacked() && !cx.alt() => self.press_marquee(cx, V::Detail, (x, y), Some((step, pitch))),
-            Some(pianoroll::Hit::Empty { step, pitch }) => {
-                let i = self.new_note(step, pitch);
+            Some(pianoroll::Hit::Empty { pitch, .. }) if !self.panes.is_stacked() && !cx.alt() => self.press_marquee(cx, V::Detail, (x, y), Some((at, pitch))),
+            Some(pianoroll::Hit::Empty { pitch, .. }) => {
+                let i = self.new_note(at, pitch);
                 // Drawn on: a drag from here stretches the new note.
                 self.drag = Some(Drag::Notes { i, start: (x, y), before: self.notes_were(), stretch: true, copy: false, moved: false, new: true });
                 self.relayout_view(cx, V::Detail);
@@ -890,23 +881,33 @@ impl Studio {
         self.picked_notes().into_iter().map(|i| (i, v.notes[i].clone())).collect()
     }
 
-    fn new_note(&mut self, step: u32, pitch: i32) -> usize {
-        let os = self.octave_steps();
-        let octave = self.voice().map_or(0, |v| v.octave);
-                let n = NoteOverride { step, length: 1, degree: pitch - os * octave, octave, velocity: None, ..NoteOverride::default() };
+    /// One cell long, from `at` steps on.
+    fn new_note(&mut self, at: f64, row: i32) -> usize {
+        let (os, unit) = (self.octave_steps(), self.unit());
+        let Some(v) = self.voice() else { return 0 };
+        let (degree, octave) = match v.kind.as_str() {
+            "drumkit" => (15 - row, 0),
+            _ if edit::is_one_drum(v) => (v.degree, v.octave),
+            _ => (row - os * v.octave, v.octave),
+        };
+        if v.kind == "drumkit" {
+            self.pad = degree.clamp(0, 15) as usize;
+        }
+        let n = NoteOverride { degree, octave, ..NoteOverride::default() }.placed(at, unit);
         self.with_voice(|v| v.notes.push(n));
         let i = self.voice().map_or(0, |v| v.notes.len().saturating_sub(1));
-        self.hear(Some(pitch), 0);
+        self.hear_row(row);
         self.picks.notes.clear();
         self.note = Some(i);
         self.last_press = None;
         i
     }
 
-    /// A click on empty ground: a note one step long.
-    pub fn write_note(&mut self, cx: &mut Cx<Self>, step: u32, pitch: i32) {
-        self.new_note(step, pitch);
+    /// A click on empty ground.
+    pub fn write_note(&mut self, cx: &mut Cx<Self>, at: f64, row: i32) {
         let steps = self.pattern().map_or(16, |p| p.steps);
+        self.with_voice(|v| edit::own_notes(v, steps));
+        self.new_note(at, row);
         self.with_voice(|v| edit::rhythm_from_notes(v, steps));
         self.changed(cx);
     }
@@ -1179,8 +1180,9 @@ impl Studio {
             }
             Drag::Notes { i, start, before, stretch, copy, moved, .. } => {
                 let r = self.roll();
-                let by = (((x - start.0) / r.cell.0).round() as i32, -((y - start.1) / r.cell.1).round() as i32);
-                if by != (0, 0) && !*moved {
+                let unit = self.unit();
+                let by = (((x - start.0) as f64 / r.cell.0 as f64 / unit).round() * unit, -((y - start.1) / r.cell.1).round() as i32);
+                if by != (0.0, 0) && !*moved {
                     *moved = true;
                     if *copy && !*stretch {
                         // The originals stay; copies go with the pointer.
@@ -1194,12 +1196,12 @@ impl Studio {
                     }
                 }
                 let (os, steps) = (self.octave_steps(), r.steps as u32);
-                let pitch = |s: &Self| s.voice().and_then(|v| v.notes.get(*i)).map(|n| n.degree + os * n.octave);
+                let pitch = |s: &Self| s.voice().and_then(|v| Some(s.pitch_of(v, v.notes.get(*i)?)));
                 let was = (pitch(self), self.voice().map(|v| v.notes.clone()));
-                self.with_voice(|v| if *stretch { pick::stretch_notes(v, before, by.0, steps) } else { pick::move_notes(v, before, by, steps, os) });
+                self.with_voice(|v| if *stretch { pick::stretch_notes(v, before, by.0, unit, steps) } else { pick::move_notes(v, before, by, steps, os) });
                 let now = pitch(self);
-                if now != was.0 {
-                    self.hear(now, 0);
+                if let Some(row) = now.filter(|_| now != was.0) {
+                    self.hear_row(row);
                 }
                 if self.voice().map(|v| &v.notes) != was.1.as_ref() {
                     self.relayout_view(cx, V::Detail);
@@ -1454,7 +1456,7 @@ impl Studio {
             Some(Hit::Roll) => {
                 self.in_editor = true;
                 let lx = self.view(V::Detail).local(Zone::Main, x, y).0;
-                self.menu_at = (0.0, self.roll().step_at(lx) as usize);
+                self.menu_at = (self.cell_at(lx), 0);
                 if let Some((i, _)) = self.hover_cell(x, y) {
                     if !self.picked_notes().contains(&i) {
                         self.pick_notes(cx, vec![i]);
@@ -1476,8 +1478,8 @@ impl Studio {
                 e.push(Entry::Separator);
             }
             Some(Hit::Steps) => {
-                // Of a row, its drum; of a kit, all of it.
-                if let Some((row, _)) = self.hover_cell(x, y).filter(|_| self.voice().is_some_and(|v| v.kind != "drumkit")) {
+                // Of a row, its drum.
+                if let Some((row, _)) = self.hover_cell(x, y) {
                     self.voice = row;
                     self.relayout_view(cx, V::Detail);
                 }
@@ -1590,7 +1592,7 @@ impl Studio {
             COPY_NOTES => self.copy_notes(true),
             WRITE_FX => self.write_note_fx(cx),
             PASTE_NOTES => self.paste(cx, To::Notes(None)),
-            PASTE_HERE => self.paste(cx, To::Notes(Some(i as u32))),
+            PASTE_HERE => self.paste(cx, To::Notes(Some(beat))),
             PASTE_CLIPS => self.paste(cx, To::Clips { beat, track: i }),
             SELECT_ALL => self.pick_all(cx),
             SAVE => self.press(cx, Hit::Save, 0.0, 0.0),
@@ -1739,12 +1741,12 @@ impl Studio {
             code::UP if self.piano.open => self.piano_arrow(cx, 0, 0.05),
             code::DOWN if self.piano.open => self.piano_arrow(cx, 0, -0.05),
             code::LEFT | code::RIGHT | code::UP | code::DOWN if self.editor_has_keys() && self.is_roll() && self.note.is_some() => {
-                let far = if k.shift { self.octave_steps() } else { 1 };
+                let far = if k.shift && !self.is_hits() { self.octave_steps() } else { 1 };
                 let by = match k.code {
-                    code::LEFT => (-1, 0),
-                    code::RIGHT => (1, 0),
-                    code::UP => (0, far),
-                    _ => (0, -far),
+                    code::LEFT => (-self.unit(), 0),
+                    code::RIGHT => (self.unit(), 0),
+                    code::UP => (0.0, far),
+                    _ => (0.0, -far),
                 };
                 self.nudge_notes(cx, by);
             }

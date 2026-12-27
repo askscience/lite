@@ -265,6 +265,7 @@ Core UI and the Files plugin: windows, folders, file types, navigation. Folder a
 | ![](ui/volume.svg) | `ui/volume` | `— in-house` |
 | ![](ui/walk.svg) | `ui/walk` | `— in-house` |
 | ![](ui/warning.svg) | `ui/warning` | `— in-house` |
+| ![](ui/waveme.svg) | `ui/waveme` | `— in-house` |
 | ![](ui/webcam.svg) | `ui/webcam` | `— in-house` |
 | ![](ui/window.svg) | `ui/window` | `— in-house` |
 | ![](ui/youtube.svg) | `ui/youtube` | `— in-house` |

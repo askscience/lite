@@ -675,6 +675,15 @@ impl Studio {
         self.player.preview(1, &one, false);
     }
 
+    /// The sound of a row of the roll: a pitch, a pad, the drum.
+    pub fn hear_row(&mut self, row: i32) {
+        match self.voice() {
+            Some(v) if v.kind == "drumkit" => self.hear(None, (15 - row).clamp(0, 15) as usize),
+            Some(v) if edit::is_one_drum(v) => self.hear(None, 0),
+            _ => self.hear(Some(row), 0),
+        }
+    }
+
     fn launch(&mut self, cx: &mut Cx<Self>, tracks: Vec<usize>) {
         self.scenes.resize(self.lch.tracks.len(), None);
         self.waiting = Some(Instant::now());
@@ -857,7 +866,7 @@ impl Studio {
         }
         let v = self.view(V::Detail);
         if self.page == Page::Editor && self.pattern().is_some() && v.is_shown() {
-            let w = if self.is_roll() { self.roll().cell.0 } else { self.grid().cell.0 };
+            let w = self.step_w();
             for s in [self.shown.step, step].into_iter().flatten() {
                 for z in [Zone::Main, Zone::Top] {
                     let (o, r) = (v.origin(z), v.zone_rect(z));

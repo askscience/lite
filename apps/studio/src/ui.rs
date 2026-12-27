@@ -80,6 +80,8 @@ pub enum P {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum S {
     Steps,
+    /// The parts of a beat notes are written on.
+    Grid,
     Tuning,
     Swing,
     Hits,

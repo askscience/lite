@@ -476,6 +476,8 @@ pub struct Studio {
     pub fx: Fades<Hit>,
     fx_running: bool,
     pub hover_cell: Option<(usize, usize)>,
+    /// The editor's grid: one of [`params::GRIDS`].
+    pub grid_at: usize,
     pub drag: Option<Drag>,
     pub key_down: Option<i32>,
     /// The last press, to tell a double click.
@@ -980,6 +982,7 @@ fn main() {
             fx: Fades::default(),
             fx_running: false,
             hover_cell: None,
+            grid_at: params::GRID,
             drag: None,
             key_down: None,
             last_press: None,
