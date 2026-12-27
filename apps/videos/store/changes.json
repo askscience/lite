@@ -1,6 +1,18 @@
 {
   "releases": [
     {
+      "version": "0.2.6",
+      "date": "2026-12-27",
+      "changes": {
+        "en": [
+          "The film that plays shows on the dock, with its picture and the pause button; the media keys work too."
+        ],
+        "it": [
+          "Il video in riproduzione appare nella dock, con la sua immagine e il pulsante di pausa; funzionano anche i tasti multimediali."
+        ]
+      }
+    },
+    {
       "version": "0.2.5",
       "date": "2026-12-27",
       "changes": {

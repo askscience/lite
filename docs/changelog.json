@@ -228,6 +228,25 @@
    "es": "Dock",
    "fr": "Dock"
   },
+  "version": "0.2.5",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "The pause button is on the cover, round and as large as an icon."
+   ],
+   "it": [
+    "Il pulsante di pausa è sulla copertina, rotondo e grande come un'icona."
+   ]
+  }
+ },
+ {
+  "package": "lite-dock",
+  "name": {
+   "en": "Dock",
+   "it": "Dock",
+   "es": "Dock",
+   "fr": "Dock"
+  },
   "version": "0.2.4",
   "date": "2026-12-27",
   "changes": {
@@ -936,6 +955,25 @@
     "Due barre possono seguire insieme i menu di una finestra.",
     "Gli interruttori danno il loro nome ai programmi di accessibilità, e una finestra di dialogo aperta nasconde loro quello che c'è dietro.",
     "È cambiata l'interfaccia con le app: tutte hanno una versione nuova."
+   ]
+  }
+ },
+ {
+  "package": "lite-videos",
+  "name": {
+   "en": "Videos",
+   "it": "Video",
+   "es": "Vídeos",
+   "fr": "Vidéos"
+  },
+  "version": "0.2.6",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "The film that plays shows on the dock, with its picture and the pause button; the media keys work too."
+   ],
+   "it": [
+    "Il video in riproduzione appare nella dock, con la sua immagine e il pulsante di pausa; funzionano anche i tasti multimediali."
    ]
   }
  },

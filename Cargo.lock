@@ -3868,7 +3868,7 @@ dependencies = [
 
 [[package]]
 name = "lite-dock"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "lite-core",
  "lite-sys",
@@ -4856,7 +4856,7 @@ dependencies = [
 
 [[package]]
 name = "lite-videos"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "futures",
  "image 0.24.9",

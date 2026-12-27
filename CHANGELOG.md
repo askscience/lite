@@ -18,6 +18,10 @@ of each package (`apps/<app>/store/changes.json`); the same list is on <https://
 
 - The Touch Bar shows the assistant's state and what it hears.
 
+### Dock 0.2.5
+
+- The pause button is on the cover, round and as large as an icon.
+
 ### Installer 0.1.2
 
 - On computers without a T2 chip the Touch Bar's program is taken off.
@@ -64,6 +68,10 @@ of each package (`apps/<app>/store/changes.json`); the same list is on <https://
 - Two bars can follow a window's menus at once.
 - Switches give their label to assistive programs, and an open dialog hides what is behind it from them.
 - The interface with the apps changed: every app has a new version.
+
+### Videos 0.2.6
+
+- The film that plays shows on the dock, with its picture and the pause button; the media keys work too.
 
 ### Wallpaper 0.2.4, Top bar 0.2.4, Calc 0.2.2, Calculator 0.3.0, Calendar 0.3.5, Capture 0.3.6, Clipboard 0.1.5, Clock 0.3.1, Contacts 0.3.0, Dock 0.2.4, Editor 0.2.5, Feeds 0.2.8, Files 0.3.7, Impress 0.2.3, Keyboard 0.2.3, Launcher 0.2.3, Login screen 0.1.3, Mail 0.3.4, Monitor 0.2.7, Notes 0.2.8, Notifications 0.2.0, Overview 0.1.5, PDF 0.5.4, Photos 0.3.6, Password request 0.2.2, Power menu 0.2.3, Quick menus 0.2.3, Reader 0.2.9, Recorder 0.2.1, Scan & Print 0.2.9, Screenshot 0.2.2, Settings 0.4.1, Store 0.2.3, Studio 0.3.1, Tasks 0.3.1, Terminal 0.2.4, Theme 0.2.3, Traveler 0.3.1, Videos 0.2.5, Widgets 0.2.3, Word 0.2.6
 
