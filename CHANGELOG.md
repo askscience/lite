@@ -120,7 +120,7 @@ of each package (`apps/<app>/store/changes.json`); the same list is on <https://
 
 ### Voice 0.1.8
 
-- Faster Whisper listens on this computer, in every language of Lite but Irish, and shows the words while you speak.
+- Faster Whisper listens on this computer, in every language of Lite but Irish.
 
 ### Word 0.2.7
 

@@ -1186,10 +1186,10 @@
   "date": "2026-12-27",
   "changes": {
    "en": [
-    "Faster Whisper listens on this computer, in every language of Lite but Irish, and shows the words while you speak."
+    "Faster Whisper listens on this computer, in every language of Lite but Irish."
    ],
    "it": [
-    "Faster Whisper ascolta su questo computer, in tutte le lingue di Lite tranne l'irlandese, e mostra le parole mentre parli."
+    "Faster Whisper ascolta su questo computer, in tutte le lingue di Lite tranne l'irlandese."
    ]
   }
  },
