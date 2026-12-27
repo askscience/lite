@@ -10,7 +10,7 @@ use lite_studio_core::keys::Msg;
 use lite_studio_core::rec::Keys;
 use lite_ui::app::Cx;
 use lite_ui::canvas::fill_rrect;
-use lite_ui::color::fade;
+use lite_ui::color::{fade, mix};
 use lite_ui::geom::inside;
 use lite_ui::i18n::t;
 use lite_ui::pianokeys::{self, PianoKeys};
@@ -366,13 +366,46 @@ impl Studio {
             }
             return;
         }
-        PianoKeys::fit(r, self.piano.low, OCTAVES).paint(cv, text, down, |_| false, |k| {
-            match pianokeys::place_of(k - self.piano.low).map(|p| self.letter(p)).filter(|s| !s.is_empty() && !self.compact()) {
-                Some(s) => s.to_string(),
-                None if k % 12 == 0 => format!("C{}", k / 12 - 1),
-                None => String::new(),
+        let label = |k: i32| match pianokeys::place_of(k - self.piano.low).map(|p| self.letter(p)).filter(|s| !s.is_empty() && !self.compact()) {
+            Some(s) => s.to_string(),
+            None if k % 12 == 0 => format!("C{}", k / 12 - 1),
+            None => String::new(),
+        };
+        paint_keys(cv, text, &PianoKeys::fit(r, self.piano.low, OCTAVES), down, label);
+    }
+}
+
+/// The keys light and dark as on a real piano, in a light theme and in a dark one.
+/// Belongs in lite-ui's `PianoKeys::paint`: moves there when every app is built again.
+fn paint_keys(cv: &mut Canvas, text: &mut Text, keys: &PianoKeys, down: impl Fn(i32) -> bool, label: impl Fn(i32) -> String) {
+    let th = theme::current();
+    let (accent, on, fg, panel) = (th.color("palette.accent"), th.color("palette.on_accent"), th.color("palette.text"), th.color("palette.panel"));
+    let light = |c: lite_ui::tiny_skia::Color| c.red() * 0.3 + c.green() * 0.6 + c.blue() * 0.1;
+    let (pale, deep) = if light(fg) > light(panel) { (mix(panel, fg, 0.92), mix(panel, fg, 0.04)) } else { (mix(panel, fg, 0.02), mix(panel, fg, 0.84)) };
+    for black in [false, true] {
+        for key in (keys.low..=keys.high).filter(|k| matches!(k.rem_euclid(12), 1 | 3 | 6 | 8 | 10) == black) {
+            let r = keys.rect(key);
+            if !cv.visible(r.0, r.1, r.2, r.3) {
+                continue;
             }
-        });
+            let radius = th.round(if black { 5.0 } else { 7.0 });
+            if black {
+                // A line around it, so that it stands on the white ones.
+                fill_rrect(cv, r.0 - 1.0, r.1 - 1.0, r.2 + 2.0, r.3 + 2.0, radius + 1.0, panel);
+            }
+            let (ground, ink) = match (down(key), black) {
+                (true, _) => (accent, on),
+                (_, true) => (deep, pale),
+                _ => (pale, deep),
+            };
+            fill_rrect(cv, r.0, r.1, r.2, r.3, radius, ground);
+            let (s, size) = (label(key), if black { 10.0 } else { 11.5 });
+            let w = text.width(&s, size, Weight::Medium);
+            if !s.is_empty() && w <= r.2 {
+                let low = if r.3 < 90.0 { 8.0 } else { 15.0 };
+                text.draw(cv, &s, (r.0 + (r.2 - w) / 2.0).round(), (r.1 + r.3 - low).round(), size, Weight::Medium, fade(ink, 0.8));
+            }
+        }
     }
 }
 
