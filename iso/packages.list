@@ -26,6 +26,8 @@ libsane1 sane-utils sane-airscan libsane-hpaio
 
 # Disks, power, administrator rights
 udisks2 upower polkitd pkexec ntfs-3g exfatprogs btrfs-progs
+# Thunderbolt docks, and the sensors of screens that turn
+bolt iio-sensor-proxy
 
 # The login screen and what Lite's session recommends
 greetd sway foot xdg-utils xdg-desktop-portal-wlr wl-clipboard libnotify-bin

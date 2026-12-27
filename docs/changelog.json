@@ -1,5 +1,72 @@
 [
  {
+  "package": "lite-boot",
+  "name": {
+   "en": "Boot menu",
+   "it": "Menu di avvio",
+   "es": "Menú de arranque",
+   "fr": "Menu de démarrage"
+  },
+  "version": "0.1.0",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "A boot menu with Lite's look and an icon for every system.",
+    "A splash screen while the computer starts, also when it asks the password of an encrypted disk."
+   ],
+   "it": [
+    "Un menu di avvio con l'aspetto di Lite e un'icona per ogni sistema.",
+    "Una schermata animata mentre il computer si avvia, anche quando chiede la password di un disco cifrato."
+   ]
+  }
+ },
+ {
+  "package": "lite-installer",
+  "name": {
+   "en": "Installer",
+   "it": "Installer",
+   "es": "Instalador",
+   "fr": "Installateur"
+  },
+  "version": "0.1.1",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "Disks with the old partition table (MBR) are accepted, on the whole disk.",
+    "Macs with the T2 chip keep their own kernel and settings; other computers do not get them.",
+    "The installed system starts with Lite's menu and splash.",
+    "The new account cannot read the keyboard behind the desktop's back."
+   ],
+   "it": [
+    "Accetta i dischi con la vecchia tabella delle partizioni (MBR), usando tutto il disco.",
+    "I Mac con chip T2 tengono il loro kernel e le loro impostazioni; gli altri computer non li ricevono.",
+    "Il sistema installato parte con il menu e la schermata di Lite.",
+    "Il nuovo utente non può leggere la tastiera scavalcando il desktop."
+   ]
+  }
+ },
+ {
+  "package": "lite-t2",
+  "name": {
+   "en": "Macs with the T2 chip",
+   "it": "Mac con chip T2",
+   "es": "Mac con chip T2",
+   "fr": "Mac avec puce T2"
+  },
+  "version": "0.1.0",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "MacBook Pro 16\" (2019): the speakers sound as Apple tuned them, and the screen runs on the Intel graphics so that the Radeon rests.",
+    "Every Mac with the T2 chip: sound that comes back by itself when it starts mute, steadier Bluetooth sound, a Touch Bar that comes back after sleep."
+   ],
+   "it": [
+    "MacBook Pro 16\" (2019): gli altoparlanti suonano come li ha tarati Apple e lo schermo usa la grafica Intel, così la Radeon riposa.",
+    "Tutti i Mac con chip T2: l'audio si riprende da solo quando parte muto, il Bluetooth è più stabile, la Touch Bar torna dopo la sospensione."
+   ]
+  }
+ },
+ {
   "package": "lite-background",
   "name": {
    "en": "Wallpaper",
@@ -34,27 +101,6 @@
    ],
    "it": [
     "Fatta per Lite UI 0.1.1, con le sue correzioni a mouse, tocco e scorrimento."
-   ]
-  }
- },
- {
-  "package": "lite-boot",
-  "name": {
-   "en": "Boot menu",
-   "it": "Menu di avvio",
-   "es": "Menú de arranque",
-   "fr": "Menu de démarrage"
-  },
-  "version": "0.1.0",
-  "date": "2026-12-26",
-  "changes": {
-   "en": [
-    "A boot menu with Lite's look and an icon for every system.",
-    "A splash screen while the computer starts, also when it asks the password of an encrypted disk."
-   ],
-   "it": [
-    "Un menu di avvio con l'aspetto di Lite e un'icona per ogni sistema.",
-    "Una schermata animata mentre il computer si avvia, anche quando chiede la password di un disco cifrato."
    ]
   }
  },
@@ -830,27 +876,6 @@
   }
  },
  {
-  "package": "lite-t2",
-  "name": {
-   "en": "Macs with the T2 chip",
-   "it": "Mac con chip T2",
-   "es": "Mac con chip T2",
-   "fr": "Mac avec puce T2"
-  },
-  "version": "0.1.0",
-  "date": "2026-12-26",
-  "changes": {
-   "en": [
-    "MacBook Pro 16\" (2019): the speakers sound as Apple tuned them, and the screen runs on the Intel graphics so that the Radeon rests.",
-    "Every Mac with the T2 chip: sound that comes back by itself when it starts mute, steadier Bluetooth sound, a Touch Bar that comes back after sleep."
-   ],
-   "it": [
-    "MacBook Pro 16\" (2019): gli altoparlanti suonano come li ha tarati Apple e lo schermo usa la grafica Intel, così la Radeon riposa.",
-    "Tutti i Mac con chip T2: l'audio si riprende da solo quando parte muto, il Bluetooth è più stabile, la Touch Bar torna dopo la sospensione."
-   ]
-  }
- },
- {
   "package": "lite-tasks",
   "name": {
    "en": "Tasks",
@@ -1580,6 +1605,25 @@
    "it": [
     "La scelta dei file mostra le miniature di immagini e PDF e un'anteprima del file selezionato.",
     "Sugli schermi touch: tocco, pressione lunga per il menu e scorrimento col dito."
+   ]
+  }
+ },
+ {
+  "package": "lite-installer",
+  "name": {
+   "en": "Installer",
+   "it": "Installer",
+   "es": "Instalador",
+   "fr": "Installateur"
+  },
+  "version": "0.1.0",
+  "date": "2026-12-25",
+  "changes": {
+   "en": [
+    "First version: puts Lite on a disk from the live USB stick, on the whole disk, in free space or in one partition."
+   ],
+   "it": [
+    "Prima versione: mette Lite su un disco dalla chiavetta USB, su tutto il disco, nello spazio libero o in una sola partizione."
    ]
   }
  },

@@ -248,6 +248,8 @@ for p in $PACKAGES; do
             for f in "$ROOT"/boot/plymouth/*; do put 644 "$f" "$PREFIX/share/plymouth/themes/lite/${f##*/}"; done
             put 755 "$ROOT/boot/lite-boot-setup" "$PREFIX/sbin/lite-boot-setup"
             put 755 "$ROOT/boot/31_lite" /etc/grub.d/31_lite
+            put 755 "$ROOT/boot/initramfs/hook" "$PREFIX/share/initramfs-tools/hooks/zz-lite-graphics"
+            put 755 "$ROOT/boot/initramfs/early" "$PREFIX/share/initramfs-tools/scripts/init-top/lite-graphics"
             put 644 "$ROOT/boot/NOTICE" "$PREFIX/share/licenses/lite-boot/NOTICE"
             finish
             ;;

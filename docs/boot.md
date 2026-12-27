@@ -11,6 +11,8 @@ starts is not Lite's to change.
 | `/usr/share/plymouth/themes/lite/` | the splash |
 | `/usr/sbin/lite-boot-setup` | puts both to use; the package runs it at every install and update |
 | `/etc/grub.d/31_lite` | hides the menu while Lite is the only system |
+| `/usr/share/initramfs-tools/hooks/zz-lite-graphics` | leaves the screen drivers this computer does not use out of the kernel's first files |
+| `/usr/share/initramfs-tools/scripts/init-top/lite-graphics` | in the live image: `amdgpu` waits on cards that `radeon` draws |
 
 ## The menu
 
@@ -38,6 +40,19 @@ The package chooses it once (`/var/lib/lite-boot/splash-chosen`): a theme set la
 
 Plymouth's script plugin draws on the CPU, so only the small frame around the logo
 changes, 25 times a second.
+
+### Only the drivers in use
+
+Plymouth's hook puts every screen driver and its firmware in the kernel's first files: about
+80 MB more to read at each start. `zz-lite-graphics` takes out `amdgpu`, `radeon`, `nouveau`,
+`i915` and `xe` when no screen of this computer uses them; they stay on the disk and load from
+there, so a new card works at once and is in the first files after the next kernel update. With
+no driver at work (an image being made, the "safe graphics" start) nothing is taken out.
+
+It matters most on older AMD cards, which both `radeon` and `amdgpu` know: `amdgpu` looks at the
+card and gives way, and on an AMD E1-2500 that takes 16 seconds with the disk waiting behind it.
+The live image keeps every driver, so there `init-top/lite-graphics` makes the same choice while
+it starts.
 
 ## Drawing them again
 

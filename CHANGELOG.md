@@ -3,12 +3,26 @@
 The versions of Lite's packages, newest first. Made by `scripts/release/changelog.py` from the notes
 of each package (`apps/<app>/store/changes.json`); the same list is on <https://liteaura.eu/changelog/>.
 
-## 26 December 2026
+## 27 December 2026
 
 ### Boot menu 0.1.0
 
 - A boot menu with Lite's look and an icon for every system.
 - A splash screen while the computer starts, also when it asks the password of an encrypted disk.
+
+### Installer 0.1.1
+
+- Disks with the old partition table (MBR) are accepted, on the whole disk.
+- Macs with the T2 chip keep their own kernel and settings; other computers do not get them.
+- The installed system starts with Lite's menu and splash.
+- The new account cannot read the keyboard behind the desktop's back.
+
+### Macs with the T2 chip 0.1.0
+
+- MacBook Pro 16" (2019): the speakers sound as Apple tuned them, and the screen runs on the Intel graphics so that the Radeon rests.
+- Every Mac with the T2 chip: sound that comes back by itself when it starts mute, steadier Bluetooth sound, a Touch Bar that comes back after sleep.
+
+## 26 December 2026
 
 ### Chat 0.3.0
 
@@ -51,11 +65,6 @@ of each package (`apps/<app>/store/changes.json`); the same list is on <https://
 - Track groups, sends to them, compressor and gate that listen to another track.
 - Equalizer with a curve and a live spectrum, gate, de-esser, convolution reverb.
 - A knob changes the whole track; one clip alone from its right-click menu. Automation lines hide one by one.
-
-### Macs with the T2 chip 0.1.0
-
-- MacBook Pro 16" (2019): the speakers sound as Apple tuned them, and the screen runs on the Intel graphics so that the Radeon rests.
-- Every Mac with the T2 chip: sound that comes back by itself when it starts mute, steadier Bluetooth sound, a Touch Bar that comes back after sleep.
 
 ### Touch Bar 0.1.0
 
@@ -114,6 +123,10 @@ of each package (`apps/<app>/store/changes.json`); the same list is on <https://
 ### Dock 0.2.1
 
 - Over a full screen window, the dock comes when the pointer touches the bottom edge.
+
+### Installer 0.1.0
+
+- First version: puts Lite on a disk from the live USB stick, on the whole disk, in free space or in one partition.
 
 ### Notifications 0.1.7
 

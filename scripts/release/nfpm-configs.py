@@ -342,7 +342,7 @@ def main():
         rows.append(per_format(name, args.format, pkgs.get(name, {}), dist, out, mtime, args.unsigned))
     # For the repositories' own metadata (build-repo.sh), where software centres read it.
     subprocess.run([sys.executable, str(ROOT / "scripts/release/appstream.py"), "repo", str(out / "appstream")], check=True)
-    (out / "packages.tsv").write_text("\n".join(rows) + "\n")
+    (out / "packages.tsv").write_text("".join(r + "\n" for r in rows))
     print(f"{len(rows)} nfpm configs in {out}")
 
 

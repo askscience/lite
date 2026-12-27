@@ -136,6 +136,7 @@ deb)
     rm -rf "$R/dists"
     build "$WORK/debs"
     for f in "$WORK"/debs/*.deb; do
+        [ -e "$f" ] || continue  # nothing new in this format
         n=${f##*/}; n=${n%%_*}
         mkdir -p "$R/pool/main/l/$n"
         mv "$f" "$R/pool/main/l/$n/"
@@ -186,7 +187,9 @@ rpm)
     [ -z "${LITE_GPG_PASSPHRASE:-}" ] || export NFPM_RPM_PASSPHRASE="$LITE_GPG_PASSPHRASE"
     build "$WORK/rpms"
     mkdir -p "$R/packages"
-    mv "$WORK"/rpms/*.rpm "$R/packages/"
+    for f in "$WORK"/rpms/*.rpm; do
+        [ ! -e "$f" ] || mv "$f" "$R/packages/"
+    done
     # Every package must carry a signature rpm accepts with the published key
     # (imported into this throwaway container's rpm database).
     gpg --batch --armor --export "$KEY" > "$WORK/key.asc"
