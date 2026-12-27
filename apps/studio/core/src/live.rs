@@ -1057,8 +1057,15 @@ impl LiveEngine {
     }
 
     fn set_hand(&mut self, hand: Option<(Box<Mixer>, u8)>) {
-        if hand.is_some() {
+        let mut hand = hand;
+        if let Some((new, track)) = &mut hand {
             self.idle = 0;
+            // The same track, set differently: the keys that are down stay so.
+            if let Some((old, _)) = self.hand.as_ref().filter(|(_, t)| t == track) {
+                if let (Some(n), Some(o)) = (&mut new.slots[0].cur, &old.slots[0].cur) {
+                    n.take_over(o);
+                }
+            }
         }
         if let Some((old, _)) = std::mem::replace(&mut self.hand, hand) {
             throw(&mut self.trash, self.hand_old.replace((old, 0)).map(|(m, _)| Trash::Mixer(m)));
@@ -1306,6 +1313,17 @@ impl LiveEngine {
         let mut beat = None;
         let mut master_pos = 0;
         let spot = self.scope.wanted();
+        if let Some((h, _)) = &mut self.hand {
+            let song = match (&self.arr, &self.launcher) {
+                (Some(m), _) => Some((m.pos as f64 - self.count.0 as f64) / m.spb),
+                (_, Some(m)) if self.launching => Some(m.pos as f64 / m.spb),
+                _ => None,
+            };
+            let spb = h.spb;
+            if let Some(p) = &mut h.slots[0].cur {
+                p.follow(song, spb);
+            }
+        }
         // The arrangement.
         if self.arr_next.as_ref().zip(self.arr.as_ref()).is_some_and(|((_, at), cur)| *at <= cur.clock) {
             if let Some((mut next, at)) = self.arr_next.take() {
@@ -1498,7 +1516,8 @@ impl LiveEngine {
             }
             self.scope.push(&x[..n]);
         }
-        self.idle = if peak < 1e-5 { self.idle.saturating_add(n as u64) } else { 0 };
+        let busy = self.hand.as_ref().and_then(|(m, _)| m.slots[0].cur.as_ref()).is_some_and(|p| p.is_busy());
+        self.idle = if peak < 1e-5 && !busy { self.idle.saturating_add(n as u64) } else { 0 };
     }
 
     /// The next `l.len()` frames.

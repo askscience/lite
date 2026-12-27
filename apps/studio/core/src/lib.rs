@@ -19,6 +19,7 @@ pub mod ring;
 pub mod pick;
 pub mod plug;
 pub mod mods;
+pub mod notefx;
 pub mod onset;
 pub mod route;
 pub mod rt;

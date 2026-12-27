@@ -25,6 +25,7 @@ use crate::dsp::synth::{NoteKind, NoteMsg, Synth};
 use crate::dsp::util::Smoother;
 use crate::dsp::{BLOCK, SR};
 use crate::grid::{GridEngine, GridPatch};
+use crate::notefx;
 use crate::voices;
 use crate::wav::encode_wav_bits;
 
@@ -93,6 +94,13 @@ impl NoteOverride {
             nudge: if nudge.abs() < 0.004 { 0.0 } else { nudge },
             exact: ((length - whole).abs() > 0.004).then_some(length.max(0.05)),
         }
+    }
+}
+
+impl NoteOverride {
+    /// How long it is, in steps.
+    fn steps(&self) -> f64 {
+        self.exact.filter(|l| *l > 0.0).unwrap_or(self.length.max(1) as f64)
     }
 }
 
@@ -566,29 +574,30 @@ pub(crate) struct PlannedNote {
     pub step: u32,
     pub start: f64,
     pub end: f64,
-    degree: i32,
-    octave: i32,
-    velocity: f64,
+    pub degree: i32,
+    pub octave: i32,
+    pub velocity: f64,
     /// Drum pad index (drumkit only).
-    pad: usize,
+    pub pad: usize,
+    /// Swing moves it by where it starts, not by its step: see
+    /// [`crate::notefx::warp`].
+    pub warp: bool,
 }
 
-/// Apply a voice's MIDI effects to one note, returning zero or more notes
-/// (ratchet splits). Times are in beats.
-fn apply_midi(
-    midi: &[MidiFxConfig],
-    start_step: u32,
-    // Off the grid by this much, and the exact length; both in steps.
-    nudge: f64,
-    len_steps: f64,
-    degree: i32,
-    octave: i32,
-    velocity: f64,
-    steps: u32,
-    pad: usize,
-) -> Vec<PlannedNote> {
+/// What the effects that look at one note ask for.
+pub(crate) struct Folded {
+    pub degree: i32,
+    pub velocity: f64,
+    pub gate: f64,
+    pub ratchet: u32,
+    /// Beats later (or earlier).
+    pub shift: f64,
+}
+
+/// The effects that look at one note, all of them together; `None` when it is
+/// dropped.
+pub(crate) fn fold(midi: &[MidiFxConfig], start_step: i64, degree: i32, velocity: f64) -> Option<Folded> {
     let mut deg = degree;
-    let oct = octave;
     let mut vel = velocity;
     let mut gate = 1.0;
     let mut ratchet = 0u32;
@@ -607,7 +616,7 @@ fn apply_midi(
                 // Deterministic pseudo-humanize: a fixed fraction of a step,
                 // alternating direction by note, so renders stay reproducible.
                 let amt = fx.params.get("amount").copied().unwrap_or(0.0).clamp(0.0, 1.0);
-                let even = (start_step as i64 + deg as i64).rem_euclid(2) == 0;
+                let even = (start_step + deg as i64).rem_euclid(2) == 0;
                 shift = if even { amt } else { -amt } * 0.02;
             }
             _ => {}
@@ -619,9 +628,28 @@ fn apply_midi(
         let h = (start_step as f64 * 2654435761.0 + deg as f64 * 40503.0) as u64;
         let r = (h % 1000) as f64 / 1000.0;
         if r > probability {
-            return Vec::new();
+            return None;
         }
     }
+    Some(Folded { degree: deg, velocity: vel, gate, ratchet, shift })
+}
+
+/// Apply a voice's MIDI effects to one note, returning zero or more notes
+/// (ratchet splits). Times are in beats.
+fn apply_midi(
+    midi: &[MidiFxConfig],
+    start_step: u32,
+    // Off the grid by this much, and the exact length; both in steps.
+    nudge: f64,
+    len_steps: f64,
+    degree: i32,
+    octave: i32,
+    velocity: f64,
+    steps: u32,
+    pad: usize,
+) -> Vec<PlannedNote> {
+    let Some(Folded { degree: deg, velocity: vel, gate, ratchet, shift }) = fold(midi, start_step as i64, degree, velocity) else { return Vec::new() };
+    let oct = octave;
     let start_beat = ((start_step as f64 + nudge) / 4.0 + shift).max(0.0);
     let dur = (len_steps / 4.0 * gate).clamp(0.02, steps as f64 / 4.0);
     let end_beat = (start_beat + dur).min(steps as f64 / 4.0);
@@ -631,10 +659,10 @@ fn apply_midi(
         for k in 0..ratchet {
             let s = start_beat + k as f64 * seg;
             let e = (s + seg * 0.85).min(end_beat.max(s + 0.01));
-            out.push(PlannedNote { step: start_step, start: s, end: e, degree: deg, octave: oct, velocity: vel.clamp(0.05, 1.2), pad });
+            out.push(PlannedNote { step: start_step, start: s, end: e, degree: deg, octave: oct, velocity: vel.clamp(0.05, 1.2), pad, warp: false });
         }
     } else {
-        out.push(PlannedNote { step: start_step, start: start_beat, end: end_beat.max(start_beat + 0.02), degree: deg, octave: oct, velocity: vel.clamp(0.05, 1.2), pad });
+        out.push(PlannedNote { step: start_step, start: start_beat, end: end_beat.max(start_beat + 0.02), degree: deg, octave: oct, velocity: vel.clamp(0.05, 1.2), pad, warp: false });
     }
     out
 }
@@ -644,7 +672,9 @@ fn off_grid(n: &NoteOverride) -> f64 {
 }
 
 /// Rhythm/notes → planned notes in beats for one voice.
-pub(crate) fn plan_voice(v: &VoiceConfig, steps: u32) -> Vec<PlannedNote> {
+pub(crate) fn plan_voice(v: &VoiceConfig, steps: u32, tuning: &str) -> Vec<PlannedNote> {
+    // Those that see all the notes, and what comes after them, run at the end.
+    let (each, all) = v.midi.split_at(v.midi.iter().position(|m| notefx::is_new(&m.kind)).unwrap_or(v.midi.len()));
     let accent = v.accent.unwrap_or(0.0).clamp(0.0, 0.6);
     let mut notes: Vec<(u32, f64, f64, i32, i32, Option<f64>, usize)> = Vec::new();
 
@@ -659,7 +689,9 @@ pub(crate) fn plan_voice(v: &VoiceConfig, steps: u32) -> Vec<PlannedNote> {
             for n in &v.notes {
                 let pad = ((n.degree % 16) + 16) % 16;
                 let start = n.step.min(steps.saturating_sub(1));
-                notes.push((start, off_grid(n), 1.0, 0, 0, n.velocity, pad as usize));
+                // A pad rings by itself; an arpeggio over it wants its length.
+                let len = if all.is_empty() { 1.0 } else { n.steps() };
+                notes.push((start, off_grid(n), len, 0, 0, n.velocity, pad as usize));
             }
         }
     } else {
@@ -667,7 +699,7 @@ pub(crate) fn plan_voice(v: &VoiceConfig, steps: u32) -> Vec<PlannedNote> {
         let melodic = voices::is_melodic(&v.kind) || v.kind == "grid";
         if melodic && !v.notes.is_empty() {
             for n in &v.notes {
-                notes.push((n.step.min(steps.saturating_sub(1)), off_grid(n), n.exact.filter(|l| *l > 0.0).unwrap_or(n.length.max(1) as f64), n.degree, n.octave, n.velocity, 0));
+                notes.push((n.step.min(steps.saturating_sub(1)), off_grid(n), n.steps(), n.degree, n.octave, n.velocity, 0));
             }
         } else {
             for step in rhythm_hits(&v.rhythm, steps) {
@@ -680,7 +712,10 @@ pub(crate) fn plan_voice(v: &VoiceConfig, steps: u32) -> Vec<PlannedNote> {
     for (start, nudge, len, degree, octave, note_vel, pad) in notes {
         let base = if v.kind == "drumkit" { 0.85 } else if voices::is_drum(&v.kind) { 0.85 } else { 0.75 };
         let vel = hit_velocity(note_vel, start, accent, base);
-        out.extend(apply_midi(&v.midi, start, nudge, len, degree, octave, vel, steps, pad));
+        out.extend(apply_midi(each, start, nudge, len, degree, octave, vel, steps, pad));
+    }
+    if !all.is_empty() {
+        out = notefx::run(all, &v.kind, tuning, steps as f64 / 4.0, &out);
     }
     // Swing shifts every odd 16th later (all voices share the groove).
     out
@@ -724,11 +759,22 @@ pub fn envelope_at(points: &[AutomationPoint], beat: f64, fallback: f64) -> f64 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Ev {
     pub at: usize,
-    id: u64,
+    pub id: u64,
     pub on: bool,
     pub freq: f64,
     pub vel: f64,
     pub pad: usize,
+    /// When its note starts.
+    pub start: usize,
+    /// Left over from the pass before: not heard in the first one of an
+    /// endless loop.
+    pub tail: bool,
+}
+
+impl Ev {
+    pub fn off(at: usize, id: u64) -> Ev {
+        Ev { at, id, on: false, freq: 0.0, vel: 0.0, pad: 0, start: 0, tail: false }
+    }
 }
 
 enum Instrument {
@@ -794,6 +840,12 @@ struct Channel {
     release: bool,
     /// The pattern starts over at the next block (an endless loop).
     wrap: bool,
+    /// Its first pass: nothing is left over from one before.
+    first: bool,
+    /// The note effects of an instrument played by hand, and what they give
+    /// for the next block.
+    hand: Option<Box<notefx::Hand>>,
+    struck: Vec<Ev>,
     scratch_l: [f32; BLOCK],
     scratch_r: [f32; BLOCK],
     sr: f64,
@@ -876,6 +928,9 @@ impl Channel {
             chase: Vec::new(),
             release: false,
             wrap: false,
+            first: false,
+            hand: None,
+            struck: Vec::new(),
             scratch_l: [0.0; BLOCK],
             scratch_r: [0.0; BLOCK],
             sr,
@@ -945,7 +1000,7 @@ impl Channel {
 
     /// Whether it makes sound with no further note.
     fn rings(&self) -> bool {
-        self.instrument_active() || self.quiet_frames < self.tail_frames || self.wrap || !self.chase.is_empty()
+        self.instrument_active() || self.quiet_frames < self.tail_frames || self.wrap || !self.chase.is_empty() || !self.struck.is_empty()
     }
 
     /// Gives the channel its notes and reserves what a block may need, so
@@ -976,7 +1031,7 @@ impl Channel {
             return;
         }
         // The notes still waiting for their end were started before `at`.
-        for off in self.events[self.cursor..].iter().filter(|e| !e.on) {
+        for off in self.events[self.cursor..].iter().filter(|e| !e.on && e.start < at && !(self.first && e.tail)) {
             if self.chase.len() == self.chase.capacity() {
                 break;
             }
@@ -1027,21 +1082,30 @@ impl Channel {
             while self.cursor < self.events.len() {
                 let ev = self.events[self.cursor];
                 self.cursor += 1;
-                if !ev.on {
+                if !ev.on && !(self.first && ev.tail) {
                     self.queue(0, ev, one_shot);
                 }
             }
             self.cursor = 0;
+            self.first = false;
         }
         for i in 0..self.chase.len() {
             let ev = self.chase[i];
             self.queue(0, ev, one_shot);
         }
         self.chase.clear();
+        for i in 0..self.struck.len() {
+            let ev = self.struck[i];
+            self.queue(ev.at, ev, one_shot);
+        }
+        self.struck.clear();
         if let Some(block_start) = block_start {
             while self.cursor < self.events.len() && self.events[self.cursor].at < block_start + frames {
                 let ev = self.events[self.cursor];
                 self.cursor += 1;
+                if self.first && ev.tail {
+                    continue;
+                }
                 let at = ev.at.saturating_sub(block_start).min(frames.saturating_sub(1));
                 self.queue(at, ev, one_shot);
             }
@@ -1212,7 +1276,10 @@ pub fn pattern_beats(cfg: &TrackConfig) -> f64 {
 /// Per-voice event lists (frames relative to the clip start) for a pattern
 /// played for `clip_beats`: the pattern repeats when `looped`, events at or
 /// past the clip end are dropped and notes still held are released at it.
-fn build_events(cfg: &TrackConfig, sr: f64, bpm: f64, clip_beats: f64, looped: bool, offset_beats: f64) -> Vec<Vec<Ev>> {
+///
+/// What note effects put past the pattern's end sounds over what follows it;
+/// with `round`, one pass that goes on for ever, it is put at the beginning.
+fn build_events(cfg: &TrackConfig, sr: f64, bpm: f64, clip_beats: f64, looped: bool, offset_beats: f64, round: bool) -> Vec<Vec<Ev>> {
     let steps = cfg.steps.clamp(4, 64);
     let loop_beats = steps as f64 / 4.0;
     let spb = sr * 60.0 / bpm;
@@ -1224,12 +1291,14 @@ fn build_events(cfg: &TrackConfig, sr: f64, bpm: f64, clip_beats: f64, looped: b
     let mut out = Vec::with_capacity(cfg.voices.len());
     for v in &cfg.voices {
         let melodic = voices::is_melodic(&v.kind) || v.kind == "grid";
-        let planned = plan_voice(v, steps);
+        let planned = plan_voice(v, steps, &cfg.tuning);
         let mut evs: Vec<Ev> = Vec::new();
         for pass in 0..passes {
             let offset = pass as f64 * loop_beats - start_at;
             for (ni, note) in planned.iter().enumerate() {
-                let swing = swing_offset_beats(note.step, cfg.swing);
+                let swing = if note.warp { notefx::warp(note.start, cfg.swing) - note.start } else { swing_offset_beats(note.step, cfg.swing) };
+                let tail = round && note.warp && note.start >= loop_beats - 1e-6;
+                let offset = if tail { offset - loop_beats } else { offset };
                 let on_beat = offset + note.start + swing;
                 if on_beat < -1e-9 {
                     continue; // starts before the clip's window into the pattern
@@ -1241,9 +1310,9 @@ fn build_events(cfg: &TrackConfig, sr: f64, bpm: f64, clip_beats: f64, looped: b
                 let off = (((offset + note.end + swing) * spb).round().max(0.0) as usize).min(clip_end).max(on + 1);
                 let id = (pass as u64) << 20 | (ni as u64 + 1);
                 let freq = if melodic { resolve_frequency(note.degree, note.octave, &cfg.tuning, cfg.ref_hz) } else { 0.0 };
-                evs.push(Ev { at: on, id, on: true, freq, vel: note.velocity, pad: note.pad });
+                evs.push(Ev { at: on, id, on: true, freq, vel: note.velocity, pad: note.pad, start: on, tail });
                 if melodic {
-                    evs.push(Ev { at: off, id, on: false, freq, vel: 0.0, pad: note.pad });
+                    evs.push(Ev { at: off, id, on: false, freq, vel: 0.0, pad: note.pad, start: on, tail });
                 }
             }
         }
@@ -1256,7 +1325,7 @@ fn build_events(cfg: &TrackConfig, sr: f64, bpm: f64, clip_beats: f64, looped: b
 
 /// The notes of a pattern as its clip plays them, for who writes them down.
 pub(crate) fn note_events(cfg: &TrackConfig, sr: f64, bpm: f64, clip_beats: f64, looped: bool, offset_beats: f64) -> Vec<Vec<Ev>> {
-    build_events(cfg, sr, bpm, clip_beats, looped, offset_beats)
+    build_events(cfg, sr, bpm, clip_beats, looped, offset_beats, false)
 }
 
 /// Longest tail rendered past a clip's end (releases, insert reverbs).
@@ -1271,6 +1340,18 @@ pub struct Strike {
     pub key: u8,
     pub on: bool,
     pub freq: f64,
+    pub vel: f64,
+    pub pad: u8,
+    /// The same before any note effect, for an instrument that runs them
+    /// itself.
+    pub raw: Raw,
+}
+
+/// A key before the note effects.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Raw {
+    pub degree: i32,
+    pub octave: i32,
     pub vel: f64,
     pub pad: u8,
 }
@@ -1291,10 +1372,15 @@ pub fn key_pitch(key: u8, tuning: &str) -> (i32, i32) {
 pub fn strike(v: &VoiceConfig, tuning: &str, ref_hz: f64, key: u8, vel: f64) -> Strike {
     let kit = v.kind == "drumkit";
     let (degree, octave) = if kit { (key.saturating_sub(PAD_KEY) as i32, 0) } else { key_pitch(key, tuning) };
+    let raw = Raw { degree, octave, vel, pad: if kit { degree.rem_euclid(16) as u8 } else { 0 } };
+    if notefx::is_needed(&v.midi) {
+        // The instrument applies the whole chain, in time: `notefx::Hand`.
+        return Strike { key, on: true, freq: resolve_frequency(degree, octave, tuning, ref_hz), vel, pad: raw.pad, raw };
+    }
     let one = VoiceConfig { notes: vec![NoteOverride::played(0.0, 1.0, degree, octave, vel)], rhythm: String::new(), ..v.clone() };
-    let first = plan_voice(&one, 4).into_iter().next();
+    let first = plan_voice(&one, 4, tuning).into_iter().next();
     let (degree, octave, vel, pad) = first.map_or((degree, octave, vel, degree.max(0) as usize), |n| (n.degree, n.octave, n.velocity, n.pad));
-    Strike { key, on: true, freq: resolve_frequency(degree, octave, tuning, ref_hz), vel, pad: pad.min(255) as u8 }
+    Strike { key, on: true, freq: resolve_frequency(degree, octave, tuning, ref_hz), vel, pad: pad.min(255) as u8, raw }
 }
 
 /// One device automation lane (`voice.<i>.…`) resolved for a channel.
@@ -1328,6 +1414,8 @@ pub struct PatternPlayer {
     max_total: usize,
     /// One pass of an endless loop, in frames.
     cycle: Option<usize>,
+    /// The song's beat of the next block, for note effects played by hand.
+    song: Option<f64>,
 }
 
 /// A line's path on a voice, `fx.<j>.<key>` with `j` in the voice's list: the
@@ -1371,7 +1459,7 @@ pub fn track_notes(a: &Arrangement, id: &str) -> Vec<(f64, f64)> {
     let mut out: Vec<(f64, f64)> = Vec::new();
     for c in a.clips.iter().filter(|c| c.track == id && c.audio.is_none()) {
         let beats = c.length_beats.unwrap_or_else(|| pattern_beats(&c.pattern));
-        for evs in build_events(&c.pattern, SR, a.bpm, beats, c.looped, c.offset_beats) {
+        for evs in build_events(&c.pattern, SR, a.bpm, beats, c.looped, c.offset_beats, false) {
             out.extend(held(&evs, SR * 60.0 / a.bpm).into_iter().map(|(x, y)| (c.start + x, c.start + y)));
         }
     }
@@ -1402,7 +1490,7 @@ impl PatternPlayer {
         for (vi, v) in cfg.voices.iter().enumerate() {
             channels.push(Channel::new(v, vi, seed, sr)?);
         }
-        let events = build_events(cfg, sr, bpm, clip_beats, looped, offset_beats);
+        let events = build_events(cfg, sr, bpm, clip_beats, looped, offset_beats, false);
         let mut targets: Vec<VoiceLane> = Vec::new();
         for lane in lanes {
             if let Some(rest) = lane.param.strip_prefix("voice.") {
@@ -1423,12 +1511,19 @@ impl PatternPlayer {
         for (c, evs) in channels.iter_mut().zip(events) {
             c.set_events(evs);
         }
-        Ok(PatternPlayer { channels, lanes: targets, spb, base_beat, music, max_total: music + (MAX_TAIL_SECS * sr) as usize, cycle: None })
+        Ok(PatternPlayer { channels, lanes: targets, spb, base_beat, music, max_total: music + (MAX_TAIL_SECS * sr) as usize, cycle: None, song: None })
     }
 
     /// The pattern over and over, for the launcher and the previews.
     pub fn endless(cfg: &TrackConfig, bpm: f64, seed: u64, sr: f64) -> Result<PatternPlayer, String> {
         let mut p = PatternPlayer::new(cfg, bpm, 0.0, pattern_beats(cfg), false, 0.0, &[], seed, sr)?;
+        if cfg.voices.iter().any(|v| notefx::is_needed(&v.midi)) {
+            let events = build_events(cfg, sr, sr * 60.0 / p.spb, pattern_beats(cfg), false, 0.0, true);
+            for (c, evs) in p.channels.iter_mut().zip(events) {
+                c.set_events(evs);
+                c.first = true;
+            }
+        }
         p.cycle = Some(p.music.max(1));
         Ok(p)
     }
@@ -1438,11 +1533,15 @@ impl PatternPlayer {
     pub fn hand(cfg: &TrackConfig, bpm: f64, seed: u64, sr: f64) -> Result<PatternPlayer, String> {
         let bare = crate::edit::emptied(cfg.clone());
         let mut p = PatternPlayer::new(&bare, bpm, 0.0, pattern_beats(&bare), false, 0.0, &[], seed, sr)?;
-        for c in &mut p.channels {
+        let spb = p.spb;
+        for (c, v) in p.channels.iter_mut().zip(&cfg.voices) {
             c.events.clear();
+            c.hand = notefx::Hand::new(&v.midi, &v.kind, &cfg.tuning, cfg.ref_hz, cfg.swing, spb).map(Box::new);
+            let most = HAND_NOTES + if c.hand.is_some() { notefx::BLOCK_EVENTS } else { 0 };
             c.chase.reserve(HAND_NOTES);
-            c.pending.reserve(HAND_NOTES);
-            c.msgs.reserve(HAND_NOTES);
+            c.struck.reserve(most - HAND_NOTES);
+            c.pending.reserve(most);
+            c.msgs.reserve(most);
         }
         Ok(p)
     }
@@ -1451,10 +1550,33 @@ impl PatternPlayer {
     /// [`HAND_NOTES`] in one block are dropped: this never allocates.
     pub fn strike(&mut self, s: Strike) {
         for c in &mut self.channels {
-            if c.chase.len() < c.chase.capacity().min(HAND_NOTES) {
-                c.chase.push(Ev { at: 0, id: s.key as u64 + 1, on: s.on, freq: s.freq, vel: s.vel, pad: s.pad as usize });
+            if let Some(h) = &mut c.hand {
+                h.strike(s.key, s.on, s.raw);
+            } else if c.chase.len() < c.chase.capacity().min(HAND_NOTES) {
+                c.chase.push(Ev { at: 0, id: s.key as u64 + 1, on: s.on, freq: s.freq, vel: s.vel, pad: s.pad as usize, start: 0, tail: false });
             }
         }
+    }
+
+    /// Where the song is at the next block of what is played by hand; `None`
+    /// while nothing plays.
+    pub fn follow(&mut self, beat: Option<f64>) {
+        self.song = beat;
+    }
+
+    /// The keys held on `old` go on here: the same instrument, with a note
+    /// effect set differently.
+    pub fn take_over(&mut self, old: &PatternPlayer) {
+        for (c, o) in self.channels.iter_mut().zip(&old.channels) {
+            if let (Some(h), Some(o)) = (&mut c.hand, &o.hand) {
+                h.take_over(o);
+            }
+        }
+    }
+
+    /// Note effects have something to play with no key being struck.
+    pub fn is_busy(&self) -> bool {
+        self.channels.iter().any(|c| c.hand.as_ref().is_some_and(|h| h.is_busy()))
     }
 
     /// Frames of music, without the tail.
@@ -1538,6 +1660,11 @@ impl PatternPlayer {
     pub fn ring(&mut self, l: &mut [f32], r: &mut [f32]) -> bool {
         let frames = l.len();
         self.place(0, false);
+        for c in &mut self.channels {
+            if let Some(h) = &mut c.hand {
+                h.block(self.song, frames, &mut c.struck);
+            }
+        }
         let mut any = false;
         for ch in self.channels.iter_mut().filter(|c| c.rings() || c.release) {
             any = true;
@@ -1550,13 +1677,18 @@ impl PatternPlayer {
     pub fn release(&mut self) {
         for c in &mut self.channels {
             c.release = true;
+            if let Some(h) = &mut c.hand {
+                h.clear();
+            }
         }
     }
 
     /// Plays on from clip frame `at`: notes that sound there start again.
     pub fn seek(&mut self, at: usize) {
+        let first = self.cycle.is_some_and(|c| at < c);
         let at = self.cycle.map_or(at, |c| at % c);
         for c in &mut self.channels {
+            c.first = first;
             c.seek(at);
         }
         for l in &mut self.lanes {

@@ -7,7 +7,7 @@ use std::cell::Cell;
 use lite_studio_core::audio::NoAudio;
 use lite_studio_core::clip::{ClipPlayer, ClipSource};
 use lite_studio_core::dj::Key;
-use lite_studio_core::engine::{parse_arrangement, parse_config, pattern_arrangement, Arrangement, AutomationLane, AutomationPoint};
+use lite_studio_core::engine::{parse_arrangement, parse_config, pattern_arrangement, strike, Arrangement, AutomationLane, AutomationPoint, Strike};
 use lite_studio_core::live::{Cmd, Deck, LiveEngine, Mixer, MixerSpec, Param, Preview, Trash};
 use lite_studio_core::mix::{render_mix, MixOptions};
 use lite_studio_core::ring::{ring, Consumer};
@@ -444,4 +444,93 @@ fn a_launched_loop_has_its_own_master_section() {
     let ch: Vec<&[f32]> = loud.iter().map(|x| &x[88_200..]).collect();
     let lufs = lite_studio_core::dsp::loudness::measure(&ch, SR).integrated_lufs;
     assert!((lufs + 20.0).abs() < 1.5, "{lufs:.1} LUFS");
+}
+
+/* ── note effects ── */
+
+/// A chord held for three beats, arpeggiated with an echo.
+fn arpeggio() -> serde_json::Value {
+    let mut p = sine(json!([{ "step": 0, "length": 12, "degree": 0 }, { "step": 0, "length": 12, "degree": 4 }, { "step": 0, "length": 12, "degree": 7 }]));
+    p["swing"] = json!(0.5);
+    p["voices"][0]["midi"] = json!([{ "kind": "arp", "params": { "rate": 14, "octaves": 2, "mode": 5 } }, { "kind": "echo", "params": { "count": 4, "time": 10 } }]);
+    p
+}
+
+#[test]
+fn an_arpeggio_is_heard_as_it_is_exported() {
+    let a = plain(130.0, 12.0, json!([{ "track": "t", "start": 1, "length_beats": 10, "pattern": arpeggio() }]));
+    heard_is_exported(&a, false);
+}
+
+#[test]
+fn an_endless_loop_keeps_its_echoes_from_the_second_pass_on() {
+    let mut p = sine(json!([{ "step": 14, "length": 1, "degree": 0 }]));
+    p["voices"][0]["midi"] = json!([{ "kind": "echo", "params": { "count": 1, "time": 6 } }]);
+    let mut c = ClipPlayer::endless(&parse_config(&p).unwrap(), 120.0, SR).unwrap();
+    c.prepare(0, 0);
+    let n = (2.0 * SR) as usize * 3;
+    let (mut l, mut r) = (vec![0.0; n], vec![0.0; n]);
+    c.pull(i64::MAX, &mut l, &mut r);
+    // The echo falls on the second eighth of the pass after.
+    let sixteenth = (SR / 8.0) as usize;
+    let level = |pass: usize, step: usize| rms(&l[pass * 16 * sixteenth + step * sixteenth..][..sixteenth]);
+    assert!(level(0, 2) < 1e-6 && level(0, 14) > 0.05);
+    for pass in [1, 2] {
+        assert!(level(pass, 2) > 0.05 && level(pass, 6) < 1e-4, "pass {pass}");
+    }
+}
+
+#[test]
+fn a_chord_held_by_hand_arpeggiates_with_the_song() {
+    let mut a = plain(120.0, 64.0, json!([{ "track": "t", "start": 0, "length_beats": 1, "pattern": sine(json!([])) }]));
+    a.tracks[0].level = 1.0;
+    let play = parse_config(&{
+        let mut p = sine(json!([]));
+        p["voices"][0]["midi"] = json!([{ "kind": "arp", "params": { "rate": 9, "restart": 1, "gate": 0.5 } }]);
+        p
+    })
+    .unwrap();
+    let (mut e, mut trash) = engine();
+    let hand = |play| Cmd::Hand(Some((Box::new(Mixer::hand(&a, 0, Some(play), None, SR, &NoAudio).unwrap()), 0)));
+    e.command(hand(&play));
+    let late = Master::new(&a, SR).unwrap().latency();
+    e.command(Cmd::Play { mixer: mixer(&a, 0.0, false), gen: 0, count: 0 });
+    // A little after the first beat.
+    run(&mut e, 10_000);
+    let mut again = Some(hand(&play));
+    let keys = [69, 73, 76].map(|k| strike(&play.voices[0], "edo12", 440.0, k, 0.8));
+    let eighth = (SR / 4.0) as usize;
+    let mut out = Vec::new();
+    let (mut l, mut r) = (vec![0.0; 256], vec![0.0; 256]);
+    out.reserve(eighth * 12);
+    let n = allocations(|| {
+        for k in keys {
+            e.command(Cmd::Strike(k));
+        }
+        while out.len() < eighth * 10 {
+            // Its instrument is built again meanwhile: the keys stay down.
+            if out.len() > eighth * 5 {
+                again.take().into_iter().for_each(|c| e.command(c));
+            }
+            e.render(&mut l, &mut r);
+            out.extend_from_slice(&l);
+        }
+    });
+    assert_eq!(n, 0, "allocations or frees while playing");
+    // From the next eighth of the song on, one note of the chord on each.
+    let first = eighth + late - 10_000;
+    assert!(rms(&out[..first - 64]) < 1e-5);
+    for i in 0..9 {
+        let from = first + i * eighth;
+        assert!(rms(&out[from + 500..from + eighth / 2 - 500]) > 0.05, "note {i}");
+        assert!(rms(&out[from + eighth / 2 + 2500..from + eighth - 500]) < 1e-3, "after note {i}");
+    }
+    let hz = |i: usize| [440.0, 440.0 * 2f64.powf(4.0 / 12.0), 440.0 * 2f64.powf(7.0 / 12.0)].map(|hz| (tone_level(&out[first + i * eighth + 500..first + i * eighth + 5000], hz) * 100.0) as i32);
+    assert!((0..3).all(|i| hz(i).iter().max() == hz(i).get((i + 1) % 3)), "{:?}", [hz(0), hz(1), hz(2)]);
+    for k in keys {
+        e.command(Cmd::Strike(Strike { on: false, ..k }));
+    }
+    run(&mut e, eighth);
+    assert!(rms(&run(&mut e, eighth * 2)[0]) < 1e-5);
+    while trash.pop().is_some() {}
 }

@@ -105,10 +105,19 @@ pub fn catalog_json() -> Value {
     let midi_fx: Vec<Value> = voices::MIDI_FX_KINDS
         .iter()
         .map(|kind| {
-            json!({
+            let (row, own): (Vec<ParamDef>, Vec<ParamDef>) = voices::midi_fx_defs(kind).iter().partition(|d| d.group == voices::STEP_GROUP);
+            let mut m = json!({
                 "kind": kind,
-                "params": params_json(voices::midi_fx_defs(kind)),
-            })
+                "help": voices::midi_fx_help(kind),
+                "params": params_json(&own),
+            });
+            // The steps of a row are all alike: the first says it.
+            if !row.is_empty() {
+                let first: Vec<ParamDef> = row.into_iter().filter(|d| d.key.starts_with("s01_")).collect();
+                m["step_params"] = params_json(&first);
+                m["step_params_help"] = json!(format!("Of step 1; the same for s02_ to s{}_.", voices::ARP_STEPS));
+            }
+            m
         })
         .collect();
 
@@ -192,6 +201,25 @@ mod tests {
             assert!(!e["params"].as_array().unwrap().is_empty());
         }
         assert!(c["master_fx"].as_array().unwrap().len() > 10);
+    }
+
+    #[test]
+    fn note_effects_are_all_there_and_say_what_they_do() {
+        let c = catalog_json();
+        let all = c["midi_fx"].as_array().unwrap();
+        assert_eq!(all.len(), voices::MIDI_FX_KINDS.len());
+        for m in all {
+            let kind = m["kind"].as_str().unwrap();
+            assert!(!m["help"].as_str().unwrap().is_empty() && !m["params"].as_array().unwrap().is_empty(), "{kind}");
+            let mut keys = std::collections::HashSet::new();
+            for d in voices::midi_fx_defs(kind) {
+                assert!(keys.insert(d.key) && d.min <= d.default && d.default <= d.max, "{kind}.{}", d.key);
+            }
+        }
+        // One step of the arpeggiator's row stands for the others.
+        let arp = all.iter().find(|m| m["kind"] == "arp").unwrap();
+        assert_eq!((arp["step_params"].as_array().unwrap().len(), arp["params"].as_array().unwrap().len()), (6, 9));
+        assert_eq!(voices::midi_fx_defs("arp").len(), 9 + 6 * voices::ARP_STEPS);
     }
 
     #[test]

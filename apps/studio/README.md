@@ -72,6 +72,14 @@ pane stack.
   over. Each gets a knob for how far, either way. They push a knob round where
   it stands, or where its line has it. A follower moves effects and the mixer's
   knobs, not instruments.
+- **Note effects** (`core/src/notefx.rs`) change a voice's notes before the
+  instrument, in a row, in any order: transpose, velocity, gate, ratchet,
+  probability, humanize; an **arpeggiator** (seven modes, 1/1 to 1/64 with dots
+  and triplets, a row of up to 32 steps, latch), **chords** (ready shapes or
+  eight notes of one's own), **strum**, **scale**, **echo** (also on Euclidean
+  divisions) and **shape** (length, delay, velocity, a range of keys,
+  quantize). They work on keys played by hand too: a held chord arpeggiates,
+  on the song's beat while it plays.
 - **Plug-ins**: CLAP and VST3 ones made for Linux, from the usual folders
   (`~/.clap`, `~/.vst3`, `/usr/lib/clap`, `/usr/lib/vst3`, their `local` and
   `lib64` siblings, `CLAP_PATH`, `VST3_PATH`). Instruments and effects are in
@@ -227,6 +235,7 @@ LiteAura renders on its server and the browser mixes the finished stems. Here
 | `stem` | clips and tracks rendered ahead, their files, the threads that render them |
 | `ahead` | how much is rendered ahead, from what playback costs |
 | `sound`, `midi` | the files read and written |
+| `notefx` | the note effects that see more than one note: over a pattern's notes when a clip is built, block by block for keys played by hand |
 | `dj` | the live effects of the launcher and its master |
 | `plug` | CLAP and VST3 plug-ins ([below](#plug-ins)) |
 | `rt::Player` | the threads around `live` and what the window sees |

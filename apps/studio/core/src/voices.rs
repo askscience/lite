@@ -626,17 +626,177 @@ pub fn default_pan(kind: &str) -> f32 {
 
 /* ── MIDI effects ────────────────────────────────────────────── */
 
-/// MIDI (note-processing) effects applied before synthesis.
-pub const MIDI_FX_KINDS: &[&str] = &["transpose", "velocity", "gate", "ratchet", "probability", "humanize"];
+/// MIDI (note-processing) effects applied before synthesis, in a row. The
+/// last six see all the notes: [`crate::notefx`].
+pub const MIDI_FX_KINDS: &[&str] = &["transpose", "velocity", "gate", "ratchet", "probability", "humanize", "arp", "chord", "strum", "scale", "echo", "shape"];
 pub fn is_midi_fx(kind: &str) -> bool {
     MIDI_FX_KINDS.contains(&kind)
 }
+
+/// What a MIDI effect does, for who reads the catalog.
+pub fn midi_fx_help(kind: &str) -> &'static str {
+    match kind {
+        "transpose" => "Moves every note by a number of degrees of the tuning (semitones in 12-tone).",
+        "velocity" => "Multiplies the velocity.",
+        "gate" => "Multiplies the length.",
+        "ratchet" => "Splits every note into 2 to 8 quick ones.",
+        "probability" => "Drops notes at random, the same ones at every pass.",
+        "humanize" => "Moves notes slightly off the grid.",
+        "arp" => "Arpeggiator: plays the notes that sound together one after the other (mode, rate, octaves), so write held chords under it. A row of `steps` steps goes over what it plays; steps left out are on and change nothing.",
+        "chord" => "Every note becomes a chord: a ready shape, or with shape 0 (Custom) the first `notes` of n1 to n8 (n<i>_pitch in degrees of the tuning, n<i>_vel 0 is no note). Drum kits pass through.",
+        "strum" => "Spreads the notes of a chord over `time` beats, as on a guitar: Down plays the lowest first.",
+        "scale" => "Puts every note in a scale, or drops those outside, then moves it by `shift` degrees of that scale. Drum kits pass through.",
+        "echo" => "Repeats every note, each time softer (feedback) and moved by `pitch` degrees. With `hits` over 0 only the divisions of a Euclidean ring of `steps` repeat.",
+        "shape" => "Fixed length and delay (in sixteenths), velocity range and curve, a range of keys (MIDI numbers) that pass, quantize with strength.",
+        _ => "",
+    }
+}
+
 static TRANSPOSE_PARAMS: &[ParamDef] = &[def("steps", "Steps", "MIDI", -24.0, 24.0, 1.0, 0.0)];
 static VELOCITY_PARAMS: &[ParamDef] = &[def("amount", "Amount", "MIDI", 0.0, 2.0, 0.01, 1.0)];
 static GATE_PARAMS: &[ParamDef] = &[def("amount", "Amount", "MIDI", 0.1, 4.0, 0.01, 1.0)];
 static RATCHET_PARAMS: &[ParamDef] = &[def("count", "Count", "MIDI", 2.0, 8.0, 1.0, 2.0)];
 static PROBABILITY_PARAMS: &[ParamDef] = &[def("amount", "Chance", "MIDI", 0.0, 1.0, 0.01, 1.0)];
 static HUMANIZE_PARAMS: &[ParamDef] = &[def("amount", "Amount", "MIDI", 0.0, 1.0, 0.01, 0.25)];
+
+/// Note values, slowest first: [`crate::notefx::rate_beats`] has their beats.
+pub const RATES: &[&str] = &[
+    "1/1", "1/1 dotted", "1/1 triplet", "1/2", "1/2 dotted", "1/2 triplet", "1/4", "1/4 dotted", "1/4 triplet", "1/8", "1/8 dotted", "1/8 triplet", "1/16", "1/16 dotted", "1/16 triplet", "1/32", "1/32 dotted", "1/32 triplet", "1/64", "1/64 dotted", "1/64 triplet",
+];
+/// The same after "Off".
+const GRIDS: &[&str] = &[
+    "Off", "1/1", "1/1 dotted", "1/1 triplet", "1/2", "1/2 dotted", "1/2 triplet", "1/4", "1/4 dotted", "1/4 triplet", "1/8", "1/8 dotted", "1/8 triplet", "1/16", "1/16 dotted", "1/16 triplet", "1/32", "1/32 dotted", "1/32 triplet", "1/64", "1/64 dotted", "1/64 triplet",
+];
+const OFF_ON: &[&str] = &["Off", "On"];
+
+/// The most steps in an arpeggiator's row; their parameters are `s01_on` to
+/// `s32_chance`, in the group [`STEP_GROUP`].
+pub const ARP_STEPS: usize = 32;
+pub const STEP_GROUP: &str = "Steps";
+
+macro_rules! arp_params {
+    ($($n:literal)*) => {
+        &[
+            choice("mode", "Mode", "MIDI", 0.0, &["Up", "Down", "Up-down", "As played", "Converge", "Random", "Chord"]),
+            choice("rate", "Rate", "MIDI", 12.0, RATES),
+            def("octaves", "Octaves", "MIDI", 1.0, 4.0, 1.0, 1.0),
+            def("gate", "Gate", "MIDI", 0.05, 2.0, 0.01, 0.8),
+            def("swing", "Swing", "MIDI", 0.0, 1.0, 0.01, 0.0),
+            choice("restart", "Restart", "MIDI", 0.0, &["Note", "Bar", "Never"]),
+            choice("latch", "Latch", "MIDI", 0.0, OFF_ON),
+            def("seed", "Seed", "MIDI", 0.0, 99.0, 1.0, 0.0),
+            def("steps", "Steps", "MIDI", 1.0, ARP_STEPS as f64, 1.0, 16.0),
+            $(
+                choice(concat!("s", $n, "_on"), concat!("On ", $n), STEP_GROUP, 1.0, OFF_ON),
+                def(concat!("s", $n, "_pitch"), concat!("Pitch ", $n), STEP_GROUP, -24.0, 24.0, 1.0, 0.0),
+                def(concat!("s", $n, "_vel"), concat!("Velocity ", $n), STEP_GROUP, 0.0, 1.5, 0.01, 1.0),
+                def(concat!("s", $n, "_len"), concat!("Length ", $n), STEP_GROUP, 0.1, 2.0, 0.01, 1.0),
+                choice(concat!("s", $n, "_tie"), concat!("Tie ", $n), STEP_GROUP, 0.0, OFF_ON),
+                def(concat!("s", $n, "_chance"), concat!("Chance ", $n), STEP_GROUP, 0.0, 1.0, 0.01, 1.0),
+            )*
+        ]
+    };
+}
+static ARP_PARAMS: &[ParamDef] = arp_params!(
+    "01" "02" "03" "04" "05" "06" "07" "08" "09" "10" "11" "12" "13" "14" "15" "16" "17" "18" "19" "20" "21" "22" "23" "24" "25" "26" "27" "28" "29" "30" "31" "32"
+);
+
+/// The ready chords, in semitones; the first is the voice's own row.
+pub const CHORD_SHAPES: &[&[i32]] = &[
+    &[], &[0, 4, 7], &[0, 3, 7], &[0, 3, 6], &[0, 4, 8], &[0, 2, 7], &[0, 5, 7], &[0, 7], &[0, 12], &[0, 4, 7, 9], &[0, 3, 7, 9],
+    &[0, 4, 7, 10], &[0, 4, 7, 11], &[0, 3, 7, 10], &[0, 3, 7, 11], &[0, 3, 6, 10], &[0, 3, 6, 9], &[0, 5, 7, 10],
+    &[0, 4, 7, 14], &[0, 3, 7, 14], &[0, 4, 7, 10, 14], &[0, 4, 7, 11, 14], &[0, 3, 7, 10, 14], &[0, 3, 7, 10, 14, 17], &[0, 5, 10, 15],
+];
+const CHORD_NAMES: &[&str] = &[
+    "Custom", "Major", "Minor", "Diminished", "Augmented", "Sus2", "Sus4", "Fifth", "Octave", "6", "Minor 6",
+    "7", "Major 7", "Minor 7", "Minor major 7", "Half-diminished", "Diminished 7", "7 sus4",
+    "Add 9", "Minor add 9", "9", "Major 9", "Minor 9", "Minor 11", "Fourths",
+];
+
+macro_rules! chord_params {
+    ($($n:literal $pitch:literal)*) => {
+        &[
+            choice("shape", "Shape", "MIDI", 1.0, CHORD_NAMES),
+            def("inversion", "Inversion", "MIDI", -4.0, 4.0, 1.0, 0.0),
+            def("spread", "Spread", "MIDI", 0.0, 2.0, 1.0, 0.0),
+            def("seed", "Seed", "MIDI", 0.0, 99.0, 1.0, 0.0),
+            def("notes", "Notes", "MIDI", 1.0, 8.0, 1.0, 3.0),
+            $(
+                def(concat!("n", $n, "_pitch"), concat!("Pitch ", $n), "Notes", -36.0, 36.0, 1.0, $pitch),
+                def(concat!("n", $n, "_vel"), concat!("Velocity ", $n), "Notes", 0.0, 1.0, 0.01, 1.0),
+                def(concat!("n", $n, "_chance"), concat!("Chance ", $n), "Notes", 0.0, 1.0, 0.01, 1.0),
+            )*
+        ]
+    };
+}
+static CHORD_PARAMS: &[ParamDef] = chord_params!("1" 0.0 "2" 4.0 "3" 7.0 "4" 11.0 "5" 14.0 "6" 17.0 "7" 21.0 "8" 24.0);
+
+static STRUM_PARAMS: &[ParamDef] = &[
+    choice("direction", "Direction", "MIDI", 0.0, &["Down", "Up", "Alternate"]),
+    def("time", "Time", "MIDI", 0.0, 1.0, 0.005, 0.1),
+    def("curve", "Curve", "MIDI", -1.0, 1.0, 0.01, 0.0),
+    def("slope", "Velocity slope", "MIDI", -1.0, 1.0, 0.01, 0.0),
+];
+
+/// Scales, in semitones from the root.
+pub const SCALES: &[(&str, &[i32])] = &[
+    ("Chromatic", &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]),
+    ("Major", &[0, 2, 4, 5, 7, 9, 11]),
+    ("Minor", &[0, 2, 3, 5, 7, 8, 10]),
+    ("Harmonic minor", &[0, 2, 3, 5, 7, 8, 11]),
+    ("Melodic minor", &[0, 2, 3, 5, 7, 9, 11]),
+    ("Dorian", &[0, 2, 3, 5, 7, 9, 10]),
+    ("Phrygian", &[0, 1, 3, 5, 7, 8, 10]),
+    ("Lydian", &[0, 2, 4, 6, 7, 9, 11]),
+    ("Mixolydian", &[0, 2, 4, 5, 7, 9, 10]),
+    ("Locrian", &[0, 1, 3, 5, 6, 8, 10]),
+    ("Major pentatonic", &[0, 2, 4, 7, 9]),
+    ("Minor pentatonic", &[0, 3, 5, 7, 10]),
+    ("Blues", &[0, 3, 5, 6, 7, 10]),
+    ("Whole tone", &[0, 2, 4, 6, 8, 10]),
+    ("Diminished", &[0, 2, 3, 5, 6, 8, 9, 11]),
+    ("Phrygian dominant", &[0, 1, 4, 5, 7, 8, 10]),
+    ("Hungarian minor", &[0, 2, 3, 6, 7, 8, 11]),
+    ("Hirajoshi", &[0, 2, 3, 7, 8]),
+    ("In sen", &[0, 1, 5, 7, 10]),
+];
+const SCALE_NAMES: &[&str] = &{
+    let mut names = [""; SCALES.len()];
+    let mut i = 0;
+    while i < names.len() {
+        names[i] = SCALES[i].0;
+        i += 1;
+    }
+    names
+};
+static SCALE_PARAMS: &[ParamDef] = &[
+    choice("root", "Root", "MIDI", 0.0, &["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]),
+    choice("scale", "Scale", "MIDI", 1.0, SCALE_NAMES),
+    choice("snap", "Outside", "MIDI", 0.0, &["Nearest", "Up", "Down", "Drop"]),
+    def("shift", "Degrees", "MIDI", -14.0, 14.0, 1.0, 0.0),
+];
+
+static ECHO_PARAMS: &[ParamDef] = &[
+    def("count", "Repeats", "MIDI", 1.0, 16.0, 1.0, 3.0),
+    choice("time", "Time", "MIDI", 9.0, RATES),
+    def("feedback", "Velocity", "MIDI", 0.0, 1.0, 0.01, 0.7),
+    def("pitch", "Pitch", "MIDI", -24.0, 24.0, 1.0, 0.0),
+    def("bounce", "Bounce", "MIDI", -1.0, 1.0, 0.01, 0.0),
+    def("hits", "Euclid hits", "MIDI", 0.0, 16.0, 1.0, 0.0),
+    def("steps", "Euclid steps", "MIDI", 2.0, 16.0, 1.0, 8.0),
+];
+
+static SHAPE_PARAMS: &[ParamDef] = &[
+    def("length", "Length", "MIDI", 0.0, 16.0, 0.05, 0.0),
+    def("delay", "Delay", "MIDI", 0.0, 16.0, 0.05, 0.0),
+    def("vel_min", "Velocity min", "MIDI", 0.0, 1.0, 0.01, 0.0),
+    def("vel_max", "Velocity max", "MIDI", 0.0, 1.0, 0.01, 1.0),
+    def("curve", "Velocity curve", "MIDI", -1.0, 1.0, 0.01, 0.0),
+    def("key_low", "Lowest key", "MIDI", 0.0, 127.0, 1.0, 0.0),
+    def("key_high", "Highest key", "MIDI", 0.0, 127.0, 1.0, 127.0),
+    choice("quantize", "Quantize", "MIDI", 0.0, GRIDS),
+    def("strength", "Strength", "MIDI", 0.0, 1.0, 0.01, 1.0),
+];
 
 /// Parameter catalog for a MIDI effect kind.
 pub fn midi_fx_defs(kind: &str) -> &'static [ParamDef] {
@@ -647,6 +807,12 @@ pub fn midi_fx_defs(kind: &str) -> &'static [ParamDef] {
         "ratchet" => RATCHET_PARAMS,
         "probability" => PROBABILITY_PARAMS,
         "humanize" => HUMANIZE_PARAMS,
+        "arp" => ARP_PARAMS,
+        "chord" => CHORD_PARAMS,
+        "strum" => STRUM_PARAMS,
+        "scale" => SCALE_PARAMS,
+        "echo" => ECHO_PARAMS,
+        "shape" => SHAPE_PARAMS,
         _ => &[],
     }
 }
