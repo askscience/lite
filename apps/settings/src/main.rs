@@ -923,7 +923,6 @@ impl SettingsApp {
             Cat::Apps => v.defaults.show(),
             Cat::Tools => v.tools.show(),
             Cat::Sound => {
-                v.rd.volume = lite_core::system::volume();
                 v.machine.ask(Ask::Sound);
             }
             Cat::Display => {
@@ -1439,9 +1438,10 @@ impl SettingsApp {
                 return self.mark(cx);
             }
             Some(Hit::Toggle(Switch::Mute)) => {
-                lite_core::system::toggle_mute();
-                self.v.rd.volume = lite_core::system::volume();
-                bus::status_changed();
+                let Some((_, muted)) = self.v.rd.volume.as_mut() else { return };
+                *muted = !*muted;
+                let on = *muted;
+                self.v.machine.ask(Ask::Mute(on));
                 self.v.sync_switches(true);
                 return self.mark(cx);
             }
@@ -1499,9 +1499,10 @@ impl SettingsApp {
         match s {
             Slider::Opacity => set_theme_key("style.window_opacity", Value::from(((0.5 + v * 0.5) * 20.0).round() / 20.0)),
             Slider::Volume => {
-                lite_core::system::set_volume(v);
-                self.v.rd.volume = Some((v, self.v.rd.volume.is_some_and(|x| x.1)));
-                bus::status_changed();
+                self.v.machine.ask(Ask::Volume((v * 100.0).round() as u32));
+                // Moving it takes the silence away, as the menu of the bar does.
+                self.v.rd.volume = Some((v, false));
+                self.v.sync_switches(true);
             }
             Slider::Gap => {
                 self.v.settings.gap = Some(pages::gap_at(v));

@@ -24,6 +24,9 @@ pub enum Ask {
     Bluetooth(bool),
     /// The output with this id is the one in use.
     Output(String),
+    /// The volume in percent, and the silence, of the output in use.
+    Volume(u32),
+    Mute(bool),
 }
 
 enum Got {
@@ -118,11 +121,23 @@ fn spawn() -> Option<(Sender<Ask>, Receiver<Got>, UnixStream)> {
                 }
             };
             let sound = || send(Got::Sound(Mixer::open().status()));
+            // On the output in use, through the sound server when there is one.
+            let current = |f: &dyn Fn(&Mixer, &mixer::Node) -> Result<(), String>| {
+                let m = Mixer::open();
+                if let Some(Err(e)) = m.status().current(mixer::Target::Sink).map(|n| f(&m, n)) {
+                    eprintln!("lite-settings: sound: {e}");
+                }
+                lite_core::bus::status_changed();
+            };
             let mut again: Option<Instant> = None;
+            let mut next: Option<Ask> = None;
             loop {
-                let ask = match again {
-                    Some(t) => asks.recv_timeout(t.saturating_duration_since(Instant::now())),
-                    None => asks.recv().map_err(|_| RecvTimeoutError::Disconnected),
+                let ask = match (next.take(), again) {
+                    (Some(a), _) => Ok(a),
+                    (None, again) => match again {
+                        Some(t) => asks.recv_timeout(t.saturating_duration_since(Instant::now())),
+                        None => asks.recv().map_err(|_| RecvTimeoutError::Disconnected),
+                    },
                 };
                 match ask {
                     Ok(Ask::Net) => net(),
@@ -156,6 +171,23 @@ fn spawn() -> Option<(Sender<Ask>, Receiver<Got>, UnixStream)> {
                             }
                         }
                         lite_core::bus::status_changed();
+                        sound();
+                    }
+                    Ok(Ask::Volume(mut v)) => {
+                        // A drag asks faster than the server answers: the last one counts.
+                        while let Ok(a) = asks.try_recv() {
+                            match a {
+                                Ask::Volume(newer) => v = newer,
+                                other => {
+                                    next = Some(other);
+                                    break;
+                                }
+                            }
+                        }
+                        current(&|m, n| m.set_volume(mixer::Target::Sink, n, v).and_then(|_| if n.muted { m.set_mute(mixer::Target::Sink, n, false) } else { Ok(()) }));
+                    }
+                    Ok(Ask::Mute(on)) => {
+                        current(&|m, n| m.set_mute(mixer::Target::Sink, n, on));
                         sound();
                     }
                     Err(RecvTimeoutError::Timeout) => {
