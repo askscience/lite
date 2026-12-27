@@ -73,6 +73,8 @@ a new program can use it without lite-core.
 | `tip` | `Tip`: a small card with a title and a text beside what it is about (a note on a cell, what a field takes): placed right, left, under or over it with room, wider for a long text, ends in dots when there is none |
 | `dial` | `Dial`: a rotary number control (drag, wheel, Shift for fine steps, double click resets); `paint` draws knob, arc, value and label |
 | `timeline`, `stepgrid`, `pianoroll` | music editing: `Scale`, ruler, lane grid and playhead, and the same in seconds with clips for video; rows of steps; notes on rows of any tuning |
+| `marquee` | `Marquee`: the rectangle drawn on empty ground to select what it touches; `picked` adds with Shift or Ctrl, `pull` scrolls at the edges |
+| `pianokeys` | `PianoKeys`: a piano to play with the mouse, a finger or the computer's keys (`note_of`, by place and not by letter) |
 | `fader` | a vertical fader in dB, and `Meter`: a level bar with peak hold and a clip light that says when it moved |
 | `media` | pictures of a page: `Card` (a picture with its title on it, in two lines for a headline: square, 16:9, 16:10, 2:3, or round with the title under it; progress, a play button under the pointer), `artwork`, `grid` and `grid_x`, `card_height_for`, `art_progress`, `art_badge`, `heading`, shelves (`shelf_parts`, `shelf_head`, `shelf_columns`), the older `hero` banner and `progress_line` |
 | `tint`, `head`, `top`, `playerbar`, `parts` | the look of an app: a page's tones, its head (`head::stage`: the picture behind centered texts, as on a start page), the top of its window, the bar of what plays, tiles and rows ([The look of an app](#the-look-of-an-app)) |
@@ -119,6 +121,7 @@ pub trait App {
     fn closed(&mut self, cx: &mut Cx<Self>, id: Id) {}
     fn pointer(&mut self, cx: &mut Cx<Self>, id: Id, ev: Pointer) {}
     fn key(&mut self, cx: &mut Cx<Self>, key: Key) {}
+    fn key_place(&mut self, cx: &mut Cx<Self>, place: u32, down: bool) -> bool { false } // a key by its place, down and up; true takes it
     fn key_repeat(&self) -> bool { false }                           // true: held keys repeat (sway's rate)
     fn focus(&mut self, cx: &mut Cx<Self>, id: Id, on: bool) {}      // keyboard focus came or went
     fn targets(&self, id: Id, out: &mut nav::Targets) {}             // the app's hit list, for the keyboard (see The keyboard)
@@ -1194,7 +1197,7 @@ device panel); `dial::paint` is that at the default size.
 `dial::paint_colored` takes a color of its own in place of the accent, to tell
 families of knobs apart (Studio's effects).
 
-### timeline, stepgrid, pianoroll and fader
+### timeline, stepgrid, pianoroll, pianokeys and fader
 
 Music editing, first used by lite-studio. All of them are geometry plus a
 paint function that draws only what the damaged area shows; the app keeps the
@@ -1212,6 +1215,13 @@ state and does the edits.
 - `pianoroll`: `PianoRoll`, rows of notes for any tuning (the app says which
   degrees are black and their names), at any place between the steps, `at` tells a note's body from its right
   edge, the key column.
+- `pianokeys`: `PianoKeys::fit` lays out as many octaves as the width holds,
+  `at` gives the key under a point and how hard it was struck, `paint` takes
+  what sounds, what is in the scale and what is written on a key. The
+  computer's keys play it through `App::key_place`: `note_of` turns a place
+  into semitones, `Cx::key_at` gives the letter to write there. Take a key only
+  while the piano is open and Ctrl, Alt and Super are up; its release always
+  comes, also when the window loses the keyboard.
 - `fader`: a vertical fader on a dB scale (`place`/`gain` convert), and
   `Meter` (fast attack, slow fall, peak hold, clip light). `Meter::moved` says
   whether it needs a repaint and `meter_rect` where, so a level never repaints

@@ -6,12 +6,16 @@
       "changes": {
         "en": [
           "The Touch Bar's panel, keys and touches.",
+          "A rectangle drawn with the mouse, to select many things at once.",
+          "A piano to play with the mouse, a finger or the computer's keys.",
           "Two bars can follow a window's menus at once.",
           "Switches give their label to assistive programs, and an open dialog hides what is behind it from them.",
           "The interface with the apps changed: every app has a new version."
         ],
         "it": [
           "Il pannello, i tasti e i tocchi della Touch Bar.",
+          "Un riquadro disegnato con il mouse, per selezionare molte cose insieme.",
+          "Un pianoforte da suonare con il mouse, un dito o i tasti del computer.",
           "Due barre possono seguire insieme i menu di una finestra.",
           "Gli interruttori danno il loro nome ai programmi di accessibilità, e una finestra di dialogo aperta nasconde loro quello che c'è dietro.",
           "È cambiata l'interfaccia con le app: tutte hanno una versione nuova."

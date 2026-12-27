@@ -59,6 +59,8 @@ of each package (`apps/<app>/store/changes.json`); the same list is on <https://
 ### Lite UI 0.1.2
 
 - The Touch Bar's panel, keys and touches.
+- A rectangle drawn with the mouse, to select many things at once.
+- A piano to play with the mouse, a finger or the computer's keys.
 - Two bars can follow a window's menus at once.
 - Switches give their label to assistive programs, and an open dialog hides what is behind it from them.
 - The interface with the apps changed: every app has a new version.

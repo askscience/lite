@@ -432,6 +432,8 @@ pub struct Cx<A: App> {
     repeat: (i32, i32),
     /// The key held down for repeating (raw code) and when it next repeats.
     held: Option<(u32, Instant)>,
+    /// The places taken by [`App::key_place`], down now.
+    places: Vec<u32>,
     /// A move asked for on a press ([`Cx::begin_move`]): the window, the press's
     /// serial and where it was. It starts once the pointer has moved a little.
     move_pending: Option<(Id, u32, f32, f32)>,
@@ -836,6 +838,12 @@ impl<A: App> Cx<A> {
         self.keymap.alt()
     }
 
+    /// What the key in a place (its evdev code) types on the layout in use: the letter to
+    /// write on a key of [`crate::pianokeys`].
+    pub fn key_at(&self, place: u32) -> Key {
+        self.keymap.press(place)
+    }
+
     /// Caps Lock is on.
     pub fn caps_lock(&self) -> bool {
         self.keymap.caps()
@@ -958,6 +966,14 @@ pub trait App: Sized + 'static {
     }
     fn pointer(&mut self, _cx: &mut Cx<Self>, _id: Id, _ev: Pointer) {}
     fn key(&mut self, _cx: &mut Cx<Self>, _key: Key) {}
+    /// A key by its place on the keyboard (its evdev code, the same on every layout), when
+    /// it goes down and when it is let go: for what lasts as long as a finger, a note or a
+    /// step in a game. True on the way down takes the key: it does not reach
+    /// [`App::key`], does not repeat, and its release comes here, also when the keyboard
+    /// goes to another window first. Nobody is asked about a release it did not take.
+    fn key_place(&mut self, _cx: &mut Cx<Self>, _place: u32, _down: bool) -> bool {
+        false
+    }
     /// Whether a key held down repeats (at the compositor's rate and delay), as
     /// in a text editor. Off by default: a held key is one press.
     fn key_repeat(&self) -> bool {
@@ -1509,6 +1525,7 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
             last_window: None,
             repeat: (25, 600),
             held: None,
+            places: Vec::new(),
             move_pending: None,
             dnd: Default::default(),
             lock: Default::default(),
@@ -2370,6 +2387,10 @@ impl<A: App> Dispatch<WlKeyboard, ()> for Runtime<A> {
             wl_keyboard::Event::Leave { .. } => {
                 rt.cx.held = None;
                 rt.nav_stop();
+                // The releases go to the other window: whoever took a key hears it here.
+                for place in std::mem::take(&mut rt.cx.places) {
+                    rt.with(|app, cx| app.key_place(cx, place, false));
+                }
                 if let Some(id) = rt.cx.keyboard_on.take() {
                     rt.with(|app, cx| app.focus(cx, id, false));
                 }
@@ -2380,6 +2401,15 @@ impl<A: App> Dispatch<WlKeyboard, ()> for Runtime<A> {
                 if let Some(w) = rt.cx.keyboard_on.and_then(|id| rt.cx.win(id)) {
                     w.ui.stage.key();
                 }
+                let mut taken = false;
+                rt.with(|app, cx| taken = app.key_place(cx, key, true));
+                if taken {
+                    rt.cx.held = None;
+                    if !rt.cx.places.contains(&key) {
+                        rt.cx.places.push(key);
+                    }
+                    return;
+                }
                 let k = rt.cx.keymap.press(key);
                 crate::trace::line(|| serde_json::json!({ "t": "key", "code": k.code, "text": k.text(), "ctrl": k.ctrl, "shift": k.shift }));
                 let repeat = rt.app.as_ref().is_some_and(|a| a.repeats(&k) || rt.cx.nav.active()) && k.repeats() && rt.cx.repeat.0 > 0;
@@ -2388,6 +2418,10 @@ impl<A: App> Dispatch<WlKeyboard, ()> for Runtime<A> {
                     rt.with(|app, cx| app.key(cx, k));
                 }
                 rt.cx.menu_changed();
+            }
+            wl_keyboard::Event::Key { key, .. } if rt.cx.places.contains(&key) => {
+                rt.cx.places.retain(|p| *p != key);
+                rt.with(|app, cx| app.key_place(cx, key, false));
             }
             wl_keyboard::Event::Key { key, .. } if rt.cx.held.is_some_and(|(k, _)| k == key) => {
                 rt.cx.held = None;
