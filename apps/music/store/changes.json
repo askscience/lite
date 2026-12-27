@@ -1,6 +1,18 @@
 {
   "releases": [
     {
+      "version": "0.3.4",
+      "date": "2026-12-27",
+      "changes": {
+        "en": [
+          "What plays shows on the Touch Bar too."
+        ],
+        "it": [
+          "Quello che suona appare anche sulla Touch Bar."
+        ]
+      }
+    },
+    {
       "version": "0.3.3",
       "date": "2026-12-26",
       "changes": {

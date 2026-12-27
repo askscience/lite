@@ -1,6 +1,18 @@
 {
   "releases": [
     {
+      "version": "0.1.6",
+      "date": "2026-12-27",
+      "changes": {
+        "en": [
+          "While the screen is locked the Touch Bar shows nothing of yours."
+        ],
+        "it": [
+          "A schermo bloccato la Touch Bar non mostra niente di tuo."
+        ]
+      }
+    },
+    {
       "version": "0.1.5",
       "date": "2026-12-26",
       "changes": {

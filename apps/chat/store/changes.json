@@ -1,6 +1,18 @@
 {
   "releases": [
     {
+      "version": "0.3.1",
+      "date": "2026-12-27",
+      "changes": {
+        "en": [
+          "The Touch Bar shows the assistant's state and what it hears."
+        ],
+        "it": [
+          "La Touch Bar mostra lo stato dell'assistente e cosa sente."
+        ]
+      }
+    },
+    {
       "version": "0.3.0",
       "date": "2026-12-26",
       "changes": {

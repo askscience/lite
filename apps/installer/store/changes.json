@@ -1,19 +1,45 @@
 {
   "releases": [
     {
+      "version": "0.1.2",
+      "date": "2026-12-27",
+      "changes": {
+        "en": [
+          "On computers without a T2 chip the Touch Bar's program is taken off."
+        ],
+        "it": [
+          "Sui computer senza chip T2 il programma della Touch Bar viene tolto."
+        ]
+      }
+    },
+    {
       "version": "0.1.1",
       "date": "2026-12-27",
       "changes": {
-        "en": ["Disks with the old partition table (MBR) are accepted, on the whole disk.", "Macs with the T2 chip keep their own kernel and settings; other computers do not get them.", "The installed system starts with Lite's menu and splash.", "The new account cannot read the keyboard behind the desktop's back."],
-        "it": ["Accetta i dischi con la vecchia tabella delle partizioni (MBR), usando tutto il disco.", "I Mac con chip T2 tengono il loro kernel e le loro impostazioni; gli altri computer non li ricevono.", "Il sistema installato parte con il menu e la schermata di Lite.", "Il nuovo utente non può leggere la tastiera scavalcando il desktop."]
+        "en": [
+          "Disks with the old partition table (MBR) are accepted, on the whole disk.",
+          "Macs with the T2 chip keep their own kernel and settings; other computers do not get them.",
+          "The installed system starts with Lite's menu and splash.",
+          "The new account cannot read the keyboard behind the desktop's back."
+        ],
+        "it": [
+          "Accetta i dischi con la vecchia tabella delle partizioni (MBR), usando tutto il disco.",
+          "I Mac con chip T2 tengono il loro kernel e le loro impostazioni; gli altri computer non li ricevono.",
+          "Il sistema installato parte con il menu e la schermata di Lite.",
+          "Il nuovo utente non può leggere la tastiera scavalcando il desktop."
+        ]
       }
     },
     {
       "version": "0.1.0",
       "date": "2026-12-25",
       "changes": {
-        "en": ["First version: puts Lite on a disk from the live USB stick, on the whole disk, in free space or in one partition."],
-        "it": ["Prima versione: mette Lite su un disco dalla chiavetta USB, su tutto il disco, nello spazio libero o in una sola partizione."]
+        "en": [
+          "First version: puts Lite on a disk from the live USB stick, on the whole disk, in free space or in one partition."
+        ],
+        "it": [
+          "Prima versione: mette Lite su un disco dalla chiavetta USB, su tutto il disco, nello spazio libero o in una sola partizione."
+        ]
       }
     }
   ]

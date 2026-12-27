@@ -1,6 +1,18 @@
 {
   "releases": [
     {
+      "version": "0.3.4",
+      "date": "2026-12-27",
+      "changes": {
+        "en": [
+          "Made for the new version of Lite's shared library, with switches that assistive programs can name."
+        ],
+        "it": [
+          "Fatta per la nuova versione della libreria comune di Lite, con interruttori che i programmi di accessibilità sanno nominare."
+        ]
+      }
+    },
+    {
       "version": "0.3.3",
       "date": "2026-12-26",
       "changes": {

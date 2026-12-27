@@ -10,6 +10,18 @@ of each package (`apps/<app>/store/changes.json`); the same list is on <https://
 - A boot menu with Lite's look and an icon for every system.
 - A splash screen while the computer starts, also when it asks the password of an encrypted disk.
 
+### Browser 0.5.2
+
+- Its menus reach the Touch Bar too.
+
+### Chat 0.3.1
+
+- The Touch Bar shows the assistant's state and what it hears.
+
+### Installer 0.1.2
+
+- On computers without a T2 chip the Touch Bar's program is taken off.
+
 ### Installer 0.1.1
 
 - Disks with the old partition table (MBR) are accepted, on the whole disk.
@@ -17,16 +29,43 @@ of each package (`apps/<app>/store/changes.json`); the same list is on <https://
 - The installed system starts with Lite's menu and splash.
 - The new account cannot read the keyboard behind the desktop's back.
 
+### Lock screen 0.1.6
+
+- While the screen is locked the Touch Bar shows nothing of yours.
+
+### Music 0.3.4
+
+- What plays shows on the Touch Bar too.
+
+### Session 0.2.3
+
+- Starts the Touch Bar on the Macs that have one.
+
 ### Settings 0.4.0
 
 - A new window: six pages in a strip at the top, an Overview of the computer, and cards in two columns where there is room.
 - The Overview has the switches of Wi-Fi, Bluetooth and the assistant, the volume and its output, the screen's light, the theme, updates and sync.
 - Themes, backgrounds and icons are chosen from their pictures, and the window takes the color of the wallpaper.
 
+### Macs with the T2 chip 0.1.1
+
+- Brings Lite's own Touch Bar.
+
 ### Macs with the T2 chip 0.1.0
 
 - MacBook Pro 16" (2019): the speakers sound as Apple tuned them, and the screen runs on the Intel graphics so that the Radeon rests.
 - Every Mac with the T2 chip: sound that comes back by itself when it starts mute, steadier Bluetooth sound, a Touch Bar that comes back after sleep.
+
+### Lite UI 0.1.2
+
+- The Touch Bar's panel, keys and touches.
+- Two bars can follow a window's menus at once.
+- Switches give their label to assistive programs, and an open dialog hides what is behind it from them.
+- The interface with the apps changed: every app has a new version.
+
+### Wallpaper 0.2.4, Top bar 0.2.4, Calc 0.2.2, Calculator 0.3.0, Calendar 0.3.5, Capture 0.3.6, Clipboard 0.1.5, Clock 0.3.1, Contacts 0.3.0, Dock 0.2.4, Editor 0.2.5, Feeds 0.2.8, Files 0.3.7, Impress 0.2.3, Keyboard 0.2.3, Launcher 0.2.3, Login screen 0.1.3, Mail 0.3.4, Monitor 0.2.7, Notes 0.2.8, Notifications 0.2.0, Overview 0.1.5, PDF 0.5.4, Photos 0.3.6, Password request 0.2.2, Power menu 0.2.3, Quick menus 0.2.3, Reader 0.2.9, Recorder 0.2.1, Scan & Print 0.2.9, Screenshot 0.2.2, Settings 0.4.1, Store 0.2.3, Studio 0.3.1, Tasks 0.3.1, Terminal 0.2.4, Theme 0.2.3, Traveler 0.3.1, Videos 0.2.5, Widgets 0.2.3, Word 0.2.6
+
+- Made for the new version of Lite's shared library, with switches that assistive programs can name.
 
 ## 26 December 2026
 

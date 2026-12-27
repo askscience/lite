@@ -1,5 +1,43 @@
 [
  {
+  "package": "lite-background",
+  "name": {
+   "en": "Wallpaper",
+   "it": "Sfondo",
+   "es": "Fondo de pantalla",
+   "fr": "Fond d’écran"
+  },
+  "version": "0.2.4",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "Made for the new version of Lite's shared library, with switches that assistive programs can name."
+   ],
+   "it": [
+    "Fatta per la nuova versione della libreria comune di Lite, con interruttori che i programmi di accessibilità sanno nominare."
+   ]
+  }
+ },
+ {
+  "package": "lite-bar",
+  "name": {
+   "en": "Top bar",
+   "it": "Barra in alto",
+   "es": "Barra superior",
+   "fr": "Barre du haut"
+  },
+  "version": "0.2.4",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "Made for the new version of Lite's shared library, with switches that assistive programs can name."
+   ],
+   "it": [
+    "Fatta per la nuova versione della libreria comune di Lite, con interruttori che i programmi di accessibilità sanno nominare."
+   ]
+  }
+ },
+ {
   "package": "lite-boot",
   "name": {
    "en": "Boot menu",
@@ -17,6 +55,279 @@
    "it": [
     "Un menu di avvio con l'aspetto di Lite e un'icona per ogni sistema.",
     "Una schermata animata mentre il computer si avvia, anche quando chiede la password di un disco cifrato."
+   ]
+  }
+ },
+ {
+  "package": "lite-browser",
+  "name": {
+   "en": "Browser",
+   "it": "Browser",
+   "es": "Navegador",
+   "fr": "Navigateur"
+  },
+  "version": "0.5.2",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "Its menus reach the Touch Bar too."
+   ],
+   "it": [
+    "I suoi menu arrivano anche alla Touch Bar."
+   ]
+  }
+ },
+ {
+  "package": "lite-calc",
+  "name": {
+   "en": "Calc"
+  },
+  "version": "0.2.2",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "Made for the new version of Lite's shared library, with switches that assistive programs can name."
+   ],
+   "it": [
+    "Fatta per la nuova versione della libreria comune di Lite, con interruttori che i programmi di accessibilità sanno nominare."
+   ]
+  }
+ },
+ {
+  "package": "lite-calculator",
+  "name": {
+   "en": "Calculator",
+   "it": "Calcolatrice",
+   "es": "Calculadora",
+   "fr": "Calculatrice"
+  },
+  "version": "0.3.0",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "Made for the new version of Lite's shared library, with switches that assistive programs can name."
+   ],
+   "it": [
+    "Fatta per la nuova versione della libreria comune di Lite, con interruttori che i programmi di accessibilità sanno nominare."
+   ]
+  }
+ },
+ {
+  "package": "lite-calendar",
+  "name": {
+   "en": "Calendar",
+   "it": "Calendario",
+   "es": "Calendario",
+   "fr": "Calendrier"
+  },
+  "version": "0.3.5",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "Made for the new version of Lite's shared library, with switches that assistive programs can name."
+   ],
+   "it": [
+    "Fatta per la nuova versione della libreria comune di Lite, con interruttori che i programmi di accessibilità sanno nominare."
+   ]
+  }
+ },
+ {
+  "package": "lite-capture",
+  "name": {
+   "en": "Capture"
+  },
+  "version": "0.3.6",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "Made for the new version of Lite's shared library, with switches that assistive programs can name."
+   ],
+   "it": [
+    "Fatta per la nuova versione della libreria comune di Lite, con interruttori che i programmi di accessibilità sanno nominare."
+   ]
+  }
+ },
+ {
+  "package": "lite-chat",
+  "name": {
+   "en": "Chat"
+  },
+  "version": "0.3.1",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "The Touch Bar shows the assistant's state and what it hears."
+   ],
+   "it": [
+    "La Touch Bar mostra lo stato dell'assistente e cosa sente."
+   ]
+  }
+ },
+ {
+  "package": "lite-clipboard",
+  "name": {
+   "en": "Clipboard",
+   "it": "Appunti",
+   "es": "Portapapeles",
+   "fr": "Presse-papiers"
+  },
+  "version": "0.1.5",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "Made for the new version of Lite's shared library, with switches that assistive programs can name."
+   ],
+   "it": [
+    "Fatta per la nuova versione della libreria comune di Lite, con interruttori che i programmi di accessibilità sanno nominare."
+   ]
+  }
+ },
+ {
+  "package": "lite-clock",
+  "name": {
+   "en": "Clock",
+   "it": "Orologio",
+   "es": "Reloj",
+   "fr": "Horloge"
+  },
+  "version": "0.3.1",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "Made for the new version of Lite's shared library, with switches that assistive programs can name."
+   ],
+   "it": [
+    "Fatta per la nuova versione della libreria comune di Lite, con interruttori che i programmi di accessibilità sanno nominare."
+   ]
+  }
+ },
+ {
+  "package": "lite-contacts",
+  "name": {
+   "en": "Contacts",
+   "it": "Contatti",
+   "es": "Contactos",
+   "fr": "Contacts"
+  },
+  "version": "0.3.0",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "Made for the new version of Lite's shared library, with switches that assistive programs can name."
+   ],
+   "it": [
+    "Fatta per la nuova versione della libreria comune di Lite, con interruttori che i programmi di accessibilità sanno nominare."
+   ]
+  }
+ },
+ {
+  "package": "lite-dock",
+  "name": {
+   "en": "Dock",
+   "it": "Dock",
+   "es": "Dock",
+   "fr": "Dock"
+  },
+  "version": "0.2.4",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "Made for the new version of Lite's shared library, with switches that assistive programs can name."
+   ],
+   "it": [
+    "Fatta per la nuova versione della libreria comune di Lite, con interruttori che i programmi di accessibilità sanno nominare."
+   ]
+  }
+ },
+ {
+  "package": "lite-editor",
+  "name": {
+   "en": "Editor",
+   "it": "Editor",
+   "es": "Editor",
+   "fr": "Éditeur"
+  },
+  "version": "0.2.5",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "Made for the new version of Lite's shared library, with switches that assistive programs can name."
+   ],
+   "it": [
+    "Fatta per la nuova versione della libreria comune di Lite, con interruttori che i programmi di accessibilità sanno nominare."
+   ]
+  }
+ },
+ {
+  "package": "lite-feeds",
+  "name": {
+   "en": "Feeds",
+   "it": "Feeds",
+   "es": "Feeds",
+   "fr": "Flux"
+  },
+  "version": "0.2.8",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "Made for the new version of Lite's shared library, with switches that assistive programs can name."
+   ],
+   "it": [
+    "Fatta per la nuova versione della libreria comune di Lite, con interruttori che i programmi di accessibilità sanno nominare."
+   ]
+  }
+ },
+ {
+  "package": "lite-files",
+  "name": {
+   "en": "Files",
+   "it": "File",
+   "es": "Archivos",
+   "fr": "Fichiers"
+  },
+  "version": "0.3.7",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "Made for the new version of Lite's shared library, with switches that assistive programs can name."
+   ],
+   "it": [
+    "Fatta per la nuova versione della libreria comune di Lite, con interruttori che i programmi di accessibilità sanno nominare."
+   ]
+  }
+ },
+ {
+  "package": "lite-impress",
+  "name": {
+   "en": "Impress"
+  },
+  "version": "0.2.3",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "Made for the new version of Lite's shared library, with switches that assistive programs can name."
+   ],
+   "it": [
+    "Fatta per la nuova versione della libreria comune di Lite, con interruttori che i programmi di accessibilità sanno nominare."
+   ]
+  }
+ },
+ {
+  "package": "lite-installer",
+  "name": {
+   "en": "Installer",
+   "it": "Installer",
+   "es": "Instalador",
+   "fr": "Installateur"
+  },
+  "version": "0.1.2",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "On computers without a T2 chip the Touch Bar's program is taken off."
+   ],
+   "it": [
+    "Sui computer senza chip T2 il programma della Touch Bar viene tolto."
    ]
   }
  },
@@ -46,6 +357,393 @@
   }
  },
  {
+  "package": "lite-keyboard",
+  "name": {
+   "en": "Keyboard",
+   "it": "Tastiera",
+   "es": "Teclado",
+   "fr": "Clavier"
+  },
+  "version": "0.2.3",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "Made for the new version of Lite's shared library, with switches that assistive programs can name."
+   ],
+   "it": [
+    "Fatta per la nuova versione della libreria comune di Lite, con interruttori che i programmi di accessibilità sanno nominare."
+   ]
+  }
+ },
+ {
+  "package": "lite-launcher",
+  "name": {
+   "en": "Launcher",
+   "it": "Launcher",
+   "es": "Launcher",
+   "fr": "Launcher"
+  },
+  "version": "0.2.3",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "Made for the new version of Lite's shared library, with switches that assistive programs can name."
+   ],
+   "it": [
+    "Fatta per la nuova versione della libreria comune di Lite, con interruttori che i programmi di accessibilità sanno nominare."
+   ]
+  }
+ },
+ {
+  "package": "lite-lock",
+  "name": {
+   "en": "Lock screen",
+   "it": "Blocco schermo",
+   "es": "Pantalla de bloqueo",
+   "fr": "Écran de verrouillage"
+  },
+  "version": "0.1.6",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "While the screen is locked the Touch Bar shows nothing of yours."
+   ],
+   "it": [
+    "A schermo bloccato la Touch Bar non mostra niente di tuo."
+   ]
+  }
+ },
+ {
+  "package": "lite-login",
+  "name": {
+   "en": "Login screen",
+   "it": "Schermata di accesso",
+   "es": "Pantalla de inicio de sesión",
+   "fr": "Écran de connexion"
+  },
+  "version": "0.1.3",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "Made for the new version of Lite's shared library, with switches that assistive programs can name."
+   ],
+   "it": [
+    "Fatta per la nuova versione della libreria comune di Lite, con interruttori che i programmi di accessibilità sanno nominare."
+   ]
+  }
+ },
+ {
+  "package": "lite-mail",
+  "name": {
+   "en": "Mail"
+  },
+  "version": "0.3.4",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "Made for the new version of Lite's shared library, with switches that assistive programs can name."
+   ],
+   "it": [
+    "Fatta per la nuova versione della libreria comune di Lite, con interruttori che i programmi di accessibilità sanno nominare."
+   ]
+  }
+ },
+ {
+  "package": "lite-monitor",
+  "name": {
+   "en": "Monitor",
+   "it": "Monitor",
+   "es": "Monitor",
+   "fr": "Moniteur"
+  },
+  "version": "0.2.7",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "Made for the new version of Lite's shared library, with switches that assistive programs can name."
+   ],
+   "it": [
+    "Fatta per la nuova versione della libreria comune di Lite, con interruttori che i programmi di accessibilità sanno nominare."
+   ]
+  }
+ },
+ {
+  "package": "lite-music",
+  "name": {
+   "en": "Music",
+   "it": "Musica",
+   "es": "Música",
+   "fr": "Musique"
+  },
+  "version": "0.3.4",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "What plays shows on the Touch Bar too."
+   ],
+   "it": [
+    "Quello che suona appare anche sulla Touch Bar."
+   ]
+  }
+ },
+ {
+  "package": "lite-notes",
+  "name": {
+   "en": "Notes",
+   "it": "Note",
+   "es": "Notas",
+   "fr": "Notes"
+  },
+  "version": "0.2.8",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "Made for the new version of Lite's shared library, with switches that assistive programs can name."
+   ],
+   "it": [
+    "Fatta per la nuova versione della libreria comune di Lite, con interruttori che i programmi di accessibilità sanno nominare."
+   ]
+  }
+ },
+ {
+  "package": "lite-notifications",
+  "name": {
+   "en": "Notifications",
+   "it": "Notifiche",
+   "es": "Notificaciones",
+   "fr": "Notifications"
+  },
+  "version": "0.2.0",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "Made for the new version of Lite's shared library, with switches that assistive programs can name."
+   ],
+   "it": [
+    "Fatta per la nuova versione della libreria comune di Lite, con interruttori che i programmi di accessibilità sanno nominare."
+   ]
+  }
+ },
+ {
+  "package": "lite-overview",
+  "name": {
+   "en": "Overview",
+   "it": "Panoramica",
+   "es": "Vista general",
+   "fr": "Vue d’ensemble"
+  },
+  "version": "0.1.5",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "Made for the new version of Lite's shared library, with switches that assistive programs can name."
+   ],
+   "it": [
+    "Fatta per la nuova versione della libreria comune di Lite, con interruttori che i programmi di accessibilità sanno nominare."
+   ]
+  }
+ },
+ {
+  "package": "lite-pdf",
+  "name": {
+   "en": "PDF"
+  },
+  "version": "0.5.4",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "Made for the new version of Lite's shared library, with switches that assistive programs can name."
+   ],
+   "it": [
+    "Fatta per la nuova versione della libreria comune di Lite, con interruttori che i programmi di accessibilità sanno nominare."
+   ]
+  }
+ },
+ {
+  "package": "lite-photos",
+  "name": {
+   "en": "Photos",
+   "it": "Foto",
+   "es": "Fotos"
+  },
+  "version": "0.3.6",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "Made for the new version of Lite's shared library, with switches that assistive programs can name."
+   ],
+   "it": [
+    "Fatta per la nuova versione della libreria comune di Lite, con interruttori che i programmi di accessibilità sanno nominare."
+   ]
+  }
+ },
+ {
+  "package": "lite-polkit-agent",
+  "name": {
+   "en": "Password request",
+   "it": "Richiesta della password",
+   "es": "Petición de contraseña",
+   "fr": "Demande de mot de passe"
+  },
+  "version": "0.2.2",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "Made for the new version of Lite's shared library, with switches that assistive programs can name."
+   ],
+   "it": [
+    "Fatta per la nuova versione della libreria comune di Lite, con interruttori che i programmi di accessibilità sanno nominare."
+   ]
+  }
+ },
+ {
+  "package": "lite-power",
+  "name": {
+   "en": "Power menu",
+   "it": "Menu di spegnimento",
+   "es": "Menú de apagado",
+   "fr": "Menu d’arrêt"
+  },
+  "version": "0.2.3",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "Made for the new version of Lite's shared library, with switches that assistive programs can name."
+   ],
+   "it": [
+    "Fatta per la nuova versione della libreria comune di Lite, con interruttori che i programmi di accessibilità sanno nominare."
+   ]
+  }
+ },
+ {
+  "package": "lite-quick",
+  "name": {
+   "en": "Quick menus",
+   "it": "Menu rapidi",
+   "es": "Menús rápidos",
+   "fr": "Menus rapides"
+  },
+  "version": "0.2.3",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "Made for the new version of Lite's shared library, with switches that assistive programs can name."
+   ],
+   "it": [
+    "Fatta per la nuova versione della libreria comune di Lite, con interruttori che i programmi di accessibilità sanno nominare."
+   ]
+  }
+ },
+ {
+  "package": "lite-reader",
+  "name": {
+   "en": "Reader",
+   "it": "Libri",
+   "es": "Lector",
+   "fr": "Lecteur"
+  },
+  "version": "0.2.9",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "Made for the new version of Lite's shared library, with switches that assistive programs can name."
+   ],
+   "it": [
+    "Fatta per la nuova versione della libreria comune di Lite, con interruttori che i programmi di accessibilità sanno nominare."
+   ]
+  }
+ },
+ {
+  "package": "lite-recorder",
+  "name": {
+   "en": "Recorder",
+   "it": "Registratore",
+   "es": "Grabadora",
+   "fr": "Enregistreur"
+  },
+  "version": "0.2.1",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "Made for the new version of Lite's shared library, with switches that assistive programs can name."
+   ],
+   "it": [
+    "Fatta per la nuova versione della libreria comune di Lite, con interruttori che i programmi di accessibilità sanno nominare."
+   ]
+  }
+ },
+ {
+  "package": "lite-scanprint",
+  "name": {
+   "en": "Scan & Print"
+  },
+  "version": "0.2.9",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "Made for the new version of Lite's shared library, with switches that assistive programs can name."
+   ],
+   "it": [
+    "Fatta per la nuova versione della libreria comune di Lite, con interruttori che i programmi di accessibilità sanno nominare."
+   ]
+  }
+ },
+ {
+  "package": "lite-screenshot",
+  "name": {
+   "en": "Screenshot",
+   "it": "Screenshot",
+   "es": "Captura de pantalla",
+   "fr": "Capture d'écran"
+  },
+  "version": "0.2.2",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "Made for the new version of Lite's shared library, with switches that assistive programs can name."
+   ],
+   "it": [
+    "Fatta per la nuova versione della libreria comune di Lite, con interruttori che i programmi di accessibilità sanno nominare."
+   ]
+  }
+ },
+ {
+  "package": "lite-session",
+  "name": {
+   "en": "Session",
+   "it": "Sessione",
+   "es": "Sesión",
+   "fr": "Session"
+  },
+  "version": "0.2.3",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "Starts the Touch Bar on the Macs that have one."
+   ],
+   "it": [
+    "Avvia la Touch Bar sui Mac che ce l'hanno."
+   ]
+  }
+ },
+ {
+  "package": "lite-settings",
+  "name": {
+   "en": "Settings",
+   "it": "Impostazioni"
+  },
+  "version": "0.4.1",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "Made for the new version of Lite's shared library, with switches that assistive programs can name."
+   ],
+   "it": [
+    "Fatta per la nuova versione della libreria comune di Lite, con interruttori che i programmi di accessibilità sanno nominare."
+   ]
+  }
+ },
+ {
   "package": "lite-settings",
   "name": {
    "en": "Settings",
@@ -67,6 +765,60 @@
   }
  },
  {
+  "package": "lite-store",
+  "name": {
+   "en": "Store",
+   "it": "Store",
+   "es": "Tienda",
+   "fr": "Store"
+  },
+  "version": "0.2.3",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "Made for the new version of Lite's shared library, with switches that assistive programs can name."
+   ],
+   "it": [
+    "Fatta per la nuova versione della libreria comune di Lite, con interruttori che i programmi di accessibilità sanno nominare."
+   ]
+  }
+ },
+ {
+  "package": "lite-studio",
+  "name": {
+   "en": "Studio"
+  },
+  "version": "0.3.1",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "Made for the new version of Lite's shared library, with switches that assistive programs can name."
+   ],
+   "it": [
+    "Fatta per la nuova versione della libreria comune di Lite, con interruttori che i programmi di accessibilità sanno nominare."
+   ]
+  }
+ },
+ {
+  "package": "lite-t2",
+  "name": {
+   "en": "Macs with the T2 chip",
+   "it": "Mac con chip T2",
+   "es": "Mac con chip T2",
+   "fr": "Mac avec puce T2"
+  },
+  "version": "0.1.1",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "Brings Lite's own Touch Bar."
+   ],
+   "it": [
+    "Porta la Touch Bar di Lite."
+   ]
+  }
+ },
+ {
   "package": "lite-t2",
   "name": {
    "en": "Macs with the T2 chip",
@@ -84,6 +836,156 @@
    "it": [
     "MacBook Pro 16\" (2019): gli altoparlanti suonano come li ha tarati Apple e lo schermo usa la grafica Intel, così la Radeon riposa.",
     "Tutti i Mac con chip T2: l'audio si riprende da solo quando parte muto, il Bluetooth è più stabile, la Touch Bar torna dopo la sospensione."
+   ]
+  }
+ },
+ {
+  "package": "lite-tasks",
+  "name": {
+   "en": "Tasks",
+   "it": "Attività",
+   "es": "Tareas",
+   "fr": "Tâches"
+  },
+  "version": "0.3.1",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "Made for the new version of Lite's shared library, with switches that assistive programs can name."
+   ],
+   "it": [
+    "Fatta per la nuova versione della libreria comune di Lite, con interruttori che i programmi di accessibilità sanno nominare."
+   ]
+  }
+ },
+ {
+  "package": "lite-terminal",
+  "name": {
+   "en": "Terminal",
+   "it": "Terminal",
+   "es": "Terminal",
+   "fr": "Terminal"
+  },
+  "version": "0.2.4",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "Made for the new version of Lite's shared library, with switches that assistive programs can name."
+   ],
+   "it": [
+    "Fatta per la nuova versione della libreria comune di Lite, con interruttori che i programmi di accessibilità sanno nominare."
+   ]
+  }
+ },
+ {
+  "package": "lite-theme",
+  "name": {
+   "en": "Theme",
+   "it": "Tema"
+  },
+  "version": "0.2.3",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "Made for the new version of Lite's shared library, with switches that assistive programs can name."
+   ],
+   "it": [
+    "Fatta per la nuova versione della libreria comune di Lite, con interruttori che i programmi di accessibilità sanno nominare."
+   ]
+  }
+ },
+ {
+  "package": "lite-traveler",
+  "name": {
+   "en": "Traveler"
+  },
+  "version": "0.3.1",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "Made for the new version of Lite's shared library, with switches that assistive programs can name."
+   ],
+   "it": [
+    "Fatta per la nuova versione della libreria comune di Lite, con interruttori che i programmi di accessibilità sanno nominare."
+   ]
+  }
+ },
+ {
+  "package": "lite-ui",
+  "name": {
+   "en": "Lite UI",
+   "it": "Lite UI",
+   "es": "Lite UI",
+   "fr": "Lite UI"
+  },
+  "version": "0.1.2",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "The Touch Bar's panel, keys and touches.",
+    "Two bars can follow a window's menus at once.",
+    "Switches give their label to assistive programs, and an open dialog hides what is behind it from them.",
+    "The interface with the apps changed: every app has a new version."
+   ],
+   "it": [
+    "Il pannello, i tasti e i tocchi della Touch Bar.",
+    "Due barre possono seguire insieme i menu di una finestra.",
+    "Gli interruttori danno il loro nome ai programmi di accessibilità, e una finestra di dialogo aperta nasconde loro quello che c'è dietro.",
+    "È cambiata l'interfaccia con le app: tutte hanno una versione nuova."
+   ]
+  }
+ },
+ {
+  "package": "lite-videos",
+  "name": {
+   "en": "Videos",
+   "it": "Video",
+   "es": "Vídeos",
+   "fr": "Vidéos"
+  },
+  "version": "0.2.5",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "Made for the new version of Lite's shared library, with switches that assistive programs can name."
+   ],
+   "it": [
+    "Fatta per la nuova versione della libreria comune di Lite, con interruttori che i programmi di accessibilità sanno nominare."
+   ]
+  }
+ },
+ {
+  "package": "lite-widgets",
+  "name": {
+   "en": "Widgets",
+   "it": "Widget",
+   "es": "Widgets",
+   "fr": "Widgets"
+  },
+  "version": "0.2.3",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "Made for the new version of Lite's shared library, with switches that assistive programs can name."
+   ],
+   "it": [
+    "Fatta per la nuova versione della libreria comune di Lite, con interruttori che i programmi di accessibilità sanno nominare."
+   ]
+  }
+ },
+ {
+  "package": "lite-word",
+  "name": {
+   "en": "Word"
+  },
+  "version": "0.2.6",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "Made for the new version of Lite's shared library, with switches that assistive programs can name."
+   ],
+   "it": [
+    "Fatta per la nuova versione della libreria comune di Lite, con interruttori che i programmi di accessibilità sanno nominare."
    ]
   }
  },

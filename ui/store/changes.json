@@ -1,6 +1,24 @@
 {
   "releases": [
     {
+      "version": "0.1.2",
+      "date": "2026-12-27",
+      "changes": {
+        "en": [
+          "The Touch Bar's panel, keys and touches.",
+          "Two bars can follow a window's menus at once.",
+          "Switches give their label to assistive programs, and an open dialog hides what is behind it from them.",
+          "The interface with the apps changed: every app has a new version."
+        ],
+        "it": [
+          "Il pannello, i tasti e i tocchi della Touch Bar.",
+          "Due barre possono seguire insieme i menu di una finestra.",
+          "Gli interruttori danno il loro nome ai programmi di accessibilità, e una finestra di dialogo aperta nasconde loro quello che c'è dietro.",
+          "È cambiata l'interfaccia con le app: tutte hanno una versione nuova."
+        ]
+      }
+    },
+    {
       "version": "0.1.1",
       "date": "2026-12-26",
       "changes": {
