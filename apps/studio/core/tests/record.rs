@@ -38,8 +38,12 @@ fn until(what: &str, mut f: impl FnMut() -> bool) {
     }
 }
 
+/// One at a time: a keyboard one of them plugs in is heard by all who listen.
+static ALONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[test]
 fn keys_land_on_the_beat_they_were_heard_at() {
+    let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
     let Ok(board) = Pretend::new() else { return };
     let mut b = bench("keys");
     b.p.arm(&b.a, Some((0, Some(&b.play))), None);
@@ -81,6 +85,7 @@ fn keys_land_on_the_beat_they_were_heard_at() {
 
 #[test]
 fn the_microphone_lands_where_it_was_heard() {
+    let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
     let mut b = bench("mic");
     let song = b.home.join("in.wav");
     lite_audio::tone::write_wav(&song, 440.0, 20.0, 48_000).unwrap();
@@ -110,6 +115,7 @@ fn the_microphone_lands_where_it_was_heard() {
 
 #[test]
 fn the_keyboard_on_screen_is_a_keyboard() {
+    let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
     let mut b = bench("screen");
     let line = b.p.line();
     b.p.arm(&b.a, Some((0, Some(&b.play))), None);
