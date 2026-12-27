@@ -15,6 +15,8 @@ packaging/image-engine/build.sh OUT      # OUT/image-engine-x86_64.tar.gz
 - Each has the processor's code for several generations and picks the best at
   start, and Vulkan as a file of its own: where there is no Vulkan loader it
   still draws, slowly, with the processor.
+- Beside the program are its licence, ggml's, and the notices of what is built into
+  both (`licenses.sh`). `image-engine-1` has these as a file of the release.
 - The compiler's libraries are inside. Of the system it needs the C library and,
   for the card, the Vulkan loader and driver.
 
