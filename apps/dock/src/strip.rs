@@ -21,16 +21,17 @@ const ASSISTANT_NARROW: f32 = 120.0;
 /// The name of the app in use: its widest, and the space before it.
 pub const NAME_MAX: f32 = 130.0;
 pub const NAME_GAP: f32 = 10.0;
-/// What plays: the space before the button, the button, before the title, the title's
-/// widest, and the cover's end.
+/// What plays: the space before the title, the title's widest, and the cover's end with
+/// the button on it, as large as an icon, its middle this far from the strip's end.
 const NOW_LEAD: f32 = 12.0;
-const BUTTON: f32 = 34.0;
-const NOW_GAP: f32 = 8.0;
+const BUTTON: f32 = ICON;
+const BUTTON_AT: f32 = 38.0;
 pub const TITLE_MAX: f32 = 190.0;
 pub const COVER: f32 = 124.0;
 const COVER_ROOM: f32 = 120.0;
-/// The same without a cover.
-const BARE_ROOM: f32 = 18.0;
+/// The same without a cover: the button by itself.
+const BARE_ROOM: f32 = 50.0;
+const BARE_BUTTON_AT: f32 = 29.0;
 /// In plain greys: the assistant's end, the cover (a small square), what is over, under
 /// and to the right of it, and the end it needs.
 const PLAIN_ASSISTANT: f32 = 150.0;
@@ -74,6 +75,8 @@ pub struct Strip {
     pub music: f32,
     pub title: f32,
     pub cover: bool,
+    /// From the strip's end to the middle of the button.
+    button: f32,
 }
 
 impl Strip {
@@ -105,13 +108,12 @@ impl Strip {
         let music = match c.music {
             None => 0.0,
             Some(_) => {
-                let text = if title > 0.0 { NOW_GAP * k + title } else { 0.0 };
                 let end = match (cover, c.plain) {
                     (false, _) => BARE_ROOM,
                     (true, true) => PLAIN_COVER_ROOM,
                     (true, false) => COVER_ROOM,
                 };
-                text + (NOW_LEAD + BUTTON + end) * k
+                title + (NOW_LEAD + end) * k
             }
         };
         Strip {
@@ -126,6 +128,11 @@ impl Strip {
             music,
             title,
             cover,
+            button: k * match (cover, c.plain) {
+                (false, _) => BARE_BUTTON_AT,
+                (true, true) => PLAIN_COVER_AT.0 + PLAIN_COVER / 2.0,
+                (true, false) => BUTTON_AT,
+            },
         }
     }
 
@@ -162,9 +169,11 @@ impl Strip {
             })
             .collect();
         let now = (x, 0.0, self.music, h);
-        let button = (x + NOW_LEAD * self.k, (h - BUTTON * self.k) / 2.0, BUTTON * self.k, BUTTON * self.k);
+        let side = BUTTON * self.k;
+        let button = (x + self.music - self.button - side / 2.0, (h - side) / 2.0, side, side);
+        let title = x + NOW_LEAD * self.k;
         x += if self.music == 0.0 { PAD_NARROW * self.k } else { self.music };
-        Places { width: x, assistant: (0.0, 0.0, self.assistant, h), apps, now, button, title: button.0 + button.2 + NOW_GAP * self.k }
+        Places { width: x, assistant: (0.0, 0.0, self.assistant, h), apps, now, button, title }
     }
 }
 
@@ -212,16 +221,16 @@ mod tests {
         // 1536 wide: everything, as in dock-dark.png.
         let s = Strip::fit(&MANY, 1.0, 1536.0, true);
         assert_eq!((s.assistant, s.cell(), s.k), (172.0, 48.0, 1.0));
-        assert_eq!(s.music, 12.0 + 34.0 + 8.0 + 79.0 + 120.0);
-        assert_eq!(s.widest(&MANY), 172.0 + 13.0 * 48.0 + 58.0 + 253.0);
+        assert_eq!(s.music, 12.0 + 79.0 + 120.0);
+        assert_eq!(s.widest(&MANY), 172.0 + 13.0 * 48.0 + 58.0 + 211.0);
         // Narrower than 1240 the title goes, than 1100 the icons come closer.
         let s = Strip::fit(&MANY, 1.0, 1200.0, true);
-        assert_eq!((s.title, s.assistant, s.music), (0.0, 172.0, 166.0));
+        assert_eq!((s.title, s.assistant, s.music), (0.0, 172.0, 132.0));
         let s = Strip::fit(&MANY, 1.0, 1024.0, true);
         assert_eq!((s.title, s.assistant, s.cell(), s.k), (0.0, 172.0, 42.0, 1.0));
         // With more apps than that the assistant's end gets shorter, then all smaller.
         let more = |apps| Strip::fit(&Content { apps, ..MANY }, 1.0, 1024.0, true);
-        assert_eq!((more(15).assistant, more(15).k), (120.0, 1.0));
+        assert_eq!((more(16).assistant, more(16).k), (120.0, 1.0));
         assert!(more(20).k < 1.0);
         // With the chat open there is no title either.
         assert_eq!(Strip::fit(&MANY, 1.0, 1536.0, false).title, 0.0);
@@ -231,9 +240,9 @@ mod tests {
     fn plain_greys_are_shorter() {
         let c = Content { plain: true, ..MANY };
         let s = Strip::fit(&c, 1.0, 1536.0, true);
-        assert_eq!((s.assistant, s.music), (150.0, 12.0 + 34.0 + 8.0 + 79.0 + 66.0));
+        assert_eq!((s.assistant, s.music), (150.0, 12.0 + 79.0 + 66.0));
         let bare = Content { music: Some(Music { title: 79.0, cover: false }), ..c };
-        assert_eq!(Strip::fit(&bare, 1.0, 1536.0, true).music, 12.0 + 34.0 + 8.0 + 79.0 + 18.0);
+        assert_eq!(Strip::fit(&bare, 1.0, 1536.0, true).music, 12.0 + 79.0 + 50.0);
     }
 
     #[test]
@@ -260,7 +269,7 @@ mod tests {
         assert_eq!(p.apps[0], (172.0, 0.0, 106.0, 62.0));
         assert_eq!(p.apps[1].0, 278.0);
         assert_eq!(p.now.0 + p.now.2, p.width);
-        assert_eq!(p.button, (p.now.0 + 12.0, 14.0, 34.0, 34.0));
+        assert_eq!(p.button, (p.width - 51.0, 18.0, 26.0, 26.0));
         // Alone, the apps keep off the round corners.
         let bare = Strip::fit(&Content { apps: 2, ..Content::default() }, 1.0, 1536.0, true).places(&[0.0, 0.0]);
         assert_eq!((bare.apps[0].0, bare.width), (8.0, 112.0));

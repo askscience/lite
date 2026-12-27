@@ -4866,6 +4866,7 @@ dependencies = [
  "lite-core",
  "lite-hw",
  "lite-mcp",
+ "lite-sys",
  "lite-ui",
  "lite-video",
  "lite-videos-core",

@@ -25,6 +25,8 @@ lite-videos --mcp         # the MCP server
   screen. See [docs/video.md](../../docs/video.md).
 - YouTube plays through yt-dlp, which the app downloads and updates
   (Settings › YouTube).
+- On the session bus (MPRIS) it says what plays, with its cover: the dock, the media keys and
+  other programs can pause it, go on and skip.
 - The Continue watching widget.
 
 In the player: Space or K play and pause, Left and Right (or J and L) skip 10 s, Up and Down

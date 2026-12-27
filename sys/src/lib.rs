@@ -9,6 +9,7 @@
 //! - [`mixer`]: volume and devices through a sound server (`pactl`) or ALSA's
 //!   kernel control interface.
 //! - [`link`]: interfaces, signal, default route and link events (netlink).
+//! - [`media`], [`mpris`]: what others play, and what this app plays, on the session bus.
 //! - [`power`]: the battery: charge, charger, time left.
 //! - [`rfkill`]: radio switches.
 //! - [`weather`]: Open-Meteo readings, cached; the download behind feature `fetch`.
@@ -20,6 +21,7 @@ pub mod helper;
 pub mod link;
 pub mod media;
 pub mod mixer;
+pub mod mpris;
 pub mod packages;
 pub mod power;
 pub mod profiles;

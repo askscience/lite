@@ -211,8 +211,9 @@ voice is unavailable, and the dots turn red for two seconds.
 
 ### What plays
 
-Lite Music, or another player on the session bus (MPRIS): the pause button, the title and
-the artist, and the cover melting into the strip. A click beside the button opens Lite
+Lite Music, Lite Videos, or another player on the session bus (MPRIS): the title and the
+artist, and the cover melting into the strip with a round pause button on it, as large as
+an icon. A click beside the button opens Lite
 Music when it is the one that plays. Nothing plays: nothing is there. The dock reads
 covers from files only; of a cover from the network it shows the copy Lite Music keeps.
 

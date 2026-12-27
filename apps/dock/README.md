@@ -13,7 +13,7 @@ lite-dock
 - Left click: open the app, focus it, or go to its next window. Middle click: a new window. Drag a pinned app to another place.
 - Right click: the app's menu (a picture of its window, Open or New window, Keep in the dock, Full screen, Close window, Close all windows).
 - The assistant's dots: tap opens the chat, double tap listens once (or cancels, or stops an answer first), long press listens, right click opens its menu.
-- What plays (Lite Music or an MPRIS player): a pause button; a click beside it opens Lite Music when that is what plays.
+- What plays (Lite Music, Lite Videos or an MPRIS player): its title and cover, with a round pause button on the cover; a click beside it opens Lite Music when that is what plays.
 - With intellihide, or over a full screen window, the dock slides away and comes back when the pointer touches the bottom edge.
 - On a touch screen a tap is a click and a finger held still and lifted is a right click.
 
