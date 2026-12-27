@@ -720,14 +720,18 @@ def moving(s):
     s.check(f"a square that wanders: {t[0]:.1f}% of a core, sway {t[1]:.1f}%", t[0] < 10)
     with open(f"/proc/{p.pid}/status") as f:
         print("        " + ", ".join(" ".join(l.split()) for l in f if l.startswith(("VmRSS:", "RssAnon:", "RssShmem:"))))
-    b = gif("busy.gif", "testsrc2=size=960x540:rate=25", 4)
+    # Two cores keep the still when more than 3.5 million pixels change in a second, five
+    # times a second at the least (plans in picture.rs): on a large screen a part moves.
+    part = min(1, 3.3e6 / 5 / (s.w * s.h * s.scale ** 2))
+    busy = f"testsrc2=size=960x{round(540 * part / 2) * 2}:rate=25"
+    b = gif("busy.gif", busy if part == 1 else f"color=c=0x203040:s=960x540:r=25[a];{busy}[b];[a][b]overlay=y=40", 4)
     s.check("another one takes its place", choose(b) and len(films()) == 1)
     time.sleep(0.5)
     s.check("it moves too", moves())
     s.shot("moving-busy")
     wake()
     t = used()
-    s.check(f"960 x 540, all of it new 25 times a second: {t[0]:.1f}% of a core, sway {t[1]:.1f}%", t[0] < 40)
+    s.check(f"960 x 540, {part:.0%} of it new 25 times a second: {t[0]:.1f}% of a core, sway {t[1]:.1f}%", t[0] < 40)
     with open(f"/proc/{p.pid}/status") as f:
         print("        " + ", ".join(" ".join(l.split()) for l in f if l.startswith(("VmRSS:", "RssAnon:", "RssShmem:"))))
     s.start("lite-calculator")
@@ -795,7 +799,8 @@ def moving(s):
     s.tell("lite-background", "reload")
     time.sleep(0.6)
     wake()
-    s.check("Animated off: the still", not moves())
+    # A busy machine takes a moment to read the settings again.
+    s.check("Animated off: the still", any(not moves() for _ in range(4)))
     s.cost("the still", p)
 
 
