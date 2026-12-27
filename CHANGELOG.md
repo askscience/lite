@@ -17,6 +17,12 @@ of each package (`apps/<app>/store/changes.json`); the same list is on <https://
 - The installed system starts with Lite's menu and splash.
 - The new account cannot read the keyboard behind the desktop's back.
 
+### Settings 0.4.0
+
+- A new window: six pages in a strip at the top, an Overview of the computer, and cards in two columns where there is room.
+- The Overview has the switches of Wi-Fi, Bluetooth and the assistant, the volume and its output, the screen's light, the theme, updates and sync.
+- Themes, backgrounds and icons are chosen from their pictures, and the window takes the color of the wallpaper.
+
 ### Macs with the T2 chip 0.1.0
 
 - MacBook Pro 16" (2019): the speakers sound as Apple tuned them, and the screen runs on the Intel graphics so that the Radeon rests.

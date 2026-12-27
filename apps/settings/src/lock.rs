@@ -39,7 +39,7 @@ impl Number {
 }
 
 /// A time without input: "Never", "5 minutes".
-fn minutes(m: u32) -> String {
+pub fn minutes(m: u32) -> String {
     if m == 0 {
         return i18n::t("settings.lock.never").to_string();
     }

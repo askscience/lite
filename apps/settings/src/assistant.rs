@@ -39,19 +39,25 @@ use lite_ai::{context, strata, strata_install};
 use lite_ai::music::yue2;
 use lite_core::theme::{accent, c, dim, fg};
 
+use crate::cols::Cols;
 use crate::download::{self, Ctl};
 use lite_ui::anim::{Anim, Ease};
 use lite_ui::button::{tool_button, Button, ButtonKind};
-use lite_ui::canvas::fill_rrect;
+use lite_ui::access::{self, Info, Role};
+use lite_ui::canvas::{fill_circle, fill_rrect};
 use lite_ui::clipboard::Clipboard;
 use lite_ui::dialog::{Confirm, DialogEvent, Prompt};
 use lite_ui::feedback::{progress, Toast};
 use lite_ui::field::{self, hint, FieldEvent, TextField, CONTROL_H, LABEL_GAP, LABEL_H};
 use lite_ui::icons::{self, IconFn};
-use lite_ui::layout::{self, Pos, Row, Tiles, GROUP_GAP, PAD_X};
+use lite_ui::layout::{Tiles, GROUP_GAP, PAD_X};
+use lite_ui::text::baseline;
 use lite_ui::menu::{Menu, Select};
 use lite_ui::widgets::{SWITCH_H, SWITCH_W};
-use lite_ui::{anim, i18n, icon, inside, keys, parts, widgets, Canvas, Key, Text, Weight, R};
+use lite_ui::{anim, data, i18n, icon, inside, keys, parts, theme, widgets, Canvas, Key, Text, Weight, R};
+
+/// Where something starts and how wide it may be: x, y, width.
+type R3 = (f32, f32, f32);
 
 /// A text field of the page.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -87,7 +93,7 @@ impl F {
 pub enum Sel {
     Saved,
     Summary,
-    Think,
+    /// Shown as tiles, not as a menu.
     Provider,
     OllamaModel,
     /// The idle time, in a saved local setup's details.
@@ -108,7 +114,7 @@ pub enum Sel {
     ImageQuality,
 }
 
-const SELECTS: usize = 15;
+const SELECTS: usize = 14;
 
 /// The model select's last row: type a model by hand.
 const OTHER_MODEL: &str = "\u{1}other";
@@ -119,6 +125,10 @@ pub enum AiHit {
     Enabled,
     Field(F),
     Select(Sel),
+    /// A thinking level, by its place in the list.
+    Think(usize),
+    /// Who answers, by its place in the options.
+    Provider(usize),
     SaveSetup,
     DeleteSetup,
     DeleteModel,
@@ -536,13 +546,20 @@ impl Default for Page {
     }
 }
 
-/// The line the main page shows beside the Assistant row: "Off", or the
-/// setup in use (`model · host`).
-pub fn summary_of(cfg: &Config) -> String {
-    if !cfg.enabled {
-        return tr("thinkOff").to_string();
+/// Who answers now: the model, and whose it is.
+pub fn in_use(cfg: &Config) -> (String, String) {
+    let local = presets::find(&cfg.openai_base_url).filter(|p| cfg.is_openai() && p.kind == Kind::Local);
+    let who = local.map_or_else(|| provider_label(cfg), |p| i18n::tf("lite.settings.ai.localServer", &[("name", p.name)]));
+    let model = if cfg.is_openai() { cfg.openai_model.trim() } else { cfg.ollama_model.trim() };
+    if model.is_empty() { (who, String::new()) } else { (model.to_string(), who) }
+}
+
+/// The assistant on or off, from another page.
+pub fn set_enabled(on: bool) {
+    if let Some((e, _)) = save(|c| c.enabled = on) {
+        eprintln!("lite-settings: {e}");
     }
-    profiles::suggested_name(&profiles::current(cfg))
+    lite_core::bus::send(lite_core::bus::CHAT, "reload");
 }
 
 impl Page {
@@ -847,6 +864,13 @@ impl Page {
                 }
             }
             AiHit::Select(sel) => self.open_menu(sel, text, win),
+            AiHit::Think(i) => self.act(Action::Think(THINK_LEVELS[i])),
+            AiHit::Provider(i) => {
+                let (values, _, chosen) = self.options(Sel::Provider);
+                if let Some(v) = values.get(i).filter(|_| chosen != Some(i)) {
+                    self.choose_provider(v);
+                }
+            }
             AiHit::SaveSetup => {
                 let mut p = Prompt::new(tr("setupName").into(), &s.suggested, i18n::t("common.ok"), i18n::t("common.cancel"));
                 p.layout(text, win.0, win.1);
@@ -928,12 +952,6 @@ impl Page {
                     }
                 }
             }
-            Sel::Think => {
-                for l in THINK_LEVELS {
-                    values.push(l.to_string());
-                    labels.push(think_label(l).to_string());
-                }
-            }
             Sel::Provider => {
                 if presets::ollama_offered(self.tier, !cfg.is_openai()) {
                     values.push("ollama".to_string());
@@ -990,7 +1008,6 @@ impl Page {
                     String::new()
                 }
             }
-            Sel::Think => cfg.think_level.clone(),
             Sel::Provider => provider_value(cfg),
             Sel::OpenAiModel => if self.typed_model { OTHER_MODEL.to_string() } else { cfg.openai_model.clone() },
             Sel::OllamaModel => cfg.ollama_model.clone(),
@@ -1010,6 +1027,17 @@ impl Page {
         self.menu = Some((Menu::open(text, &labels, chosen, anchor, win), sel, values));
     }
 
+    fn choose_provider(&mut self, v: &str) {
+        self.typed_model = false;
+        if v == "ollama" {
+            self.act(Action::Provider("ollama"));
+        } else if let Some(p) = v.strip_prefix("preset:").and_then(presets::by_id) {
+            self.act(Action::UseEndpoint { base: p.base_url.into(), model: p.model.into() });
+        } else {
+            self.act(Action::UseEndpoint { base: String::new(), model: String::new() });
+        }
+    }
+
     fn pick(&mut self, i: usize) -> bool {
         let Some((_, sel, values)) = self.menu.take() else { return false };
         let Some(v) = values.get(i).cloned() else { return true };
@@ -1020,21 +1048,7 @@ impl Page {
                 let (p, m) = v.split_once('\u{1}').map(|(a, b)| (a.to_string(), b.to_string())).unwrap_or_default();
                 self.act(Action::Summary(p, m));
             }
-            Sel::Think => {
-                if let Some(l) = THINK_LEVELS.iter().find(|l| **l == v) {
-                    self.act(Action::Think(l));
-                }
-            }
-            Sel::Provider => {
-                self.typed_model = false;
-                if v == "ollama" {
-                    self.act(Action::Provider("ollama"));
-                } else if let Some(p) = v.strip_prefix("preset:").and_then(presets::by_id) {
-                    self.act(Action::UseEndpoint { base: p.base_url.into(), model: p.model.into() });
-                } else {
-                    self.act(Action::UseEndpoint { base: String::new(), model: String::new() });
-                }
-            }
+            Sel::Provider => self.choose_provider(&v),
             Sel::OpenAiModel if v == OTHER_MODEL => {
                 self.typed_model = true;
                 self.focus_field(F::Model);
@@ -1147,31 +1161,71 @@ impl Page {
     /// gets where each field's label is (its i18n key, y, height), for the
     /// search.
     #[allow(clippy::too_many_arguments)]
-    pub fn paint(&mut self, cv: &mut Canvas, text: &mut Text, ox: f32, ow: f32, mut y: f32, compact: bool, hover: &dyn Fn(AiHit) -> f32, hits: &mut Vec<(R, AiHit)>, marks: &mut Vec<(&'static str, f32, f32)>) -> f32 {
+    pub fn paint(&mut self, cv: &mut Canvas, text: &mut Text, cols: &mut Cols, compact: bool, hover: &dyn Fn(AiHit) -> f32, hits: &mut Vec<(R, AiHit)>, marks: &mut Vec<(&'static str, f32, f32)>) {
         self.compact = compact;
         self.field_rects = [None; FIELDS.len()];
         self.select_rects = [None; SELECTS];
         self.tiles.begin();
         let Some(s) = self.snap.clone() else {
-            text.draw(cv, i18n::t("settings.remote.reading"), ox, y + 18.0, 13.0, Weight::Regular, dim());
-            return y + 30.0;
+            let (x, _, y) = cols.at(0);
+            text.draw(cv, i18n::t("settings.remote.reading"), x, y + 18.0, 13.0, Weight::Regular, dim());
+            return cols.put(0, y + 30.0);
         };
         let cfg = &s.cfg;
 
-        // AI on or off.
-        let row = Row { title: tr("enabled"), desc: tr("enabledHint"), control: (SWITCH_W, SWITCH_H) };
-        let p = layout::place(&*text, ox, y, ow, &row, Pos::Only, &mut self.lines);
-        marks.push(("settings.assistant.enabled", y, p.r.3));
-        layout::paint_row(cv, text, &p, &row, &self.lines, hover(AiHit::Enabled), 0.0);
-        widgets::switch(cv, p.control.0, p.control.1, self.enabled_anim.value());
-        hits.push((p.r, AiHit::Enabled));
-        y += p.r.3;
-        if !cfg.enabled {
-            return y;
-        }
-        y += GROUP_GAP;
+        // Who answers now, with the switch of it all.
+        let (ox, ow, mut y) = cols.at(0);
         // What is on the cards.
         let (x, w) = (ox + PAD_X, ow - 2.0 * PAD_X);
+        let top = y;
+        y = self.tiles.open(cv, text, ox, y, ow, i18n::t("settings.section.assistant"));
+        marks.push(("settings.assistant.enabled", top, y - top));
+        let sw = (ox + ow - PAD_X - SWITCH_W, top + 15.0);
+        {
+            access::add(cv, (sw.0, sw.1, SWITCH_W, SWITCH_H), || Info::new(Role::Switch, tr("enabled")).on(cfg.enabled));
+            let _q = access::quiet(cv);
+            widgets::switch(cv, sw.0, sw.1, self.enabled_anim.value());
+        }
+        hits.push(((ox, top, ow, y - top), AiHit::Enabled));
+        if !cfg.enabled {
+            y += hint(cv, text, x, y - 6.0, w, tr("enabledHint"), false, &mut self.lines);
+            y = self.tiles.close(y - 6.0);
+            return cols.next(0, y);
+        }
+        let (model, who) = in_use(cfg);
+        text.draw_fit(cv, &model, x, baseline(y - 4.0, 36.0, 28.0), 28.0, Weight::Light, fg(), w);
+        y += 36.0;
+        if !who.is_empty() {
+            let there = s.models.as_ref().is_some_and(|m| m.available);
+            fill_circle(cv, x + 4.0, y + 8.0, 4.0, if there { accent() } else { dim() });
+            text.draw_fit(cv, &who, x + 16.0, baseline(y, 18.0, 13.0), 13.0, Weight::Regular, dim(), w - 16.0);
+            y += 18.0;
+        }
+        y += GAP;
+
+        // Thinking.
+        let from = y;
+        y = self.label(cv, text, x, y, w, i18n::t("chat.thinking"));
+        let mut rects = Vec::with_capacity(THINK_LEVELS.len());
+        let widths: Vec<f32> = THINK_LEVELS.iter().map(|l| data::chip_width(text, think_label(l), false, false)).collect();
+        let end = data::flow(widths, x, y, w, data::CHIP_H, 6.0, &mut rects);
+        for (i, (r, l)) in rects.into_iter().zip(THINK_LEVELS).enumerate() {
+            data::chip(cv, text, r, think_label(l), None, cfg.think_level == l, hover(AiHit::Think(i)), None);
+            hits.push((r, AiHit::Think(i)));
+        }
+        y = end;
+        marks.push(("chat.thinking", from, y - from));
+        y += GAP;
+
+        // The model for summaries.
+        marks.push(("settings.assistant.summaryModel", y, LABEL_H + LABEL_GAP + CONTROL_H));
+        y = self.label(cv, text, x, y, w, tr("summaryModel"));
+        let (_, labels, chosen) = self.options(Sel::Summary);
+        let label = chosen.and_then(|i| labels.get(i).cloned()).unwrap_or_else(|| tr("summarySame").to_string());
+        self.select(cv, text, (x, y, w, CONTROL_H), Sel::Summary, &label, hover, hits);
+        y += CONTROL_H;
+        y += hint(cv, text, x, y, w, tr("summaryHint"), false, &mut self.lines);
+        y = self.tiles.close(y);
 
         y = self.tiles.open(cv, text, ox, y, ow, "");
         // The assistant's name.
@@ -1225,31 +1279,15 @@ impl Page {
         }
         y = self.tiles.close(y);
 
-        // The model for summaries.
-        y = self.tiles.open(cv, text, ox, y, ow, "");
-        marks.push(("settings.assistant.summaryModel", y, LABEL_H + LABEL_GAP + CONTROL_H));
-        y = self.label(cv, text, x, y, w, tr("summaryModel"));
-        let (_, labels, chosen) = self.options(Sel::Summary);
-        let label = chosen.and_then(|i| labels.get(i).cloned()).unwrap_or_else(|| tr("summarySame").to_string());
-        self.select(cv, text, (x, y, w, CONTROL_H), Sel::Summary, &label, hover, hits);
-        y += CONTROL_H;
-        y += hint(cv, text, x, y, w, tr("summaryHint"), false, &mut self.lines) + GAP;
-
-        // Thinking.
-        marks.push(("chat.thinking", y, LABEL_H + LABEL_GAP + CONTROL_H));
-        y = self.label(cv, text, x, y, w, i18n::t("chat.thinking"));
-        self.select(cv, text, (x, y, w.min(220.0), CONTROL_H), Sel::Think, think_label(&cfg.think_level), hover, hits);
-        y = self.tiles.close(y + CONTROL_H);
+        cols.next(0, y);
 
         // The provider and its details.
-        y = self.tiles.open(cv, text, ox, y, ow, "");
-        marks.push(("settings.assistant.provider", y, LABEL_H + LABEL_GAP + CONTROL_H));
-        y = self.label(cv, text, x, y, w, tr("provider"));
-        let (values, labels, chosen) = self.options(Sel::Provider);
-        let label = chosen.and_then(|i| labels.get(i).cloned()).unwrap_or_else(|| provider_label(cfg));
-        let _ = values;
-        self.select(cv, text, (x, y, w, CONTROL_H), Sel::Provider, &label, hover, hits);
-        y += CONTROL_H;
+        let (ox, ow, mut y) = cols.at(1);
+        let (x, w) = (ox + PAD_X, ow - 2.0 * PAD_X);
+        let from = y;
+        y = self.tiles.open(cv, text, ox, y, ow, tr("provider"));
+        y = self.providers(cv, text, (x, y, w), hover, hits);
+        marks.push(("settings.assistant.provider", from, y - from));
         let msg = if self.tier == Tier::Minimal { i18n::t("lite.settings.ai.remoteOnly") } else { tr("providerHint") };
         y += hint(cv, text, x, y, w, msg, false, &mut self.lines) + GAP - 2.0;
         if cfg.is_openai() {
@@ -1266,14 +1304,63 @@ impl Page {
             marks.push(("settings.assistant.local.title", y, 60.0));
             y = self.strata_card(cv, text, ox, ow, y, cfg, st, jobs::of(&s.jobs, strata_install::FAMILY), hover, hits) + GROUP_GAP;
         }
+        cols.next(1, y);
+        let (ox, ow, mut y) = cols.at(0);
+        let (x, w) = (ox + PAD_X, ow - 2.0 * PAD_X);
         marks.push(("lite.settings.music.title", y, 110.0));
         y = self.tiles.open(cv, text, ox, y, ow, i18n::t("lite.settings.music.title"));
         y = self.paint_music(cv, text, x, w, y, &s, hover, hits, marks);
         y = self.tiles.close(y);
+        cols.next(0, y);
+        let (ox, ow, mut y) = cols.at(1);
+        let (x, w) = (ox + PAD_X, ow - 2.0 * PAD_X);
         marks.push(("settings.section.images", y, 110.0));
         y = self.tiles.open(cv, text, ox, y, ow, i18n::t("settings.section.images"));
         y = self.paint_images(cv, text, x, w, y, &s, hover, hits);
-        self.tiles.close(y) - GROUP_GAP
+        y = self.tiles.close(y);
+        cols.next(1, y);
+    }
+
+    /// Who can answer, one tile each; returns where they end.
+    fn providers(&mut self, cv: &mut Canvas, text: &mut Text, (x, y, w): R3, hover: &dyn Fn(AiHit) -> f32, hits: &mut Vec<(R, AiHit)>) -> f32 {
+        const H: f32 = 50.0;
+        const GAP: f32 = 8.0;
+        let (values, labels, chosen) = self.options(Sel::Provider);
+        let n = (((w + GAP) / (128.0 + GAP)).floor() as usize).max(2);
+        let tw = (w - (n - 1) as f32 * GAP) / n as f32;
+        for (i, v) in values.iter().enumerate() {
+            let r = ((x + (i % n) as f32 * (tw + GAP)).round(), y + (i / n) as f32 * (H + GAP), tw.floor(), H);
+            // A service by its name, and where it is.
+            let preset = v.strip_prefix("preset:").and_then(presets::by_id);
+            let name = preset.map_or(labels[i].as_str(), |p| p.name);
+            // The last one takes the row's rest for a long name.
+            let long = i + 1 == values.len() && text.width(name, 13.0, Weight::Medium) > r.2 - 20.0;
+            let r = if long { (r.0, r.1, (x + w - r.0).floor(), H) } else { r };
+            hits.push((r, AiHit::Provider(i)));
+            if !cv.visible(r.0, r.1, r.2, r.3) {
+                continue;
+            }
+            let place = match preset {
+                Some(p) if p.kind == Kind::Remote => p.base_url.split('/').nth(2).unwrap_or_default(),
+                Some(_) => i18n::t("lite.images.local"),
+                None => "",
+            };
+            let on = chosen == Some(i);
+            access::add(cv, r, || Info::new(Role::Choice, name).on(on));
+            let _q = access::quiet(cv);
+            let th = theme::current();
+            let rad = th.round(12.0);
+            let (ink, small) = if on { (th.color("palette.on_accent"), th.color("palette.on_accent")) } else { (fg(), dim()) };
+            fill_rrect(cv, r.0, r.1, r.2, r.3, rad, if on { accent() } else { c("panel.tile") });
+            if !on {
+                widgets::highlight(cv, r, rad, 0.06, hover(AiHit::Provider(i)));
+            }
+            let room = r.2 - 20.0;
+            let ty = if place.is_empty() { r.1 + 15.0 } else { r.1 + 6.0 };
+            text.draw_fit(cv, name, r.0 + 10.0, baseline(ty, 20.0, 13.0), 13.0, Weight::Medium, ink, room);
+            text.draw_fit(cv, place, r.0 + 10.0, baseline(r.1 + 25.0, 17.0, 11.0), 11.0, Weight::Regular, small, room);
+        }
+        y + values.len().div_ceil(n) as f32 * (H + GAP) - GAP
     }
 
     fn label(&self, cv: &mut Canvas, text: &mut Text, x: f32, y: f32, w: f32, label: &str) -> f32 {
@@ -1739,8 +1826,6 @@ mod tests {
         assert_eq!(values.len(), 3);
         assert_eq!(chosen, Some(1));
         assert_eq!(labels[2], "DeepSeek · deepseek-reasoner");
-        let (values, _, chosen) = p.options(Sel::Think);
-        assert_eq!((values, chosen), (THINK_LEVELS.iter().map(|s| s.to_string()).collect::<Vec<_>>(), Some(2)));
         let (values, _, chosen) = p.options(Sel::Idle);
         assert_eq!((values.len(), chosen), (IDLE.len(), Some(2)));
         let (values, _, chosen) = p.options(Sel::Provider);

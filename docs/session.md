@@ -116,7 +116,7 @@ top edge brings [lite-bar](apps.md#lite-bar) and the bottom edge the
 
 ### Windows and tiling
 
-Settings > Desktop > Layout, one choice for every workspace as in LiteAura:
+Settings > Appearance > Windows > Layout, one choice for every workspace as in LiteAura:
 
 - **Windows** (the default): Lite's windows float. The plain mouse moves one by its
   header and resizes it from any side or corner
@@ -185,7 +185,7 @@ exec sh -c 'lite-background fix-outputs; \
 
 ### Screens
 
-Settings > Display sets each screen's scale, resolution and refresh rate, turns it on
+Settings > Devices sets each screen's scale, resolution and refresh rate, turns it on
 or off and says where it stands beside the others. A change goes to sway at once and
 asks "Keep these settings?": without an answer in 15 seconds the screens go back to
 how they were, and so do the windows it moved. What is kept is written to
@@ -235,7 +235,7 @@ When NVIDIA's own driver is loaded, `lite-session` and `lite-greeter` start sway
 with `--unsupported-gpu`, without which it refuses to run on it.
 
 `lite-settings --tailscale-daemon` keeps Lite's private Tailscale running
-when the user started it in Settings > Tailscale (it supervises a user-level
+when the user started it in Settings > Network (it supervises a user-level
 `tailscaled`, see [tailscale/README.md](../tailscale/README.md)); it quits at
 once when the private Tailscale is off or the machine's own Tailscale is used.
 `lite-polkit-agent` is the session's polkit agent: it asks the password

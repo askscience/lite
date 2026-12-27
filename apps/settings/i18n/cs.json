@@ -620,5 +620,17 @@
   "settings.images.quality.fast": "Rychlá (doporučeno)",
   "settings.images.quality.balanced": "Vyvážená",
   "settings.images.quality.high": "Vysoká",
-  "settings.images.quality.max": "Maximální"
+  "settings.images.quality.max": "Maximální",
+  "plugin.monitor.overview": "Přehled",
+  "plugin.scanprint.section.devices": "Zařízení",
+  "net.notConnected": "Nepřipojeno",
+  "audio.muted": "Ztlumeno",
+  "bt.connected": "Připojeno",
+  "net.ethernet": "Ethernet",
+  "store.updatesCount.one": "{count} aktualizace připravena",
+  "store.updatesCount.other": "{count} aktualizace připraveny",
+  "store.upToDate": "Vše je aktuální",
+  "store.notify.update": "Aktualizovat",
+  "lite.theme.section.icons": "Ikony",
+  "plugin.capture.insp.effects": "Efekty"
 }

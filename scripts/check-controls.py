@@ -57,7 +57,7 @@ REVIEWED = {
     ("apps/photos/src/view.rs", "paint_grid", "button"): "badges on a photo",
     ("apps/photos/src/view.rs", "paint_albums", "button"): "an album's cover",
     ("apps/polkit-agent/src/dialog.rs", "paint_all", "button"): "the emblem of the dialog",
-    ("apps/settings/src/pages.rs", "paint_desktop", "button"): "the mark on a pinned app",
+    ("apps/settings/src/pages.rs", "dock_apps", "button"): "the mark on a pinned app",
     ("apps/store/src/view.rs", "paint_app", "button"): "the placeholder of a screenshot",
     ("apps/studio/src/paint.rs", "paint_field", "name"): "lite-ui's field, or its text at rest",
     ("apps/studio/src/paint.rs", "paint_cell", "button"): "a clip of the session grid",

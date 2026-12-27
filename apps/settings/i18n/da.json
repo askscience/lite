@@ -616,5 +616,17 @@
   "settings.images.quality.fast": "Hurtig (anbefales)",
   "settings.images.quality.balanced": "Balanceret",
   "settings.images.quality.high": "Høj",
-  "settings.images.quality.max": "Maks"
+  "settings.images.quality.max": "Maks",
+  "plugin.monitor.overview": "Oversigt",
+  "plugin.scanprint.section.devices": "Enheder",
+  "net.notConnected": "Ikke forbundet",
+  "audio.muted": "Dæmpet",
+  "bt.connected": "Forbundet",
+  "net.ethernet": "Ethernet",
+  "store.updatesCount.one": "{count} opdatering klar",
+  "store.updatesCount.other": "{count} opdateringer klar",
+  "store.upToDate": "Alt er opdateret",
+  "store.notify.update": "Opdatér",
+  "lite.theme.section.icons": "Ikoner",
+  "plugin.capture.insp.effects": "Effekter"
 }

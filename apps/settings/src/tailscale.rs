@@ -283,6 +283,15 @@ impl Page {
         }
     }
 
+    /// Whether a switch can connect or disconnect it now.
+    pub fn switchable(&self) -> bool {
+        self.status.as_ref().is_some_and(|s| s.can_write && (s.signed_in || s.backend_state.as_deref() == Some("Stopped")))
+    }
+
+    pub fn connected(&self) -> bool {
+        self.status.as_ref().is_some_and(|s| s.signed_in)
+    }
+
     /// The page went off screen: nothing more is asked.
     pub fn hidden(&mut self) {
         self.next_poll = None;

@@ -872,14 +872,20 @@ def settings(s):
     # A word sent before the window is there would open one of its own, and wait with it.
     s.check("settings opens", s.until(lambda: s.sway.window("lite-settings"), 20))
     time.sleep(0.6)
-    for cat in ("desktop", "display", "language", "appearance"):
+    for cat in ("home", "desktop", "display", "sound", "network", "assistant", "tools", "language", "appearance"):
         s.tell("lite-settings", "open", cat)
         time.sleep(0.9)
         s.shot(f"settings-{cat}")
-        for i in range(1, 6 if cat != "language" else 1):
+        for i in range(1, {"appearance": 5, "display": 3, "assistant": 3}.get(cat, 1)):
             s.tell("lite-settings", "debug", "scroll", "380")
             time.sleep(0.5)
             s.shot(f"settings-{cat}-{i}")
+        if cat == "home":
+            # The Overview's volume: the middle card's slider, under its figure.
+            r = s.sway.window("lite-settings")["rect"]
+            vol = lambda: int(open(os.path.join(s.sway.dir, "vol")).read())
+            s.click(r["x"] + r["width"] * 0.6, r["y"] + 355)
+            s.check(f"the Overview's slider sets the volume ({vol()})", s.until(lambda: vol() > 70))
     s.tell("lite-settings", "background")
     time.sleep(0.9)
     s.shot("settings-background")

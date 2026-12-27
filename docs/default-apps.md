@@ -48,7 +48,7 @@ in both.
 
 ## Choosing
 
-**Settings > Default apps** has a row for each kind of file some installed app
+**Settings > System > Default apps** has a row for each kind of file some installed app
 opens: Web, Mail, Photos, Video, Music, Documents, Spreadsheets, Presentations,
 PDF, Text, Folders, Archives. Each is a list of the apps that open it, with
 "Automatic" first, which gives the choice back to the order above. There is no row

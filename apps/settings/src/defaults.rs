@@ -10,6 +10,7 @@ use lite_ui::layout::{Pos, GROUP_GAP};
 use lite_ui::menu::{Menu, Select, ICON_LEAD};
 use lite_ui::{i18n, Canvas, Text};
 
+use crate::cols::Cols;
 use crate::{Hit, MenuKind, View};
 
 const ICON: f32 = 18.0;
@@ -89,7 +90,8 @@ fn automatic(r: &Row) -> String {
 }
 
 impl View {
-    pub fn paint_defaults(&mut self, cv: &mut Canvas, x: f32, w: f32, mut y: f32) -> f32 {
+    pub fn paint_defaults(&mut self, cv: &mut Canvas, cols: &mut Cols) {
+        let (x, w, mut y) = cols.at(1);
         for (heading, kinds) in GROUPS {
             // A kind nothing here opens has no row.
             let shown: Vec<(usize, &'static str)> =
@@ -103,7 +105,7 @@ impl View {
             }
             y += GROUP_GAP;
         }
-        y - GROUP_GAP
+        cols.next(1, y);
     }
 
     #[allow(clippy::too_many_arguments)]

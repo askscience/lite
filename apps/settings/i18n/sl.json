@@ -622,5 +622,17 @@
   "settings.images.quality.fast": "Hitro (priporočeno)",
   "settings.images.quality.balanced": "Uravnoteženo",
   "settings.images.quality.high": "Visoko",
-  "settings.images.quality.max": "Največ"
+  "settings.images.quality.max": "Največ",
+  "plugin.monitor.overview": "Pregled",
+  "plugin.scanprint.section.devices": "Naprave",
+  "net.notConnected": "Ni povezave",
+  "audio.muted": "Utišano",
+  "bt.connected": "Povezano",
+  "net.ethernet": "Ethernet",
+  "store.updatesCount.one": "{count} posodobitev pripravljena",
+  "store.updatesCount.other": "{count} posodobitve pripravljene",
+  "store.upToDate": "Vse je posodobljeno",
+  "store.notify.update": "Posodobi",
+  "lite.theme.section.icons": "Ikone",
+  "plugin.capture.insp.effects": "Učinki"
 }

@@ -616,5 +616,17 @@
   "settings.images.quality.fast": "Gyors (ajánlott)",
   "settings.images.quality.balanced": "Kiegyensúlyozott",
   "settings.images.quality.high": "Magas",
-  "settings.images.quality.max": "Maximum"
+  "settings.images.quality.max": "Maximum",
+  "plugin.monitor.overview": "Áttekintés",
+  "plugin.scanprint.section.devices": "Eszközök",
+  "net.notConnected": "Nincs csatlakoztatva",
+  "audio.muted": "Némítva",
+  "bt.connected": "Csatlakoztatva",
+  "net.ethernet": "Ethernet",
+  "store.updatesCount.one": "{count} frissítés kész",
+  "store.updatesCount.other": "{count} frissítés kész",
+  "store.upToDate": "Minden naprakész",
+  "store.notify.update": "Frissítés",
+  "lite.theme.section.icons": "Ikonok",
+  "plugin.capture.insp.effects": "Effektek"
 }

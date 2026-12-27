@@ -619,5 +619,17 @@
   "settings.images.quality.fast": "Rapid (recomandat)",
   "settings.images.quality.balanced": "Echilibrat",
   "settings.images.quality.high": "Înalt",
-  "settings.images.quality.max": "Maxim"
+  "settings.images.quality.max": "Maxim",
+  "plugin.monitor.overview": "Prezentare generală",
+  "plugin.scanprint.section.devices": "Dispozitive",
+  "net.notConnected": "Neconectat",
+  "audio.muted": "Fără sunet",
+  "bt.connected": "Conectat",
+  "net.ethernet": "Ethernet",
+  "store.updatesCount.one": "{count} actualizare pregătită",
+  "store.updatesCount.other": "{count} actualizări pregătite",
+  "store.upToDate": "Totul este la zi",
+  "store.notify.update": "Actualizează",
+  "lite.theme.section.icons": "Pictograme",
+  "plugin.capture.insp.effects": "Efecte"
 }

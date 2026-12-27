@@ -13,6 +13,7 @@ use lite_sync_core::config::{clean_relay, Config, Net};
 use lite_sync_core::status::{Computer, Hand, HandTrouble, Pairing, Past, Server, State, Status, Trouble, APP};
 use lite_tailscale::tsassist::qr_matrix;
 use lite_ui::button::IconButton;
+use crate::cols::Cols;
 use lite_ui::clipboard::Clipboard;
 use lite_ui::dialog::{Confirm, DialogEvent, Prompt};
 use lite_ui::feedback::Toast;
@@ -78,8 +79,8 @@ const FIELD: f32 = 34.0;
 #[derive(Default)]
 pub struct Page {
     pub on: bool,
-    st: Status,
-    installed: bool,
+    pub st: Status,
+    pub installed: bool,
     qr: Option<(String, Pixmap)>,
     clip: Option<Clipboard>,
     /// The sites whose sign-ins go to another computer, and the search for one.
@@ -119,6 +120,17 @@ impl Page {
         if self.on && Status::load().is_none() {
             // It is on and does not run: it was installed, or stopped, since.
             bus::send_or_start(APP, "on");
+        }
+    }
+
+    /// How it stands, for the Overview.
+    pub fn in_a_line(&self) -> String {
+        if !self.on {
+            return i18n::t("settings.manifest.off").to_string();
+        }
+        match self.st.computers.iter().max_by_key(|c| c.last) {
+            Some(pc) => format!("{} · {}", pc.name, state_of(pc)),
+            None => self.st.name.clone(),
         }
     }
 
@@ -592,14 +604,16 @@ impl View {
         y + p.r.3
     }
 
-    pub fn paint_sync(&mut self, cv: &mut Canvas, x: f32, w: f32, mut y: f32) -> f32 {
+    pub fn paint_sync(&mut self, cv: &mut Canvas, cols: &mut Cols) {
+        let (x, w, mut y) = cols.at(0);
         if !self.sync.installed {
-            return self.info_row(cv, x, y, w, "lite.settings.sync.on", tr("on"), tr("missing"), Pos::Only);
+            let end = self.info_row(cv, x, y, w, "lite.settings.sync.on", tr("on"), tr("missing"), Pos::Only);
+            return cols.put(0, end);
         }
         let on = self.sync.on;
         y = self.switch_row(cv, x, y, w, "lite.settings.sync.on", tr("on.desc"), Switch::Sync, if on { Pos::First } else { Pos::Only });
         if !on {
-            return y;
+            return cols.put(0, y);
         }
         let st = self.sync.st.clone();
         let (mine, both) = ([("ui/pencil", SyncHit::Rename)], [("ui/pencil", SyncHit::Rename), ("ui/unlink", SyncHit::Leave)]);
@@ -620,6 +634,8 @@ impl View {
             y = self.paper_row(cv, x, y, w, &st, Pos::Last) + GROUP_GAP;
         }
 
+        cols.next(0, y);
+        let (x, w, mut y) = cols.at(1);
         y = self.heading(cv, x, y, w, "lite.settings.sync.what");
         y = self.switch_row(cv, x, y, w, "lite.settings.sync.settings", tr("settings.desc"), Switch::SyncSettings, Pos::First);
         y = self.switch_row(cv, x, y, w, "lite.settings.sync.themes", tr("themes.desc"), Switch::SyncThemes, Pos::Middle);
@@ -632,6 +648,8 @@ impl View {
         y = self.switch_row(cv, x, y, w, "lite.settings.sync.passwords", tr("passwords.desc"), Switch::SyncPasswords, Pos::Middle);
         y = self.hand_rows(cv, x, y, w, &st) + GROUP_GAP;
 
+        cols.next(1, y);
+        let (x, w, mut y) = cols.at(0);
         y = self.heading(cv, x, y, w, "lite.settings.sync.way");
         for (i, net) in Net::ALL.into_iter().enumerate() {
             let (key, desc) = match net {
@@ -650,15 +668,16 @@ impl View {
             y += p.r.3;
         }
 
+        cols.put(0, y);
         if !st.past.is_empty() {
-            y += GROUP_GAP;
+            let (x, w, mut y) = cols.at(1);
             y = self.heading(cv, x, y, w, "lite.settings.sync.past");
             let n = st.past.len().min(PAST);
             for (i, p) in st.past.iter().take(n).enumerate() {
                 y = self.buttons_row(cv, x, y, w, "lite.settings.sync.past", &past_title(p), &format!("{} · {}", p.from, when(p.at)), &[("ui/undo", SyncHit::Undo(i))], Pos::of(i, n));
             }
+            cols.put(1, y);
         }
-        y
     }
 
     /// The recovery code: make one, or read the one just made.

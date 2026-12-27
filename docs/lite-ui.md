@@ -49,7 +49,7 @@ a new program can use it without lite-core.
 | `qr` | a QR code from its modules (any encoder's matrix): `pixmap` makes it once, whole pixels per module with the quiet zone, `paint` lays it on the canvas (LiteAura: the `remote-qr` images) |
 | `picker` | `ColorPicker`: saturation and brightness square, hue and opacity bars, keeping the hue on greys |
 | `richtext` | a read-only rich text view: `Doc` of `Block`s (paragraphs of styled `Span`s with bold, italic, monospace and links; headings, list items, quotes, code blocks, rules, pictures), `layout` into lines for a width, `paint` (only the lines in the damaged area; pictures through a callback, a placeholder until they come), `hit` (links, pictures), `image_box`, `plain_lines` |
-| `screenmap` | `ScreenMap`: the screens of a desk drawn small, to drag into the places they stand in (Settings > Display); `attach`, `tidy`, `resized`: screens touch and never overlap |
+| `screenmap` | `ScreenMap`: the screens of a desk drawn small, to drag into the places they stand in (Settings > Devices); `attach`, `tidy`, `resized`: screens touch and never overlap |
 | `scroll` | `Scroll`: gliding scroll, scrollbar, `reveal` to bring rows into view, `jump` (no glide: a view that opens scrolled), `pane` (what scrolls, see [Scrolling](#scrolling)) |
 | `slide` | how a scrolled page moves the pixels it has; `fixed` for what an app paints over it |
 | `compact` | narrow windows: `is_compact`, `Compact`, `COMPACT_MAX` (700 px); `Toolbar`, a bar of `Action`s that drop their labels and fold into a "More" menu |
@@ -1871,7 +1871,7 @@ samples).
 
 ### Text size
 
-`style.text_scale` (0.8 to 1.6, Settings > Display) is the user's text size, live in
+`style.text_scale` (0.8 to 1.6, Settings > Appearance) is the user's text size, live in
 every app. Callers pass the size of the design and `Text` applies the user's:
 
 - `theme::text_size(size)` is what gets drawn. Up to 15 px text grows by the whole

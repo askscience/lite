@@ -616,5 +616,17 @@
   "settings.images.quality.fast": "Snabb (rekommenderas)",
   "settings.images.quality.balanced": "Balanserad",
   "settings.images.quality.high": "Hög",
-  "settings.images.quality.max": "Max"
+  "settings.images.quality.max": "Max",
+  "plugin.monitor.overview": "Översikt",
+  "plugin.scanprint.section.devices": "Enheter",
+  "net.notConnected": "Inte ansluten",
+  "audio.muted": "Ljud av",
+  "bt.connected": "Ansluten",
+  "net.ethernet": "Ethernet",
+  "store.updatesCount.one": "{count} uppdatering redo",
+  "store.updatesCount.other": "{count} uppdateringar redo",
+  "store.upToDate": "Allt är uppdaterat",
+  "store.notify.update": "Uppdatera",
+  "lite.theme.section.icons": "Ikoner",
+  "plugin.capture.insp.effects": "Effekter"
 }

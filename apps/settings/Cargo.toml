@@ -1,6 +1,6 @@
 [package]
 name = "lite-settings"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2021"
 description = "Lite Settings: appearance, desktop, display, sound, network and Tailscale, the assistant's providers and models, voice, language, updates and about"
 license = "GPL-3.0-only"
@@ -18,6 +18,8 @@ lite-ai = { path = "../../ai", version = "0.1.0", features = ["net"] }
 lite-voice = { path = "../../voice", version = "0.1.0", default-features = false }
 # The MCP servers the assistant may use: the list, and trying one out.
 lite-mcp = { path = "../../mcp", version = "0.1.0" }
+# The radios and the sound devices.
+lite-sys = { path = "../../sys", version = "0.1.0" }
 lite-hw = { path = "../../hw", version = "0.1.0" }
 # What the Sync page shows and asks (the engine stays in lite-sync).
 lite-sync-core = { path = "../sync/core", version = "0.2.0", default-features = false }

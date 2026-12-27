@@ -25,7 +25,7 @@ use lite_ui::dialog::{Confirm, DialogEvent};
 use lite_ui::feedback::{progress, Toast};
 use lite_ui::field::{self, hint, FieldEvent, TextField, CONTROL_H, LABEL_GAP, LABEL_H};
 use lite_ui::icons;
-use lite_ui::layout::{Tiles, GROUP_GAP, PAD_X};
+use lite_ui::layout::{Tiles, PAD_X};
 use lite_ui::menu::{Menu, Select};
 use lite_ui::{i18n, icon, inside, keys, Canvas, Key, Text, Weight, R};
 use lite_voice::client::{self, Reply};
@@ -33,6 +33,7 @@ use lite_voice::config::{Config, SPEAK_REPLIES, STT, TTS};
 use lite_voice::lang;
 use lite_voice::status::{ModelRow, Status, VoiceRow};
 
+use crate::cols::Cols;
 use crate::download::{self, Ctl};
 
 /// The panel's name on the bus: the daemon answers here.
@@ -629,16 +630,18 @@ impl Page {
     /// Paints the page from `y` in a column `w` wide at `x`; returns where it
     /// ends. The buttons are icons only, at every width.
     #[allow(clippy::too_many_arguments)]
-    pub fn paint(&mut self, cv: &mut Canvas, text: &mut Text, ox: f32, ow: f32, mut y: f32, hover: &dyn Fn(VHit) -> f32, hits: &mut Vec<(R, VHit)>) -> f32 {
+    pub fn paint(&mut self, cv: &mut Canvas, text: &mut Text, cols: &mut Cols, hover: &dyn Fn(VHit) -> f32, hits: &mut Vec<(R, VHit)>) {
+        let (ox, ow, mut y) = cols.at(0);
         self.field_rects = [None; 3];
         self.select_rects = [None; SELECTS];
         self.tiles.begin();
         if !self.installed {
-            return y + hint(cv, text, ox, y + 4.0, ow, tr("missing"), false, &mut self.lines) + 8.0;
+            y += hint(cv, text, ox, y + 4.0, ow, tr("missing"), false, &mut self.lines) + 8.0;
+            return cols.put(0, y);
         }
         let Some(st) = self.status.clone() else {
             text.draw(cv, i18n::t("settings.remote.reading"), ox, y + 18.0, 13.0, Weight::Regular, dim());
-            return y + 30.0;
+            return cols.put(0, y + 30.0);
         };
         // What is on the cards.
         let (x, w) = (ox + PAD_X, ow - 2.0 * PAD_X);
@@ -698,6 +701,9 @@ impl Page {
         y = self.tiles.close(y);
 
         // Speech output.
+        cols.next(0, y);
+        let (ox, ow, mut y) = cols.at(1);
+        let (x, w) = (ox + PAD_X, ow - 2.0 * PAD_X);
         y = self.tiles.open(cv, text, ox, y, ow, i18n::t("settings.voice.ttsHeading"));
         y = label(cv, text, x, y, w, i18n::t("settings.voice.ttsEngine"));
         self.select(cv, text, (x, y, narrow, CONTROL_H), Sel::Tts, engine_label(&cfg.tts), hover, hits);
@@ -738,7 +744,8 @@ impl Page {
             self.select(cv, text, (x, y, narrow, CONTROL_H), Sel::Replies, replies_label(&cfg.speak_replies), hover, hits);
             y += CONTROL_H;
         }
-        self.tiles.close(y) - GROUP_GAP
+        y = self.tiles.close(y);
+        cols.next(1, y);
     }
 
     /// Qwen3-TTS: the model with its download, what state it is in, who speaks.

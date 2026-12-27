@@ -21,7 +21,7 @@ lite-lock --check     # reads a password on stdin: 0 right, 1 wrong, 2 cannot te
 
 ## Files and settings
 
-Settings > Display, Lock screen: `lock_after`, `screen_off_after`, `lock_on_suspend`, `lock_music`, `lock_notifications` in `settings.conf`. Colors: the theme's `lock.*` keys.
+Settings > Devices, Lock screen: `lock_after`, `screen_off_after`, `lock_on_suspend`, `lock_music`, `lock_notifications` in `settings.conf`. Colors: the theme's `lock.*` keys.
 
 ## Messages
 

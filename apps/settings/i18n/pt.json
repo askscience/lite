@@ -617,5 +617,17 @@
   "settings.images.quality.fast": "Rápido (recomendado)",
   "settings.images.quality.balanced": "Equilibrado",
   "settings.images.quality.high": "Alto",
-  "settings.images.quality.max": "Máximo"
+  "settings.images.quality.max": "Máximo",
+  "plugin.monitor.overview": "Visão geral",
+  "plugin.scanprint.section.devices": "Dispositivos",
+  "net.notConnected": "Não conectado",
+  "audio.muted": "Silenciado",
+  "bt.connected": "Conectado",
+  "net.ethernet": "Ethernet",
+  "store.updatesCount.one": "{count} atualização pronta",
+  "store.updatesCount.other": "{count} atualizações prontas",
+  "store.upToDate": "Tudo está atualizado",
+  "store.notify.update": "Atualizar",
+  "lite.theme.section.icons": "Ícones",
+  "plugin.capture.insp.effects": "Efeitos"
 }

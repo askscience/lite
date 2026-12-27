@@ -616,5 +616,17 @@
   "settings.images.quality.fast": "Kiire (soovitatav)",
   "settings.images.quality.balanced": "Tasakaalustatud",
   "settings.images.quality.high": "Kõrge",
-  "settings.images.quality.max": "Maksimaalne"
+  "settings.images.quality.max": "Maksimaalne",
+  "plugin.monitor.overview": "Ülevaade",
+  "plugin.scanprint.section.devices": "Seadmed",
+  "net.notConnected": "Pole ühendatud",
+  "audio.muted": "Vaigistatud",
+  "bt.connected": "Ühendatud",
+  "net.ethernet": "Ethernet",
+  "store.updatesCount.one": "{count} uuendus valmis",
+  "store.updatesCount.other": "{count} uuendust valmis",
+  "store.upToDate": "Kõik on ajakohane",
+  "store.notify.update": "Uuenda",
+  "lite.theme.section.icons": "Ikoonid",
+  "plugin.capture.insp.effects": "Efektid"
 }

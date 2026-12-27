@@ -622,5 +622,17 @@
   "settings.images.quality.fast": "Быстрое (рекомендуется)",
   "settings.images.quality.balanced": "Сбалансированное",
   "settings.images.quality.high": "Высокое",
-  "settings.images.quality.max": "Максимальное"
+  "settings.images.quality.max": "Максимальное",
+  "plugin.monitor.overview": "Обзор",
+  "plugin.scanprint.section.devices": "Устройства",
+  "net.notConnected": "Не подключено",
+  "audio.muted": "Без звука",
+  "bt.connected": "Подключено",
+  "net.ethernet": "Ethernet",
+  "store.updatesCount.one": "{count} обновление готово",
+  "store.updatesCount.other": "{count} обновления готовы",
+  "store.upToDate": "Всё обновлено",
+  "store.notify.update": "Обновить",
+  "lite.theme.section.icons": "Значки",
+  "plugin.capture.insp.effects": "Эффекты"
 }
