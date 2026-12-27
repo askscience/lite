@@ -151,7 +151,8 @@ without its country, then English.
 
 Without any catalogue, search still works through the backend's plain package
 search, and the home page says how to get the pictures and descriptions:
-`sudo apt install appstream` (Debian, Ubuntu), `sudo dnf install appstream-data`
+`sudo apt install appstream apt-config-icons apt-config-icons-large` (Debian,
+Ubuntu), `sudo dnf install appstream-data`
 (Fedora), `doas apk add alpine-appstream-downloader && doas alpine-appstream-downloader`
 (Alpine), `sudo pacman -S archlinux-appstream-data` (Arch).
 
@@ -166,10 +167,42 @@ a time). The fingerprint of the sources (paths, sizes, times) decides when it
 is rebuilt. The window opens at once and fills in when the index is ready.
 
 Screenshots and remote icons are fetched lazily by an image thread, only when
-on screen, decoded at most 640 px wide (JPEG at a reduced DCT scale) and kept
-in `~/.cache/lite/store/media` (60 MB, oldest out); the decoded pictures
-in memory stay within 8 MB, or twice the window's pixels when that is more
-(`lite_ui::canvas::picture_budget`).
+on screen, and kept as they were sent in `~/.cache/lite/store/media2` (120 MB,
+oldest out; a new way of keeping them takes a new folder and `images.rs` removes
+the old one). Beside a picture much larger than 1280 px lies a copy that size
+(JPEG 4:4:4), so a page opens as fast as with small pictures:
+
+| Where | Made from | Size |
+|---|---|---|
+| shelf, head, icons | the copy when it has the pixels, else the full picture | the device pixels it is drawn in |
+| the viewer | the full picture, always | the room in the window, never a pixel of the picture larger than one logical pixel |
+
+The app page keeps a shelf's height whatever the resolution of the pictures: one
+taken at scale 2 is as large as one at scale 1, and sharper. Reductions use a
+Catmull-Rom filter (`resample.rs`) that reads a PNG row by row and holds only the
+rows being made: 2560x1600 never lies decoded in memory. The pictures of the
+shelves stay within 8 MB, or twice the window's pixels when that is more
+(`lite_ui::canvas::picture_budget`); the viewer's is one, no larger than the
+window, and goes when the viewer closes. `LITE_STORE_TIMING` prints how long each took.
+
+Pictures come over one HTTP client, four at a time at most, so a page of icons
+costs one handshake; it closes when the image threads end. A picture the network
+did not bring is asked for again after 15 s, then after twice as long each time;
+one the server does not have is not asked for again in that session.
+
+**Pictures that moved.** appstream-generator, which makes the media of Debian and
+Ubuntu, keeps an app's pictures under `<media>/<app>/<32 hex digits>/`, and the
+digits change when it makes them again. A stable release's catalogue is frozen and
+goes on naming the old folder: every address of Debian 13's answers 404. On a 404 of
+an address of that shape `media.rs` (in the core) reads the listing of `<media>/<app>/`,
+takes the same icon from the folder there is now, or the screenshot with the same
+number and the nearest width. Only names of that shape, on the same server, are
+followed, and listings are read up to 256 KB. What was found lies in `media2/moved`, a
+file an app: 7 days, or 6 hours when there was nothing.
+
+On Debian and Ubuntu the packages also recommend `apt-config-icons` and
+`apt-config-icons-large`: `apt update` then brings the catalogue's 64 and 128 px
+icons, and the index is made again when their folders appear.
 
 ### Lite's apps
 
@@ -183,7 +216,7 @@ under `appstream/media/`, both written by `scripts/release/appstream.py`:
 | name, summary | the desktop file (`Name`, `Comment`, their 26 languages) |
 | description | the app's i18n catalogs (`plugin.<x>.meta.summary`, `plugin.<x>.meta.description`), else Cargo.toml |
 | categories, keywords | the desktop file |
-| screenshots | `apps/<x>/store/screenshots/*.png|jpg` (the first is the default) |
+| screenshots | `apps/<x>/store/screenshots/*.png|jpg` (the first is the default), with width and height; `?v=` and the picture's hash end the address, so a new picture under the same name is fetched again |
 | release notes | `apps/<x>/store/changes.json` (`{"version", "changes": {lang: [lines]}}`, LiteAura's format) when its version is the package's |
 | `Lite::icon` | the desktop file's `X-Lite-Icon` |
 | remote icon | `apps/<x>/data/lite-<x>.svg`, for an app that names no `X-Lite-Icon` (the games) |
@@ -291,7 +324,7 @@ Idle it is one thread on the bus: 2 MB PSS, no wake-ups.
 |---|---|---|---|---|
 | package service | `packagekit` | `PackageKit` | `PackageKit` / `packagekit` | `apk-polkit-rs` |
 | polkit | `polkitd` | `polkit` | `polkit` | `polkit` with session tracking (below) |
-| catalogue | `appstream` (apt then keeps `/var/lib/swcatalog` current) | `appstream-data` | the repositories' own (`zypper refresh`) / `archlinux-appstream-data` | `alpine-appstream-downloader`, run once and after updates |
+| catalogue | `appstream` (apt then keeps `/var/lib/swcatalog` current), `apt-config-icons` and `apt-config-icons-large` for its icons | `appstream-data` | the repositories' own (`zypper refresh`) / `archlinux-appstream-data` | `alpine-appstream-downloader`, run once and after updates |
 | session tracking | systemd-logind | systemd-logind | systemd-logind | elogind |
 
 The Lite packages recommend these (`packaging/packages.toml`: roles
@@ -346,7 +379,7 @@ real caches or adds repositories:
 | `LITE_STORE_ROOT` | the root the catalogues and repository entries are read under (default `/`) |
 | `LITE_STORE_REPO` | Lite's repository (default `https://askscience.github.io/lite-packages`) |
 | `LITE_STORE_OFFLINE` | no network: no catalogue, icon or screenshot downloads |
-| `LITE_STORE_TIMING` | prints the first frame, the backend and the index times |
+| `LITE_STORE_TIMING` | prints the first frame, the backend, the index and the picture times |
 | `LITE_STORE_REPO_ROOT` | `lite-store-repo` writes under this root (not as root; tests) |
 | `LITE_POLKIT_HELPER` | the helper program instead of polkit's (tests) |
 | `LITE_POLKIT_DIALOG` | the program started for a request instead of the dialog (tests) |

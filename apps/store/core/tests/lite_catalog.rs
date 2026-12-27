@@ -34,6 +34,11 @@ fn reads_the_generated_catalogue() {
     let store = it.iter().find(|c| c.pkgname == "lite-store").expect("lite-store");
     assert_eq!(store.summary, "Trova, installa e aggiorna le app");
 
+    // Every screenshot says its size, a JPEG's too, and its address changes with it.
+    let shots: Vec<_> = it.iter().flat_map(|c| &c.screenshots).collect();
+    assert!(shots.iter().any(|s| s.url.contains(".jpg")) && shots.iter().any(|s| s.url.contains(".png")));
+    assert!(shots.iter().all(|s| s.width > 200 && s.height > 200 && s.url.contains("?v=")), "{shots:?}");
+
     let en = xml::read_all(&text, &Lang::new("C"), "lite").unwrap();
     assert_eq!(en.iter().find(|c| c.pkgname == "lite-store").unwrap().summary, "Find, install and update apps");
     assert_eq!(en.len(), it.len());

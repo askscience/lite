@@ -21,6 +21,7 @@
 mod check;
 mod images;
 mod mcp;
+mod resample;
 mod view;
 mod worker;
 
@@ -269,7 +270,9 @@ impl Store {
             if let (Some(i), Some(ix), Some(im)) = (self.about.entry, &self.index, &mut self.images) {
                 let e = &ix.entries[i];
                 if e.lite_icon.is_empty() {
-                    self.about.icon = im.get((e.icon.clone(), view::HEAD_ICON, view::HEAD_ICON, 0)).map(|pm| Tint::of_picture(&pm));
+                    // The size the head draws it at.
+                    let side = (view::HEAD_ICON as f32 * lite_ui::canvas::paint_scale()).round() as u32;
+                    self.about.icon = im.get((e.icon.clone(), side, side, 0)).map(|pm| Tint::of_picture(&pm));
                 }
             }
         }
@@ -806,6 +809,9 @@ impl App for Store {
     fn paint(&mut self, _id: Id, cv: &mut Canvas) {
         self.paint_all(cv);
         if let Some(im) = self.images.as_mut() {
+            if self.viewer.is_none() {
+                im.close_large();
+            }
             im.flush();
         }
         if !self.first_frame {
@@ -1036,6 +1042,9 @@ impl App for Store {
     }
 
     fn tick(&mut self, cx: &mut Cx<Self>) {
+        if self.images.as_mut().is_some_and(images::Images::due) {
+            cx.mark(self.id);
+        }
         let now = Instant::now();
         let tint = self.wanted_tint();
         if self.tint != Some(tint) {
@@ -1081,7 +1090,7 @@ impl App for Store {
         let toast = self.toast.deadline().map(|t| t.saturating_duration_since(Instant::now()));
         // On the updates page, a terminal may be updating beside it.
         let packages = (self.tab == UPDATES).then_some(PACKAGES_EVERY);
-        toast.into_iter().chain(self.tags.wake_in()).chain(packages).min()
+        toast.into_iter().chain(self.tags.wake_in()).chain(packages).chain(self.images.as_ref().and_then(images::Images::retry_in)).min()
     }
 
     fn fds(&self) -> Vec<BorrowedFd<'_>> {
@@ -1101,7 +1110,14 @@ impl App for Store {
                 self.event(cx, e);
             }
         } else if index == 1 && self.images.is_some() {
+            let before = self.images.as_ref().map_or(0, images::Images::recovered);
             if self.images.as_mut().is_some_and(|im| im.take()) {
+                // The network is back: the heads that failed without it too.
+                if self.images.as_ref().map_or(0, images::Images::recovered) != before {
+                    if let Some(b) = &mut self.backs {
+                        b.retry();
+                    }
+                }
                 let gone = |i: usize| self.index.as_ref().zip(self.images.as_ref()).is_some_and(|(ix, im)| im.failed(&ix.entries[i].icon));
                 if self.page() == Page::Home && self.about.entry.is_some_and(gone) {
                     self.about = About::default();

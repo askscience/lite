@@ -47,6 +47,12 @@ of each package (`apps/<app>/store/changes.json`); the same list is on <https://
 - The Overview has the switches of Wi-Fi, Bluetooth and the assistant, the volume and its output, the screen's light, the theme, updates and sync.
 - Themes, backgrounds and icons are chosen from their pictures, and the window takes the color of the wallpaper.
 
+### Store 0.2.4
+
+- Screenshots are sharp: the large view shows the full picture, and every picture and icon is drawn at the resolution of the screen, also scaled to 125, 150 and 200 %.
+- Icons and screenshots of the distribution's apps are back on Debian, where the server has moved them, and come much faster.
+- Pictures that change, or that the network failed, are fetched again.
+
 ### Macs with the T2 chip 0.1.1
 
 - Brings Lite's own Touch Bar.

@@ -4,6 +4,7 @@
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
 
 /// Where Lite's packages and catalogue are published. `LITE_STORE_REPO`
@@ -14,35 +15,84 @@ pub fn repo_base() -> String {
     std::env::var("LITE_STORE_REPO").ok().filter(|s| !s.trim().is_empty()).unwrap_or_else(|| REPO.to_string()).trim_end_matches('/').to_string()
 }
 
-/// The bytes at `url`, at most `max` of them.
-pub fn get(url: &str, max: usize) -> Result<Vec<u8>, String> {
-    if let Some(path) = url.strip_prefix("file://") {
-        let meta = std::fs::metadata(path).map_err(|e| format!("{path}: {e}"))?;
-        if meta.len() as usize > max {
-            return Err(format!("{path}: too big"));
+/// Why a download did not come.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Miss {
+    /// The server says it is not there (404, 410), or it is nothing usable: no use asking
+    /// again.
+    Gone(String),
+    /// The network, or a server in trouble: maybe later.
+    Failed(String),
+}
+
+impl Miss {
+    pub fn text(self) -> String {
+        match self {
+            Miss::Gone(s) | Miss::Failed(s) => s,
         }
-        return std::fs::read(path).map_err(|e| format!("{path}: {e}"));
     }
-    if !(url.starts_with("https://") || url.starts_with("http://")) {
-        return Err(format!("not a web address: {url}"));
+}
+
+/// The client of every download: its connections stay open between two, so the pictures
+/// of a page cost one handshake. Made at the first and dropped by [`rest`].
+static CLIENT: Mutex<Option<reqwest::blocking::Client>> = Mutex::new(None);
+
+fn client() -> Result<reqwest::blocking::Client, String> {
+    let mut c = CLIENT.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(c) = &*c {
+        return Ok(c.clone());
     }
-    if std::env::var_os("LITE_STORE_OFFLINE").is_some() {
-        return Err("offline".into());
-    }
-    let client = reqwest::blocking::Client::builder()
+    let new = reqwest::blocking::Client::builder()
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(120))
         .user_agent(concat!("lite-store/", env!("CARGO_PKG_VERSION")))
         .build()
         .map_err(|e| e.to_string())?;
-    let resp = client.get(url).send().map_err(|e| e.to_string())?;
-    if !resp.status().is_success() {
-        return Err(format!("{url}: HTTP {}", resp.status().as_u16()));
+    Ok(c.insert(new).clone())
+}
+
+/// Closes the connections and ends the client's thread, until the next download.
+pub fn rest() {
+    let old = CLIENT.lock().unwrap_or_else(|e| e.into_inner()).take();
+    drop(old);
+}
+
+/// The bytes at `url`, at most `max` of them.
+pub fn get(url: &str, max: usize) -> Result<Vec<u8>, String> {
+    fetch(url, max, false).map_err(Miss::text)
+}
+
+/// [`get`], saying whether it is worth asking again. `same_host`: an answer another server
+/// or scheme gave after a redirect counts as none.
+pub fn fetch(url: &str, max: usize, same_host: bool) -> Result<Vec<u8>, Miss> {
+    let big = || Miss::Gone(format!("{url}: too big"));
+    if let Some(path) = url.strip_prefix("file://") {
+        let gone = |e: std::io::Error| Miss::Gone(format!("{path}: {e}"));
+        if std::fs::metadata(path).map_err(gone)?.len() as usize > max {
+            return Err(big());
+        }
+        return std::fs::read(path).map_err(gone);
+    }
+    if !(url.starts_with("https://") || url.starts_with("http://")) {
+        return Err(Miss::Gone(format!("not a web address: {url}")));
+    }
+    if std::env::var_os("LITE_STORE_OFFLINE").is_some() {
+        return Err(Miss::Failed("offline".into()));
+    }
+    let failed = |e: String| Miss::Failed(format!("{url}: {e}"));
+    let resp = client().map_err(failed)?.get(url).send().map_err(|e| failed(e.to_string()))?;
+    let status = resp.status();
+    if !status.is_success() {
+        let text = format!("{url}: HTTP {}", status.as_u16());
+        return Err(if matches!(status.as_u16(), 404 | 410) { Miss::Gone(text) } else { Miss::Failed(text) });
+    }
+    if same_host && !reqwest::Url::parse(url).is_ok_and(|u| u.origin() == resp.url().origin()) {
+        return Err(Miss::Gone(format!("{url}: answered by another server")));
     }
     let mut out = Vec::new();
-    resp.take(max as u64 + 1).read_to_end(&mut out).map_err(|e| e.to_string())?;
+    resp.take(max as u64 + 1).read_to_end(&mut out).map_err(|e| failed(e.to_string()))?;
     if out.len() > max {
-        return Err(format!("{url}: too big"));
+        return Err(big());
     }
     Ok(out)
 }

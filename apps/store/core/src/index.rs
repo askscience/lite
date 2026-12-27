@@ -25,7 +25,7 @@ use crate::sources::{self, Format, Source};
 
 const MAGIC: &[u8; 4] = b"LSIX";
 /// Raise when the record layout changes.
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 
 /// The store's sections and the freedesktop categories each takes.
 pub const CATEGORIES: [(&str, &[&str]); 10] = [
@@ -208,7 +208,8 @@ fn resolve_icon(c: &Component, bases: &[PathBuf], root: &Path) -> String {
             IconKind::Remote => 1,
             IconKind::Stock => 2,
         };
-        let fit = if i.width >= 64 { i.width - 64 } else { 10_000 - i.width };
+        // Drawn up to 72 px, twice that on a HiDPI screen.
+        let fit = if i.width >= 128 { i.width - 128 } else { 10_000 - i.width };
         (k, fit)
     });
     for i in icons {

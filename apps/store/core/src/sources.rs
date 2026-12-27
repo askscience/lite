@@ -92,7 +92,11 @@ pub fn discover(root: &Path) -> Vec<Source> {
 /// index is rebuilt when it changes.
 pub fn fingerprint(sources: &[Source], extra: &[PathBuf]) -> u64 {
     let mut h = Vec::new();
-    for p in sources.iter().map(|s| &s.path).chain(extra.iter()) {
+    // The folders of cached icons too: they can come after the catalogue they belong to.
+    let mut bases: Vec<&PathBuf> = sources.iter().map(|s| &s.base).filter(|b| !b.as_os_str().is_empty()).collect();
+    bases.dedup();
+    let icons: Vec<PathBuf> = bases.iter().flat_map(|b| listed(&b.join("icons"))).flat_map(|origin| listed(&origin)).filter(|p| p.is_dir()).collect();
+    for p in sources.iter().map(|s| &s.path).chain(&icons).chain(extra) {
         h.extend_from_slice(p.to_string_lossy().as_bytes());
         if let Ok(m) = std::fs::metadata(p) {
             h.extend_from_slice(&m.len().to_le_bytes());
@@ -150,12 +154,13 @@ impl Drop for ChildReader {
 }
 
 /// The file of a cached icon: `<base>/icons/<origin>/<W>x<H>/<name>` (also
-/// the HiDPI `@2` folders).
+/// the HiDPI `@2` folders). The larger files first, whatever size the catalogue names:
+/// an app's icon is drawn up to 72 px wide, twice that on a HiDPI screen.
 pub fn cached_icon(bases: &[PathBuf], origin: &str, name: &str, width: u32) -> Option<PathBuf> {
-    let sizes: Vec<u32> = if width > 0 { vec![width, 64, 128, 48] } else { vec![64, 128, 48] };
+    let sizes = [128, width, 64, 48];
     for b in bases {
         for s in &sizes {
-            for dir in [format!("{s}x{s}"), format!("{s}x{s}@2")] {
+            for dir in [format!("{s}x{s}@2"), format!("{s}x{s}")] {
                 let p = b.join("icons").join(origin).join(&dir).join(name);
                 if p.is_file() {
                     return Some(p);
@@ -235,6 +240,10 @@ mod tests {
         let bases: Vec<PathBuf> = BASES.iter().map(|b| root.join(b)).collect();
         assert!(cached_icon(&bases, "debian-main", "gimp_gimp.png", 64).is_some());
         assert!(cached_icon(&bases, "debian-main", "nope.png", 64).is_none());
+        std::fs::create_dir_all(root.join("var/lib/swcatalog/icons/debian-main/128x128")).unwrap();
+        assert_ne!(fp, fingerprint(&v, &[]), "icons that came later");
+        std::fs::write(root.join("var/lib/swcatalog/icons/debian-main/128x128/gimp_gimp.png"), b"").unwrap();
+        assert!(cached_icon(&bases, "debian-main", "gimp_gimp.png", 64).unwrap().to_string_lossy().contains("128x128"), "the sharper one");
         std::fs::remove_dir_all(&root).unwrap();
     }
 }
