@@ -1,6 +1,18 @@
 {
   "releases": [
     {
+      "version": "0.2.3",
+      "date": "2026-12-27",
+      "changes": {
+        "en": [
+          "Starts the Touch Bar on the Macs that have one."
+        ],
+        "it": [
+          "Avvia la Touch Bar sui Mac che ce l'hanno."
+        ]
+      }
+    },
+    {
       "version": "0.2.2",
       "date": "2026-12-25",
       "changes": {

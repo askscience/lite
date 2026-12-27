@@ -1,6 +1,18 @@
 {
   "releases": [
     {
+      "version": "0.5.2",
+      "date": "2026-12-27",
+      "changes": {
+        "en": [
+          "Its menus reach the Touch Bar too."
+        ],
+        "it": [
+          "I suoi menu arrivano anche alla Touch Bar."
+        ]
+      }
+    },
+    {
       "version": "0.5.1",
       "date": "2026-12-25",
       "changes": {

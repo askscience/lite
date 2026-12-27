@@ -238,9 +238,9 @@ pub struct Browser {
     pub minimal: bool,
     pub filter_rules: usize,
     bus: Option<std::os::unix::net::UnixDatagram>,
-    /// The app that follows the menus (the top bar), what it was sent last, and
+    /// Who follows the menus (the top bar, the Touch Bar), what each was sent last, and
     /// whether something changed since.
-    menu_to: Option<(String, String)>,
+    menu_to: Vec<(String, String)>,
     menu_dirty: bool,
     theme: Option<lite_ui::theme::Watcher>,
     /// The chrome had the keyboard (the address bar or the find field).
@@ -347,7 +347,7 @@ impl Browser {
             minimal,
             filter_rules: 0,
             bus,
-            menu_to: None,
+            menu_to: Vec::new(),
             menu_dirty: false,
             theme: lite_ui::theme::Watcher::new(),
             chrome_focus: false,
@@ -1408,11 +1408,17 @@ impl Browser {
         if !std::mem::take(&mut self.menu_dirty) {
             return;
         }
-        let Some(to) = self.menu_to.as_ref().map(|w| w.0.clone()) else { return };
-        let now = lite_ui::chrome::reply(crate::APP, &crate::popups::bar_menu(self));
-        if self.menu_to.as_ref().is_some_and(|w| w.1 != now) {
-            self.menu_to = lite_ui::app::send(&to, &now).then_some((to, now));
+        if self.menu_to.is_empty() {
+            return;
         }
+        let now = lite_ui::chrome::reply(crate::APP, &crate::popups::bar_menu(self));
+        // One that is not there any more has nothing to follow.
+        self.menu_to.retain_mut(|(to, sent)| {
+            *sent == now || {
+                sent.clone_from(&now);
+                lite_ui::app::send(to, sent)
+            }
+        });
     }
 
     /// The top bar's messages (`app-menu ...`, `lite_ui::chrome`).
@@ -1423,10 +1429,11 @@ impl Browser {
                 lite_ui::app::send(reply_to, &reply(crate::APP, &crate::popups::bar_menu(self)));
             }
             Request::Watch { reply_to } => {
-                self.menu_to = Some((reply_to.to_string(), String::new()));
+                self.menu_to.retain(|w| w.0 != reply_to);
+                self.menu_to.push((reply_to.to_string(), String::new()));
                 self.menu_dirty = true;
             }
-            Request::Unwatch => self.menu_to = None,
+            Request::Unwatch { who } => self.menu_to.retain(|w| w.0 != who),
             Request::Run(id) => crate::popups::run_bar_menu(self, id),
         }
     }
