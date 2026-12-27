@@ -118,6 +118,10 @@ of each package (`apps/<app>/store/changes.json`); the same list is on <https://
 
 - The film that plays shows on the dock, with its picture and the pause button; the media keys work too.
 
+### Voice 0.1.8
+
+- Faster Whisper listens on this computer, in every language of Lite but Irish, and shows the words while you speak.
+
 ### Word 0.2.7
 
 - Scrolling a long document asks less of the processor.

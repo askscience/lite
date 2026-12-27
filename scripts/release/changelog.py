@@ -28,7 +28,7 @@ NAMES = {
     "notifications": ("Notifications", "Notifiche", "Notificaciones", "Notifications"), "overview": ("Overview", "Panoramica", "Vista general", "Vue d’ensemble"),
     "polkit-agent": ("Password request", "Richiesta della password", "Petición de contraseña", "Demande de mot de passe"),
     "power": ("Power menu", "Menu di spegnimento", "Menú de apagado", "Menu d’arrêt"), "quick": ("Quick menus", "Menu rapidi", "Menús rápidos", "Menus rapides"),
-    "session": ("Session", "Sessione", "Sesión", "Session"), "sync": ("Sync", "Sincronizzazione", "Sincronización", "Synchronisation"), "widgets": ("Widgets", "Widget", "Widgets", "Widgets"),
+    "voice": ("Voice", "Voce", "Voz", "Voix"), "session": ("Session", "Sessione", "Sesión", "Session"), "sync": ("Sync", "Sincronizzazione", "Sincronización", "Synchronisation"), "widgets": ("Widgets", "Widget", "Widgets", "Widgets"),
 }
 
 

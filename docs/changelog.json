@@ -1175,6 +1175,25 @@
   }
  },
  {
+  "package": "lite-voice",
+  "name": {
+   "en": "Voice",
+   "it": "Voce",
+   "es": "Voz",
+   "fr": "Voix"
+  },
+  "version": "0.1.8",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "Faster Whisper listens on this computer, in every language of Lite but Irish, and shows the words while you speak."
+   ],
+   "it": [
+    "Faster Whisper ascolta su questo computer, in tutte le lingue di Lite tranne l'irlandese, e mostra le parole mentre parli."
+   ]
+  }
+ },
+ {
   "package": "lite-widgets",
   "name": {
    "en": "Widgets",
