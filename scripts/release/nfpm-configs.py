@@ -161,7 +161,7 @@ def contents_of(archive, stage):
                 items.append({"src": m.linkname, "dst": dst, "type": "symlink"})
             elif m.isfile():
                 item = {"src": str(stage / m.name), "dst": dst, "file_info": {"mode": m.mode & 0o7777}}
-                if dst.startswith("/usr/share/doc/") and dst.endswith("/README.md"):
+                if dst.startswith("/usr/share/doc/"):
                     items += [item | {"packager": "rpm", "type": "doc"}, item | {"packager": "deb"}, item | {"packager": "apk"}]
                     continue
                 if dst.startswith("/etc/init.d/"):
