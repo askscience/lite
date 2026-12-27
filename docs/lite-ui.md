@@ -465,6 +465,14 @@ bridge needs no word from the apps.
 
 `LITE_UI_TRACE_INPUT=1` prints the tree with the keyboard's place marked `>`.
 
+A dialog takes the texts under it out of the tree: they name nothing it holds. A switch with
+no name takes the first line at its left; several switches in a row (days, steps) need names
+of their own: `access::add(cv, r, || Info::new(Role::Switch, &name))` before painting them.
+
+With `LITE_UI_TRACE=FILE` the message `trace tree` on the app's socket writes the tree as a
+line of JSON, with every text and icon painted: place (a text's from the top of its capitals
+to its baseline), size, weight, color, and the part of it that is in view.
+
 ## Touch screens
 
 `touch.rs` turns the first finger into the pointer events apps already handle:

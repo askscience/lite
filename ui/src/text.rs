@@ -604,6 +604,7 @@ impl Text {
         let unscaled = size;
         let size = crate::theme::text_size(size);
         let y = y + (size - unscaled) * 0.36;
+        crate::trace::text(cv, s, (x, y, || Spaced(&*self, em).width(s, unscaled, w)), size, w, color);
         // A line outside the clip only advances the pen.
         if !cv.visible(x - size, y - size * 1.3, f32::MAX / 4.0, size * 1.8) {
             return x + Spaced(&*self, em).width(s, unscaled, w);

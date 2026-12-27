@@ -1,0 +1,14 @@
+{
+  "lite.habits.title": "Habits",
+  "lite.habits.new": "New",
+  "lite.habits.add": "Add a habit",
+  "lite.habits.search": "Search",
+  "lite.habits.remove": "Remove",
+  "lite.habits.empty": "No habits yet",
+  "lite.habits.empty.body": "Write one above and press Enter.",
+  "lite.habits.none": "Nothing found",
+  "lite.habits.none.body": "No line has these words.",
+  "lite.habits.start": "Start today",
+  "lite.habits.streak.one": "{count} day in a row",
+  "lite.habits.streak.other": "{count} days in a row"
+}

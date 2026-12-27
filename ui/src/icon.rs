@@ -733,6 +733,7 @@ fn draw_as(cv: &mut Canvas, name: &str, cx: f32, cy: f32, s: f32, color: Color, 
         return true;
     }
     crate::access::glyph(cv, name, cx, cy);
+    crate::trace::icon(cv, name, cx, cy, s, color);
     // Rendered at the device resolution: sharp at any scale.
     let k = cv.scale();
     let (s, cx, cy) = (s * k, cx * k, cy * k);

@@ -103,6 +103,7 @@ members = [
     "apps/sync-server",
     "apps/installer",
     "apps/installer/core",
+    "apps/habits",
 ]
 
 [profile.release]
