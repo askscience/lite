@@ -843,7 +843,9 @@ def keys(s):
         time.sleep(0.25)
         s.shot("keys-" + "-".join(what))
     read = lambda f: open(os.path.join(s.sway.dir, f)).read().strip()
-    s.check(f"the keys change the sound and the lights ({read('vol')} {read('mute')} {read('class/backlight/panel/brightness')} {read('class/leds/x::kbd_backlight/brightness')})", read("vol") == "65" and read("mute") == "yes" and int(read("class/backlight/panel/brightness")) < 50 and int(read("class/leds/x::kbd_backlight/brightness")) > 1)
+    light = lambda f: int(read(f"class/{f}/brightness") or 0)
+    done = s.until(lambda: read("vol") == "65" and read("mute") == "yes" and light("backlight/panel") < 50 and light("leds/x::kbd_backlight") > 1)
+    s.check(f"the keys change the sound and the lights ({read('vol')} {read('mute')} {light('backlight/panel')} {light('leds/x::kbd_backlight')})", done)
     time.sleep(2.5)
     s.shot("keys-gone")
     for menu in ("sound", "battery", "calendar", "network", "bluetooth"):
