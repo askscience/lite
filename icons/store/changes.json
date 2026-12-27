@@ -1,0 +1,16 @@
+{
+  "releases": [
+    {
+      "version": "0.1.3",
+      "date": "2026-12-27",
+      "changes": {
+        "en": [
+          "New icons for Studio's SynthMe and WaveMe."
+        ],
+        "it": [
+          "Nuove icone per SynthMe e WaveMe di Studio."
+        ]
+      }
+    }
+  ]
+}

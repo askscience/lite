@@ -22,6 +22,10 @@ of each package (`apps/<app>/store/changes.json`); the same list is on <https://
 
 - The pause button is on the cover, round and as large as an icon.
 
+### lite-icons 0.1.3
+
+- New icons for Studio's SynthMe and WaveMe.
+
 ### Installer 0.1.2
 
 - On computers without a T2 chip the Touch Bar's program is taken off.
