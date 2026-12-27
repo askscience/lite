@@ -448,7 +448,7 @@ pub fn track_of(a: &Arrangement, c: &ArrangementClip) -> Option<usize> {
     a.tracks.iter().position(|t| t.id == c.track)
 }
 
-fn new_track(a: &Arrangement, name: &str, kind: &str) -> ArrangementTrack {
+pub(crate) fn new_track(a: &Arrangement, name: &str, kind: &str) -> ArrangementTrack {
     ArrangementTrack { id: format!("t-{}", crate::store::short_id()), name: name.into(), kind: kind.into(), color: a.tracks.len() as u32 % COLORS, ..ArrangementTrack::default() }
 }
 

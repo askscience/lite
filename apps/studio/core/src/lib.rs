@@ -16,6 +16,7 @@ pub mod grid;
 pub mod live;
 pub mod mix;
 pub mod ring;
+pub mod pick;
 pub mod plug;
 pub mod mods;
 pub mod onset;
