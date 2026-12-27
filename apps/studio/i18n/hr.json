@@ -476,6 +476,8 @@
   "lite.studio.dj.quant": "Pokreni na",
   "lite.studio.dj.bars": "Taktovi: {count}",
   "lite.studio.dj.hint": "Držite pad da ga čujete; Drop vraća sve na sljedećem taktu",
+  "lite.studio.keys.force": "Jačina",
+  "lite.studio.keys.hint": "Svirajte slovima, mišem ili prstom · strelice: oktava i jačina · Shift: sustain · Esc: zatvori",
   "lite.studio.rec.record": "Snimaj",
   "lite.studio.rec.countIn": "Jedan takt prije početka",
   "lite.studio.rec.off": "Ne snimaj",

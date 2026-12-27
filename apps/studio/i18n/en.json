@@ -476,6 +476,8 @@
   "lite.studio.dj.quant": "Launch on",
   "lite.studio.dj.bars": "{count} bars",
   "lite.studio.dj.hint": "Hold a pad to hear it; Drop brings everything back on the next bar",
+  "lite.studio.keys.force": "Strength",
+  "lite.studio.keys.hint": "Play with the letters, the mouse or a finger · arrows: octave and strength · Shift: sustain · Esc: close",
   "lite.studio.rec.record": "Record",
   "lite.studio.rec.countIn": "Count in one bar",
   "lite.studio.rec.off": "Do not record",

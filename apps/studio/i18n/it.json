@@ -477,6 +477,8 @@
   "lite.studio.dj.quant": "Avvia su",
   "lite.studio.dj.bars": "{count} battute",
   "lite.studio.dj.hint": "Tieni premuto un pad per sentirlo; Drop riporta tutto alla battuta successiva",
+  "lite.studio.keys.force": "Forza",
+  "lite.studio.keys.hint": "Suona con le lettere, il mouse o un dito · frecce: ottava e forza · Maiusc: sustain · Esc: chiudi",
   "lite.studio.rec.record": "Registra",
   "lite.studio.rec.countIn": "Una battuta prima di iniziare",
   "lite.studio.rec.off": "Non registrare",

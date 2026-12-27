@@ -130,9 +130,26 @@ impl Studio {
                 self.paint_pane(cv, Pane::Browser);
             }
         }
+        self.paint_keys(cv);
         self.paint_footer(cv);
         self.paint_bar(cv);
         self.paint_over(cv);
+    }
+
+    fn paint_keys(&self, cv: &mut Canvas) {
+        let v = self.view(V::Piano);
+        let a = v.area;
+        if !v.is_shown() || !cv.visible(a.0, a.1, a.2, a.3) {
+            return;
+        }
+        let th = theme::current();
+        fill_rect(cv, a.0, a.1, a.2, a.3, th.color("palette.panel"));
+        parts::side_ground(cv, a);
+        fill_rect(cv, a.0, a.1, a.2, 1.0, th.color("control.separator"));
+        v.paint(cv, |cv, i| {
+            let mut text = self.text.borrow_mut();
+            self.paint_item(cv, &mut text, i);
+        });
     }
 
     fn paint_bar(&self, cv: &mut Canvas) {
@@ -212,7 +229,8 @@ impl Studio {
         let line = th.color("control.separator");
         for v in VIEWS {
             let view = self.view(v);
-            if Studio::pane_of(v) != p || !view.is_shown() {
+            // The piano is under every pane.
+            if v == V::Piano || Studio::pane_of(v) != p || !view.is_shown() {
                 continue;
             }
             let a = view.area;
@@ -423,6 +441,7 @@ impl Studio {
                 let w = text.width(label, 11.5, Weight::Medium).min(r.2 - 4.0);
                 text.draw_fit(cv, label, (r.0 + (r.2 - w) / 2.0).round(), (r.1 + r.3 / 2.0 + 4.0).round(), 11.5, Weight::Medium, c, r.2 - 4.0);
             }
+            Kind::Piano => self.paint_piano(cv, text, r),
             Kind::Xy => {
                 fill_rrect(cv, r.0, r.1, r.2, r.3, 8.0, fade(fg, 0.05));
                 fill_rect(cv, r.0 + r.2 / 2.0, r.1 + 4.0, 1.0, r.3 - 8.0, fade(fg, 0.12));

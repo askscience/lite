@@ -474,6 +474,8 @@
   "lite.studio.dj.quant": "Starta på",
   "lite.studio.dj.bars": "{count} takter",
   "lite.studio.dj.hint": "Håll ner en pad för att höra den; Drop tar tillbaka allt på nästa takt",
+  "lite.studio.keys.force": "Styrka",
+  "lite.studio.keys.hint": "Spela med bokstäverna, musen eller ett finger · pilar: oktav och styrka · Skift: sustain · Esc: stäng",
   "lite.studio.rec.record": "Spela in",
   "lite.studio.rec.countIn": "Räkna in en takt",
   "lite.studio.rec.off": "Spela inte in",

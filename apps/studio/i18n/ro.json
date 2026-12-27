@@ -476,6 +476,8 @@
   "lite.studio.dj.quant": "Pornire la",
   "lite.studio.dj.bars": "Măsuri: {count}",
   "lite.studio.dj.hint": "Țineți apăsat un pad pentru a-l auzi; Drop readuce totul la măsura următoare",
+  "lite.studio.keys.force": "Forță",
+  "lite.studio.keys.hint": "Cântați cu literele, mouse-ul sau degetul · săgeți: octavă și forță · Shift: sustain · Esc: închide",
   "lite.studio.rec.record": "Înregistrează",
   "lite.studio.rec.countIn": "O măsură înainte de început",
   "lite.studio.rec.off": "Nu înregistra",

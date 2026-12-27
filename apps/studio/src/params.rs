@@ -223,6 +223,7 @@ impl Studio {
             P::MySynth(k) => find(MY_SYNTH, k).map_or_else(none, of),
             P::MyMidi(i, k) => self.my.midi.get(i as usize).and_then(|m| find(voices::midi_fx_defs(&m.kind), k)).map_or_else(none, of),
             P::Patch(m, k) => self.patch.modules.get(m as usize).and_then(|m| find(grid::module_params(&m.kind), k)).map_or_else(none, of),
+            P::KeysForce => plain("lite.studio.keys.force", 0.05, 1.0, 0.01, 0.8),
             P::Dj(_, k) => match k {
                 Dj::Filter => plain("lite.studio.dj.filter", -1.0, 1.0, 0.01, 0.0),
                 Dj::MasterFilter => plain("lite.studio.dj.filter", -1.0, 1.0, 0.01, 0.0),
@@ -309,6 +310,7 @@ impl Studio {
             P::MyMidi(i, k) => self.my.midi.get(i as usize).map_or(0.0, |m| own(&m.params, k)),
             P::Patch(m, k) => self.patch.modules.get(m as usize).map_or(0.0, |m| own(&m.params, k)),
             P::Dj(t, k) => self.dj_value(t, k) as f64,
+            P::KeysForce => self.piano.force,
         }
     }
 
@@ -476,6 +478,7 @@ impl Studio {
                 }
             }
             P::Dj(t, k) => self.set_dj(t, k, x as f32),
+            P::KeysForce => self.piano.force = x,
             P::Patch(m, k) => {
                 if let Some(m) = self.patch.modules.get_mut(m as usize) {
                     m.params.insert(k.into(), x);
@@ -493,7 +496,7 @@ impl Studio {
     /// A knob of the project (saved, played), rather than of an instrument
     /// being built.
     pub fn is_project(p: P) -> bool {
-        !matches!(p, P::MySynth(_) | P::MyMidi(..) | P::MyFx(..) | P::Patch(..) | P::Dj(..))
+        !matches!(p, P::MySynth(_) | P::MyMidi(..) | P::MyFx(..) | P::Patch(..) | P::Dj(..) | P::KeysForce)
     }
 
     /* ── lists ── */

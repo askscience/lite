@@ -18,6 +18,7 @@ use lite_ui::{dial, i18n, timeline, Text, Weight, R};
 
 use crate::params::param_label;
 use crate::paint::device;
+use crate::piano::PIANO_H;
 use crate::ui::*;
 use lite_studio_core::dj::{self, Key as Dj};
 use crate::{Ask, Browse, Drag, Body, Entry, Page, Pane, Preview, Sel, Studio, Tab, BAR, BODIES, FOOTER, PAGES, TABS, V, VIEWS};
@@ -102,7 +103,8 @@ impl Studio {
         self.panes.resize(self.w);
         self.follow_arm();
         let stacked = self.panes.is_stacked();
-        let room: R = (0.0, BAR, self.w, (self.h - BAR - FOOTER).max(0.0));
+        let keys = if self.piano.open { PIANO_H } else { 0.0 };
+        let room: R = (0.0, BAR, self.w, (self.h - BAR - FOOTER - keys).max(0.0));
         self.layout_bar();
         for v in crate::VIEWS {
             if !matches!(v, V::Browser) || !self.browser_open {
@@ -149,6 +151,9 @@ impl Studio {
             let area = if stacked { room } else { (0.0, room.1, BROWSER_W.min(self.w), room.3) };
             self.build_browser(area);
         }
+        if self.piano.open {
+            self.build_piano((0.0, room.1 + room.3, self.w, PIANO_H));
+        }
         self.place_ask();
         let text = self.text.borrow();
         if let Some(p) = &mut self.prompt {
@@ -171,6 +176,7 @@ impl Studio {
             let (icon, label) = body_icon(*b);
             v.push(Action::named(Hit::View(i as u8), icon, t(label)).active(self.body == *b));
         }
+        v.push(Action::named(Hit::PianoOpen, "ui/keyboard", t("lite.studio.rec.keyboard")).active(self.piano.open));
         v.push(Action::named(Hit::New, "ui/plus", t("plugin.studio.project.new")));
         v.extend(self.page_actions());
         v
@@ -728,6 +734,16 @@ impl Studio {
                 b.add((x, 5.0, w, 26.0), Some(Hit::Page(i as u8)), Kind::Chip { label: t(label).into(), on, dot: None });
                 x += w + 4.0;
             }
+        }
+        // Beside the pages and not one of them: it stays open under each.
+        let label = t("lite.studio.rec.keyboard");
+        if compact {
+            b.icon((x, 3.0, 30.0, 30.0), Hit::PianoOpen, "ui/keyboard", self.piano.open);
+            x += 32.0;
+        } else {
+            let w = self.text.borrow().width(label, 12.5, Weight::Medium) + 24.0;
+            b.add((x, 5.0, w, 26.0), Some(Hit::PianoOpen), Kind::Chip { label: label.into(), on: self.piano.open, dot: None });
+            x += w + 4.0;
         }
         let mut right = area.2 - 8.0;
         if !self.panes.is_stacked() {
@@ -1706,6 +1722,9 @@ impl Studio {
 
     /// The hint under the window for what is shown.
     pub fn hint(&self) -> &'static str {
+        if self.piano.open {
+            return t("lite.studio.keys.hint");
+        }
         t(match (self.page, self.sel) {
             (Page::Devices, _) if self.sound_cuts().is_some() => "lite.studio.sample.hint",
             (Page::Devices | Page::Mixer, _) if VIEWS.iter().any(|v| self.view(*v).items.iter().any(|i| matches!(i.kind, Kind::Curve(_)) && self.view(*v).on_screen(i).is_some())) => "lite.studio.eq.hint",
@@ -1724,7 +1743,7 @@ impl Studio {
     pub fn pane_of(v: V) -> Pane {
         match v {
             V::Arr | V::Lch | V::Build => Pane::Body,
-            V::Strip | V::Detail | V::Insert => Pane::Detail,
+            V::Strip | V::Detail | V::Insert | V::Piano => Pane::Detail,
             V::Browser => Pane::Browser,
         }
     }

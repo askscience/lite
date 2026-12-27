@@ -474,6 +474,8 @@
   "lite.studio.dj.quant": "Starten op",
   "lite.studio.dj.bars": "{count} maten",
   "lite.studio.dj.hint": "Houd een pad ingedrukt om het te horen; Drop brengt alles op de volgende maat terug",
+  "lite.studio.keys.force": "Kracht",
+  "lite.studio.keys.hint": "Speel met de letters, de muis of een vinger · pijlen: octaaf en kracht · Shift: sustain · Esc: sluiten",
   "lite.studio.rec.record": "Opnemen",
   "lite.studio.rec.countIn": "Eén maat aftellen",
   "lite.studio.rec.off": "Niet opnemen",

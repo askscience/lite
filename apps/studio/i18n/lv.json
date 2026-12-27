@@ -476,6 +476,8 @@
   "lite.studio.dj.quant": "Palaist uz",
   "lite.studio.dj.bars": "Taktis: {count}",
   "lite.studio.dj.hint": "Turiet padu, lai to dzirdētu; Drop visu atgriež nākamajā taktī",
+  "lite.studio.keys.force": "Stiprums",
+  "lite.studio.keys.hint": "Spēlējiet ar burtiem, peli vai pirkstu · bultiņas: oktāva un stiprums · Shift: sustain · Esc: aizvērt",
   "lite.studio.rec.record": "Ierakstīt",
   "lite.studio.rec.countIn": "Viena takts pirms sākuma",
   "lite.studio.rec.off": "Neierakstīt",

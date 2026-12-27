@@ -34,6 +34,7 @@ mod jobs;
 mod mcp;
 mod paint;
 mod params;
+mod piano;
 mod record;
 mod song;
 mod ui;
@@ -218,10 +219,12 @@ pub enum V {
     Detail,
     /// The open insert's knobs, beside the mixer.
     Insert,
+    /// The keys to play, over the foot.
+    Piano,
     Browser,
 }
 
-pub const VIEWS: [V; 7] = [V::Arr, V::Lch, V::Build, V::Strip, V::Detail, V::Insert, V::Browser];
+pub const VIEWS: [V; 8] = [V::Arr, V::Lch, V::Build, V::Strip, V::Detail, V::Insert, V::Piano, V::Browser];
 
 /// SynthMe's instrument.
 #[derive(Clone, Debug)]
@@ -319,6 +322,8 @@ pub enum Drag {
     Slice { n: usize, at: R },
     /// A band of an equalizer: which.
     Curve { slot: ui::Slot, band: usize, at: R },
+    /// The piano: each key it slides over sounds.
+    Play,
     /// Empty ground: the view follows the pointer.
     Pan { v: V, at: (f32, f32) },
 }
@@ -407,6 +412,7 @@ pub struct Studio {
 
     pub player: Player,
     pub rec: record::Recorder,
+    pub piano: piano::Piano,
     pub start_beat: f64,
     pub looped: bool,
     pub metronome: bool,
@@ -711,6 +717,10 @@ impl App for Studio {
         self.on_key(cx, key);
     }
 
+    fn key_place(&mut self, cx: &mut Cx<Self>, place: u32, down: bool) -> bool {
+        self.on_place(cx, place, down)
+    }
+
     fn key_repeat(&self) -> bool {
         self.editing.is_some() || self.prompt.is_some() || self.search.focused || self.songs.focus.is_some()
     }
@@ -760,6 +770,7 @@ impl App for Studio {
         }
         self.finished(cx);
         self.player_events(cx);
+        self.show_keys(cx);
         if self.save_at.is_some_and(|t| now >= t) {
             self.save_at = None;
             self.autosave(cx);
@@ -810,6 +821,7 @@ impl App for Studio {
     fn fds(&self) -> Vec<BorrowedFd<'_>> {
         let mut v = vec![self.player.fd(), self.worker.fd()];
         v.extend(self.songs.fd());
+        v.extend(self.piano_fd());
         v
     }
 
@@ -894,6 +906,7 @@ fn main() {
             factory: lite_studio_core::catalog::factory_presets(),
             player,
             rec: Default::default(),
+            piano: Default::default(),
             start_beat: 0.0,
             looped: false,
             metronome: false,

@@ -474,6 +474,8 @@
   "lite.studio.dj.quant": "Käynnistys",
   "lite.studio.dj.bars": "{count} tahtia",
   "lite.studio.dj.hint": "Pidä padia painettuna kuullaksesi sen; Drop palauttaa kaiken seuraavalla tahdilla",
+  "lite.studio.keys.force": "Voima",
+  "lite.studio.keys.hint": "Soita kirjaimilla, hiirellä tai sormella · nuolet: oktaavi ja voima · Vaihto: sustain · Esc: sulje",
   "lite.studio.rec.record": "Äänitä",
   "lite.studio.rec.countIn": "Yksi tahti ennen alkua",
   "lite.studio.rec.off": "Älä äänitä",

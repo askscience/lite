@@ -39,6 +39,18 @@ pub struct Recorder {
 }
 
 impl Recorder {
+    pub fn keys(&self) -> Option<&Keys> {
+        self.keys.as_ref()
+    }
+
+    /// The keyboards play `p` from now on.
+    pub fn play_on(&mut self, player: &lite_studio_core::rt::Player, p: TrackConfig) {
+        match &self.keys {
+            Some(k) => k.set(&p),
+            None => self.keys = Some(Keys::new(player.line(), p)),
+        }
+    }
+
     pub fn listens(&self) -> bool {
         self.mic.is_some()
     }
@@ -71,11 +83,15 @@ impl Studio {
     /// Arms a track, or none.
     pub fn arm(&mut self, t: usize, input: Option<Input>) {
         self.settle();
+        self.piano.follows = self.piano.open && input.is_none();
+        // One is played at a time: the microphone closes the piano.
+        self.piano.open &= !matches!(input, Some(Input::Microphone | Input::MicrophoneHeard));
         let id = self.arr.tracks.get(t).map(|t| t.id.clone());
         (self.rec.keys, self.rec.mic) = (None, None);
         self.player.arm(&self.arr, None, None);
         self.rec.track = id.zip(input);
         match input {
+            Some(Input::Keyboard) if self.piano.open => {}
             Some(Input::Keyboard) => self.rec.look = Some(Instant::now() + Duration::from_millis(500)),
             Some(_) => {
                 self.rec.mic = Some(Mic::open(self.player.line(), SourceSpec::from_env(), self.player.shared.rate()));
@@ -87,7 +103,7 @@ impl Studio {
 
     /// The instrument played by hand on track `t`: the selected voice of its
     /// selected clip, else the first of what a new clip would have.
-    fn hand(&self, t: usize) -> Option<TrackConfig> {
+    pub fn hand(&self, t: usize) -> Option<TrackConfig> {
         let mine = self.arr_clip().filter(|c| c.audio.is_none() && edit::track_of(&self.arr, c) == Some(t));
         let (mut p, v) = match mine {
             Some(c) => (edit::emptied(c.pattern.clone()), self.voice),
@@ -100,6 +116,7 @@ impl Studio {
 
     /// The armed track follows the project: its instrument, effects, faders.
     pub fn follow_arm(&mut self) {
+        self.follow_piano();
         if self.rec.track.is_none() {
             return;
         }
@@ -113,10 +130,7 @@ impl Studio {
             Input::Keyboard => {
                 let Some(p) = self.hand(t) else { return };
                 self.player.arm(&self.arr, Some((t, Some(&p))), None);
-                match &self.rec.keys {
-                    Some(k) => k.set(&p),
-                    None => self.rec.keys = Some(Keys::new(self.player.line(), p)),
-                }
+                self.rec.play_on(&self.player, p);
             }
             Input::MicrophoneHeard => {
                 let line = self.rec.mic.as_ref().filter(|_| self.player.wants_mic(&self.arr, t)).map(|m| m.monitor());

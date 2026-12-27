@@ -7,6 +7,9 @@
 //! the microphone is late by the time it took to fill: the start of the file
 //! is counted back from the block that came with the least delay.
 
+use std::io::{Read, Write};
+use std::os::fd::{AsFd, BorrowedFd};
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -16,7 +19,7 @@ use lite_audio::sink::WavWriter;
 
 use crate::edit::{self, Durations};
 use crate::engine::{self, pattern_beats, strike, Arrangement, ArrangementClip, AudioClipConfig, NoteOverride, TrackConfig, VoiceConfig};
-use crate::keys::{Keyboard, Pedal};
+use crate::keys::{Keyboard, Msg, Pedal};
 use crate::midi::{cut, within, Note};
 use crate::ring::{ring, Consumer, Producer};
 use crate::rt::Line;
@@ -36,6 +39,8 @@ struct Played {
     loop_beats: Option<f64>,
     held: [Option<(f64, f64)>; 128],
     notes: Vec<Note>,
+    /// A bit for each key that sounds.
+    sounding: u128,
 }
 
 impl Played {
@@ -48,37 +53,71 @@ impl Played {
     }
 }
 
-/// The keyboards, playing the armed track.
+/// A key struck or let go: it is heard, and written down.
+fn struck(p: &Mutex<Played>, line: &Line, pedal: &mut Pedal, m: Msg) {
+    // The moment comes first: nothing below may delay it.
+    let beat = line.beat();
+    let mut p = lock(p);
+    pedal.take(m, |key, vel| {
+        let v = vel as f64 / 127.0;
+        if let Some(voice) = p.play.voices.first() {
+            let s = strike(voice, &p.play.tuning, p.play.ref_hz, key, v);
+            line.strike(engine::Strike { on: vel > 0, ..s });
+        }
+        let bit = 1u128 << (key & 127);
+        p.sounding = if vel > 0 { p.sounding | bit } else { p.sounding & !bit };
+        let Some(beat) = beat.filter(|_| p.writing) else { return };
+        p.end(key, beat);
+        if vel > 0 {
+            p.held[key as usize] = Some((beat, v));
+        }
+    });
+}
+
+/// The keyboards, playing the armed track: those connected, and the one on screen.
 pub struct Keys {
     p: Arc<Mutex<Played>>,
     line: Line,
     board: Keyboard,
+    /// Of the keyboard on screen.
+    pedal: Mutex<Pedal>,
+    /// Readable after a key of a connected keyboard moved.
+    wake: UnixStream,
 }
 
 impl Keys {
     /// Plays `play` (one instrument) from now on.
     pub fn new(line: Line, play: TrackConfig) -> Keys {
-        let p = Arc::new(Mutex::new(Played { play, writing: false, loop_beats: None, held: [None; 128], notes: Vec::new() }));
+        let p = Arc::new(Mutex::new(Played { play, writing: false, loop_beats: None, held: [None; 128], notes: Vec::new(), sounding: 0 }));
         let (mine, to) = (p.clone(), line.clone());
         let mut pedal = Pedal::default();
+        let (wake, tell) = UnixStream::pair().expect("a socket pair");
+        for s in [&wake, &tell] {
+            let _ = s.set_nonblocking(true);
+        }
         let board = Keyboard::open(move |m| {
-            // The moment comes first: nothing below may delay it.
-            let beat = to.beat();
-            let mut p = lock(&mine);
-            pedal.take(m, |key, vel| {
-                let v = vel as f64 / 127.0;
-                if let Some(voice) = p.play.voices.first() {
-                    let s = strike(voice, &p.play.tuning, p.play.ref_hz, key, v);
-                    to.strike(engine::Strike { on: vel > 0, ..s });
-                }
-                let Some(beat) = beat.filter(|_| p.writing) else { return };
-                p.end(key, beat);
-                if vel > 0 {
-                    p.held[key as usize] = Some((beat, v));
-                }
-            });
+            struck(&mine, &to, &mut pedal, m);
+            // Full: the window has not looked yet, and will.
+            let _ = (&tell).write(&[1]);
         });
-        Keys { p, line, board }
+        Keys { p, line, board, pedal: Mutex::default(), wake }
+    }
+
+    /// The keyboard on screen says something.
+    pub fn play(&self, m: Msg) {
+        struck(&self.p, &self.line, &mut lock(&self.pedal), m);
+    }
+
+    /// Readable when a connected keyboard was played; [`Keys::sounding`] empties it.
+    pub fn fd(&self) -> BorrowedFd<'_> {
+        self.wake.as_fd()
+    }
+
+    /// The keys that sound, a bit each.
+    pub fn sounding(&self) -> u128 {
+        let mut buf = [0u8; 64];
+        while matches!((&self.wake).read(&mut buf), Ok(n) if n > 0) {}
+        lock(&self.p).sounding
     }
 
     pub fn names(&self) -> Vec<String> {

@@ -1716,6 +1716,10 @@ impl Studio {
             Hit::Arm(t) => self.open_arm(cx, t as usize),
             Hit::Detail => self.show_page(cx, self.page),
             Hit::Mixer => self.show_page(cx, Page::Mixer),
+            Hit::PianoOpen => self.toggle_piano(cx),
+            Hit::Piano => {}
+            Hit::KeysOctave(by) => self.move_octave(cx, by as i32),
+            Hit::Sustain => self.toggle_sustain(cx),
             Hit::Export => self.export(cx),
             Hit::New => self.new_project(cx, false),
             Hit::Open => {

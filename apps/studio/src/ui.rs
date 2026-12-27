@@ -64,6 +64,8 @@ pub enum P {
     Patch(u8, Key),
     /// A live knob of the launcher: track, which.
     Dj(u8, lite_studio_core::dj::Key),
+    /// How hard the computer's keys strike.
+    KeysForce,
 }
 
 /// A choice from a list.
@@ -214,6 +216,12 @@ pub enum Hit {
     Arm(u8),
     Detail,
     Mixer,
+    /// Opens the keys to play, and closes them.
+    PianoOpen,
+    /// The keys themselves.
+    Piano,
+    KeysOctave(i8),
+    Sustain,
     Export,
     New,
     Open,
@@ -374,6 +382,8 @@ pub enum At {
 /// What an item looks like.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Kind {
+    /// The keys to play.
+    Piano,
     Text { s: String, size: f32, weight: Weight, tone: Tone, at: At },
     Button { label: String, icon: Option<&'static str>, kind: ButtonKind, on: bool },
     /// A round icon; `on`: the accent disc.

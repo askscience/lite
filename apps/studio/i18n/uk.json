@@ -478,6 +478,8 @@
   "lite.studio.dj.quant": "Запуск по",
   "lite.studio.dj.bars": "Тактів: {count}",
   "lite.studio.dj.hint": "Утримуйте пед, щоб почути його; Дроп повертає все в наступному такті",
+  "lite.studio.keys.force": "Сила",
+  "lite.studio.keys.hint": "Грайте літерами, мишею або пальцем · стрілки: октава й сила · Shift: сустейн · Esc: закрити",
   "lite.studio.rec.record": "Запис",
   "lite.studio.rec.countIn": "Один такт перед початком",
   "lite.studio.rec.off": "Не записувати",

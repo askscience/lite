@@ -474,6 +474,8 @@
   "lite.studio.dj.quant": "Indítás",
   "lite.studio.dj.bars": "{count} ütem",
   "lite.studio.dj.hint": "Tartson lenyomva egy padot, hogy hallja; a Drop a következő ütemre mindent visszahoz",
+  "lite.studio.keys.force": "Erősség",
+  "lite.studio.keys.hint": "Játsszon a betűkkel, az egérrel vagy ujjal · nyilak: oktáv és erősség · Shift: sustain · Esc: bezárás",
   "lite.studio.rec.record": "Felvétel",
   "lite.studio.rec.countIn": "Egy ütem beszámolás",
   "lite.studio.rec.off": "Nincs felvétel",

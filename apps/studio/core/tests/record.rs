@@ -107,3 +107,28 @@ fn the_microphone_lands_where_it_was_heard() {
     assert!((d.frames() as f64 / 48_000.0 - t.seconds).abs() < 0.001);
     let _ = std::fs::remove_dir_all(b.home);
 }
+
+#[test]
+fn the_keyboard_on_screen_is_a_keyboard() {
+    let mut b = bench("screen");
+    let line = b.p.line();
+    b.p.arm(&b.a, Some((0, Some(&b.play))), None);
+    let keys = Keys::new(line.clone(), b.play.clone());
+    until("the armed track", || !b.p.shared.asleep.load(std::sync::atomic::Ordering::Acquire));
+    b.p.play_to_record(&b.a, 0.0, false, 0, None);
+    until("playback", || line.beat().is_some());
+    keys.record(None);
+    keys.play(Msg::On { key: 60, vel: 100 });
+    keys.play(Msg::Control { number: 64, value: 127 });
+    until("a while", || line.beat().is_some_and(|x| x >= 0.6));
+    keys.play(Msg::Off { key: 60 });
+    // The pedal keeps it.
+    assert_eq!(keys.sounding(), 1 << 60);
+    until("a while", || line.beat().is_some_and(|x| x >= 1.2));
+    keys.play(Msg::Control { number: 64, value: 0 });
+    assert_eq!(keys.sounding(), 0);
+    let notes = keys.finish();
+    b.p.stop();
+    assert!(notes.len() == 1 && notes[0].key == 60 && notes[0].end > 1.1, "{notes:?}");
+    let _ = std::fs::remove_dir_all(b.home);
+}

@@ -476,6 +476,8 @@
   "lite.studio.dj.quant": "Lanzar en",
   "lite.studio.dj.bars": "{count} compases",
   "lite.studio.dj.hint": "Mantén un pad para oírlo; Drop lo devuelve todo en el siguiente compás",
+  "lite.studio.keys.force": "Fuerza",
+  "lite.studio.keys.hint": "Toca con las letras, el ratón o un dedo · flechas: octava y fuerza · Mayús: sustain · Esc: cerrar",
   "lite.studio.rec.record": "Grabar",
   "lite.studio.rec.countIn": "Un compás antes de empezar",
   "lite.studio.rec.off": "No grabar",

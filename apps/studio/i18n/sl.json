@@ -478,6 +478,8 @@
   "lite.studio.dj.quant": "Zagon na",
   "lite.studio.dj.bars": "Takti: {count}",
   "lite.studio.dj.hint": "Držite pad, da ga slišite; Drop vse vrne v naslednjem taktu",
+  "lite.studio.keys.force": "Moč",
+  "lite.studio.keys.hint": "Igrajte s črkami, miško ali prstom · puščice: oktava in moč · Shift: sustain · Esc: zapri",
   "lite.studio.rec.record": "Snemaj",
   "lite.studio.rec.countIn": "En takt pred začetkom",
   "lite.studio.rec.off": "Ne snemaj",

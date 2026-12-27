@@ -474,6 +474,8 @@
   "lite.studio.dj.quant": "Εκκίνηση σε",
   "lite.studio.dj.bars": "{count} μέτρα",
   "lite.studio.dj.hint": "Κρατήστε ένα pad για να το ακούσετε· το Drop τα επαναφέρει όλα στο επόμενο μέτρο",
+  "lite.studio.keys.force": "Δύναμη",
+  "lite.studio.keys.hint": "Παίξτε με τα γράμματα, το ποντίκι ή το δάχτυλο · βέλη: οκτάβα και δύναμη · Shift: sustain · Esc: κλείσιμο",
   "lite.studio.rec.record": "Εγγραφή",
   "lite.studio.rec.countIn": "Ένα μέτρο πριν την έναρξη",
   "lite.studio.rec.off": "Χωρίς εγγραφή",

@@ -478,6 +478,8 @@
   "lite.studio.dj.quant": "Start na",
   "lite.studio.dj.bars": "Takty: {count}",
   "lite.studio.dj.hint": "Przytrzymaj pad, aby go usłyszeć; Drop przywraca wszystko w następnym takcie",
+  "lite.studio.keys.force": "Siła",
+  "lite.studio.keys.hint": "Graj literami, myszą lub palcem · strzałki: oktawa i siła · Shift: sustain · Esc: zamknij",
   "lite.studio.rec.record": "Nagraj",
   "lite.studio.rec.countIn": "Jeden takt przed startem",
   "lite.studio.rec.off": "Nie nagrywaj",

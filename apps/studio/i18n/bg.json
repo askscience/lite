@@ -474,6 +474,8 @@
   "lite.studio.dj.quant": "Старт на",
   "lite.studio.dj.bars": "Тактове: {count}",
   "lite.studio.dj.hint": "Задръжте пад, за да го чуете; Дроп връща всичко на следващия такт",
+  "lite.studio.keys.force": "Сила",
+  "lite.studio.keys.hint": "Свирете с буквите, мишката или пръст · стрелки: октава и сила · Shift: sustain · Esc: затваряне",
   "lite.studio.rec.record": "Запис",
   "lite.studio.rec.countIn": "Един такт преди началото",
   "lite.studio.rec.off": "Без запис",

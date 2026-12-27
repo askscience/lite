@@ -476,6 +476,8 @@
   "lite.studio.dj.quant": "Lancer sur",
   "lite.studio.dj.bars": "{count} mesures",
   "lite.studio.dj.hint": "Maintenez un pad pour l’entendre ; Drop ramène tout à la mesure suivante",
+  "lite.studio.keys.force": "Force",
+  "lite.studio.keys.hint": "Jouez avec les lettres, la souris ou un doigt · flèches : octave et force · Maj : sustain · Échap : fermer",
   "lite.studio.rec.record": "Enregistrer",
   "lite.studio.rec.countIn": "Une mesure avant de commencer",
   "lite.studio.rec.off": "Ne pas enregistrer",

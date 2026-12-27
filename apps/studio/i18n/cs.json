@@ -478,6 +478,8 @@
   "lite.studio.dj.quant": "Spouštět na",
   "lite.studio.dj.bars": "Takty: {count}",
   "lite.studio.dj.hint": "Podržením padu ho uslyšíte; Drop vrátí vše v dalším taktu",
+  "lite.studio.keys.force": "Síla",
+  "lite.studio.keys.hint": "Hrajte písmeny, myší nebo prstem · šipky: oktáva a síla · Shift: sustain · Esc: zavřít",
   "lite.studio.rec.record": "Nahrát",
   "lite.studio.rec.countIn": "Jeden takt předem",
   "lite.studio.rec.off": "Nenahrávat",

@@ -480,6 +480,8 @@
   "lite.studio.dj.quant": "Ibda fuq",
   "lite.studio.dj.bars": "Barri: {count}",
   "lite.studio.dj.hint": "Żomm pad biex tisimgħu; Drop iġib lura kollox fil-barra li jmiss",
+  "lite.studio.keys.force": "Qawwa",
+  "lite.studio.keys.hint": "Daqq bl-ittri, il-maws jew saba' · vleġeġ: ottava u qawwa · Shift: sustain · Esc: agħlaq",
   "lite.studio.rec.record": "Irrekordja",
   "lite.studio.rec.countIn": "Battuta waħda qabel tibda",
   "lite.studio.rec.off": "Tirrekordjax",

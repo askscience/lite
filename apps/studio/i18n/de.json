@@ -474,6 +474,8 @@
   "lite.studio.dj.quant": "Start auf",
   "lite.studio.dj.bars": "{count} Takte",
   "lite.studio.dj.hint": "Pad halten, um es zu hören; Drop holt beim nächsten Takt alles zurück",
+  "lite.studio.keys.force": "Stärke",
+  "lite.studio.keys.hint": "Mit Buchstaben, Maus oder Finger spielen · Pfeile: Oktave und Stärke · Umschalt: Sustain · Esc: schließen",
   "lite.studio.rec.record": "Aufnehmen",
   "lite.studio.rec.countIn": "Einen Takt vorzählen",
   "lite.studio.rec.off": "Nicht aufnehmen",

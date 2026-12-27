@@ -478,6 +478,8 @@
   "lite.studio.dj.quant": "Paleisti ties",
   "lite.studio.dj.bars": "Taktai: {count}",
   "lite.studio.dj.hint": "Laikykite padą, kad jį girdėtumėte; Drop viską grąžina kitame takte",
+  "lite.studio.keys.force": "Stiprumas",
+  "lite.studio.keys.hint": "Grokite raidėmis, pele arba pirštu · rodyklės: oktava ir stiprumas · Shift: sustain · Esc: uždaryti",
   "lite.studio.rec.record": "Įrašyti",
   "lite.studio.rec.countIn": "Vienas taktas prieš pradžią",
   "lite.studio.rec.off": "Neįrašyti",

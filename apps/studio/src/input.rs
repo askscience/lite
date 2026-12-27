@@ -72,7 +72,7 @@ impl Studio {
     fn item_at(&self, x: f32, y: f32) -> Option<(V, Hit)> {
         let stacked = self.panes.is_stacked();
         for v in VIEWS.into_iter().rev() {
-            if stacked && Studio::pane_of(v) != self.panes.top() {
+            if stacked && v != V::Piano && Studio::pane_of(v) != self.panes.top() {
                 continue;
             }
             let view = self.view(v);
@@ -118,7 +118,7 @@ impl Studio {
             Hit::MoreRow(i) => self.top.bar.menu_rows().find(|(_, j)| *j == i as usize).map(|(r, _)| r),
             Hit::More => self.top.bar.more,
             // Whole canvases show their own hover, cell by cell.
-            Hit::Steps | Hit::Roll | Hit::Keys | Hit::Canvas | Hit::Ruler | Hit::Lane(_) | Hit::AutoLane(..) => None,
+            Hit::Steps | Hit::Roll | Hit::Keys | Hit::Piano | Hit::Canvas | Hit::Ruler | Hit::Lane(_) | Hit::AutoLane(..) => None,
             h => self.hit_rect(h),
         };
         if let Some(r) = r {
@@ -400,6 +400,7 @@ impl Studio {
                 self.drag = Some(Drag::Hold { track, key });
                 self.relayout(cx);
             }
+            Hit::Piano => self.press_piano(cx, x, y),
             Hit::DjXy => {
                 let Some(at) = VIEWS.iter().find_map(|v| self.view(*v).find(h).map(|i| self.view(*v).placed(i))) else { return };
                 self.drag = Some(Drag::Xy { at });
@@ -649,7 +650,7 @@ impl Studio {
     }
 
     /// A knob turned to `v`: heard at once, only its own place repainted.
-    fn turned(&mut self, cx: &mut Cx<Self>, p: P, v: f64) {
+    pub fn turned(&mut self, cx: &mut Cx<Self>, p: P, v: f64) {
         self.set_value(p, v);
         if matches!(p, P::LaunchLevel(_) | P::LaunchPan(_)) {
             self.player.sync_launcher(&self.lch.set_for(&self.scenes));
@@ -683,7 +684,7 @@ impl Studio {
 
     /// The knob was let go.
     fn settled(&mut self, cx: &mut Cx<Self>, p: P) {
-        if matches!(p, P::Dj(..)) {
+        if matches!(p, P::Dj(..) | P::KeysForce) {
             return;
         }
         if !Studio::is_project(p) {
@@ -953,6 +954,9 @@ impl Studio {
     /* ── drag ── */
 
     fn dragged(&mut self, cx: &mut Cx<Self>, x: f32, y: f32) {
+        if matches!(self.drag, Some(Drag::Play)) {
+            return self.slide_piano(cx, x, y);
+        }
         let (_, shift) = cx.modifiers();
         let Some(mut d) = self.drag.take() else { return };
         let quarter = |v: f64| (v * 4.0).round() / 4.0;
@@ -961,6 +965,7 @@ impl Studio {
             Drag::Hold { .. } => {}
             Drag::Xy { at } => self.xy(cx, *at, x, y),
             Drag::Bars { t, m, at } => self.draw_bar(cx, (*t, *m), *at, x, y),
+            Drag::Play => {}
             Drag::Slice { n, at } => self.move_cut(cx, *n, *at, x),
             Drag::Curve { slot, band, at } => {
                 let (f, g, _) = EQ_KEYS[*band];
@@ -1142,6 +1147,8 @@ impl Studio {
         let Some(d) = self.drag.take() else { return };
         self.fresh();
         match d {
+            // Not a change of the project: there is nothing to take back.
+            Drag::Play => return self.leave_piano(cx),
             Drag::Knob { hit: Hit::Knob(p), dial, log } => {
                 let _ = (dial, log);
                 self.settled(cx, p);
@@ -1496,6 +1503,8 @@ impl Studio {
                     self.set_cut(cx, None);
                     (self.connect, self.cutting) = (None, false);
                     self.relayout(cx);
+                } else if self.piano.open {
+                    self.toggle_piano(cx);
                 } else if self.insert.is_some() && self.page == Page::Mixer {
                     self.press(cx, Hit::InsertClose, 0.0, 0.0);
                 } else if self.browser_open && !self.panes.is_stacked() {
@@ -1521,6 +1530,10 @@ impl Studio {
                     self.relayout(cx);
                 }
             }
+            code::LEFT if self.piano.open => self.piano_arrow(cx, -1, 0.0),
+            code::RIGHT if self.piano.open => self.piano_arrow(cx, 1, 0.0),
+            code::UP if self.piano.open => self.piano_arrow(cx, 0, 0.05),
+            code::DOWN if self.piano.open => self.piano_arrow(cx, 0, -0.05),
             _ if k.ch == Some(' ') => self.toggle_play(cx),
             _ => match k.letter {
                 Some('l') => self.press(cx, Hit::Loop, 0.0, 0.0),
