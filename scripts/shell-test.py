@@ -842,7 +842,15 @@ def keys(s):
         s.tell("lite-quick", *what)
         time.sleep(0.25)
         s.shot("keys-" + "-".join(what))
-    read = lambda f: open(os.path.join(s.sway.dir, f)).read().strip()
+    def read(f):
+        # Whoever writes it empties it first: a moment later there is something.
+        for _ in range(20):
+            text = open(os.path.join(s.sway.dir, f)).read().strip()
+            if text:
+                break
+            time.sleep(0.05)
+        return text
+
     light = lambda f: int(read(f"class/{f}/brightness") or 0)
     done = s.until(lambda: read("vol") == "65" and read("mute") == "yes" and light("backlight/panel") < 50 and light("leds/x::kbd_backlight") > 1)
     s.check(f"the keys change the sound and the lights ({read('vol')} {read('mute')} {light('backlight/panel')} {light('leds/x::kbd_backlight')})", done)
