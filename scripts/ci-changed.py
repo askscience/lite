@@ -100,6 +100,9 @@ def main() -> None:
     if not changed and any(f in ("Cargo.toml", "Cargo.lock") or f.startswith(".cargo/") for f in files):
         everything = True
     changed |= {n for n in asked if n in pkgs}
+    # lite-session's wallpaper is painted by it (scripts/package.sh).
+    if any(f.startswith("session/") for f in files):
+        changed.add("lite-background")
     if everything:
         changed = set(pkgs)
     while True:

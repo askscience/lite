@@ -54,6 +54,9 @@ def same_programs(old, harmless=HARMLESS):
 def programs(out, packages):
     shared = set(subprocess.run([sys.executable, "scripts/ui-features.py", "--list"], check=True, stdout=subprocess.PIPE, text=True).stdout.split())
     wanted = [p for p in packages if p in shared]
+    # Its wallpaper is painted by lite-background (scripts/package.sh).
+    if "lite-session" in packages:
+        wanted.append("lite-background")
     for run in api("actions/workflows/check.yml/runs?event=push&per_page=30")["workflow_runs"]:
         if run["conclusion"] != "success" or run["head_repository"]["full_name"] != REPO or not same_programs(run["head_sha"], PACKAGING):
             continue
