@@ -318,7 +318,10 @@
  {
   "package": "lite-icons",
   "name": {
-   "en": "lite-icons"
+   "en": "Icons",
+   "it": "Icone",
+   "es": "Iconos",
+   "fr": "Icônes"
   },
   "version": "0.1.3",
   "date": "2026-12-27",

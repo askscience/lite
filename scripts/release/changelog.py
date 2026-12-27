@@ -20,7 +20,7 @@ LANGS = ("en", "it", "es", "fr")
 # The parts of the desktop have no entry in the launcher, so no name there.
 NAMES = {
     "ui": ("Lite UI",) * 4,
-    "boot": ("Boot menu", "Menu di avvio", "Menú de arranque", "Menu de démarrage"), "touchbar": ("Touch Bar",) * 4, "t2": ("Macs with the T2 chip", "Mac con chip T2", "Mac con chip T2", "Mac avec puce T2"),
+    "icons": ("Icons", "Icone", "Iconos", "Icônes"), "boot": ("Boot menu", "Menu di avvio", "Menú de arranque", "Menu de démarrage"), "touchbar": ("Touch Bar",) * 4, "t2": ("Macs with the T2 chip", "Mac con chip T2", "Mac con chip T2", "Mac avec puce T2"),
     "background": ("Wallpaper", "Sfondo", "Fondo de pantalla", "Fond d’écran"), "bar": ("Top bar", "Barra in alto", "Barra superior", "Barre du haut"),
     "clipboard": ("Clipboard", "Appunti", "Portapapeles", "Presse-papiers"), "dock": ("Dock",) * 4,
     "launcher": ("Launcher",) * 4, "lock": ("Lock screen", "Blocco schermo", "Pantalla de bloqueo", "Écran de verrouillage"),
