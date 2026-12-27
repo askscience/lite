@@ -280,6 +280,14 @@ pub fn picture(src: &str, w: u32, h: u32) -> Option<Pixmap> {
     cover(&source_at(&dir, src, if large { LARGE } else { DISK_MAX })?, w, h, 0.0)
 }
 
+/// A file with the picture `src`, for other programs to show: the disk copy.
+pub fn file(src: &str) -> Option<std::path::PathBuf> {
+    crate::low_priority();
+    let dir = paths::thumbs_dir(&crate::home_dir()).join("art");
+    source(&dir, src)?;
+    Some(dir.join(format!("{:016x}-{DISK_MAX}", fnv(src)))).filter(|f| f.is_file())
+}
+
 /// The whole picture `src`, for the head of a page. Runs on the heads' own worker.
 pub fn whole(src: &str) -> Option<Pixmap> {
     crate::low_priority();

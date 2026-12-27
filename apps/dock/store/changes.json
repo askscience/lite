@@ -1,6 +1,18 @@
 {
   "releases": [
     {
+      "version": "0.2.5",
+      "date": "2026-12-27",
+      "changes": {
+        "en": [
+          "The pause button is on the cover, round and as large as an icon."
+        ],
+        "it": [
+          "Il pulsante di pausa è sulla copertina, rotondo e grande come un'icona."
+        ]
+      }
+    },
+    {
       "version": "0.2.4",
       "date": "2026-12-27",
       "changes": {

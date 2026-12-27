@@ -45,6 +45,7 @@ use lite_core::{ai, bus, sway, Settings};
 use lite_ui::anim::{self, Anim, Ease, Fades};
 use lite_ui::app::{self, Anchor, App, Cx, Id, KeyboardInteractivity, Layer, LayerSpec, Pointer, BTN_LEFT, BTN_MIDDLE, BTN_RIGHT};
 use lite_ui::assistant::{self, now_ms};
+use lite_ui::button::{IconButton, play_solid};
 use lite_ui::canvas::{fill_circle, fill_ring, fill_rrect, soft_shadow};
 use lite_ui::color::{fade, mix_ok};
 use lite_ui::i18n;
@@ -661,7 +662,9 @@ impl Dock {
         } else if let Some(i) = p.apps.iter().position(|r| at(*r)) {
             Some(Hit::App(i))
         } else if self.now.track().is_some() && at(p.now) {
-            Some(if at((p.now.0, 0.0, p.button.0 + p.button.2 - p.now.0, p.now.3)) { Hit::Pause } else { Hit::Now })
+            // All of the strip's end by the button is the button's: it is small.
+            let from = p.button.0 - 14.0 * self.strip.k;
+            Some(if at((from, 0.0, p.now.0 + p.now.2 - from, p.now.3)) { Hit::Pause } else { Hit::Now })
         } else {
             None
         }
@@ -827,6 +830,10 @@ impl Dock {
     fn mark_apps(&self, cx: &mut Cx<Self>, id: Id, (b, p): &(R, Places), running: &[Hit]) {
         let wide = self.geom.map_or(0.0, |g| g.w as f32);
         for h in running.iter().chain(self.stepped.iter().filter(|h| !running.contains(h))) {
+            if *h == Hit::Pause {
+                let r = p.button;
+                cx.mark_area(id, geom::inflate((b.0 + r.0, b.1 + r.1, r.2, r.3), 2.0));
+            }
             let Hit::App(i) = *h else { continue };
             let (Some(r), Some(item)) = (p.apps.get(i), self.items.get(i)) else { continue };
             let cell = (b.0 + r.0, b.1, r.2, b.3);
@@ -1203,7 +1210,7 @@ impl Dock {
         geom::inflate((cx - big / 2.0, top, big, end - top), 1.5)
     }
 
-    /// What plays: the cover melting in from the right, the button, the title.
+    /// What plays: the title, and the cover melting in from the right with the button on it.
     fn paint_now(&mut self, cv: &mut Canvas, body: R, p: &Places, skin: &Skin) {
         if !cv.visible(body.0 + p.now.0, body.1, p.now.2, body.3) {
             return;
@@ -1216,7 +1223,9 @@ impl Dock {
             cv.draw_device_pixmap(x, body.1 + top * k, pm.as_ref(), &PixmapPaint::default());
         }
         let b = p.button;
-        icon::draw(cv, if t.playing { "ui/pause" } else { "ui/play" }, body.0 + b.0 + b.2 / 2.0, body.1 + b.1 + b.3 / 2.0, 16.0 * k, skin.text);
+        let button = IconButton::draw(if t.playing { pause_solid } else { play_solid }).size(14.0 * k);
+        let button = if self.strip.cover { button.over_picture() } else { button.color(skin.text).fill(fade(skin.text, 0.14)) };
+        button.paint(cv, (body.0 + b.0, body.1 + b.1, b.2, b.3), self.fx.get(Hit::Pause));
         if self.strip.title > 0.0 {
             let x = body.0 + p.title;
             let (one, two) = (TITLE * k * 1.25, ARTIST_LINE * k * 1.25);
@@ -1557,6 +1566,14 @@ fn main() {
             dock.refresh_windows(cx);
             dock
         });
+    }
+}
+
+/// The pause sign, filled as [`play_solid`] is: seen on any cover.
+fn pause_solid(cv: &mut Canvas, cx: f32, cy: f32, px: f32, color: Color) {
+    let k = px / 24.0;
+    for x in [-7.5, 2.0] {
+        fill_rrect(cv, cx + x * k, cy - 8.5 * k, 5.5 * k, 17.0 * k, 1.5 * k, color);
     }
 }
 

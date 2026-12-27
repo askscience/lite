@@ -20,6 +20,7 @@ mod mcp;
 mod model;
 mod net;
 mod player;
+mod told;
 mod view;
 mod widget;
 
@@ -490,6 +491,8 @@ pub struct Videos {
     pub next_ticket: Option<u64>,
     /// The time the player state was last written for the MCP server.
     pub state_written: Option<Instant>,
+    /// What plays, for the dock, the lock screen and the media keys.
+    told: told::Told,
 }
 
 impl Videos {
@@ -550,6 +553,7 @@ impl Videos {
             player,
             next_ticket: None,
             state_written: None,
+            told: told::Told::default(),
         }
     }
 
@@ -791,6 +795,7 @@ impl Videos {
     /// seconds while playing).
     pub fn write_state(&mut self) {
         self.state_written = Some(Instant::now());
+        self.told.tell(&self.player);
         let path = state_path();
         if let Some(d) = path.parent() {
             let _ = std::fs::create_dir_all(d);

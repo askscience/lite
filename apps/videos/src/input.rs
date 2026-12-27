@@ -93,6 +93,8 @@ pub fn command(m: &mut Videos, cx: &mut Cx<Videos>, msg: &str) {
                 m.reload(cx);
             }
         }
+        // The picture for the dock is made.
+        "told" => m.write_state(),
         "scan" => m.start_scan(rest == "full"),
         "open" => {
             let paths: Vec<String> = serde_json::from_str(rest).unwrap_or_else(|_| vec![rest.to_string()]);
