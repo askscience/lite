@@ -17,7 +17,7 @@ font pango:Roboto 10
 input type:touchpad {
     tap enabled
     natural_scroll disabled
-    dwt enabled
+    dwt disabled
 }
 # What the user chose in Settings > Mouse, touchpad, keyboard, again after every reload.
 exec_always lite-background input
