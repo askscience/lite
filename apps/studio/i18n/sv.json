@@ -479,6 +479,7 @@
   "lite.studio.delete": "Radera",
   "lite.studio.notes.copy": "Kopiera noterna",
   "lite.studio.notes.paste": "Klistra in noter",
+  "lite.studio.notes.write": "Gör om effekterna till noter",
   "plugin.browser.pageMenu.copy": "Kopiera",
   "plugin.browser.pageMenu.cut": "Klipp ut",
   "plugin.browser.pageMenu.paste": "Klistra in",

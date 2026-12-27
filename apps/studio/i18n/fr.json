@@ -481,6 +481,7 @@
   "lite.studio.delete": "Supprimer",
   "lite.studio.notes.copy": "Copier les notes",
   "lite.studio.notes.paste": "Coller les notes",
+  "lite.studio.notes.write": "Convertir les effets en notes",
   "plugin.browser.pageMenu.copy": "Copier",
   "plugin.browser.pageMenu.cut": "Couper",
   "plugin.browser.pageMenu.paste": "Coller",

@@ -2057,6 +2057,18 @@ impl Studio {
                 });
                 self.changed(cx);
             }
+            Hit::MidiRemove(i) => {
+                self.with_voice(|v| {
+                    if (i as usize) < v.midi.len() {
+                        v.midi.remove(i as usize);
+                    }
+                });
+                self.changed(cx);
+            }
+            Hit::RowLane(i) => {
+                self.row_lane = i;
+                self.relayout(cx);
+            }
             Hit::MacroAdd(m) => {
                 self.with_voice(|v| {
                     while v.macros.len() <= m as usize {

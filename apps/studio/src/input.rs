@@ -54,6 +54,7 @@ const COPY: u32 = 20;
 const CUT: u32 = 21;
 const PASTE_CLIPS: u32 = 22;
 const COPY_NOTES: u32 = 23;
+const WRITE_FX: u32 = 96;
 const PASTE_NOTES: u32 = 24;
 const PASTE_HERE: u32 = 25;
 const SELECT_ALL: u32 = 26;
@@ -471,6 +472,12 @@ impl Studio {
                 let Some(at) = self.view(V::Detail).find(h).map(|i| self.view(V::Detail).placed(i)) else { return };
                 self.drag = Some(Drag::Bars { t, m, at });
                 self.draw_bar(cx, (t, m), at, x, y);
+            }
+            Hit::NoteRow(on) => {
+                let Some(at) = VIEWS.iter().find_map(|v| self.view(*v).find(h).map(|i| self.view(*v).placed(i))) else { return };
+                let Some(how) = self.press_note_row(on, at, x, y) else { return };
+                self.drag = Some(Drag::Row { on, how, at });
+                self.draw_note_row(cx, on, at, how, x, y);
             }
             Hit::Knob(p) => {
                 let spec = self.spec(p);
@@ -1044,6 +1051,7 @@ impl Studio {
             Drag::Hold { .. } => {}
             Drag::Xy { at } => self.xy(cx, *at, x, y),
             Drag::Bars { t, m, at } => self.draw_bar(cx, (*t, *m), *at, x, y),
+            Drag::Row { on, how, at } => self.draw_note_row(cx, *on, *at, *how, x, y),
             Drag::Play => {}
             Drag::Slice { n, at } => self.move_cut(cx, *n, *at, x),
             Drag::Curve { slot, band, at } => {
@@ -1290,6 +1298,8 @@ impl Studio {
                 self.mark_hit(cx, Hit::Curve(slot));
                 self.settled(cx, slot.knob(EQ_KEYS[band].0));
             }
+            Drag::Row { on, .. } if on.mine => self.builder_changed(cx),
+            Drag::Row { .. } => self.changed(cx),
             Drag::Point { .. } | Drag::Steps { .. } | Drag::Bars { .. } | Drag::Slice { .. } => self.changed(cx),
             Drag::Notes { i, before, copy, moved, new, .. } => {
                 let steps = self.pattern().map_or(16, |p| p.steps);
@@ -1393,6 +1403,9 @@ impl Studio {
                 if self.arr.clips[i as usize].audio.is_none() {
                     e.push(it(COPY_NOTES, "lite.studio.notes.copy", "ui/copy"));
                     e.push(it(PASTE_NOTES, "lite.studio.notes.paste", "ui/clipboard"));
+                    if self.voice().is_some_and(|v| !v.midi.is_empty()) {
+                        e.push(it(WRITE_FX, "lite.studio.notes.write", "ui/pencil"));
+                    }
                     e.push(own(self.arr.clips[i as usize].pattern.own_sound));
                     e.push(it(TO_LAUNCHER, "plugin.studio.clip.sendToLauncher", "ui/launcher"));
                 } else {
@@ -1405,6 +1418,9 @@ impl Studio {
                 self.select_clip(cx, Sel::Lch(tr as usize, s as usize));
                 e.push(it(COPY_NOTES, "lite.studio.notes.copy", "ui/copy"));
                 e.push(it(PASTE_NOTES, "lite.studio.notes.paste", "ui/clipboard"));
+                if self.voice().is_some_and(|v| !v.midi.is_empty()) {
+                    e.push(it(WRITE_FX, "lite.studio.notes.write", "ui/pencil"));
+                }
                 e.push(own(self.pattern().is_some_and(|p| p.own_sound)));
                 e.push(it(TO_ARRANGER, "plugin.studio.clip.sendToArrangement", "ui/arranger"));
                 e.push(bad(DELETE_CLIP, "plugin.studio.clip.remove"));
@@ -1450,6 +1466,9 @@ impl Studio {
                     e.push(it(CUT, "plugin.browser.pageMenu.cut", "ui/scissors"));
                 }
                 e.push(it(PASTE_HERE, "plugin.browser.pageMenu.paste", "ui/clipboard"));
+                if self.voice().is_some_and(|v| !v.midi.is_empty()) {
+                    e.push(it(WRITE_FX, "lite.studio.notes.write", "ui/pencil"));
+                }
                 e.push(it(SELECT_ALL, "plugin.browser.pageMenu.selectAll", "ui/select-all"));
                 if some {
                     e.push(bad(DELETE_NOTE, "lite.studio.delete"));
@@ -1465,6 +1484,9 @@ impl Studio {
                 (self.in_editor, self.note) = (true, None);
                 e.push(it(COPY_NOTES, "lite.studio.notes.copy", "ui/copy"));
                 e.push(it(PASTE_NOTES, "lite.studio.notes.paste", "ui/clipboard"));
+                if self.voice().is_some_and(|v| !v.midi.is_empty()) {
+                    e.push(it(WRITE_FX, "lite.studio.notes.write", "ui/pencil"));
+                }
                 e.push(Entry::Separator);
             }
             Some(Hit::Lane(tr)) if self.arr.tracks.get(tr as usize).is_some_and(|t| t.kind != BUS) => {
@@ -1566,6 +1588,7 @@ impl Studio {
             COPY => self.copy(),
             CUT => self.cut_picked(cx),
             COPY_NOTES => self.copy_notes(true),
+            WRITE_FX => self.write_note_fx(cx),
             PASTE_NOTES => self.paste(cx, To::Notes(None)),
             PASTE_HERE => self.paste(cx, To::Notes(Some(i as u32))),
             PASTE_CLIPS => self.paste(cx, To::Clips { beat, track: i }),

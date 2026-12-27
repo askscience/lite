@@ -5,6 +5,7 @@
 //! click (docs/lite-ui.md, "Hit lists and partial paints").
 
 use lite_studio_core::strip::Key;
+use crate::notes_fx::NoteFx;
 use lite_ui::button::ButtonKind;
 use lite_ui::canvas::fill_rrect;
 use lite_ui::geom::{inside, overlaps, R};
@@ -22,6 +23,8 @@ pub enum P {
     VOctave,
     VDegree,
     VFx(u8, Key),
+    /// A note effect of the voice.
+    VMidi(u8, Key),
     /// The selected pattern's bus.
     Bus(Key),
     Macro(u8),
@@ -80,6 +83,7 @@ pub enum S {
     /// A parameter whose values have names.
     Named(P),
     AddFx,
+    AddMidi,
     PadKind,
     MacroPath(u8, u8),
     Lane(u8, u8),
@@ -304,6 +308,11 @@ pub enum Hit {
     SavePreset,
     FxPower(u8),
     FxRemove(u8),
+    MidiRemove(u8),
+    /// What the bars of the note effects' rows show.
+    RowLane(u8),
+    /// The row of an arpeggiator or of a chord, to draw.
+    NoteRow(NoteFx),
     Pad(u8),
     MacroAdd(u8),
     MacroRemove(u8, u8),
@@ -420,6 +429,8 @@ pub enum Kind {
     Xy,
     /// The steps of a modulator.
     Bars(u8, u8),
+    /// The row of a note effect.
+    NoteRow(NoteFx),
     /// The sound of the selected sampler.
     Sound,
     /// An equalizer's curve over the spectrum of what it plays into.

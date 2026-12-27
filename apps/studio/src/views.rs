@@ -16,6 +16,7 @@ use lite_ui::stepgrid::{self, StepGrid};
 use lite_ui::top::{self, Fill};
 use lite_ui::{dial, i18n, timeline, Text, Weight, R};
 
+use crate::notes_fx::{self, NoteFx};
 use crate::params::param_label;
 use crate::paint::device;
 use crate::piano::PIANO_H;
@@ -540,12 +541,22 @@ impl Studio {
         for (i, m) in self.my.midi.iter().enumerate() {
             let mut f = Flow::new(16.0, y, w, 10.0);
             list(&mut b, &mut f, S::MyMidiKind(i as u8), self.select_label(S::MyMidiKind(i as u8)), 132.0);
-            for d in voices::midi_fx_defs(&m.kind) {
-                knob(&mut b, &mut f, P::MyMidi(i as u8, d.key));
+            let at = NoteFx { mine: true, i: i as u8 };
+            let (lists, knobs) = notes_fx::controls(m);
+            for k in lists {
+                let s = S::Named(at.knob(k));
+                list(&mut b, &mut f, s, self.select_label(s), 116.0);
+            }
+            for k in knobs {
+                knob(&mut b, &mut f, at.knob(k));
             }
             let (x, yy) = f.next(28.0, 28.0);
             b.icon((x, yy + 14.0, 28.0, 28.0), Hit::MyMidiRemove(i as u8), "ui/close", false);
             y = f.bottom() + 6.0;
+            if notes_fx::columns(m) > 0 {
+                self.note_row(&mut b, (16.0, y, w.min(notes_fx::WIDTH + 80.0), 150.0), m, at);
+                y += 160.0;
+            }
         }
         b.select((16.0, y, 160.0, 30.0), S::AddMyMidi, bare(&self.select_label(S::AddMyMidi)));
         y += 44.0;
@@ -1052,6 +1063,16 @@ impl Studio {
         w
     }
 
+    /// The row of a note effect, over it what its bars show.
+    fn note_row(&self, b: &mut Build, r: R, m: &lite_studio_core::engine::MidiFxConfig, at: NoteFx) {
+        let (lanes, shown) = (notes_fx::lanes(&m.kind), self.row_lane_of(m));
+        let w = (r.2 + 4.0) / lanes.len().max(1) as f32;
+        for (i, lane) in lanes.iter().enumerate() {
+            b.add((r.0 + i as f32 * w, r.1, w - 4.0, 24.0), Some(Hit::RowLane(i as u8)), Kind::Chip { label: notes_fx::lane_label(&m.kind, lane).into(), on: *lane == shown, dot: None });
+        }
+        b.add((r.0, r.1 + 30.0, r.2, r.3 - 30.0), Some(Hit::NoteRow(at)), Kind::NoteRow(at));
+    }
+
     /// An effect's card: an equalizer with its curve, a reverb with the way to
     /// its recorded space.
     #[allow(clippy::too_many_arguments)]
@@ -1229,6 +1250,19 @@ impl Studio {
             }
             x += self.card(&mut b, x, h, g, device(g), false, &[], &lists, &knobs) + gap;
         }
+        for (i, m) in v.midi.iter().enumerate() {
+            let at = NoteFx { mine: false, i: i as u8 };
+            let (lists, knobs) = notes_fx::controls(m);
+            let lists: Vec<S> = lists.into_iter().map(|k| S::Named(at.knob(k))).collect();
+            let knobs: Vec<P> = knobs.into_iter().map(|k| at.knob(k)).collect();
+            let room = if notes_fx::columns(m) > 0 { notes_fx::WIDTH } else { 0.0 };
+            let tools = [(Hit::MidiRemove(i as u8), "ui/close", false)];
+            let w = self.card_with(&mut b, x, h, &notes_fx::label(&m.kind), device("MIDI"), false, &tools, &lists, &knobs, room);
+            if room > 0.0 {
+                self.note_row(&mut b, (x + w - room - 2.0, 34.0, room - 8.0, h - 50.0), m, at);
+            }
+            x += w + gap;
+        }
         for (i, e) in v.fx.iter().enumerate() {
             let n = i as u8;
             let (lists, knobs) = split_named(fx::param_defs(&e.kind));
@@ -1237,8 +1271,12 @@ impl Studio {
             let tools = [(Hit::FxRemove(n), "ui/close", false), (Hit::FxPower(n), "ui/power", !e.bypass)];
             x += self.fx_card(&mut b, x, h, e, Slot::Voice(n), &tools, &lists, &knobs) + gap;
         }
-        if v.fx.len() < edit::MAX_FX {
-            b.select((x, h / 2.0 - 15.0, 140.0, 30.0), S::AddFx, bare(&self.select_label(S::AddFx)));
+        // What can be added, one over the other: an effect on the sound, one on the notes.
+        let add: Vec<S> = [(v.fx.len() < edit::MAX_FX, S::AddFx), (v.midi.len() < notes_fx::MAX, S::AddMidi)].into_iter().filter(|a| a.0).map(|a| a.1).collect();
+        for (i, s) in add.iter().enumerate() {
+            b.select((x, h / 2.0 - 18.0 * add.len() as f32 + 3.0 + i as f32 * 36.0, 140.0, 30.0), *s, bare(&self.select_label(*s)));
+        }
+        if !add.is_empty() {
             x += 140.0 + gap;
         }
         x += self.card(&mut b, x, h, t("plugin.studio.device.output"), 7, false, &[], &[], &[P::VLevel, P::VPan, P::VAccent]) + gap;

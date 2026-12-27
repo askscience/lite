@@ -177,6 +177,7 @@ impl Studio {
             P::VOctave => plain("plugin.studio.device.octave", -4.0, 4.0, 1.0, 0.0),
             P::VDegree => plain("plugin.studio.device.degree", -24.0, 24.0, 1.0, 0.0),
             P::VFx(i, k) => fx_spec(self.voice().and_then(|v| v.fx.get(i as usize)), k),
+            P::VMidi(i, k) => self.voice().and_then(|v| v.midi.get(i as usize)).and_then(|m| find(voices::midi_fx_defs(&m.kind), k)).map_or_else(none, of),
             P::TrackFx(t, i, k) => fx_spec(self.arr.tracks.get(t as usize).and_then(|t| t.fx.get(i as usize)), k),
             P::MasterFx(i, k) => fx_spec(self.arr.master_fx.get(i as usize), k),
             P::MyFx(i, k) => fx_spec(self.my.fx.get(i as usize), k),
@@ -279,6 +280,7 @@ impl Studio {
             P::VOctave => v.map_or(0.0, |v| v.octave as f64),
             P::VDegree => v.map_or(0.0, |v| v.degree as f64),
             P::VFx(i, k) => v.and_then(|v| v.fx.get(i as usize)).map_or(0.0, |e| own(&e.params, k)),
+            P::VMidi(i, k) => v.and_then(|v| v.midi.get(i as usize)).map_or(0.0, |m| own(&m.params, k)),
             P::TrackFx(t, i, k) => track(t).and_then(|t| t.fx.get(i as usize)).map_or(0.0, |e| own(&e.params, k)),
             P::MasterFx(i, k) => a.master_fx.get(i as usize).map_or(0.0, |e| own(&e.params, k)),
             P::MyFx(i, k) => self.my.fx.get(i as usize).map_or(0.0, |e| own(&e.params, k)),
@@ -324,6 +326,7 @@ impl Studio {
         match p {
             P::Synth(k) => group(&self.voice()?.kind, k),
             P::VFx(i, _) => of(&self.voice()?.fx, i),
+            P::VMidi(..) | P::MyMidi(..) => Some(device("MIDI")),
             P::TrackFx(t, i, _) => of(&self.arr.tracks.get(t as usize)?.fx, i),
             P::MasterFx(i, _) => of(&self.arr.master_fx, i),
             P::MyFx(i, _) => of(&self.my.fx, i),
@@ -373,6 +376,11 @@ impl Studio {
             P::VFx(i, k) => self.with_voice(|v| {
                 if let Some(e) = v.fx.get_mut(i as usize) {
                     e.params.insert(k.into(), x);
+                }
+            }),
+            P::VMidi(i, k) => self.with_voice(|v| {
+                if let Some(m) = v.midi.get_mut(i as usize) {
+                    m.params.insert(k.into(), x);
                 }
             }),
             P::Macro(i) => self.with_voice(|v| edit::turn_macro(v, i as usize, x)),
@@ -541,7 +549,7 @@ impl Studio {
         let named = |l: Vec<usize>| l.into_iter().map(|i| self.arr.tracks[i].name.clone()).collect::<Vec<_>>();
         let new = || (self.arr.tracks.len() < lite_studio_core::engine::MAX_TRACKS).then(|| t("lite.studio.bus.new").to_string());
         let effects = || fx::EFFECT_KINDS.iter().map(|k| fx::label(k).to_string()).collect::<Vec<_>>();
-        let midi = || voices::MIDI_FX_KINDS.iter().map(|k| format!("{}{}", k[..1].to_uppercase(), &k[1..])).collect::<Vec<_>>();
+        let midi = || voices::MIDI_FX_KINDS.iter().map(|k| crate::notes_fx::label(k)).collect::<Vec<_>>();
         match s {
             S::Steps => STEPS.iter().map(|n| i18n::tp("plugin.studio.editor.steps", *n as i64, &[("count", &n.to_string())])).collect(),
             S::Tuning => TUNINGS.iter().map(|t| tuning_label(t)).collect(),
@@ -572,7 +580,7 @@ impl Studio {
             S::DelaySync => SYNCS.iter().map(|(_, l)| l.to_string()).collect(),
             S::Loudness => TARGETS.iter().map(|n| if *n == 0 { t("plugin.studio.mixer.loudnessOff") } else { format!("\u{2212}{} LUFS", -n) }).collect(),
             S::MyFilter => ["lowpass", "highpass", "bandpass"].iter().map(|k| i18n::tn("plugin.studio.filter", k).to_string()).collect(),
-            S::MyMidiKind(_) | S::AddMyMidi => midi(),
+            S::MyMidiKind(_) | S::AddMyMidi | S::AddMidi => midi(),
             S::Export => Format::here().iter().map(|f| f.label().to_string()).collect(),
             S::Arm(n) => std::iter::once(t("lite.studio.rec.off")).chain(self.inputs(n as usize).iter().map(|i| Studio::input_name(*i).to_string())).collect(),
         }
@@ -638,7 +646,7 @@ impl Studio {
             S::SongLength => self.songs.lengths().iter().position(|s| *s == self.songs.seconds),
             S::MyFilter => self.my.synth.get("ftype").map(|v| *v as usize),
             S::MyMidiKind(i) => self.my.midi.get(i as usize).and_then(|m| voices::MIDI_FX_KINDS.iter().position(|k| *k == m.kind)),
-            S::AddFx | S::AddTrackFx(_) | S::AddMasterFx | S::AddMyFx | S::AddMyMidi => None,
+            S::AddFx | S::AddTrackFx(_) | S::AddMasterFx | S::AddMyFx | S::AddMyMidi | S::AddMidi => None,
         }
     }
 
@@ -648,11 +656,15 @@ impl Studio {
             S::AddFx => return t("plugin.studio.device.addEffect"),
             S::AddTrackFx(_) | S::AddMasterFx => return t("plugin.studio.mixer.addInsert"),
             S::AddMyFx => return t("plugin.studio.synthme.addFx"),
-            S::AddMyMidi => return t("plugin.studio.synthme.addMidiFx"),
+            S::AddMyMidi | S::AddMidi => return t("plugin.studio.synthme.addMidiFx"),
             S::AddMod(_) => return t("lite.studio.mod.add"),
             S::AddSend(_) => return t("lite.studio.bus.send"),
             S::Out(_) => return format!("\u{2192} {}", self.chosen(s).and_then(|i| self.options(s).into_iter().nth(i)).unwrap_or_default()),
             S::Connect(_) => return t("lite.studio.parameter"),
+            // Of these the value alone ("Off", "Note") would not say what it is of.
+            S::Named(p @ (P::VMidi(_, k) | P::MyMidi(_, k))) if matches!(k, "restart" | "latch" | "snap" | "quantize") => {
+                return format!("{}: {}", self.spec(p).label, self.chosen(s).and_then(|i| self.options(s).into_iter().nth(i)).unwrap_or_default());
+            }
             _ => {}
         }
         let shown = self.chosen(s).and_then(|i| self.options(s).into_iter().nth(i));
@@ -733,6 +745,10 @@ impl Studio {
             S::AddFx => {
                 let Some(e) = effect(i) else { return false };
                 self.with_voice(|v| v.fx.push(e));
+            }
+            S::AddMidi => {
+                let Some(k) = voices::MIDI_FX_KINDS.get(i) else { return false };
+                self.with_voice(|v| v.midi.push(MidiFxConfig { kind: k.to_string(), params: HashMap::new() }));
             }
             S::AddTrackFx(t) => {
                 let (Some(e), Some(tr)) = (effect(i), self.arr.tracks.get_mut(t as usize)) else { return false };

@@ -52,7 +52,7 @@ pub fn device(name: &str) -> u32 {
         "Envelope" => 10,
         "LFO" => 11,
         "macro" => 12,
-        "gate" => 14,
+        "gate" | "MIDI" => 14,
         "deesser" => 15,
         "convolution" => 16,
         _ => 13,
@@ -463,6 +463,7 @@ impl Studio {
                     fill_rrect(cv, r.0 + i as f32 * w + 1.0, r.1 + r.3 - h, w - 2.0, h, 2.0, fade(c, if m.bypass { 0.3 } else { 0.6 + 0.25 * hover }));
                 }
             }
+            Kind::NoteRow(on) => self.paint_note_row(cv, r, *on, fg, dot_color(device("MIDI"))),
             Kind::Sound => {
                 fill_rrect(cv, r.0, r.1, r.2, r.3, 8.0, fade(fg, 0.05 + 0.03 * hover));
                 let Some(info) = self.sound_info() else {

@@ -57,7 +57,11 @@ pane stack.
   selected ones (Shift: an octave). Copy and Paste of the right-click menu also work
   between clips and instruments: copy the notes of one, paste them in another.
 - **Devices**: every parameter of the voice, its effects, the pattern bus and
-  macros. A knob changes the sound of the whole track: the same edit is made
+  macros. Note effects (arpeggiator, chords, scale, strum, note echo...) are added
+  under the sound's effects: the arpeggiator's steps and a chord's own notes are drawn
+  with the mouse, by velocity, pitch, length or chance; the line under them turns steps
+  on and off, the last one ties them. "Turn note effects into notes" in the right-click
+  menu writes what they play. A knob changes the sound of the whole track: the same edit is made
   in its other clips (`core/src/share.rs`), what is written in them stays. The
   right button on a clip, "Edit only this clip", takes it out: a broken link
   on the clip and "Only this clip" beside the knobs say so, and a click there

@@ -32,6 +32,7 @@ mod history;
 mod input;
 mod jobs;
 mod mcp;
+mod notes_fx;
 mod paint;
 mod params;
 mod piano;
@@ -324,6 +325,7 @@ pub enum Drag {
     Xy { at: R },
     /// The steps of a modulator: track, which.
     Bars { t: u8, m: u8, at: R },
+    Row { on: notes_fx::NoteFx, how: notes_fx::RowDrag, at: R },
     /// A cut of a sample: which.
     Slice { n: usize, at: R },
     /// A band of an equalizer: which.
@@ -405,6 +407,8 @@ pub struct Studio {
     pub note: Option<usize>,
     /// What is selected with them.
     pub picks: picks::Picks,
+    /// The lane the rows of the note effects show.
+    pub row_lane: u8,
     pub voice: usize,
     pub pad: usize,
     pub dirty: bool,
@@ -903,6 +907,7 @@ fn main() {
             in_editor: false,
             note: None,
             picks: picks::Picks::default(),
+            row_lane: 0,
             voice: 0,
             pad: 0,
             dirty: false,
