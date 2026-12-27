@@ -497,7 +497,7 @@ impl Studio {
         self.mark_area_text(cx, a);
     }
 
-    fn clipboard(&mut self) -> Option<&mut Clipboard> {
+    pub fn clipboard(&mut self) -> Option<&mut Clipboard> {
         if self.songs.clip.is_none() {
             self.songs.clip = Clipboard::connect();
         }
@@ -522,7 +522,9 @@ impl Studio {
         if let (true, Some(a)) = (std::mem::take(&mut self.songs.pasting), self.songs.focus) {
             self.song_insert(a, &s);
             self.mark_area_text(cx, a);
+            return;
         }
+        self.pasted(cx, &s);
     }
 
     /// Once a second while a song is being written and the page shows it.

@@ -78,7 +78,10 @@ impl Studio {
             self.stop_track(t, true);
         }
         (self.arr, self.lch) = (arr, lch);
+        // Not saved with the project: without them the clips would share one sketch.
+        edit::name_clips(&mut self.arr, &mut self.next_uid);
         (self.insert, self.connect, self.cut_at) = (None, None, None);
+        self.picks.clips.clear();
         self.sketches.borrow_mut().clear();
         self.note = None;
         self.scenes.resize(self.lch.tracks.len(), None);
@@ -167,6 +170,10 @@ impl Studio {
     }
 
     pub fn select_clip(&mut self, cx: &mut Cx<Self>, sel: Sel) {
+        // Outside the group, the group goes.
+        if !matches!(sel, Sel::Arr(i) if self.arr.clips.get(i).is_some_and(|c| self.picks.clips.contains(&c.uid))) {
+            self.picks.clips.clear();
+        }
         if self.sel != sel {
             self.stop_pattern_preview();
             self.sel = sel;
@@ -333,6 +340,7 @@ impl Studio {
     fn begin(&mut self, cx: &mut Cx<Self>) {
         self.voice = 0;
         (self.note, self.in_editor) = (None, false);
+        self.picks.clips.clear();
         self.insert = None;
         self.start_beat = 0.0;
         self.measure = None;
@@ -1590,6 +1598,12 @@ impl Studio {
     }
 
     pub fn duplicate(&mut self, cx: &mut Cx<Self>) {
+        if self.editor_has_keys() && self.note.is_some() {
+            return self.duplicate_notes(cx);
+        }
+        if self.picked_clips().len() > 1 {
+            return self.duplicate_group(cx);
+        }
         if let Sel::Arr(i) = self.sel {
             if let Some(n) = edit::duplicate(&mut self.arr, i, &self.lens) {
                 self.sel = Sel::Arr(n);
@@ -1605,6 +1619,9 @@ impl Studio {
     }
 
     pub fn delete_selected(&mut self, cx: &mut Cx<Self>) {
+        if self.picked_clips().len() > 1 {
+            return self.delete_group(cx);
+        }
         match self.sel {
             Sel::Arr(i) if i < self.arr.clips.len() => {
                 self.arr.clips.remove(i);

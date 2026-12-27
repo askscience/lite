@@ -30,6 +30,8 @@ pane stack.
   space adds a clip with the track's instrument, on the bar. Clips move (Ctrl
   copies), stretch from both ends, split (the scissors or C, Alt+click, menu,
   Ctrl+E; a thin line shows where, Shift leaves the grid), duplicate (Ctrl+D).
+  Several at once: drag a rectangle from an empty place, or Shift+click; the group
+  moves, copies, cuts, pastes and deletes as one.
   Audio clips have gain, offset and fades, and their track's effects and sends
   are under Devices.
 - **Recording**: a track's R asks from what: the keyboard, the microphone, or
@@ -50,7 +52,10 @@ pane stack.
   on one XY pad; Drop brings everything back on the next bar. What launches
   wait for is chosen here. These are played, not saved in the project.
 - **Editor**: a step grid for drums (drag paints), a piano roll for the rest,
-  in seven tunings; Euclidean fills, swing, 16 pads for a drum kit.
+  in seven tunings; Euclidean fills, swing, 16 pads for a drum kit. A rectangle
+  dragged from an empty place selects notes, Alt+drag draws one, the arrows move the
+  selected ones (Shift: an octave). Copy and Paste of the right-click menu also work
+  between clips and instruments: copy the notes of one, paste them in another.
 - **Devices**: every parameter of the voice, its effects, the pattern bus and
   macros. A knob changes the sound of the whole track: the same edit is made
   in its other clips (`core/src/share.rs`), what is written in them stays. The
@@ -130,8 +135,11 @@ them.
 Keys: Space play and stop, Enter back to the start, L loop, C cut, Z fit the zoom, R record, Q notes on
 the grid, M and S mute
 and solo the selected clip's track (arranger), Delete or Backspace delete, Ctrl+S save, Ctrl+Z
-undo, Ctrl+Shift+Z or Ctrl+Y redo, Ctrl+E split at the playhead, Ctrl+Shift+E export, Ctrl+D
+undo, Ctrl+Shift+Z or Ctrl+Y redo, Ctrl+A select all, Ctrl+C, Ctrl+X and Ctrl+V copy, cut and
+paste clips or notes, Ctrl+E split at the playhead, Ctrl+Shift+E export, Ctrl+D
 duplicate, Ctrl+N new project, Ctrl+O open, Ctrl+F search the browser, Esc close or go back.
+
+The middle button held moves the view.
 
 Touch: a tap clicks, a finger held still and lifted is the right click, a swipe up or down
 scrolls, and a sideways move (or holding, then moving) drags

@@ -35,6 +35,7 @@ mod mcp;
 mod paint;
 mod params;
 mod piano;
+mod picks;
 mod record;
 mod song;
 mod ui;
@@ -304,7 +305,12 @@ pub enum Drag {
     ClipEnd { i: usize, x: f32, beats: f64, moved: bool },
     End { x: f32, length: f64 },
     Point { track: usize, lane: usize, point: usize },
-    Note { i: usize, start: (f32, f32), before: lite_studio_core::engine::NoteOverride, stretch: bool },
+    /// Several clips together: `uid` is the one pressed, `track` where the pointer was.
+    Clips { uid: u32, start: (f32, f32), track: Option<usize>, before: Vec<lite_studio_core::pick::Was>, moved: bool, copy: bool },
+    /// Notes, `i` the one pressed, with what they were; `new`: just written.
+    Notes { i: usize, start: (f32, f32), before: Vec<(usize, lite_studio_core::engine::NoteOverride)>, stretch: bool, copy: bool, moved: bool, new: bool },
+    /// The rectangle that selects.
+    Marquee(Box<picks::Drawn>),
     /// Painting steps on or off across the grid.
     Steps { on: bool, last: (usize, usize) },
     Module { i: usize, start: (f32, f32), at: (f32, f32) },
@@ -397,6 +403,8 @@ pub struct Studio {
     pub in_editor: bool,
     /// The note of the selected voice that Del removes.
     pub note: Option<usize>,
+    /// What is selected with them.
+    pub picks: picks::Picks,
     pub voice: usize,
     pub pad: usize,
     pub dirty: bool,
@@ -765,6 +773,7 @@ impl App for Studio {
                 self.mark_view(cx, v);
             }
         }
+        self.marquee_tick(cx);
         if self.toast.expire(now) {
             cx.mark(self.win);
         }
@@ -793,7 +802,7 @@ impl App for Studio {
     }
 
     fn animating(&self, _id: Id) -> bool {
-        self.fx_running || self.panes.running() || VIEWS.iter().any(|v| self.view(*v).running())
+        self.fx_running || self.panes.running() || self.marquee_runs() || VIEWS.iter().any(|v| self.view(*v).running())
     }
 
     fn wake_in(&self) -> Option<Duration> {
@@ -893,6 +902,7 @@ fn main() {
             sel: Sel::None,
             in_editor: false,
             note: None,
+            picks: picks::Picks::default(),
             voice: 0,
             pad: 0,
             dirty: false,

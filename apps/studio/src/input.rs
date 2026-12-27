@@ -8,9 +8,10 @@ use std::time::{Duration, Instant};
 use lite_studio_core::dsp::fx::EQ_KEYS;
 use lite_studio_core::dsp::sample;
 use lite_studio_core::edit;
+use lite_studio_core::pick;
 use lite_studio_core::engine::{AutomationPoint, NoteOverride, TrackConfig, BUS};
 use lite_studio_core::grid::GridCable;
-use lite_ui::app::{Cx, Id, Pointer, BTN_LEFT, BTN_RIGHT};
+use lite_ui::app::{Cx, Id, Pointer, BTN_LEFT, BTN_MIDDLE, BTN_RIGHT};
 use lite_ui::dialog::DialogEvent;
 use lite_ui::fader;
 use lite_ui::field::FieldEvent;
@@ -20,6 +21,7 @@ use lite_ui::menu::{Click, ContextMenu, Entry, Item as MenuItem, Menu};
 use lite_ui::{i18n, pianoroll};
 
 use crate::paint::dial_of;
+use crate::picks::To;
 use crate::ui::*;
 use crate::{Body, Browse, Drag, Page, Pane, Sel, Studio, Tab, BAR, V, VIEWS};
 
@@ -48,6 +50,13 @@ const SLICE: u32 = 95;
 const REMOVE_LOOP: u32 = 13;
 const OWN_SOUND: u32 = 14;
 const TRACK_SOUND: u32 = 15;
+const COPY: u32 = 20;
+const CUT: u32 = 21;
+const PASTE_CLIPS: u32 = 22;
+const COPY_NOTES: u32 = 23;
+const PASTE_NOTES: u32 = 24;
+const PASTE_HERE: u32 = 25;
+const SELECT_ALL: u32 = 26;
 
 fn t(k: &'static str) -> &'static str {
     i18n::t(k)
@@ -223,6 +232,20 @@ impl Studio {
                 self.fresh();
                 self.pressed(cx, id, x, y);
             }
+            Pointer::Press { button: BTN_MIDDLE, x, y } if self.drag.is_none() => {
+                self.fresh();
+                if self.ask.is_none() && self.prompt.is_none() {
+                    if let Some(v) = self.view_at(x, y) {
+                        self.close_popups(cx);
+                        self.drag = Some(Drag::Pan { v, at: (x, y) });
+                    }
+                }
+            }
+            Pointer::Release { button: BTN_MIDDLE, .. } => {
+                if matches!(self.drag, Some(Drag::Pan { .. })) {
+                    self.drag = None;
+                }
+            }
             Pointer::Release { button: BTN_LEFT, x, y } => self.released(cx, x, y),
             Pointer::Release { button: BTN_RIGHT, x, y } => {
                 self.fresh();
@@ -369,7 +392,16 @@ impl Studio {
         let Some(h) = hit else {
             if y < BAR || y >= self.h - crate::FOOTER {
                 cx.begin_move(id);
-            } else if let Some(v) = VIEWS.into_iter().rev().find(|v| self.view(*v).is_shown() && inside(self.view(*v).area, x, y)) {
+            } else if let Some(v) = self.view_at(x, y) {
+                if v == V::Arr && !self.panes.is_stacked() && inside(self.view(v).zone_rect(Zone::Main), x, y) {
+                    (self.in_editor, self.note) = (false, None);
+                    return self.press_marquee(cx, v, (x, y), None);
+                }
+                // Beside the notes too: the pattern may be narrower than the page.
+                if self.beside_roll(x, y) && !self.panes.is_stacked() {
+                    self.in_editor = true;
+                    return self.press_marquee(cx, v, (x, y), None);
+                }
                 self.drag = Some(Drag::Pan { v, at: (x, y) });
             }
             return;
@@ -383,6 +415,15 @@ impl Studio {
         let double = self.last_press.is_some_and(|(t, l)| l == h && now.duration_since(t) < DOUBLE);
         self.last_press = if double { None } else { Some((now, h)) };
         self.grab(cx, h, x, y, double);
+    }
+
+    /// In the piano roll's page, where there is no step.
+    fn beside_roll(&self, x: f32, y: f32) -> bool {
+        self.page == Page::Editor && self.is_roll() && self.view_at(x, y) == Some(V::Detail) && inside(self.view(V::Detail).zone_rect(Zone::Main), x, y)
+    }
+
+    fn view_at(&self, x: f32, y: f32) -> Option<V> {
+        VIEWS.into_iter().rev().find(|v| self.view(*v).is_shown() && inside(self.view(*v).area, x, y))
     }
 
     /// A press on `h`: a drag begins, or it acts.
@@ -509,7 +550,10 @@ impl Studio {
                 cx.mark(self.win);
             }
             Hit::Clip(i) => {
-                let i = i as usize;
+                let (i, uid) = (i as usize, self.arr.clips[i as usize].uid);
+                if shift && !self.cutting && !cx.alt() && !self.panes.is_stacked() {
+                    return self.turn_clip(cx, uid);
+                }
                 self.select_clip(cx, Sel::Arr(i));
                 // The scissors, or Alt: cut where the line shows.
                 if self.cutting || cx.alt() {
@@ -519,6 +563,11 @@ impl Studio {
                 }
                 if double {
                     return self.open_clip(cx);
+                }
+                if self.picked_clips().len() > 1 {
+                    let track = edit::track_of(&self.arr, &self.arr.clips[i]);
+                    self.drag = Some(Drag::Clips { uid, start: (x, y), track, before: self.clips_were(), moved: false, copy: ctrl });
+                    return;
                 }
                 self.drag = Some(Drag::Clip { i, start: (x, y), before: Box::new(self.arr.clips[i].clone()), moved: false, copy: ctrl });
             }
@@ -550,8 +599,15 @@ impl Studio {
                     let beat = self.arranger_at(x, y).0;
                     return self.add_clip_at(cx, t as usize, beat);
                 }
-                self.press(cx, h, x, y);
-                self.drag = Some(Drag::Pan { v: V::Arr, at: (x, y) });
+                if self.panes.is_stacked() {
+                    self.press(cx, h, x, y);
+                    self.drag = Some(Drag::Pan { v: V::Arr, at: (x, y) });
+                    return;
+                }
+                if !ctrl && !shift {
+                    self.press(cx, h, x, y);
+                }
+                self.press_marquee(cx, V::Arr, (x, y), None);
             }
             Hit::AutoLane(t, l) => self.press_lane(cx, t as usize, l as usize, x, y, double),
             Hit::Cell(..) if double => {
@@ -788,40 +844,63 @@ impl Studio {
         self.with_voice(|v| edit::own_notes(v, steps));
         let os = self.octave_steps();
         match self.roll().at(&self.roll_notes(), lx, ly) {
-            Some(pianoroll::Hit::Note(i) | pianoroll::Hit::End(i)) if double => self.delete_note(cx, i),
+            Some(pianoroll::Hit::Note(i) | pianoroll::Hit::End(i)) if double => {
+                self.note = Some(i);
+                self.picks.notes.clear();
+                self.delete_picked_notes(cx);
+            }
             Some(h @ (pianoroll::Hit::Note(i) | pianoroll::Hit::End(i))) => {
                 let Some(n) = self.voice().and_then(|v| v.notes.get(i)).cloned() else { return };
+                let (ctrl, shift) = cx.modifiers();
+                if shift && !self.panes.is_stacked() {
+                    return self.turn_note(cx, i);
+                }
                 self.hear(Some(n.degree + os * n.octave), 0);
+                // In the group it takes the group along.
+                if !self.picked_notes().contains(&i) {
+                    self.picks.notes.clear();
+                }
                 self.note = Some(i);
                 self.mark(cx, self.view(V::Detail).area);
-                self.drag = Some(Drag::Note { i, start: (x, y), before: n, stretch: matches!(h, pianoroll::Hit::End(_)) });
+                let before = self.notes_were();
+                self.drag = Some(Drag::Notes { i, start: (x, y), before, stretch: matches!(h, pianoroll::Hit::End(_)), copy: ctrl, moved: false, new: false });
             }
+            // With Alt, and by finger, the note is drawn at once.
+            Some(pianoroll::Hit::Empty { step, pitch }) if !self.panes.is_stacked() && !cx.alt() => self.press_marquee(cx, V::Detail, (x, y), Some((step, pitch))),
             Some(pianoroll::Hit::Empty { step, pitch }) => {
-                let octave = self.voice().map_or(0, |v| v.octave);
-                let n = NoteOverride { step, length: 1, degree: pitch - os * octave, octave, velocity: None, ..NoteOverride::default() };
-                self.with_voice(|v| v.notes.push(n.clone()));
-                let i = self.voice().map_or(0, |v| v.notes.len().saturating_sub(1));
-                self.hear(Some(pitch), 0);
-                self.note = Some(i);
+                let i = self.new_note(step, pitch);
                 // Drawn on: a drag from here stretches the new note.
-                self.drag = Some(Drag::Note { i, start: (x, y), before: n, stretch: true });
-                self.last_press = None;
+                self.drag = Some(Drag::Notes { i, start: (x, y), before: self.notes_were(), stretch: true, copy: false, moved: false, new: true });
                 self.relayout_view(cx, V::Detail);
             }
             None => {}
         }
     }
 
-    fn delete_note(&mut self, cx: &mut Cx<Self>, i: usize) {
+    /// The selected notes as they are, for a drag.
+    fn notes_were(&self) -> Vec<(usize, NoteOverride)> {
+        let Some(v) = self.voice() else { return Vec::new() };
+        self.picked_notes().into_iter().map(|i| (i, v.notes[i].clone())).collect()
+    }
+
+    fn new_note(&mut self, step: u32, pitch: i32) -> usize {
+        let os = self.octave_steps();
+        let octave = self.voice().map_or(0, |v| v.octave);
+                let n = NoteOverride { step, length: 1, degree: pitch - os * octave, octave, velocity: None, ..NoteOverride::default() };
+        self.with_voice(|v| v.notes.push(n));
+        let i = self.voice().map_or(0, |v| v.notes.len().saturating_sub(1));
+        self.hear(Some(pitch), 0);
+        self.picks.notes.clear();
+        self.note = Some(i);
+        self.last_press = None;
+        i
+    }
+
+    /// A click on empty ground: a note one step long.
+    pub fn write_note(&mut self, cx: &mut Cx<Self>, step: u32, pitch: i32) {
+        self.new_note(step, pitch);
         let steps = self.pattern().map_or(16, |p| p.steps);
-        self.with_voice(|v| {
-            if i < v.notes.len() {
-                v.notes.remove(i);
-            }
-            edit::rhythm_from_notes(v, steps);
-        });
-        self.hover_cell = None;
-        self.note = None;
+        self.with_voice(|v| edit::rhythm_from_notes(v, steps));
         self.changed(cx);
     }
 
@@ -1019,6 +1098,29 @@ impl Studio {
                     }
                 }
             }
+            Drag::Clips { uid, start, track, before, moved, copy } => {
+                if !*moved && (x - start.0).hypot(y - start.1) >= SLOP {
+                    *moved = true;
+                    if *copy {
+                        // The originals stay; copies go with the pointer.
+                        self.double_clips();
+                        *uid = 0;
+                        *before = self.clips_were();
+                    }
+                }
+                if *moved {
+                    let ly = self.view(V::Arr).local(Zone::Main, x, y).1;
+                    let tracks = match (self.track_at(ly), &track) {
+                        (Some(to), Some(from)) => to as i32 - *from as i32,
+                        _ => 0,
+                    };
+                    let first = before.iter().map(|b| b.1).fold(f64::INFINITY, f64::min);
+                    let beats = snap(first + self.scale.beat(x - start.0)) - first;
+                    pick::move_clips(&mut self.arr, before, beats, tracks);
+                    self.relayout_view(cx, V::Arr);
+                }
+            }
+            Drag::Marquee(d) => self.draw_marquee(cx, d, x, y),
             Drag::ClipStart { i, x: x0, before, moved } => {
                 let delta = snap(self.scale.beat(x - *x0));
                 let bpm = self.arr.bpm;
@@ -1067,33 +1169,31 @@ impl Studio {
                 }
                 self.mark(cx, self.view(V::Arr).area);
             }
-            Drag::Note { i, start, before, stretch } => {
+            Drag::Notes { i, start, before, stretch, copy, moved, .. } => {
                 let r = self.roll();
-                let (dx, dy) = (((x - start.0) / r.cell.0).round() as i32, ((y - start.1) / r.cell.1).round() as i32);
-                let os = self.octave_steps();
-                let steps = r.steps as i32;
-                let mut heard = None;
-                let mut changed = false;
-                self.with_voice(|v| {
-                    let Some(n) = v.notes.get_mut(*i) else { return };
-                    let was = n.clone();
-                    if *stretch {
-                        n.length = (before.length.max(1) as i32 + dx).clamp(1, (steps - n.step as i32).max(1)) as u32;
-                        n.exact = if dx == 0 { before.exact } else { None };
-                    } else {
-                        n.step = (before.step as i32 + dx).clamp(0, (steps - before.length.max(1) as i32).max(0)) as u32;
-                        let pitch = (before.degree + os * before.octave - dy).clamp(edit::DEG_LO, edit::DEG_HI);
-                        n.degree = pitch - os * n.octave;
-                        if n.degree != was.degree {
-                            heard = Some(pitch);
+                let by = (((x - start.0) / r.cell.0).round() as i32, -((y - start.1) / r.cell.1).round() as i32);
+                if by != (0, 0) && !*moved {
+                    *moved = true;
+                    if *copy && !*stretch {
+                        // The originals stay; copies go with the pointer.
+                        let from = self.voice().map_or(0, |v| v.notes.len());
+                        *i = from + before.iter().position(|b| b.0 == *i).unwrap_or(0);
+                        for (n, b) in before.iter_mut().enumerate() {
+                            b.0 = from + n;
                         }
+                        self.with_voice(|v| v.notes.extend(before.iter().map(|b| b.1.clone())));
+                        (self.note, self.picks.notes) = (Some(*i), before.iter().map(|b| b.0).collect());
                     }
-                    changed = *n != was;
-                });
-                if let Some(p) = heard {
-                    self.hear(Some(p), 0);
                 }
-                if changed {
+                let (os, steps) = (self.octave_steps(), r.steps as u32);
+                let pitch = |s: &Self| s.voice().and_then(|v| v.notes.get(*i)).map(|n| n.degree + os * n.octave);
+                let was = (pitch(self), self.voice().map(|v| v.notes.clone()));
+                self.with_voice(|v| if *stretch { pick::stretch_notes(v, before, by.0, steps) } else { pick::move_notes(v, before, by, steps, os) });
+                let now = pitch(self);
+                if now != was.0 {
+                    self.hear(now, 0);
+                }
+                if self.voice().map(|v| &v.notes) != was.1.as_ref() {
                     self.relayout_view(cx, V::Detail);
                 }
             }
@@ -1161,11 +1261,14 @@ impl Studio {
             }
             Drag::Write(a) => self.songs.area(a).release(),
             Drag::Fader { p, .. } => self.settled(cx, p),
-            Drag::Clip { i, moved, .. } => {
+            Drag::Clip { i, moved, copy, .. } => {
                 if moved {
                     self.sel = Sel::Arr(edit::make_room(&mut self.arr, i, &self.lens));
                     edit::fit_length(&mut self.arr, &self.lens);
                     self.changed(cx);
+                } else if copy {
+                    // The only one there was: Ctrl lets it go.
+                    self.select_clip(cx, Sel::None);
                 } else if self.panes.is_stacked() {
                     // No double click on a small screen: a tap opens.
                     self.open_clip(cx);
@@ -1188,12 +1291,30 @@ impl Studio {
                 self.settled(cx, slot.knob(EQ_KEYS[band].0));
             }
             Drag::Point { .. } | Drag::Steps { .. } | Drag::Bars { .. } | Drag::Slice { .. } => self.changed(cx),
-            Drag::Note { i, before, .. } => {
+            Drag::Notes { i, before, copy, moved, new, .. } => {
                 let steps = self.pattern().map_or(16, |p| p.steps);
-                let new = self.voice().is_some_and(|v| v.notes.get(i).is_some_and(|n| *n != before) || v.rhythm != rhythm_now(v, steps));
-                if new {
+                if !moved && !new {
+                    // Only a click: with Ctrl in or out of the group, else this one alone.
+                    if copy {
+                        self.turn_note(cx, i);
+                    } else {
+                        self.pick_notes(cx, vec![i]);
+                    }
+                }
+                let changed = new || self.voice().is_some_and(|v| before.iter().any(|(i, b)| v.notes.get(*i) != Some(b)) || v.rhythm != rhythm_now(v, steps));
+                if changed {
                     self.with_voice(|v| edit::rhythm_from_notes(v, steps));
                     self.changed(cx);
+                }
+            }
+            Drag::Marquee(d) => self.drop_marquee(cx, *d),
+            Drag::Clips { uid, moved, copy, .. } => {
+                if moved {
+                    self.settle_group(cx);
+                } else if copy {
+                    self.turn_clip(cx, uid);
+                } else {
+                    self.pick_clips(cx, vec![uid]);
                 }
             }
             Drag::Module { .. } => self.relayout(cx),
@@ -1242,20 +1363,36 @@ impl Studio {
         self.fresh();
         let it = |id, key: &'static str, icon| Entry::Item(MenuItem::new(id, t(key), icon));
         let bad = |id, key: &'static str| Entry::Item(MenuItem { danger: true, ..MenuItem::new(id, t(key), "ui/trash") });
+        let copy = |all: bool| it(COPY, if all { "lite.studio.notes.copy" } else { "plugin.browser.pageMenu.copy" }, "ui/copy");
         let own = |on: bool| if on { it(TRACK_SOUND, "lite.studio.own.back", "ui/link") } else { it(OWN_SOUND, "lite.studio.own.only", crate::views::OWN) };
         let sounding = self.is_sounding();
         let mut e = vec![it(PLAY, if sounding { "plugin.studio.ctx.stop" } else { "plugin.studio.ctx.play" }, if sounding { "ui/stop" } else { "ui/play" }), Entry::Separator];
         self.menu_at = (0.0, 0);
-        match self.hit_at(x, y) {
+        let hit = self.hit_at(x, y).or(self.beside_roll(x, y).then_some(Hit::Roll));
+        'what: {
+            match hit {
             Some(Hit::Clip(i) | Hit::ClipStart(i) | Hit::ClipEnd(i)) => {
                 self.select_clip(cx, Sel::Arr(i as usize));
+                self.in_editor = false;
+                if self.picked_clips().len() > 1 {
+                    e.push(copy(false));
+                    e.push(it(CUT, "plugin.browser.pageMenu.cut", "ui/scissors"));
+                    e.push(it(DUPLICATE, "plugin.studio.project.duplicate", "ui/copy"));
+                    e.push(bad(DELETE_CLIP, "lite.studio.delete"));
+                    e.push(Entry::Separator);
+                    break 'what;
+                }
                 let beat = (self.arranger_at(x, y).0 * 4.0).round() / 4.0;
                 self.menu_at = (beat, i as usize);
                 // Where "Split here" would cut.
                 self.set_cut(cx, Some((i as usize, beat)));
                 e.push(it(SPLIT_HERE, "plugin.studio.ctx.splitHere", "ui/scissors"));
                 e.push(it(DUPLICATE, "plugin.studio.ctx.duplicateClip", "ui/copy"));
+                e.push(copy(false));
+                e.push(it(CUT, "plugin.browser.pageMenu.cut", "ui/scissors"));
                 if self.arr.clips[i as usize].audio.is_none() {
+                    e.push(it(COPY_NOTES, "lite.studio.notes.copy", "ui/copy"));
+                    e.push(it(PASTE_NOTES, "lite.studio.notes.paste", "ui/clipboard"));
                     e.push(own(self.arr.clips[i as usize].pattern.own_sound));
                     e.push(it(TO_LAUNCHER, "plugin.studio.clip.sendToLauncher", "ui/launcher"));
                 } else {
@@ -1266,6 +1403,8 @@ impl Studio {
             }
             Some(Hit::Cell(tr, s) | Hit::CellPlay(tr, s)) if self.lch.clip(tr as usize, s as usize).is_some() => {
                 self.select_clip(cx, Sel::Lch(tr as usize, s as usize));
+                e.push(it(COPY_NOTES, "lite.studio.notes.copy", "ui/copy"));
+                e.push(it(PASTE_NOTES, "lite.studio.notes.paste", "ui/clipboard"));
                 e.push(own(self.pattern().is_some_and(|p| p.own_sound)));
                 e.push(it(TO_ARRANGER, "plugin.studio.clip.sendToArrangement", "ui/arranger"));
                 e.push(bad(DELETE_CLIP, "plugin.studio.clip.remove"));
@@ -1297,20 +1436,49 @@ impl Studio {
                 e.push(Entry::Separator);
             }
             Some(Hit::Roll) => {
+                self.in_editor = true;
+                let lx = self.view(V::Detail).local(Zone::Main, x, y).0;
+                self.menu_at = (0.0, self.roll().step_at(lx) as usize);
                 if let Some((i, _)) = self.hover_cell(x, y) {
-                    self.menu_at.1 = i;
-                    (self.in_editor, self.note) = (true, Some(i));
-                    self.mark(cx, self.view(V::Detail).area);
-                    e.push(bad(DELETE_NOTE, "plugin.studio.ctx.deleteNote"));
-                    e.push(Entry::Separator);
+                    if !self.picked_notes().contains(&i) {
+                        self.pick_notes(cx, vec![i]);
+                    }
                 }
+                let some = !self.picked_notes().is_empty();
+                e.push(copy(!some));
+                if some {
+                    e.push(it(CUT, "plugin.browser.pageMenu.cut", "ui/scissors"));
+                }
+                e.push(it(PASTE_HERE, "plugin.browser.pageMenu.paste", "ui/clipboard"));
+                e.push(it(SELECT_ALL, "plugin.browser.pageMenu.selectAll", "ui/select-all"));
+                if some {
+                    e.push(bad(DELETE_NOTE, "lite.studio.delete"));
+                }
+                e.push(Entry::Separator);
             }
-            Some(Hit::Lane(tr)) if self.arr.tracks.get(tr as usize).is_some_and(edit::is_played) => {
+            Some(Hit::Steps) => {
+                // Of a row, its drum; of a kit, all of it.
+                if let Some((row, _)) = self.hover_cell(x, y).filter(|_| self.voice().is_some_and(|v| v.kind != "drumkit")) {
+                    self.voice = row;
+                    self.relayout_view(cx, V::Detail);
+                }
+                (self.in_editor, self.note) = (true, None);
+                e.push(it(COPY_NOTES, "lite.studio.notes.copy", "ui/copy"));
+                e.push(it(PASTE_NOTES, "lite.studio.notes.paste", "ui/clipboard"));
+                e.push(Entry::Separator);
+            }
+            Some(Hit::Lane(tr)) if self.arr.tracks.get(tr as usize).is_some_and(|t| t.kind != BUS) => {
+                let snap = self.scale.snap();
                 self.menu_at = (self.arranger_at(x, y).0, tr as usize);
-                e.push(it(ADD_CLIP, "plugin.studio.track.addClip", "ui/plus"));
+                self.menu_at.0 = (self.menu_at.0 / snap).floor() * snap;
+                if self.arr.tracks.get(tr as usize).is_some_and(edit::is_played) {
+                    e.push(it(ADD_CLIP, "plugin.studio.track.addClip", "ui/plus"));
+                }
+                e.push(it(PASTE_CLIPS, "plugin.browser.pageMenu.paste", "ui/clipboard"));
                 e.push(Entry::Separator);
             }
             _ => {}
+            }
         }
         e.push(it(SAVE, "plugin.studio.ctx.saveProject", "ui/save"));
         e.push(Entry::Item(MenuItem::new(BROWSER, t(if self.browser_open { "plugin.studio.ctx.closeBrowser" } else { "plugin.studio.ctx.openBrowser" }), "ui/search")));
@@ -1394,7 +1562,14 @@ impl Studio {
             }
             REMOVE_TRACK => self.press(cx, Hit::RemoveTrack(i as u8), 0.0, 0.0),
             REMOVE_LOOP => self.press(cx, Hit::LaunchRemove(i as u8), 0.0, 0.0),
-            DELETE_NOTE => self.delete_note(cx, i),
+            DELETE_NOTE => self.delete_picked_notes(cx),
+            COPY => self.copy(),
+            CUT => self.cut_picked(cx),
+            COPY_NOTES => self.copy_notes(true),
+            PASTE_NOTES => self.paste(cx, To::Notes(None)),
+            PASTE_HERE => self.paste(cx, To::Notes(Some(i as u32))),
+            PASTE_CLIPS => self.paste(cx, To::Clips { beat, track: i }),
+            SELECT_ALL => self.pick_all(cx),
             SAVE => self.press(cx, Hit::Save, 0.0, 0.0),
             BROWSER => self.press(cx, Hit::Browser, 0.0, 0.0),
             _ => {}
@@ -1482,6 +1657,10 @@ impl Studio {
                     }
                 }
                 Some('d') => self.duplicate(cx),
+                Some('a') => self.pick_all(cx),
+                Some('c') => self.copy(),
+                Some('x') => self.cut_picked(cx),
+                Some('v') => self.paste(cx, To::After),
                 Some('n') => self.new_project(cx, false),
                 Some('o') => self.press(cx, Hit::Open, 0.0, 0.0),
                 Some('f') => {
@@ -1499,6 +1678,8 @@ impl Studio {
                     self.set_cut(cx, None);
                 } else if self.note.take().is_some() {
                     self.mark(cx, self.view(V::Detail).area);
+                } else if self.picked_clips().len() > 1 {
+                    self.pick_clips(cx, Vec::new());
                 } else if self.connect.is_some() || self.cutting {
                     self.set_cut(cx, None);
                     (self.connect, self.cutting) = (None, false);
@@ -1516,8 +1697,8 @@ impl Studio {
             code::DELETE | code::BACKSPACE => {
                 if !self.editor_has_keys() {
                     self.delete_selected(cx);
-                } else if let Some(i) = self.note.filter(|i| self.voice().is_some_and(|v| *i < v.notes.len())) {
-                    self.delete_note(cx, i);
+                } else if !self.picked_notes().is_empty() {
+                    self.delete_picked_notes(cx);
                 }
             }
             code::ENTER => {
@@ -1534,6 +1715,16 @@ impl Studio {
             code::RIGHT if self.piano.open => self.piano_arrow(cx, 1, 0.0),
             code::UP if self.piano.open => self.piano_arrow(cx, 0, 0.05),
             code::DOWN if self.piano.open => self.piano_arrow(cx, 0, -0.05),
+            code::LEFT | code::RIGHT | code::UP | code::DOWN if self.editor_has_keys() && self.is_roll() && self.note.is_some() => {
+                let far = if k.shift { self.octave_steps() } else { 1 };
+                let by = match k.code {
+                    code::LEFT => (-1, 0),
+                    code::RIGHT => (1, 0),
+                    code::UP => (0, far),
+                    _ => (0, -far),
+                };
+                self.nudge_notes(cx, by);
+            }
             _ if k.ch == Some(' ') => self.toggle_play(cx),
             _ => match k.letter {
                 Some('l') => self.press(cx, Hit::Loop, 0.0, 0.0),

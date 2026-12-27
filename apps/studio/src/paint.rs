@@ -258,6 +258,10 @@ impl Studio {
                 let mut text = self.text.borrow_mut();
                 self.paint_item(cv, &mut text, i);
             });
+            if let Some(m) = self.marquee_rect(v) {
+                let (ox, oy) = view.origin(Zone::Main);
+                lite_ui::canvas::clipped(cv, view.zone_rect(Zone::Main), |cv| cv.shifted(ox, oy, |cv| m.paint(cv)));
+            }
             if v == V::Arr {
                 self.paint_playhead(cv);
             }
@@ -531,13 +535,14 @@ impl Studio {
             Kind::Roll => {
                 let Some(p) = self.pattern() else { return };
                 let hot = match self.drag {
-                    Some(Drag::Note { i, .. }) => Some(i),
+                    Some(Drag::Notes { i, .. }) => Some(i),
+                    Some(Drag::Marquee(_)) => None,
                     _ => self.hover_cell.map(|c| c.0),
                 };
                 let notes = self.roll_notes();
                 self.roll().paint(cv, text, &notes, self.shown.step, hot, |d| edit::is_black(d, &p.tuning), |d| edit::degree_label(d, &p.tuning));
-                // The note Del removes, framed.
-                if let Some(n) = self.note.and_then(|i| notes.get(i)) {
+                // The notes Del removes, framed.
+                for n in self.framed_notes().into_iter().filter_map(|i| notes.get(i)) {
                     let (x, y, w, h) = self.roll().rect(n);
                     for (x, y, w, h) in [(x - 1.0, y - 1.0, w + 2.0, 2.0), (x - 1.0, y + h - 1.0, w + 2.0, 2.0), (x - 1.0, y + 1.0, 2.0, h - 2.0), (x + w - 1.0, y + 1.0, 2.0, h - 2.0)] {
                         fill_rect(cv, x, y, w, h, fg);
@@ -651,7 +656,7 @@ impl Studio {
         let (fg, tr) = (th.color("palette.text"), &self.arr.tracks[t]);
         let open = lite_studio_core::live::is_open(&self.arr, tr);
         let color = track_color(tr.color);
-        let sel = self.sel == Sel::Arr(i);
+        let sel = self.framed_clips().contains(&c.uid);
         if sel {
             fill_rrect(cv, r.0 - 1.0, r.1 - 1.0, r.2 + 2.0, r.3 + 2.0, 7.0, fg);
         }
