@@ -47,6 +47,16 @@ of each package (`apps/<app>/store/changes.json`); the same list is on <https://
 - The Overview has the switches of Wi-Fi, Bluetooth and the assistant, the volume and its output, the screen's light, the theme, updates and sync.
 - Themes, backgrounds and icons are chosen from their pictures, and the window takes the color of the wallpaper.
 
+### Studio 0.3.2
+
+- SynthMe and WaveMe are new: the curves, the filter and the envelopes are dragged with the mouse, LFOs go onto a knob, and the instrument is the one the track plays, records and automates.
+- WaveMe plays chords, has macros and six ready patches; its envelope now shapes the sound that goes through it.
+- A keyboard at the foot of the window, played with the computer's letters, the mouse or a finger.
+- Note effects: arpeggiator, chords, strum, scale, echo and shape.
+- A rectangle selects several clips or notes, to move, copy or delete them; notes are copied and pasted from one instrument to another.
+- Every sound of the drum machine has its own knobs, effects, level and pan.
+- The note editor's grid goes from 1/4 to 1/64, with triplets, for drums too.
+
 ### Macs with the T2 chip 0.1.1
 
 - Brings Lite's own Touch Bar.

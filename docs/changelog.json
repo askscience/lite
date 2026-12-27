@@ -788,6 +788,34 @@
   "name": {
    "en": "Studio"
   },
+  "version": "0.3.2",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "SynthMe and WaveMe are new: the curves, the filter and the envelopes are dragged with the mouse, LFOs go onto a knob, and the instrument is the one the track plays, records and automates.",
+    "WaveMe plays chords, has macros and six ready patches; its envelope now shapes the sound that goes through it.",
+    "A keyboard at the foot of the window, played with the computer's letters, the mouse or a finger.",
+    "Note effects: arpeggiator, chords, strum, scale, echo and shape.",
+    "A rectangle selects several clips or notes, to move, copy or delete them; notes are copied and pasted from one instrument to another.",
+    "Every sound of the drum machine has its own knobs, effects, level and pan.",
+    "The note editor's grid goes from 1/4 to 1/64, with triplets, for drums too."
+   ],
+   "it": [
+    "SynthMe e WaveMe sono nuovi: le curve, il filtro e gli inviluppi si trascinano col mouse, gli LFO si portano su una manopola, e lo strumento è quello che la traccia suona, registra e automatizza.",
+    "WaveMe suona gli accordi, ha le macro e sei suoni pronti; il suo inviluppo ora dà forma al suono che lo attraversa.",
+    "Una tastiera in fondo alla finestra, da suonare con le lettere del computer, il mouse o un dito.",
+    "Effetti per le note: arpeggiatore, accordi, strum, scala, eco e forma.",
+    "Un rettangolo seleziona più clip o note, per spostarle, copiarle o cancellarle; le note si copiano e incollano da uno strumento all'altro.",
+    "Ogni suono della drum machine ha le sue manopole, i suoi effetti, il suo livello e il suo pan.",
+    "La griglia dell'editor delle note va da 1/4 a 1/64, con le terzine, anche per la batteria."
+   ]
+  }
+ },
+ {
+  "package": "lite-studio",
+  "name": {
+   "en": "Studio"
+  },
   "version": "0.3.1",
   "date": "2026-12-27",
   "changes": {

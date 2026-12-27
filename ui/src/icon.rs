@@ -959,6 +959,13 @@ mod tests {
                 let pm = render_svg(&svg, "#000000", 18, 16.0).unwrap_or_else(|| panic!("{dir}/{name}"));
                 assert!(pm.pixels().iter().any(|p| p.alpha() != 0), "{dir}/{name} paints nothing");
             }
+            // An icon that is not in the index is never found.
+            for group in std::fs::read_dir(root.join(dir)).unwrap().flatten().filter(|g| g.path().is_dir()) {
+                for f in std::fs::read_dir(group.path()).unwrap().flatten().filter(|f| f.path().extension().is_some_and(|e| e == "svg")) {
+                    let name = format!("{}/{}", group.file_name().to_string_lossy(), f.path().file_stem().unwrap().to_string_lossy());
+                    assert!(index.has(&name), "{dir}/{name} is missing from index.json");
+                }
+            }
         }
     }
 
