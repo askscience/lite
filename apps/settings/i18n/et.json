@@ -207,6 +207,7 @@
   "lite.settings.voice.inUse": "Kasutusel: {engines}",
   "lite.settings.voice.noStt": "Selles keeles ei saa veel miski kuulata: laadi alla selle mudel või vali teenus.",
   "lite.settings.voice.remoteOnly": "Selle keele jaoks pole võrguühenduseta mudelit: see kuulab teenuse kaudu.",
+  "lite.settings.voice.noVosk": "Voskil pole selle keele jaoks mudelit: Faster Whisper oskab seda.",
   "lite.settings.voice.replies": "Loe vastused ette",
   "lite.settings.voice.replies.voice": "Pärast suulist küsimust",
   "lite.settings.voice.noOffline": "See lite-voice on ehitatud ilma võrguühenduseta mootoriteta: kuulata saab ainult teenus.",

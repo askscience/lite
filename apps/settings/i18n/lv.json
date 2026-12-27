@@ -207,6 +207,7 @@
   "lite.settings.voice.inUse": "Lietošanā: {engines}",
   "lite.settings.voice.noStt": "Šajā valodā vēl nekas nevar klausīties: lejupielādējiet tās modeli vai izvēlieties pakalpojumu.",
   "lite.settings.voice.remoteOnly": "Šai valodai nav bezsaistes modeļa: tā klausās caur pakalpojumu.",
+  "lite.settings.voice.noVosk": "Vosk nav modeļa šai valodai: Faster Whisper to prot.",
   "lite.settings.voice.replies": "Lasīt atbildes skaļi",
   "lite.settings.voice.replies.voice": "Pēc izrunāta jautājuma",
   "lite.settings.voice.noOffline": "Šis lite-voice ir izveidots bez bezsaistes dzinējiem: klausīties var tikai pakalpojums.",

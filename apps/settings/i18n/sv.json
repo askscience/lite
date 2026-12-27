@@ -207,6 +207,7 @@
   "lite.settings.voice.inUse": "Används: {engines}",
   "lite.settings.voice.noStt": "Inget kan lyssna på det här språket än: ladda ner dess modell eller välj en tjänst.",
   "lite.settings.voice.remoteOnly": "Det finns ingen offlinemodell för det här språket: det lyssnar via en tjänst.",
+  "lite.settings.voice.noVosk": "Vosk har ingen modell för det här språket: Faster Whisper kan det.",
   "lite.settings.voice.replies": "Läs upp svar",
   "lite.settings.voice.replies.voice": "Efter en talad fråga",
   "lite.settings.voice.noOffline": "Denna lite-voice byggdes utan sina offlinemotorer: bara en tjänst kan lyssna.",

@@ -207,6 +207,7 @@
   "lite.settings.voice.inUse": "Käytössä: {engines}",
   "lite.settings.voice.noStt": "Tällä kielellä ei voi vielä kuunnella: lataa sen malli tai valitse palvelu.",
   "lite.settings.voice.remoteOnly": "Tälle kielelle ei ole offline-mallia: se kuuntelee palvelun kautta.",
+  "lite.settings.voice.noVosk": "Voskilla ei ole mallia tälle kielelle: Faster Whisper osaa sen.",
   "lite.settings.voice.replies": "Lue vastaukset ääneen",
   "lite.settings.voice.replies.voice": "Puhutun kysymyksen jälkeen",
   "lite.settings.voice.noOffline": "Tämä lite-voice on käännetty ilman offline-moottoreita: vain palvelu voi kuunnella.",

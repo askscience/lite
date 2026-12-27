@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 #[cfg(feature = "engine")]
 use crate::lang::{self, VoskModel};
 #[cfg(feature = "engine")]
-use crate::{models, offline, piper, Voice};
+use crate::{models, offline, piper, whisper, Voice};
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct ModelRow {
@@ -50,13 +50,29 @@ pub struct VoiceRow {
     pub suit: String,
 }
 
+/// A model of Faster Whisper: one for every language it knows.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WhisperRow {
+    /// `tiny`, `small`.
+    pub id: String,
+    /// Bytes to download, in MiB (with the engine the first time).
+    pub mib: u64,
+    pub ram_mib: u32,
+    pub downloaded: bool,
+    /// As [`VoiceRow::suit`].
+    pub suit: String,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct LangRow {
     pub code: String,
     pub models: Vec<ModelRow>,
-    /// No model at all: listens through a remote engine only.
+    /// No Vosk model: listens with Faster Whisper or through a remote engine.
     pub remote_only: bool,
+    /// Faster Whisper knows it.
+    pub whisper: bool,
     /// Piper's voices of the language (none: eSpeak NG only).
     pub voices: Vec<VoiceRow>,
 }
@@ -78,6 +94,8 @@ pub struct Status {
     pub piper: bool,
     /// Piper's engine is on disk.
     pub piper_engine: bool,
+    /// The models of Faster Whisper; none where it cannot run.
+    pub whisper: Vec<WhisperRow>,
     /// Qwen3-TTS is loaded.
     pub qwen_loaded: bool,
     pub language: String,
@@ -140,7 +158,7 @@ pub fn status(v: &Voice) -> Status {
                     suit: piper::suits(p.quality, v.tier).name().into(),
                 })
                 .collect();
-            LangRow { code: l.code.into(), remote_only: models.is_empty(), models, voices }
+            LangRow { code: l.code.into(), remote_only: models.is_empty(), whisper: whisper::speaks(l.code), models, voices }
         })
         .collect();
     let ai = lite_ai::Config::load();
@@ -150,7 +168,7 @@ pub fn status(v: &Voice) -> Status {
     let stt_missing = stt.is_empty().then(|| {
         let code = v.cfg.language();
         match lang::find(&code) {
-            Some(l) if l.small.is_none() && l.large.is_none() => format!("no offline model for {code}"),
+            Some(l) if l.small.is_none() && l.large.is_none() => format!("no Vosk model for {code}"),
             _ if !offline::BUILT => "offline engines not built in".into(),
             _ => "speech to text is off".into(),
         }
@@ -162,6 +180,11 @@ pub fn status(v: &Voice) -> Status {
         espeak_data: crate::paths::espeak_data().is_some(),
         piper: offline::BUILT && piper::available(),
         piper_engine: piper::speaking_helper().is_some(),
+        whisper: whisper::MODELS
+            .iter()
+            .filter(|_| whisper::available())
+            .map(|m| WhisperRow { id: m.id.into(), mib: whisper::download_size(m) >> 20, ram_mib: m.ram_mib, downloaded: whisper::installed(m), suit: whisper::suits(m, v.tier).name().into() })
+            .collect(),
         qwen_loaded: v.qwen_loaded().is_some(),
         language: v.cfg.language(),
         stt: stt.iter().map(|s| s.name()).collect(),
@@ -185,6 +208,8 @@ mod tests {
         assert_eq!(it.models.len(), 2);
         assert!(!it.models[1].suits);
         assert!(s.languages.iter().find(|l| l.code == "fi").unwrap().remote_only);
+        assert!(it.whisper && !s.languages.iter().find(|l| l.code == "ga").unwrap().whisper);
+        assert_eq!(s.whisper.iter().map(|w| (w.id.as_str(), w.suit.as_str())).collect::<Vec<_>>(), [("tiny", "good"), ("small", "slow")]);
         assert!(it.voices.iter().any(|v| v.key == "it_IT-riccardo-x_low" && v.suit == "good"));
         assert!(it.voices.iter().any(|v| v.quality == "high" && v.suit == "no"));
         assert!(s.languages.iter().find(|l| l.code == "ga").unwrap().voices.is_empty());

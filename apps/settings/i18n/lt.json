@@ -207,6 +207,7 @@
   "lite.settings.voice.inUse": "Naudojama: {engines}",
   "lite.settings.voice.noStt": "Šia kalba dar niekas negali klausytis: atsisiųskite jos modelį arba pasirinkite paslaugą.",
   "lite.settings.voice.remoteOnly": "Šiai kalbai nėra neprisijungus veikiančio modelio: ji klausosi per paslaugą.",
+  "lite.settings.voice.noVosk": "Vosk neturi šios kalbos modelio: Faster Whisper ją moka.",
   "lite.settings.voice.replies": "Skaityti atsakymus garsiai",
   "lite.settings.voice.replies.voice": "Po ištarto klausimo",
   "lite.settings.voice.noOffline": "Šis lite-voice sukurtas be neprisijungus veikiančių variklių: klausytis gali tik paslauga.",

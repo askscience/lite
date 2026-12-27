@@ -7,11 +7,13 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 /// Speech to text.
-pub const STT: [&str; 4] = ["auto", "vosk", "remote", "off"];
+pub const STT: [&str; 5] = ["auto", "whisper", "vosk", "remote", "off"];
 /// Text to speech.
 pub const TTS: [&str; 6] = ["auto", "espeak", "piper", "qwen", "remote", "off"];
 /// The sizes of Qwen3-TTS; `""`: the first one downloaded.
 pub const QWEN_MODEL: [&str; 3] = ["", "0.6b", "1.7b"];
+/// The models of Faster Whisper; `""`: the best one downloaded for this machine.
+pub const WHISPER_MODEL: [&str; 3] = ["", "tiny", "small"];
 /// Which Vosk model: by tier, or forced.
 pub const VOSK_SIZE: [&str; 3] = ["auto", "small", "large"];
 
@@ -29,6 +31,8 @@ pub struct Config {
     /// `""`: the interface language.
     pub language: String,
     pub vosk_size: String,
+    /// Faster Whisper: [`WHISPER_MODEL`].
+    pub whisper_model: String,
     /// A saved setup's id in `ai.json`, [`CHAT_PROFILE`], or `""` (none).
     pub remote_stt_profile: String,
     pub remote_stt_model: String,
@@ -60,6 +64,7 @@ impl Default for Config {
             tts: "auto".into(),
             language: String::new(),
             vosk_size: "auto".into(),
+            whisper_model: String::new(),
             remote_stt_profile: String::new(),
             remote_stt_model: "whisper-1".into(),
             remote_tts_profile: String::new(),
@@ -122,6 +127,9 @@ impl Config {
         if !VOSK_SIZE.contains(&self.vosk_size.as_str()) {
             self.vosk_size = d.vosk_size;
         }
+        if !WHISPER_MODEL.contains(&self.whisper_model.as_str()) {
+            self.whisper_model = d.whisper_model;
+        }
         if !QWEN_MODEL.contains(&self.qwen_model.as_str()) {
             self.qwen_model = d.qwen_model;
         }
@@ -160,9 +168,9 @@ mod tests {
     fn a_bad_file_is_tidied() {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("voice.json");
-        std::fs::write(&p, r#"{"stt":"whisper","tts":"qwen","qwen_model":"70b","rate":9,"silence_seconds":1,"remote_tts_voice":" "}"#).unwrap();
+        std::fs::write(&p, r#"{"stt":"parrot","whisper_model":"huge","tts":"qwen","qwen_model":"70b","rate":9,"silence_seconds":1,"remote_tts_voice":" "}"#).unwrap();
         let c = Config::load_from(&p).unwrap();
-        assert_eq!(c.stt, "auto");
+        assert_eq!((c.stt.as_str(), c.whisper_model.as_str()), ("auto", ""));
         assert_eq!((c.tts.as_str(), c.qwen_model.as_str()), ("qwen", ""));
         assert_eq!(c.rate, 2.0);
         assert_eq!(c.silence_seconds, 3);

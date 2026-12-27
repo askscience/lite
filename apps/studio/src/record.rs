@@ -87,6 +87,9 @@ impl Studio {
         self.piano.follows = self.piano.open && input.is_none();
         // One is played at a time: the microphone closes the piano.
         self.piano.open &= !matches!(input, Some(Input::Microphone | Input::MicrophoneHeard));
+        if !self.piano.open {
+            self.wake_touchpad(false);
+        }
         let id = self.arr.tracks.get(t).map(|t| t.id.clone());
         (self.rec.keys, self.rec.mic) = (None, None);
         self.player.arm(&self.arr, None, None);

@@ -691,6 +691,10 @@ impl App for Studio {
         self.on_key(cx, key);
     }
 
+    fn focus(&mut self, _cx: &mut Cx<Self>, _id: Id, on: bool) {
+        self.wake_touchpad(on);
+    }
+
     fn key_place(&mut self, cx: &mut Cx<Self>, place: u32, down: bool) -> bool {
         self.on_place(cx, place, down)
     }

@@ -10,6 +10,7 @@
 //! - [`piper`]: Piper's neural voices, run by the `lite-voice-piper` helper
 //!   (ONNX Runtime) with phonemes from eSpeak NG; [`piper_voices`] pins them;
 //! - [`qwen`]: Qwen3-TTS through `tts-server`, when asked for;
+//! - [`whisper`]: Faster Whisper through its helper, once a model is downloaded;
 //! - [`remote`]: OpenAI-compatible `/audio/transcriptions` and
 //!   `/audio/speech` on a saved setup of Settings › Assistant;
 //! - [`models`]: Vosk models downloaded on demand, pinned by SHA-256;
@@ -55,6 +56,8 @@ pub mod text;
 pub mod vad;
 #[cfg(feature = "offline")]
 pub mod vosk;
+#[cfg(feature = "engine")]
+pub mod whisper;
 
 pub use config::Config;
 #[cfg(feature = "engine")]

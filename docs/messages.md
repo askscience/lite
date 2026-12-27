@@ -106,7 +106,7 @@ printf reload | socat - UNIX-SENDTO:$XDG_RUNTIME_DIR/lite/lite-dock.sock
 | any lite-ui window app | `app-menu ask\|watch <reply-to>`, `app-menu unwatch [reply-to]`, `app-menu run <n>` | send the focused window's menus to `<reply-to>` (`watch`: again whenever they change); run row `n` ([Window menus](#window-menus)). Several may watch; `unwatch` without a name means lite-bar | lite-bar, lite-touchbar |
 | any lite-ui window app | `tone ask\|watch <reply-to>`, `tone unwatch <reply-to>` | send the tone of the window to `<reply-to>` (`watch`: again whenever it changes) ([The tone of a window](#the-tone-of-a-window)) | lite-dock (`watch`), lite-launcher and the bar's menus (`ask`) |
 | `<app>-widgets` | `reload`, `refresh` | layout or data changed | lite-widgets, the app |
-| lite-voice | `listen <app>`, `speak <app> <text>`, `stop`, `preload`, `download <app> <lang> [small\|large]`, `remove <app> <lang> [small\|large]`, `download <app> piper <voice>`, `remove <app> piper <voice>`, `status <app>`, `unload`, `reload`, `state`, `ping`, `quit` | listen once, speak, stop, load the model, download or delete one, report the status, free the model, read the settings | lite-chat (for the assistant's dots in the dock), lite-settings (Voice), `lite-voice` on the command line |
+| lite-voice | `listen <app>`, `speak <app> <text>`, `stop`, `preload`, `download <app> <lang> [small\|large]`, `remove <app> <lang> [small\|large]`, `download <app> piper <voice>`, `download <app> whisper <model>`, `remove <app> whisper <model>`, `remove <app> piper <voice>`, `status <app>`, `unload`, `reload`, `state`, `ping`, `quit` | listen once, speak, stop, load the model, download or delete one, report the status, free the model, read the settings | lite-chat (for the assistant's dots in the dock), lite-settings (Voice), `lite-voice` on the command line |
 | `<app>` | `voice state <s>`, `voice level <0..1>`, `voice partial <text>`, `voice text <text>`, `voice none`, `voice spoken`, `voice download <pct>`, `voice status`, `voice error <code> <message>` | what the voice daemon does for the app that asked (below) | lite-voice |
 
 Each panel, when it opens, sends `close` to the other panels: one panel is open
@@ -185,6 +185,8 @@ except `listen`, which stops speaking first.
 | `download <app> <lang> [small\|large]` | download a model with `voice download <pct>` to `<app>` |
 | `remove <app> <lang> [small\|large]` | delete a model (unloaded first), then the status to `<app>` |
 | `download <app> piper <voice>` | download a Piper voice (`it_IT-paola-medium`; the engine too the first time) with `voice download <pct>` to `<app>` |
+| `download <app> whisper <model>` | download Faster Whisper's `tiny` or `small` (the engine too the first time), with the same progress |
+| `remove <app> whisper <model>` | delete it (the downloaded engine goes with the last model), then the status to `<app>` |
 | `remove <app> piper <voice>` | delete a Piper voice (its helper stopped first; the downloaded engine goes with the last voice), then the status to `<app>` |
 | `status <app>` | write `$XDG_RUNTIME_DIR/lite/voice-status.json` (`lite_voice::status::Status`), then `voice status` to `<app>` (Settings › Voice) |
 | `unload`, `reload`, `state`, `ping`, `quit` | free the model, read `voice.json` again, write the state file, nothing, leave |

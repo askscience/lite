@@ -4,12 +4,14 @@
 //! | Tier | Listening (auto) | Speaking (auto) |
 //! |---|---|---|
 //! | minimal | remote when set up, Vosk small | remote when set up, eSpeak NG |
-//! | mid | Vosk small, remote when set up | Piper when a voice is downloaded, eSpeak NG |
-//! | strong, gpu | Vosk large when downloaded (else small), remote when set up | Piper when a voice is downloaded, eSpeak NG |
+//! | mid | Faster Whisper when a model is downloaded, Vosk small, remote when set up | Piper when a voice is downloaded, eSpeak NG |
+//! | strong, gpu | Faster Whisper when a model is downloaded, Vosk large when downloaded (else small), remote when set up | Piper when a voice is downloaded, eSpeak NG |
 //!
 //! A setting other than `auto` puts its engine first and keeps the others
 //! as fallbacks (`off` turns the direction off). A language without a Vosk
-//! model listens remotely only, and says so when no remote engine is set up.
+//! model listens with Faster Whisper or remotely, and says so when neither is
+//! there. On the netbook Faster Whisper is slow: only when the setting says
+//! `whisper`.
 //! eSpeak NG speaks every language of Lite and is always the last resort.
 //! Piper is never chosen automatically on the netbook (about real time
 //! there): only when the setting says `piper`. Qwen3-TTS is never chosen
@@ -25,6 +27,8 @@ use crate::piper::PiperVoice;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stt {
     Vosk(VoskModel),
+    /// With this model.
+    Whisper(&'static str),
     Remote,
 }
 
@@ -41,6 +45,7 @@ impl Stt {
     pub fn name(&self) -> String {
         match self {
             Stt::Vosk(m) => format!("vosk {}", m.name),
+            Stt::Whisper(m) => format!("whisper {m}"),
             Stt::Remote => "remote".into(),
         }
     }
@@ -72,6 +77,8 @@ pub struct Facts {
     pub piper: Option<&'static PiperVoice>,
     /// The size of Qwen3-TTS that would speak the language.
     pub qwen: Option<&'static str>,
+    /// The model of Faster Whisper that would hear the language.
+    pub whisper: Option<&'static str>,
 }
 
 /// The Vosk model to use for `lang`, if any.
@@ -99,12 +106,16 @@ pub fn vosk_model(cfg: &Config, lang: &Lang, f: &Facts) -> Option<VoskModel> {
 pub fn stt(cfg: &Config, lang: &Lang, f: &Facts) -> Vec<Stt> {
     let vosk = if f.offline { vosk_model(cfg, lang, f).map(Stt::Vosk) } else { None };
     let remote = f.remote_stt.then_some(Stt::Remote);
-    let order: [Option<Stt>; 2] = match cfg.stt.as_str() {
-        "off" => [None, None],
-        "vosk" => [vosk, remote],
-        "remote" => [remote, vosk],
-        _ if f.tier == Tier::Minimal => [remote, vosk],
-        _ => [vosk, remote],
+    let whisper = f.whisper.map(Stt::Whisper);
+    // On the netbook it takes over only where Vosk cannot.
+    let quick = whisper.filter(|_| f.tier != Tier::Minimal || vosk.is_none());
+    let order: [Option<Stt>; 3] = match cfg.stt.as_str() {
+        "off" => [None, None, None],
+        "whisper" => [whisper, vosk, remote],
+        "vosk" => [vosk, remote, None],
+        "remote" => [remote, quick, vosk],
+        _ if f.tier == Tier::Minimal => [remote, vosk, quick],
+        _ => [whisper, vosk, remote],
     };
     order.into_iter().flatten().collect()
 }
@@ -134,7 +145,7 @@ mod tests {
     use crate::lang::find;
 
     fn facts(tier: Tier, remote: bool) -> Facts {
-        Facts { tier, remote_stt: remote, remote_tts: remote, large_installed: false, offline: true, piper: None, qwen: None }
+        Facts { tier, remote_stt: remote, remote_tts: remote, large_installed: false, offline: true, piper: None, qwen: None, whisper: None }
     }
 
     #[test]
@@ -175,6 +186,25 @@ mod tests {
         let fi = find("fi").unwrap();
         assert_eq!(stt(&c, fi, &facts(Tier::Mid, true)), vec![Stt::Remote]);
         assert!(stt(&c, fi, &facts(Tier::Mid, false)).is_empty());
+    }
+
+    #[test]
+    fn whisper_listens_first_once_downloaded() {
+        let (it, fi) = (find("it").unwrap(), find("fi").unwrap());
+        let vosk = Stt::Vosk(it.small.unwrap());
+        let whisper = Stt::Whisper("tiny");
+        let on = |tier| Facts { whisper: Some("tiny"), ..facts(tier, true) };
+        let set = |s: &str| Config { stt: s.into(), ..Config::default() };
+        assert_eq!(stt(&set("auto"), it, &on(Tier::Mid)), vec![whisper, vosk, Stt::Remote]);
+        assert_eq!(stt(&set("vosk"), it, &on(Tier::Mid)), vec![vosk, Stt::Remote]);
+        assert_eq!(stt(&set("remote"), it, &on(Tier::Mid)), vec![Stt::Remote, whisper, vosk]);
+        // The netbook: only when asked for, or where Vosk has no model.
+        assert_eq!(stt(&set("auto"), it, &on(Tier::Minimal)), vec![Stt::Remote, vosk]);
+        assert_eq!(stt(&set("whisper"), it, &on(Tier::Minimal)), vec![whisper, vosk, Stt::Remote]);
+        assert_eq!(stt(&set("auto"), fi, &on(Tier::Minimal)), vec![Stt::Remote, whisper]);
+        // Asked for and not downloaded: Vosk listens.
+        assert_eq!(stt(&set("whisper"), it, &facts(Tier::Mid, false)), vec![vosk]);
+        assert_eq!(whisper.name(), "whisper tiny");
     }
 
     #[test]

@@ -207,6 +207,7 @@
   "lite.settings.voice.inUse": "In gebruik: {engines}",
   "lite.settings.voice.noStt": "In deze taal kan nog niets luisteren: download het model ervan of kies een dienst.",
   "lite.settings.voice.remoteOnly": "Voor deze taal is er geen offline model: er wordt geluisterd via een dienst.",
+  "lite.settings.voice.noVosk": "Vosk heeft geen model voor deze taal: Faster Whisper kent ze.",
   "lite.settings.voice.replies": "Antwoorden voorlezen",
   "lite.settings.voice.replies.voice": "Na een gesproken vraag",
   "lite.settings.voice.noOffline": "Deze lite-voice is gebouwd zonder zijn offline engines: alleen een dienst kan luisteren.",

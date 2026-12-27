@@ -207,6 +207,7 @@
   "lite.settings.voice.inUse": "V uporabi: {engines}",
   "lite.settings.voice.noStt": "V tem jeziku še nič ne more poslušati: prenesite njegov model ali izberite storitev.",
   "lite.settings.voice.remoteOnly": "Za ta jezik ni modela brez povezave: posluša prek storitve.",
+  "lite.settings.voice.noVosk": "Vosk nima modela za ta jezik: Faster Whisper ga pozna.",
   "lite.settings.voice.replies": "Branje odgovorov na glas",
   "lite.settings.voice.replies.voice": "Po izgovorjenem vprašanju",
   "lite.settings.voice.noOffline": "Ta lite-voice je bil zgrajen brez pogonov brez povezave: poslušati lahko le storitev.",

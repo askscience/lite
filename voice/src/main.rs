@@ -13,6 +13,8 @@
 //! lite-voice voices [LANG]                   Piper's voices, how they suit this machine, what is downloaded
 //! lite-voice download piper VOICE            download a Piper voice (and its engine the first time)
 //! lite-voice remove piper VOICE              delete it
+//! lite-voice download whisper MODEL          download Faster Whisper's `tiny` or `small` (and its engine the first time)
+//! lite-voice remove whisper MODEL            delete it
 //! lite-voice --daemon [REQUEST]              run the daemon (started on demand)
 //! lite-voice listen APP | speak APP TEXT | stop | preload | unload | reload | quit
 //!                                            a request to the daemon (started when needed)
@@ -30,9 +32,9 @@ use lite_audio::capture::SourceSpec;
 use lite_audio::sink::Spec;
 use lite_voice::config::Config;
 use lite_voice::engine::Event;
-use lite_voice::{lang, models, piper, Voice};
+use lite_voice::{lang, models, piper, whisper, Voice};
 
-const USAGE: &str = "usage: lite-voice listen --once [--source SPEC] | transcribe FILE [--stats | --words [--lang LANG]] | say TEXT [--out SPEC] | tier [--json] | models | download LANG [small|large] | remove LANG [small|large] | voices [LANG] | download piper VOICE | remove piper VOICE | --daemon [REQUEST] | listen APP | speak APP TEXT | stop | preload | unload | reload | state | quit";
+const USAGE: &str = "usage: lite-voice listen --once [--source SPEC] | transcribe FILE [--stats | --words [--lang LANG]] | say TEXT [--out SPEC] | tier [--json] | models | download LANG [small|large] | remove LANG [small|large] | voices [LANG] | download piper VOICE | remove piper VOICE | download whisper tiny|small | remove whisper tiny|small | --daemon [REQUEST] | listen APP | speak APP TEXT | stop | preload | unload | reload | state | quit";
 
 /// Requests the daemon understands.
 const REQUESTS: [&str; 10] = ["listen", "speak", "stop", "preload", "unload", "reload", "state", "ping", "quit", "download"];
@@ -120,9 +122,11 @@ fn run(args: &[String]) -> i32 {
             // With --stats the model loads first, so loading and decoding are timed apart.
             let t0 = Instant::now();
             if stats {
-                if let Some(lite_voice::plan::Stt::Vosk(m)) = v.stt_plan().first().copied() {
-                    let _ = v.model(&m, true, &stop, &verbose_events);
-                }
+                let _ = match v.stt_plan().first().copied() {
+                    Some(lite_voice::plan::Stt::Vosk(m)) => v.model(&m, true, &stop, &verbose_events).map(|_| ()),
+                    Some(lite_voice::plan::Stt::Whisper(m)) => v.whisper_ready(m, &verbose_events),
+                    _ => Ok(()),
+                };
             }
             let load = t0.elapsed().as_secs_f64();
             let t0 = Instant::now();
@@ -196,6 +200,9 @@ fn run(args: &[String]) -> i32 {
                 };
                 println!("{:3} small {} · large {} · voice {}", l.code, show(l.small), show(l.large), l.espeak);
             }
+            for m in &whisper::MODELS {
+                println!("whisper {} ({} MB{})", m.id, m.size() >> 20, if whisper::installed(m) { ", downloaded" } else { "" });
+            }
             0
         }
         "voices" => {
@@ -211,6 +218,28 @@ fn run(args: &[String]) -> i32 {
                 println!("{:3} {} ({} MB, {} Hz{}{})", v.lang, v.key, v.size >> 20, v.rate, if piper::installed(v) { ", downloaded" } else { "" }, suit);
             }
             0
+        }
+        "download" | "remove" if args.get(1).map(String::as_str) == Some("whisper") => {
+            let Some(m) = args.get(2).and_then(|k| whisper::find(k)) else {
+                eprintln!("lite-voice: no such model of Faster Whisper (tiny, small)");
+                return 1;
+            };
+            let mut last = u64::MAX;
+            let show = |d: u64, t: u64| {
+                let p = d * 100 / t.max(1);
+                if p != last {
+                    last = p;
+                    eprint!("\r{} {p}%{}", m.id, if p == 100 { "\n" } else { "" });
+                }
+            };
+            let r = if cmd == "remove" { whisper::remove(m).map_err(|e| e.to_string()) } else { whisper::download(m, &stop, show).map(|p| println!("{}", p.display())) };
+            match r {
+                Ok(()) => 0,
+                Err(e) => {
+                    eprintln!("lite-voice: {e}");
+                    1
+                }
+            }
         }
         "download" | "remove" if args.get(1).map(String::as_str) == Some("piper") => {
             let Some(v) = args.get(2).and_then(|k| piper::find(k)) else {

@@ -590,6 +590,21 @@ jobs:
             mv "work/helper/$n" work/site/voice/
           fi
 
+      # Faster Whisper's helper, which lite-voice downloads with the first model
+      # (voice/native/whisper.sh), kept the same way; voice/src/whisper.rs pins it.
+      - name: Add the Faster Whisper helper
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          v=$(sed -n 's/^WHISPER_VERSION=//p' voice/native/whisper.sh)
+          name="lite-voice-whisper-$v-x86_64-musl.zip"
+          pin=$(sed -n 's/^const HELPER_ZIP_SHA256: &str = "\([0-9a-f]*\)";$/\1/p' voice/src/whisper.rs)
+          [ -n "$pin" ] || { echo "::error::No SHA-256 pin in voice/src/whisper.rs."; exit 1; }
+          mkdir -p work/site/voice
+          gh release download "whisper-helper-$v" -p "$name" -p 'LICENSE-whisper.txt' -D work/site/voice
+          echo "$pin  work/site/voice/$name" | sha256sum -c
+
       # The engine of Qwen3-TTS, which Settings downloads with its model: built
       # by check.yml ([build: qwen-tts], voice/native/qwen-tts.sh) and kept the
       # same way; ai/src/qwen_tts.rs pins the SHA-256.

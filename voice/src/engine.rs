@@ -25,6 +25,7 @@ use crate::piper::{self, PiperVoice};
 use crate::plan::{self, Facts, Stt, Tts};
 use crate::qwen;
 use crate::remote::{self, Endpoint};
+use crate::whisper::{self, Partials};
 use crate::vad::{self, Endpointer, Event as Vad, Preroll};
 use crate::{models, text};
 
@@ -116,6 +117,8 @@ pub struct Voice {
     model: Mutex<Option<Loaded>>,
     piper: Mutex<Option<PiperLoaded>>,
     qwen: Mutex<Option<qwen::Server>>,
+    /// Shared with the thread that recognizes while one speaks.
+    whisper: Arc<Mutex<Option<whisper::Process>>>,
     stt_ep: Option<Endpoint>,
     tts_ep: Option<Endpoint>,
 }
@@ -137,7 +140,7 @@ impl Voice {
 
     pub fn with(cfg: Config, tier: Tier) -> Voice {
         let (stt_ep, tts_ep) = remote::endpoints(&cfg);
-        Voice { cfg, tier, model: Mutex::new(None), piper: Mutex::new(None), qwen: Mutex::new(None), stt_ep, tts_ep }
+        Voice { cfg, tier, model: Mutex::new(None), piper: Mutex::new(None), qwen: Mutex::new(None), whisper: Default::default(), stt_ep, tts_ep }
     }
 
     /// Reads the settings again (the model stays loaded).
@@ -161,6 +164,7 @@ impl Voice {
             offline: crate::offline::BUILT,
             piper: self.piper_voice(lang),
             // The disk is looked at only when it is asked for.
+            whisper: lang.and_then(|l| whisper::pick(&self.cfg.whisper_model, l.code, self.tier)).map(|m| m.id),
             qwen: lang.filter(|_| self.cfg.tts == "qwen").and_then(|l| qwen::ready(&self.cfg.qwen_model, l.code)),
         }
     }
@@ -191,7 +195,7 @@ impl Voice {
         }
     }
 
-    /// Frees the model and stops Piper's helper and Qwen3-TTS when unused long enough.
+    /// Frees the model and stops the helpers of Piper and Whisper and Qwen3-TTS when unused long enough.
     /// True when something was freed.
     pub fn unload_idle(&self) -> bool {
         let after = self.unload_secs();
@@ -215,10 +219,16 @@ impl Voice {
                 freed = true;
             }
         }
+        if let Ok(mut w) = self.whisper.try_lock() {
+            if w.as_ref().is_some_and(|p| p.used.elapsed() >= after) {
+                *w = None;
+                freed = true;
+            }
+        }
         freed
     }
 
-    /// When the loaded model, Piper's helper or Qwen3-TTS should be freed (None: nothing loaded).
+    /// When the loaded model, a helper or Qwen3-TTS should be freed (None: nothing loaded).
     pub fn unload_in(&self) -> Option<Duration> {
         let after = self.unload_secs();
         let m = self.model.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|l| after.saturating_sub(l.used.elapsed()));
@@ -230,7 +240,11 @@ impl Voice {
             Ok(g) => g.as_ref().map(|s| qwen::IDLE.saturating_sub(s.used.elapsed())),
             Err(_) => Some(qwen::IDLE),
         };
-        [m, p, q].into_iter().flatten().min()
+        let w = match self.whisper.try_lock() {
+            Ok(g) => g.as_ref().map(|p| after.saturating_sub(p.used.elapsed())),
+            Err(_) => Some(after),
+        };
+        [m, p, q, w].into_iter().flatten().min()
     }
 
     /// The size of Qwen3-TTS that is loaded now.
@@ -238,6 +252,15 @@ impl Voice {
         match self.qwen.try_lock() {
             Ok(g) => g.as_ref().map(|s| s.model),
             // Busy speaking or starting.
+            Err(_) => Some(""),
+        }
+    }
+
+    /// The model of Faster Whisper that is loaded now.
+    pub fn whisper_loaded(&self) -> Option<&'static str> {
+        match self.whisper.try_lock() {
+            Ok(g) => g.as_ref().map(|p| p.model),
+            // Busy listening or starting.
             Err(_) => Some(""),
         }
     }
@@ -278,7 +301,44 @@ impl Voice {
         }
     }
 
+    /// Takes Faster Whisper from `other` when this one would use the same model.
+    pub fn adopt_whisper(&self, other: &Voice) {
+        let mut g = other.whisper.lock().unwrap_or_else(|e| e.into_inner());
+        if g.as_ref().is_some_and(|p| self.stt_plan().contains(&Stt::Whisper(p.model))) {
+            *self.whisper.lock().unwrap_or_else(|e| e.into_inner()) = g.take();
+        }
+    }
+
+    /// Faster Whisper with the model `id` loaded, started when it is not.
+    pub fn whisper_ready(&self, id: &str, ev: &dyn Fn(Event)) -> Result<(), Error> {
+        let mut g = self.whisper.lock().unwrap_or_else(|e| e.into_inner());
+        if g.as_ref().is_some_and(|p| p.model == id) {
+            return Ok(());
+        }
+        // Two models never sit in memory together.
+        *g = None;
+        ev(Event::State("loading"));
+        let m = whisper::find(id).ok_or_else(|| Error::Model(format!("no Whisper model {id}")))?;
+        *g = Some(whisper::Process::start(m).map_err(Error::Model)?);
+        Ok(())
+    }
+
+    fn whisper_hear(&self, id: &str, iso: &str, samples: &[i16], stop: &AtomicBool, ev: &dyn Fn(Event)) -> Result<String, Error> {
+        self.whisper_ready(id, ev)?;
+        let mut g = self.whisper.lock().unwrap_or_else(|e| e.into_inner());
+        let r = g.as_mut().ok_or(Error::Cancelled)?.transcribe(samples, iso, stop);
+        r.map_err(|e| {
+            if e.is_empty() {
+                return Error::Cancelled;
+            }
+            // One that failed is not reused.
+            *g = None;
+            Error::Model(e)
+        })
+    }
+
     pub fn unload(&self) {
+        *self.whisper.lock().unwrap_or_else(|e| e.into_inner()) = None;
         *self.model.lock().unwrap_or_else(|e| e.into_inner()) = None;
         *self.piper.lock().unwrap_or_else(|e| e.into_inner()) = None;
         *self.qwen.lock().unwrap_or_else(|e| e.into_inner()) = None;
@@ -465,8 +525,18 @@ impl Voice {
             Err(_) => return finish(Err(Error::Microphone("the microphone did not open".into()))),
         }
 
-        // Vosk listens as the words come; a remote engine gets the utterance at the end.
+        // Vosk listens as the words come; Whisper hears what was said so far again and
+        // again, and like a remote engine gets the utterance at the end.
+        let mut partials = None;
         let mut rec = match first {
+            Stt::Whisper(m) => {
+                match self.whisper_ready(m, ev) {
+                    Ok(()) => partials = Some(Partials::new(self.whisper.clone(), lang.map_or("", |l| l.iso))),
+                    Err(e) if engines.len() > 1 => eprintln!("lite-voice: {e}; trying {}", engines[1].name()),
+                    Err(e) => return finish(Err(e)),
+                }
+                None
+            }
             Stt::Vosk(m) => match self.model(&m, true, stop, ev).and_then(|model| Recognizer::new(&model, RATE).map_err(Error::Model)) {
                 Ok(r) => Some(r),
                 Err(Error::Cancelled) => return finish(Err(Error::Cancelled)),
@@ -518,6 +588,10 @@ impl Voice {
                 utterance.extend_from_slice(&head);
             }
             utterance.extend_from_slice(&frame);
+            if let Some(p) = partials.as_mut().and_then(|p| p.follow(&utterance)).filter(|p| *p != partial_sent) {
+                partial_sent = p.clone();
+                ev(Event::Partial(p));
+            }
             if rec.is_some() {
                 pending.extend_from_slice(&frame);
             }
@@ -543,6 +617,9 @@ impl Voice {
         done.store(true, Ordering::Relaxed);
         drop(rx);
         let _ = reader.join();
+        if let Some(p) = partials {
+            p.end();
+        }
         if stop.load(Ordering::Relaxed) {
             return Err(Error::Cancelled);
         }
@@ -581,6 +658,7 @@ impl Voice {
                     Some(ep) => remote::transcribe(ep, &self.cfg.remote_stt_model, iso, samples, RATE).map_err(Error::Remote),
                     None => continue,
                 },
+                Stt::Whisper(m) => self.whisper_hear(m, iso, samples, stop, ev),
                 // Offline fallback after a remote failure: only a model already on disk.
                 Stt::Vosk(m) => {
                     let first = std::ptr::eq(e, &engines[0]);
@@ -631,7 +709,7 @@ impl Voice {
     pub fn time_words(&self, path: &std::path::Path, stop: &AtomicBool, ev: &dyn Fn(Event), word: &mut dyn FnMut(&Word)) -> Result<(), Error> {
         let model = self.stt_plan().into_iter().find_map(|e| match e {
             Stt::Vosk(m) => Some(m),
-            Stt::Remote => None,
+            _ => None,
         });
         let model = model.ok_or_else(|| Error::NoEngine(no_stt_reason(&self.cfg.language(), self.lang())))?;
         let model = self.model(&model, true, stop, ev)?;
@@ -728,7 +806,7 @@ impl Default for Voice {
 /// Why nothing can listen in `code`.
 fn no_stt_reason(code: &str, lang: Option<&Lang>) -> String {
     match lang {
-        Some(l) if l.small.is_none() && l.large.is_none() => format!("no offline model for {code}: set up a remote speech engine"),
+        Some(l) if l.small.is_none() && l.large.is_none() => format!("Vosk has no model for {code}: download one of Faster Whisper or set up a remote speech engine"),
         Some(_) if !crate::offline::BUILT => "offline engines not built in: set up a remote speech engine".into(),
         Some(_) => format!("speech to text is off or has no engine for {code}"),
         None => format!("no speech engine for {code}"),

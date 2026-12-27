@@ -207,6 +207,7 @@
   "lite.settings.voice.inUse": "Használatban: {engines}",
   "lite.settings.voice.noStt": "Ezen a nyelven még semmi sem tud figyelni: töltse le a modelljét, vagy válasszon szolgáltatást.",
   "lite.settings.voice.remoteOnly": "Ehhez a nyelvhez nincs offline modell: szolgáltatáson keresztül figyel.",
+  "lite.settings.voice.noVosk": "A Vosknak nincs modellje ehhez a nyelvhez: a Faster Whisper ismeri.",
   "lite.settings.voice.replies": "Válaszok felolvasása",
   "lite.settings.voice.replies.voice": "Kimondott kérdés után",
   "lite.settings.voice.noOffline": "Ez a lite-voice az offline motorjai nélkül készült: csak egy szolgáltatás tud figyelni.",

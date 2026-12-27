@@ -51,11 +51,34 @@ pub struct Piano {
     shown: u128,
     /// What is written on each key, by the layout in use.
     letters: Vec<(u32, String)>,
+    /// The touchpad works while the keys are played: it rests again when this goes.
+    awake: Option<Awake>,
+}
+
+/// A touchpad rests while someone types (sway's `dwt`), and playing the computer's
+/// keys is typing to it: the pointer would stand still for as long as notes are held.
+struct Awake;
+
+impl Awake {
+    /// `None`: there is no touchpad, or it never rests.
+    fn new() -> Option<Awake> {
+        let rests = lite_core::input::now().touchpad.is_some_and(|p| p.typing);
+        (rests && lite_core::sway::run_checked("input type:touchpad dwt disabled")).then_some(Awake)
+    }
+}
+
+impl Drop for Awake {
+    fn drop(&mut self) {
+        // Unless Settings turned it off in the meantime.
+        if lite_core::input::Input::load().typing != Some(false) {
+            lite_core::sway::run_checked("input type:touchpad dwt enabled");
+        }
+    }
 }
 
 impl Default for Piano {
     fn default() -> Piano {
-        Piano { open: false, low: 48, force: 0.8, sustain: false, pedal: false, held: Vec::new(), follows: false, shown: 0, letters: Vec::new() }
+        Piano { open: false, low: 48, force: 0.8, sustain: false, pedal: false, held: Vec::new(), follows: false, shown: 0, letters: Vec::new(), awake: None }
     }
 }
 
@@ -114,7 +137,17 @@ impl Studio {
         } else if self.piano.follows {
             self.arm(0, None);
         }
+        self.wake_touchpad(true);
         self.relayout(cx);
+    }
+
+    /// The touchpad stays awake while the piano is open and the window has the keyboard.
+    pub fn wake_touchpad(&mut self, focused: bool) {
+        match self.piano.open && focused {
+            true if self.piano.awake.is_none() => self.piano.awake = Awake::new(),
+            true => {}
+            false => self.piano.awake = None,
+        }
     }
 
     /// The track that is played follows the selection. Called at every layout.

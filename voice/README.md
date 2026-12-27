@@ -21,6 +21,7 @@ are in [docs/voice.md](../docs/voice.md).
 | `plan` | engine order by tier and settings |
 | `engine` | `Voice`: listen once, transcribe a file, speak; the model kept loaded and freed when idle |
 | `vosk`, `espeak` | the C APIs, linked statically (`offline` feature); `offline` has stand-ins without it; `espeak` also phonemizes for Piper |
+| `whisper` | Faster Whisper: models pinned by SHA-256, download, the helper process, the words while one speaks |
 | `piper`, `piper_voices` | Piper: voices pinned by SHA-256, download, phonemes to ids, the helper process |
 | `qwen` | Qwen3-TTS: the `tts-server` process, its requests, the guards against speech that does not end |
 | `remote` | the OpenAI-compatible requests, on a saved setup of Settings › Assistant |
@@ -56,6 +57,8 @@ lite-voice remove LANG [small|large]
 lite-voice voices [LANG]                   # Piper's voices and how they suit this machine
 lite-voice download piper VOICE            # a Piper voice (the engine too the first time)
 lite-voice remove piper VOICE
+lite-voice download whisper tiny|small   # a model of Faster Whisper (the engine too the first time)
+lite-voice remove whisper tiny|small
 ```
 
 `SPEC` is a lite-audio source or sink: `auto`, `alsa:hw:0,0`, `pipe`,

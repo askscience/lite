@@ -207,6 +207,7 @@
   "lite.settings.voice.inUse": "In úsáid: {engines}",
   "lite.settings.voice.noStt": "Ní féidir le haon rud éisteacht sa teanga seo fós: íoslódáil a samhail nó roghnaigh seirbhís.",
   "lite.settings.voice.remoteOnly": "Níl aon samhail as líne don teanga seo: éisteann sí trí sheirbhís.",
+  "lite.settings.voice.noVosk": "Níl samhail ag Vosk don teanga seo: tá sí ar eolas ag Faster Whisper.",
   "lite.settings.voice.replies": "Léigh freagraí os ard",
   "lite.settings.voice.replies.voice": "Tar éis ceist labhartha",
   "lite.settings.voice.noOffline": "Tógadh an lite-voice seo gan a innill as líne: ní féidir ach le seirbhís éisteacht.",

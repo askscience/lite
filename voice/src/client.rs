@@ -88,6 +88,16 @@ pub fn remove_voice(reply_to: &str, key: &str) {
     send_or_start(&format!("remove {reply_to} piper {key}"));
 }
 
+/// Download Faster Whisper's model `id` (and its engine the first time); progress to `reply_to`.
+pub fn download_whisper(reply_to: &str, id: &str) {
+    send_or_start(&format!("download {reply_to} whisper {id}"));
+}
+
+/// Delete Faster Whisper's model `id`.
+pub fn remove_whisper(reply_to: &str, id: &str) {
+    send_or_start(&format!("remove {reply_to} whisper {id}"));
+}
+
 /// The settings changed: read them again.
 pub fn reload() {
     send("reload");

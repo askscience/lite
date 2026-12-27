@@ -207,6 +207,7 @@
   "lite.settings.voice.inUse": "In use: {engines}",
   "lite.settings.voice.noStt": "Nothing can listen in this language yet: download its model or choose a service.",
   "lite.settings.voice.remoteOnly": "There is no offline model for this language: it listens through a service.",
+  "lite.settings.voice.noVosk": "Vosk has no model for this language: Faster Whisper knows it.",
   "lite.settings.voice.replies": "Read replies aloud",
   "lite.settings.voice.replies.voice": "After a spoken question",
   "lite.settings.voice.noOffline": "This lite-voice was built without its offline engines: only a service can listen.",

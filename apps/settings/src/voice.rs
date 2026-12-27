@@ -31,7 +31,7 @@ use lite_ui::{i18n, icon, inside, keys, Canvas, Key, Text, Weight, R};
 use lite_voice::client::{self, Reply};
 use lite_voice::config::{Config, SPEAK_REPLIES, STT, TTS};
 use lite_voice::lang;
-use lite_voice::status::{ModelRow, Status, VoiceRow};
+use lite_voice::status::{ModelRow, Status, VoiceRow, WhisperRow};
 
 use crate::cols::Cols;
 use crate::download::{self, Ctl};
@@ -83,6 +83,10 @@ pub enum VHit {
     RemoveVoice(usize),
     /// Speak with it (a downloaded voice's row).
     UseVoice(usize),
+    /// Faster Whisper's model of row `i`: download it, delete it, listen with it.
+    WhisperGet(usize),
+    WhisperDelete(usize),
+    WhisperUse(usize),
     /// Qwen3-TTS: download the chosen model, delete it, its download.
     QwenGet,
     QwenDelete,
@@ -402,6 +406,28 @@ impl Page {
                     self.save();
                 }
             }
+            VHit::WhisperGet(i) => {
+                if let Some(m) = self.whisper_rows().get(i) {
+                    client::download_whisper(ME, &m.id);
+                    self.download = Some((whisper_name(&m.id), 0));
+                    // The model downloaded is the one wanted.
+                    self.cfg.whisper_model = m.id.clone();
+                    self.save();
+                }
+            }
+            VHit::WhisperDelete(i) => {
+                if let Some(m) = self.whisper_rows().get(i) {
+                    let mut c = Confirm::new(i18n::tf("settings.models.deleteAsk", &[("model", &whisper_name(&m.id))]), i18n::t("settings.models.delete"), i18n::t("common.cancel"), true);
+                    c.layout(text, win.0, win.1);
+                    self.dialog = Some((c, "whisper".into(), m.id.clone()));
+                }
+            }
+            VHit::WhisperUse(i) => {
+                if let Some(m) = self.whisper_rows().get(i) {
+                    self.cfg.whisper_model = m.id.clone();
+                    self.save();
+                }
+            }
             VHit::Select(sel) => self.open_menu(sel, text, win),
             VHit::Download(i) => {
                 if let Some(m) = rows.get(i) {
@@ -462,6 +488,13 @@ impl Page {
         st.lang(&code).map(|l| l.voices.iter().filter(|v| v.suit != "no" || v.downloaded).cloned().collect()).unwrap_or_default()
     }
 
+    /// Faster Whisper's models this machine can run (and any on disk), for a language it knows.
+    fn whisper_rows(&self) -> Vec<WhisperRow> {
+        let Some(st) = &self.status else { return Vec::new() };
+        let knows = st.lang(&self.cfg.language()).is_some_and(|l| l.whisper);
+        st.whisper.iter().filter(|m| m.downloaded || (knows && m.suit != "no")).cloned().collect()
+    }
+
     /// Piper's voices are shown: asked for, or chosen automatically on this tier.
     fn shows_voices(&self, st: &Status) -> bool {
         st.piper && (self.cfg.tts == "piper" || (self.cfg.tts == "auto" && st.tier != "minimal"))
@@ -491,7 +524,12 @@ impl Page {
                 }
                 (v, l, cfg.language.clone())
             }
-            Sel::Stt => (STT.iter().map(|s| s.to_string()).collect(), STT.iter().map(|s| engine_label(s).to_string()).collect(), cfg.stt.clone()),
+            Sel::Stt => {
+                // Faster Whisper only where it can run (or when already chosen).
+                let whisper = self.status.as_ref().is_some_and(|s| !s.whisper.is_empty()) || cfg.stt == "whisper";
+                let t: Vec<&str> = STT.iter().copied().filter(|t| *t != "whisper" || whisper).collect();
+                (t.iter().map(|s| s.to_string()).collect(), t.iter().map(|s| engine_label(s).to_string()).collect(), cfg.stt.clone())
+            }
             Sel::Tts => {
                 // Piper only where it can run (or when already chosen).
                 let piper = self.status.as_ref().is_some_and(|s| s.piper) || cfg.tts == "piper";
@@ -597,6 +635,8 @@ impl Page {
                 if let Some((_, code, size)) = self.dialog.take() {
                     if code == "piper" {
                         client::remove_voice(ME, &size);
+                    } else if code == "whisper" {
+                        client::remove_whisper(ME, &size);
                     } else if code == "qwen" {
                         match qwen_tts::Ctx::here().delete(qwen_tts::model(&size)) {
                             Ok(n) => self.toast.show(download::freed(n), false),
@@ -676,10 +716,13 @@ impl Page {
             i18n::tf("lite.settings.voice.inUse", &[("engines", &engines(&st.stt, &st, &cfg.remote_stt_profile))])
         };
         y += hint(cv, text, x, y, w, &msg, st.stt.is_empty() && cfg.stt != "off", &mut self.lines);
-        if cfg.stt != "off" && cfg.stt != "remote" {
+        if cfg.stt == "whisper" || (cfg.stt == "auto" && st.tier != "minimal") {
+            y = self.whisper_card(cv, text, x, w, y + 6.0, &st, hover, hits);
+        }
+        if cfg.stt == "auto" || cfg.stt == "vosk" {
             y = self.models_card(cv, text, x, w, y + 6.0, &st, hover, hits);
         }
-        if cfg.stt != "off" && cfg.stt != "vosk" {
+        if cfg.stt == "auto" || cfg.stt == "remote" {
             y += GAP - 4.0;
             y = label(cv, text, x, y, w, i18n::t("settings.remote.ts.service"));
             let (_, labels, chosen) = self.options(Sel::SttSetup);
@@ -812,7 +855,12 @@ impl Page {
         let code = self.cfg.language();
         let rows = self.model_rows();
         if st.lang(&code).is_some_and(|l| l.remote_only) || rows.is_empty() {
-            return y + hint(cv, text, x, y, w, tr("remoteOnly"), false, &mut self.lines);
+            let known = !self.whisper_rows().is_empty();
+            if known && self.cfg.stt == "auto" && st.tier != "minimal" {
+                // Its models are right above.
+                return y - 6.0;
+            }
+            return y + hint(cv, text, x, y, w, tr(if known { "noVosk" } else { "remoteOnly" }), false, &mut self.lines);
         }
         let row_h = 46.0;
         let h = PAD + rows.len() as f32 * row_h + PAD - 8.0;
@@ -852,6 +900,58 @@ impl Page {
             tool_button(cv, bx, cy, ICON_BTN, glyph, if off { dim() } else { fg() }, if off { 0.0 } else { hover(hit) });
             if !off {
                 hits.push((rr, hit));
+            }
+        }
+        y + h
+    }
+
+    /// Faster Whisper's models: the one in use, download, progress, delete.
+    #[allow(clippy::too_many_arguments)]
+    fn whisper_card(&mut self, cv: &mut Canvas, text: &mut Text, x: f32, w: f32, y: f32, st: &Status, hover: &dyn Fn(VHit) -> f32, hits: &mut Vec<(R, VHit)>) -> f32 {
+        let rows = self.whisper_rows();
+        if rows.is_empty() {
+            return if self.cfg.stt == "whisper" { y + hint(cv, text, x, y, w, tr("remoteOnly"), false, &mut self.lines) } else { y - 6.0 };
+        }
+        let in_use = st.stt.first().and_then(|t| t.strip_prefix("whisper ")).unwrap_or("");
+        let row_h = 46.0;
+        let h = PAD + rows.len() as f32 * row_h + PAD - 8.0;
+        if cv.visible(x, y, w, h) {
+            fill_rrect(cv, x, y, w, h, 12.0, c("panel.tile"));
+        }
+        let tx = x + 46.0;
+        let tw = w - 46.0 - PAD - ICON_BTN - 8.0;
+        for (i, m) in rows.iter().enumerate() {
+            let ry = y + PAD + i as f32 * row_h;
+            let name = whisper_name(&m.id);
+            let downloading = self.download.as_ref().filter(|d| d.0 == name).map(|d| d.1);
+            let (lead, color) = if m.id == in_use { ("ui/check", accent()) } else { ("ui/mic", if m.downloaded { fg() } else { dim() }) };
+            icon::draw(cv, lead, x + 24.0, ry + 12.0, 18.0, color);
+            text.draw_fit(cv, &name, tx, ry + 13.0, 13.5, Weight::Medium, c("panel.label"), tw);
+            let line = match downloading {
+                Some(p) => {
+                    progress(cv, (tx, ry + 37.0, tw, 4.0), p as f32 / 100.0, false);
+                    i18n::tf("common.downloadingModel", &[("model", &name), ("percent", &p.to_string())])
+                }
+                None if m.suit == "slow" => format!("{} MB · RAM ~{} MB · {}", m.mib, m.ram_mib, tr("piperSlow")),
+                None => format!("{} MB · RAM ~{} MB", m.mib, m.ram_mib),
+            };
+            text.draw_fit(cv, &line, tx, ry + 31.0, 12.0, Weight::Regular, dim(), tw);
+            // A downloaded model's row chooses it.
+            if m.downloaded && m.id != in_use && downloading.is_none() {
+                hits.push(((x, ry - 4.0, w - PAD - ICON_BTN - 8.0, row_h - 4.0), VHit::WhisperUse(i)));
+            }
+            let (bx, cy) = (x + w - PAD - ICON_BTN / 2.0, ry + 16.0);
+            let (hit, glyph): (VHit, lite_ui::icons::IconFn) = if downloading.is_some() {
+                (VHit::Cancel, icons::close)
+            } else if m.downloaded {
+                (VHit::WhisperDelete(i), icons::trash)
+            } else {
+                (VHit::WhisperGet(i), icons::download)
+            };
+            let off = self.download.is_some() && downloading.is_none();
+            tool_button(cv, bx, cy, ICON_BTN, glyph, if off { dim() } else { fg() }, if off { 0.0 } else { hover(hit) });
+            if !off {
+                hits.push(((bx - ICON_BTN / 2.0, cy - ICON_BTN / 2.0, ICON_BTN, ICON_BTN), hit));
             }
         }
         y + h
@@ -947,12 +1047,18 @@ fn label(cv: &mut Canvas, text: &mut Text, x: f32, y: f32, w: f32, label: &str) 
     y + LABEL_H + LABEL_GAP
 }
 
+/// A model of Faster Whisper as it is called: `Whisper Tiny`.
+fn whisper_name(id: &str) -> String {
+    format!("Whisper {}", capitalized(id))
+}
+
 /// An engine of the selects: automatic, off, or by its name.
 fn engine_label(v: &str) -> &'static str {
     match v {
         "auto" => tr("auto"),
         "off" => i18n::t("settings.assistant.thinkOff"),
         "vosk" => "Vosk",
+        "whisper" => "Faster Whisper",
         "espeak" => "eSpeak NG",
         "piper" => "Piper",
         "qwen" => i18n::t("settings.voice.ttsEngine.qwen"),
@@ -966,6 +1072,8 @@ fn engines(plan: &[String], st: &Status, profile: &str) -> String {
         .map(|e| {
             if let Some(model) = e.strip_prefix("vosk ") {
                 format!("Vosk ({model})")
+            } else if let Some(model) = e.strip_prefix("whisper ") {
+                format!("Faster Whisper ({})", capitalized(model))
             } else if e.starts_with("vosk") {
                 "Vosk".to_string()
             } else if e == "espeak" {
@@ -1033,7 +1141,7 @@ mod tests {
         for k in [
             "lite.settings.voice.auto", "lite.settings.voice.always", "lite.settings.voice.never", "lite.settings.voice.inUse", "lite.settings.voice.noStt",
             "lite.settings.voice.remoteOnly", "lite.settings.voice.replies", "lite.settings.voice.replies.voice", "lite.settings.voice.noOffline",
-            "lite.settings.voice.missing", "lite.settings.voice.piperSlow", "lite.settings.voice.noPiper", "lite.settings.voice.quality.x_low",
+            "lite.settings.voice.noVosk", "lite.settings.voice.missing", "lite.settings.voice.piperSlow", "lite.settings.voice.noPiper", "lite.settings.voice.quality.x_low",
             "lite.settings.voice.quality.low", "lite.settings.voice.quality.medium", "lite.settings.voice.quality.high", "settings.section.voice", "settings.section.voice.desc", "settings.voice.language", "settings.voice.language.auto",
             "settings.voice.sttHeading", "settings.voice.ttsHeading", "settings.voice.sttEngine", "settings.voice.ttsEngine", "settings.voice.speechSpeed",
             "settings.voice.stopListening", "settings.voice.stopListeningHint", "settings.voice.seconds", "settings.voice.voice", "settings.remote.ts.service",
@@ -1062,6 +1170,18 @@ mod tests {
         assert_eq!((values, chosen), (SPEAK_REPLIES.iter().map(|s| s.to_string()).collect::<Vec<_>>(), Some(0)));
         let (_, _, chosen) = p.options(Sel::Speed);
         assert_eq!(chosen, Some(1));
+        // So is Faster Whisper; its models are for the languages it knows.
+        let whisper = |p: &Page| p.options(Sel::Stt).0.iter().any(|v| v == "whisper");
+        assert!(!whisper(&p) && p.whisper_rows().is_empty());
+        let row = |id: &str, suit: &str, downloaded| WhisperRow { id: id.into(), suit: suit.into(), downloaded, ..Default::default() };
+        let lang = |code: &str, whisper| lite_voice::status::LangRow { code: code.into(), whisper, ..Default::default() };
+        p.status = Some(Status { whisper: vec![row("tiny", "slow", false), row("small", "no", false)], languages: vec![lang("it", true), lang("ga", false)], ..Status::default() });
+        assert!(whisper(&p));
+        assert_eq!(p.whisper_rows().iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), ["tiny"]);
+        p.cfg.language = "ga".into();
+        assert!(p.whisper_rows().is_empty());
+        p.cfg.language = "it".into();
+        assert_eq!(engines(&["whisper tiny".into(), "vosk m".into()], &Status::default(), ""), "Faster Whisper (Tiny) → Vosk (m)");
         // Piper is offered only where the daemon says it can run.
         let (values, _, _) = p.options(Sel::Tts);
         assert!(!values.iter().any(|v| v == "piper"));

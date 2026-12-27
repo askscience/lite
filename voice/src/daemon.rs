@@ -19,7 +19,7 @@ use lite_audio::sink::Spec;
 use lite_hw::Tier;
 use lite_voice::client::{Reply, DAEMON};
 use lite_voice::engine::{Error, Event};
-use lite_voice::{lang, models, paths, piper, Voice};
+use lite_voice::{lang, models, paths, piper, whisper, Voice};
 
 /// The worker tells the main loop it finished (sent to our own socket), with
 /// its job's number: one that gave way to a newer job must not end that one.
@@ -118,7 +118,7 @@ impl Daemon {
             if self.voice.unload_idle() {
                 self.write_state();
             }
-            if self.job.is_none() && self.voice.loaded().is_none() && self.voice.piper_loaded().is_none() && self.voice.qwen_loaded().is_none() && self.last_request.elapsed() >= self.exit_after {
+            if self.job.is_none() && self.voice.loaded().is_none() && self.voice.piper_loaded().is_none() && self.voice.qwen_loaded().is_none() && self.voice.whisper_loaded().is_none() && self.last_request.elapsed() >= self.exit_after {
                 self.quit = true;
             }
         }
@@ -182,31 +182,55 @@ impl Daemon {
                     }
                 });
             }
-            // `download APP piper VOICE`: a Piper voice (and its engine the first time).
-            "download" if rest.split_whitespace().nth(1) == Some("piper") => {
+            // `download APP piper VOICE`, `download APP whisper MODEL`: with its engine the first time.
+            "download" if matches!(rest.split_whitespace().nth(1), Some("piper" | "whisper")) => {
                 let mut it = rest.split_whitespace();
                 let app = it.next().unwrap_or("-").to_string();
-                let key = it.nth(1).unwrap_or("").to_string();
+                let of_piper = it.next() == Some("piper");
+                let key = it.next().unwrap_or("").to_string();
                 self.start("downloading", &app, move |_v, stop, app| {
-                    let Some(pv) = piper::find(&key) else {
-                        reply(app, &Reply::Error { code: "model".into(), message: format!("no Piper voice {key}") });
-                        return;
-                    };
                     reply(app, &Reply::State("downloading".into()));
                     let mut last = 255;
-                    match piper::download(pv, stop, |done, total| {
+                    let progress = |done: u64, total: u64| {
                         let p = (done * 100 / total.max(1)) as u8;
                         if p != last {
                             last = p;
                             reply(app, &Reply::Download(p));
                         }
-                    }) {
+                    };
+                    let r = if of_piper {
+                        piper::find(&key).ok_or(format!("no Piper voice {key}")).and_then(|v| piper::download(v, stop, progress))
+                    } else {
+                        whisper::find(&key).ok_or(format!("no Whisper model {key}")).and_then(|m| whisper::download(m, stop, progress))
+                    };
+                    match r {
                         Ok(_) => reply(app, &Reply::State("idle".into())),
                         Err(e) => reply(app, &Reply::Error { code: if stop.load(Ordering::Relaxed) { "cancelled" } else { "model" }.into(), message: e }),
                     }
                 });
                 // The voice may now be the one that speaks.
                 self.reload = true;
+            }
+            "remove" if rest.split_whitespace().nth(1) == Some("whisper") => {
+                let mut it = rest.split_whitespace();
+                let app = it.next().unwrap_or("-").to_string();
+                let r = match it.nth(1).and_then(whisper::find) {
+                    _ if self.job.is_some() => Err(("busy", "a job runs".to_string())),
+                    None => Err(("model", "no such Whisper model".to_string())),
+                    Some(m) => {
+                        if self.voice.whisper_loaded() == Some(m.id) {
+                            self.voice.unload();
+                        }
+                        whisper::remove(m).map_err(|e| ("model", e.to_string()))
+                    }
+                };
+                match r {
+                    Ok(()) => {
+                        self.reload_voice();
+                        self.command(&format!("status {app}"));
+                    }
+                    Err((code, message)) => reply(&app, &Reply::Error { code: code.into(), message }),
+                }
             }
             "remove" if rest.split_whitespace().nth(1) == Some("piper") => {
                 let mut it = rest.split_whitespace();
@@ -276,10 +300,11 @@ impl Daemon {
             }
             "preload" => {
                 self.start("loading", "-", |v, stop, _| {
-                    if let Some(lite_voice::plan::Stt::Vosk(m)) = v.stt_plan().first().copied() {
-                        // Only a model already on disk: preloading never downloads.
-                        let _ = v.model(&m, false, stop, &|_| {});
-                    }
+                    let _ = match v.stt_plan().first().copied() {
+                        Some(lite_voice::plan::Stt::Vosk(m)) => v.model(&m, false, stop, &|_| {}).map(|_| ()),
+                        Some(lite_voice::plan::Stt::Whisper(m)) => v.whisper_ready(m, &|_| {}),
+                        _ => Ok(()),
+                    };
                     // Piper's helper too, when it speaks first (its voice takes seconds to load).
                     if let Err(e) = v.preload_piper() {
                         eprintln!("lite-voice: {e}");
@@ -334,6 +359,7 @@ impl Daemon {
         }
         // Piper's helper stays when it runs the voice that still speaks.
         fresh.adopt_piper(&self.voice);
+        fresh.adopt_whisper(&self.voice);
         fresh.adopt_qwen(&self.voice);
         self.voice = Arc::new(fresh);
     }
@@ -374,6 +400,7 @@ impl Daemon {
             "job": self.job.as_ref().map(|j| j.kind).unwrap_or("idle"),
             "model": v.loaded(),
             "piper": v.piper_loaded(),
+            "whisper": v.whisper_loaded(),
             "qwen": v.qwen_loaded(),
             "tier": v.tier.name(),
             "language": v.cfg.language(),

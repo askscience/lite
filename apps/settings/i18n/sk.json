@@ -207,6 +207,7 @@
   "lite.settings.voice.inUse": "Používa sa: {engines}",
   "lite.settings.voice.noStt": "V tomto jazyku zatiaľ nič nepočúva: stiahnite jeho model alebo vyberte službu.",
   "lite.settings.voice.remoteOnly": "Pre tento jazyk neexistuje offline model: počúva cez službu.",
+  "lite.settings.voice.noVosk": "Vosk nemá pre tento jazyk model: Faster Whisper ho pozná.",
   "lite.settings.voice.replies": "Čítať odpovede nahlas",
   "lite.settings.voice.replies.voice": "Po vyslovenej otázke",
   "lite.settings.voice.noOffline": "Tento lite-voice bol zostavený bez offline motorov: počúvať môže iba služba.",

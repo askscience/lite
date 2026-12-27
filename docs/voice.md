@@ -38,8 +38,8 @@ What runs where. **Done** is in this release; *next* is designed below.
 | Tier | Speech to text | Model, disk | RAM while loaded | Text to speech | RAM |
 |---|---|---|---|---|---|
 | minimal | remote when set up, then **Vosk small** | 40-140 MB | about 250 MB, freed after 60 s | remote when set up, then **eSpeak NG**; **Piper** x_low or low only when chosen ("slow on this machine") | about 3 MB; Piper about 220 MB |
-| mid | **Vosk small**, then remote | 40-140 MB | about 250 MB, freed after 5 min | **Piper** x_low to medium once a voice is downloaded, else **eSpeak NG** | 3 MB; Piper 200-300 MB, freed after 5 min |
-| strong | **Vosk large** once downloaded (an `lgraph` model, or the full one), else small; *next*: Whisper base or small (whisper.cpp, CPU) | 100 MB-2 GB; Whisper 150-490 MB | 1-6 GB; Whisper 0.4-1 GB | **Piper**, every quality, once downloaded, else **eSpeak NG** | Piper 200-400 MB |
+| mid | **Faster Whisper** once a model is downloaded, else **Vosk small**, then remote | 40-140 MB | about 250 MB, freed after 5 min | **Piper** x_low to medium once a voice is downloaded, else **eSpeak NG** | 3 MB; Piper 200-300 MB, freed after 5 min |
+| strong | **Faster Whisper** once a model is downloaded, else **Vosk large** once downloaded (an `lgraph` model, or the full one), else small | 100 MB-2 GB; Whisper 72-461 MB | 1-6 GB; Whisper 150-550 MB | **Piper**, every quality, once downloaded, else **eSpeak NG** | Piper 200-400 MB |
 | gpu | as strong; *next*: Whisper large-v3 turbo on the card | 1.6 GB | 2-3 GB of VRAM | as strong; **Qwen3-TTS** on the card when chosen; *next*: Supertonic, Kokoro | 1-4 GB of VRAM |
 
 Remote engines (any tier) are OpenAI-compatible endpoints chosen among
@@ -72,9 +72,52 @@ Settings, or `lite-voice download LANG [small|large]`), into
 | uk | small-uk-v3-small, 137 MB | uk-v3-lgraph, 325 MB |
 
 bg, da, et, fi, ga, hr, hu, lt, lv, mt, ro, sk and sl have no Vosk model:
-they listen through a remote engine, and without one Lite says "no offline
-model for <language>: set up a remote speech engine". eSpeak NG speaks all
+they listen with Faster Whisper (all but ga, Irish) or through a remote
+engine, and without either Lite says what to download or set up. eSpeak NG speaks all
 26.
+
+### Faster Whisper
+
+LiteAura's more exact ear, offered beside Vosk: OpenAI's Whisper models in the
+form of faster-whisper, run by its engine, CTranslate2.
+
+**Models.** The two LiteAura has, from Systran on Hugging Face (MIT) at a
+pinned revision, each file pinned by size and SHA-256 in
+`voice/src/whisper.rs`: Tiny (72 MB) and Small (461 MB), one for every
+language. Whisper knows all of Lite's languages but Irish. Downloaded from
+Settings › Voice (or `lite-voice download whisper tiny`) into
+`~/.local/share/lite/voice/whisper/<model>/`. On the netbook Tiny is offered
+as slow and Small is not; on a mid machine Small is offered as slow.
+
+**The engine: a helper.** faster-whisper itself is Python, and CTranslate2
+publishes no build for musl. `lite-voice-whisper` is CTranslate2 and oneDNN
+linked statically with a page of C++ (`voice/native/whisper/`), built once on
+Alpine by `voice/native/whisper.sh`: the same file on every distribution, for
+the processor, choosing SSE4.1, AVX, AVX2 or AVX-512 code when it runs. It is
+found installed by a package (`<prefix>/lib/lite/lite-voice-whisper`, or
+`LITE_VOICE_WHISPER`), else downloaded with the first model from the package
+site, pinned like Piper's, and goes with the last one. The zip is an asset of
+the release `whisper-helper-<version>`. It ends after the tier's idle time.
+
+**Words while one speaks.** Whisper hears a window of thirty seconds, not a
+stream. While the microphone records, a thread has what was said so far
+recognized again after each half second, one request at a time with a narrow
+search: the panel shows the words, and a machine that takes more than a second
+and a half for one stops asking. When the speech ends the whole of it is
+recognized once more with a wide search (five beams), and those are the words
+that count. A longer sound (a file) is cut at the quietest moment of each
+window.
+
+**What was not said.** On silence Whisper invents the credits of films. An
+answer is dropped when the model itself holds the window for no speech and is
+unsure of its words (openai/whisper's thresholds), or when it is one of the
+known credits; a model that falls into repeating itself is asked again
+without repetitions.
+
+**Choice.** `stt`: `auto` listens with Faster Whisper above the netbook once a
+model is downloaded, `whisper` asks for it on any tier, with Vosk and the
+remote engine behind it. `whisper_model` names the model; empty: the best one
+downloaded that runs well.
 
 ### Piper voices
 
@@ -279,11 +322,12 @@ of `ai.json`):
 
 | Key | Values |
 |---|---|
-| `stt` | `auto` (by tier), `vosk`, `remote`, `off` |
+| `stt` | `auto` (by tier), `whisper`, `vosk`, `remote`, `off` |
 | `tts` | `auto`, `espeak`, `piper`, `qwen`, `remote`, `off` |
 | `piper_voice` | a Piper voice (`it_IT-paola-medium`); empty: the best downloaded for the language |
 | `qwen_model`, `qwen_voice` | `0.6b`, `1.7b` (empty: the first one downloaded); a speaker (empty: `vivian`) |
 | `language` | empty: the interface language; else a code (`it`) |
+| `whisper_model` | `tiny`, `small`; empty: the best one downloaded for this machine |
 | `vosk_size` | `auto`, `small`, `large` |
 | `remote_stt_profile`, `remote_stt_model` | a saved setup's id or `chat` (the chat's own endpoint); `whisper-1` |
 | `remote_tts_profile`, `remote_tts_model`, `remote_tts_voice` | the same; `tts-1`, `alloy` |
@@ -302,8 +346,9 @@ installed binary can do. From top to bottom:
 
 - the language (Automatic, or one of the 26 by its own name) and the
   machine's line (`mid · 2 cores/4 threads AVX · 3.8 GiB · ...`);
-- speech recognition: the engine (Automatic, Vosk, OpenAI-compatible, Off)
-  with what is in use (`Vosk (vosk-model-small-it-0.22) → DeepSeek`), the
+- speech recognition: the engine (Automatic, Faster Whisper, Vosk,
+  OpenAI-compatible, Off) with what is in use (`Faster Whisper (Tiny) → Vosk
+  (vosk-model-small-it-0.22)`), Faster Whisper's models and the
   language's models this machine suits (the large one on strong and GPU
   tiers) with download (progress, cancel) and delete icon buttons, the
   service (a saved setup of Settings › Assistant, or none) and its model,
@@ -345,19 +390,8 @@ machine cannot run.
 
 ### Strong CPU: Whisper and Piper
 
-- Piper is done (above, `lite-voice-piper`). **whisper.cpp** (CPU) is too
-  large to link into every `lite-voice` and only pays off on x86-64-v3
-  machines. It comes as a helper, `lite-voice-cpu`, the way
-  `lite-voice-piper` does: a static musl binary built for x86-64-v3 by
-  the same Alpine job as the native archive, pinned by SHA-256, downloaded
-  to `~/.local/share/lite/voice/bin/` the first time the user picks
-  Whisper on a strong machine.
-- The helper serves OpenAI-compatible `/v1/audio/transcriptions` and
-  `/v1/audio/speech` on a loopback port; lite-voice starts it on demand
-  and stops it after the idle time, the way lite-ai supervises local
-  servers. lite-voice's remote engine code talks to it unchanged.
-- Models: whisper.cpp's `ggml-base` (148 MB) and `ggml-small` (488 MB, or
-  its q5 quantization), pinned like the Vosk models.
+Both are done, each a helper of its own (above, `lite-voice-whisper` and
+`lite-voice-piper`).
 
 ### GPU: a separate dynamically linked helper
 
@@ -402,6 +436,8 @@ Done:
   the first sentence and stopped when idle; Settings › Voice's voices.
 
 - Qwen3-TTS, its engine and models on demand.
+- Faster Whisper: `lite-voice-whisper` (CTranslate2, static musl), its models on
+  demand, words while one speaks.
 - Settings › Voice; voice input and spoken replies in the chat; the dock's
   gestures and dots (through the chat).
 - lite-ai's machine probe is lite-hw (`lite_ai::machine::slow`, `tier`,
@@ -414,8 +450,7 @@ Next:
    `face.gestures.press`); a press hook there could send it. Listening does
    not need it: the model loads while the microphone already records.
 2. Wake word on Vosk with a grammar (LiteAura listens for it with Vosk too).
-3. `lite-voice-cpu` (Whisper) for strong machines.
-4. Piper: stop inside a long sentence (end the helper), an
+3. Piper: stop inside a long sentence (end the helper), an
    operator-reduced ONNX Runtime build for a smaller helper, the planner
    patch offered to ONNX Runtime upstream.
-5. `lite-voice-gpu` for machines with a card.
+4. `lite-voice-gpu` for machines with a card.

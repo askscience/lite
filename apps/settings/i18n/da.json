@@ -207,6 +207,7 @@
   "lite.settings.voice.inUse": "I brug: {engines}",
   "lite.settings.voice.noStt": "Intet kan lytte på dette sprog endnu: hent dets model, eller vælg en tjeneste.",
   "lite.settings.voice.remoteOnly": "Der er ingen offline-model til dette sprog: det lytter via en tjeneste.",
+  "lite.settings.voice.noVosk": "Vosk har ingen model til dette sprog: Faster Whisper kender det.",
   "lite.settings.voice.replies": "Læs svar højt",
   "lite.settings.voice.replies.voice": "Efter et talt spørgsmål",
   "lite.settings.voice.noOffline": "Denne lite-voice er bygget uden sine offline-motorer: kun en tjeneste kan lytte.",

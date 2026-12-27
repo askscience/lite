@@ -207,6 +207,7 @@
   "lite.settings.voice.inUse": "Qed jintuża: {engines}",
   "lite.settings.voice.noStt": "Għadu ma jista' jisma' xejn f'din il-lingwa: niżżel il-mudell tagħha jew agħżel servizz.",
   "lite.settings.voice.remoteOnly": "M'hemmx mudell offline għal din il-lingwa: tisma' permezz ta' servizz.",
+  "lite.settings.voice.noVosk": "Vosk m'għandux mudell għal din il-lingwa: Faster Whisper jafha.",
   "lite.settings.voice.replies": "Aqra t-tweġibiet b'leħen għoli",
   "lite.settings.voice.replies.voice": "Wara mistoqsija mitkellma",
   "lite.settings.voice.noOffline": "Dan il-lite-voice inbena mingħajr il-magni offline tiegħu: servizz biss jista' jisma'.",

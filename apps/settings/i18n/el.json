@@ -207,6 +207,7 @@
   "lite.settings.voice.inUse": "Σε χρήση: {engines}",
   "lite.settings.voice.noStt": "Τίποτα δεν μπορεί να ακούσει σε αυτή τη γλώσσα ακόμη: κατεβάστε το μοντέλο της ή επιλέξτε μια υπηρεσία.",
   "lite.settings.voice.remoteOnly": "Δεν υπάρχει μοντέλο εκτός σύνδεσης για αυτή τη γλώσσα: ακούει μέσω μιας υπηρεσίας.",
+  "lite.settings.voice.noVosk": "Το Vosk δεν έχει μοντέλο για αυτή τη γλώσσα: το Faster Whisper τη γνωρίζει.",
   "lite.settings.voice.replies": "Ανάγνωση απαντήσεων φωναχτά",
   "lite.settings.voice.replies.voice": "Μετά από προφορική ερώτηση",
   "lite.settings.voice.noOffline": "Αυτό το lite-voice δημιουργήθηκε χωρίς τις μηχανές εκτός σύνδεσης: μόνο μια υπηρεσία μπορεί να ακούσει.",

@@ -207,6 +207,7 @@
   "lite.settings.voice.inUse": "Используется: {engines}",
   "lite.settings.voice.noStt": "На этом языке пока ничто не может слушать: скачайте его модель или выберите сервис.",
   "lite.settings.voice.remoteOnly": "Для этого языка нет офлайн-модели: распознавание идёт через сервис.",
+  "lite.settings.voice.noVosk": "У Vosk нет модели для этого языка: Faster Whisper его знает.",
   "lite.settings.voice.replies": "Читать ответы вслух",
   "lite.settings.voice.replies.voice": "После вопроса голосом",
   "lite.settings.voice.noOffline": "Этот lite-voice собран без офлайн-движков: слушать может только сервис.",

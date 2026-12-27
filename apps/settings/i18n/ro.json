@@ -207,6 +207,7 @@
   "lite.settings.voice.inUse": "În uz: {engines}",
   "lite.settings.voice.noStt": "Încă nimic nu poate asculta în această limbă: descărcați modelul ei sau alegeți un serviciu.",
   "lite.settings.voice.remoteOnly": "Nu există un model offline pentru această limbă: ascultă printr-un serviciu.",
+  "lite.settings.voice.noVosk": "Vosk nu are un model pentru această limbă: Faster Whisper o cunoaște.",
   "lite.settings.voice.replies": "Citește răspunsurile cu voce tare",
   "lite.settings.voice.replies.voice": "După o întrebare rostită",
   "lite.settings.voice.noOffline": "Acest lite-voice a fost construit fără motoarele offline: doar un serviciu poate asculta.",
