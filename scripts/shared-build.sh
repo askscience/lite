@@ -59,6 +59,12 @@ cd /work
 # What programs built now depend on in the library (before the flags below, which
 # are not for a tool that runs here).
 CARGO_TARGET_DIR=/target/abi cargo run -q --release --locked --manifest-path crates/ui-abi/Cargo.toml -- /work "$IMAGE" > /out/lib/abi
+# Compiled always as the same version (crates/ui-abi says which): Cargo puts it into the name
+# of every symbol, and a program would find none of them in a library with a newer one.
+as=$(sed -n 's/^const COMPILED_AS: &str = "\(.*\)";$/\1/p' crates/ui-abi/src/main.rs)
+[ -n "$as" ]
+sed -i "/^\[package\]/,/^version = /s/^version = .*/version = \"$as\"/" ui/Cargo.toml
+sed -i "/^name = \"lite-ui\"\$/{n;s/.*/version = \"$as\"/}" Cargo.lock
 printf '\n[lib]\ncrate-type = ["dylib"]\n' >> ui/Cargo.toml
 flags="-C prefer-dynamic -C target-feature=-crt-static -C linker=gcc -C link-self-contained=no"
 flags="$flags -C link-arg=-Wl,--dynamic-linker=/usr/lib/lite/ld-musl-x86_64.so.1 -C link-arg=-Wl,-rpath=/usr/lib/lite"

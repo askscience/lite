@@ -113,6 +113,10 @@ library that changed under an app is never installed beside it.
 | the inside of an ordinary function (same id) | `lite-ui` alone |
 | a type, a signature, a generic or inline function, a dependency (new id) | `lite-ui` and every app that uses it |
 
+Cargo puts a crate's version into the name of every symbol, so the library is always
+compiled as the same one (`COMPILED_AS` in `crates/ui-abi`), whatever `ui/Cargo.toml` says
+for the package. Raise it only together with a release of every app.
+
 The cost: no link-time optimization for these programs, and panics unwind.
 
 ## Packages

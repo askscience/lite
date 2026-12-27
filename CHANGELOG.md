@@ -59,6 +59,10 @@ of each package (`apps/<app>/store/changes.json`); the same list is on <https://
 - The Overview has the switches of Wi-Fi, Bluetooth and the assistant, the volume and its output, the screen's light, the theme, updates and sync.
 - Themes, backgrounds and icons are chosen from their pictures, and the window takes the color of the wallpaper.
 
+### Store 0.2.5
+
+- The home page scrolls more smoothly: the apps to show are looked for once, not at each frame.
+
 ### Store 0.2.4
 
 - Screenshots are sharp: the large view shows the full picture, and every picture and icon is drawn at the resolution of the screen, also scaled to 125, 150 and 200 %.

@@ -1,6 +1,18 @@
 {
   "releases": [
     {
+      "version": "0.2.5",
+      "date": "2026-12-27",
+      "changes": {
+        "en": [
+          "The home page scrolls more smoothly: the apps to show are looked for once, not at each frame."
+        ],
+        "it": [
+          "La pagina iniziale scorre più fluida: le app da mostrare vengono cercate una volta sola, non a ogni fotogramma."
+        ]
+      }
+    },
+    {
       "version": "0.2.4",
       "date": "2026-12-27",
       "changes": {

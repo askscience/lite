@@ -157,6 +157,27 @@ fn dependencies(lock: &str, root: &str) -> Result<BTreeSet<String>, String> {
     Ok(seen)
 }
 
+/// The version the library is compiled as, whatever its package says: Cargo puts it into the
+/// name of every symbol, so with each new version no program would find the library's
+/// functions. scripts/shared-build.sh sets the same. To be changed only together with a
+/// release of every program.
+const COMPILED_AS: &str = "0.1.2";
+
+/// The manifest as it is when the library is compiled.
+fn compiled(manifest: &str) -> String {
+    let mut done = false;
+    manifest
+        .split_inclusive('\n')
+        .map(|l| {
+            if !done && l.starts_with("version = ") {
+                done = true;
+                return format!("version = \"{COMPILED_AS}\"\n");
+            }
+            l.to_string()
+        })
+        .collect()
+}
+
 fn id(root: &Path, built_by: &str) -> Result<String, String> {
     let read = |p: PathBuf| std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()));
     let mut hash = Sha256::new();
@@ -178,7 +199,7 @@ fn id(root: &Path, built_by: &str) -> Result<String, String> {
         hash.update(out.join("\n"));
     }
     // Its features decide the symbols too.
-    hash.update(read(root.join("ui/Cargo.toml"))?);
+    hash.update(compiled(&read(root.join("ui/Cargo.toml"))?));
     hash.update(read(root.join("ui/features/Cargo.toml"))?);
     for d in dependencies(&read(root.join("Cargo.lock"))?, "lite-ui")? {
         hash.update(d);
