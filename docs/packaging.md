@@ -184,7 +184,7 @@ Alpine 3.24:
 | login screen | greetd, gtkgreet | greetd, gtkgreet | greetd, greetd-gtkgreet |
 | package service (store) | packagekit | PackageKit | apk-polkit-rs |
 | password prompt (store) | polkitd | polkit | polkit, polkit-elogind (and elogind running) |
-| app catalogue (store) | appstream | appstream-data | alpine-appstream-downloader (run it once) |
+| app catalogue (store) | appstream, apt-config-icons, apt-config-icons-large | appstream-data | alpine-appstream-downloader (run it once) |
 
 The apps ported from LiteAura carry their MCP server in the same binary
 (`--mcp`, [mcp.md](mcp.md)); their desktop entries carry `X-Lite-MCP=--mcp`,
@@ -352,7 +352,8 @@ its version or release.
 - **Copyright**: deb packages carry `/usr/share/doc/<package>/copyright`.
 - **Software centres**: every app's AppStream data, installed in `/usr/share/metainfo` and published in the
   repositories themselves (DEP-11 for apt, `appstream.xml.gz` for dnf), so an app shows before it is installed.
-- **Screenshots**: `apps/<x>/store/screenshots/*.png`, taken again only when the interface changes radically.
+- **Screenshots**: `apps/<x>/store/screenshots/*.png` (`.jpg` where photographs make a PNG large), taken at scale 2:
+  2560x1600, 1600x1200 and 840x1520 px. Taken again only when the interface changes radically.
 
 ## One package on its own
 

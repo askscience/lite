@@ -13,7 +13,7 @@ use lite_ui::field::search_bar;
 use lite_ui::compact::Action;
 use lite_ui::head::{self, Content, HeadAction};
 use lite_ui::media;
-use lite_ui::tiny_skia::Color;
+use lite_ui::tiny_skia::{Color, Pixmap, PixmapPaint};
 use lite_ui::tint::Tint;
 use lite_ui::top::{self, Fill, Mini};
 use lite_ui::{data, feedback, i18n, icon, icons, imageview, overlay, parts, theme, widgets, Weight, R};
@@ -75,7 +75,7 @@ fn backend_command(distro: &str) -> Option<&'static str> {
 /// What installs the AppStream catalogue, by the system's package manager.
 fn catalog_command(distro: &str) -> Option<&'static str> {
     Some(match distro {
-        "apt" => "sudo apt install appstream",
+        "apt" => "sudo apt install appstream apt-config-icons apt-config-icons-large",
         "dnf" => "sudo dnf install appstream-data",
         "zypper" => "sudo zypper refresh",
         "pacman" => "sudo pacman -S archlinux-appstream-data",
@@ -197,7 +197,7 @@ impl Store {
         let bar = self.barred;
         let title = if bar { self.page_name() } else { String::new() };
         let icon = self.about.entry.filter(|_| bar).and_then(|i| self.index.as_ref().map(|ix| ix.entries[i].icon.clone()));
-        let side = top::MINI_PX as u32;
+        let side = (top::MINI_PX * cv.scale()).round() as u32;
         let picture = icon.and_then(|src| self.images.as_mut().and_then(|im| im.get((src, side, side, 0))));
         let mini = (!title.is_empty()).then_some(Mini { picture: picture.as_deref(), title: &title });
         let fx = &self.fx;
@@ -244,7 +244,10 @@ impl Store {
         head.layout(&self.text, self.w, c);
         let shot = self.shot().filter(|_| c.kind != head::Kind::Plain).cloned();
         let made = match (&mut self.backs, shot) {
-            (Some(b), Some((src, small))) => b.head(0, &src.clone(), &head.spec(cv.scale()), || Box::new(move || crate::images::whole(&src, &small))),
+            (Some(b), Some((src, small))) => {
+                let spec = head.spec(cv.scale());
+                b.head(0, &src.clone(), &spec, || Box::new(move || crate::images::whole(&src, &small, spec.picture())))
+            }
             _ => None,
         };
         let fx = &self.fx;
@@ -454,10 +457,10 @@ impl Store {
         if !e.lite_icon.is_empty() && icon::draw(cv, &e.lite_icon, cx, cy, s, th().fg) {
             return true;
         }
-        let px = s.round() as u32;
+        let k = cv.scale();
+        let px = (s * k).round() as u32;
         let Some(pm) = self.images.as_mut().and_then(|im| im.get((e.icon.clone(), px, px, 0))) else { return false };
-        let (w, h) = (pm.width() as f32, pm.height() as f32);
-        lite_ui::canvas::blend_pixmap_px(cv, pm.as_ref().as_ref(), 0, 0, pm.width(), pm.height(), (cx - w / 2.0).round() as i32, (cy - h / 2.0).round() as i32);
+        draw_centered(cv, &pm, cx, cy);
         true
     }
 
@@ -805,13 +808,11 @@ impl Store {
                         break;
                     }
                     let r = (sx, y, sw, sh);
-                    let src = if s.thumb.is_empty() { s.url.clone() } else { s.thumb.clone() };
-                    let got = self.images.as_mut().and_then(|im| im.get((src, sw as u32, sh as u32, 15)));
+                    let dev = |v: f32| (v * cv.scale()).round() as u32;
+                    let src = if s.thumb.is_empty() || dev(sw) > THUMB_W { s.url.clone() } else { s.thumb.clone() };
+                    let got = self.images.as_mut().and_then(|im| im.get((src, dev(sw), dev(sh), dev(15.0))));
                     match got {
-                        Some(pm) => {
-                            let (pw, ph) = (pm.width() as f32, pm.height() as f32);
-                            lite_ui::canvas::blend_pixmap_px(cv, pm.as_ref().as_ref(), 0, 0, pm.width(), pm.height(), (r.0 + (sw - pw) / 2.0).round() as i32, (r.1 + (sh - ph) / 2.0).round() as i32);
-                        }
+                        Some(pm) => draw_centered(cv, &pm, r.0 + sw / 2.0, r.1 + sh / 2.0),
                         None => {
                             fill_rrect(cv, r.0, r.1, r.2, r.3, 15.0, theme::current().color("palette.soft"));
                             icon::draw(cv, "ui/image", r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, 28.0, c.muted);
@@ -920,15 +921,23 @@ impl Store {
         fill_rect(cv, 0.0, 0.0, self.w, self.h, fade(Color::BLACK, 0.55));
         let pad = if self.compact { 12.0 } else { 56.0 };
         let (bw, bh) = (self.w - 2.0 * pad, self.h - 2.0 * pad - 30.0);
-        // The full picture, at most 640 px wide on disk: drawn scaled.
-        let got = self.images.as_mut().and_then(|im| im.get((s.url.clone(), 640, 640, 0)));
+        // Made from the full picture for this window's device pixels. The small one of the
+        // catalogue only when that does not come.
+        let k = cv.scale();
+        let got = self.images.as_mut().and_then(|im| {
+            let src = if im.failed(&s.url) && !s.thumb.is_empty() { &s.thumb } else { &s.url };
+            im.large((src.clone(), (bw * k).max(1.0) as u32, (bh * k).max(1.0) as u32, 0))
+        });
         let white = Color::WHITE;
         match got {
             Some(pm) => {
-                let (pw, ph) = (pm.width() as f32, pm.height() as f32);
-                let kf = (bw / pw).min(bh / ph);
-                let dest = ((self.w - pw * kf) / 2.0, pad + (bh - ph * kf) / 2.0, pw * kf, ph * kf);
-                imageview::paint_scaled(cv, pm.as_ref().as_ref(), dest, (0.0, 0.0, self.w, self.h), imageview::Quality::Best);
+                let size = viewer_size((pm.width(), pm.height()), (bw, bh), k);
+                if ((size.0 * k).round() as u32, (size.1 * k).round() as u32) == (pm.width(), pm.height()) {
+                    draw_centered(cv, &pm, self.w / 2.0, pad + bh / 2.0);
+                } else {
+                    let dest = ((self.w - size.0) / 2.0, pad + (bh - size.1) / 2.0, size.0, size.1);
+                    imageview::paint_scaled(cv, pm.as_ref().as_ref(), dest, (0.0, 0.0, self.w, self.h), imageview::Quality::Best);
+                }
             }
             None => {
                 let a = feedback::spinner_angle(self.spin_from.elapsed());
@@ -950,5 +959,44 @@ impl Store {
         // The rest of the window does not answer while the viewer shows.
         let keep: Vec<(R, Hit)> = self.hits.iter().filter(|(_, h)| matches!(h, Hit::ViewerClose | Hit::ViewerPrev | Hit::ViewerNext)).cloned().collect();
         self.hits = keep;
+    }
+}
+
+/// A catalogue's small pictures are at least this wide where the store takes them; a shelf
+/// that needs more device pixels takes the full one.
+const THUMB_W: u32 = 600;
+
+/// Draws `pm`, made of device pixels, with its middle at (cx, cy).
+fn draw_centered(cv: &mut Canvas, pm: &Pixmap, cx: f32, cy: f32) {
+    let k = cv.scale();
+    cv.draw_device_pixmap(cx - pm.width() as f32 / k / 2.0, cy - pm.height() as f32 / k / 2.0, pm.as_ref(), &PixmapPaint::default());
+}
+
+/// The logical size the viewer shows a picture of `pm` device pixels at, in a room of `room`
+/// at scale `k`: all of the room, but no pixel of it larger than one logical pixel.
+fn viewer_size(pm: (u32, u32), room: (f32, f32), k: f32) -> (f32, f32) {
+    let (pw, ph) = (pm.0 as f32, pm.1 as f32);
+    // Made for this room: each of its pixels is one of the screen's.
+    if (room.0 * k - pw).abs() <= 1.0 && ph <= room.1 * k + 1.0 || (room.1 * k - ph).abs() <= 1.0 && pw <= room.0 * k + 1.0 {
+        return (pw / k, ph / k);
+    }
+    let f = (room.0 / pw).min(room.1 / ph).min(1.0);
+    (pw * f, ph * f)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::viewer_size;
+
+    #[test]
+    fn the_viewer_fills_its_room_and_enlarges_no_further_than_the_scale() {
+        // Made for the room, at three scales: pixel for pixel.
+        assert_eq!(viewer_size((1440, 900), (1488.0, 900.0), 1.0), (1440.0, 900.0));
+        assert_eq!(viewer_size((2816, 1760), (1488.0, 880.0), 2.0), (1408.0, 880.0));
+        assert_eq!(viewer_size((1200, 750), (800.0, 600.0), 1.5), (800.0, 500.0));
+        // A small one: its own size at scale 1, up to that many logical pixels at scale 2.
+        assert_eq!(viewer_size((420, 760), (1488.0, 900.0), 1.0), (420.0, 760.0));
+        assert_eq!(viewer_size((420, 760), (1488.0, 900.0), 2.0), (420.0, 760.0));
+        assert_eq!(viewer_size((1280, 800), (1000.0, 900.0), 2.0), (1000.0, 625.0));
     }
 }

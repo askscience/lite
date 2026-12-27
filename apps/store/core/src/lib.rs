@@ -4,6 +4,7 @@
 //!   metainfo files, read without libappstream;
 //! - [`sources`]: where each distribution keeps that data, and opening it;
 //! - [`index`]: the merged, searchable index kept on disk;
+//! - [`fetch`]: downloads, [`media`]: pictures the catalogue's server has moved;
 //! - [`backend`]: installing, removing and updating through PackageKit or
 //!   apk-polkit-rs, found at run time on the system bus, or Lite's own apps
 //!   in the user's home when neither runs;
@@ -20,6 +21,7 @@ pub mod backend;
 pub mod bus;
 pub mod fetch;
 pub mod index;
+pub mod media;
 pub mod mock;
 pub mod repo;
 pub mod sources;

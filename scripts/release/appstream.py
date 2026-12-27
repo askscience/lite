@@ -33,6 +33,7 @@ Only the standard library: it runs in the release jobs and on any build machine.
 
 import datetime
 import gzip
+import hashlib
 import json
 import re
 import shutil
@@ -169,7 +170,9 @@ def component(pkg, spec):
         x.append("    <screenshots>")
         for i, f in enumerate(shots):
             kind = ' type="default"' if i == 0 else ""
-            x.append(f'      <screenshot{kind}><image type="source">{MEDIA}/{pkg}/{escape(f.name)}</image></screenshot>')
+            size = picture_size(f)
+            sides = f' width="{size[0]}" height="{size[1]}"' if size else ""
+            x.append(f'      <screenshot{kind}><image type="source"{sides}>{MEDIA}/{pkg}/{escape(published(f))}</image></screenshot>')
         x.append("    </screenshots>")
     # An app without a glyph in the icon library shows its own drawing.
     icon = folder / f"data/{pkg}.svg"
@@ -218,9 +221,24 @@ def lang_attr(lang):
 LANG = "{http://www.w3.org/XML/1998/namespace}lang"
 
 
-def png_size(path):
-    head = path.read_bytes()[:24]
-    return (int.from_bytes(head[16:20], "big"), int.from_bytes(head[20:24], "big")) if head[1:4] == b"PNG" else None
+def published(path):
+    """A picture's address in its app's folder. It changes with the picture, so a store that
+    keeps the old one by its address fetches the new one; the plain name works as well."""
+    return f"{path.name}?v={hashlib.sha256(path.read_bytes()).hexdigest()[:8]}"
+
+
+def picture_size(path):
+    """(width, height) of a PNG or a JPEG, None for anything else."""
+    data = path.read_bytes()
+    if data[1:4] == b"PNG":
+        return int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+    at = 2
+    while data[:2] == b"\xff\xd8" and data[at:at + 1] == b"\xff":
+        kind, length = data[at + 1], int.from_bytes(data[at + 2:at + 4], "big")
+        if 0xC0 <= kind <= 0xCF and kind not in (0xC4, 0xC8, 0xCC):  # the frame's header
+            return int.from_bytes(data[at + 7:at + 9], "big"), int.from_bytes(data[at + 5:at + 7], "big")
+        at += 2 + length
+    return None
 
 
 def dep11(component_xml, files):
@@ -253,9 +271,9 @@ def dep11(component_xml, files):
         d["Icon"] = {"stock": d["Package"]}
     shots = []
     for f, name in files:
-        size = png_size(f) if name != "icon.svg" else None
+        size = picture_size(f) if name != "icon.svg" else None
         if size:
-            shots.append({"default": not shots, "source-image": {"url": f"{d['Package']}/{name}", "width": size[0], "height": size[1]}})
+            shots.append({"default": not shots, "source-image": {"url": f"{d['Package']}/{published(f)}", "width": size[0], "height": size[1]}})
     if shots:
         d["Screenshots"] = shots
     d["Releases"] = [{"version": r.get("version"),

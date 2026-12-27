@@ -39,7 +39,7 @@ Back (and Escape) walks back through the pages of each tab.
 ## Files and settings
 
 `~/.cache/lite/store/`: `index-<lang>.bin` and `details-<lang>.bin` (the
-catalogue index), `catalog/` (Lite's catalogue), `media/` (screenshots and
+catalogue index), `catalog/` (Lite's catalogue), `media2/` (screenshots and
 remote icons). Pins go to `~/.config/lite/settings.json`. The per-user backend
 installs into `~/.local/share/lite/apps/` and `~/.local/share/applications/`.
 
@@ -85,11 +85,13 @@ hand (docs/store.md shows how to run the window against them in a headless sway)
   details, operations with progress and cancel, adding Lite's repository,
   fetching Lite's catalogue.
 - `src/images.rs`: icons and screenshots, fetched and decoded on a thread,
-  cached on disk (1000 px wide at most, 60 MB) and in memory (8 MB).
+  cached on disk as sent, with a 1280 px copy of the large ones (120 MB), and in memory
+  (8 MB), four fetched at a time, asked again when the network fails;
+  `src/resample.rs`: the filter that makes them the size they are drawn.
 - `src/mcp.rs`: `lite-store --mcp`.
 - `core/` (`lite-store-core`): the D-Bus client, the PackageKit, apk-polkit-rs
   and per-user backends, the AppStream readers (XML, DEP-11), the on-disk
-  index, Lite's repository, hardware fit, and the test doubles
+  index, the pictures a distribution's server has moved, Lite's repository, hardware fit, and the test doubles
   (`lite-store-mock`).
 - `data/`: the desktop entry, the icon, `libexec/lite-store-repo` with its
   polkit action `org.lite.store.policy`, and the repository keys (links to

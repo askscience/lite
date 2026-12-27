@@ -72,7 +72,9 @@ greeter = { deb = ["greetd", "gtkgreet"], rpm = ["greetd", "gtkgreet"], apk = ["
 # with the apps' names, pictures and descriptions.
 package-service = { deb = ["packagekit"], rpm = ["PackageKit"], apk = ["apk-polkit-rs"] }
 polkit-agent = { deb = ["polkitd"], rpm = ["polkit"], apk = ["polkit", "polkit-elogind"] }
-appstream-data = { deb = ["appstream"], rpm = ["appstream-data"], apk = ["alpine-appstream-downloader"] }
+# The two apt-config-icons are a line of apt's configuration each: with them `apt update`
+# brings the icons of the catalogue too, 64 and 128 px.
+appstream-data = { deb = ["appstream", "apt-config-icons", "apt-config-icons-large"], rpm = ["appstream-data"], apk = ["alpine-appstream-downloader"] }
 
 # The C library, for a program that loads what others built for it.
 libc = { deb = ["libc6"], rpm = ["glibc"] }

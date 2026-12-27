@@ -772,6 +772,29 @@
    "es": "Tienda",
    "fr": "Store"
   },
+  "version": "0.2.4",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "Screenshots are sharp: the large view shows the full picture, and every picture and icon is drawn at the resolution of the screen, also scaled to 125, 150 and 200 %.",
+    "Icons and screenshots of the distribution's apps are back on Debian, where the server has moved them, and come much faster.",
+    "Pictures that change, or that the network failed, are fetched again."
+   ],
+   "it": [
+    "Le schermate sono nitide: la vista grande mostra l'immagine intera, e ogni immagine e icona è disegnata alla risoluzione dello schermo, anche ingrandito al 125, 150 e 200 %.",
+    "Le icone e le schermate delle app della distribuzione si vedono di nuovo su Debian, dove il server le ha spostate, e arrivano molto prima.",
+    "Le immagini che cambiano, o che la rete non ha dato, vengono riscaricate."
+   ]
+  }
+ },
+ {
+  "package": "lite-store",
+  "name": {
+   "en": "Store",
+   "it": "Store",
+   "es": "Tienda",
+   "fr": "Store"
+  },
   "version": "0.2.3",
   "date": "2026-12-27",
   "changes": {
