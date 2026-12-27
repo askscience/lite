@@ -49,9 +49,17 @@ of each package (`apps/<app>/store/changes.json`); the same list is on <https://
 
 - What plays shows on the Touch Bar too.
 
+### Session 0.2.4
+
+- The touchpad no longer stops while you type; Settings can turn that protection on again.
+
 ### Session 0.2.3
 
 - Starts the Touch Bar on the Macs that have one.
+
+### Settings 0.4.2
+
+- Voice: Faster Whisper among the engines that listen, with its Tiny and Small models to download, choose and remove.
 
 ### Settings 0.4.0
 
@@ -68,6 +76,10 @@ of each package (`apps/<app>/store/changes.json`); the same list is on <https://
 - Screenshots are sharp: the large view shows the full picture, and every picture and icon is drawn at the resolution of the screen, also scaled to 125, 150 and 200 %.
 - Icons and screenshots of the distribution's apps are back on Debian, where the server has moved them, and come much faster.
 - Pictures that change, or that the network failed, are fetched again.
+
+### Studio 0.3.3
+
+- The touchpad works while you play Studio's keyboard with the computer's keys.
 
 ### Studio 0.3.2
 

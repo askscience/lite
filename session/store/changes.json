@@ -1,6 +1,18 @@
 {
   "releases": [
     {
+      "version": "0.2.4",
+      "date": "2026-12-27",
+      "changes": {
+        "en": [
+          "The touchpad no longer stops while you type; Settings can turn that protection on again."
+        ],
+        "it": [
+          "Il touchpad non si ferma più mentre scrivi; dalle Impostazioni puoi riaccendere quella protezione."
+        ]
+      }
+    },
+    {
       "version": "0.2.3",
       "date": "2026-12-27",
       "changes": {

@@ -4522,7 +4522,7 @@ dependencies = [
 
 [[package]]
 name = "lite-settings"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "libc",
  "lite-ai",
@@ -4571,7 +4571,7 @@ dependencies = [
 
 [[package]]
 name = "lite-studio"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "libc",
  "lite-ai",
@@ -4895,7 +4895,7 @@ dependencies = [
 
 [[package]]
 name = "lite-voice"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "libc",
  "lite-ai",

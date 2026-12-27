@@ -769,6 +769,25 @@
    "es": "Sesión",
    "fr": "Session"
   },
+  "version": "0.2.4",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "The touchpad no longer stops while you type; Settings can turn that protection on again."
+   ],
+   "it": [
+    "Il touchpad non si ferma più mentre scrivi; dalle Impostazioni puoi riaccendere quella protezione."
+   ]
+  }
+ },
+ {
+  "package": "lite-session",
+  "name": {
+   "en": "Session",
+   "it": "Sessione",
+   "es": "Sesión",
+   "fr": "Session"
+  },
   "version": "0.2.3",
   "date": "2026-12-27",
   "changes": {
@@ -777,6 +796,23 @@
    ],
    "it": [
     "Avvia la Touch Bar sui Mac che ce l'hanno."
+   ]
+  }
+ },
+ {
+  "package": "lite-settings",
+  "name": {
+   "en": "Settings",
+   "it": "Impostazioni"
+  },
+  "version": "0.4.2",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "Voice: Faster Whisper among the engines that listen, with its Tiny and Small models to download, choose and remove."
+   ],
+   "it": [
+    "Voce: Faster Whisper fra i motori che ascoltano, con i modelli Tiny e Small da scaricare, scegliere e togliere."
    ]
   }
  },
@@ -876,6 +912,22 @@
    ],
    "it": [
     "Fatta per la nuova versione della libreria comune di Lite, con interruttori che i programmi di accessibilità sanno nominare."
+   ]
+  }
+ },
+ {
+  "package": "lite-studio",
+  "name": {
+   "en": "Studio"
+  },
+  "version": "0.3.3",
+  "date": "2026-12-27",
+  "changes": {
+   "en": [
+    "The touchpad works while you play Studio's keyboard with the computer's keys."
+   ],
+   "it": [
+    "Il touchpad funziona mentre suoni la tastiera di Studio con i tasti del computer."
    ]
   }
  },

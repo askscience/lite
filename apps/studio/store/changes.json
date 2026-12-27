@@ -1,6 +1,18 @@
 {
   "releases": [
     {
+      "version": "0.3.3",
+      "date": "2026-12-27",
+      "changes": {
+        "en": [
+          "The touchpad works while you play Studio's keyboard with the computer's keys."
+        ],
+        "it": [
+          "Il touchpad funziona mentre suoni la tastiera di Studio con i tasti del computer."
+        ]
+      }
+    },
+    {
       "version": "0.3.2",
       "date": "2026-12-27",
       "changes": {

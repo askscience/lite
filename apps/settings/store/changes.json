@@ -1,6 +1,18 @@
 {
   "releases": [
     {
+      "version": "0.4.2",
+      "date": "2026-12-27",
+      "changes": {
+        "en": [
+          "Voice: Faster Whisper among the engines that listen, with its Tiny and Small models to download, choose and remove."
+        ],
+        "it": [
+          "Voce: Faster Whisper fra i motori che ascoltano, con i modelli Tiny e Small da scaricare, scegliere e togliere."
+        ]
+      }
+    },
+    {
       "version": "0.4.1",
       "date": "2026-12-27",
       "changes": {
