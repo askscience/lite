@@ -6,6 +6,9 @@
 //! comes out is a [`Device`] in the file `phone.json` and nothing else: a phone is not in
 //! Sync's group and gets none of its documents or keys.
 //!
+//! Two paired devices send each other files, a connection each, and hold a *talk*: JSON
+//! messages both ways for as long as the app is on the screen.
+//!
 //! Only paired devices get past the handshake. Nothing goes over a relay: the two meet
 //! on the local network (or a private VPN).
 
@@ -41,7 +44,7 @@ pub enum Source {
     Fd(i32),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "do", rename_all = "lowercase")]
 pub enum Ask {
     /// Show a code.
@@ -52,11 +55,17 @@ pub enum Ask {
     Answer { yes: bool },
     /// Give up pairing.
     Cancel,
-    Send { to: Id, name: String, source: Source },
+    /// `tag` is 0 for a file somebody sends, else what the two agreed it is for.
+    Send { to: Id, name: String, source: Source, #[serde(default)] tag: u64 },
+    /// Keep a talk open with `to`, opened again whenever it breaks, until [`Ask::Hush`].
+    Talk { to: Id },
+    Hush,
+    /// Say `what` in the talk with `to`; nothing when there is none.
+    Say { to: Id, what: serde_json::Value },
     Forget { id: Id },
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "is", rename_all = "lowercase")]
 pub enum News {
     /// Who is paired; first when the engine is up, then at every change.
@@ -71,7 +80,12 @@ pub enum News {
     Sent { name: String },
     Unsent { name: String, why: Failure },
     /// A file arrived whole, at `path`.
-    Got { from: Id, name: String, path: PathBuf, size: u64 },
+    Got { from: Id, name: String, path: PathBuf, size: u64, tag: u64 },
+    /// A talk is open, whoever opened it.
+    Talking { with: Id },
+    Said { from: Id, what: serde_json::Value },
+    /// It ended, or could not be opened.
+    Silent { with: Id, why: Failure },
     /// The engine could not start.
     Down { why: String },
 }

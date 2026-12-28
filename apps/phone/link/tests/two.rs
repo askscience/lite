@@ -29,8 +29,12 @@ fn on(dir: &Path, name: &str, quiet: bool) -> Side {
 
 impl Side {
     fn until<T>(&self, f: impl Fn(&News) -> Option<T>) -> T {
+        let end = std::time::Instant::now() + Duration::from_secs(30);
         loop {
-            let n = self.rx.recv_timeout(Duration::from_secs(40)).expect("news");
+            let n = self.rx.recv_timeout(end.saturating_duration_since(std::time::Instant::now())).expect("news");
+            if std::env::var_os("SHOW").is_some() {
+                eprintln!("{:.120}", format!("{n:?}"));
+            }
             if let Some(t) = f(&n) {
                 return t;
             }
@@ -83,16 +87,16 @@ fn a_pair_sends_files_both_ways_and_stops_when_forgotten() {
     let src = d.path().join("photo.jpg");
     std::fs::write(&src, &big).unwrap();
     for turn in ["photo.jpg", "photo (2).jpg"] {
-        phone.e.ask(Ask::Send { to: the_pc, name: "../photo.jpg".into(), source: Source::Path(src.clone()) });
+        phone.e.ask(Ask::Send { to: the_pc, name: "../photo.jpg".into(), source: Source::Path(src.clone()), tag: 0 });
         assert_eq!(phone.sent(), Ok(()));
         let (from, path) = pc.until(|n| if let News::Got { from, path, .. } = n { Some((*from, path.clone())) } else { None });
         assert_eq!((from, path.file_name().unwrap().to_str().unwrap()), (the_phone, turn));
         assert!(std::fs::read(path).unwrap() == big);
     }
     std::fs::write(&src, b"").unwrap();
-    pc.e.ask(Ask::Send { to: the_phone, name: "empty".into(), source: Source::Path(src.clone()) });
+    pc.e.ask(Ask::Send { to: the_phone, name: "empty".into(), source: Source::Path(src.clone()), tag: 0 });
     assert_eq!(pc.sent(), Ok(()));
-    pc.e.ask(Ask::Send { to: the_phone, name: "x".into(), source: Source::Path(d.path().join("none")) });
+    pc.e.ask(Ask::Send { to: the_phone, name: "x".into(), source: Source::Path(d.path().join("none")), tag: 0 });
     assert_eq!(pc.sent(), Err(Failure::Unread));
     // Nothing half way is left behind.
     assert_eq!(std::fs::read_dir(d.path().join("pc/in")).unwrap().count(), 2);
@@ -103,12 +107,12 @@ fn a_pair_sends_files_both_ways_and_stops_when_forgotten() {
     drop(phone);
     std::thread::sleep(Duration::from_millis(500));
     let phone = side(d.path(), "phone");
-    phone.e.ask(Ask::Send { to: the_pc, name: "again".into(), source: Source::Path(src.clone()) });
+    phone.e.ask(Ask::Send { to: the_pc, name: "again".into(), source: Source::Path(src.clone()), tag: 0 });
     assert_eq!(phone.sent(), Ok(()));
 
     pc.e.ask(Ask::Forget { id: the_phone });
     pc.until(|n| matches!(n, News::Devices { devices, .. } if devices.is_empty()).then_some(()));
-    phone.e.ask(Ask::Send { to: the_pc, name: "no".into(), source: Source::Path(src) });
+    phone.e.ask(Ask::Send { to: the_pc, name: "no".into(), source: Source::Path(src), tag: 0 });
     assert!(phone.sent().is_err());
 }
 
@@ -134,7 +138,39 @@ fn they_find_each_other_where_no_call_gets_through() {
     let src = d.path().join("a.txt");
     std::fs::write(&src, b"hello").unwrap();
     for (s, to) in [(&pc, the_phone), (&phone, the_pc)] {
-        s.e.ask(Ask::Send { to, name: "a.txt".into(), source: Source::Path(src.clone()) });
+        s.e.ask(Ask::Send { to, name: "a.txt".into(), source: Source::Path(src.clone()), tag: 0 });
         assert_eq!(s.sent(), Ok(()));
     }
+}
+
+#[test]
+fn they_talk_and_the_talk_comes_back() {
+    let d = tempfile::tempdir().unwrap();
+    let (pc, phone) = (side(d.path(), "pc"), side(d.path(), "phone"));
+    let (the_phone, the_pc) = pair(&pc, &phone);
+    let heard = |s: &Side| s.until(|n| if let News::Said { what, .. } = n { Some(what["n"].as_u64().unwrap()) } else { None });
+    let open = |s: &Side| s.until(|n| matches!(n, News::Talking { .. }).then_some(()));
+    phone.e.ask(Ask::Talk { to: the_pc });
+    open(&pc);
+    open(&phone);
+    for n in 0..200u64 {
+        pc.e.ask(Ask::Say { to: the_phone, what: serde_json::json!({ "n": n, "pad": "x".repeat(5000) }) });
+        phone.e.ask(Ask::Say { to: the_pc, what: serde_json::json!({ "n": n }) });
+    }
+    for n in 0..200 {
+        assert_eq!((heard(&pc), heard(&phone)), (n, n));
+    }
+    // The computer starts again: the phone finds it by itself.
+    drop(pc);
+    phone.until(|n| matches!(n, News::Silent { .. }).then_some(()));
+    let pc = side(d.path(), "pc");
+    open(&pc);
+    phone.until(|n| matches!(n, News::Talking { .. }).then_some(()));
+    // Hushed, it stays quiet; forgotten, it ends.
+    phone.e.ask(Ask::Hush);
+    pc.until(|n| matches!(n, News::Silent { .. }).then_some(()));
+    phone.e.ask(Ask::Talk { to: the_pc });
+    open(&pc);
+    pc.e.ask(Ask::Forget { id: the_phone });
+    phone.until(|n| matches!(n, News::Silent { why: Failure::Forgotten, .. }).then_some(()));
 }

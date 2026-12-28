@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
 use std::io::{Read, Write};
 use std::net::SocketAddr;
@@ -35,7 +35,8 @@ const PIECE: usize = 256 * 1024;
 /// The first message of a connection between two paired devices.
 #[derive(Serialize, Deserialize)]
 enum Word {
-    File { name: String, size: u64 },
+    File { name: String, size: u64, tag: u64 },
+    Talk,
 }
 
 type Tell = Arc<dyn Fn(News) + Send + Sync>;
@@ -50,7 +51,11 @@ struct State {
     way: Way,
     gate: Gate,
     tell: Tell,
+    /// The open talks: how to say something in each. A newer one takes the place of the old.
+    talks: BTreeMap<Id, Mouth>,
 }
+
+type Mouth = mpsc::UnboundedSender<serde_json::Value>;
 
 impl Engine {
     /// Starts it. `file` keeps the key and the pairs, what arrives goes into `inbox`,
@@ -118,9 +123,10 @@ async fn run(file: PathBuf, inbox: PathBuf, name: String, way: Way, tell: Tell, 
     // The same port each time, so that the other one finds it where it was.
     kept.port = port_of(&ep);
     let lan = Lan::open(way.loopback).ok().filter(|_| !way.quiet).map(Rc::new);
-    let st = Rc::new(RefCell::new(State { kept, file, inbox, name, way, gate, tell }));
+    let st = Rc::new(RefCell::new(State { kept, file, inbox, name, way, gate, tell, talks: BTreeMap::new() }));
     st.borrow().changed();
 
+    let mut talk: Option<tokio::task::JoinHandle<()>> = None;
     let mut pairing: Option<(tokio::task::JoinHandle<()>, watch::Sender<Option<bool>>)> = None;
     loop {
         let heard = async {
@@ -144,10 +150,27 @@ async fn run(file: PathBuf, inbox: PathBuf, name: String, way: Way, tell: Tell, 
                         task.abort();
                     }
                 }
-                Some(Ask::Send { to, name, source }) => {
+                Some(Ask::Talk { to }) => {
+                    if let Some(t) = talk.take() {
+                        t.abort();
+                    }
+                    let (ep, st, lan) = (ep.clone(), st.clone(), lan.clone());
+                    talk = Some(tokio::task::spawn_local(async move { keep_talking(&ep, &st, lan.as_deref(), to).await }));
+                }
+                Some(Ask::Hush) => {
+                    if let Some(t) = talk.take() {
+                        t.abort();
+                    }
+                }
+                Some(Ask::Say { to, what }) => {
+                    if let Some(m) = st.borrow().talks.get(&to) {
+                        let _ = m.send(what);
+                    }
+                }
+                Some(Ask::Send { to, name, source, tag }) => {
                     let (ep, st, lan) = (ep.clone(), st.clone(), lan.clone());
                     tokio::task::spawn_local(async move {
-                        let done = give(&ep, &st, lan.as_deref(), &to, &name, source).await;
+                        let done = give(&ep, &st, lan.as_deref(), &to, &name, source, tag).await;
                         let tell = st.borrow().tell.clone();
                         tell(match done {
                             Ok(()) => News::Sent { name },
@@ -158,6 +181,8 @@ async fn run(file: PathBuf, inbox: PathBuf, name: String, way: Way, tell: Tell, 
                 Some(Ask::Forget { id }) => {
                     let mut s = st.borrow_mut();
                     s.kept.paired.retain(|p| p.device.id != id);
+                    // (A talk ends with the last way to say something in it.)
+                    s.talks.remove(&id);
                     s.changed();
                 }
             },
@@ -467,7 +492,7 @@ async fn reach(ep: &Endpoint, st: &Rc<RefCell<State>>, lan: Option<&Lan>, to: &I
     Err(Failure::Away)
 }
 
-async fn give(ep: &Endpoint, st: &Rc<RefCell<State>>, lan: Option<&Lan>, to: &Id, name: &str, source: Source) -> Result<(), Failure> {
+async fn give(ep: &Endpoint, st: &Rc<RefCell<State>>, lan: Option<&Lan>, to: &Id, name: &str, source: Source, tag: u64) -> Result<(), Failure> {
     let mut f = open(source).map_err(|_| Failure::Unread)?;
     let meta = f.metadata().map_err(|_| Failure::Unread)?;
     if !meta.is_file() {
@@ -478,7 +503,7 @@ async fn give(ep: &Endpoint, st: &Rc<RefCell<State>>, lan: Option<&Lan>, to: &Id
     let tell = st.borrow().tell.clone();
     let run = async {
         let (mut tx, mut rx) = conn.open_bi().await.map_err(|_| Failure::Lost)?;
-        send(&mut tx, &encode(&Word::File { name: name.into(), size })).await.map_err(|_| Failure::Lost)?;
+        send(&mut tx, &encode(&Word::File { name: name.into(), size, tag })).await.map_err(|_| Failure::Lost)?;
         let (mut done, mut pace) = (0u64, Pace(Instant::now()));
         let mut piece = vec![0; PIECE];
         while done < size {
@@ -527,7 +552,14 @@ async fn take(conn: &Connection, st: &Rc<RefCell<State>>) {
     };
     let run = async {
         let (mut tx, mut rx) = timeout(STILL, conn.accept_bi()).await.ok()?.ok()?;
-        let Word::File { name, size } = decode(&timeout(STILL, recv(&mut rx, WORD_MAX)).await.ok()?.ok()?).ok()?;
+        let (name, size, tag) = match decode(&timeout(STILL, recv(&mut rx, WORD_MAX)).await.ok()?.ok()?).ok()? {
+            Word::File { name, size, tag } => (name, size, tag),
+            Word::Talk => {
+                send(&mut tx, &[1]).await.ok()?;
+                converse(conn, tx, rx, st, from).await;
+                return Some(());
+            }
+        };
         let name = clean_file(&name);
         let part = Part(inbox.join(format!(".{}.part", Short(random()))));
         let kept: Result<(), ()> = async {
@@ -556,7 +588,7 @@ async fn take(conn: &Connection, st: &Rc<RefCell<State>>) {
         let _ = send(&mut tx, &[u8::from(path.is_some())]).await;
         let _ = tx.finish();
         if let Some(path) = path {
-            tell(News::Got { from, name, path, size });
+            tell(News::Got { from, name, path, size, tag });
         }
         // The other one closes when it has read the answer.
         let _ = timeout(Duration::from_secs(5), conn.closed()).await;
@@ -564,6 +596,100 @@ async fn take(conn: &Connection, st: &Rc<RefCell<State>>) {
     };
     run.await;
     conn.close(0u32.into(), b"");
+}
+
+// ---------- talks ----------
+
+/// The longest message of a talk. (Pictures travel in them, made small.)
+const SAY_MAX: usize = 8 * 1024 * 1024;
+
+/// Opens a talk, and again when it breaks, waiting longer each time it fails.
+async fn keep_talking(ep: &Endpoint, st: &Rc<RefCell<State>>, lan: Option<&Lan>, to: Id) {
+    let tell = st.borrow().tell.clone();
+    let mut wait = 1;
+    loop {
+        let open = async {
+            let conn = reach(ep, st, lan, &to).await?;
+            let start = async {
+                let (mut tx, mut rx) = conn.open_bi().await.ok()?;
+                send(&mut tx, &encode(&Word::Talk)).await.ok()?;
+                // It says yes first: who was forgotten is only told after connecting.
+                timeout(STILL, recv(&mut rx, 1)).await.ok()?.ok()?;
+                Some((tx, rx))
+            };
+            match (start.await, closed_with(&conn)) {
+                (Some((tx, rx)), _) => Ok((conn, tx, rx)),
+                (None, Some(1 | 2)) => Err(Failure::Forgotten),
+                (None, _) => Err(Failure::Lost),
+            }
+        };
+        match open.await {
+            Ok((conn, tx, rx)) => {
+                st.borrow_mut().seen(&to, &conn);
+                let from = Instant::now();
+                let end = converse(&conn, tx, rx, st, to).await;
+                if from.elapsed() > Duration::from_secs(10) {
+                    wait = 1;
+                }
+                if end == Failure::Forgotten {
+                    return;
+                }
+            }
+            Err(Failure::Forgotten) => return tell(News::Silent { with: to, why: Failure::Forgotten }),
+            Err(why) => tell(News::Silent { with: to, why }),
+        }
+        sleep(Duration::from_secs(wait)).await;
+        wait = (wait * 2).min(15);
+    }
+}
+
+/// Both sides of an open talk, until one of them is gone: why it ended.
+async fn converse(conn: &Connection, mut tx: iroh::endpoint::SendStream, mut rx: iroh::endpoint::RecvStream, st: &Rc<RefCell<State>>, with: Id) -> Failure {
+    let (mouth, mut words) = mpsc::unbounded_channel::<serde_json::Value>();
+    let tell = {
+        let mut s = st.borrow_mut();
+        s.talks.insert(with, mouth.clone());
+        s.tell.clone()
+    };
+    tell(News::Talking { with });
+    // (Two loops and not one: a message half read must not be dropped for one to say.)
+    let hear = async {
+        while let Ok(b) = recv(&mut rx, SAY_MAX).await {
+            let Ok(what) = serde_json::from_slice(&b) else { return };
+            tell(News::Said { from: with, what });
+        }
+    };
+    let mine = mouth.downgrade();
+    let say = async {
+        drop(mouth);
+        while let Some(w) = words.recv().await {
+            let b = serde_json::to_vec(&w).unwrap_or_default();
+            if b.len() <= SAY_MAX && !matches!(timeout(STILL, send(&mut tx, &b)).await, Ok(Ok(()))) {
+                return;
+            }
+        }
+    };
+    tokio::select! {
+        () = hear => {}
+        () = say => {}
+        _ = conn.closed() => {}
+    }
+    // (Before closing here too: that would take the place of the other one's reason.)
+    let why = if matches!(closed_with(conn), Some(1 | 2)) { Failure::Forgotten } else { Failure::Lost };
+    conn.close(0u32.into(), b"");
+    let mut s = st.borrow_mut();
+    // A newer talk with the same device is not this one's to end.
+    let ours = match (s.talks.get(&with), mine.upgrade()) {
+        (Some(now), Some(m)) => now.same_channel(&m),
+        (Some(_), None) => false,
+        (None, _) => true,
+    };
+    if ours {
+        s.talks.remove(&with);
+        drop(s);
+        tell(News::Silent { with, why });
+    }
+    why
 }
 
 /// A file half way, gone when nobody finishes it.

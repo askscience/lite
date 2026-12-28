@@ -34,7 +34,7 @@ fn main() {
                 if let Some(to) = first {
                     let path = PathBuf::from(path);
                     let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-                    engine.ask(Ask::Send { to, name, source: Source::Path(path) });
+                    engine.ask(Ask::Send { to, name, source: Source::Path(path), tag: 0 });
                 }
             }
             ("forget", _) => first.into_iter().for_each(|id| engine.ask(Ask::Forget { id })),
