@@ -26,6 +26,10 @@ of each package (`apps/<app>/store/changes.json`); the same list is on <https://
 - The password of an online address book only goes to its own server, encrypted.
 - Fixes from a full review of Lite's shared library: windows no longer close or hang in rare cases, and holding Space no longer answers a question by itself.
 
+### Feeds 0.3.0
+
+- What a feed names, and where a server sends on, can no longer reach this computer or the home network. The feeds you added at home go on working.
+
 ### Feeds 0.2.9
 
 - An export asked by the assistant never replaces a file.

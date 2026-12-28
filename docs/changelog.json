@@ -255,6 +255,25 @@
    "es": "Feeds",
    "fr": "Flux"
   },
+  "version": "0.3.0",
+  "date": "2026-12-28",
+  "changes": {
+   "en": [
+    "What a feed names, and where a server sends on, can no longer reach this computer or the home network. The feeds you added at home go on working."
+   ],
+   "it": [
+    "Quello che un feed indica, e dove un server rimanda, non può più raggiungere questo computer o la rete di casa. I feed di casa aggiunti da te continuano a funzionare."
+   ]
+  }
+ },
+ {
+  "package": "lite-feeds",
+  "name": {
+   "en": "Feeds",
+   "it": "Feeds",
+   "es": "Feeds",
+   "fr": "Flux"
+  },
   "version": "0.2.9",
   "date": "2026-12-28",
   "changes": {
