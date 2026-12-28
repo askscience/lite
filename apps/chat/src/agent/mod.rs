@@ -159,6 +159,8 @@ pub enum Ev {
     Models(Result<Vec<String>, String>),
     /// When the next idle MCP server is due to be stopped.
     Reap(Option<Instant>),
+    /// A phone that shows the chat.
+    Far(crate::far::Far),
 }
 
 /// The worker's side of the link to the UI.

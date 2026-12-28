@@ -161,7 +161,7 @@ fn run_turn(inp: TurnInput, pool: &SharedPool, mut react: impl FnMut(&Seen, &Han
                 continue;
             }
             Ev::Title(_, t) => Seen::Title(t),
-            Ev::Summary(..) | Ev::Models(_) | Ev::Reap(_) => continue,
+            Ev::Summary(..) | Ev::Models(_) | Ev::Reap(_) | Ev::Far(_) => continue,
         };
         react(&s, &hand);
         seen.push(s);

@@ -8,7 +8,7 @@ use std::sync::Mutex;
 use jni::objects::{GlobalRef, JByteArray, JClass, JObject, JString, JValue};
 use jni::sys::{jint, jstring};
 use jni::{JNIEnv, JavaVM};
-use lite_phone_link::{Engine, News, Way, SCHEME};
+use lite_phone_link::{way, Engine, News, SCHEME};
 
 static ENGINE: Mutex<Option<Engine>> = Mutex::new(None);
 
@@ -43,7 +43,7 @@ pub extern "system" fn Java_eu_liteaura_phone_Native_start(mut env: JNIEnv, _: J
     unsafe { iroh::dns::install_android_jni_context(vm.get_java_vm_pointer().cast(), context.as_obj().as_raw().cast()) };
     std::mem::forget(context);
     let (file, inbox, name) = (text(&mut env, &file), text(&mut env, &inbox), text(&mut env, &name));
-    *engine = Some(Engine::start(PathBuf::from(file), PathBuf::from(inbox), name, Way::default(), move |n| tell(&vm, &listener, &n)));
+    *engine = Some(Engine::start(PathBuf::from(file), PathBuf::from(inbox), name, way(), move |n| tell(&vm, &listener, &n)));
 }
 
 #[no_mangle]

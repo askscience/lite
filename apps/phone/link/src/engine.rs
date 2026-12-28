@@ -53,6 +53,8 @@ struct State {
     tell: Tell,
     /// The open talks: how to say something in each. A newer one takes the place of the old.
     talks: BTreeMap<Id, Mouth>,
+    /// The network changed: a talk that waits to try again tries now.
+    moved: Rc<tokio::sync::Notify>,
 }
 
 type Mouth = mpsc::UnboundedSender<serde_json::Value>;
@@ -123,7 +125,7 @@ async fn run(file: PathBuf, inbox: PathBuf, name: String, way: Way, tell: Tell, 
     // The same port each time, so that the other one finds it where it was.
     kept.port = port_of(&ep);
     let lan = Lan::open(way.loopback).ok().filter(|_| !way.quiet).map(Rc::new);
-    let st = Rc::new(RefCell::new(State { kept, file, inbox, name, way, gate, tell, talks: BTreeMap::new() }));
+    let st = Rc::new(RefCell::new(State { kept, file, inbox, name, way, gate, tell, talks: BTreeMap::new(), moved: Rc::default() }));
     st.borrow().changed();
 
     let mut talk: Option<tokio::task::JoinHandle<()>> = None;
@@ -176,6 +178,13 @@ async fn run(file: PathBuf, inbox: PathBuf, name: String, way: Way, tell: Tell, 
                             Ok(()) => News::Sent { name },
                             Err(why) => News::Unsent { name, why },
                         });
+                    });
+                }
+                Some(Ask::Moved) => {
+                    let (ep, moved) = (ep.clone(), st.borrow().moved.clone());
+                    tokio::task::spawn_local(async move {
+                        ep.network_change().await;
+                        moved.notify_waiters();
                     });
                 }
                 Some(Ask::Forget { id }) => {
@@ -605,7 +614,7 @@ const SAY_MAX: usize = 8 * 1024 * 1024;
 
 /// Opens a talk, and again when it breaks, waiting longer each time it fails.
 async fn keep_talking(ep: &Endpoint, st: &Rc<RefCell<State>>, lan: Option<&Lan>, to: Id) {
-    let tell = st.borrow().tell.clone();
+    let (tell, moved) = (st.borrow().tell.clone(), st.borrow().moved.clone());
     let mut wait = 1;
     loop {
         let open = async {
@@ -638,8 +647,10 @@ async fn keep_talking(ep: &Endpoint, st: &Rc<RefCell<State>>, lan: Option<&Lan>,
             Err(Failure::Forgotten) => return tell(News::Silent { with: to, why: Failure::Forgotten }),
             Err(why) => tell(News::Silent { with: to, why }),
         }
-        sleep(Duration::from_secs(wait)).await;
-        wait = (wait * 2).min(15);
+        tokio::select! {
+            () = sleep(Duration::from_secs(wait)) => wait = (wait * 2).min(15),
+            () = moved.notified() => wait = 1,
+        }
     }
 }
 

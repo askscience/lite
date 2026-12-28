@@ -312,7 +312,7 @@ pub struct ToolLook {
 }
 
 /// "PDF · Read"
-fn dotted(app: &str, what: &str) -> String {
+pub fn dotted(app: &str, what: &str) -> String {
     if what.is_empty() {
         app.to_string()
     } else {

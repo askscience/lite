@@ -19,8 +19,11 @@ fn side(dir: &Path, name: &str) -> Side {
 }
 
 fn on(dir: &Path, name: &str, quiet: bool) -> Side {
+    with(dir, name, Way { loopback: true, quiet, ..Way::default() })
+}
+
+fn with(dir: &Path, name: &str, way: Way) -> Side {
     let (tx, rx) = channel();
-    let way = Way { loopback: true, quiet, ..Way::default() };
     let e = Engine::start(dir.join(name).join("phone.json"), dir.join(name).join("in"), name.into(), way, move |n| drop(tx.send(n)));
     let s = Side { e, rx };
     s.until(|n| matches!(n, News::Devices { .. }).then_some(()));
@@ -173,4 +176,44 @@ fn they_talk_and_the_talk_comes_back() {
     open(&pc);
     pc.e.ask(Ask::Forget { id: the_phone });
     phone.until(|n| matches!(n, News::Silent { why: Failure::Forgotten, .. }).then_some(()));
+}
+
+#[test]
+fn a_relay_carries_it_when_there_is_no_other_way() {
+    let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
+    let (_map, url, _server) = rt.block_on(iroh::test_utils::run_relay_server()).unwrap();
+    let way = || Way {
+        net: lite_sync_core::config::Net::Own,
+        relay: url.to_string(),
+        certificates: Some(iroh::tls::CaTlsConfig::insecure_skip_verify()),
+        relay_only: true,
+        quiet: true,
+        ..Way::default()
+    };
+    through_it(way);
+}
+
+/// By hand (`--ignored`): it needs the internet.
+#[test]
+#[ignore]
+fn the_public_relays_carry_it() {
+    through_it(|| Way { relay_only: true, quiet: true, ..lite_phone_link::way() });
+}
+
+fn through_it(way: impl Fn() -> Way) {
+    let d = tempfile::tempdir().unwrap();
+    let (pc, phone) = (with(d.path(), "pc", way()), with(d.path(), "phone", way()));
+    let (the_phone, the_pc) = pair(&pc, &phone);
+    phone.e.ask(Ask::Talk { to: the_pc });
+    pc.until(|n| matches!(n, News::Talking { .. }).then_some(()));
+    phone.until(|n| matches!(n, News::Talking { .. }).then_some(()));
+    phone.e.ask(Ask::Moved);
+    pc.e.ask(Ask::Say { to: the_phone, what: serde_json::json!("hello") });
+    phone.until(|n| matches!(n, News::Said { what, .. } if what == "hello").then_some(()));
+    let big = d.path().join("big");
+    std::fs::write(&big, vec![7; 3_000_000]).unwrap();
+    phone.e.ask(Ask::Send { to: the_pc, name: "big".into(), source: Source::Path(big), tag: 0 });
+    let got = pc.until(|n| if let News::Got { path, .. } = n { Some(path.clone()) } else { None });
+    assert_eq!(std::fs::metadata(got).unwrap().len(), 3_000_000);
+    assert_eq!(phone.sent(), Ok(()));
 }

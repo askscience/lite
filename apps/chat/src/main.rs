@@ -20,6 +20,7 @@ mod agent;
 mod ai;
 mod attach;
 mod conf;
+mod far;
 mod files;
 mod math;
 mod md;
@@ -252,6 +253,8 @@ struct Chat {
     /// The pictures of the results.
     pictures: Option<Backdrops>,
     link: ai::Link,
+    /// The phones that show the chat.
+    far: far::Screens,
     failed: bool,
     /// The voice daemon's side: listening, speaking, the spoken question.
     voice: voice::Voice,
@@ -752,6 +755,7 @@ impl Chat {
             return;
         }
         self.follow = true;
+        self.far.changed();
         if let Some(live) = self.live.as_mut() {
             // Steering: the model reads it before its next step.
             let steer = Steer { text, files };
@@ -837,6 +841,7 @@ impl Chat {
     fn stop(&mut self, cx: &mut Cx<Self>) {
         if let Some(l) = self.live.as_mut() {
             l.stopping = true;
+            self.far.flows();
             l.cancel.cancel();
             let _ = l.ctl.send(Ctl::Stop);
             self.damage_all(cx);
@@ -928,7 +933,13 @@ impl Chat {
     }
 
     fn event(&mut self, cx: &mut Cx<Self>, ev: Ev) {
+        match &ev {
+            Ev::Step(_) | Ev::Delta(_) | Ev::LiveReset => self.far.flows(),
+            Ev::Thinking(_) | Ev::Reap(_) | Ev::Models(_) => {}
+            _ => self.far.changed(),
+        }
         match ev {
+            Ev::Far(far) => self.far_event(cx, far),
             Ev::Step(s) => {
                 if let Some(l) = self.live.as_mut() {
                     if l.step != s {
@@ -1038,6 +1049,7 @@ impl Chat {
 
     /// Rows from `from` on are new or changed.
     fn rows_changed(&mut self, cx: &mut Cx<Self>, from: usize) {
+        self.far.changed();
         self.thread.update(&self.text, &self.conv.rows, self.content_w(), &self.open, from);
         self.relayout_live(true);
         self.fit_scroll(true);
@@ -1081,10 +1093,15 @@ impl Chat {
 
     /// The user answered card `row` with button or option `i`.
     fn answer(&mut self, cx: &mut Cx<Self>, row: usize, option: bool, i: usize) {
+        let field = self.ask_field.text().to_string();
+        self.answer_with(cx, row, option, i, field);
+    }
+
+    /// [`Chat::answer`] with what was written in the card's field.
+    fn answer_with(&mut self, cx: &mut Cx<Self>, row: usize, option: bool, i: usize, field: String) {
         let Some(live) = self.live.as_ref() else { return };
         let Some((arow, id)) = live.ask.filter(|a| a.0 == row) else { return };
         let look = view::ask_look(&self.conv.rows[arow].data);
-        let field = self.ask_field.text().to_string();
         let opt_label = |i: usize| look.options.get(i).map(|o| o.0.clone()).unwrap_or_default();
         let (reply, label, ok): (Reply, String, bool) = match (look.kind.as_str(), option, i) {
             ("approval", false, 0) => (Reply::Deny, t("lite.chat.approval.denied").into(), false),
@@ -1112,6 +1129,89 @@ impl Chat {
         self.ask_focus = false;
         self.rows_changed(cx, arow);
         self.update_link();
+    }
+
+    // ---------- the chat on a phone ----------
+
+    fn far_event(&mut self, cx: &mut Cx<Self>, ev: far::Far) {
+        let (id, v) = match ev {
+            far::Far::Here(id, s) => return self.far.come(id, s),
+            far::Far::Gone(id) => return self.far.go(id),
+            far::Far::Says(id, v) => (id, v),
+        };
+        let word = |k: &str| v[k].as_str().unwrap_or("");
+        let view = self.far.view(id).map(str::to_string);
+        let here = view.as_deref() == Some(self.conv.id.as_str());
+        match word("do") {
+            "chats" => {
+                if self.live.is_none() {
+                    self.conf.reload();
+                }
+                self.load_chats();
+                self.far.forget_chats(id);
+            }
+            "open" => self.far.look(id, word("id")),
+            "ask" => {
+                let files: Vec<PathBuf> = v["files"].as_array().into_iter().flatten().filter_map(|f| f.as_str()).map(PathBuf::from).filter(|p| p.is_absolute() && p.is_file()).collect();
+                let text = word("text").trim().to_string();
+                if text.is_empty() && files.is_empty() {
+                    return;
+                }
+                if self.live.is_none() {
+                    self.conf.reload();
+                }
+                if !self.conf.ready() {
+                    return self.far.no(id, "setup");
+                }
+                let blank = view.as_deref().unwrap_or("").is_empty();
+                if !here || (blank && !self.conv.is_empty()) {
+                    // The turn that runs is not stopped for a question from far.
+                    if self.live.is_some() {
+                        return self.far.no(id, "busy");
+                    }
+                    match view.as_deref() {
+                        Some(chat) if !blank => self.open_chat(cx, chat),
+                        _ => self.new_chat(cx),
+                    }
+                    if !blank && view.as_deref() != Some(self.conv.id.as_str()) {
+                        return self.far.no(id, "gone");
+                    }
+                }
+                self.ask_with(cx, text, files);
+                self.far.look(id, &self.conv.id);
+            }
+            "stop" if here => self.stop(cx),
+            "answer" if here => self.far_answer(cx, &v),
+            // The chat at work is not deleted from far.
+            "delete" if self.live.is_some() && self.conv.id == word("id") => self.far.no(id, "busy"),
+            "delete" => self.delete_chat(cx, word("id")),
+            _ => {}
+        }
+    }
+
+    /// A card answered on a phone. (lite-phone checked that who holds it said so.)
+    fn far_answer(&mut self, cx: &mut Cx<Self>, v: &serde_json::Value) {
+        let Some((row, _)) = self.live.as_ref().and_then(|l| l.ask).filter(|a| v["ask"].as_u64() == Some(a.1)) else { return };
+        let look = view::ask_look(&self.conv.rows[row].data);
+        let i = v["i"].as_u64().unwrap_or(u64::MAX) as usize;
+        let (option, i) = match (look.kind.as_str(), v["choice"].as_str().unwrap_or("")) {
+            ("approval" | "plan", "no") => (false, 0),
+            ("approval" | "plan", "yes") => (false, 2),
+            ("plan", "changes") => (false, 1),
+            ("question" | "choice", "option") if look.options.get(i).is_some_and(|o| o.2) => (true, i),
+            ("question" | "choice", "text") if look.field => (false, 0),
+            _ => return,
+        };
+        self.answer_with(cx, row, option, i, v["text"].as_str().unwrap_or("").to_string());
+    }
+
+    fn tell_far(&mut self) {
+        if self.far.due().is_none_or(|t| t > Instant::now()) {
+            return;
+        }
+        let step = self.step_label();
+        let now = self.live.as_ref().map(|l| far::Now { step, text: &l.text, queued: l.queued.iter().map(|q| q.text.clone()).collect() });
+        self.far.tell(&self.conv, now, &self.chats.entries, &self.conf.name, self.conf.ready());
     }
 
     // ---------- chats ----------
@@ -1233,6 +1333,7 @@ impl Chat {
 
     /// Reads the list again and lays it out.
     fn load_chats(&mut self) {
+        self.far.changed();
         self.chats.entries = store::list();
         self.layout_chats();
     }
@@ -2902,6 +3003,10 @@ impl App for Chat {
                 return;
             }
         }
+        if self.reap_at.is_some_and(|t| now >= t) {
+            self.reap();
+        }
+        self.tell_far();
         if self.id.is_none() {
             return;
         }
@@ -2939,9 +3044,6 @@ impl App for Chat {
                 self.damage(cx, (r.0, r.1, 20.0, r.3));
             }
             self.last_spin = now;
-        }
-        if self.reap_at.is_some_and(|t| now >= t) {
-            self.reap();
         }
         if self.toast.expire(now) {
             let r = self.place_toast();
@@ -2992,13 +3094,14 @@ impl App for Chat {
             at.push(t);
         }
         if let Some(l) = &self.live {
-            if l.dirty {
+            if l.dirty && self.id.is_some() {
                 at.push(l.laid_at + STREAM_FRAME);
             }
             if l.ask.is_none() && self.shown() {
                 at.push(self.last_spin + SPIN_FRAME);
             }
         }
+        at.extend(self.far.due());
         at.into_iter().map(|t| t.saturating_duration_since(now)).min()
     }
 
@@ -3170,6 +3273,7 @@ fn main() {
             chooser: None,
             pictures: Backdrops::new().ok(),
             link: ai::Link::default(),
+            far: far::Screens::default(),
             failed: false,
             voice: voice::Voice::default(),
             parked: None,
@@ -3184,6 +3288,9 @@ fn main() {
             reap_at: None,
             last_spin: Instant::now(),
         };
+        if let Err(e) = far::listen(me.outbox()) {
+            eprintln!("{APP}: no phone can show the chat: {e}");
+        }
         me.update_link();
         if let Some(cmd) = start_cmd {
             me.command(cx, cmd);

@@ -18,6 +18,13 @@ mod file;
 pub use engine::{clean_file, Engine};
 pub use lite_sync_net::net::Way;
 
+/// The ways of a phone and its computer: straight to each other where they can, else
+/// through a public relay, which sees who talks and never what is said.
+pub fn way() -> Way {
+    Way { net: lite_sync_core::config::Net::Public, ..Way::default() }
+}
+
+
 use lite_sync_core::id::Id;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -63,6 +70,8 @@ pub enum Ask {
     /// Say `what` in the talk with `to`; nothing when there is none.
     Say { to: Id, what: serde_json::Value },
     Forget { id: Id },
+    /// The phone is on another network now.
+    Moved,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

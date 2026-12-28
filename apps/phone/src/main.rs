@@ -7,7 +7,7 @@ use std::io::BufRead;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use lite_phone_link::{Ask, Device, Engine, News, Source, Way};
+use lite_phone_link::{way, Ask, Device, Engine, News, Source};
 
 fn main() {
     let home = PathBuf::from(std::env::var_os("HOME").expect("HOME"));
@@ -16,7 +16,7 @@ fn main() {
     let name = std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default().trim().to_string();
     let devices = Arc::new(Mutex::new(Vec::<Device>::new()));
     let seen = devices.clone();
-    let engine = Engine::start(file, inbox, name, Way::default(), move |n| {
+    let engine = Engine::start(file, inbox, name, way(), move |n| {
         match &n {
             News::Devices { devices, .. } => *seen.lock().expect("no panic inside") = devices.clone(),
             News::Code { link, .. } => print_qr(link),
