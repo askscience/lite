@@ -8,6 +8,8 @@ Compares HEAD with where the branch left REF (default origin/master) and prints
 
   test      workspace crates to test: the changed ones and every crate that
             depends on one of them, `-p` before each name
+  test_gnu  those of them with C++ inside: Ubuntu has no C++ compiler for musl, so
+            they are tested on its own C library (their packages are built in Alpine)
   build     the ones with programs, except those that link the distribution's
             libraries (PER_DISTRO in scripts/package.sh)
   shared    of `build`, those on the shared lite-ui (scripts/shared-build.sh), by name
@@ -114,12 +116,17 @@ def main() -> None:
     if again:
         changed = set()
     skip = per_distro()
+    # The crates that compile C++ and those that link one of them (the browser is tested without its own).
+    cxx = {n for n, p in pkgs.items() if n not in skip and (f := ROOT / p["dir"] / "build.rs").is_file() and ".cpp(true)" in f.read_text()}
+    while more := {n for n, p in pkgs.items() if n not in cxx and p["deps"] & cxx}:
+        cxx |= more
     build = sorted(n for n in changed if pkgs[n]["bin"] and n not in skip)
     on_ui = set(run("python3", "scripts/ui-features.py", "--list").split())
     touched = lambda *prefixes: any(f.startswith(prefixes) for f in pushed)
     flag = lambda b: "true" if b else "false"
     out = {
-        "test": " ".join(f"-p {n}" for n in sorted(changed)),
+        "test": " ".join(f"-p {n}" for n in sorted(changed - cxx)),
+        "test_gnu": " ".join(f"-p {n}" for n in sorted(changed & cxx)),
         "build": " ".join(f"-p {n}" for n in build),
         "shared": " ".join(n for n in build if n in on_ui),
         "static": " ".join(f"-p {n}" for n in build if n not in on_ui),

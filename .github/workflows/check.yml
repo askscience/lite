@@ -25,6 +25,7 @@ jobs:
     timeout-minutes: 10
     outputs:
       test: ${{ steps.pick.outputs.test }}
+      test_gnu: ${{ steps.pick.outputs.test_gnu }}
       build: ${{ steps.pick.outputs.build }}
       shared: ${{ steps.pick.outputs.shared }}
       static: ${{ steps.pick.outputs.static }}
@@ -145,7 +146,7 @@ jobs:
   # release, but without its whole-program step, which takes most of a release's time.
   rust:
     needs: changed
-    if: needs.changed.outputs.test != ''
+    if: needs.changed.outputs.test != '' || needs.changed.outputs.test_gnu != ''
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
@@ -163,6 +164,7 @@ jobs:
       LITE_BROWSER_NO_QT: "1"
       LITE_AUDIO: "null"
       TEST: ${{ needs.changed.outputs.test }}
+      TEST_GNU: ${{ needs.changed.outputs.test_gnu }}
       BUILD: ${{ needs.changed.outputs.build }}
       VOICE: ${{ needs.changed.outputs.voice }}
     steps:
@@ -248,8 +250,12 @@ jobs:
       - name: Test
         run: |
           set -eu
+          failed=
           # shellcheck disable=SC2086
-          cargo test --release --no-fail-fast $TEST
+          if [ -n "$TEST" ]; then cargo test --release --no-fail-fast $TEST || failed=1; fi
+          # shellcheck disable=SC2086
+          if [ -n "$TEST_GNU" ]; then cargo test --release --no-fail-fast --target x86_64-unknown-linux-gnu $TEST_GNU || failed=1; fi
+          [ -z "$failed" ]
 
   # Files that Word, Calc and Impress wrote, read by LibreOffice and by Office's own
   # schemas (scripts/office-readers.py): with [readers] in the message, or with

@@ -115,6 +115,8 @@ Rules the existing panels keep:
 A branch called `work/<topic>` is built and tested on GitHub at every push
 (`.github/workflows/check.yml`); nothing is published. `scripts/ci-changed.py`
 compares it with where it left master and picks:
+Crates with C++ inside (`lite-mail-page` and what uses it) are tested on glibc: the check's
+Ubuntu has no C++ compiler for musl. Their packages are built in Alpine like the others.
 
 - the crates with changed files, new crates included, and every crate that
   depends on one of them: their programs are built (static, for any x86-64
