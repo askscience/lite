@@ -139,7 +139,7 @@ pub fn sel_bar(me: &mut Pdf) -> Option<(R, Vec<(R, SelAct)>)> {
     let acts = [SelAct::Highlight, SelAct::Underline, SelAct::Strike, SelAct::Comment, SelAct::Link, SelAct::Copy];
     let bw = acts.len() as f32 * (BTN + 2.0) + 10.0;
     let v = me.view.view();
-    let x = (r.0 + r.2 / 2.0 - bw / 2.0).clamp(v.0 + 4.0, (v.0 + v.2 - bw - 4.0).max(v.0));
+    let x = (r.0 + r.2 / 2.0 - bw / 2.0).clamp(v.0 + 4.0, (v.0 + v.2 - bw - 4.0).max(v.0 + 4.0));
     let above = r.1 - BTN - 16.0;
     let y = if above >= v.1 + 4.0 { above } else { (r.1 + r.3 + 8.0).min(v.1 + v.3 - BTN - 12.0) };
     let bar = (x.round(), y.round(), bw, BTN + 8.0);

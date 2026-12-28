@@ -821,7 +821,9 @@ pub fn trim_start(c: &mut ArrangementClip, before: &ArrangementClip, delta: f64,
     let spb = 60.0 / before.audio.as_ref().map_or(bpm, |a| a.tempo(bpm));
     let dur = clip_beats(before, bpm, files);
     let off = before.audio.as_ref().map_or(before.offset_beats, |a| a.offset / spb);
-    let delta = delta.clamp((-before.start).max(-off), dur - 0.25);
+    // One shorter than a quarter of a beat only grows.
+    let least = (-before.start).max(-off);
+    let delta = delta.clamp(least, (dur - 0.25).max(least));
     c.start = before.start + delta;
     c.length_beats = Some(dur - delta);
     match &mut c.audio {
@@ -1104,6 +1106,17 @@ impl Launcher {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_clip_shorter_than_a_step_can_be_trimmed() {
+        let files = super::Durations::new();
+        let mut a = super::blank("t");
+        super::add_track(&mut a, "Lead", super::lead_pattern());
+        a.clips[0].length_beats = Some(0.1);
+        let before = a.clips[0].clone();
+        super::trim_start(&mut a.clips[0], &before, 1.0, 120.0, &files);
+        assert_eq!((a.clips[0].start, a.clips[0].length_beats), (before.start, Some(0.1)));
+    }
+
     #[test]
     fn a_new_clip_has_the_tracks_instrument() {
         let files = super::Durations::new();

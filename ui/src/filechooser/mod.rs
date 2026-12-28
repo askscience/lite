@@ -1433,7 +1433,7 @@ impl FileChooser {
             let pw = (inner.2 * 0.45).round();
             ((inner.0, inner.1, pw, inner.3), (inner.0 + pw + 12.0, inner.1 + inner.3 / 2.0 - 14.0, inner.2 - pw - 12.0))
         } else {
-            let ph = (inner.3 - 52.0).clamp(0.0, inner.2 * 1.25);
+            let ph = (inner.3 - 52.0).clamp(0.0, (inner.2 * 1.25).max(0.0));
             ((inner.0, inner.1, inner.2, ph), (inner.0, inner.1 + ph + 10.0, inner.2))
         };
         let scale = cv.scale();

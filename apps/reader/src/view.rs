@@ -644,7 +644,7 @@ impl Reader {
         let n = COLORS.len();
         let bw = n as f32 * 28.0 + 3.0 * (BTN + 2.0) + 24.0;
         let a_ = g.area;
-        let x = (first.0 - 12.0).clamp(a_.0 + 4.0, (a_.0 + a_.2 - bw - 4.0).max(a_.0));
+        let x = (first.0 - 12.0).clamp(a_.0 + 4.0, (a_.0 + a_.2 - bw - 4.0).max(a_.0 + 4.0));
         let above = first.1 - BTN - 18.0;
         let y = if above >= a_.1 + 2.0 { above } else { (first.1 + 30.0).min(a_.1 + a_.3 - BTN - 10.0) };
         let bar = (x.round(), y.round(), bw, BTN + 8.0);

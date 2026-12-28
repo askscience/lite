@@ -745,8 +745,8 @@ pub fn layout_with(doc: &Doc, o: &Opts, m: &impl Metrics) -> Layout {
                     y += top;
                 }
                 let qx = p.quote as f32 * QUOTE;
-                let ix = (qx + p.left * base + if p.marker.is_some() { INDENT } else { 0.0 }).clamp(0.0, maxw * 0.5);
-                let avail = (maxw - ix - (p.right * base).clamp(0.0, maxw * 0.3)).max(40.0);
+                let ix = (qx + p.left * base + if p.marker.is_some() { INDENT } else { 0.0 }).clamp(0.0, (maxw * 0.5).max(0.0));
+                let avail = (maxw - ix - (p.right * base).clamp(0.0, (maxw * 0.3).max(0.0))).max(40.0);
                 let first = (p.indent * base).clamp(-ix, avail * 0.5);
                 let items: Vec<Item<'_>> = p.runs.iter().map(|r| Item { text: &r.text, style: r.style, look: r.look, off: r.off }).collect();
                 let lines = flow(&items, ix, first, avail, base, fam, m);

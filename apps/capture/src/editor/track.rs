@@ -876,7 +876,7 @@ impl Editor {
     fn paint_band(&self, cv: &mut Canvas) {
         let Some(plan) = &self.player.plan else { return };
         let th = theme::current();
-        let (green, busy, failed, idle) = (rgba(0x3f, 0xb9, 0x50, 1.0), th.color("palette.warning"), th.color("palette.danger"), fade(th.color("palette.text"), 0.18));
+        let (green, busy, failed, idle) = (rgba(0x3f, 0xb9, 0x50, 1.0), crate::warn(), th.color("palette.danger"), fade(th.color("palette.text"), 0.18));
         let y = self.lay.ruler.1 + self.lay.ruler.3 - 3.0;
         for v in &plan.video {
             let c = match v.state {

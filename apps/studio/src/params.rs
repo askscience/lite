@@ -145,7 +145,7 @@ impl Studio {
     pub fn eq_dots(&self, s: Slot, r: lite_ui::R) -> [(f32, f32); EQ_BANDS] {
         EQ_KEYS.map(|(f, g, _)| {
             let x = r.0 + r.2 * lite_studio_core::scope::place_of(self.eq_value(s, f)) as f32;
-            (x.clamp(r.0 + 8.0, r.0 + r.2 - 8.0), crate::paint::curve_y(r, if g.is_empty() { 0.0 } else { self.eq_value(s, g) }))
+            (x.clamp(r.0 + 8.0, (r.0 + r.2 - 8.0).max(r.0 + 8.0)), crate::paint::curve_y(r, if g.is_empty() { 0.0 } else { self.eq_value(s, g) }))
         })
     }
 

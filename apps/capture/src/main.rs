@@ -92,6 +92,11 @@ use prefs::{Prefs, QUALITIES, SHAPES};
 use wake::Wake;
 
 pub const APP: &str = "lite-capture";
+/// What asks for attention: amber on every theme.
+fn warn() -> lite_ui::tiny_skia::Color {
+    lite_ui::rgba(0xe2, 0xa3, 0x36, 1.0)
+}
+
 /// The app's own tint; the library takes that of its newest recording.
 const OWN: Tint = Tint::new(345.0, 0.05);
 const VIEWS: [Hit; 3] = [Hit::ViewRecord, Hit::ViewLibrary, Hit::ViewEdit];
@@ -1562,7 +1567,7 @@ impl Capturer {
             return;
         }
         let th = theme::current();
-        let warn = th.color("palette.warning");
+        let warn = crate::warn();
         fill_rrect(cv, n.0, n.1, n.2, n.3, 12.0, fade(warn, 0.14));
         icon::draw(cv, "ui/warning", n.0 + 18.0, n.1 + 15.0, 16.0, warn);
         let Some(msg) = self.note() else { return };

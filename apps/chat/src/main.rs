@@ -2129,7 +2129,7 @@ impl Chat {
                 }
                 let lines = view::wrap(&self.text, q, view::SIZE, w * 0.82 - 2.0 * BUBBLE.0);
                 let widest = lines.iter().map(|&(s, e)| self.text.width(q[s..e].trim_end(), view::SIZE, Weight::Regular)).fold(0.0f32, f32::max);
-                let bw = (widest + 2.0 * BUBBLE.0).ceil().clamp(44.0, w * 0.82);
+                let bw = (widest + 2.0 * BUBBLE.0).ceil().clamp(44.0, (w * 0.82).max(44.0));
                 let bh = lines.len() as f32 * line + 2.0 * BUBBLE.1;
                 chat::bubble(cv, (x + w - bw, y, bw, bh), lite_ui::color::fade(c("chat.user_bubble"), 0.75));
                 let mut ly = y + BUBBLE.1;

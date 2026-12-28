@@ -885,7 +885,7 @@ impl Thread {
                     let lines = wrap(text, &r.text, SIZE, maxw);
                     let widest = lines.iter().map(|&(a, b)| text.width(r.text[a..b].trim_end(), SIZE, Weight::Regular)).fold(0.0f32, f32::max);
                     let files = Files::message(&attach::paths(&r.data), w * USER_SHARE, true);
-                    let bw = if r.text.is_empty() && !files.is_empty() { 0.0 } else { (widest + 2.0 * BUBBLE.0).ceil().clamp(44.0, w * USER_SHARE) };
+                    let bw = if r.text.is_empty() && !files.is_empty() { 0.0 } else { (widest + 2.0 * BUBBLE.0).ceil().clamp(44.0, (w * USER_SHARE).max(44.0)) };
                     Body::User { lines, w: bw, files }
                 }
                 Kind::Assistant => Body::Answer { md: md_layout(text, &r.text, w), stopped: r.stopped },

@@ -526,6 +526,9 @@ impl Way {
         self.0.last().map_or(0.0, |l| l.2)
     }
     fn at(&self, s: f32) -> (f32, f32) {
+        if self.0.len() < 2 {
+            return self.0.first().map_or((0.0, 0.0), |p| (p.0, p.1));
+        }
         let i = self.0.partition_point(|p| p.2 < s).clamp(1, self.0.len() - 1);
         let (a, b) = (self.0[i - 1], self.0[i]);
         let k = if b.2 > a.2 { ((s - a.2) / (b.2 - a.2)).clamp(0.0, 1.0) } else { 0.0 };

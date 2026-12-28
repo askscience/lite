@@ -1992,7 +1992,7 @@ impl Notes {
                 let (cols, size, gap) = (5usize, 28.0, 8.0);
                 let pw = cols as f32 * size + (cols - 1) as f32 * gap + 24.0;
                 let ph = 2.0 * size + gap + 24.0;
-                let x = (anchor.0 + anchor.2 - pw).clamp(8.0, self.w - pw - 8.0).round();
+                let x = (anchor.0 + anchor.2 - pw).clamp(8.0, (self.w - pw - 8.0).max(8.0)).round();
                 let r = (x, anchor.1 + anchor.3 + 4.0, pw, ph);
                 widgets::card(cv, r, 14.0, c("control.menu"));
                 let cur = cur.as_ref().map_or("", |n| n.color.as_str());
