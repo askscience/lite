@@ -31,8 +31,9 @@ use wayland_protocols_wlr::data_control::v1::client::{
 };
 
 const MIMES: [&str; 5] = ["text/plain;charset=utf-8", "UTF8_STRING", "text/plain", "TEXT", "STRING"];
-/// Largest text taken from the clipboard.
-const MAX_PASTE: usize = 2 << 20;
+/// Largest text taken from the clipboard. A larger one is not pasted at all: a part of it
+/// would pass for the whole.
+const MAX_PASTE: usize = 64 << 20;
 
 #[derive(Default)]
 struct State {
@@ -123,7 +124,7 @@ impl Clipboard {
     /// The paste pipe is readable: the text once it is all read.
     pub fn paste_ready(&mut self) -> Option<String> {
         let (r, buf) = self.paste.as_mut()?;
-        let mut chunk = [0u8; 8192];
+        let mut chunk = [0u8; 65536];
         // Readable: one read does not block.
         let done = match r.read(&mut chunk) {
             Ok(0) | Err(_) => true,
@@ -136,6 +137,9 @@ impl Clipboard {
             return None;
         }
         let (_, buf) = self.paste.take()?;
+        if buf.len() > MAX_PASTE {
+            return None;
+        }
         Some(String::from_utf8_lossy(&buf).replace("\r\n", "\n"))
     }
 }
@@ -195,7 +199,19 @@ impl Dispatch<ZwlrDataControlSourceV1, ()> for State {
         match event {
             zwlr_data_control_source_v1::Event::Send { fd, .. } => {
                 if let Some((_, text)) = st.source.as_ref().filter(|(s, _)| s == src) {
-                    let _ = std::fs::File::from(fd).write_all(text.as_bytes());
+                    // Some programs give a pipe that does not wait: the text would arrive cut.
+                    if let Ok(f) = rustix::fs::fcntl_getfl(&fd) {
+                        let _ = rustix::fs::fcntl_setfl(&fd, f - rustix::fs::OFlags::NONBLOCK);
+                    }
+                    let mut to = std::fs::File::from(fd);
+                    // What does not fit in the pipe waits for the other program, on a thread:
+                    // one that hangs must not hang this one.
+                    if text.len() <= 4096 {
+                        let _ = to.write_all(text.as_bytes());
+                    } else {
+                        let text = text.clone();
+                        std::thread::spawn(move || to.write_all(text.as_bytes()));
+                    }
                 }
             }
             zwlr_data_control_source_v1::Event::Cancelled => {

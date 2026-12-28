@@ -181,7 +181,7 @@ impl Turn<'_> {
                 kind: AskKind::Approval,
                 title: String::new(),
                 text,
-                code: super::clip(&code, 600),
+                code: super::ends(&code, super::CODE_CAP),
                 app: i18n::t("chat.generatedImage").to_string(),
                 icon: "ui/image".into(),
                 steps: Vec::new(),

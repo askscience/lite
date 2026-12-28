@@ -632,7 +632,13 @@ fn opml(c: &Ctx, p: &Value) -> Result<Value, ToolError> {
             if let Some(dir) = path.parent() {
                 std::fs::create_dir_all(dir).map_err(|e| ToolError::new(e.to_string()))?;
             }
-            std::fs::write(&path, text).map_err(|e| ToolError::new(format!("{}: {e}", path.display())))?;
+            // Only OPML files, and never over one that is there: the path may come
+            // from a text the assistant read.
+            let mut path = path;
+            if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("opml") || e.eq_ignore_ascii_case("xml")) {
+                path.as_mut_os_string().push(".opml");
+            }
+            let path = lite_mcp::write_new(&path, text.as_bytes()).map_err(|e| ToolError::new(format!("{}: {e}", path.display())))?;
             Ok(json!({ "op": "export", "path": path.to_string_lossy() }))
         }
         other => Err(ToolError::new(format!("unknown op '{other}' (import or export)"))),

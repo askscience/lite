@@ -77,6 +77,10 @@ impl FontFile {
         for g in glyphs {
             let Some(o) = self.font.outline_glyph(g) else { continue };
             let b = o.px_bounds();
+            // A broken font: its signs would ask for all the memory.
+            if !(b.width() <= 8000.0 && b.height() <= 8000.0) {
+                continue;
+            }
             let (bx, by) = (b.min.x as i32, b.min.y as i32);
             o.draw(|gx, gy, a| {
                 let (px, py) = (bx + gx as i32, by + gy as i32);

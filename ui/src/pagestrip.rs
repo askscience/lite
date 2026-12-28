@@ -58,6 +58,10 @@ impl PageStrip {
 
     /// The pages' sizes and labels (`labels` may be empty: the page numbers).
     pub fn set_pages(&mut self, sizes: Vec<(f32, f32)>, labels: Vec<String>) {
+        // A page came or went under a drag: the page it holds is no longer the same one.
+        if sizes.len() != self.sizes.len() {
+            self.drag = None;
+        }
         self.sizes = sizes;
         self.labels = labels;
         self.layout();
@@ -311,5 +315,15 @@ mod tests {
         s.begin_drag(4);
         s.drag_to(70.0, 2.0);
         assert_eq!(s.end_drag(), Some((4, 0)));
+    }
+
+    #[test]
+    fn a_drag_ends_when_its_page_may_be_gone() {
+        let mut s = strip(3);
+        s.drag = Some(Drag { from: 2, to: 1, moved: true });
+        s.set_pages(vec![(612.0, 792.0); 3], Vec::new());
+        assert!(s.drag.is_some(), "the same pages, drawn again");
+        s.set_pages(vec![(612.0, 792.0); 2], Vec::new());
+        assert!(s.drag.is_none());
     }
 }

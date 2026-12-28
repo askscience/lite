@@ -408,7 +408,7 @@ pub fn sound(cv: &mut Canvas, r: R, min: &[i8], max: &[i8], a: f64, b: f64, gain
     // On a grid of its own, so that a part painted again fits the rest.
     let mut x = r.0 + ((x0 - r.0) / 2.0).floor() * 2.0;
     while x < x1 {
-        let i = (a + (x - r.0) as f64 * per).max(0.0) as usize;
+        let i = ((a + (x - r.0) as f64 * per).max(0.0) as usize).min(n);
         let j = ((a + (x - r.0 + 2.0) as f64 * per).ceil().max(0.0) as usize).clamp(i, n);
         let v = (i.min(n)..j.max(i + 1).min(n)).map(|k| (max[k] as i32).max(-(min[k] as i32))).max().unwrap_or(0);
         let h = (v as f32 / 127.0 * gain).clamp(0.0, 1.0) * r.3;
@@ -482,5 +482,15 @@ mod tests {
         assert_eq!(edge_at((100.0, 0.0, 9.0, 40.0), 104.5), None);
         assert_eq!(snap_to(4.9, &[0.0, 5.0, 4.0], 0.2), 5.0);
         assert_eq!(snap_to(4.5, &[0.0, 5.0], 0.2), 4.5);
+    }
+
+    #[test]
+    fn a_sound_shorter_than_its_clip() {
+        let mut pm = resvg::tiny_skia::Pixmap::new(300, 40).unwrap();
+        let mut cv = Canvas::new(pm.as_mut(), 0, 0, 300, 40);
+        sound(&mut cv, (0.0, 0.0, 300.0, 40.0), &[-90; 100], &[90; 100], 0.0, 300.0, 1.0, Color::BLACK);
+        sound(&mut cv, (0.0, 0.0, 300.0, 40.0), &[-90; 100], &[90; 100], 200.0, 300.0, 1.0, Color::BLACK);
+        let there = |x: u32| pm.pixel(x, 20).unwrap().alpha() > 0;
+        assert!(there(50) && !there(150));
     }
 }

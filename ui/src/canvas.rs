@@ -224,7 +224,11 @@ impl<'a> Canvas<'a> {
         }
         let Some(mut room) = Pixmap::new(w as u32, h as u32) else { return };
         let (l, r) = (x0.max(0), (x0 + w).min(pw));
-        let n = (r - l).max(0) as usize * 4;
+        if r <= l {
+            // Nothing of it shows.
+            return;
+        }
+        let n = (r - l) as usize * 4;
         let spans = |y: i32| ((y * pw + l) as usize * 4, ((y - y0) * w + l - x0) as usize * 4);
         for y in y0.max(0)..(y0 + h).min(ph) {
             let (at, to) = spans(y);
@@ -1218,6 +1222,19 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn a_shape_just_out_of_the_part_painted() {
+        // On a screen at 3: near enough to be tried, with no pixel in common.
+        for scale in [2.25, 2.5, 3.0] {
+            for x in (-60..160).map(|v| v as f32 / 3.0) {
+                for (ox, oy) in [(0, 0), (30, 30), (60, 9)] {
+                    let mut pm = Pixmap::new(40, 40).unwrap();
+                    fill_rrect(&mut Canvas::scaled(pm.as_mut(), ox, oy, 40, 40, scale), x, 2.0, 12.0, 40.0, 5.0, Color::BLACK);
+                }
+            }
+        }
+    }
 }
 
 /// Runs `draw` on a canvas of `w`×`h` of its own and lays it with its middle at
@@ -1356,4 +1373,3 @@ pub fn round_corners(p: &mut Pixmap, r: f32) {
         }
     }
 }
-

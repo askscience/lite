@@ -202,7 +202,7 @@ impl ScreenMap {
             return None;
         }
         self.held = None;
-        let d = self.desks[i];
+        let d = *self.desks.get(i)?;
         let to = (((self.at.0 - off.0 - self.zero.0) / self.k).round() as i32, ((self.at.1 - off.1 - self.zero.1) / self.k).round() as i32);
         self.placed(i, (to.0, to.1, d.2, d.3))
     }
@@ -324,5 +324,13 @@ mod tests {
         // A click moves nothing.
         m.press(r.0 + 10.0, r.1 + 10.0);
         assert_eq!(m.release(), None);
+    }
+
+    #[test]
+    fn a_screen_unplugged_while_it_is_dragged() {
+        let mut m = ScreenMap { desks: vec![A], ..ScreenMap::default() };
+        m.held = Some((2, (0.0, 0.0), (0.0, 0.0), true));
+        assert!(m.release().is_none());
+        assert!(m.held.is_none());
     }
 }

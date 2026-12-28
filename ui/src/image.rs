@@ -10,9 +10,42 @@ use resvg::usvg;
 use crate::canvas::Canvas;
 use crate::geom::R;
 
+/// Options for a drawing that may come from anyone: the pictures inside it are read,
+/// the files it names are not (`/dev/zero` would fill the memory).
+pub(crate) fn only_itself() -> usvg::Options<'static> {
+    let mut o = usvg::Options::default();
+    o.image_href_resolver.resolve_string = Box::new(|_, _| None);
+    let inside = usvg::ImageHrefResolver::default_data_resolver();
+    o.image_href_resolver.resolve_data = Box::new(move |mime, data, o| if reasonable(&data) { inside(mime, data, o) } else { None });
+    o
+}
+
+/// False for what would fill the memory: a picture that says it is huge, a drawing
+/// that is compressed (nothing tells how large it gets).
+pub(crate) fn reasonable(data: &[u8]) -> bool {
+    !data.starts_with(&[0x1f, 0x8b]) && crate::thumbs::header_size(data).is_none_or(|(w, h)| w as u64 * h as u64 <= crate::thumbs::MAX_PIXELS)
+}
+
+/// A drawing from anywhere.
+fn tree(data: &[u8], o: &usvg::Options) -> Option<usvg::Tree> {
+    if !reasonable(data) {
+        return None;
+    }
+    usvg::Tree::from_data(data, o).ok()
+}
+
+/// The bytes of a picture file, unless it is no plain file or a huge one.
+fn picture_file(path: &Path) -> Option<Vec<u8>> {
+    let m = std::fs::metadata(path).ok()?;
+    if !m.is_file() || m.len() > 64 << 20 {
+        return None;
+    }
+    std::fs::read(path).ok().filter(|d| reasonable(d))
+}
+
 /// Loads an icon at `size`×`size` pixels, centered; None when it shows nothing.
 pub fn load_icon(path: &Path, size: u32) -> Option<Pixmap> {
-    let data = std::fs::read(path).ok()?;
+    let data = picture_file(path)?;
     let mut pm = Pixmap::new(size, size)?;
     if path.extension().is_some_and(|e| e == "svg") {
         // Line icons drawn with `currentColor` (like LiteAura's plugin icons) take the
@@ -25,7 +58,7 @@ pub fn load_icon(path: &Path, size: u32) -> Option<Pixmap> {
         } else {
             &data[..]
         };
-        let tree = usvg::Tree::from_data(data, &usvg::Options::default()).ok()?;
+        let tree = tree(data, &only_itself())?;
         let s = tree.size();
         let k = size as f32 / s.width().max(s.height());
         let dx = (size as f32 - s.width() * k) / 2.0;
@@ -46,7 +79,7 @@ pub fn load_icon(path: &Path, size: u32) -> Option<Pixmap> {
 /// pixels, cut in height at `at` (0 the top, 1 the bottom). It reads and decodes the
 /// file: call it on a thread.
 pub fn cover_file(path: &Path, w: u32, h: u32, at: f32) -> Option<Pixmap> {
-    let data = std::sync::Arc::new(std::fs::read(path).ok()?);
+    let data = std::sync::Arc::new(picture_file(path)?);
     let kind = match &data[..] {
         [0xff, 0xd8, 0xff, ..] => usvg::ImageKind::JPEG(data),
         [0x89, b'P', b'N', b'G', ..] => usvg::ImageKind::PNG(data),
@@ -204,7 +237,7 @@ fn mix_pair(a: u32, b: u32, w: u32) -> u32 {
 /// Reads a drawing; the fonts of the system are looked up only for one with text.
 fn drawing(data: &[u8]) -> Option<usvg::Tree> {
     static FONTS: OnceLock<Arc<usvg::fontdb::Database>> = OnceLock::new();
-    let mut o = usvg::Options::default();
+    let mut o = only_itself();
     if data.windows(5).any(|w| w == b"<text") {
         o.fontdb = FONTS
             .get_or_init(|| {
@@ -223,12 +256,12 @@ fn drawing(data: &[u8]) -> Option<usvg::Tree> {
             })
             .clone();
     }
-    usvg::Tree::from_data(data, &o).ok()
+    tree(data, &o)
 }
 
 /// The size of a drawing in SVG, in its own units (96 to an inch).
 pub fn svg_size(data: &[u8]) -> Option<(f32, f32)> {
-    let s = usvg::Tree::from_data(data, &usvg::Options::default()).ok()?.size();
+    let s = tree(data, &only_itself())?.size();
     Some((s.width(), s.height()))
 }
 
@@ -315,5 +348,31 @@ mod tests {
         assert!(cover_file(&file, 40, 10, 0.5).is_none());
         assert!(cover_file(&dir.join("none"), 40, 10, 0.5).is_none());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_hostile_picture_shows_nothing() {
+        let d = std::env::temp_dir().join(format!("lite-img-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        // A drawing that names a file: it is not read.
+        let red = d.join("red.svg");
+        std::fs::write(&red, r#"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="red"/></svg>"#).unwrap();
+        for href in ["/dev/zero", red.to_str().unwrap()] {
+            let f = d.join("a.svg");
+            std::fs::write(&f, format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><image href="{href}" width="8" height="8"/></svg>"#)).unwrap();
+            assert!(load_icon(&f, 16).is_none(), "{href}");
+        }
+        assert!(load_icon(&red, 16).is_some());
+        // A few bytes that say 60000 by 60000.
+        let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+        png.extend(60_000u32.to_be_bytes().repeat(2));
+        png.extend([8, 6, 0, 0, 0]);
+        let f = d.join("huge.png");
+        std::fs::write(&f, &png).unwrap();
+        assert!(load_icon(&f, 16).is_none() && cover_file(&f, 16, 16, 0.5).is_none());
+        assert!(!reasonable(&png) && !reasonable(&[0x1f, 0x8b, 8]));
+        // No plain file.
+        assert!(load_icon(Path::new("/dev/zero"), 16).is_none() && cover_file(Path::new("/dev/zero"), 16, 16, 0.5).is_none());
+        let _ = std::fs::remove_dir_all(d);
     }
 }

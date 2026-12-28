@@ -1118,7 +1118,7 @@ impl TextArea {
                 self.scroll_by(self.style.row_h());
             }
         }
-        let p = self.pos_at(x, y.clamp(r.1, r.1 + r.3 - 1.0), m);
+        let p = self.pos_at(x, y.clamp(r.1, (r.1 + r.3 - 1.0).max(r.1)), m);
         if p == self.cur {
             return false;
         }

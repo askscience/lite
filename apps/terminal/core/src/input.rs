@@ -143,8 +143,8 @@ fn ctrl_byte(c: char) -> Option<u8> {
 }
 
 /// Text to paste, wrapped for bracketed paste when the program asked for it.
-/// Escape characters in the text are dropped, so a paste cannot end the
-/// bracket early; newlines become carriage returns, as typed.
+/// Control characters in the text are dropped, so a paste can neither end the
+/// bracket early nor press Ctrl+C; newlines become carriage returns, as typed.
 pub fn paste(text: &str, modes: &Modes) -> Vec<u8> {
     let mut out = Vec::with_capacity(text.len() + 12);
     if modes.bracketed_paste {
@@ -153,12 +153,12 @@ pub fn paste(text: &str, modes: &Modes) -> Vec<u8> {
     let mut prev_cr = false;
     for c in text.chars() {
         match c {
-            '\x1b' => {}
             '\n' => {
                 if !prev_cr {
                     out.push(b'\r');
                 }
             }
+            c if c.is_control() && !matches!(c, '\t' | '\r') => {}
             c => {
                 let mut buf = [0u8; 4];
                 out.extend_from_slice(c.encode_utf8(&mut buf).as_bytes());
@@ -288,6 +288,8 @@ mod tests {
         assert_eq!(paste("a\r\nb", &m), b"a\rb");
         let b = Modes { bracketed_paste: true, ..Modes::default() };
         assert_eq!(paste("x\x1b[201~y", &b), b"\x1b[200~x[201~y\x1b[201~");
+        // Nor press keys: Ctrl+C would leave the bracket and run the rest.
+        assert_eq!(paste("a\x03\x04\x1a\x7f\u{9b}b\tc", &m), b"ab\tc");
     }
 
     #[test]

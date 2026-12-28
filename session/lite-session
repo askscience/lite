@@ -1,7 +1,12 @@
 #!/bin/sh
 # Starts sway (or SwayFX) with the Lite shell on the local seat.
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp/xdg-$(id -u)}"
-mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
+mkdir -p -m 700 "$XDG_RUNTIME_DIR" 2>/dev/null
+# In /tmp another user may have made it first: whoever owns it owns the session.
+if [ -L "$XDG_RUNTIME_DIR" ] || [ ! -d "$XDG_RUNTIME_DIR" ] || [ ! -O "$XDG_RUNTIME_DIR" ]; then
+    XDG_RUNTIME_DIR=$(mktemp -d "/tmp/xdg-$(id -u)-XXXXXX") || exit 1
+fi
+chmod 700 "$XDG_RUNTIME_DIR" || exit 1
 # The renderer: the GPU when a render node belongs to a driver Mesa (or
 # NVIDIA's own) can draw with, the CPU (pixman) otherwise: a firmware
 # framebuffer (simpledrm, efifb, the BIOS mode on the netbook) or a chip

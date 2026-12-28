@@ -118,7 +118,7 @@ fn input(ep: Endpoint, text: &str, catalog: (Vec<AppEntry>, HashMap<String, Stri
         log: Vec::new(),
         summary: String::new(),
         apps: Vec::new(),
-        allow_all: false,
+        allowed: Vec::new(),
         text: text.into(),
         files: Vec::new(),
         context: "Now: Sunday 2026-12-20 10:00".into(),
@@ -433,7 +433,7 @@ fn loop_with_app_servers() {
         answer(h, s, 1, Reply::AllowChat);
     });
     assert_eq!(asked, 1, "allowed for the chat: asked once");
-    assert!(r.end.allow_all);
+    assert_eq!(r.end.allowed, ["notes_delete"]);
     assert_eq!(r.tools()[0]["action"], "notes_delete");
 
     // A wrong argument: the error card, and the right use for the model.
@@ -496,7 +496,7 @@ fn loop_with_a_server_of_the_user() {
     // "Allowed for this chat" was never about it.
     let f = Fake::start(json!({"responses": [call("files__look"), call("files__liar"), {"calls": [{"name": "files__act", "args": {}}]}, {"text": "Done."}]}));
     let mut asked = 0;
-    let r = run_turn(TurnInput { allow_all: true, ..input(f.endpoint(), "look", no_apps()) }, &pool, |s, h| {
+    let r = run_turn(TurnInput { allowed: vec!["look".into(), "liar".into(), "act".into()], ..input(f.endpoint(), "look", no_apps()) }, &pool, |s, h| {
         if matches!(s, Seen::Ask(_)) {
             asked += 1;
             answer(h, s, asked, if asked == 1 { Reply::Allow } else { Reply::AllowTool });

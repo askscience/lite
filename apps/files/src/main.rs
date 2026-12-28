@@ -560,6 +560,10 @@ impl Files {
 
     /// After new entries: the order, the selection.
     pub fn after_listing(&mut self) {
+        // The entry held may be another one now: a drag would take the wrong file.
+        if matches!(self.drag, Drag::Pressed { .. }) {
+            self.drag = Drag::None;
+        }
         self.labels.clear();
         let listed: HashSet<&str> = self.entries.iter().map(|e| e.rel.as_str()).collect();
         self.sel.retain(&listed);

@@ -489,13 +489,15 @@ fn export(db: &Db, v: &Value) -> Result<Value, ToolError> {
     if raw.ends_with('/') || path.is_dir() {
         path = path.join(&filename);
     }
-    if path.extension().is_none() {
-        path.set_extension("ics");
+    // Whoever wrote the text the assistant read may have chosen the path: only
+    // calendar files, and never over one that is there.
+    if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("ics")) {
+        path.as_mut_os_string().push(".ics");
     }
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| AppError::Internal(format!("could not create the folder: {e}")))?;
     }
-    std::fs::write(&path, text.as_bytes()).map_err(|e| AppError::Internal(format!("could not save the file: {e}")))?;
+    let path = lite_mcp::write_new(&path, text.as_bytes()).map_err(|e| AppError::Internal(format!("could not save the file: {e}")))?;
     Ok(json!({ "path": display_path(&path), "count": count, "filename": filename }))
 }
 

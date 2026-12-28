@@ -170,8 +170,15 @@ it is sent to a service or to a server that is not this computer.
 A tool that is not read-only and not marked `destructiveHint: false` in its MCP
 annotations (MCP's default is destructive) asks first. The approval card shows the
 app, the call and its arguments, and three buttons: **Deny** (the model is told
-not to try again), **Allow for this chat** (no more approvals in this
-conversation), **Allow**. A card that waits while the panel is closed makes the
+not to try again), **Allow for this chat** (this tool asks no more in
+this conversation; the others still do), **Allow**. The card shows the whole call; of
+one over 12 000 bytes, its start and its end.
+
+A tool that goes out to the network asks too when the chat has used an app with
+the user's own things (mail, files, notes...) and the address is one that neither the
+user nor a tool gave: a text the assistant read could have asked it to carry
+something out in an address. What Mail, Feeds and Browser read is marked for the
+model as written by others. A card that waits while the panel is closed makes the
 assistant's dots in the dock livelier (`ai asks 1`).
 
 A tool of a server the user added ([mcp.md](mcp.md#the-users-servers)) asks at the

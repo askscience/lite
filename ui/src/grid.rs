@@ -393,7 +393,7 @@ impl Grid {
         let (ox, oy) = self.origin();
         let v = self.view;
         let x = self.turned((x, 0.0, 0.0, 0.0)).0;
-        let (x, y) = (x.clamp(ox, v.0 + v.2 - 1.0), y.clamp(oy, v.1 + v.3 - 1.0));
+        let (x, y) = (x.clamp(ox, (v.0 + v.2 - 1.0).max(ox)), y.clamp(oy, (v.1 + v.3 - 1.0).max(oy)));
         let (fx, fy) = self.frozen_size();
         let sx = self.sheet_at(x - ox, if x - ox < fx { 0.0 } else { self.x.offset() });
         let sy = self.sheet_at(y - oy, if y - oy < fy { 0.0 } else { self.y.offset() });
@@ -768,5 +768,14 @@ mod tests {
         let mut b = [0; 8];
         assert_eq!(digits(10_000, &mut b), "10000");
         assert_eq!(digits(7, &mut b), "7");
+    }
+
+    #[test]
+    fn a_drag_in_a_view_lower_than_the_headers() {
+        let mut g = grid();
+        for v in [(0.0, 0.0, 544.0, 10.0), (0.0, 0.0, 10.0, 224.0), (0.0, 0.0, 0.0, 0.0)] {
+            g.layout(v);
+            g.nearest(60.0, 300.0);
+        }
     }
 }

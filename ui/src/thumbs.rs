@@ -276,7 +276,7 @@ fn pdf_page(path: &Path, side: u32) -> Option<Vec<u8>> {
 }
 
 /// The size of a picture as its header says, before its orientation.
-fn header_size(data: &[u8]) -> Option<(u32, u32)> {
+pub(crate) fn header_size(data: &[u8]) -> Option<(u32, u32)> {
     let be = |i: usize| data.get(i..i + 4).map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]));
     let be16 = |i: usize| data.get(i..i + 2).map(|b| u16::from_be_bytes([b[0], b[1]]) as u32);
     let le16 = |i: usize| data.get(i..i + 2).map(|b| u16::from_le_bytes([b[0], b[1]]) as u32);
@@ -441,6 +441,9 @@ fn picture(data: Arc<Vec<u8>>, want: &Want) -> Option<Thumb> {
     // Nothing is read but this file, whatever is in it.
     let nothing = usvg::ImageHrefResolver { resolve_data: Box::new(|_, _, _| None), resolve_string: Box::new(|_, _| None) };
     if svg {
+        if !crate::image::reasonable(&data) {
+            return None;
+        }
         let tree = usvg::Tree::from_data(&data, &usvg::Options { image_href_resolver: nothing, ..usvg::Options::default() }).ok()?;
         let s = tree.size();
         let k = match want.fit {

@@ -80,8 +80,10 @@ pub fn outdent_block(block: &str, unit: &str) -> String {
         .join("\n")
 }
 
+/// How far a line is indented: bytes of blanks that take one byte each, so that every line
+/// of a block can be cut there.
 fn lead(l: &str) -> usize {
-    l.len() - l.trim_start().len()
+    l.len() - l.trim_start_matches([' ', '\t']).len()
 }
 
 /// Comments or uncomments a block of whole lines.
@@ -216,5 +218,13 @@ mod tests {
         assert_eq!(auto_indent("<div class=\"a\">", "", "  ", html).0, "  ");
         assert_eq!(auto_indent("<br/>", "", "  ", html).0, "");
         assert_eq!(auto_indent("<p>x</p>", "", "  ", html).0, "");
+    }
+
+    #[test]
+    fn wide_spaces_are_text() {
+        // They are more than a byte: cut by count, they broke in the middle.
+        let c = Comment::Line("//");
+        let s = "    a\n\u{3000}\u{a0}b";
+        assert_eq!(toggle_comment_block(&toggle_comment_block(s, c), c), s);
     }
 }

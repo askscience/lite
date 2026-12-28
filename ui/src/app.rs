@@ -1289,11 +1289,12 @@ impl<A: App> Runtime<A> {
                 if ended {
                     w.enter = None;
                 }
-                if changed && !w.ui.dirty() {
-                    if ended {
-                        w.ui.wl.commit();
-                    } else {
+                if !w.ui.dirty() {
+                    if !ended {
+                        // Also at the first turn, where nothing changed yet.
                         w.ui.commit_frame(&qh);
+                    } else if changed {
+                        w.ui.wl.commit();
                     }
                 }
             }
@@ -1457,7 +1458,15 @@ pub fn socket_path(name: &str) -> PathBuf {
 
 /// Sends `msg` to the running app `name`. False when it is not running.
 pub fn send(name: &str, msg: &str) -> bool {
-    UnixDatagram::unbound().and_then(|s| s.send_to(msg.as_bytes(), socket_path(name))).is_ok()
+    // One that runs and does not read (it hangs) must not hang who sends too.
+    let sent = UnixDatagram::unbound().and_then(|s| {
+        s.set_nonblocking(true)?;
+        s.send_to(msg.as_bytes(), socket_path(name))
+    });
+    match sent {
+        Ok(_) => true,
+        Err(e) => e.kind() == std::io::ErrorKind::WouldBlock,
+    }
 }
 
 /// Command-line control: `<app> <command>` sends the command to the running app
@@ -2129,6 +2138,7 @@ impl<A: App> Dispatch<WlSeat, ()> for Runtime<A> {
             if has_keyboard && cx.keyboard.is_none() {
                 cx.keyboard = Some(seat.get_keyboard(qh, ()));
             } else if !has_keyboard {
+                cx.held = None;
                 if let Some(k) = cx.keyboard.take() {
                     if wayland_client::Proxy::version(&k) >= 3 {
                         k.release();
@@ -2416,6 +2426,10 @@ impl<A: App> Dispatch<WlKeyboard, ()> for Runtime<A> {
                 rt.cx.held = repeat.then(|| (key, Instant::now() + Duration::from_millis(rt.cx.repeat.1.max(0) as u64)));
                 if !rt.nav_key(k) {
                     rt.with(|app, cx| app.key(cx, k));
+                } else if k.ch == Some(' ') {
+                    // Space pressed something: held down, it would also answer the
+                    // question that opened.
+                    rt.cx.held = None;
                 }
                 rt.cx.menu_changed();
             }

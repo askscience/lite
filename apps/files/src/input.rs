@@ -333,7 +333,10 @@ impl Files {
         match self.drag.clone() {
             Drag::Pressed { idx, x: px, y: py } => {
                 if (x - px).abs() + (y - py).abs() > 8.0 && !self.select_mode {
-                    let rel = self.entries[idx].rel.clone();
+                    let Some(rel) = self.entries.get(idx).map(|e| e.rel.clone()) else {
+                        self.drag = Drag::None;
+                        return;
+                    };
                     if !self.sel.contains(&rel) {
                         self.sel.only(&rel);
                     }

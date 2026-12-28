@@ -167,7 +167,12 @@ pub fn nice(min: f64, max: f64, ticks: usize) -> (f64, f64, f64) {
     let mag = 10f64.powf(raw.log10().floor());
     let n = raw / mag;
     let step = mag * if n <= 1.0 { 1.0 } else if n <= 2.0 { 2.0 } else if n <= 2.5 { 2.5 } else if n <= 5.0 { 5.0 } else { 10.0 };
-    ((min / step).floor() * step, (max / step).ceil() * step, step)
+    let (a, b) = ((min / step).floor() * step, (max / step).ceil() * step);
+    // Numbers too large or too close to one another for an axis.
+    if !(a < b && (b - a).is_finite() && step > 0.0) {
+        return (0.0, 1.0, 0.2);
+    }
+    (a, b, step)
 }
 
 /// The same with the ends that are set.
@@ -177,7 +182,12 @@ fn ended(lo: f64, hi: f64, (from, to): (Option<f64>, Option<f64>), ticks: usize)
         return nice(lo, hi, ticks);
     }
     let (min, max, step) = nice(a, b, ticks);
-    (from.unwrap_or(min), to.unwrap_or(max), step)
+    let (a, b) = (from.unwrap_or(min), to.unwrap_or(max));
+    if a < b {
+        (a, b, step)
+    } else {
+        (min, max, step)
+    }
 }
 
 /// Every number as its part, in hundredths, of all at its place.
@@ -524,7 +534,7 @@ fn radar(cv: &mut Canvas, text: &mut Text, r: R, p: &Plot, ground: Color, ink: C
         web(&mut (0..n).map(|i| Some(around(mid, rad, i, n, frac((*r.values.get(i)?)?).clamp(0.0, 1.0)))), p.color(s, ground), 2.0 * scale);
     }
     let mut said = Vec::new();
-    for (s, r) in p.series.iter().enumerate().filter(|s| p.speaks(s.0)) {
+    for (_, r) in p.series.iter().enumerate().filter(|s| p.speaks(s.0)) {
         for (i, v) in r.values.iter().enumerate().filter_map(|(i, v)| Some((i, (*v)?))) {
             let q = around(mid, rad, i, n, frac(v).clamp(0.0, 1.0));
             said.push((short(v, number), q.0, q.1 - 5.0 * scale));
@@ -646,5 +656,17 @@ mod tests {
         assert_eq!(nice(f64::NAN, 1.0, 5), (0.0, 1.0, 0.2));
         let n = |v: f64| format!("{v}");
         assert_eq!((short(12_500.0, &n), short(3e6, &n), short(0.25, &n)), ("12.5k".into(), "3M".into(), "0.25".into()));
+    }
+
+    #[test]
+    fn numbers_no_axis_can_hold() {
+        for (a, b) in [(1e308, -1e308), (-1e308, 1e308), (0.0, 1e-323), (1e300, 1e300 * (1.0 + 1e-15)), (f64::MAX, f64::MAX), (5.0, 5.0), (0.0, 0.0)] {
+            let (x, y, step) = nice(a.min(b), a.max(b), 5);
+            assert!(x < y && step > 0.0 && (y - x).is_finite(), "{a} {b}: {x} {y} {step}");
+            for ends in [(Some(5.0), None), (None, Some(-5.0)), (Some(1.0), Some(2.0))] {
+                let (x, y, _) = ended(a.min(b), a.max(b), ends, 5);
+                assert!(x < y, "{a} {b} {ends:?}: {x} {y}");
+            }
+        }
     }
 }

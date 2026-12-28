@@ -218,8 +218,7 @@ pub fn detect(name: &str) -> &'static str {
 
 /// A language from the first line when the name says nothing.
 pub fn sniff(text: &str) -> Option<&'static str> {
-    let head = &text[..text.len().min(200)];
-    let head = &head[..(0..=head.len()).rev().find(|&i| head.is_char_boundary(i)).unwrap_or(0)];
+    let head = &text[..text.floor_char_boundary(200)];
     let first = head.split('\n').next().unwrap_or("");
     if let Some(rest) = first.strip_prefix("#!") {
         let words: Vec<&str> = rest.split(|c: char| !c.is_ascii_alphanumeric()).collect();
@@ -1472,6 +1471,13 @@ mod tests {
             for t in &v {
                 assert!(line.is_char_boundary(t.a) && line.is_char_boundary(t.b), "{id}: {t:?}");
             }
+        }
+    }
+
+    #[test]
+    fn sniffing_cuts_between_letters() {
+        for n in 190..205 {
+            sniff(&format!("{}{}", "a".repeat(n), "\u{20ac}\u{1f600}".repeat(20)));
         }
     }
 }

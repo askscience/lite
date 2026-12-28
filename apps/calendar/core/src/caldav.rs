@@ -229,6 +229,12 @@ fn method(name: &str) -> Method {
     Method::from_bytes(name.as_bytes()).unwrap_or(Method::GET)
 }
 
+/// Whether a redirect from `from` to `to` may be given the password: the same server,
+/// or the same host once encrypted.
+fn keeps_password(from: &Url, to: &Url) -> bool {
+    from.host_str() == to.host_str() && ((from.scheme(), from.port_or_known_default()) == (to.scheme(), to.port_or_known_default()) || (from.scheme() == "http" && to.scheme() == "https" && to.port_or_known_default() == Some(443)))
+}
+
 impl Client {
     fn new(acc: &Account) -> Result<Client, String> {
         let http = reqwest::Client::builder()
@@ -245,10 +251,10 @@ impl Client {
     /// bodies survive them (and credentials are only sent to the same host).
     async fn send(&self, verb: &str, url: &Url, headers: &[(&str, String)], body: Option<String>) -> Result<Resp, String> {
         let mut url = url.clone();
-        let origin_host = url.host_str().map(str::to_string);
+        let first = url.clone();
         for _ in 0..6 {
             let mut req = self.http.request(method(verb), url.clone());
-            if url.host_str().map(str::to_string) == origin_host && !self.username.is_empty() {
+            if keeps_password(&first, &url) && !self.username.is_empty() {
                 req = req.basic_auth(&self.username, Some(&self.password));
             }
             for (k, v) in headers {
@@ -263,7 +269,11 @@ impl Client {
             let status = res.status();
             if status.is_redirection() {
                 if let Some(loc) = res.headers().get("location").and_then(|l| l.to_str().ok()) {
-                    url = url.join(loc).map_err(|_| format!("bad redirect to {loc}"))?;
+                    let to = url.join(loc).map_err(|_| format!("bad redirect to {loc}"))?;
+                    if url.scheme() == "https" && to.scheme() != "https" {
+                        return Err("the server leads to an address that is not encrypted".into());
+                    }
+                    url = to;
                     continue;
                 }
             }
@@ -943,5 +953,12 @@ mod tests {
         assert_eq!(norm_href(&base, "x.ics"), "/cal/work/x.ics");
         assert_eq!(resource_name("abc-1"), "abc-1.ics");
         assert!(resource_name("a/b@c").ends_with(".ics"));
+    }
+
+    #[test]
+    fn who_is_given_the_password() {
+        let ok = |a: &str, b: &str| keeps_password(&Url::parse(a).unwrap(), &Url::parse(b).unwrap());
+        assert!(ok("https://a.example/x", "https://a.example:443/y") && ok("http://a.example/", "https://a.example/"));
+        assert!(!ok("https://a.example/", "http://a.example/") && !ok("https://a.example/", "https://a.example:8443/") && !ok("https://a.example/", "https://b.example/"));
     }
 }

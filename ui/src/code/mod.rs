@@ -233,6 +233,8 @@ pub struct CodeView {
     undo_bytes: usize,
     next_id: u64,
     saved_id: u64,
+    /// The last step dropped from the start of the undo list, which cannot be taken back.
+    base_id: u64,
     damage: Option<R>,
     edited: Option<usize>,
     rev: u64,
@@ -280,6 +282,7 @@ impl CodeView {
             undo_bytes: 0,
             next_id: 1,
             saved_id: 0,
+            base_id: 0,
             damage: None,
             edited: None,
             rev: 0,
@@ -331,6 +334,7 @@ impl CodeView {
         self.redo.clear();
         self.undo_bytes = 0;
         self.saved_id = 0;
+        self.base_id = 0;
         self.scroll.jump(0.0);
         self.hscroll = 0.0;
         self.edited = Some(0);
@@ -368,7 +372,7 @@ impl CodeView {
 
     /// Whether the text is the one last marked saved (undo back to it counts).
     pub fn is_clean(&self) -> bool {
-        self.undo.last().map_or(0, |s| s.id) == self.saved_id
+        self.undo.last().map_or(self.base_id, |s| s.id) == self.saved_id
     }
 
     /// The text as it is now is saved.
@@ -378,7 +382,7 @@ impl CodeView {
                 s.sealed = true;
                 self.saved_id = s.id;
             }
-            None => self.saved_id = 0,
+            None => self.saved_id = self.base_id,
         }
     }
 
@@ -983,6 +987,7 @@ impl CodeView {
         self.undo.push(Step { at, removed, inserted: s.to_string(), before, after, kind, time: now, id, sealed: false });
         while self.undo.len() > UNDO_MAX || (self.undo_bytes > UNDO_BYTES && self.undo.len() > 1) {
             let old = self.undo.remove(0);
+            self.base_id = old.id;
             self.undo_bytes = self.undo_bytes.saturating_sub(old.removed.len() + old.inserted.len());
         }
     }
@@ -1570,7 +1575,7 @@ impl CodeView {
                 self.scroll_x(-self.cw * 2.0);
             }
         }
-        let p = self.pos_at(x.max(r.0 + self.gutter_w), y.clamp(r.1, r.1 + r.3 - 1.0), m);
+        let p = self.pos_at(x.max(r.0 + self.gutter_w), y.clamp(r.1, (r.1 + r.3 - 1.0).max(r.1)), m);
         if p == self.cur {
             return false;
         }
@@ -1696,7 +1701,9 @@ impl CodeView {
                     marks.clear();
                     decor.marks(&this.buf, line, &mut marks);
                     for mk in &marks {
-                        let (ma, mb) = ((mk.a as usize).max(a), (mk.b as usize).min(b));
+                        // They may be of the text before the last key: the app looks again a little later.
+                        let on = |i: u32| s.floor_char_boundary(i as usize);
+                        let (ma, mb) = (on(mk.a).max(a), on(mk.b).min(b));
                         if ma < mb {
                             let x0 = xa(text, ma);
                             fill_rrect(cv, x0, y + 1.0, xa(text, mb) - x0, lh - 2.0, 2.0, mk.color);
@@ -2002,5 +2009,20 @@ mod tests {
         assert_eq!(itoa(12045).as_str(), "12045");
         assert_eq!(digits(5), 2);
         assert_eq!(digits(12345), 5);
+    }
+
+    #[test]
+    fn saved_undone_and_written_again_is_not_clean() {
+        let mut v = view("");
+        for c in "ab".chars() {
+            v.key(ch(c), &Fixed);
+        }
+        v.mark_saved();
+        assert!(v.is_clean());
+        v.undo(&Fixed);
+        for c in "xy".chars() {
+            v.key(ch(c), &Fixed);
+        }
+        assert!(!v.is_clean(), "{:?}", v.text());
     }
 }

@@ -307,8 +307,11 @@ impl<A: App> Dispatch<WlDataSource, ()> for Runtime<A> {
         match event {
             wl_data_source::Event::Send { fd, .. } => {
                 if let Some((_, f)) = &rt.cx.dnd.source {
-                    // A few lines: they fit the pipe.
-                    let _ = std::fs::File::from(fd).write_all(list(f).as_bytes());
+                    // Many files do not fit the pipe, and who receives may be slow.
+                    let s = list(f);
+                    std::thread::spawn(move || {
+                        let _ = std::fs::File::from(fd).write_all(s.as_bytes());
+                    });
                 }
             }
             wl_data_source::Event::Cancelled | wl_data_source::Event::DndFinished => {

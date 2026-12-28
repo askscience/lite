@@ -51,7 +51,8 @@ const CHIP_GAP: f32 = 6.0;
 const GAP: f32 = 8.0;
 const CODE: f32 = 12.0;
 const CODE_LINE: f32 = 17.0;
-const CODE_MAX_LINES: usize = 6;
+/// Who says yes to a command reads all of it.
+const CODE_MAX_LINES: usize = 400;
 const OPTION_H: f32 = 40.0;
 
 fn th_card(cv: &mut Canvas, r: R) {

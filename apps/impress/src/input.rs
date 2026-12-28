@@ -626,8 +626,8 @@ fn menu(me: &mut Impress, cx: &mut Cx<Impress>, what: u32, id: u32) {
 }
 
 fn move_slide(me: &mut Impress, cx: &mut Cx<Impress>, from: usize, to: usize) {
-    let to = to.min(me.d.st.slides.len() - 1);
-    if from != to {
+    let to = to.min(me.d.st.slides.len().saturating_sub(1));
+    if from != to && from < me.d.st.slides.len() {
         me.d.change(from, None, |st| {
             let s = st.slides.remove(from);
             st.slides.insert(to, s);

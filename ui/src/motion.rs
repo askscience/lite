@@ -497,7 +497,8 @@ impl Stage {
             let c = (r.0.max(0.0), r.1.max(0.0), (r.0 + r.2).min(size.0) - r.0.max(0.0), (r.1 + r.3).min(size.1) - r.1.max(0.0));
             covered(c, areas, s) >= 0.9
         };
-        self.parts.retain(|p| p.seen || covered(p.r, areas, s) < 0.9);
+        // What is out of the window, all or in part, is never painted there.
+        self.parts.retain(|p| p.seen || (on(p.r) && !shown(p.r)));
         let all = areas.iter().map(|a| a.area()).sum::<u64>() as f32 / (s * s * size.0 * size.1).max(1.0);
 
         // Layers that came and went.

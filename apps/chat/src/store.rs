@@ -126,7 +126,9 @@ pub struct Conversation {
     /// The apps whose tools the model loaded, in order.
     pub apps: Vec<String>,
     /// "Allow for this chat": destructive tools run without asking.
-    pub allow_all: bool,
+    /// The tools allowed for this chat. (Chats of before kept `allow_all`, for every
+    /// tool: they ask again.)
+    pub allowed: Vec<String>,
 }
 
 /// One chat in the history list.
@@ -233,7 +235,7 @@ impl Conversation {
             "updated": self.updated,
             "summary": self.summary,
             "apps": self.apps,
-            "allow_all": self.allow_all,
+            "allowed": self.allowed,
             "rows": self.rows.iter().map(Row::to_json).collect::<Vec<_>>(),
             "log": self.log,
         })
@@ -247,7 +249,7 @@ impl Conversation {
             updated: v.get("updated").and_then(Value::as_u64).unwrap_or(0),
             summary: v.get("summary").and_then(Value::as_str).unwrap_or("").to_string(),
             apps: v.get("apps").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default(),
-            allow_all: v.get("allow_all").and_then(Value::as_bool).unwrap_or(false),
+            allowed: v.get("allowed").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default(),
             rows: v.get("rows").and_then(Value::as_array).map(|a| a.iter().filter_map(Row::from_json).collect()).unwrap_or_default(),
             log: v.get("log").and_then(Value::as_array).cloned().unwrap_or_default(),
         })

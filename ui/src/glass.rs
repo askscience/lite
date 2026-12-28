@@ -485,6 +485,10 @@ fn ipc_recv(s: &mut std::os::unix::net::UnixStream) -> std::io::Result<(u32, Vec
     s.read_exact(&mut h)?;
     let len = u32::from_le_bytes([h[6], h[7], h[8], h[9]]) as usize;
     let ty = u32::from_le_bytes([h[10], h[11], h[12], h[13]]);
+    // Not the start of a message: the place in the stream is lost.
+    if &h[..6] != b"i3-ipc" || len > 16 << 20 {
+        return Err(std::io::ErrorKind::InvalidData.into());
+    }
     let mut body = vec![0; len];
     s.read_exact(&mut body)?;
     Ok((ty, body))

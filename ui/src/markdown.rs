@@ -49,7 +49,8 @@ pub fn parse(src: &str) -> Doc {
             continue;
         }
         // Indented code (not inside a paragraph).
-        if indent >= 4 && para.is_empty() && !is_list(trimmed) {
+        // Other blanks (a no-break space, a tab after spaces) make an ordinary paragraph.
+        if indent >= 4 && (raw.starts_with("    ") || raw.starts_with('\t')) && para.is_empty() && !is_list(trimmed) {
             let mut code = Vec::new();
             while i < lines.len() && (lines[i].starts_with("    ") || lines[i].starts_with('\t') || lines[i].trim().is_empty()) {
                 code.push(lines[i].strip_prefix("    ").or_else(|| lines[i].strip_prefix('\t')).unwrap_or(""));
@@ -316,5 +317,12 @@ mod tests {
         assert!(p.iter().any(|(t, s)| t == "the docs" && s.link == Some(0)));
         assert!(p.iter().all(|(_, s)| !s.italic));
         assert!(p.iter().any(|(t, _)| t.contains("snake_case_name")));
+    }
+
+    #[test]
+    fn wide_spaces_do_not_hang_it() {
+        for s in ["\u{3000}\u{3000}a", "\u{a0}\u{a0}\u{a0}\u{a0}a\nb", "\u{2003}\u{2003}x\n\n    code\n\tmore", "   \u{3000}y"] {
+            assert!(!parse(s).blocks.is_empty(), "{s:?}");
+        }
     }
 }

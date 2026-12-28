@@ -297,7 +297,7 @@ fn render_svg(svg: &str, current: &str, side: u32, glyph: f32) -> Option<Pixmap>
     } else {
         svg
     };
-    let tree = usvg::Tree::from_data(data.as_bytes(), &usvg::Options::default()).ok()?;
+    let tree = usvg::Tree::from_data(data.as_bytes(), &crate::image::only_itself()).ok()?;
     let mut pm = Pixmap::new(side, side)?;
     let s = tree.size();
     let k = glyph / s.width().max(s.height());

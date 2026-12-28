@@ -57,7 +57,9 @@ fn find_session() {
     if std::env::var_os("XDG_RUNTIME_DIR").is_none() {
         // SAFETY: getuid never fails.
         let uid = unsafe { libc::getuid() };
-        if let Some(d) = [format!("/run/user/{uid}"), format!("/tmp/xdg-{uid}")].into_iter().find(|d| Path::new(d).metadata().is_ok_and(|m| m.uid() == uid)) {
+        // `lite-session` adds letters when another user took the plain name.
+        let more = std::fs::read_dir("/tmp").into_iter().flatten().flatten().filter_map(|e| e.path().into_os_string().into_string().ok()).filter(|p| p.starts_with(&format!("/tmp/xdg-{uid}-")));
+        if let Some(d) = [format!("/run/user/{uid}"), format!("/tmp/xdg-{uid}")].into_iter().chain(more).find(|d| Path::new(d).symlink_metadata().is_ok_and(|m| m.is_dir() && m.uid() == uid)) {
             std::env::set_var("XDG_RUNTIME_DIR", d);
         }
     }

@@ -796,7 +796,7 @@ impl Chat {
             log: self.conv.log.clone(),
             summary: self.conv.summary.clone(),
             apps: self.conv.apps.clone(),
-            allow_all: self.conv.allow_all,
+            allowed: self.conv.allowed.clone(),
             text,
             files,
             context: context_block(),
@@ -877,7 +877,7 @@ impl Chat {
         }
         self.conv.log = end.log;
         self.conv.apps = end.apps;
-        self.conv.allow_all = end.allow_all;
+        self.conv.allowed = end.allowed.clone();
         self.used = end.used;
         if let Some((notes, k)) = self.summary.take() {
             apply_summary(&mut self.conv, notes, k);

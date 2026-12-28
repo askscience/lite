@@ -252,6 +252,8 @@ struct Lay {
     close: R,
     up: R,
     places: Option<R>,
+    /// Where the crumbs go.
+    path: R,
     /// Shown crumbs: rectangle, crumb index, and whether it is the "…" one.
     crumbs: Vec<(R, usize, bool)>,
     hidden: R,
@@ -568,6 +570,7 @@ impl FileChooser {
             l.new_folder = Some((right - BTN, py, BTN, BTN));
             right -= BTN + 4.0;
         }
+        l.path = (x + 4.0, py, right - 8.0 - (x + 4.0), BTN);
         l.crumbs = layout_crumbs(text, &self.crumbs, x + 4.0, right - 8.0, py);
         // Footer.
         let saving = self.saving();
@@ -976,10 +979,10 @@ impl FileChooser {
 
     fn toggle_hidden(&mut self) -> Event {
         self.hidden = !self.hidden;
-        let keep: Vec<String> = self.sel.indices().filter_map(|i| self.entries.get(i).map(|e| e.name.clone())).collect();
+        let keep: std::collections::HashSet<String> = self.sel.indices().filter_map(|i| self.entries.get(i).map(|e| e.name.clone())).collect();
         self.reload();
-        for n in keep {
-            if let Some(i) = self.entries.iter().position(|e| e.name == n) {
+        for (i, e) in self.entries.iter().enumerate() {
+            if keep.contains(&e.name) {
                 self.sel.click(i, true, false, true);
             }
         }
@@ -1251,6 +1254,10 @@ impl FileChooser {
     /// Paints the chooser over the app's window (call last).
     pub fn paint(&mut self, cv: &mut Canvas, text: &mut Text) {
         let th = theme::current();
+        // The folder may have changed since the layout.
+        let p = self.lay.path;
+        self.lay.crumbs = layout_crumbs(text, &self.crumbs, p.0, p.0 + p.2, p.1);
+        self.hits = self.static_hits();
         let l = self.lay.clone();
         let (cx, cy, cw, ch) = l.card;
         let panel = th.color("palette.panel");
@@ -1288,7 +1295,7 @@ impl FileChooser {
             let base = (r.1 + r.3 / 2.0 + 13.5 * 0.36).round();
             if ell {
                 text.draw_center(cv, "…", r.0 + r.2 / 2.0, base, 13.5, Weight::Medium, color);
-            } else if self.crumbs[i].label.is_empty() {
+            } else if self.crumbs.get(i).is_none_or(|c| c.label.is_empty()) {
                 icon::draw(cv, "ui/home", r.0 + r.2 / 2.0, r.1 + r.3 / 2.0, 17.0, color);
             } else {
                 text.draw_fit(cv, &self.crumbs[i].label, r.0 + 6.0, base, 13.5, Weight::Medium, color, r.2 - 12.0);
@@ -1728,5 +1735,23 @@ mod tests {
         fc.sel.click(3, false, true, true);
         assert_eq!(fc.accept(), Event::Chosen(vec![d.join("a.vcf"), d.join("b.txt"), d.join("c.vcf")]));
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn going_up_paints_the_new_path() {
+        let d = sandbox("up");
+        let mut text = Text::new();
+        let mut pm = resvg::tiny_skia::Pixmap::new(900, 640).unwrap();
+        for w in [900.0, 360.0] {
+            let mut fc = FileChooser::open(Options::open(true).start(d.join("Sub/inner")));
+            fc.layout(&text, w, 640.0);
+            for _ in 0..4 {
+                fc.go(&fc.dir().parent().unwrap().to_path_buf());
+                fc.paint(&mut Canvas::new(pm.as_mut(), 0, 0, 900, 640), &mut text);
+                let last = fc.lay.crumbs.last().unwrap().1;
+                assert_eq!(last, fc.crumbs.len() - 1);
+            }
+        }
+        let _ = std::fs::remove_dir_all(d);
     }
 }

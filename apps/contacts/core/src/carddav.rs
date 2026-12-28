@@ -187,6 +187,29 @@ fn same_path(a: &str, b: &str) -> bool {
     a.trim_end_matches('/') == b.trim_end_matches('/')
 }
 
+/// Whether a redirect from `from` to `to` may be given the password: the same server,
+/// or an encrypted one of the same site (iCloud has one per user), or the one that
+/// `/.well-known/` names, which is there to say where the address book is.
+fn keeps_password(from: &Url, to: &Url) -> bool {
+    if (from.scheme(), from.host_str(), from.port_or_known_default()) == (to.scheme(), to.host_str(), to.port_or_known_default()) {
+        return true;
+    }
+    if to.scheme() != "https" {
+        return false;
+    }
+    let site = |u: &Url| -> Option<String> {
+        let h = u.host_str()?.to_ascii_lowercase();
+        if h.starts_with('[') || h.parse::<std::net::Ipv4Addr>().is_ok() {
+            return Some(h);
+        }
+        let parts: Vec<&str> = h.split('.').collect();
+        // Three for names like example.co.uk.
+        let n = if parts.len() >= 3 && parts[parts.len() - 2].len() <= 3 { 3 } else { 2 };
+        Some(parts[parts.len().saturating_sub(n)..].join("."))
+    };
+    from.path().starts_with("/.well-known/") || site(from) == site(to)
+}
+
 impl Client {
     pub fn new(username: &str, password: &str) -> Result<Self, AppError> {
         let http = reqwest::Client::builder()
@@ -205,9 +228,10 @@ impl Client {
     {
         let mut url = Url::parse(url).map_err(|_| AppError::BadRequest(format!("invalid URL: {url}")))?;
         let m = Method::from_bytes(method.as_bytes()).map_err(|_| AppError::Internal("bad method".into()))?;
+        let mut keeps = true;
         for _ in 0..6 {
             let mut req = self.http.request(m.clone(), url.clone());
-            if !self.username.is_empty() || !self.password.is_empty() {
+            if keeps && (!self.username.is_empty() || !self.password.is_empty()) {
                 req = req.basic_auth(&self.username, Some(&self.password));
             }
             if let Some(d) = depth { req = req.header("Depth", d); }
@@ -220,7 +244,12 @@ impl Client {
             let status = resp.status();
             if status.is_redirection() {
                 if let Some(loc) = resp.headers().get("location").and_then(|v| v.to_str().ok()) {
-                    url = url.join(loc).map_err(|_| AppError::Internal("CardDAV: bad redirect".into()))?;
+                    let to = url.join(loc).map_err(|_| AppError::Internal("CardDAV: bad redirect".into()))?;
+                    if url.scheme() == "https" && to.scheme() != "https" {
+                        return Err(AppError::BadRequest("CardDAV: the server leads to an address that is not encrypted".into()));
+                    }
+                    keeps &= keeps_password(&url, &to);
+                    url = to;
                     continue;
                 }
             }
@@ -744,5 +773,15 @@ END:VCARD</card:address-data></d:prop></d:propstat></d:response>
             assert!(store::list(&db, "u1").unwrap().is_empty());
             assert!(account(&db, "u1", "acc").unwrap().last_error.is_empty());
         });
+    }
+
+    #[test]
+    fn who_is_given_the_password() {
+        let ok = |a: &str, b: &str| keeps_password(&Url::parse(a).unwrap(), &Url::parse(b).unwrap());
+        assert!(ok("https://contacts.icloud.com/", "https://p42-contacts.icloud.com/1/"));
+        assert!(ok("https://me.example/.well-known/carddav", "https://dav.host.example/"));
+        assert!(ok("http://nas.lan/dav", "http://nas.lan/dav/") && ok("http://a.example/", "https://a.example/"));
+        assert!(!ok("https://dav.a.example/x", "https://evil.test/") && !ok("https://a.co.uk/x", "https://b.co.uk/"));
+        assert!(!ok("https://a.example/.well-known/carddav", "http://a.example/") && !ok("http://10.0.0.1/", "http://10.0.0.1:81/") && !ok("https://10.0.0.1/", "https://9.0.0.1/"));
     }
 }

@@ -56,12 +56,13 @@ pub fn tools() -> Vec<Tool> {
             .read_only(),
         Tool::new("store_pins", pins).title("Pinned tags").description(pinned::TOOL_ABOUT).schema(pinned::tool_schema()),
         Tool::new("store_updates", updates).title("Updates").description("Packages with an update waiting: package, from, to.").read_only(),
-        Tool::new("store_install", install).title("Install an app").description("Install a package. The user confirms and may be asked the password.").aliases(&["install_app"]).schema(package.clone()),
+        Tool::new("store_install", install).title("Install an app").description("Install a package. The user confirms and may be asked the password.").aliases(&["install_app"]).schema(package.clone()).destructive(),
         Tool::new("store_remove", remove).title("Remove an app").description("Remove an installed package. Its users' files stay.").aliases(&["uninstall_app"]).schema(package).destructive(),
         Tool::new("store_update", update)
             .title("Update")
             .description("Update the given packages, or everything when none is given.")
-            .schema(json!({ "type": "object", "properties": { "packages": { "type": "array", "items": { "type": "string" } } } })),
+            .schema(json!({ "type": "object", "properties": { "packages": { "type": "array", "items": { "type": "string" } } } }))
+            .destructive(),
     ]
 }
 

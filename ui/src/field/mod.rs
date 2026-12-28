@@ -107,6 +107,9 @@ pub struct TextField {
     pub secret: bool,
 }
 
+/// The most chars a field without a limit of its own takes from a paste: it is one line, drawn whole.
+const LONGEST: usize = 200_000;
+
 impl TextField {
     pub fn new(text: &str) -> TextField {
         TextField { text: text.to_string(), cursor: text.chars().count(), ..TextField::default() }
@@ -204,17 +207,25 @@ impl TextField {
 
     /// Inserts `s` at the cursor (paste, say), keeping only the allowed chars.
     pub fn insert(&mut self, s: &str) -> bool {
-        let mut changed = false;
+        // Where it goes and how much there is are counted once: a whole document may be pasted
+        // here. In place, for a password leaves no copy behind.
+        let mut b = self.byte(self.cursor);
+        let mut n = self.text.chars().count();
+        let max = if self.max_len > 0 { self.max_len } else { n.max(LONGEST) };
+        let before = n;
         for c in s.chars().filter(|c| !c.is_control()) {
-            if self.allow.is_some_and(|f| !f(c)) || (self.max_len > 0 && self.text.chars().count() >= self.max_len) {
+            if n >= max {
+                break;
+            }
+            if self.allow.is_some_and(|f| !f(c)) {
                 continue;
             }
-            let b = self.byte(self.cursor);
             self.text.insert(b, c);
+            b += c.len_utf8();
+            n += 1;
             self.cursor += 1;
-            changed = true;
         }
-        changed
+        n > before
     }
 
     /// Handles a key press.
@@ -425,5 +436,13 @@ mod tests {
         f.max_len = 4;
         f.insert("12zz3456");
         assert_eq!(f.text(), "#123");
+    }
+
+    #[test]
+    fn a_huge_paste_is_quick() {
+        let mut f = TextField::new("");
+        let t = std::time::Instant::now();
+        f.insert(&"\u{e8}".repeat(3_000_000));
+        assert!(t.elapsed().as_secs() < 2 && f.text().chars().count() == LONGEST);
     }
 }
