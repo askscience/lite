@@ -3,16 +3,24 @@ package eu.liteaura.phone
 import android.app.Application
 import android.content.ContentValues
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
+import android.net.ConnectivityManager
+import android.net.Network
 import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.os.ParcelFileDescriptor
+import android.util.Base64
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.provider.Settings
 import android.webkit.MimeTypeMap
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.Executors
@@ -40,15 +48,37 @@ class App : Application() {
 class Link(private val app: Application) {
     class Computer(val id: String, val name: String)
 
+    /** A file on its way or arrived, for the list of the last ones. */
+    class Moved(val name: String, val out: Boolean, val at: Long)
+
     var computers = listOf<Computer>()
         private set
+    /** Heard after what is kept here is up to date. */
     var hear: ((JSONObject) -> Unit)? = null
+    /** The talk with the computer is open. */
+    var here = false
+        private set
+    /** Its battery and what plays. */
+    var state: JSONObject? = null
+        private set
+    var cover: Bitmap? = null
+        private set
+    var wallpaper: Bitmap? = null
+        private set
+    val moved = ArrayDeque<Moved>()
+    val chat = Chat(this)
+    private val kept = app.getSharedPreferences("computer", Context.MODE_PRIVATE)
+    private val wallpaperFile = File(app.filesDir, "wallpaper.jpg")
 
     private val main = Handler(Looper.getMainLooper())
     private val files = Executors.newSingleThreadExecutor()
     private val lock = app.getSystemService(WifiManager::class.java).createMulticastLock("lite-phone").apply { setReferenceCounted(false) }
 
     init {
+        wallpaper = BitmapFactory.decodeFile(wallpaperFile.path)
+        app.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) = ask("moved")
+        })
         val name = Settings.Global.getString(app.contentResolver, Settings.Global.DEVICE_NAME) ?: Build.MODEL
         val inbox = File(app.filesDir, "in")
         Native.start(app, File(app.filesDir, "phone.json").path, inbox.path, name) { json ->
@@ -59,19 +89,110 @@ class Link(private val app: Application) {
 
     private fun tell(n: JSONObject) {
         main.post {
-            if (n.getString("is") == "devices") {
-                val d = n.getJSONArray("devices")
-                computers = (0 until d.length()).map { d.getJSONObject(it) }.map { Computer(it.getString("id"), it.getString("name")) }
-            }
+            take(n)
             hear?.invoke(n)
         }
     }
 
-    /** Hears calls on the Wi-Fi only while the app is seen: it costs battery. */
-    fun seen(yes: Boolean) = if (yes) lock.acquire() else lock.release()
+    private fun take(n: JSONObject) {
+        when (n.getString("is")) {
+            "devices" -> {
+                val d = n.getJSONArray("devices")
+                val before = computers.firstOrNull()?.id
+                computers = (0 until d.length()).map { d.getJSONObject(it) }.map { Computer(it.getString("id"), it.getString("name")) }
+                val now = computers.firstOrNull()?.id
+                if (now != before) {
+                    if (before != null) leave()
+                    if (seen) talk()
+                }
+            }
+            "talking" -> {
+                here = true
+                say("do" to "hello", "wallpaper" to (if (wallpaper != null) kept.getString("mark", null) ?: "" else ""))
+                Allow.key()?.let { say("do" to "key", "key" to it) }
+                chat.opened()
+            }
+            "silent" -> { here = false; chat.closed() }
+            "said" -> n.getJSONObject("what").let { if (it.optString("for") == "chat") chat.take(it) else pc(it) }
+            "sent", "got" -> if (!chat.sent(n.getString("name"), true)) {
+                moved.addFirst(Moved(n.getString("name"), n.getString("is") == "sent", System.currentTimeMillis()))
+                while (moved.size > 5) moved.removeLast()
+            }
+            "unsent" -> chat.sent(n.getString("name"), false)
+        }
+    }
+
+    /** What the computer says of itself. */
+    private fun pc(v: JSONObject) {
+        when (v.optString("is")) {
+            "state" -> {
+                val m = v.optJSONObject("media")
+                if (m?.has("jpeg") == true || m == null) cover = m?.let { picture(it.optString("jpeg")) }
+                m?.remove("jpeg")
+                state = v
+            }
+            "wallpaper" -> {
+                val b = Base64.decode(v.getString("jpeg"), Base64.DEFAULT)
+                wallpaper = BitmapFactory.decodeByteArray(b, 0, b.size) ?: return
+                wallpaperFile.writeBytes(b)
+                kept.edit().putString("mark", v.getString("mark")).apply()
+            }
+        }
+    }
+
+    private fun leave() {
+        here = false
+        state = null
+        cover = null
+        wallpaper = null
+        wallpaperFile.delete()
+        moved.clear()
+        chat.clear()
+    }
+
+    private var seen = false
+
+    /** While the app is seen it hears calls on the Wi-Fi and talks: both cost battery. */
+    fun seen(yes: Boolean) {
+        seen = yes
+        main.removeCallbacks(hush)
+        if (yes) { lock.acquire(); if (!here) talk() } else main.postDelayed(hush, 60_000)
+    }
+
+    /** Not at once: the PIN, the camera and the choice of a file cover the app for a moment. */
+    private val hush = Runnable { lock.release(); ask("hush"); here = false; chat.closed() }
+
+    private fun talk() = computers.firstOrNull()?.let { ask("talk", "to" to it.id) }
+
+    /** Says something to the computer; `for` the chat, or for itself. */
+    fun say(vararg with: Pair<String, Any>, to: String = "pc") {
+        val pc = computers.firstOrNull() ?: return
+        ask("say", "to" to pc.id, "what" to JSONObject().put("for", to).apply { with.forEach { put(it.first, it.second) } })
+    }
 
     fun ask(what: String, vararg with: Pair<String, Any>) =
         Native.ask(JSONObject().put("do", what).apply { with.forEach { put(it.first, it.second) } }.toString())
+
+    /** Sends a picture for the chat, no larger than a model looks at, or a file as it is. */
+    fun sendTagged(uri: Uri, name: String, tag: Long) = files.execute {
+        val to = computers.firstOrNull() ?: return@execute
+        val small = if (app.contentResolver.getType(uri)?.startsWith("image/") == true) shrink(uri) else null
+        val fd = runCatching { (small ?: app.contentResolver.openFileDescriptor(uri, "r"))?.detachFd() }.getOrNull() ?: -1
+        ask("send", "to" to to.id, "name" to name, "source" to JSONObject().put("fd", fd), "tag" to tag)
+    }
+
+    private fun shrink(uri: Uri): ParcelFileDescriptor? = runCatching {
+        if (Build.VERSION.SDK_INT < 28) return null
+        val b = ImageDecoder.decodeBitmap(ImageDecoder.createSource(app.contentResolver, uri)) { d, info, _ ->
+            val k = 2048f / maxOf(info.size.width, info.size.height)
+            if (k < 1) d.setTargetSize((info.size.width * k).toInt().coerceAtLeast(1), (info.size.height * k).toInt().coerceAtLeast(1))
+            d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        }
+        val f = File.createTempFile("photo", ".jpg", app.cacheDir)
+        f.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 88, it) }
+        // (Open, it can go from the folder.)
+        ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY).also { f.delete() }
+    }.getOrNull()
 
     fun send(to: Computer, uri: Uri) = files.execute {
         val name = nameOf(uri)
@@ -79,7 +200,7 @@ class Link(private val app: Application) {
         ask("send", "to" to to.id, "name" to name, "source" to JSONObject().put("fd", fd))
     }
 
-    private fun nameOf(uri: Uri): String =
+    fun nameOf(uri: Uri): String =
         runCatching {
             app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
         }.getOrNull() ?: uri.lastPathSegment ?: "file"
@@ -107,3 +228,11 @@ class Link(private val app: Application) {
         }
     }
 }
+
+fun picture(b64: String?): Bitmap? =
+    if (b64.isNullOrEmpty() || b64 == "null") null else runCatching { Base64.decode(b64, Base64.DEFAULT).let { BitmapFactory.decodeByteArray(it, 0, it.size) } }.getOrNull()
+
+fun JSONArray?.all(): List<JSONObject> = if (this == null) listOf() else (0 until length()).mapNotNull { optJSONObject(it) }
+
+/** A text, empty also when it is null there. */
+fun JSONObject.s(k: String): String = if (isNull(k)) "" else optString(k)
