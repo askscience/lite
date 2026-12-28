@@ -50,6 +50,21 @@ object Allow {
         initialize(spec.build())
     }.generateKeyPair().public
 
+    fun secure(at: Activity) = at.getSystemService(KeyguardManager::class.java).isDeviceSecure
+
+    /** Asks who holds the phone. Before Android 11 the answer comes to onActivityResult, with `code`. */
+    fun who(at: Activity, title: Int, code: Int, yes: () -> Unit) {
+        if (Build.VERSION.SDK_INT < 30) {
+            @Suppress("DEPRECATION")
+            at.getSystemService(KeyguardManager::class.java).createConfirmDeviceCredentialIntent(at.getString(title), null)?.let { at.startActivityForResult(it, code) }
+            return
+        }
+        BiometricPrompt.Builder(at).setTitle(at.getString(title)).setAllowedAuthenticators(BIOMETRIC_STRONG or DEVICE_CREDENTIAL).build()
+            .authenticate(CancellationSignal(), at.mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(r: BiometricPrompt.AuthenticationResult) = yes()
+            })
+    }
+
     /** What is signed: the same words as on the computer. */
     private fun words(ask: JSONObject) = "lite-phone allow\n${ask.getLong("ask")}\n${ask.getString("nonce")}\n${ask.getString("code")}"
 

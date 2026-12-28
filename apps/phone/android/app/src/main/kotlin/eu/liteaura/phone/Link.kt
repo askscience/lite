@@ -35,8 +35,8 @@ object Native {
     @JvmStatic external fun ask(json: String)
     /** The answer to the computer about the notes of `files`, or null. */
     @JvmStatic external fun notes(files: String, json: String): String?
-    /** The title and the start of the note that comes first, or null. */
-    @JvmStatic external fun lastNote(files: String): String?
+    /** The title and the start of the notes that come first. */
+    @JvmStatic external fun firstNotes(files: String, many: Int): String?
     @JvmStatic external fun notesWritten(files: String): Boolean
     @JvmStatic external fun scan(light: ByteArray, w: Int, h: Int, stride: Int): String?
 }
@@ -77,6 +77,8 @@ class Link(private val app: Application) {
     val moved = ArrayDeque<Moved>()
     val chat = Chat(this)
     private val kept = app.getSharedPreferences("computer", Context.MODE_PRIVATE)
+    val wishes = Wishes(app)
+    private val ringing = Ringing(app)
     private val wallpaperFile = File(app.filesDir, "wallpaper.jpg")
 
     private val main = Handler(Looper.getMainLooper())
@@ -123,6 +125,10 @@ class Link(private val app: Application) {
                 say("do" to "hello", "notes" to true, "wallpaper" to (if (wallpaper != null) kept.getString("mark", null) ?: "" else ""))
                 Allow.key()?.let { say("do" to "key", "key" to it) }
                 chat.opened()
+                notices.forEach { say(*it) }
+                notices.clear()
+                // (The computer may open the talk too, to let the phone ring.)
+                if (!seen) { main.removeCallbacks(hush); main.postDelayed(hush, 20_000) }
                 main.removeCallbacks(look)
                 main.postDelayed(look, LOOK)
                 flush()
@@ -152,6 +158,7 @@ class Link(private val app: Application) {
                 m?.remove("jpeg")
                 state = v
             }
+            "ring" -> if (wishes.ring) ringing.start()
             "wallpaper" -> {
                 val b = Base64.decode(v.getString("jpeg"), Base64.DEFAULT)
                 wallpaper = BitmapFactory.decodeByteArray(b, 0, b.size) ?: return
@@ -248,7 +255,22 @@ class Link(private val app: Application) {
     }
 
     /** Not at once: the PIN, the camera and the choice of a file cover the app for a moment. */
-    private val hush = Runnable { lock.release(); ask("hush"); here = false; chat.closed() }
+    private val hush = Runnable { lock.release(); ask("hush"); here = false; notices.clear(); chat.closed() }
+
+    private val notices = ArrayDeque<Array<Pair<String, Any>>>()
+
+    /** A notification of this phone, for the computer: said now, or in a short talk opened for it. */
+    fun notice(vararg with: Pair<String, Any>) {
+        if (here) return say(*with)
+        notices.addLast(arrayOf(*with))
+        while (notices.size > 20) notices.removeFirst()
+        if (seen) return
+        talk()
+        main.removeCallbacks(hush)
+        main.postDelayed(hush, 20_000)
+    }
+
+    fun quiet() = ringing.stop()
 
     private fun talk() = computers.firstOrNull()?.let { ask("talk", "to" to it.id) }
 

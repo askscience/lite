@@ -3,6 +3,7 @@
 //! ```sh
 //! lite-phone --daemon   # started by the session; ends at once while no phone is paired
 //! lite-phone pair       # shows the code for a phone, and asks whether the number is the same
+//! lite-phone ring       # the phone rings, to find it
 //! lite-phone status     # what the service says of itself (JSON)
 //! ```
 
@@ -32,9 +33,10 @@ fn main() {
         // For the window, and `pair`: runs it with no phone yet.
         Some("--service") => run(),
         Some("pair") => pair(),
+        Some("ring") => std::process::exit(if bus::send(APP, "ring") { 0 } else { 1 }),
         Some("status") => println!("{}", std::fs::read_to_string(status()).unwrap_or_else(|_| "{}".into())),
         _ => {
-            eprintln!("usage: {APP} --daemon | pair | status");
+            eprintln!("usage: {APP} --daemon | pair | ring | status");
             std::process::exit(2);
         }
     }

@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::Mutex;
 
 use jni::objects::{JClass, JString};
-use jni::sys::{jboolean, jstring};
+use jni::sys::{jboolean, jint, jstring};
 use jni::JNIEnv;
 use lite_compat::db::Db;
 use lite_notes_core::sync::Far;
@@ -67,13 +67,14 @@ pub extern "system" fn Java_eu_liteaura_phone_Native_notesWritten(mut env: JNIEn
     .into()
 }
 
+/// The notes that come first, for the widgets: `[{title, body}]`.
 #[no_mangle]
-pub extern "system" fn Java_eu_liteaura_phone_Native_lastNote(mut env: JNIEnv, _: JClass, files: JString) -> jstring {
+pub extern "system" fn Java_eu_liteaura_phone_Native_firstNotes(mut env: JNIEnv, _: JClass, files: JString, many: jint) -> jstring {
     let files = crate::text(&mut env, &files);
-    let last = with(&files, |h| {
-        let q = store::ListQuery { limit: Some(1), ..Default::default() };
-        let n = store::list(&h.db, USER, &q).ok()?.into_iter().next()?.note;
-        Some(serde_json::json!({"title": n.display_title(), "body": n.body.chars().take(600).collect::<String>()}))
+    let all = with(&files, |h| {
+        let q = store::ListQuery { limit: Some(many.into()), ..Default::default() };
+        let all = store::list(&h.db, USER, &q).ok()?;
+        Some(all.into_iter().map(|n| serde_json::json!({"title": n.note.display_title(), "body": n.note.body.chars().take(600).collect::<String>()})).collect::<serde_json::Value>())
     });
-    last.and_then(|v| env.new_string(v.to_string()).ok()).map_or(std::ptr::null_mut(), JString::into_raw)
+    all.and_then(|v| env.new_string(v.to_string()).ok()).map_or(std::ptr::null_mut(), JString::into_raw)
 }

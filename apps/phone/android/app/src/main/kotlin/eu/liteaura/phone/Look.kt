@@ -124,6 +124,20 @@ class Look(val at: Context, val hue: Float) {
         setOnClickListener { run() }
     }
 
+    fun switch(name: Int, on: Boolean, change: (Boolean) -> Unit) = android.widget.Switch(at).apply {
+        fun side(color: Int) = shape(color, 13.5f).apply { setSize(dp(46), dp(27)) }
+        trackDrawable = android.graphics.drawable.StateListDrawable().apply { addState(intArrayOf(android.R.attr.state_checked), side(accent)); addState(intArrayOf(), side(soft2)) }
+        thumbDrawable = android.graphics.drawable.InsetDrawable(shape(Color.WHITE, 10.5f).apply { setSize(dp(21), dp(21)) }, dp(3))
+        trackTintList = null
+        thumbTintList = null
+        switchMinWidth = dp(46)
+        showText = false
+        background = null
+        contentDescription = at.getString(name)
+        isChecked = on
+        setOnCheckedChangeListener { _, v -> change(v) }
+    }
+
     /** A small button of a card. */
     fun pill(label: CharSequence, main: Boolean, run: () -> Unit) = words(label, 15, if (main) on else text, 600).apply {
         gravity = Gravity.CENTER

@@ -12,6 +12,8 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
+import android.provider.Settings
 import android.text.format.DateUtils
 import android.text.format.Formatter
 import android.view.Gravity
@@ -19,9 +21,9 @@ import android.view.View
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowInsets
 import android.view.WindowInsetsController
+import android.view.WindowManager.LayoutParams.FLAG_SECURE
 import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
@@ -31,7 +33,7 @@ import org.json.JSONObject
 /** The app: connecting to a computer, the computer's page, its chat. */
 class Main : Activity() {
     val link get() = (application as App).link
-    private enum class Page { HOME, SCAN, WRITE, CHAT }
+    private enum class Page { HOME, SCAN, WRITE, CHAT, SETTINGS }
 
     private lateinit var root: FrameLayout
     private lateinit var look: Look
@@ -46,9 +48,14 @@ class Main : Activity() {
     private var bars = intArrayOf(0, 0, 0, 0)
     /** The foot without the keyboard. */
     private var foot = 0
-    private var topDark = false
     /** Lite's own app that is open, over the page. */
     private var app: AppView? = null
+    /** Over everything until the one who holds the phone is known. */
+    private var shade: View? = null
+    private var known = false
+    /** When it was left, and whether only to choose something for it. */
+    private var left = 0L
+    private var choosing = false
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -82,17 +89,15 @@ class Main : Activity() {
     /** The colours, from the wallpaper and the phone's light or dark. */
     private fun dress() {
         look = Look(this, link.wallpaper?.let(Look::hueOf) ?: Look.HUE)
-        root.setBackgroundColor(look.page)
+        root.background = GradientDrawable().apply { gradientType = GradientDrawable.RADIAL_GRADIENT; colors = intArrayOf(look.tone, look.page); setGradientCenter(.7f, -.05f); gradientRadius = resources.displayMetrics.run { maxOf(widthPixels, heightPixels) } * .6f }
         chat = null
-        topDark = link.wallpaper?.let { w -> Color.luminance(Bitmap.createScaledBitmap(Bitmap.createBitmap(w, 0, 0, w.width, maxOf(1, w.height / 6)), 1, 1, true).getPixel(0, 0)) < .35f } == true
     }
 
-    /** The clock at the top is dark on what is light: the page, or the wallpaper under it. */
-    private fun bars(onWallpaper: Boolean) {
+    /** The clock at the top is dark on what is light. */
+    private fun bars() {
         if (Build.VERSION.SDK_INT < 30) return
-        val (top, foot) = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS to WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-        val topLight = if (onWallpaper && link.wallpaper != null) !topDark else !look.dark
-        window.insetsController?.setSystemBarsAppearance((if (topLight) top else 0) or (if (look.dark) 0 else foot), top or foot)
+        val both = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+        window.insetsController?.setSystemBarsAppearance(if (look.dark) 0 else both, both)
     }
 
     override fun onConfigurationChanged(c: Configuration) {
@@ -112,8 +117,10 @@ class Main : Activity() {
         link.hear = ::hear
         link.noted = { if (page != Page.CHAT) draw() }
         link.seen(true)
+        link.quiet()
         app?.seen(true)
         draw()
+        guard()
     }
 
     override fun onStop() {
@@ -123,6 +130,31 @@ class Main : Activity() {
         link.seen(false)
         app?.seen(false)
         if (page == Page.SCAN) page = Page.HOME
+        left = SystemClock.elapsedRealtime()
+    }
+
+    // ---------- who holds the phone ----------
+
+    /** Asks for the finger or the PIN, when that was chosen and the app was left for a while. */
+    private fun guard() {
+        val locked = link.wishes.locked
+        window.setFlags(if (locked) FLAG_SECURE else 0, FLAG_SECURE)
+        val away = SystemClock.elapsedRealtime() - left
+        if (left > 0 && away > if (choosing) 300_000 else 30_000) known = false
+        choosing = false
+        if (!locked || known || !Allow.secure(this)) { known = true; return unveil() }
+        if (shade == null) {
+            getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(root.windowToken, 0)
+            val open = { Allow.who(this, R.string.openTitle, WHO) { known = true; unveil() } }
+            shade = middle(look.icon(R.drawable.logo, 104, look.text), look.key(R.string.open, R.drawable.ic_lock, open)).apply { isClickable = true }.also { root.addView(it, FrameLayout.LayoutParams(-1, -1)) }
+            open()
+        }
+    }
+
+    private fun unveil() {
+        shade?.let(root::removeView)
+        shade = null
+        sendShared()
     }
 
     override fun onDestroy() {
@@ -142,7 +174,7 @@ class Main : Activity() {
 
     /** Only what another app really gave: never this app's own files. */
     private fun sendShared() {
-        val to = link.computers.firstOrNull() ?: return
+        val to = link.computers.firstOrNull()?.takeIf { known || !link.wishes.locked } ?: return
         shared.filter { it.scheme == "content" && it.authority != packageName }.forEach { link.send(to, it) }
         shared = listOf()
     }
@@ -174,7 +206,10 @@ class Main : Activity() {
             "silent" -> if (n.getString("why") == "forgotten") said = getString(R.string.forgotten)
             "talking" -> said = ""
             "down" -> said = n.getString("why")
-            "said" -> if (n.getJSONObject("what").optString("is") == "wallpaper") { dress(); return draw() }
+            "said" -> when (n.getJSONObject("what").optString("is")) {
+                "wallpaper" -> { dress(); return draw() }
+                "ring" -> if (link.wishes.ring) AlertDialog.Builder(this).setMessage(R.string.searched).setPositiveButton(R.string.found, null).setOnDismissListener { link.quiet() }.show()
+            }
         }
         if (page == Page.CHAT) chat?.hear(n) else if (n.getString("is") != "said" || n.getJSONObject("what").optString("for") == "pc") draw()
     }
@@ -186,6 +221,7 @@ class Main : Activity() {
     }
 
     fun back() {
+        if (shade != null) { moveTaskToBack(true); return }
         app?.let { return it.back() }
         if (page == Page.CHAT && chat?.back() == true) return
         getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(root.windowToken, 0)
@@ -209,6 +245,7 @@ class Main : Activity() {
             page == Page.WRITE -> write()
             pc == null -> start()
             page == Page.CHAT -> (chat ?: ChatPage(this, look, link.chat).also { chat = it }).view
+            page == Page.SETTINGS -> settings(pc)
             else -> home(pc)
         }
         if (root.getChildAt(0) !== v) {
@@ -216,7 +253,7 @@ class Main : Activity() {
             root.addView(v, 0, FrameLayout.LayoutParams(-1, -1))
         }
         pad()
-        if (app == null) root.post { bars(v.tag == "home") }
+        if (app == null) root.post(::bars)
         // Where it was, before it is ever seen elsewhere.
         if (v is ScrollView && keeps > 0) v.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean {
@@ -230,10 +267,9 @@ class Main : Activity() {
     private fun pad() {
         app?.setPadding(bars[0], bars[1], bars[2], bars[3])
         val v = root.getChildAt(0) ?: return
-        // The home's picture goes under the bar at the top.
         // (The keyboard is of the app over it, or of nobody there.)
-        v.setPadding(bars[0], if (v.tag == "home") 0 else bars[1], bars[2], if (app != null || v.tag == "home") foot else bars[3])
-        (v as? ScrollView)?.clipToPadding = false
+        v.setPadding(bars[0], bars[1], bars[2], if (app != null || v.tag == "home") foot else bars[3])
+        shade?.setPadding(bars[0], bars[1], bars[2], foot)
     }
 
     /** A page with one thing in the middle, lit from behind. */
@@ -290,66 +326,154 @@ class Main : Activity() {
             look.quiet(R.string.no) { question = null; link.ask("answer", "yes" to false); draw() })
     }
 
+    /** A widget: how many of the page's columns it takes, and how high it is when the page is narrow. */
+    private class Tile(val view: View, val span: Int, val height: Int)
+
     private fun home(pc: Link.Computer): View {
-        val body = look.column(12).apply { setPadding(look.side(18), look.dp(4), look.side(18), look.dp(24)) }
-        body.addView(look.row(10, look.key(R.string.send, R.drawable.ic_send) { pick(FOR_COMPUTER) }.wide(), look.round(R.string.lock, R.drawable.ic_lock) { if (link.here) { link.say("do" to "lock"); say(R.string.locked) } else say(R.string.away) }))
-        // The assistant.
-        body.addView(look.row(12, look.icon(R.drawable.ic_chat, 22, look.accent), look.words(getString(R.string.ask, link.chat.name), 16, look.muted, 500, 1).wide()).apply {
+        val wide = resources.configuration.screenWidthDp >= 600
+        val hello = when (java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)) { in 5..12 -> R.string.morning; in 13..17 -> R.string.afternoon; else -> R.string.evening }
+        val b = link.state?.optJSONObject("battery")?.takeIf { link.here }
+        val how = listOfNotNull(pc.name, said.ifEmpty { getString(if (link.here) R.string.here else R.string.absent) },
+            b?.let { getString(if (it.optBoolean("charging")) R.string.charging else R.string.battery, it.getInt("percent")) }).joinToString(" \u00B7 ")
+        val top = look.row(8, look.column(1, look.words(getString(hello), 25, look.text, 700, 1), look.words(how, 14, look.muted, 400, 2)).wide(),
+            look.round(R.string.settings, R.drawable.ic_settings) { page = Page.SETTINGS; draw() }).apply { setPadding(look.dp(4), look.dp(8), 0, look.dp(4)) }
+        val ask = look.row(12, look.icon(R.drawable.ic_chat, 22, look.accent), look.words(getString(R.string.ask, link.chat.name), 16, look.muted, 500, 1).wide()).apply {
             background = look.shape(look.soft2, 27)
             minimumHeight = look.dp(54)
             setPadding(look.dp(18), 0, look.dp(18), 0)
             setOnClickListener { if (link.chat.view == null) link.chat.open(""); page = Page.CHAT; draw() }
-        })
-        body.addView(note())
-        progress?.let { p ->
-            val size = p.getLong("size")
-            val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-                max = 1000
-                progress = (p.getLong("done") * 1000 / maxOf(1, size)).toInt()
-                progressTintList = android.content.res.ColorStateList.valueOf(look.accent)
-            }
-            val how = getString(if (p.getBoolean("out")) R.string.sendingNow else R.string.gettingNow, Formatter.formatShortFileSize(this, p.getLong("done")), Formatter.formatShortFileSize(this, size))
-            body.addView(look.card(look.words(p.getString("name"), 16, look.text, 600, 1), look.words(how, 13, look.muted), bar, gap = 4))
         }
-        link.state?.optJSONObject("media")?.takeIf { link.here }?.let { m ->
-            val play = m.optBoolean("playing")
-            body.addView(look.card(look.row(10, look.picture(link.cover, 48, 12), look.column(0, look.words(m.s("title"), 16, look.text, 600, 1), look.words(m.s("artist"), 13, look.muted, 400, 1)).wide(),
-                look.round(R.string.previous, R.drawable.ic_previous, 0, size = 40) { media("previous") },
-                look.round(if (play) R.string.pause else R.string.play, if (play) R.drawable.ic_pause else R.drawable.ic_play, Color.WHITE, 0xFF16181F.toInt()) { media("toggle") },
-                look.round(R.string.next, R.drawable.ic_next, 0, size = 40) { media("next") })))
-        }
-        if (link.moved.isNotEmpty()) {
-            body.addView(look.words(getString(R.string.files), 19, look.text, 700).apply { setPadding(look.dp(4), look.dp(8), 0, 0) })
-            body.addView(look.card(*link.moved.map { f ->
-                look.row(12, look.icon(if (f.out) R.drawable.ic_upload else R.drawable.ic_download, 22, look.accent), look.column(0, look.words(f.name, 16, look.text, 600, 1),
-                    look.words("${getString(if (f.out) R.string.fromPhone else R.string.fromPc)}, ${DateUtils.formatDateTime(this, f.at, DateUtils.FORMAT_SHOW_TIME)}", 13, look.muted)).wide())
-            }.toTypedArray()))
-        }
-        body.addView(look.quiet(R.string.forget) { sure(R.string.forgetSure, R.string.forgetYes) { said = ""; link.ask("forget", "id" to pc.id) } })
+        tiles.clear()
+        val (first, others) = notes()
+        val music = music()
+        val all = if (wide) listOfNotNull(first, others, music, files()) else listOfNotNull(music, first, others, files())
         return ScrollView(this).apply {
             tag = "home"
             isVerticalScrollBarEnabled = false // It would flash each time the page is made again.
-            addView(look.column(0, hero(pc), body))
+            addView(look.column(14, top, ask, grid(all, if (wide) 4 else 2)).apply { look.dp(if (wide) 28 else 16).let { setPadding(it, look.dp(4), it, look.dp(20)) } })
         }
+    }
+
+    /** The widgets in rows; the last of a row takes what is left. */
+    private fun grid(all: List<Tile>, columns: Int): View {
+        val rows = ArrayList<ArrayList<Tile>>()
+        for (t in all) if (rows.isEmpty() || rows.last().sumOf { it.span } + t.span > columns) rows.add(arrayListOf(t)) else rows.last().add(t)
+        return look.column(12, *rows.map { r ->
+            // (Alone in its row it is as high as what it shows.)
+            val high = if (r.size == 1 && r[0].height == 0) WRAP_CONTENT else look.dp(r.maxOf { it.height }.coerceAtLeast(if (r.size > 1) TILE else 0))
+            r.forEachIndexed { i, t -> t.view.layoutParams = LinearLayout.LayoutParams(0, high, (if (i == r.size - 1) columns - r.dropLast(1).sumOf { it.span } else t.span).toFloat()) }
+            look.row(12, *r.map { it.view }.toTypedArray())
+        }.toTypedArray())
+    }
+
+    private fun box(color: Int, vararg all: View) = look.column(5, *all).apply {
+        background = look.shape(color, 22)
+        setPadding(look.dp(15), look.dp(13), look.dp(15), look.dp(13))
+    }
+
+    private fun music(): Tile? {
+        val m = link.state?.optJSONObject("media")?.takeIf { link.here && link.wishes.music } ?: return null
+        val play = m.optBoolean("playing")
+        return Tile(look.row(8, look.picture(link.cover, if (resources.configuration.screenWidthDp >= 600) TILE else 78, 0), look.column(0, look.words(m.s("title"), 16, Color.WHITE, 600, 1), look.words(m.s("artist"), 13, 0xB8FFFFFF.toInt(), 400, 1)).wide(),
+            look.round(R.string.previous, R.drawable.ic_previous, 0, Color.WHITE, 40) { media("previous") },
+            look.round(if (play) R.string.pause else R.string.play, if (play) R.drawable.ic_pause else R.drawable.ic_play, Color.WHITE, 0xFF16181F.toInt()) { media("toggle") },
+            look.round(R.string.next, R.drawable.ic_next, 0, Color.WHITE, 40) { media("next") }).apply {
+            background = look.shape(MUSIC, 22)
+            look.rounded(this, 22)
+            setPadding(0, 0, look.dp(12), 0)
+            getChildAt(0).layoutParams.height = -1
+        }, 2, 78)
+    }
+
+    /** What went from one to the other last, what is on its way, and the button that sends. */
+    private fun files(): Tile {
+        val v = box(FILES, look.row(8, look.words(getString(R.string.files), 16, Color.WHITE, 700, 1).wide(), look.round(R.string.send, R.drawable.ic_send, Color.WHITE, 0xFF16181F.toInt(), 44) { pick(FOR_COMPUTER) }))
+        progress?.let { p ->
+            val size = p.getLong("size")
+            val how = getString(if (p.getBoolean("out")) R.string.sendingNow else R.string.gettingNow, Formatter.formatShortFileSize(this, p.getLong("done")), Formatter.formatShortFileSize(this, size))
+            v.addView(look.words(p.getString("name"), 15, Color.WHITE, 500, 1))
+            v.addView(look.words(how, 13, 0xB8FFFFFF.toInt()))
+            v.addView(ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+                max = 1000
+                progress = (p.getLong("done") * 1000 / maxOf(1, size)).toInt()
+                progressTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
+            })
+        }
+        for (f in link.moved.take(if (progress == null) 4 else 2)) v.addView(look.row(12, look.icon(if (f.out) R.drawable.ic_upload else R.drawable.ic_download, 20, 0xB8FFFFFF.toInt()), look.column(0, look.words(f.name, 15, Color.WHITE, 500, 1),
+            look.words("${getString(if (f.out) R.string.fromPhone else R.string.fromPc)}, ${DateUtils.formatDateTime(this, f.at, DateUtils.FORMAT_SHOW_TIME)}", 13, 0xB8FFFFFF.toInt(), 400, 1)).wide()).apply { setPadding(0, look.dp(3), 0, look.dp(3)) })
+        if (progress == null && link.moved.isEmpty()) v.addView(look.words(getString(R.string.noFiles), 14, 0xB8FFFFFF.toInt(), 400, 3))
+        return Tile(v, 2, 0)
+    }
+
+    // ---------- settings ----------
+
+    private fun settings(pc: Link.Computer): View {
+        val w = link.wishes
+        val head = look.row(4, look.round(R.string.back, R.drawable.ic_back, 0) { back() }, look.words(getString(R.string.settings), 22, look.text, 700, 1).wide())
+        fun part(name: Int, vararg lines: View) = look.column(8, look.words(getString(name), 15, look.muted, 500).apply { setPadding(look.dp(6), look.dp(10), 0, 0) }, look.card(*lines, gap = 0).apply { setPadding(look.dp(16), look.dp(4), look.dp(12), look.dp(4)) })
+        fun line(icon: Int, name: CharSequence, vararg end: View) = look.row(14, look.icon(icon, 22, look.accent), look.words(name, 16, look.text, 500, 2).wide(), *end).apply { minimumHeight = look.dp(56) }
+        fun wish(icon: Int, name: Int, on: Boolean, change: (Boolean) -> Unit): View {
+            val s = look.switch(name, on) { change(it); draw() }
+            return line(icon, getString(name), s).apply { setOnClickListener { s.toggle() } }
+        }
+        val b = link.state?.optJSONObject("battery")?.takeIf { link.here }
+        return ScrollView(this).apply {
+            tag = "home"
+            isVerticalScrollBarEnabled = false
+            addView(look.column(8, head,
+                part(R.string.toComputer, wish(R.drawable.ic_bell, R.string.notices, w.notices) { on ->
+                    w.notices = on
+                    if (on && !w.mayRead) sure(R.string.noticesHow, R.string.proceed) { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+                }),
+                part(R.string.toPhone, wish(R.drawable.ic_volume, R.string.ring, w.ring) { on ->
+                    w.ring = on
+                    if (on && Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), TELL)
+                }, wish(R.drawable.ic_music, R.string.music, w.music) { w.music = it }),
+                part(R.string.safety, wish(R.drawable.ic_shield, R.string.guard, w.locked) { on ->
+                    when {
+                        !on -> { w.locked = false; guard() }
+                        !Allow.secure(this@Main) -> say(R.string.setLock)
+                        else -> Allow.who(this@Main, R.string.openTitle, LOCK) { lockIt() }
+                    }
+                }),
+                part(R.string.computer, line(R.drawable.ic_monitor, pc.name + (b?.let { "\n" + getString(if (it.optBoolean("charging")) R.string.charging else R.string.battery, it.getInt("percent")) } ?: ""),
+                    look.round(R.string.lock, R.drawable.ic_lock, 0) { if (link.here) { link.say("do" to "lock"); say(R.string.locked) } else say(R.string.away) },
+                    look.round(R.string.forget, R.drawable.ic_trash, 0) { sure(R.string.forgetSure, R.string.forgetYes) { said = ""; page = Page.HOME; link.ask("forget", "id" to pc.id) } })),
+            ).apply { setPadding(look.side(16), look.dp(4), look.side(16), look.dp(24)) })
+        }
+    }
+
+    private fun lockIt() {
+        link.wishes.locked = true
+        known = true
+        guard()
+        draw()
     }
 
     // ---------- Lite's apps ----------
 
-    /** The widget of Notes: the last note, and the app when it is tapped. */
-    private fun note(): View {
-        val n = Notes.last(this)
-        return look.column(4, look.words(n?.first ?: getString(R.string.notes), 17, Color.WHITE, 700, 1), look.words(n?.second ?: getString(R.string.noNotes), 14, 0xCCFFFFFF.toInt(), 400, 4)).apply {
-            background = look.shape(NOTE, 22)
-            minimumHeight = look.dp(120)
-            setPadding(look.dp(16), look.dp(14), look.dp(16), look.dp(14))
-            contentDescription = getString(R.string.notes)
-            setOnClickListener { open("lite-notes", it, NOTE) }
-            tile = this
-        }
+    /** The widgets of Notes: the note that comes first, and the ones after it. */
+    private fun notes(): Pair<Tile, Tile?> {
+        val all = Notes.first(this, 6)
+        fun tile(key: String, name: Int, color: Int, vararg v: View) = Tile(box(color, *v).apply {
+            minimumHeight = look.dp(TILE)
+            contentDescription = getString(name)
+            setOnClickListener { open("lite-notes", key, color) }
+            tiles[key] = this
+        }, 1, TILE)
+        val n = all.firstOrNull()
+        val pale = 0xD0FFFFFF.toInt()
+        val first = tile("note", R.string.notes, NOTE, look.words(n?.title ?: getString(R.string.notes), 16, Color.WHITE, 700, 2),
+            look.words(n?.lines?.joinToString("\n") { it.replace("- [ ]", "\u25CB").replace("- [x]", "\u25CF") } ?: getString(R.string.noNotes), 14, pale, 400, 5))
+        if (all.size < 2) return first to null
+        return first to tile("notes", R.string.moreNotes, NOTES, look.words(getString(R.string.moreNotes), 16, Color.WHITE, 700, 1), *all.drop(1).map { look.words(it.title, 14, pale, 400, 1) }.toTypedArray())
     }
 
-    /** The widget on the page now. */
-    private var tile: View? = null
+    /** Notes alone, before there is a computer. */
+    private fun note() = notes().first.view
+
+    /** The widgets on the page now, by name. */
+    private val tiles = HashMap<String, View>()
 
     private fun place(widget: View): android.graphics.Rect {
         val r = android.graphics.Rect(0, 0, widget.width, widget.height)
@@ -357,8 +481,9 @@ class Main : Activity() {
         return r
     }
 
-    private fun open(name: String, widget: View, color: Int) {
-        if (app != null) return
+    private fun open(name: String, key: String, color: Int) {
+        val widget = tiles[key]
+        if (app != null || widget == null) return
         val r = place(widget)
         val v = AppView(this, name, color, { dark ->
             if (Build.VERSION.SDK_INT >= 30) (WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS).let { window.insetsController?.setSystemBarsAppearance(if (dark) 0 else it, it) }
@@ -370,14 +495,14 @@ class Main : Activity() {
                 override fun onPreDraw(): Boolean {
                     now.viewTreeObserver.removeOnPreDrawListener(this)
                     // (After the one that scrolls it back.)
-                    root.post { back(tile?.takeIf { it.isAttachedToWindow }?.let(::place) ?: r) }
+                    root.post { back(tiles[key]?.takeIf { it.isAttachedToWindow }?.let(::place) ?: r) }
                     return true
                 }
             })
         }) {
             app?.let(root::removeView)
             app = null
-            root.getChildAt(0)?.apply { alpha = 1f; scaleX = 1f; scaleY = 1f; bars(tag == "home") }
+            root.getChildAt(0)?.apply { alpha = 1f; scaleX = 1f; scaleY = 1f; bars() }
             pad()
         }
         app = v
@@ -388,27 +513,11 @@ class Main : Activity() {
 
     private fun media(what: String) = link.say("do" to "media", "what" to what)
 
-    /** The computer: its wallpaper, going into the page, and how it is. */
-    private fun hero(pc: Link.Computer) = FrameLayout(this).apply {
-        val w = link.wallpaper
-        if (w != null) addView(ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setImageBitmap(w) }, FrameLayout.LayoutParams(-1, -1))
-        else background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(look.tone, look.page))
-        addView(View(context).apply { background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(look.page and 0xFFFFFF, look.page and 0xFFFFFF or (0x60 shl 24), look.page)) }, FrameLayout.LayoutParams(-1, -1))
-        val b = link.state?.optJSONObject("battery")?.takeIf { link.here }
-        val how = when {
-            !link.here -> said.ifEmpty { getString(R.string.away) }
-            b == null -> ""
-            else -> getString(if (b.optBoolean("charging")) R.string.charging else R.string.battery, b.getInt("percent"))
-        }
-        val who = look.column(2, look.words(getString(if (link.here) R.string.here else R.string.absent), 14, if (link.here) look.accent else look.muted, 700), look.words(pc.name, 30, look.text, 700, 1))
-        if (how.isNotEmpty()) who.addView(look.words(how, 15, look.muted))
-        addView(who.apply { setPadding(look.side(22), 0, look.side(22), look.dp(12)) }, FrameLayout.LayoutParams(-1, WRAP_CONTENT, Gravity.BOTTOM))
-        layoutParams = LinearLayout.LayoutParams(-1, look.dp(300))
-    }
-
     // ---------- files, camera ----------
 
-    fun pick(what: Int) = startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), what)
+    fun pick(what: Int) = choose(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), what)
+
+    private fun choose(i: Intent, what: Int) { choosing = true; startActivityForResult(i, what) }
 
     private fun may(what: Int): Boolean = (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED).also { if (!it) requestPermissions(arrayOf(Manifest.permission.CAMERA), what) }
 
@@ -418,13 +527,14 @@ class Main : Activity() {
         if (!may(PHOTO)) return
         photo = ChatPage.place(this)
         val to = photo ?: return say(R.string.oldPhone)
-        runCatching { startActivityForResult(ChatPage.camera(to), PHOTO) }.onFailure { contentResolver.delete(to, null, null) }
+        runCatching { choose(ChatPage.camera(to), PHOTO) }.onFailure { contentResolver.delete(to, null, null) }
     }
 
     override fun onRequestPermissionsResult(code: Int, what: Array<String>, got: IntArray) {
         val yes = got.firstOrNull() == PackageManager.PERMISSION_GRANTED
         when {
             yes && code == PHOTO -> photo()
+            code == TELL -> {}
             yes -> scan()
             code == SCAN -> { said = getString(R.string.nocamera); draw() }
         }
@@ -437,6 +547,8 @@ class Main : Activity() {
             if (result == RESULT_OK) { link.chat.attach(p); chat?.files() } else contentResolver.delete(p, null, null)
             return
         }
+        if (result == RESULT_OK && code == WHO) { known = true; return unveil() }
+        if (result == RESULT_OK && code == LOCK) return lockIt()
         if (result != RESULT_OK || data == null) return
         val many = data.clipData
         val all = if (many != null) (0 until many.itemCount).map { many.getItemAt(it).uri } else listOfNotNull(data.data)
@@ -449,5 +561,13 @@ class Main : Activity() {
         const val SCAN = 2
         const val FOR_CHAT = 3
         const val PHOTO = 4
+        const val WHO = 5
+        const val LOCK = 6
+        const val TELL = 7
+        const val NOTES = 0xFF26345F.toInt()
+        const val FILES = 0xFF2B2D40.toInt()
+        const val MUSIC = 0xFF4A3118.toInt()
+        /** The height of a square widget. */
+        const val TILE = 158
     }
 }

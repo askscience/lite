@@ -3,10 +3,11 @@
 //!
 //! In a talk every message says whom it is `for`. From the phone: `chat` (passed on to
 //! lite-chat's far.rs, a yes to an approval only when signed, see allow.rs) or `pc`
-//! (`do`: `hello` with the `wallpaper` it has, `key`, `media` with `what`, `lock`). To the
-//! phone: `chat` (far.rs' messages, pictures made small) or `pc` (`is`: `state`,
-//! `wallpaper`, `key` with `ok`), or `notes` both ways (see notes.rs), when the phone's
-//! `hello` says it has them.
+//! (`do`: `hello` with the `wallpaper` it has, `key`, `media` with `what`, `lock`, `notice`: a
+//! notification with `key`, `app`, `title`, `text`; or `unnotice`, its `key`). To the phone:
+//! `chat` (far.rs' messages, pictures made small) or `pc` (`is`: `state`, `wallpaper`, `key`
+//! with `ok`, `ring`), or `notes` both ways (see notes.rs), when the phone's `hello` says it
+//! has them.
 //!
 //! A file for a phone that is not there waits, and goes when it is back.
 
@@ -33,6 +34,10 @@ const LOOK: Duration = Duration::from_secs(30);
 const AGAIN: Duration = Duration::from_secs(5);
 /// Whether somebody wrote a note, while a phone that wants them talks.
 const NOTES: Duration = Duration::from_secs(2);
+/// How long a phone that is not here is looked for, to let it ring.
+const RING: Duration = Duration::from_secs(30);
+/// Letters of a notification, at most.
+const NOTICE: usize = 600;
 const PICTURE: u32 = 720;
 const COVER: u32 = 480;
 const WALLPAPER: u32 = 1080;
@@ -89,6 +94,8 @@ struct Service {
     flying: Vec<(String, PathBuf)>,
     /// One broke off with its phone here: it goes again soon.
     again: bool,
+    /// Looked for until then: it rings when it is found.
+    ring: Option<(String, Instant)>,
     devices: Vec<Device>,
     talks: BTreeMap<String, Talk>,
     count: u64,
@@ -106,13 +113,16 @@ pub fn run(o: Options, tx: Sender<In>, rx: std::sync::mpsc::Receiver<In>) {
     let keys = Keys::load(o.data.join("keys.json"));
     let notes = Notes::new(o.notes.clone(), o.data.clone(), o.send);
     let waiting = std::fs::read(o.data.join("waiting.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-    let mut s = Service { keys, notes, waiting, flying: Vec::new(), again: false, engine, tx, devices: Vec::new(), talks: BTreeMap::new(), count: 0, files: Vec::new(), lite: None, mpris: Arc::default(), follows: false, status: json!({}), o };
+    let mut s = Service { keys, notes, waiting, flying: Vec::new(), again: false, ring: None, engine, tx, devices: Vec::new(), talks: BTreeMap::new(), count: 0, files: Vec::new(), lite: None, mpris: Arc::default(), follows: false, status: json!({}), o };
     let mut look = Instant::now() + LOOK;
     let mut notes = Instant::now();
     loop {
         let mut wait = if s.talks.is_empty() { Duration::from_secs(3600) } else { look.saturating_duration_since(Instant::now()) };
         if s.notes.any() {
             wait = wait.min(notes.saturating_duration_since(Instant::now()));
+        }
+        if let Some((_, end)) = s.ring {
+            wait = wait.min(end.saturating_duration_since(Instant::now()));
         }
         match rx.recv_timeout(wait) {
             Ok(In::Over) | Err(RecvTimeoutError::Disconnected) => break,
@@ -121,6 +131,11 @@ pub fn run(o: Options, tx: Sender<In>, rx: std::sync::mpsc::Receiver<In>) {
             Ok(In::ChatGone(n)) => s.chat_gone(n),
             Ok(In::Msg(m)) => s.message(&m),
             Err(RecvTimeoutError::Timeout) => {}
+        }
+        if s.ring.as_ref().is_some_and(|(_, end)| Instant::now() >= *end) {
+            s.ring = None;
+            // (A phone in use calls again by itself.)
+            s.engine.ask(Ask::Hush);
         }
         if std::mem::take(&mut s.again) {
             look = look.min(Instant::now() + AGAIN);
@@ -187,6 +202,9 @@ impl Service {
                 self.talks.insert(key(&with), Talk { n: self.count, chat: None, asked: Asked::default(), state: Value::Null, hello: false });
                 self.show(|_| {});
                 self.give();
+                if self.ring.as_ref().is_some_and(|(p, _)| *p == key(&with)) {
+                    self.say(&key(&with), json!({"for": "pc", "is": "ring"}));
+                }
             }
             News::Silent { with, .. } => {
                 self.talks.remove(&key(&with));
@@ -294,6 +312,16 @@ impl Service {
                     // (A player that hangs keeps only this thread.)
                     std::thread::spawn(move || media::act(&t.source, what, send));
                 }
+            }
+            (_, "notice") => {
+                let of = |k: &str| v[k].as_str().unwrap_or("").chars().take(NOTICE).collect::<String>();
+                // Only words: nothing in it is ever opened or run here.
+                let n = json!({"app": "lite-phone", "app_name": of("app"), "title": of("title"), "body": of("text"), "key": format!("{phone}/{}", of("key"))});
+                (self.o.send)(bus::NOTIFICATIONS, &format!("notify {n}"));
+            }
+            (_, "unnotice") => {
+                let k: String = v["key"].as_str().unwrap_or("").chars().take(NOTICE).collect();
+                (self.o.send)(bus::NOTIFICATIONS, &format!("withdraw lite-phone {phone}/{k}"));
             }
             (_, "lock") => {
                 (self.o.send)(bus::LOCK, "lock");
@@ -450,6 +478,16 @@ impl Service {
                     self.fly(w);
                 }
             }
+            "ring" => {
+                for d in self.devices.iter().filter(|d| rest.is_empty() || key(&d.id) == rest).map(|d| d.id).collect::<Vec<_>>() {
+                    if self.talks.contains_key(&key(&d)) {
+                        self.say(&key(&d), json!({"for": "pc", "is": "ring"}));
+                    } else if self.ring.is_none() {
+                        self.ring = Some((key(&d), Instant::now() + RING));
+                        self.engine.ask(Ask::Talk { to: d });
+                    }
+                }
+            }
             "player" => {
                 self.lite = media::lite(rest);
                 self.tell_state();
@@ -504,6 +542,8 @@ mod tests {
     use std::sync::mpsc::Receiver;
 
     const LONG: Duration = Duration::from_secs(20);
+    /// What the service told the apps.
+    static SENT: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
     fn until<T>(rx: &Receiver<News>, f: impl Fn(&News) -> Option<T>) -> T {
         loop {
@@ -525,7 +565,7 @@ mod tests {
         let chat = d.path().join("chat.sock");
         let door = UnixListener::bind(&chat).unwrap();
         let status = d.path().join("status.json");
-        let options = || Options { data: d.path().join("pc"), notes: d.path().join("notes.db"), inbox: d.path().join("in"), chat: chat.clone(), status: status.clone(), name: "pc".into(), way: way.clone(), told: Box::new(|| {}), send: |_, _| false };
+        let options = || Options { data: d.path().join("pc"), notes: d.path().join("notes.db"), inbox: d.path().join("in"), chat: chat.clone(), status: status.clone(), name: "pc".into(), way: way.clone(), told: Box::new(|| {}), send: |_, m| { SENT.lock().unwrap().push(m.into()); false } };
         let start = || {
             let (o, (tx, rx)) = (options(), channel());
             (tx.clone(), std::thread::spawn(move || run(o, tx, rx)))
@@ -556,6 +596,19 @@ mod tests {
         until(&prx, |n| matches!(n, News::Talking { .. }).then_some(()));
         read(&|v| v["phones"][0]["here"] == true);
         let say = |what: Value| phone.ask(Ask::Say { to: id, what });
+
+        // A notification: only its words reach the desktop.
+        say(json!({"for": "pc", "do": "notice", "key": "k", "app": "Mail", "title": "Ann", "text": "hi", "open": "rm", "actions": [{"label": "x", "cmd": "rm"}]}));
+        let told = loop {
+            if let Some(m) = SENT.lock().unwrap().iter().find_map(|m| m.strip_prefix("notify ").map(str::to_string)) {
+                break serde_json::from_str::<Value>(&m).unwrap();
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        assert_eq!((&told["app_name"], &told["title"], &told["body"]), (&json!("Mail"), &json!("Ann"), &json!("hi")));
+        assert!(told["open"].is_null() && told["actions"].is_null());
+        to_pc.send(In::Msg("ring".into())).unwrap();
+        hears(&prx, "ring");
 
         // A photo, then the question it goes with.
         let photo = d.path().join("photo.jpg");

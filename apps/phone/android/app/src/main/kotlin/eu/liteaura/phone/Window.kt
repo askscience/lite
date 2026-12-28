@@ -378,13 +378,16 @@ object Assets {
     }
 }
 
-/** What the widget of Notes shows. Never read with Android's own database: two of them in one
+/** What the widgets of Notes show. Never read with Android's own database: two of them in one
  *  process lose each other's locks, and with them what was written last. */
 object Notes {
-    fun last(at: Context): Pair<String, String>? {
-        val n = org.json.JSONObject(Native.lastNote(at.filesDir.path) ?: return null)
-        val lines = n.getString("body").lines().map { it.trimStart('#', ' ') }.filter(String::isNotBlank)
-        val title = n.getString("title")
-        return title to lines.dropWhile { it == title }.joinToString("\n") { it.replace("- [ ]", "\u25CB").replace("- [x]", "\u25CF") }
+    class Note(val title: String, val lines: List<String>)
+
+    fun first(at: Context, many: Int): List<Note> {
+        val all = org.json.JSONArray(Native.firstNotes(at.filesDir.path, many) ?: return listOf())
+        return (0 until all.length()).map { all.getJSONObject(it) }.map { n ->
+            val title = n.getString("title")
+            Note(title, n.getString("body").lines().map { it.trimStart('#', ' ') }.filter(String::isNotBlank).dropWhile { it == title })
+        }
     }
 }

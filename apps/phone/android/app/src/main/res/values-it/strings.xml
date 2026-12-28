@@ -70,4 +70,27 @@
     <string name="sendIt">Invia</string>
     <string name="notes">Note</string>
     <string name="noNotes">Tocca per scrivere la prima</string>
+    <string name="settings">Impostazioni</string>
+    <string name="morning">Buongiorno</string>
+    <string name="afternoon">Buon pomeriggio</string>
+    <string name="evening">Buonasera</string>
+    <string name="noFiles">Qui trovi quello che invii e ricevi</string>
+    <string name="moreNotes">Note recenti</string>
+    <string name="toComputer">Dal telefono al computer</string>
+    <string name="toPhone">Dal computer al telefono</string>
+    <string name="safety">Sicurezza</string>
+    <string name="computer">Computer</string>
+    <string name="notices">Notifiche</string>
+    <string name="noticesHow">Le notifiche di questo telefono si vedranno anche sul computer. Android chiede il tuo permesso: cerca Lite nell\'elenco e attivalo.</string>
+    <string name="proceed">Continua</string>
+    <string name="ring">Fallo squillare se lo cerco</string>
+    <string name="music">Comandi della musica</string>
+    <string name="guard">Chiedi impronta o PIN per aprire</string>
+    <string name="setLock">Prima imposta un blocco schermo sul telefono</string>
+    <string name="openTitle">Apri Lite</string>
+    <string name="open">Apri</string>
+    <string name="searched">Il computer cerca questo telefono</string>
+    <string name="searchedHow">Tocca per fermare il suono</string>
+    <string name="found">Trovato</string>
+    <string name="phone">Telefono</string>
 </resources>

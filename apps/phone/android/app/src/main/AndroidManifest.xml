@@ -6,6 +6,7 @@
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <!-- The key of this device is in its files: they are never backed up. -->
@@ -38,5 +39,15 @@
                 <data android:scheme="lite-phone" />
             </intent-filter>
         </activity>
+        <!-- Only Android can call it, once the person allows it in its settings. -->
+        <service
+            android:name=".Notices"
+            android:exported="true"
+            android:label="@string/app"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>
