@@ -4,7 +4,6 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.ImageFormat
 import android.graphics.Matrix
-import android.graphics.RectF
 import android.graphics.SurfaceTexture
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
@@ -27,6 +26,7 @@ class Scanner(context: Context, private val found: (String?) -> Unit) : TextureV
     private var done = false
     private val w = 1280
     private val h = 720
+    private var across = true
 
     init { surfaceTextureListener = this }
 
@@ -38,12 +38,13 @@ class Scanner(context: Context, private val found: (String?) -> Unit) : TextureV
     }
 
     override fun onSurfaceTextureAvailable(s: SurfaceTexture, vw: Int, vh: Int) {
-        turn(vw, vh)
         s.setDefaultBufferSize(w, h)
         val m = context.getSystemService(CameraManager::class.java)
         runCatching {
             val facing = { id: String -> m.getCameraCharacteristics(id).get(CameraCharacteristics.LENS_FACING) }
             val id = m.cameraIdList.firstOrNull { facing(it) == CameraCharacteristics.LENS_FACING_BACK } ?: m.cameraIdList.first()
+            across = (m.getCameraCharacteristics(id).get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90) % 180 == 90
+            turn(vw, vh)
             m.openCamera(id, object : CameraDevice.StateCallback() {
                 override fun onOpened(c: CameraDevice) {
                     camera = c
@@ -80,25 +81,21 @@ class Scanner(context: Context, private val found: (String?) -> Unit) : TextureV
         }, work)
     }
 
-    /** The picture upright and filling the view, however the device is held. */
+    /**
+     * The picture upright and filling the view, however the device is held. The view
+     * stretches it over itself, turned for the way the device is usually held: phones
+     * upright (the sensor lies across), many tablets lying.
+     */
     private fun turn(vw: Int, vh: Int) {
         val turned = display?.rotation ?: Surface.ROTATION_0
-        val m = Matrix()
-        val view = RectF(0f, 0f, vw.toFloat(), vh.toFloat())
-        val (cx, cy) = view.centerX() to view.centerY()
-        if (turned == Surface.ROTATION_90 || turned == Surface.ROTATION_270) {
-            val pic = RectF(0f, 0f, h.toFloat(), w.toFloat())
-            pic.offset(cx - pic.centerX(), cy - pic.centerY())
-            m.setRectToRect(view, pic, Matrix.ScaleToFit.FILL)
-            val scale = maxOf(vh.toFloat() / h, vw.toFloat() / w)
-            m.postScale(scale, scale, cx, cy)
-            m.postRotate(90f * (turned - 2), cx, cy)
-        } else {
-            val scale = maxOf(vw.toFloat() / h, vh.toFloat() / w)
-            m.setScale(h * scale / vw, w * scale / vh, cx, cy)
-            if (turned == Surface.ROTATION_180) m.postRotate(180f, cx, cy)
-        }
-        setTransform(m)
+        val (pw, ph) = if (across) h to w else w to h
+        val (sw, sh) = if (turned % 2 == 0) pw to ph else ph to pw
+        val fill = maxOf(vw.toFloat() / sw, vh.toFloat() / sh)
+        val (cx, cy) = vw / 2f to vh / 2f
+        setTransform(Matrix().apply {
+            setScale(fill * pw / vw, fill * ph / vh, cx, cy)
+            postRotate(-90f * turned, cx, cy)
+        })
     }
 
     override fun onSurfaceTextureSizeChanged(s: SurfaceTexture, vw: Int, vh: Int) = turn(vw, vh)
