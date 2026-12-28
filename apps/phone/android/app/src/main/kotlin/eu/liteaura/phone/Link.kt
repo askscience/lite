@@ -33,6 +33,11 @@ object Native {
 
     @JvmStatic external fun start(context: Context, file: String, inbox: String, name: String, listener: Listener)
     @JvmStatic external fun ask(json: String)
+    /** The answer to the computer about the notes of `files`, or null. */
+    @JvmStatic external fun notes(files: String, json: String): String?
+    /** The title and the start of the note that comes first, or null. */
+    @JvmStatic external fun lastNote(files: String): String?
+    @JvmStatic external fun notesWritten(files: String): Boolean
     @JvmStatic external fun scan(light: ByteArray, w: Int, h: Int, stride: Int): String?
 }
 
@@ -48,6 +53,8 @@ class App : Application() {
 
 /** The link to the computers, one for the whole app. What it hears arrives on the main thread. */
 class Link(private val app: Application) {
+    private companion object { const val LOOK = 1500L }
+
     class Computer(val id: String, val name: String)
 
     /** A file on its way or arrived, for the list of the last ones. */
@@ -113,17 +120,26 @@ class Link(private val app: Application) {
             }
             "talking" -> {
                 here = true
-                say("do" to "hello", "wallpaper" to (if (wallpaper != null) kept.getString("mark", null) ?: "" else ""))
+                say("do" to "hello", "notes" to true, "wallpaper" to (if (wallpaper != null) kept.getString("mark", null) ?: "" else ""))
                 Allow.key()?.let { say("do" to "key", "key" to it) }
                 chat.opened()
+                main.removeCallbacks(look)
+                main.postDelayed(look, LOOK)
+                flush()
             }
             "silent" -> { here = false; chat.closed() }
-            "said" -> n.getJSONObject("what").let { if (it.optString("for") == "chat") chat.take(it) else pc(it) }
+            "said" -> n.getJSONObject("what").let { if (it.optString("for") == "chat") chat.take(it) else if (it.optString("for") == "notes") notes(it) else pc(it) }
             "sent", "got" -> if (!chat.sent(n.getString("name"), true)) {
                 moved.addFirst(Moved(n.getString("name"), n.getString("is") == "sent", System.currentTimeMillis()))
                 while (moved.size > 5) moved.removeLast()
+                if (n.getString("is") == "sent") landed(n.getString("name"), true)
             }
-            "unsent" -> chat.sent(n.getString("name"), false)
+            "unsent" -> if (!chat.sent(n.getString("name"), false)) {
+                // Away or broken off, it waits; when the computer came back in the meantime it goes soon.
+                val waits = n.getString("why") in listOf("away", "lost")
+                landed(n.getString("name"), !waits)
+                if (waits && here) main.postDelayed(::flush, 5_000)
+            }
         }
     }
 
@@ -142,6 +158,73 @@ class Link(private val app: Application) {
                 wallpaperFile.writeBytes(b)
                 kept.edit().putString("mark", v.getString("mark")).apply()
             }
+        }
+    }
+
+    // ---------- notes ----------
+
+    private val notes = Executors.newSingleThreadExecutor()
+    /** Called when the computer's notes came into this phone's. */
+    var noted: (() -> Unit)? = null
+
+    private fun notes(v: JSONObject) = notes.execute {
+        val a = Native.notes(app.filesDir.path, v.toString())?.let(::JSONObject) ?: return@execute
+        val touched = a.remove("touched") == true
+        main.post {
+            tellNotes(a)
+            if (touched) noted?.invoke()
+        }
+    }
+
+    private fun tellNotes(a: JSONObject) {
+        val pc = computers.firstOrNull() ?: return
+        ask("say", "to" to pc.id, "what" to a.put("for", "notes"))
+    }
+
+    /** Whether Notes wrote something, for as long as the two talk. */
+    private val look = object : Runnable {
+        override fun run() {
+            if (!here) return
+            notes.execute { if (Native.notesWritten(app.filesDir.path)) main.post { if (here) tellNotes(JSONObject().put("is", "changed")) } }
+            main.removeCallbacks(this)
+            main.postDelayed(this, LOOK)
+        }
+    }
+
+    // ---------- files that wait ----------
+
+    /** On their way now, by name: the news only tell the name, so one of a name at a time. */
+    private val flying = HashMap<String, File>()
+    private val outbox = File(app.filesDir, "out")
+
+    /** A copy, before it goes: what another app gave may be gone when the computer is back. */
+    private fun wait(uri: Uri, name: String): Boolean {
+        val to = File(outbox, "${System.currentTimeMillis()}/${name.replace('/', '_')}")
+        return runCatching {
+            to.parentFile?.mkdirs()
+            checkNotNull(app.contentResolver.openInputStream(uri)).use { i -> to.outputStream().use(i::copyTo) }
+        }.onFailure { to.parentFile?.deleteRecursively() }.isSuccess
+    }
+
+    /** Sends what waits. */
+    private fun flush() {
+        files.execute {
+            val all = outbox.listFiles()?.sorted()?.flatMap { it.listFiles().orEmpty().toList() }.orEmpty()
+            main.post {
+                val pc = computers.firstOrNull() ?: return@post
+                for (f in all) if (f.name !in flying && f.exists()) {
+                    flying[f.name] = f
+                    ask("send", "to" to pc.id, "name" to f.name, "source" to JSONObject().put("path", f.path))
+                }
+            }
+        }
+    }
+
+    private fun landed(name: String, done: Boolean) {
+        val f = flying.remove(name) ?: return
+        if (done) {
+            files.execute { f.parentFile?.deleteRecursively() }
+            flush()
         }
     }
 
@@ -201,6 +284,8 @@ class Link(private val app: Application) {
 
     fun send(to: Computer, uri: Uri) = files.execute {
         val name = nameOf(uri)
+        if (wait(uri, name)) return@execute flush()
+        // No room for a copy: it goes at once or not at all.
         val fd = runCatching { app.contentResolver.openFileDescriptor(uri, "r") }.getOrNull()?.detachFd() ?: -1
         ask("send", "to" to to.id, "name" to name, "source" to JSONObject().put("fd", fd))
     }

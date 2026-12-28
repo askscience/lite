@@ -5,27 +5,34 @@
 //! lite-chat's far.rs, a yes to an approval only when signed, see allow.rs) or `pc`
 //! (`do`: `hello` with the `wallpaper` it has, `key`, `media` with `what`, `lock`). To the
 //! phone: `chat` (far.rs' messages, pictures made small) or `pc` (`is`: `state`,
-//! `wallpaper`, `key` with `ok`).
+//! `wallpaper`, `key` with `ok`), or `notes` both ways (see notes.rs), when the phone's
+//! `hello` says it has them.
+//!
+//! A file for a phone that is not there waits, and goes when it is back.
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
-use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
+use std::sync::mpsc::{RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use lite_core::bus;
-use lite_phone_link::{Ask, Device, Engine, News, Way};
+use lite_phone_link::{Ask, Device, Engine, Failure, News, Source, Way};
 use lite_sys::media::{self, Do, Track};
 use lite_sys::power;
 use serde_json::{json, Value};
 
 use crate::allow::{Asked, Keys};
+use crate::notes::Notes;
 use crate::small;
 
 /// The battery is looked at this often while a phone talks.
 const LOOK: Duration = Duration::from_secs(30);
+const AGAIN: Duration = Duration::from_secs(5);
+/// Whether somebody wrote a note, while a phone that wants them talks.
+const NOTES: Duration = Duration::from_secs(2);
 const PICTURE: u32 = 720;
 const COVER: u32 = 480;
 const WALLPAPER: u32 = 1080;
@@ -35,6 +42,8 @@ const FILES: usize = 40;
 pub struct Options {
     /// The pairs and the phones' keys.
     pub data: PathBuf,
+    /// The notes of this computer.
+    pub notes: PathBuf,
     /// Where files go.
     pub inbox: PathBuf,
     /// Where lite-chat listens for screens far away.
@@ -73,6 +82,13 @@ struct Service {
     engine: Engine,
     tx: Sender<In>,
     keys: Keys,
+    notes: Notes,
+    /// Files to send, by phone, until they are there.
+    waiting: Vec<(String, PathBuf)>,
+    /// Those of them on their way now: one of a name at a time, as the news only tell the name.
+    flying: Vec<(String, PathBuf)>,
+    /// One broke off with its phone here: it goes again soon.
+    again: bool,
     devices: Vec<Device>,
     talks: BTreeMap<String, Talk>,
     count: u64,
@@ -88,10 +104,16 @@ pub fn run(o: Options, tx: Sender<In>, rx: std::sync::mpsc::Receiver<In>) {
     let out = tx.clone();
     let engine = Engine::start(o.data.join("phone.json"), o.inbox.clone(), o.name.clone(), o.way.clone(), move |n| drop(out.send(In::News(n))));
     let keys = Keys::load(o.data.join("keys.json"));
-    let mut s = Service { keys, engine, tx, devices: Vec::new(), talks: BTreeMap::new(), count: 0, files: Vec::new(), lite: None, mpris: Arc::default(), follows: false, status: json!({}), o };
+    let notes = Notes::new(o.notes.clone(), o.data.clone(), o.send);
+    let waiting = std::fs::read(o.data.join("waiting.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let mut s = Service { keys, notes, waiting, flying: Vec::new(), again: false, engine, tx, devices: Vec::new(), talks: BTreeMap::new(), count: 0, files: Vec::new(), lite: None, mpris: Arc::default(), follows: false, status: json!({}), o };
     let mut look = Instant::now() + LOOK;
+    let mut notes = Instant::now();
     loop {
-        let wait = if s.talks.is_empty() { Duration::from_secs(3600) } else { look.saturating_duration_since(Instant::now()) };
+        let mut wait = if s.talks.is_empty() { Duration::from_secs(3600) } else { look.saturating_duration_since(Instant::now()) };
+        if s.notes.any() {
+            wait = wait.min(notes.saturating_duration_since(Instant::now()));
+        }
         match rx.recv_timeout(wait) {
             Ok(In::Over) | Err(RecvTimeoutError::Disconnected) => break,
             Ok(In::News(n)) => s.news(n),
@@ -100,9 +122,19 @@ pub fn run(o: Options, tx: Sender<In>, rx: std::sync::mpsc::Receiver<In>) {
             Ok(In::Msg(m)) => s.message(&m),
             Err(RecvTimeoutError::Timeout) => {}
         }
+        if std::mem::take(&mut s.again) {
+            look = look.min(Instant::now() + AGAIN);
+        }
+        if s.notes.any() && Instant::now() >= notes {
+            notes = Instant::now() + NOTES;
+            for (phone, v) in s.notes.look() {
+                s.say_notes(&phone, Some(v));
+            }
+        }
         if Instant::now() >= look {
             look = Instant::now() + LOOK;
             s.tell_state();
+            s.give();
         }
     }
     let _ = std::fs::remove_file(&s.o.status);
@@ -115,6 +147,8 @@ impl Service {
                 self.devices = devices;
                 let ids: Vec<String> = self.devices.iter().map(|d| key(&d.id)).collect();
                 self.keys.keep_only(&ids);
+                self.notes.keep_only(&ids);
+                self.waiting.retain(|(p, _)| ids.contains(p));
                 self.show(|_| {});
             }
             News::Code { code, link, seconds } => {
@@ -125,8 +159,18 @@ impl Service {
             News::Paired { name, .. } => self.show(|s| s["pairing"] = json!({"paired": name})),
             News::Unpaired { why } => self.show(|s| s["pairing"] = json!({"why": why})),
             News::Progress { out, name, done, size } => self.show(|s| s["file"] = json!({"out": out, "name": name, "done": done, "size": size})),
-            News::Sent { name } => self.show(|s| s["file"] = json!({"out": true, "name": name, "end": true})),
-            News::Unsent { name, why } => self.show(|s| s["file"] = json!({"out": true, "name": name, "end": true, "why": why})),
+            News::Sent { name } => {
+                self.landed(&name, true);
+                self.give();
+                self.show(|s| s["file"] = json!({"out": true, "name": name, "end": true}));
+            }
+            News::Unsent { name, why } => {
+                // Away or broken off: it waits. Else it never will arrive.
+                let waits = matches!(why, Failure::Away | Failure::Lost);
+                self.landed(&name, !waits);
+                self.again |= waits;
+                self.show(|s| s["file"] = json!({"out": true, "name": name, "end": true, "why": why}));
+            }
             News::Got { from, name, path, tag, .. } => {
                 if tag == 0 {
                     self.show(|s| s["file"] = json!({"out": false, "name": name, "end": true, "path": path}));
@@ -142,9 +186,11 @@ impl Service {
                 self.count += 1;
                 self.talks.insert(key(&with), Talk { n: self.count, chat: None, asked: Asked::default(), state: Value::Null, hello: false });
                 self.show(|_| {});
+                self.give();
             }
             News::Silent { with, .. } => {
                 self.talks.remove(&key(&with));
+                self.notes.end(&key(&with));
                 self.show(|_| {});
             }
             News::Said { from, what } => self.said(&key(&from), what),
@@ -161,12 +207,59 @@ impl Service {
         }
     }
 
+    fn say_notes(&self, phone: &str, m: Option<Value>) {
+        if let Some(mut m) = m {
+            m["for"] = json!("notes");
+            self.say(phone, m);
+        }
+    }
+
+    // ---------- files ----------
+
+    /// Sends what waits for the phones that are here.
+    fn give(&mut self) {
+        for w in self.waiting.clone() {
+            if self.talks.contains_key(&w.0) {
+                self.fly(w);
+            }
+        }
+    }
+
+    fn fly(&mut self, w: (String, PathBuf)) {
+        if self.flying.iter().any(|f| f.1.file_name() == w.1.file_name()) {
+            return;
+        }
+        if let Some(d) = self.devices.iter().find(|d| key(&d.id) == w.0) {
+            let name = w.1.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            self.engine.ask(Ask::Send { to: d.id, name, source: Source::Path(w.1.clone()), tag: 0 });
+            self.flying.push(w);
+        }
+    }
+
+    /// The one of that name flies no longer; `done`, it does not wait either.
+    fn landed(&mut self, name: &str, done: bool) {
+        let Some(i) = self.flying.iter().position(|(_, p)| p.file_name().is_some_and(|n| n.to_string_lossy() == name)) else { return };
+        let w = self.flying.remove(i);
+        if done {
+            self.waiting.retain(|x| *x != w);
+            self.keep_waiting();
+        }
+    }
+
+    fn keep_waiting(&self) {
+        write_private(&self.o.data.join("waiting.json"), json!(self.waiting).to_string().as_bytes());
+    }
+
     fn said(&mut self, phone: &str, v: Value) {
         if !self.talks.contains_key(phone) {
             return;
         }
         match (v["for"].as_str(), v["do"].as_str().unwrap_or("")) {
             (Some("chat"), what) => self.for_chat(phone, what, &v),
+            (Some("notes"), _) => {
+                let m = self.notes.hear(phone, &v);
+                self.say_notes(phone, m);
+            }
             (_, "hello") => {
                 self.follow();
                 if let Some(t) = self.talks.get_mut(phone) {
@@ -174,6 +267,10 @@ impl Service {
                     t.state = Value::Null;
                 }
                 self.tell_state();
+                if v["notes"] == true {
+                    let m = self.notes.begin(phone);
+                    self.say_notes(phone, m);
+                }
                 let mark = small::wallpaper_mark();
                 if v["wallpaper"].as_str() != Some(&mark) {
                     if let Some(jpeg) = small::wallpaper(WALLPAPER) {
@@ -343,9 +440,14 @@ impl Service {
                 }
             }
             "send" => {
-                if let Some((d, path)) = rest.split_once(' ').and_then(|(id, path)| Some((self.devices.iter().find(|d| key(&d.id) == id)?, PathBuf::from(path)))) {
-                    let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-                    self.engine.ask(Ask::Send { to: d.id, name, source: lite_phone_link::Source::Path(path), tag: 0 });
+                if let Some((id, path)) = rest.split_once(' ').filter(|(id, _)| self.devices.iter().any(|d| key(&d.id) == *id)) {
+                    let w = (id.to_string(), PathBuf::from(path));
+                    // (Sent again it goes once more, but waits once.)
+                    if !self.waiting.contains(&w) {
+                        self.waiting.push(w.clone());
+                        self.keep_waiting();
+                    }
+                    self.fly(w);
                 }
             }
             "player" => {
@@ -372,7 +474,7 @@ impl Service {
 }
 
 /// (It holds the code of a pairing: for this user only.)
-fn write_private(path: &std::path::Path, data: &[u8]) {
+pub fn write_private(path: &std::path::Path, data: &[u8]) {
     use std::os::unix::fs::OpenOptionsExt;
     if let Some(d) = path.parent() {
         let _ = std::fs::create_dir_all(d);
@@ -396,6 +498,7 @@ fn key(id: &impl serde::Serialize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::mpsc::channel;
     use crate::allow::tests::Chip;
     use std::os::unix::net::UnixListener;
     use std::sync::mpsc::Receiver;
@@ -422,10 +525,12 @@ mod tests {
         let chat = d.path().join("chat.sock");
         let door = UnixListener::bind(&chat).unwrap();
         let status = d.path().join("status.json");
-        let (tx, rx) = channel();
-        let o = Options { data: d.path().join("pc"), inbox: d.path().join("in"), chat, status: status.clone(), name: "pc".into(), way: way.clone(), told: Box::new(|| {}), send: |_, _| false };
-        let to_pc = tx.clone();
-        let pc = std::thread::spawn(move || run(o, tx, rx));
+        let options = || Options { data: d.path().join("pc"), notes: d.path().join("notes.db"), inbox: d.path().join("in"), chat: chat.clone(), status: status.clone(), name: "pc".into(), way: way.clone(), told: Box::new(|| {}), send: |_, _| false };
+        let start = || {
+            let (o, (tx, rx)) = (options(), channel());
+            (tx.clone(), std::thread::spawn(move || run(o, tx, rx)))
+        };
+        let (to_pc, pc) = start();
         let read = |f: &dyn Fn(&Value) -> bool| {
             let end = Instant::now() + LONG;
             loop {
@@ -438,7 +543,7 @@ mod tests {
             }
         };
         let (ptx, prx) = channel();
-        let phone = Engine::start(d.path().join("ph/phone.json"), d.path().join("ph/in"), "phone".into(), way, move |n| drop(ptx.send(n)));
+        let phone = Engine::start(d.path().join("ph/phone.json"), d.path().join("ph/in"), "phone".into(), way.clone(), move |n| drop(ptx.send(n)));
         to_pc.send(In::Msg("show".into())).unwrap();
         let link = read(&|v| v["pairing"]["link"].is_string())["pairing"]["link"].as_str().unwrap().to_string();
         phone.ask(Ask::Join { link });
@@ -455,7 +560,7 @@ mod tests {
         // A photo, then the question it goes with.
         let photo = d.path().join("photo.jpg");
         std::fs::write(&photo, b"x").unwrap();
-        phone.ask(Ask::Send { to: id, name: "photo.jpg".into(), source: lite_phone_link::Source::Path(photo), tag: 9 });
+        phone.ask(Ask::Send { to: id, name: "photo.jpg".into(), source: Source::Path(photo), tag: 9 });
         until(&prx, |n| matches!(n, News::Sent { .. }).then_some(()));
         say(json!({"for": "chat", "do": "ask", "text": "hi", "files": [9, 10]}));
         let (s, _) = door.accept().unwrap();
@@ -480,12 +585,57 @@ mod tests {
         say(json!({"for": "chat", "do": "answer", "ask": 3, "choice": "yes", "sign": chip.sign(&row)}));
         assert_eq!(next()["code"], "rm x");
 
+        // A note written here is there, and one written there is here.
+        use lite_notes_core::{store, sync::Far, MIGRATIONS};
+        let (here, there) = (lite_compat::db::Db::open_file(&d.path().join("notes.db")).unwrap(), lite_compat::db::Db::open_file(&d.path().join("ph.db")).unwrap());
+        here.migrate(MIGRATIONS).unwrap();
+        there.migrate(MIGRATIONS).unwrap();
+        let write = |db, title: &str| store::create(db, "local", store::NewNote { title: title.into(), body: "x".into(), ..Default::default() }).unwrap();
+        let count = |db| store::list(db, "local", &store::ListQuery::default()).unwrap().len();
+        write(&here, "pc");
+        write(&there, "phone");
+        let mut far = Far::default();
+        let mut meet = |n: usize| {
+            while count(&here) < n || count(&there) < n {
+                let v = until(&prx, |x| if let News::Said { what, .. } = x { (what["for"] == "notes").then(|| what.clone()) } else { None });
+                let mut a = far.hear(&there, "local", &v).unwrap().0.unwrap();
+                a["for"] = json!("notes");
+                say(a);
+            }
+        };
+        say(json!({"for": "pc", "do": "hello", "notes": true}));
+        meet(2);
+        // While they talk, too.
+        write(&here, "later");
+        meet(3);
+
         // Nothing else reaches the chat, and its end is told.
         say(json!({"for": "chat", "do": "format"}));
         say(json!({"for": "chat", "do": "stop"}));
         assert_eq!(next(), json!({"do": "stop"}));
         s.shutdown(std::net::Shutdown::Both).unwrap();
         assert_eq!(hears(&prx, "no")["why"], "off");
+
+        // A file for a phone that is away goes when it is back.
+        drop(phone);
+        let me = read(&|v| v["phones"][0]["here"] == false)["phones"][0]["id"].as_str().unwrap().to_string();
+        let late = d.path().join("late.txt");
+        std::fs::write(&late, b"late").unwrap();
+        to_pc.send(In::Msg(format!("send {me} {}", late.display()))).unwrap();
+        let waits = || std::fs::read_to_string(d.path().join("pc/waiting.json")).unwrap_or_default();
+        while !waits().contains("late.txt") {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        // Even when the computer was off in the meantime.
+        to_pc.send(In::Over).unwrap();
+        pc.join().unwrap();
+        let (to_pc, pc) = start();
+        let (ptx, prx) = channel();
+        let phone = Engine::start(d.path().join("ph/phone.json"), d.path().join("ph/in"), "phone".into(), Way { loopback: true, ..Way::default() }, move |n| drop(ptx.send(n)));
+        phone.ask(Ask::Talk { to: id });
+        assert_eq!(until(&prx, |n| if let News::Got { name, .. } = n { Some(name.clone()) } else { None }), "late.txt");
+        read(&|v| v["file"]["name"] == "late.txt" && v["file"]["why"].is_null());
+        assert_eq!(waits(), "[]");
         to_pc.send(In::Over).unwrap();
         pc.join().unwrap();
     }

@@ -4353,7 +4353,9 @@ version = "0.0.1"
 dependencies = [
  "base64 0.22.1",
  "image 0.24.9",
+ "lite-compat",
  "lite-core",
+ "lite-notes-core",
  "lite-phone-link",
  "lite-sync-net",
  "lite-sys",

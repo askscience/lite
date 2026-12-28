@@ -4,6 +4,7 @@
 
 pub mod search;
 pub mod store;
+pub mod sync;
 pub mod text;
 
 /// The plugin's database migrations, in order: `db.migrate(MIGRATIONS)`.

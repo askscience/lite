@@ -52,7 +52,7 @@ object Window {
  * back into it.
  */
 @SuppressLint("ViewConstructor")
-class AppView(private val at: Context, private val name: String, ground: Int, private val tinted: (Boolean) -> Unit, private val ended: () -> Unit) : FrameLayout(at), TextureView.SurfaceTextureListener {
+class AppView(private val at: Context, private val name: String, ground: Int, private val tinted: (Boolean) -> Unit, private val behind: (back: (Rect) -> Unit) -> Unit, private val ended: () -> Unit) : FrameLayout(at), TextureView.SurfaceTextureListener {
     private val main = Handler(Looper.getMainLooper())
     private var window = 0L
     private var program: Process? = null
@@ -132,7 +132,8 @@ class AppView(private val at: Context, private val name: String, ground: Int, pr
         if (leaving) return
         leaving = true
         glass.write(false)
-        go(0f) { stop(); ended() }
+        // The page behind is made anew first, while it is covered: never at the end, in sight.
+        behind { widget -> from = widget; go(0f) { stop(); ended() } }
     }
 
     fun stop() {
@@ -377,18 +378,13 @@ object Assets {
     }
 }
 
-/** What the widget of Notes shows, from the app's own database, which it only reads. */
+/** What the widget of Notes shows. Never read with Android's own database: two of them in one
+ *  process lose each other's locks, and with them what was written last. */
 object Notes {
-    fun last(at: Context): Pair<String, String>? = runCatching {
-        val f = File(at.filesDir, "home/.local/share/lite/notes/notes.db")
-        if (!f.exists()) return null
-        android.database.sqlite.SQLiteDatabase.openDatabase(f.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE or android.database.sqlite.SQLiteDatabase.ENABLE_WRITE_AHEAD_LOGGING).use { d ->
-            d.rawQuery("SELECT title, body FROM notes WHERE trashed_at IS NULL AND archived = 0 ORDER BY pinned DESC, updated_at DESC LIMIT 1", null).use { c ->
-                if (!c.moveToFirst()) return null
-                val lines = c.getString(1).lines().map { it.trimStart('#', ' ') }.filter(String::isNotBlank)
-                val title = c.getString(0).ifBlank { lines.firstOrNull().orEmpty() }
-                title to lines.dropWhile { it == title }.joinToString("\n") { it.replace("- [ ]", "\u25CB").replace("- [x]", "\u25CF") }
-            }
-        }
-    }.onFailure { Log.w("lite", "notes", it) }.getOrNull()
+    fun last(at: Context): Pair<String, String>? {
+        val n = org.json.JSONObject(Native.lastNote(at.filesDir.path) ?: return null)
+        val lines = n.getString("body").lines().map { it.trimStart('#', ' ') }.filter(String::isNotBlank)
+        val title = n.getString("title")
+        return title to lines.dropWhile { it == title }.joinToString("\n") { it.replace("- [ ]", "\u25CB").replace("- [x]", "\u25CF") }
+    }
 }

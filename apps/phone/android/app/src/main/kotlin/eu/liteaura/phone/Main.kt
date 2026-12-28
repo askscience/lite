@@ -44,6 +44,8 @@ class Main : Activity() {
     private var shared = listOf<Uri>()
     private var photo: Uri? = null
     private var bars = intArrayOf(0, 0, 0, 0)
+    /** The foot without the keyboard. */
+    private var foot = 0
     private var topDark = false
     /** Lite's own app that is open, over the page. */
     private var app: AppView? = null
@@ -54,8 +56,9 @@ class Main : Activity() {
         root.setOnApplyWindowInsetsListener { _, i ->
             bars = if (Build.VERSION.SDK_INT >= 30) {
                 val b = i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())
+                foot = i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()).bottom
                 intArrayOf(b.left, b.top, b.right, b.bottom)
-            } else @Suppress("DEPRECATION") intArrayOf(i.systemWindowInsetLeft, i.systemWindowInsetTop, i.systemWindowInsetRight, i.systemWindowInsetBottom)
+            } else @Suppress("DEPRECATION") intArrayOf(i.systemWindowInsetLeft, i.systemWindowInsetTop, i.systemWindowInsetRight, i.systemWindowInsetBottom).also { foot = i.stableInsetBottom }
             pad()
             i
         }
@@ -107,6 +110,7 @@ class Main : Activity() {
     override fun onStart() {
         super.onStart()
         link.hear = ::hear
+        link.noted = { if (page != Page.CHAT) draw() }
         link.seen(true)
         app?.seen(true)
         draw()
@@ -115,6 +119,7 @@ class Main : Activity() {
     override fun onStop() {
         super.onStop()
         link.hear = null
+        link.noted = null
         link.seen(false)
         app?.seen(false)
         if (page == Page.SCAN) page = Page.HOME
@@ -192,7 +197,10 @@ class Main : Activity() {
 
     // ---------- pages ----------
 
-    private fun draw() {
+    /** Not under an app that is open: when it closes ([open]). */
+    private fun draw() { if (app == null) lay() }
+
+    private fun lay() {
         val pc = link.computers.firstOrNull()
         val keeps = (root.getChildAt(0) as? ScrollView)?.scrollY ?: 0
         val v = when {
@@ -209,14 +217,22 @@ class Main : Activity() {
         }
         pad()
         if (app == null) root.post { bars(v.tag == "home") }
-        if (v is ScrollView && keeps > 0) v.post { v.scrollTo(0, keeps) }
+        // Where it was, before it is ever seen elsewhere.
+        if (v is ScrollView && keeps > 0) v.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                v.viewTreeObserver.removeOnPreDrawListener(this)
+                v.scrollTo(0, keeps)
+                return true
+            }
+        })
     }
 
     private fun pad() {
         app?.setPadding(bars[0], bars[1], bars[2], bars[3])
         val v = root.getChildAt(0) ?: return
         // The home's picture goes under the bar at the top.
-        v.setPadding(bars[0], if (v.tag == "home") 0 else bars[1], bars[2], bars[3])
+        // (The keyboard is of the app over it, or of nobody there.)
+        v.setPadding(bars[0], if (v.tag == "home") 0 else bars[1], bars[2], if (app != null || v.tag == "home") foot else bars[3])
         (v as? ScrollView)?.clipToPadding = false
     }
 
@@ -312,6 +328,7 @@ class Main : Activity() {
         body.addView(look.quiet(R.string.forget) { sure(R.string.forgetSure, R.string.forgetYes) { said = ""; link.ask("forget", "id" to pc.id) } })
         return ScrollView(this).apply {
             tag = "home"
+            isVerticalScrollBarEnabled = false // It would flash each time the page is made again.
             addView(look.column(0, hero(pc), body))
         }
     }
@@ -327,20 +344,41 @@ class Main : Activity() {
             setPadding(look.dp(16), look.dp(14), look.dp(16), look.dp(14))
             contentDescription = getString(R.string.notes)
             setOnClickListener { open("lite-notes", it, NOTE) }
+            tile = this
         }
+    }
+
+    /** The widget on the page now. */
+    private var tile: View? = null
+
+    private fun place(widget: View): android.graphics.Rect {
+        val r = android.graphics.Rect(0, 0, widget.width, widget.height)
+        root.offsetDescendantRectToMyCoords(widget, r)
+        return r
     }
 
     private fun open(name: String, widget: View, color: Int) {
         if (app != null) return
-        val at = IntArray(2).also(root::getLocationInWindow)
-        val r = IntArray(2).also(widget::getLocationInWindow).let { android.graphics.Rect(it[0] - at[0], it[1] - at[1], it[0] - at[0] + widget.width, it[1] - at[1] + widget.height) }
+        val r = place(widget)
         val v = AppView(this, name, color, { dark ->
             if (Build.VERSION.SDK_INT >= 30) (WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS).let { window.insetsController?.setSystemBarsAppearance(if (dark) 0 else it, it) }
+        }, { back ->
+            lay()
+            val now = root.getChildAt(0)
+            now.alpha = 0f
+            now.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+                override fun onPreDraw(): Boolean {
+                    now.viewTreeObserver.removeOnPreDrawListener(this)
+                    // (After the one that scrolls it back.)
+                    root.post { back(tile?.takeIf { it.isAttachedToWindow }?.let(::place) ?: r) }
+                    return true
+                }
+            })
         }) {
             app?.let(root::removeView)
             app = null
-            root.getChildAt(0)?.apply { alpha = 1f; scaleX = 1f; scaleY = 1f }
-            draw()
+            root.getChildAt(0)?.apply { alpha = 1f; scaleX = 1f; scaleY = 1f; bars(tag == "home") }
+            pad()
         }
         app = v
         root.addView(v, FrameLayout.LayoutParams(-1, -1))

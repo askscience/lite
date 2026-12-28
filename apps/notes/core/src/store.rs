@@ -412,6 +412,39 @@ pub fn create(db: &Db, uid: &str, new: NewNote) -> Result<Note, AppError> {
     Ok(note)
 }
 
+/// Writes a note as another copy has it, with its id and its times ([`crate::sync`]).
+pub(crate) fn put(db: &Db, uid: &str, n: &Note) -> Result<(), AppError> {
+    let (title, body) = (clean_title(&n.title), clean_body(&n.body)?);
+    let color = clean_color(&n.color).unwrap_or_default();
+    let extra: Vec<String> = n.extra_tags.iter().filter_map(|t| text::clean_tag(t)).collect();
+    let tags = text::all_tags(&body, &extra);
+    db.execute(
+        "INSERT INTO notes (id, user_id, title, body, tags, extra_tags, color, pinned, archived, trashed_at, created_at, updated_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12) \
+         ON CONFLICT (id) DO UPDATE SET title = ?3, body = ?4, tags = ?5, extra_tags = ?6, color = ?7, pinned = ?8, archived = ?9, \
+         trashed_at = ?10, created_at = ?11, updated_at = ?12 WHERE user_id = ?2",
+        &[
+            Value::text(&n.id),
+            Value::text(uid),
+            Value::text(title),
+            Value::text(body),
+            Value::text(text::store_tags(&tags)),
+            Value::text(text::store_tags(&extra)),
+            Value::text(color),
+            Value::Int(i64::from(n.pinned)),
+            Value::Int(i64::from(n.archived)),
+            n.trashed_at.as_ref().map_or(Value::Null, Value::text),
+            Value::text(&n.created_at),
+            Value::text(&n.updated_at),
+        ],
+    )?;
+    if let Some(note) = get(db, uid, &n.id)? {
+        index_note(db, uid, &note)?;
+        crate::search::changed(uid, &note);
+    }
+    Ok(())
+}
+
 /// A partial change; `None` keeps the field.
 #[derive(Debug, Clone, Default)]
 pub struct Patch {
@@ -603,6 +636,21 @@ pub fn add_attachment(db: &Db, uid: &str, note_id: &str, name: &str, mime: &str,
         "mime": mime,
         "size": size,
     }))
+}
+
+/// Keeps a picture another copy has, under the same id. One of a note that is not here is
+/// left out.
+pub(crate) fn put_attachment(db: &Db, uid: &str, id: &str, note_id: &str, name: &str, mime: &str, bytes: Vec<u8>) -> Result<(), AppError> {
+    let Some(mime) = image_mime(mime, name) else { return Ok(()) };
+    let name: String = name.chars().filter(|c| !c.is_control()).take(120).collect();
+    db.execute(
+        &format!(
+            "INSERT OR IGNORE INTO notes_attachments (id, user_id, note_id, name, mime, size, data, created_at) \
+             SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, {NOW} WHERE EXISTS (SELECT 1 FROM notes WHERE id = ?3 AND user_id = ?2)"
+        ),
+        &[Value::text(id), Value::text(uid), Value::text(note_id), Value::text(name), Value::text(mime), Value::Int(bytes.len() as i64), Value::blob(bytes)],
+    )?;
+    Ok(())
 }
 
 /// (mime, name, bytes) of a stored picture.
