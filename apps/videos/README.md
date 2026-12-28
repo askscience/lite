@@ -23,6 +23,10 @@ lite-videos --mcp         # the MCP server
 - The player: ffmpeg decodes, the picture goes to a Wayland subsurface,
   the sound to lite-audio; VA-API where there is a GPU; subtitles; full
   screen. See [docs/video.md](../../docs/video.md).
+- Back from the player does not stop it: the video goes on in a box in a corner of the
+  window while one browses, searches or changes page. A click on it brings the player back;
+  play and close are under the picture; dragged, it goes to the nearest corner and stays
+  there the next time. Another video chosen takes its place.
 - YouTube plays through yt-dlp, which the app downloads and updates
   (Settings › YouTube).
 - On the session bus (MPRIS) it says what plays, with its cover: the dock, the media keys and
@@ -31,7 +35,8 @@ lite-videos --mcp         # the MCP server
 
 In the player: Space or K play and pause, Left and Right (or J and L) skip 10 s, Up and Down
 the volume (the wheel over the picture too), F full screen, M mute, C the subtitles, Shift+N
-and Shift+P the next and previous video, Esc or Backspace back. Elsewhere: Ctrl+F search,
+and Shift+P the next and previous video, Esc or Backspace back to the pages, the video going on
+in its corner (Space there plays and pauses). Elsewhere: Ctrl+F search,
 Ctrl+O open files, Esc or Backspace back, the arrows and Page Up and Down scroll. Ctrl+Q quits.
 A right click on a card opens its menu (Watch later, lists, favourite, the show).
 

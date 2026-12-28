@@ -17,6 +17,7 @@
 mod art;
 mod input;
 mod mcp;
+mod mini;
 mod model;
 mod net;
 mod player;
@@ -208,11 +209,13 @@ pub struct Saved {
     pub volume: f32,
     /// The subtitle language last picked (empty: off).
     pub sub_lang: String,
+    /// Where the floating player rests.
+    pub corner: mini::Corner,
 }
 
 impl Default for Saved {
     fn default() -> Self {
-        Saved { section: Section::Home, lib: LibView::Overview, discover: DiscoverState::default(), volume: 0.8, sub_lang: String::new() }
+        Saved { section: Section::Home, lib: LibView::Overview, discover: DiscoverState::default(), volume: 0.8, sub_lang: String::new(), corner: Default::default() }
     }
 }
 
@@ -498,7 +501,8 @@ pub struct Videos {
 impl Videos {
     fn new(id: Id, home: PathBuf, db: Db, db_path: PathBuf) -> Videos {
         let saved: Saved = std::fs::read_to_string(saved_path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-        let player = Player::new(saved.volume.clamp(0.0, 1.0), saved.sub_lang.clone());
+        let mut player = Player::new(saved.volume.clamp(0.0, 1.0), saved.sub_lang.clone());
+        player.corner = saved.corner;
         Videos {
             id,
             full: false,
@@ -560,6 +564,7 @@ impl Videos {
     pub fn save_state(&mut self) {
         self.saved.volume = self.player.volume;
         self.saved.sub_lang = self.player.sub_lang.clone();
+        self.saved.corner = self.player.corner;
         if let Ok(text) = serde_json::to_string(&self.saved) {
             let _ = lite_core::paths::write_atomic(&saved_path(), text.as_bytes());
         }
@@ -570,9 +575,9 @@ impl Videos {
         self.toast_new = true;
     }
 
-    /// The player page shows (something was opened to play).
+    /// The player page shows (something was opened to play, and does not float).
     pub fn playing_page(&self) -> bool {
-        self.player.active()
+        self.player.active() && !self.player.mini
     }
 
     /// The window's shadow margin (none tiled or in full screen), where subsurfaces start.
@@ -701,7 +706,7 @@ impl Videos {
             if cx.is_fullscreen(self.id) {
                 cx.set_fullscreen(self.id, false);
             } else {
-                self.close_player(cx);
+                self.minimize(cx);
             }
             return true;
         }
@@ -744,6 +749,8 @@ impl Videos {
         self.player.menu = None;
         // Music pauses while a video plays.
         lite_core::bus::send("lite-music-player", "pause");
+        self.player.mini = false;
+        self.player.hold = None;
         self.player.open(items, index, start);
         self.after_start();
         self.fx.reset();
@@ -771,7 +778,52 @@ impl Videos {
         }
     }
 
+    /// Back to the pages, the video going on in a corner (one that failed ends).
+    pub fn minimize(&mut self, cx: &mut Cx<Self>) {
+        if matches!(self.player.st.state, engine::State::Error | engine::State::Idle) {
+            return self.close_player(cx);
+        }
+        self.player.save(&self.db);
+        self.player.menu = None;
+        self.player.seek_drag = None;
+        self.player.vol_drag = false;
+        self.player.mini = true;
+        if cx.is_fullscreen(self.id) {
+            cx.set_fullscreen(self.id, false);
+        }
+        cx.set_window_controls(self.id, Some(top::CY));
+        self.fx.reset();
+        self.save_state();
+        notify_widgets();
+        self.write_state();
+        self.reload(cx);
+    }
+
+    /// The floating player fills the window again.
+    pub fn expand(&mut self, cx: &mut Cx<Self>) {
+        self.player.mini = false;
+        self.player.hold = None;
+        self.player.covered = false;
+        self.menu = None;
+        self.search.focused = false;
+        self.player.show_controls();
+        if !cx.is_fullscreen(self.id) {
+            cx.set_window_controls(self.id, Some(player::HEADER / 2.0));
+        }
+        self.fx.reset();
+        self.relayout(cx);
+        self.write_state();
+    }
+
+    /// Whether something the window paints lies over the floating player.
+    fn mini_covered(&self) -> bool {
+        let b = self.player.lay.bar;
+        let over = |r: R| lite_ui::geom::overlaps(inflate(r, 10.0), b);
+        self.dialog.is_some() || self.chooser.is_some() || self.tags.is_open() || self.menu.as_ref().is_some_and(|(m, _)| over(m.area())) || self.top.bar.menu_rows().any(|(r, _)| over(r))
+    }
+
     pub fn close_player(&mut self, cx: &mut Cx<Self>) {
+        let floating = self.player.mini;
         self.player.stop(&self.db);
         self.next_ticket = None;
         if cx.is_fullscreen(self.id) {
@@ -782,8 +834,14 @@ impl Videos {
         self.save_state();
         notify_widgets();
         self.write_state();
-        // What was watched moved the home's and the library's shelves.
-        self.reload(cx);
+        // What was watched moved the home's and the library's shelves; results of the
+        // network behind a floating player are not asked for again.
+        let web = self.saved.section == Section::Discover || !self.query.is_empty() || matches!(self.trail.last(), Some(Detail::Topic(_)));
+        if floating && web {
+            self.relayout(cx);
+        } else {
+            self.reload(cx);
+        }
     }
 
     pub fn toggle_full(&mut self, cx: &mut Cx<Self>) {
@@ -1036,7 +1094,7 @@ impl Videos {
             e.icon = Some(a.icon().to_string());
             v.push((MenuKey::Act(a), e));
         }
-        if self.playing_page() {
+        if self.player.active() {
             let p = &self.player;
             let n = crate::player::SKIP_S.to_string();
             let mut row = |c, shift, label: &str, icon, on: bool, off: bool| v.push((MenuKey::Player(c, shift), MenuEntry::action(0, label, Some(icon)).on(on).disabled(off)));
@@ -1072,7 +1130,7 @@ impl App for Videos {
         match lite_ui::chrome::pick(self.menu_list(), action) {
             Some(MenuKey::Section(s)) => {
                 if self.playing_page() {
-                    self.close_player(cx);
+                    self.minimize(cx);
                 }
                 self.set_section(cx, s)
             }
@@ -1176,6 +1234,14 @@ impl App for Videos {
                 self.write_state();
             }
         }
+        if self.player.mini {
+            let covered = self.mini_covered();
+            if covered != self.player.covered {
+                self.player.covered = covered;
+                self.place_video(cx);
+                cx.mark_area(self.id, self.player.mini_area());
+            }
+        }
         if let Some(r) = self.toast.rect {
             if self.toast.expire(now) {
                 cx.mark_area(self.id, inflate(r, 14.0));
@@ -1186,7 +1252,12 @@ impl App for Videos {
             if let Some(old) = self.toast.rect {
                 cx.mark_area(self.id, inflate(old, 14.0));
             }
-            let r = self.toast.place(&self.text, self.w, self.h);
+            let mut r = self.toast.place(&self.text, self.w, self.h);
+            let b = self.player.lay.bar;
+            if self.player.mini && lite_ui::geom::overlaps(r, self.player.mini_area()) {
+                // Over the floating player, whose picture would hide it.
+                r = self.toast.place_in(&self.text, (0.0, 0.0, self.w, b.1 + 10.0));
+            }
             cx.mark_area(self.id, inflate(r, 14.0));
         }
         let running = self.fx.running();

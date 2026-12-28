@@ -154,7 +154,12 @@ pub fn control(m: &mut Videos, cx: &mut Cx<Videos>, command: &str, value: &Value
         }
         "mute" => m.player.set_muted(true),
         "unmute" => m.player.set_muted(false),
-        "fullscreen" => cx.set_fullscreen(m.id, true),
+        "fullscreen" => {
+            if m.player.mini {
+                m.expand(cx);
+            }
+            cx.set_fullscreen(m.id, true);
+        }
         "exit_fullscreen" => cx.set_fullscreen(m.id, false),
         "speed" => m.player.set_speed(num.unwrap_or(1.0) as f32),
         "subtitles" => {
@@ -182,6 +187,16 @@ impl Videos {
         }
         if let Pointer::Enter { x, y } | Pointer::Motion { x, y } = ev {
             self.pointer = (x, y);
+            if self.player.hold.is_some() {
+                let was = self.player.mini_area();
+                if self.player.mini_drag(x, y) {
+                    self.player.layout_mini(self.w, self.h);
+                    cx.mark_area(self.id, was);
+                    cx.mark_area(self.id, self.player.mini_area());
+                    self.place_video(cx);
+                }
+                return;
+            }
             if self.player.seek_drag.is_some() {
                 return self.seek_to(cx, x, false);
             }
@@ -218,6 +233,15 @@ impl Videos {
                 }
             }
             Pointer::Release { button: BTN_LEFT, x, y } => {
+                if self.player.hold.is_some() {
+                    if self.player.mini_release(self.w, self.h) {
+                        self.expand(cx);
+                    } else {
+                        self.relayout(cx);
+                        self.save_state();
+                    }
+                    return;
+                }
                 if let Some((b, chip)) = self.strip_press.take() {
                     let dragged = self.strip(b).is_some_and(|s| s.release());
                     if let (false, Some(i), VIEWS) = (dragged, chip, b) {
@@ -348,7 +372,7 @@ impl Videos {
             }
             return;
         }
-        let h = self.hit_at(x, y).filter(|h| !matches!(h, Hit::Modal | Hit::P(PHit::Stage)));
+        let h = self.hit_at(x, y).filter(|h| !matches!(h, Hit::Modal | Hit::P(PHit::Stage | PHit::Mini)));
         let h = if self.dialog.is_some() { h.filter(|h| matches!(h, Hit::Dlg(_))) } else { h };
         let changed = self.fx.hover(h);
         let overlay = changed.iter().any(|c| matches!(c, Hit::P(_)));
@@ -514,6 +538,7 @@ impl Videos {
                 model::load_more(self);
                 self.relayout(cx);
             }
+            Hit::P(PHit::Mini) => self.player.mini_press(x, y),
             Hit::P(ph) => self.player_control(cx, ph, x),
             Hit::Dlg(d) => self.dialog_press(cx, d),
             Hit::Modal => {}
@@ -524,7 +549,9 @@ impl Videos {
     fn player_control(&mut self, cx: &mut Cx<Self>, ph: PHit, x: f32) {
         self.player.show_controls();
         match ph {
-            PHit::Close => return self.close_player(cx),
+            PHit::Close => return self.minimize(cx),
+            PHit::MiniClose => return self.close_player(cx),
+            PHit::Mini => return self.expand(cx),
             PHit::Play => self.player.toggle(&self.db),
             PHit::Back10 => self.player.skip(-crate::player::SKIP_S),
             PHit::Fwd10 => self.player.skip(crate::player::SKIP_S),
@@ -1236,6 +1263,8 @@ impl Videos {
                     self.relayout(cx);
                 } else if ctrl && k.letter == Some('o') {
                     self.act(cx, Act::OpenFiles);
+                } else if self.player.mini && k.ch == Some(' ') {
+                    self.player_control(cx, PHit::Play, 0.0);
                 } else if ctrl && k.letter == Some('q') {
                     self.player.stop(&self.db);
                     cx.quit();

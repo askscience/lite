@@ -259,7 +259,15 @@ pub fn layout(p: &mut Videos, full: bool) {
     layout_rail(p);
     p.lay.body = (rail_w, 0.0, (w - rail_w).max(0.0), h);
     layout_blocks(p, model::takes_tags(p), views && compact);
-    p.scroll.layout(p.lay.content_h, h);
+    let mut room = 0.0;
+    if p.player.mini {
+        p.player.layout_mini(w, h);
+        if p.player.corner.bottom() {
+            // The last row can be scrolled free of the floating player.
+            room = h - p.player.lay.bar.1;
+        }
+    }
+    p.scroll.layout(p.lay.content_h + room, h);
 }
 
 /// The left edge and the width of a page's content.
@@ -512,6 +520,11 @@ pub fn paint(p: &mut Videos, cv: &mut Canvas) {
         paint_body(p, cv, &mut hits, &mut want);
         paint_rail(p, cv, &mut hits);
         paint_top(p, cv, &mut hits, &mut want);
+        if p.player.mini {
+            hits.extend(p.player.hits().into_iter().map(|(r, h)| (r, Hit::P(h))));
+            let fx = &p.fx;
+            p.player.paint_mini(cv, &mut p.text, &|h| fx.get(Hit::P(h)));
+        }
     }
     paint_dialogs(p, cv, &mut hits);
     if let Some((m, _)) = &p.menu {

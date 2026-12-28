@@ -62,13 +62,17 @@ pub enum PHit {
     Speed,
     Full,
     Stage,
+    /// The floating player: its picture and title.
+    Mini,
+    MiniClose,
 }
 
 impl PHit {
     pub fn label(self, p: &Player) -> String {
         let n = SKIP_S.to_string();
         match self {
-            PHit::Close => t("plugin.videos.action.closePlayer").into(),
+            PHit::Close => t("plugin.videos.action.back").into(),
+            PHit::MiniClose => t("plugin.videos.action.closePlayer").into(),
             PHit::Play => t(if p.playing() { "plugin.videos.action.pause" } else { "plugin.videos.action.play" }).into(),
             PHit::Back10 => i18n::tf("plugin.videos.action.back10", &[("n", &n)]),
             PHit::Fwd10 => i18n::tf("plugin.videos.action.forward10", &[("n", &n)]),
@@ -81,6 +85,7 @@ impl PHit {
             PHit::Speed => t("plugin.videos.player.speed").into(),
             PHit::Full => t(if p.lay.full { "plugin.videos.action.exitFullscreen" } else { "plugin.videos.action.fullscreen" }).into(),
             PHit::Stage => String::new(),
+            PHit::Mini => p.title(),
         }
     }
 }
@@ -184,6 +189,12 @@ pub struct Player {
     /// Played as a YouTube video: what the ranker learnt from.
     pub youtube_next: Vec<youtube::VideoResult>,
     start_at: f64,
+    /// It floats in a corner while the pages are browsed (`mini.rs`).
+    pub mini: bool,
+    pub corner: crate::mini::Corner,
+    pub hold: Option<crate::mini::Hold>,
+    /// A menu or a dialog lies over the floating box: no picture there.
+    pub covered: bool,
 }
 
 pub fn clock(secs: f64) -> String {
@@ -322,6 +333,10 @@ impl Player {
             over_key: None,
             youtube_next: Vec::new(),
             start_at: 0.0,
+            mini: false,
+            corner: Default::default(),
+            hold: None,
+            covered: false,
         }
     }
 
@@ -696,6 +711,9 @@ impl Player {
         }
         self.over_key = None;
         self.menu = None;
+        self.mini = false;
+        self.hold = None;
+        self.covered = false;
         self.items.clear();
         self.ticket += 1;
         self.resolving = false;
@@ -838,6 +856,11 @@ impl Player {
     /// The window's hit zones of the page. A later zone wins: the stage comes first, since
     /// in full screen it lies under the control bar.
     pub fn hits(&self) -> Vec<(R, PHit)> {
+        if self.mini {
+            let mut v = vec![(self.lay.bar, PHit::Mini)];
+            v.extend(self.lay.buttons.iter().copied());
+            return v;
+        }
         let mut v = vec![(self.lay.stage, PHit::Stage)];
         if self.controls_shown() {
             v.extend(self.lay.buttons.iter().copied());
@@ -852,12 +875,18 @@ impl Player {
     /// Places the picture (in the parent surface: `margin` added) and the
     /// overlay. Returns whether the window must commit (a subsurface moved).
     pub fn place(&mut self, text: &Text, margin: f32, scale: f32) -> bool {
-        let over = self.overlay_rect(text).map(|r| (r.0 + margin, r.1 + margin, r.2, r.3));
+        let covered = self.mini && self.covered;
+        let over = self.overlay_rect(text).filter(|_| !covered).map(|r| (r.0 + margin, r.1 + margin, r.2, r.3));
         let key = over.map(|r| (r, self.cue, self.controls_shown() && self.lay.full, self.menu.is_some()));
         let Some(v) = self.view.as_mut() else { return false };
         let s = self.lay.stage;
         let moved_before = v.rect();
-        let pic = if self.st.size.0 > 0 && self.st.state != State::Error { Some(video::fit((s.0 + margin, s.1 + margin, s.2, s.3), self.st.size.0, self.st.size.1)) } else { None };
+        let place = (s.0 + margin, s.1 + margin, s.2, s.3);
+        let pic = (!covered && self.st.size.0 > 0 && self.st.state != State::Error).then(|| {
+            let r = video::fit(place, self.st.size.0, self.st.size.1);
+            // The floating box was made for the video: no hairline beside it.
+            if self.mini && place.2 - r.2 < 3.0 && place.3 - r.3 < 3.0 { place } else { r }
+        });
         v.place(pic);
         let mut moved = moved_before != v.rect();
         if key != self.over_key {
@@ -889,6 +918,9 @@ impl Player {
     }
 
     fn sub_size(&self) -> f32 {
+        if self.mini {
+            return 12.0;
+        }
         (self.lay.stage.3 * 0.05).clamp(15.0, 34.0).round()
     }
 
@@ -1179,6 +1211,7 @@ impl Player {
             "muted": self.muted,
             "speed": self.speed,
             "fullscreen": self.lay.full,
+            "floating": self.mini,
             "subtitles": self.sub_on.and_then(|i| self.tracks.get(i)).map(|t| t.label.clone()),
             "queue": self.items.len(),
             "index": self.index,

@@ -63,6 +63,11 @@ window (lite-ui) ──▶ controls, subtitles, menus ──▶ overlay subsurfa
 - **The overlay**: a second subsurface, a lite-ui `Surface` above the
   picture, with the full-screen bar, the subtitles and the player menus.
   It is painted only when they change and unmapped when empty.
+- **The floating player** (`apps/videos/src/mini.rs`): the same picture subsurface at a
+  corner of the window, over a card the window paints. The decoder is not started again;
+  the page under it scrolls by moving its pixels (`slide::fixed`). The subsurface lies
+  over whatever the window paints, so it is taken away while a menu or a dialog reaches
+  the box; the sound goes on.
 - **Pause** stops reading: ffmpeg blocks on its full pipes, the sink pauses,
   nothing runs. Zero CPU while paused.
 - **Subtitles**: SRT and WebVTT beside the file (`film.srt`, `film.it.srt`,
