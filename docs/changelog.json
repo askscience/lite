@@ -918,6 +918,25 @@
    "es": "Vídeos",
    "fr": "Vidéos"
   },
+  "version": "0.2.8",
+  "date": "2026-12-28",
+  "changes": {
+   "en": [
+    "Going back no longer stops the video: it goes on in a small box in a corner while you browse or search for others. Click it to return to the player, drag it to the corner you prefer."
+   ],
+   "it": [
+    "Tornare indietro non ferma più il video: continua in un piccolo riquadro in un angolo mentre sfogli o ne cerchi altri. Un clic riapre il lettore, trascinalo nell'angolo che preferisci."
+   ]
+  }
+ },
+ {
+  "package": "lite-videos",
+  "name": {
+   "en": "Videos",
+   "it": "Video",
+   "es": "Vídeos",
+   "fr": "Vidéos"
+  },
   "version": "0.2.7",
   "date": "2026-12-28",
   "changes": {

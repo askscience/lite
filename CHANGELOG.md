@@ -76,6 +76,10 @@ of each package (`apps/<app>/store/changes.json`); the same list is on <https://
 - Fixes: the file chooser closed the app when going up a folder, very large or broken pictures and fonts could fill the memory, charts with extreme numbers, dragging and copying to a program that hangs.
 - A drawing no longer reads other files, and a question shows the whole command it asks about.
 
+### Videos 0.2.8
+
+- Going back no longer stops the video: it goes on in a small box in a corner while you browse or search for others. Click it to return to the player, drag it to the corner you prefer.
+
 ### PDF 0.5.5, Reader 0.3.0
 
 - Fix: selecting text in a narrow window closed the app.
