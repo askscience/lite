@@ -1196,6 +1196,8 @@ impl Chat {
         let i = v["i"].as_u64().unwrap_or(u64::MAX) as usize;
         let (option, i) = match (look.kind.as_str(), v["choice"].as_str().unwrap_or("")) {
             ("approval" | "plan", "no") => (false, 0),
+            // (A yes is for what was read there: the numbers start again with every turn.)
+            ("approval", "yes") if v["code"].as_str() != Some(look.code.as_str()) => return,
             ("approval" | "plan", "yes") => (false, 2),
             ("plan", "changes") => (false, 1),
             ("question" | "choice", "option") if look.options.get(i).is_some_and(|o| o.2) => (true, i),

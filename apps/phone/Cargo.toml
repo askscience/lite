@@ -8,4 +8,17 @@ license = "GPL-3.0-only"
 [dependencies]
 lite-phone-link = { path = "link", version = "0.0.1" }
 tsassist = { path = "../../crates/tsassist", version = "0.1.0", features = ["qr"] }
+lite-core = { path = "../../core", version = "0.1.0" }
+lite-ui = { path = "../../ui", version = "0.1.0" }
+lite-sys = { path = "../../sys", version = "0.1.0" }
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+base64 = "0.22"
+# Checks what the phone's fingerprint or PIN signed (the same as the link's TLS).
+ring = "0.17"
+# The cover of what plays, the wallpaper and the chat's pictures, made small.
+image = { version = "0.24", default-features = false, features = ["jpeg", "png", "webp"] }
+
+[dev-dependencies]
+tempfile = "3"
+lite-sync-net = { path = "../sync/net", version = "0.2.0" }

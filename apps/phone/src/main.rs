@@ -1,46 +1,161 @@
-//! `lite-phone`: for now a trial in a terminal. It shows the code, asks for the number,
-//! keeps what the phone sends in ~/Downloads, and sends files to it.
+//! lite-phone: the computer's side of the Lite app for Android.
 //!
-//! - `lite-phone`: listens; `pair`, `yes`, `no`, `send FILE`, `forget`, `quit` on stdin.
+//! ```sh
+//! lite-phone --daemon   # started by the session; ends at once while no phone is paired
+//! lite-phone pair       # shows the code for a phone, and asks whether the number is the same
+//! lite-phone status     # what the service says of itself (JSON)
+//! ```
 
-use std::io::BufRead;
+mod allow;
+mod service;
+mod small;
+
+use std::os::unix::net::{UnixDatagram, UnixStream};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::mpsc::{channel, Sender};
+use std::time::Duration;
 
-use lite_phone_link::{way, Ask, Device, Engine, News, Source};
+use lite_core::bus;
+use service::{In, Options};
+
+const APP: &str = "lite-phone";
+const WINDOW: &str = "lite-phone-window";
 
 fn main() {
-    let home = PathBuf::from(std::env::var_os("HOME").expect("HOME"));
-    let file = std::env::var_os("XDG_DATA_HOME").map_or(home.join(".local/share"), PathBuf::from).join("lite/phone/phone.json");
-    let inbox = std::env::var_os("LITE_PHONE_INBOX").map_or(home.join("Downloads"), PathBuf::from);
-    let name = std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default().trim().to_string();
-    let devices = Arc::new(Mutex::new(Vec::<Device>::new()));
-    let seen = devices.clone();
-    let engine = Engine::start(file, inbox, name, way(), move |n| {
-        match &n {
-            News::Devices { devices, .. } => *seen.lock().expect("no panic inside") = devices.clone(),
-            News::Code { link, .. } => print_qr(link),
-            _ => {}
-        }
-        println!("{}", serde_json::to_string(&n).unwrap_or_default());
-    });
-    for line in std::io::stdin().lock().lines().map_while(Result::ok) {
-        let first = devices.lock().expect("no panic inside").first().map(|d| d.id);
-        match line.trim().split_once(' ').unwrap_or((line.trim(), "")) {
-            ("pair", _) => engine.ask(Ask::Show),
-            ("yes", _) => engine.ask(Ask::Answer { yes: true }),
-            ("no", _) => engine.ask(Ask::Answer { yes: false }),
-            ("send", path) => {
-                if let Some(to) = first {
-                    let path = PathBuf::from(path);
-                    let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-                    engine.ask(Ask::Send { to, name, source: Source::Path(path), tag: 0 });
-                }
+    match std::env::args().nth(1).as_deref() {
+        Some("--daemon") => {
+            if has_phones() {
+                run();
             }
-            ("forget", _) => first.into_iter().for_each(|id| engine.ask(Ask::Forget { id })),
-            ("quit", _) => return,
-            _ => {}
         }
+        // For the window, and `pair`: runs it with no phone yet.
+        Some("--service") => run(),
+        Some("pair") => pair(),
+        Some("status") => println!("{}", std::fs::read_to_string(status()).unwrap_or_else(|_| "{}".into())),
+        _ => {
+            eprintln!("usage: {APP} --daemon | pair | status");
+            std::process::exit(2);
+        }
+    }
+}
+
+fn data() -> PathBuf {
+    lite_core::paths::data_dir("phone")
+}
+
+fn runtime() -> PathBuf {
+    std::env::var_os("XDG_RUNTIME_DIR").map_or_else(std::env::temp_dir, PathBuf::from).join("lite")
+}
+
+fn status() -> PathBuf {
+    runtime().join("phone.json")
+}
+
+fn has_phones() -> bool {
+    let v: serde_json::Value = std::fs::read(data().join("phone.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    v["paired"].as_array().is_some_and(|a| !a.is_empty())
+}
+
+fn run() {
+    // One is enough: a second one leaves.
+    if bus::send(APP, "ping") {
+        return;
+    }
+    let path = runtime().join(format!("{APP}.sock"));
+    let _ = std::fs::create_dir_all(runtime());
+    let _ = std::fs::remove_file(&path);
+    let sock = match UnixDatagram::bind(&path) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("{APP}: {}: {e}", path.display());
+            std::process::exit(1);
+        }
+    };
+    let (tx, rx) = channel();
+    ends_with_the_session(tx.clone());
+    let to = tx.clone();
+    std::thread::spawn(move || {
+        let mut buf = vec![0u8; 64 * 1024];
+        while let Ok(n) = sock.recv(&mut buf) {
+            if to.send(In::Msg(String::from_utf8_lossy(&buf[..n]).trim().to_string())).is_err() {
+                return;
+            }
+        }
+    });
+    let o = Options {
+        data: data(),
+        inbox: downloads(),
+        chat: runtime().join("lite-chat-far.sock"),
+        status: status(),
+        name: std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default().trim().to_string(),
+        way: lite_phone_link::way(),
+        told: Box::new(|| {
+            bus::send(WINDOW, "status");
+        }),
+        send: bus::send,
+    };
+    service::run(o, tx, rx);
+    let _ = std::fs::remove_file(&path);
+}
+
+/// The compositor's socket hangs up when the session ends. Nothing is ever said on it.
+fn ends_with_the_session(tx: Sender<In>) {
+    let Some(d) = std::env::var_os("WAYLAND_DISPLAY").map(PathBuf::from) else { return };
+    let p = if d.is_absolute() { d } else { std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_default().join(d) };
+    let Ok(mut s) = UnixStream::connect(p) else { return };
+    std::thread::spawn(move || {
+        let _ = std::io::Read::read(&mut s, &mut [0u8; 1]);
+        let _ = tx.send(In::Over);
+    });
+}
+
+fn downloads() -> PathBuf {
+    let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
+    let dirs = std::fs::read_to_string(lite_ui::theme::config_dir().with_file_name("user-dirs.dirs")).unwrap_or_default();
+    let line = dirs.lines().find_map(|l| l.trim().strip_prefix("XDG_DOWNLOAD_DIR="));
+    match line.map(|v| v.trim_matches('"')) {
+        Some(v) if v.starts_with("$HOME/") => home.join(&v[6..]),
+        Some(v) if v.starts_with('/') => v.into(),
+        _ => home.join("Downloads"),
+    }
+}
+
+/// Pairing in a terminal.
+fn pair() {
+    if !bus::send(APP, "ping") {
+        let me = std::env::current_exe().unwrap_or_else(|_| APP.into());
+        let _ = std::process::Command::new("setsid").arg(me).arg("--service").stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
+        for _ in 0..50 {
+            std::thread::sleep(Duration::from_millis(100));
+            if bus::send(APP, "ping") {
+                break;
+            }
+        }
+    }
+    bus::send(APP, "show");
+    let mut last = serde_json::Value::Null;
+    loop {
+        std::thread::sleep(Duration::from_millis(200));
+        let v: serde_json::Value = std::fs::read(status()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let p = v["pairing"].clone();
+        if p == last {
+            continue;
+        }
+        if let (Some(link), Some(code)) = (p["link"].as_str(), p["code"].as_str()) {
+            print_qr(link);
+            println!("{code}");
+        } else if let Some(number) = p["number"].as_str() {
+            println!("{}: {number}\nThe same number on the phone? [y/n]", p["name"].as_str().unwrap_or(""));
+            let mut l = String::new();
+            let _ = std::io::stdin().read_line(&mut l);
+            bus::send(APP, if l.trim().eq_ignore_ascii_case("y") { "yes" } else { "no" });
+        } else if let (Some(name), false) = (p["paired"].as_str(), last.is_null()) {
+            return println!("Paired with {name}.");
+        } else if let (Some(why), false) = (p["why"].as_str(), last.is_null()) {
+            println!("Not paired: {why}");
+            std::process::exit(1);
+        }
+        last = p;
     }
 }
 
