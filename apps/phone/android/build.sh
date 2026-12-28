@@ -12,7 +12,8 @@ export PATH="$BIN:$PATH"
 # Lite's apps that come with it: the same programs as on a computer.
 APPS="notes tasks calendar contacts"
 root=../../..
-rm -rf native/assets
+# (native/out too: a processor built before and not asked for now would stay in.)
+rm -rf native/assets native/out
 mkdir -p native/assets/lite/fonts native/assets/lite/i18n
 cp -r $root/icons native/assets/lite/
 rm -rf native/assets/lite/icons/store native/assets/lite/icons/README.md
