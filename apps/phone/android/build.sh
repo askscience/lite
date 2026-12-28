@@ -16,6 +16,9 @@ rm -rf native/assets
 mkdir -p native/assets/lite/fonts native/assets/lite/i18n
 cp -r $root/icons native/assets/lite/
 rm -rf native/assets/lite/icons/store native/assets/lite/icons/README.md
+# PHONE_TRIAL: the phone.json of a phone paired ahead (link/examples/pair.rs). Whoever has
+# such an app is that phone: only for a test computer, never to publish.
+[ -z "${PHONE_TRIAL:-}" ] || cp "$PHONE_TRIAL" native/assets/trial.json
 for f in Regular Medium Light Bold Italic MediumItalic; do
     cp "${ROBOTO:-/usr/share/fonts/truetype/roboto/unhinted/RobotoTTF}/Roboto-$f.ttf" native/assets/lite/fonts/
 done

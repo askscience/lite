@@ -83,7 +83,10 @@ class Link(private val app: Application) {
         })
         val name = Settings.Global.getString(app.contentResolver, Settings.Global.DEVICE_NAME) ?: Build.MODEL
         val inbox = File(app.filesDir, "in")
-        Native.start(app, File(app.filesDir, "phone.json").path, inbox.path, name) { json ->
+        // A trial build comes paired with its test computer (build.sh, PHONE_TRIAL).
+        val pairs = File(app.filesDir, "phone.json")
+        if (!pairs.exists()) runCatching { app.assets.open("trial.json").use { i -> pairs.outputStream().use(i::copyTo) } }
+        Native.start(app, pairs.path, inbox.path, name) { json ->
             val n = JSONObject(json)
             if (n.getString("is") == "got") files.execute { keep(n); tell(n) } else tell(n)
         }
