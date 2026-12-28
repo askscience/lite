@@ -588,6 +588,19 @@ impl Mail {
         let trusted = !from.is_empty() && self.prefs.trusted.contains(&from);
         let o = reader::Open::new(&folder, &id, &m, trusted);
         let unseen = !o.seen;
+        self.images.forget_own();
+        if o.carries() {
+            if let Some(acct) = self.account.clone() {
+                let (f, i, own) = (folder.clone(), id.clone(), self.images.own.clone());
+                self.svc.run(Tag::Inline(gen), async move {
+                    let got = api::inline_pictures(service::db(), USER, Some(&acct), Some(&f), &i).await?;
+                    if let Ok(mut own) = own.lock() {
+                        own.extend(got.into_iter().map(|(cid, b)| (format!("cid:{cid}"), std::sync::Arc::new(b))));
+                    }
+                    Ok(Json::Null)
+                });
+            }
+        }
         self.open = Some(o);
         if unseen {
             self.set_seen(&folder, &id, true);
@@ -1328,6 +1341,14 @@ impl Mail {
                     self.reload_all(cx, true);
                 }
             },
+            Tag::Inline(gen) => {
+                if gen == self.open_gen {
+                    if let Some(o) = &mut self.open {
+                        o.inline = true;
+                    }
+                    cx.mark_area(self.id, self.lay.reader);
+                }
+            }
             Tag::Attachment { open } => match res {
                 Ok(r) => {
                     let path = r["path"].as_str().unwrap_or("").to_string();

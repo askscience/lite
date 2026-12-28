@@ -6,13 +6,16 @@
 //! "Conversation · n".
 
 use std::collections::HashMap;
+use std::rc::Rc;
 
+use lite_mail_page::Page;
 use lite_ui::button::{Button, ButtonKind, IconButton, ICON};
 use lite_ui::canvas::{clipped, fill_rect};
 use lite_ui::head::{self, Content, HeadAction, Kind};
 use lite_ui::parts::{self, SMALL};
 use lite_ui::richtext::{self, Block, Doc, Layout};
 use lite_ui::text::baseline;
+use lite_ui::tiny_skia::{Color, FillRule, PathBuilder, Pixmap, Transform};
 use lite_ui::{i18n, media, theme, top, Canvas, Weight, R};
 use serde_json::Value as Json;
 
@@ -91,6 +94,12 @@ pub struct Open {
     pub attachments: Vec<Attachment>,
     pub thread: Vec<ThreadItem>,
     pub failed: Option<String>,
+    /// The mail as its sender laid it out; none for one that is only words.
+    pub page: Option<Page>,
+    /// The pictures inside the message are here.
+    pub inline: bool,
+    /// The natural sizes of its pictures.
+    sizes: HashMap<String, (f32, f32)>,
     pub lay: Layout,
     pub lay_col: f32,
     pub head: Head,
@@ -139,6 +148,9 @@ impl Open {
             attachments: Vec::new(),
             thread: Vec::new(),
             failed: None,
+            page: None,
+            inline: false,
+            sizes: HashMap::new(),
             lay: Layout::default(),
             lay_col: 0.0,
             head: Head::default(),
@@ -173,6 +185,8 @@ impl Open {
             .map(|a| {
                 a.iter()
                     .enumerate()
+                    // What its text shows is not one more file.
+                    .filter(|(_, att)| !att["cid"].as_str().is_some_and(|c| !c.is_empty() && o.html.contains(&format!("cid:{}", c.trim_matches(['<', '>'])))))
                     .map(|(pos, att)| {
                         let name = att["filename"].as_str().filter(|s| !s.is_empty()).unwrap_or(t("plugin.mail.reader.attachment"));
                         let size = att["size"].as_u64().unwrap_or(0);
@@ -188,7 +202,20 @@ impl Open {
 
     fn build_body(&mut self) {
         self.body = Some(if !self.html.trim().is_empty() { body::from_html(&self.html, self.remote) } else { Body { doc: body::from_text(&self.text), blocked: 0 } });
+        if self.page.is_none() && body::designed(&self.html) {
+            self.page = Page::new(&self.html);
+        }
         self.lay_col = 0.0;
+    }
+
+    /// Pictures came with it that its text shows.
+    pub fn carries(&self) -> bool {
+        self.page.is_some() && self.html.contains("cid:")
+    }
+
+    /// Whether the picture at `url` may be shown.
+    fn shows(&self, url: &str) -> bool {
+        if url.starts_with("cid:") { self.inline } else { self.remote && url.starts_with("http") }
     }
 
     /// The body is here (not loading, not failed).
@@ -236,6 +263,19 @@ impl Open {
 
     /// Gives the pictures their natural sizes, once known. True when one changed.
     pub fn apply_sizes(&mut self, sizes: &HashMap<String, (u32, u32)>) -> bool {
+        if let Some(p) = &self.page {
+            let mut changed = false;
+            for u in p.pictures() {
+                if let Some(&(w, h)) = sizes.get(u) {
+                    let new = (w as f32, h as f32);
+                    changed |= self.sizes.insert(u.clone(), new) != Some(new);
+                }
+            }
+            if changed {
+                self.lay_col = 0.0;
+            }
+            return changed;
+        }
         let Some(b) = &mut self.body else { return false };
         let mut changed = false;
         for blk in &mut b.doc.blocks {
@@ -255,7 +295,10 @@ impl Open {
     }
 
     fn blocked(&self) -> usize {
-        self.body.as_ref().map(|b| b.blocked).unwrap_or(0)
+        match &self.page {
+            Some(p) => p.remote,
+            None => self.body.as_ref().map(|b| b.blocked).unwrap_or(0),
+        }
     }
 }
 
@@ -292,7 +335,10 @@ impl Mail {
         y += 4.0;
         h.body_y = y;
         if o.lay_col != col {
-            if let Some(body) = &o.body {
+            if o.page.as_mut().is_some_and(|p| p.layout(col, &o.sizes).is_none()) {
+                o.page = None;
+            }
+            if let (Some(body), None) = (&o.body, &o.page) {
                 o.lay = richtext::layout(&body.doc, BASE, col, &self.text);
             }
             for it in &mut o.thread {
@@ -303,6 +349,7 @@ impl Mail {
             o.lay_col = col;
         }
         let body_h = match &o.body {
+            Some(_) if o.page.is_some() => o.page.as_ref().map_or(0.0, |p| p.height()) + 6.0,
             Some(b) if !b.doc.is_empty() => o.lay.height,
             _ => 28.0,
         };
@@ -334,13 +381,25 @@ impl Mail {
             return;
         }
         let Some(o) = &self.open else { return };
+        let b = self.lay.reader;
+        let off = self.reader_scroll.offset();
+        let (top, bottom) = (off - b.3, off + 2.0 * b.3);
+        if let Some(p) = &o.page {
+            for (url, r) in p.placed() {
+                let y = o.head.body_y + r.1;
+                if o.shows(&url) && y + r.3 >= top && y <= bottom {
+                    // Its size is not known before the first time.
+                    let known = o.sizes.contains_key(&url);
+                    let (w, h) = if known { (r.2.max(1.0) as u32, r.3.max(1.0) as u32) } else { (64, 64) };
+                    reqs.push(Req { url, fit: Fit::Exact { w, h } });
+                }
+            }
+            return;
+        }
         if !o.remote {
             return;
         }
         let Some(body) = &o.body else { return };
-        let b = self.lay.reader;
-        let off = self.reader_scroll.offset();
-        let (top, bottom) = (off - b.3, off + 2.0 * b.3);
         for (index, r) in o.lay.images() {
             let y = o.head.body_y + r.1;
             if y + r.3 < top || y > bottom {
@@ -471,6 +530,25 @@ impl Mail {
             }
             let by = oy + h.body_y;
             match (&o.body, &o.failed) {
+                (Some(_), _) if o.page.is_some() => {
+                    let Some(page) = &o.page else { return };
+                    let (ox, by) = (ox.round(), by.round());
+                    let r = (ox, by, h.col, page.height());
+                    // The paper its sender counts on, in every theme.
+                    fill_rect(cv, r.0, r.1, r.2, r.3, Color::WHITE);
+                    let mut held: HashMap<String, Rc<Pixmap>> = HashMap::new();
+                    for (url, p) in page.placed() {
+                        if !o.sizes.contains_key(&url) || !o.shows(&url) || !cv.visible(ox + p.0, by + p.1, p.2, p.3) {
+                            continue;
+                        }
+                        let (w, tall) = (p.2.max(1.0) as u32, p.3.max(1.0) as u32);
+                        if let Some(pm) = images.get(&(url.clone(), Fit::Exact { w, h: tall })).or_else(|| images.nearest(&url, w)) {
+                            held.insert(url, pm);
+                        }
+                    }
+                    clipped(cv, r, |cv| page.paint(cv, text, ox, by, &|u| held.get(u).map(|p| &**p)));
+                    corners(cv, r, th.round(14.0), th.color("palette.panel"));
+                }
                 (Some(body), _) if !body.doc.is_empty() => {
                     let colors = richtext::Colors::current();
                     let room = h.col as u32;
@@ -547,10 +625,16 @@ impl Mail {
 
     /// A press on the message: a link opens in the browser.
     pub fn press_body(&mut self, x: f32, y: f32) {
-        let Some(o) = &self.open else { return };
+        let Some(o) = &mut self.open else { return };
         let b = self.lay.reader;
         let off = self.reader_scroll.offset();
         let (lx, ly) = (x - b.0 - o.head.x, y - b.1 + off - o.head.body_y);
+        if let Some(p) = &mut o.page {
+            if let Some(url) = p.link(lx, ly) {
+                crate::open_external(&url);
+            }
+            return;
+        }
         let Some(body) = &o.body else { return };
         let target = match richtext::hit(&o.lay, lx, ly) {
             Some(richtext::Hit::Link(i)) => body.doc.links.get(i as usize),
@@ -559,6 +643,24 @@ impl Mail {
         };
         if let Some(url) = target.cloned() {
             crate::open_external(&url);
+        }
+    }
+}
+
+/// Rounds the corners of `r` by painting what is outside them.
+fn corners(cv: &mut Canvas, r: R, k: f32, ground: Color) {
+    let c = k * 0.4477;
+    for (x, y, sx, sy) in [(r.0, r.1, 1.0, 1.0), (r.0 + r.2, r.1, -1.0, 1.0), (r.0, r.1 + r.3, 1.0, -1.0), (r.0 + r.2, r.1 + r.3, -1.0, -1.0)] {
+        if !cv.visible(x.min(x + sx * k), y.min(y + sy * k), k, k) {
+            continue;
+        }
+        let mut b = PathBuilder::new();
+        b.move_to(x, y);
+        b.line_to(x + sx * k, y);
+        b.cubic_to(x + sx * c, y, x, y + sy * c, x, y + sy * k);
+        b.close();
+        if let Some(p) = b.finish() {
+            cv.fill_path(&p, &lite_ui::canvas::paint(ground), FillRule::Winding, Transform::identity(), None);
         }
     }
 }

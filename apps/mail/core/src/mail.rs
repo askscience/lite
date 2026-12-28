@@ -489,6 +489,7 @@ pub fn parse_message(id: &str, raw: &[u8]) -> Result<Json, AppError> {
                 "filename": att.attachment_name().unwrap_or("attachment"),
                 "content_type": att.content_type().map(|ct| ct.ctype().to_string()).unwrap_or_else(|| "application/octet-stream".into()),
                 "size": att.len(),
+                "cid": att.content_id().unwrap_or(""),
             })
         })
         .collect();

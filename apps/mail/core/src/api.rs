@@ -480,6 +480,13 @@ pub async fn attachment(db: &Db, uid: &str, account: Option<&str>, folder: Optio
     attach::fetch_attachment(uid, a, folder, id.to_string(), index).await
 }
 
+/// The pictures a message carries for its own text, by content id.
+pub async fn inline_pictures(db: &Db, uid: &str, account: Option<&str>, folder: Option<&str>, id: &str) -> Result<Vec<(String, Vec<u8>)>, AppError> {
+    let a = mail::resolve_account(db, uid, account)?;
+    let folder = real_folder(db, uid, &a.id, &wire_folder(folder), id)?;
+    attach::fetch_inline(uid, a, folder, id.to_string()).await
+}
+
 /// Save one attachment into the home (`dir` home-relative, default
 /// Downloads); returns its home-relative path.
 #[allow(clippy::too_many_arguments)]

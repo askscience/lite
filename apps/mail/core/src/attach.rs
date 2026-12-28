@@ -206,6 +206,18 @@ pub async fn fetch_attachment(
     Ok(InAttachment { filename, content_type, bytes: att.contents().to_vec() })
 }
 
+/// The pictures a message carries for its own text, by content id.
+pub async fn fetch_inline(user_id: &str, a: Account, folder: String, id: String) -> Result<Vec<(String, Vec<u8>)>, AppError> {
+    let raw = mail::get_raw_message(user_id, a, folder, id).await?;
+    let msg = MessageParser::new().parse(&raw[..]).ok_or_else(|| AppError::BadRequest("could not parse message".into()))?;
+    Ok(msg
+        .parts
+        .iter()
+        .filter(|p| p.content_type().is_some_and(|t| t.ctype().eq_ignore_ascii_case("image")))
+        .filter_map(|p| Some((p.content_id()?.trim_matches(['<', '>']).to_string(), p.contents().to_vec())))
+        .collect())
+}
+
 /// Write bytes into `dir` (home-relative, created when missing) under a name
 /// that does not overwrite an existing file. Returns the home-relative path.
 pub fn save_into_home(

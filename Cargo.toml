@@ -54,6 +54,7 @@ members = [
     "voice",
     "apps/mail",
     "apps/mail/core",
+    "apps/mail/page",
     "apps/terminal",
     "apps/terminal/core",
     "apps/store",

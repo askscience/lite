@@ -31,6 +31,28 @@ pub struct Body {
     pub blocked: usize,
 }
 
+/// A mail with a look of its own (tables, colours, pictures), to be shown as
+/// it was sent; one that is only words reads better as text.
+pub fn designed(source: &str) -> bool {
+    let mut quoted = 0u32;
+    html::tokenize(source).into_iter().any(|tok| match tok {
+        Token::Start { name, attrs, .. } => {
+            if name == "blockquote" {
+                quoted += 1;
+            }
+            let style = html::attr(&attrs, "style").unwrap_or("").to_ascii_lowercase();
+            quoted == 0 && (matches!(name.as_str(), "table" | "style" | "img" | "center") || html::attr(&attrs, "bgcolor").is_some() || style.contains("background"))
+        }
+        Token::End { name } => {
+            if name == "blockquote" {
+                quoted = quoted.saturating_sub(1);
+            }
+            false
+        }
+        _ => false,
+    })
+}
+
 #[derive(Default)]
 struct Builder {
     doc: Doc,

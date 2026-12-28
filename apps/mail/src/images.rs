@@ -46,9 +46,14 @@ pub enum Fit {
     /// Article pictures: the whole picture inside `room` px wide (no larger than
     /// it is), its height from its shape (`lite_ui::richtext::image_box`).
     Width { room: u32, base: u32 },
+    /// Exactly this large: a picture of a mail laid out by its sender.
+    Exact { w: u32, h: u32 },
 }
 
 pub type Key = (String, Fit);
+
+/// Pictures that came inside the open message, by the address its text uses (`cid:`).
+pub type Own = Arc<Mutex<HashMap<String, Arc<Vec<u8>>>>>;
 
 #[derive(Clone, Debug)]
 pub struct Req {
@@ -79,6 +84,7 @@ pub struct Images {
     asked: HashSet<Key>,
     failed: HashSet<Key>,
     dir: PathBuf,
+    pub own: Own,
 }
 
 /// Draws `pm` into `r`: whole pixels when it has the box's size, scaled otherwise.
@@ -120,6 +126,7 @@ impl Images {
             asked: HashSet::new(),
             failed: HashSet::new(),
             dir: cache_dir(),
+            own: Own::default(),
         })
     }
 
@@ -136,6 +143,23 @@ impl Images {
             *used = clock;
             pm.clone()
         })
+    }
+
+    /// The picture at `url` in the size nearest to `w` wide of those made already.
+    pub fn nearest(&self, url: &str, w: u32) -> Option<Rc<Pixmap>> {
+        self.cache.iter().filter(|(k, _)| k.0 == url).min_by_key(|(_, (pm, _))| pm.width().abs_diff(w)).map(|(_, (pm, _))| pm.clone())
+    }
+
+    /// Another message is open: the pictures inside the last one go.
+    pub fn forget_own(&mut self) {
+        if let Ok(mut o) = self.own.lock() {
+            o.clear();
+        }
+        let gone = |u: &str| u.starts_with("cid:");
+        self.cache.retain(|k, _| !gone(&k.0));
+        self.bytes = self.cache.values().map(|(pm, _)| pm.data().len()).sum();
+        self.sizes.retain(|u, _| !gone(u));
+        self.failed.retain(|k| !gone(&k.0));
     }
 
     /// The pictures wanted now, in order, replacing the earlier list; those made
@@ -169,7 +193,8 @@ impl Images {
             let tx = self.tx.clone();
             let tell = self.tell.clone();
             let dir = self.dir.clone();
-            let spawned = std::thread::Builder::new().name("mail-images".into()).spawn(move || work(shared, tx, tell, dir));
+            let own = self.own.clone();
+            let spawned = std::thread::Builder::new().name("mail-images".into()).spawn(move || work(shared, tx, tell, dir, own));
             if spawned.is_err() {
                 if let Ok(mut q) = self.shared.0.lock() {
                     q.running = false;
@@ -222,7 +247,7 @@ impl Images {
     }
 }
 
-fn work(shared: Arc<(Mutex<Queue>, Condvar)>, tx: Sender<Done>, tell: Arc<Mutex<UnixStream>>, dir: PathBuf) {
+fn work(shared: Arc<(Mutex<Queue>, Condvar)>, tx: Sender<Done>, tell: Arc<Mutex<UnixStream>>, dir: PathBuf, own: Own) {
     trim_disk(&dir);
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().ok();
     loop {
@@ -244,7 +269,7 @@ fn work(shared: Arc<(Mutex<Queue>, Condvar)>, tx: Sender<Done>, tell: Arc<Mutex<
                 }
             }
         };
-        let out = rt.as_ref().and_then(|rt| make(rt, &dir, &req));
+        let out = rt.as_ref().and_then(|rt| make(rt, &dir, &own, &req));
         let _ = tx.send(Done((req.url, req.fit), out));
         if let Ok(mut s) = tell.lock() {
             let _ = s.write_all(b"1");
@@ -350,12 +375,21 @@ fn trim_disk(dir: &Path) {
     }
 }
 
-fn make(rt: &tokio::runtime::Runtime, dir: &Path, req: &Req) -> Option<(Pixmap, u32, u32)> {
-    let img = source(rt, dir, req)?;
+fn make(rt: &tokio::runtime::Runtime, dir: &Path, own: &Own, req: &Req) -> Option<(Pixmap, u32, u32)> {
+    let img = if req.url.starts_with("cid:") {
+        let bytes = own.lock().ok()?.get(&req.url).cloned()?;
+        decode(&bytes, 2 * DISK_MAX)?
+    } else {
+        source(rt, dir, req)?
+    };
     let (sw, sh) = img.dimensions();
-    let Fit::Width { room, base } = req.fit;
-    let (w, h) = lite_ui::richtext::image_box(sw, sh, room as f32, base as f32);
-    let pm = scaled(&img, w as u32, h as u32, 8.0)?;
+    let pm = match req.fit {
+        Fit::Width { room, base } => {
+            let (w, h) = lite_ui::richtext::image_box(sw, sh, room as f32, base as f32);
+            scaled(&img, w as u32, h as u32, 8.0)?
+        }
+        Fit::Exact { w, h } => scaled(&img, w.min(3000), h.min(3000), 0.0)?,
+    };
     Some((pm, sw, sh))
 }
 

@@ -63,10 +63,12 @@ struct Args {
     bulk: u32,
     db: Option<PathBuf>,
     key: Option<PathBuf>,
+    /// A folder of `.eml` files, the newest messages of the inbox.
+    mails: Option<PathBuf>,
 }
 
 fn parse_args() -> Result<Args, String> {
-    let mut a = Args { imap_port: 31143, smtp_port: 31025, messages: 40, bulk: 0, db: None, key: None };
+    let mut a = Args { imap_port: 31143, smtp_port: 31025, messages: 40, bulk: 0, db: None, key: None, mails: None };
     let mut it = std::env::args().skip(1);
     while let Some(flag) = it.next() {
         let mut value = || it.next().ok_or_else(|| format!("{flag} needs a value"));
@@ -78,8 +80,9 @@ fn parse_args() -> Result<Args, String> {
             "--bulk" => a.bulk = num(value()?)?,
             "--db" => a.db = Some(PathBuf::from(value()?)),
             "--key" => a.key = Some(PathBuf::from(value()?)),
+            "--mails" => a.mails = Some(PathBuf::from(value()?)),
             "-h" | "--help" => {
-                return Err("usage: fake_mail [--imap-port N] [--smtp-port N] [--messages N] [--bulk N] [--db PATH --key PATH]".into())
+                return Err("usage: fake_mail [--imap-port N] [--smtp-port N] [--messages N] [--bulk N] [--db PATH --key PATH] [--mails DIR]".into())
             }
             _ => return Err(format!("unknown option {flag}")),
         }
@@ -190,6 +193,13 @@ fn seed_inbox(srv: &FakeServer, n: u32) -> (Vec<u32>, Vec<u32>) {
 
 fn seed(srv: &FakeServer, args: &Args) {
     let (thread_a, thread_b) = seed_inbox(srv, args.messages);
+    if let Some(dir) = &args.mails {
+        let mut files: Vec<PathBuf> = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "eml")).collect();
+        files.sort();
+        for raw in files.iter().filter_map(|p| std::fs::read(p).ok()) {
+            srv.add_message("INBOX", raw, &["\\Seen"]);
+        }
+    }
     // Sent: Sam's side of the threads plus an older message.
     let mut sent_i = 5000;
     let mut sent = |to: &str, subject: &str, body: &str, thread: &[u32]| {

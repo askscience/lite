@@ -34,6 +34,8 @@ pub enum Tag {
     Search(String),
     /// A full message fetched for the reader (`gen` of the open request).
     Message(u64),
+    /// The pictures inside the open message are in `Images::own`.
+    Inline(u64),
     /// The conversation of the open message.
     Thread(u64),
     /// A reply, reply all or forward prepared for the compose.
