@@ -487,6 +487,14 @@ impl Service {
                 self.engine.ask(Ask::Cancel);
                 self.show(|s| s["pairing"] = Value::Null);
             }
+            // The window is gone: so is its code, and the service with no phone to serve.
+            "closed" => {
+                self.engine.ask(Ask::Cancel);
+                self.show(|s| s["pairing"] = Value::Null);
+                if self.devices.is_empty() {
+                    let _ = self.tx.send(In::Over);
+                }
+            }
             "forget" => {
                 if let Some(d) = self.devices.iter().find(|d| key(&d.id) == rest) {
                     self.engine.ask(Ask::Forget { id: d.id });

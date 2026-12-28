@@ -2,7 +2,7 @@
 <resources>
     <string name="app">Lite</string>
     <string name="start">Connect the computer</string>
-    <string name="startHow">On the computer open Settings, Phone, and scan the code.</string>
+    <string name="startHow">On the computer open Phone and scan the code.</string>
     <string name="scan">Scan the code</string>
     <string name="write">Write the code</string>
     <string name="connect">Connect</string>

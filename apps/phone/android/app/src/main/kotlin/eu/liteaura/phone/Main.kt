@@ -209,7 +209,12 @@ class Main : Activity() {
                     else -> R.string.lost
                 })
             }
-            "silent" -> if (n.getString("why") == "forgotten") said = getString(R.string.forgotten)
+            // Forgotten there: only a new code helps, so to the page that asks for it.
+            "silent" -> if (n.getString("why") == "forgotten") {
+                link.computers.firstOrNull()?.let { link.ask("forget", "id" to it.id) }
+                page = Page.HOME
+                say(R.string.forgotten)
+            }
             "talking" -> said = ""
             "down" -> said = n.getString("why")
             "said" -> when (n.getJSONObject("what").optString("is")) {
@@ -308,7 +313,12 @@ class Main : Activity() {
             textSize = 22f
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         }
-        return middle(centered(getString(R.string.write), 30, look.text, 700), f, look.key(R.string.connect, R.drawable.ic_check) { if (f.text.isNotBlank()) { join(f.text.toString()); draw() } }, look.quiet(R.string.cancel) { back() })
+        fun go() { if (f.text.isNotBlank()) { join(f.text.toString()); draw() } }
+        // Enter of the keyboard is the button.
+        f.setSingleLine()
+        f.imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_GO
+        f.setOnEditorActionListener { _, _, e -> if (e == null || e.action == android.view.KeyEvent.ACTION_DOWN) go(); true }
+        return middle(centered(getString(R.string.write), 30, look.text, 700), f, look.key(R.string.connect, R.drawable.ic_check) { go() }, look.quiet(R.string.cancel) { back() })
     }
 
     private fun scanner(): View = look.column(12).apply {

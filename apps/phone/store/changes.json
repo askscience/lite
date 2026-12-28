@@ -1,0 +1,88 @@
+{
+  "releases": [
+    {
+      "version": "0.0.1",
+      "date": "2026-12-28",
+      "changes": {
+        "en": [
+          "First version."
+        ],
+        "it": [
+          "Prima versione."
+        ],
+        "bg": [
+          "Първа версия."
+        ],
+        "cs": [
+          "První verze."
+        ],
+        "da": [
+          "Første version."
+        ],
+        "de": [
+          "Erste Version."
+        ],
+        "el": [
+          "Πρώτη έκδοση."
+        ],
+        "es": [
+          "Primera versión."
+        ],
+        "et": [
+          "Esimene versioon."
+        ],
+        "fi": [
+          "Ensimmäinen versio."
+        ],
+        "fr": [
+          "Première version."
+        ],
+        "ga": [
+          "An chéad leagan."
+        ],
+        "hr": [
+          "Prva verzija."
+        ],
+        "hu": [
+          "Első verzió."
+        ],
+        "lt": [
+          "Pirmoji versija."
+        ],
+        "lv": [
+          "Pirmā versija."
+        ],
+        "mt": [
+          "L-ewwel verżjoni."
+        ],
+        "nl": [
+          "Eerste versie."
+        ],
+        "pl": [
+          "Pierwsza wersja."
+        ],
+        "pt": [
+          "Primeira versão."
+        ],
+        "ro": [
+          "Prima versiune."
+        ],
+        "ru": [
+          "Первая версия."
+        ],
+        "sk": [
+          "Prvá verzia."
+        ],
+        "sl": [
+          "Prva različica."
+        ],
+        "sv": [
+          "Första versionen."
+        ],
+        "uk": [
+          "Перша версія."
+        ]
+      }
+    }
+  ]
+}

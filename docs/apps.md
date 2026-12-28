@@ -1521,6 +1521,14 @@ lite-oorbit [show] | --widgets | --import [SHINY_DB]
   `~/.local/share/lite/oorbit/` (`planet.json`, `prefs.json`, the engine's own
   cache in `engine/`).
 
+## lite-phone
+
+A phone or a tablet with the Lite app for Android and this computer together: the
+chat, files, notes, tasks, events, contacts and, when switched on in the app, the
+clipboard. The window shows the code to scan, then the paired phones: make one ring,
+send files (also dropped on the window), forget it. What travels and who sees what:
+[phone.md](phone.md) ([apps/phone/README.md](../apps/phone/README.md)).
+
 ## lite-sync
 
 Settings, themes, AI services, bookmarks, history and passwords the same on a

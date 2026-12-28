@@ -2,7 +2,7 @@
 <resources>
     <string name="app">Lite</string>
     <string name="start">Collega il computer</string>
-    <string name="startHow">Sul computer apri Impostazioni, Telefono, e inquadra il codice.</string>
+    <string name="startHow">Sul computer apri Telefono e inquadra il codice.</string>
     <string name="scan">Inquadra il codice</string>
     <string name="write">Scrivi il codice</string>
     <string name="connect">Collega</string>

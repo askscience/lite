@@ -204,6 +204,13 @@ recommends = ["lite-sync"]
 [package.lite-sync]
 depends = []
 
+# The Lite app for Android and this computer together (docs/phone.md). Out of every release
+# until the app itself has a place to be downloaded from.
+[package.lite-phone]
+hold = true
+depends = []
+recommends = ["lite-chat", "lite-clipboard"]
+
 # Keeps the sealed documents of lite-sync for computers that are off (docs/sync-server.md).
 # For any machine, without a desktop: `server` keeps it out of lite-desktop and off the
 # fonts and icons, and handles its service. A static program that needs no package.

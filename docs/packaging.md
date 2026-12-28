@@ -143,6 +143,7 @@ The cost: no link-time optimization for these programs, and panics unwind.
 | lite-login | binary, translations | sway, fonts, lite-icons; suggested by lite-session, needs greetd |
 | lite-overview, lite-clipboard | binary, translations | sway, fonts, lite-icons |
 | lite-sync | the sync service ([sync.md](sync.md)); no window, no texts of its own | fonts, lite-icons |
+| lite-phone | the phone's window and service ([phone.md](phone.md)), desktop entry, icon, translations; `hold`: not released yet | fonts, lite-icons (lite-chat, lite-clipboard) |
 | lite-sync-server | a server for lite-sync ([sync-server.md](sync-server.md)): binary, `/etc/lite-sync-server.conf`, a systemd unit (Debian, Fedora) or an OpenRC script (Alpine) | nothing; not in lite-desktop |
 | lite-chat | binary, desktop entry, icon | curl, fonts, lite-icons (xdg-utils, lite-voice) |
 | lite-files | binary, desktop entry, icon | fonts, lite-icons (xdg-utils; poppler-utils, ffmpeg) |

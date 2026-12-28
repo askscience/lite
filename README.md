@@ -19,6 +19,7 @@ Every part of the shell is its own program and its own package:
 | [lite-overview](apps/overview) | the windows of every workspace |
 | [lite-clipboard](apps/clipboard) | the clipboard's history |
 | [lite-sync](apps/sync) | settings, themes, AI services and the browser the same on your own computers |
+| [lite-phone](apps/phone) | the Lite app for Android and this computer together: chat, files, notes, tasks, events, contacts |
 | [lite-sync-server](apps/sync-server) | an optional server for lite-sync that cannot read what it keeps; needs no desktop |
 | [lite-settings](apps/settings) | dock, icon size, background, icon set, pinned apps |
 | [lite-chat](apps/chat) | the AI assistant: any OpenAI-compatible service, acting through the apps' MCP tools |

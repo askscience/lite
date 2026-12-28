@@ -181,6 +181,7 @@ Core UI and the Files plugin: windows, folders, file types, navigation. Folder a
 | ![](ui/pause.svg) | `ui/pause` | `— in-house` |
 | ![](ui/paw.svg) | `ui/paw` | `— in-house` |
 | ![](ui/pencil.svg) | `ui/pencil` | `— in-house` |
+| ![](ui/phone.svg) | `ui/phone` | `— in-house` |
 | ![](ui/pin.svg) | `ui/pin` | `— in-house` |
 | ![](ui/play.svg) | `ui/play` | `— in-house` |
 | ![](ui/plugins.svg) | `ui/plugins` | `— in-house` |

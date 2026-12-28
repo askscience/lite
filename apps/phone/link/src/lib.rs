@@ -9,8 +9,8 @@
 //! Two paired devices send each other files, a connection each, and hold a *talk*: JSON
 //! messages both ways for as long as the app is on the screen.
 //!
-//! Only paired devices get past the handshake. Nothing goes over a relay: the two meet
-//! on the local network (or a private VPN).
+//! Only paired devices get past the handshake. The two go straight to each other where they
+//! can, else through a relay that cannot read what passes ([`way`]).
 
 mod engine;
 mod file;
@@ -23,7 +23,6 @@ pub use lite_sync_net::net::Way;
 pub fn way() -> Way {
     Way { net: lite_sync_core::config::Net::Public, ..Way::default() }
 }
-
 
 use lite_sync_core::id::Id;
 use serde::{Deserialize, Serialize};

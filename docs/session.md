@@ -255,6 +255,8 @@ turns the screens off ([lock.md](lock.md)). `lite-clipboard` remembers what is c
 ([apps.md](apps.md#lite-clipboard)).
 `lite-sync --daemon` keeps settings and themes the same on one's computers; it quits at
 once while sync is off, as it is at first ([sync.md](sync.md)).
+`lite-phone --daemon` keeps a paired phone and the computer together; it quits at once with
+no phone paired, and is started only where it is installed ([phone.md](phone.md)).
 `lite-keyboard --daemon` keeps the on-screen keyboard ready to open with a text
 field; it quits at once when the keyboard is off in its settings, as it is by
 default without a touch screen ([apps/keyboard](../apps/keyboard)).

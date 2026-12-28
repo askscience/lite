@@ -74,6 +74,7 @@ printf reload | socat - UNIX-SENDTO:$XDG_RUNTIME_DIR/lite/lite-dock.sock
 | lite-settings | `downloads` | a download of a model moved or ended: read where it is again | `lite-settings --models-daemon` |
 | lite-settings | `sync status` | the state of sync is new: read it again ([Sync](#sync)) | lite-sync |
 | lite-sync | `on`, `pair`, `item …`, … | see [Sync](#sync) | lite-settings (Sync page), `lite-sync <message>` |
+| lite-phone | `show`, `yes`, `no`, `cancel`, `ring`, `send …`, `forget …`, `closed`, `copied <text>` | see [phone.md](phone.md#messages) | lite-phone's window, lite-clipboard |
 | lite-models | an `Ask` as JSON (`{"add": …}`, `{"pause": ID}`, `{"resume": ID}`, `{"cancel": ID}`), `ping` | the downloads of YuE2 and Qwen3-TTS ([ai.md](ai.md#downloads)); nothing (is it running?) | lite-settings (Assistant and Voice pages) |
 | lite-ollama | `quit`, `ping` | stop Lite's Ollama and its supervisor; nothing (is it running?) | lite-settings (Assistant page) |
 | lite-tailscale | `quit`, `ping` | stop the private Tailscale and its supervisor; nothing (is it running?) | lite-settings (Tailscale page) |

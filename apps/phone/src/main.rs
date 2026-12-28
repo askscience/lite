@@ -1,6 +1,7 @@
 //! lite-phone: the computer's side of the Lite app for Android.
 //!
 //! ```sh
+//! lite-phone [file]...  # the window; the files go to the phone
 //! lite-phone --daemon   # started by the session; ends at once while no phone is paired
 //! lite-phone pair       # shows the code for a phone, and asks whether the number is the same
 //! lite-phone ring       # the phone rings, to find it
@@ -11,6 +12,7 @@ mod allow;
 mod service;
 mod same;
 mod small;
+mod window;
 
 use std::os::unix::net::{UnixDatagram, UnixStream};
 use std::path::PathBuf;
@@ -35,10 +37,11 @@ fn main() {
         Some("pair") => pair(),
         Some("ring") => std::process::exit(if bus::send(APP, "ring") { 0 } else { 1 }),
         Some("status") => println!("{}", std::fs::read_to_string(status()).unwrap_or_else(|_| "{}".into())),
-        _ => {
-            eprintln!("usage: {APP} --daemon | pair | ring | status");
+        Some(a) if a.starts_with('-') => {
+            eprintln!("usage: {APP} [file]... | --daemon | pair | ring | status");
             std::process::exit(2);
         }
+        _ => window::run(&std::env::args_os().skip(1).map(PathBuf::from).collect::<Vec<_>>()),
     }
 }
 
@@ -124,11 +127,17 @@ fn downloads() -> PathBuf {
     }
 }
 
+fn start_service() {
+    use std::process::{Command, Stdio};
+    let me = std::env::current_exe().unwrap_or_else(|_| APP.into());
+    // `sh` returns at once; the service is re-parented to init, so nobody has to reap it.
+    let _ = Command::new("sh").arg("-c").arg(r#"setsid "$0" --service >/dev/null 2>&1 &"#).arg(me).stdin(Stdio::null()).status();
+}
+
 /// Pairing in a terminal.
 fn pair() {
     if !bus::send(APP, "ping") {
-        let me = std::env::current_exe().unwrap_or_else(|_| APP.into());
-        let _ = std::process::Command::new("setsid").arg(me).arg("--service").stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
+        start_service();
         for _ in 0..50 {
             std::thread::sleep(Duration::from_millis(100));
             if bus::send(APP, "ping") {

@@ -21,6 +21,7 @@
 | `~/.config/lite/sync.json` (0600) | lite-sync | lite-sync, lite-settings: whether sync is on, the name, the items, the network, the relay ([sync.md](sync.md)) |
 | `/etc/lite-sync-server.conf`, `/var/lib/lite-sync-server/` | the administrator, lite-sync-server | the sync server's settings and what it keeps ([sync-server.md](sync-server.md#configuration)) |
 | `~/.local/share/lite/sync/` (0700, files 0600) | lite-sync | lite-sync: this computer's key, its group and what was synced ([sync.md](sync.md#files)) |
+| `~/.local/share/lite/phone/` | lite-phone | lite-phone: this computer's key, the paired phones, what each phone had last, files that wait ([phone.md](phone.md#files)) |
 | `~/.config/lite/wallpaper-<number>.png` | `lite-background picture` | everything that draws the wallpaper: the user's picture |
 | `~/.config/lite/wallpaper-<number>.film` | `lite-background picture` | lite-background: the frames of a picture that moves ([apps.md](apps.md#lite-background)) |
 | `~/.local/share/lite/clock/next-alarm` | lite-clock | lite-quick (the clock's menu) |
