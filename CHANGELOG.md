@@ -70,7 +70,7 @@ of each package (`apps/<app>/store/changes.json`); the same list is on <https://
 - Fix: selecting text in a narrow window closed the app.
 - Fixes from a full review of Lite's shared library: windows no longer close or hang in rare cases, and holding Space no longer answers a question by itself.
 
-### Wallpaper 0.2.5, Top bar 0.2.5, Calc 0.2.3, Calculator 0.3.1, Clipboard 0.1.6, Clock 0.3.2, Dock 0.2.6, Editor 0.2.6, Installer 0.1.3, Keyboard 0.2.4, Launcher 0.2.4, Lock screen 0.1.7, Login screen 0.1.4, Mail 0.3.5, Monitor 0.2.8, Music 0.3.5, Notes 0.2.9, Notifications 0.2.1, Overview 0.1.6, Photos 0.3.7, Password request 0.2.3, Power menu 0.2.4, Quick menus 0.2.4, Recorder 0.2.2, Scan & Print 0.3.0, Screenshot 0.2.3, Settings 0.4.3, Tasks 0.3.2, Theme 0.2.4, Touch Bar 0.1.1, Traveler 0.3.2, Videos 0.2.7, Widgets 0.2.4, Word 0.2.8
+### Wallpaper 0.2.5, Top bar 0.2.5, Browser 0.5.3, Calc 0.2.3, Calculator 0.3.1, Clipboard 0.1.6, Clock 0.3.2, Dock 0.2.6, Editor 0.2.6, Installer 0.1.3, Keyboard 0.2.4, Launcher 0.2.4, Lock screen 0.1.7, Login screen 0.1.4, Mail 0.3.5, Monitor 0.2.8, Music 0.3.5, Notes 0.2.9, Notifications 0.2.1, Overview 0.1.6, Photos 0.3.7, Password request 0.2.3, Power menu 0.2.4, Quick menus 0.2.4, Recorder 0.2.2, Scan & Print 0.3.0, Screenshot 0.2.3, Settings 0.4.3, Tasks 0.3.2, Theme 0.2.4, Touch Bar 0.1.1, Traveler 0.3.2, Videos 0.2.7, Widgets 0.2.4, Word 0.2.8
 
 - Fixes from a full review of Lite's shared library: windows no longer close or hang in rare cases, and holding Space no longer answers a question by itself.
 
