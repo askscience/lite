@@ -190,17 +190,18 @@ fn a_relay_carries_it_when_there_is_no_other_way() {
         quiet: true,
         ..Way::default()
     };
-    through_it(way);
+    through_it(way, 3_000_000);
 }
 
-/// By hand (`--ignored`): it needs the internet.
+/// By hand (`--ignored`): it needs the internet. (They are slow on purpose: words go
+/// through well, a big file takes minutes.)
 #[test]
 #[ignore]
 fn the_public_relays_carry_it() {
-    through_it(|| Way { relay_only: true, quiet: true, ..lite_phone_link::way() });
+    through_it(|| Way { relay_only: true, quiet: true, ..lite_phone_link::way() }, 300_000);
 }
 
-fn through_it(way: impl Fn() -> Way) {
+fn through_it(way: impl Fn() -> Way, size: usize) {
     let d = tempfile::tempdir().unwrap();
     let (pc, phone) = (with(d.path(), "pc", way()), with(d.path(), "phone", way()));
     let (the_phone, the_pc) = pair(&pc, &phone);
@@ -211,9 +212,9 @@ fn through_it(way: impl Fn() -> Way) {
     pc.e.ask(Ask::Say { to: the_phone, what: serde_json::json!("hello") });
     phone.until(|n| matches!(n, News::Said { what, .. } if what == "hello").then_some(()));
     let big = d.path().join("big");
-    std::fs::write(&big, vec![7; 3_000_000]).unwrap();
+    std::fs::write(&big, vec![7; size]).unwrap();
     phone.e.ask(Ask::Send { to: the_pc, name: "big".into(), source: Source::Path(big), tag: 0 });
     let got = pc.until(|n| if let News::Got { path, .. } = n { Some(path.clone()) } else { None });
-    assert_eq!(std::fs::metadata(got).unwrap().len(), 3_000_000);
+    assert_eq!(std::fs::metadata(got).unwrap().len(), size as u64);
     assert_eq!(phone.sent(), Ok(()));
 }
