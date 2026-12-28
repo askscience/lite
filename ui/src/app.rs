@@ -450,6 +450,8 @@ pub struct Cx<A: App> {
     tone_watch: crate::tone::Watchers,
     /// The windows' edges ([`crate::edges`]).
     pub(crate) edges: crate::edges::Edges,
+    /// Where one writes, on a phone ([`crate::written`]).
+    pub(crate) written: crate::written::Written,
     /// The keyboard moving from control to control ([`crate::nav`]).
     pub(crate) nav: crate::nav::Nav,
     /// The surfaces whose controls the trace is waiting for, a bit each ([`crate::trace`]).
@@ -1545,6 +1547,7 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
             menu_watch: Vec::new(),
             tone_watch: Default::default(),
             edges: Default::default(),
+            written: Default::default(),
             nav: Default::default(),
             trace_asked: 0,
         },
@@ -1552,6 +1555,7 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
     rt.cx.bind_dnd(&globals);
     rt.cx.bind_lock(&globals);
     rt.cx.bind_outputs(&globals);
+    rt.cx.bind_written(&globals);
     // The output's scale before the first surface: surfaces start at it, so the
     // first frame is drawn at the right resolution (one round trip, well under
     // a millisecond).
@@ -1586,6 +1590,7 @@ pub fn run<A: App>(name: &str, init: impl FnOnce(&mut Cx<A>) -> A) {
         if rt.nav_turn() {
             continue;
         }
+        rt.cx.tell_written();
         rt.follow_tone(name);
         // Input and messages that wake the loop see the real time.
         crate::anim::end_turn();

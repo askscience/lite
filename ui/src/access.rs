@@ -200,11 +200,14 @@ fn cut(a: R, b: R) -> R {
 pub fn add(cv: &Canvas, r: R, info: impl FnOnce() -> Info) {
     if cv.asks() {
         put(cv, r, info());
+    } else if crate::written::phone() {
+        crate::written::seen(cv, r, &info());
     }
 }
 
 #[cold]
 fn put(cv: &Canvas, r: R, info: Info) {
+    crate::written::seen(cv, r, &info);
     let role = info.role.unwrap_or(Role::Item);
     let (rect, clip) = cv.on_surface(r);
     let seen = cut(rect, clip);

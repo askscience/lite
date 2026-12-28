@@ -205,7 +205,7 @@ impl Nav {
         let mut order = t.order();
         if let (Some((w, cy)), None) = (controls, modal) {
             // The window's own controls come last, as they are the least wanted.
-            for c in chrome::Control::ALL {
+            for &c in chrome::Control::here() {
                 let rect = chrome::rect(c, w, cy);
                 let icon = if c == chrome::Control::Close { "ui/close" } else { "ui/expand" };
                 order.push(t.nodes.len());

@@ -72,7 +72,8 @@ pub fn left(w: f32) -> f32 {
 
 /// [`INSET`] of a window `w` wide.
 pub fn inset(w: f32) -> f32 {
-    left(w) + 2.0 * BUTTON + GAP + if w <= NARROW { 6.0 } else { 12.0 }
+    let n = Control::here().len() as f32;
+    left(w) + n * BUTTON + (n - 1.0) * GAP + if w <= NARROW { 6.0 } else { 12.0 }
 }
 
 /// A window control.
@@ -84,6 +85,11 @@ pub enum Control {
 
 impl Control {
     pub const ALL: [Control; 2] = [Control::Close, Control::Fullscreen];
+
+    /// Those a window has here: on a phone it always fills the screen.
+    pub fn here() -> &'static [Control] {
+        &Control::ALL[..if crate::written::phone() { 1 } else { 2 }]
+    }
 }
 
 /// The rectangle of `c` on a header row centered at `cy` (window coordinates), in a
@@ -104,7 +110,7 @@ pub fn area(w: f32, cy: f32) -> R {
 
 /// The control at (`x`, `y`).
 pub fn hit(w: f32, cy: f32, x: f32, y: f32) -> Option<Control> {
-    Control::ALL.into_iter().find(|&c| inside(rect(c, w, cy), x, y))
+    Control::here().iter().copied().find(|&c| inside(rect(c, w, cy), x, y))
 }
 
 /// Paints the controls of a window `w` wide on a header row centered at `cy`: `full` is the window's
@@ -119,7 +125,7 @@ pub fn paint(cv: &mut Canvas, w: f32, cy: f32, full: bool, hover: Option<Control
     let t = theme::current();
     let text = t.color("palette.text");
     let radius = t.pill(BUTTON);
-    for c in Control::ALL {
+    for &c in Control::here() {
         let r = rect(c, w, cy);
         let on = hover == Some(c);
         let (bg, ink): (Option<Color>, Color) = match (c, on) {

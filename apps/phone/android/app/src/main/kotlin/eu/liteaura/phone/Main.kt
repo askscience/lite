@@ -45,6 +45,8 @@ class Main : Activity() {
     private var photo: Uri? = null
     private var bars = intArrayOf(0, 0, 0, 0)
     private var topDark = false
+    /** Lite's own app that is open, over the page. */
+    private var app: AppView? = null
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -60,6 +62,7 @@ class Main : Activity() {
         if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false)
         else @Suppress("DEPRECATION") { root.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION }
         setContentView(root)
+        if (Build.VERSION.SDK_INT >= 33) onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, ::back)
         photo = state?.getString("photo")?.let(Uri::parse)
         dress()
         if (state == null) take(intent)
@@ -105,6 +108,7 @@ class Main : Activity() {
         super.onStart()
         link.hear = ::hear
         link.seen(true)
+        app?.seen(true)
         draw()
     }
 
@@ -112,7 +116,13 @@ class Main : Activity() {
         super.onStop()
         link.hear = null
         link.seen(false)
+        app?.seen(false)
         if (page == Page.SCAN) page = Page.HOME
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        app?.stop()
     }
 
     @Suppress("DEPRECATION") // The typed ones need Android 13.
@@ -171,6 +181,7 @@ class Main : Activity() {
     }
 
     fun back() {
+        app?.let { return it.back() }
         if (page == Page.CHAT && chat?.back() == true) return
         getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(root.windowToken, 0)
         if (page == Page.HOME) finish() else { page = Page.HOME; draw() }
@@ -193,15 +204,16 @@ class Main : Activity() {
             else -> home(pc)
         }
         if (root.getChildAt(0) !== v) {
-            root.removeAllViews()
-            root.addView(v, FrameLayout.LayoutParams(-1, -1))
+            root.getChildAt(0)?.takeIf { it !== app }?.let(root::removeView)
+            root.addView(v, 0, FrameLayout.LayoutParams(-1, -1))
         }
         pad()
-        root.post { bars(v.tag == "home") }
+        if (app == null) root.post { bars(v.tag == "home") }
         if (v is ScrollView && keeps > 0) v.post { v.scrollTo(0, keeps) }
     }
 
     private fun pad() {
+        app?.setPadding(bars[0], bars[1], bars[2], bars[3])
         val v = root.getChildAt(0) ?: return
         // The home's picture goes under the bar at the top.
         v.setPadding(bars[0], if (v.tag == "home") 0 else bars[1], bars[2], bars[3])
@@ -227,7 +239,8 @@ class Main : Activity() {
             look.icon(R.drawable.logo, 104, look.text), centered(getString(R.string.start), 30, look.text, 700),
             centered(said.ifEmpty { getString(R.string.startHow) }, 16, look.muted),
             if (waits) ProgressBar(this).apply { indeterminateTintList = android.content.res.ColorStateList.valueOf(look.accent) } else look.key(R.string.scan, R.drawable.ic_camera) { scan() },
-            if (waits) look.quiet(R.string.cancel) { said = ""; link.ask("cancel"); draw() } else look.quiet(R.string.write) { page = Page.WRITE; draw() })
+            if (waits) look.quiet(R.string.cancel) { said = ""; link.ask("cancel"); draw() } else look.quiet(R.string.write) { page = Page.WRITE; draw() },
+            note())
     }
 
     private fun write(): View {
@@ -271,6 +284,7 @@ class Main : Activity() {
             setPadding(look.dp(18), 0, look.dp(18), 0)
             setOnClickListener { if (link.chat.view == null) link.chat.open(""); page = Page.CHAT; draw() }
         })
+        body.addView(note())
         progress?.let { p ->
             val size = p.getLong("size")
             val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
@@ -300,6 +314,38 @@ class Main : Activity() {
             tag = "home"
             addView(look.column(0, hero(pc), body))
         }
+    }
+
+    // ---------- Lite's apps ----------
+
+    /** The widget of Notes: the last note, and the app when it is tapped. */
+    private fun note(): View {
+        val n = Notes.last(this)
+        return look.column(4, look.words(n?.first ?: getString(R.string.notes), 17, Color.WHITE, 700, 1), look.words(n?.second ?: getString(R.string.noNotes), 14, 0xCCFFFFFF.toInt(), 400, 4)).apply {
+            background = look.shape(NOTE, 22)
+            minimumHeight = look.dp(120)
+            setPadding(look.dp(16), look.dp(14), look.dp(16), look.dp(14))
+            contentDescription = getString(R.string.notes)
+            setOnClickListener { open("lite-notes", it, NOTE) }
+        }
+    }
+
+    private fun open(name: String, widget: View, color: Int) {
+        if (app != null) return
+        val at = IntArray(2).also(root::getLocationInWindow)
+        val r = IntArray(2).also(widget::getLocationInWindow).let { android.graphics.Rect(it[0] - at[0], it[1] - at[1], it[0] - at[0] + widget.width, it[1] - at[1] + widget.height) }
+        val v = AppView(this, name, color, { dark ->
+            if (Build.VERSION.SDK_INT >= 30) (WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS).let { window.insetsController?.setSystemBarsAppearance(if (dark) 0 else it, it) }
+        }) {
+            app?.let(root::removeView)
+            app = null
+            root.getChildAt(0)?.apply { alpha = 1f; scaleX = 1f; scaleY = 1f }
+            draw()
+        }
+        app = v
+        root.addView(v, FrameLayout.LayoutParams(-1, -1))
+        pad()
+        v.open(r)
     }
 
     private fun media(what: String) = link.say("do" to "media", "what" to what)
@@ -360,6 +406,7 @@ class Main : Activity() {
     }
 
     companion object {
+        const val NOTE = 0xFF3B2F08.toInt()
         const val FOR_COMPUTER = 1
         const val SCAN = 2
         const val FOR_CHAT = 3

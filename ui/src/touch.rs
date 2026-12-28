@@ -40,10 +40,11 @@ enum Phase {
     Down { x: f32, y: f32, since: Instant },
     Drag { x: f32, y: f32 },
     /// `speed`: of the content, smoothed over the last moves.
-    Scroll { x: f32, y: f32, at: Instant, speed: f32 },
-    Coast { speed: f32, next: Instant },
-    /// Touched only to stop the coasting.
-    Stop,
+    Scroll { y: f32, at: Instant, speed: f32 },
+    /// `at`: when it last moved.
+    Coast { speed: f32, at: Instant },
+    /// Down to stop the coasting: it clicks nothing, but may scroll on.
+    Stop { y: f32, since: Instant },
 }
 
 thread_local! {
@@ -108,7 +109,7 @@ impl Touch {
         }
         self.finger = Some(finger);
         if matches!(self.phase, Phase::Coast { .. }) {
-            self.phase = Phase::Stop;
+            self.phase = Phase::Stop { y, since: now };
             return Vec::new();
         }
         self.phase = Phase::Down { x, y, since: now };
@@ -135,18 +136,23 @@ impl Touch {
                     vec![Pointer::Press { button: BTN_LEFT, x: x0, y: y0 }, Pointer::Motion { x, y }]
                 } else {
                     let speed = -dy / (now - since).as_secs_f32().max(0.008);
-                    self.phase = Phase::Scroll { x, y, at: now, speed };
+                    self.phase = Phase::Scroll { y, at: now, speed };
                     vec![Pointer::Scroll { dy: -dy }]
                 }
+            }
+            Phase::Stop { y: y0, since } if (y - y0).abs() >= SLOP => {
+                let dy = y0 - y;
+                self.phase = Phase::Scroll { y, at: now, speed: dy / (now - since).as_secs_f32().max(0.008) };
+                vec![Pointer::Scroll { dy }]
             }
             Phase::Drag { .. } => {
                 self.phase = Phase::Drag { x, y };
                 vec![Pointer::Motion { x, y }]
             }
-            Phase::Scroll { y: last, at, speed, .. } => {
+            Phase::Scroll { y: last, at, speed } => {
                 let dy = last - y;
                 let speed = 0.6 * dy / (now - at).as_secs_f32().max(0.008) + 0.4 * speed;
-                self.phase = Phase::Scroll { x, y, at: now, speed };
+                self.phase = Phase::Scroll { y, at: now, speed };
                 if dy == 0.0 {
                     Vec::new()
                 } else {
@@ -170,7 +176,7 @@ impl Touch {
             Phase::Drag { x, y } => vec![Pointer::Release { button: BTN_LEFT, x, y }, Pointer::Leave],
             // A finger that rested before lifting does not coast.
             Phase::Scroll { at, speed, .. } if speed.abs() >= FLICK && now - at < Duration::from_millis(80) => {
-                self.phase = Phase::Coast { speed, next: now + STEP };
+                self.phase = Phase::Coast { speed, at: now };
                 Vec::new()
             }
             _ => vec![Pointer::Leave],
@@ -190,19 +196,21 @@ impl Touch {
     /// When the coasting wants its next step.
     pub(crate) fn due(&self) -> Option<Instant> {
         match self.phase {
-            Phase::Coast { next, .. } => Some(next),
+            Phase::Coast { at, .. } => Some(at + STEP),
             _ => None,
         }
     }
 
     pub(crate) fn tick(&mut self, now: Instant) -> Events {
-        let Phase::Coast { speed, next } = self.phase else { return Vec::new() };
-        if now < next {
+        let Phase::Coast { speed, at } = self.phase else { return Vec::new() };
+        if now < at + STEP {
             return Vec::new();
         }
-        let slower = speed * KEEP;
-        self.phase = if slower.abs() < STILL { Phase::Idle } else { Phase::Coast { speed: slower, next: now + STEP } };
-        vec![Pointer::Scroll { dy: speed * STEP.as_secs_f32() }]
+        // A late step is a longer one: the list goes as far on a slow machine.
+        let gone = (now - at).as_secs_f32().min(0.1);
+        let slower = speed * KEEP.powf(gone / STEP.as_secs_f32());
+        self.phase = if slower.abs() < STILL { Phase::Idle } else { Phase::Coast { speed: slower, at: now } };
+        vec![Pointer::Scroll { dy: speed * gone }]
     }
 
     /// Ends the coasting: another input came.
@@ -278,5 +286,33 @@ mod tests {
         assert!(t.due().is_none());
         assert!(t.down(2, 10.0, 10.0, at(s, 61)).is_empty());
         assert_eq!(button(&t.up(1, at(s, 90))), None);
+    }
+
+    #[test]
+    fn a_flick_during_the_coasting_scrolls_on() {
+        let (mut t, s) = (Touch::default(), Instant::now());
+        t.down(1, 100.0, 300.0, s);
+        t.motion(1, 100.0, 200.0, at(s, 30));
+        t.up(1, at(s, 40));
+        assert!(t.due().is_some());
+        t.down(1, 100.0, 300.0, at(s, 60));
+        let a = t.motion(1, 100.0, 260.0, at(s, 80));
+        let b = t.motion(1, 100.0, 200.0, at(s, 100));
+        assert_eq!((scrolled(&a) + scrolled(&b), button(&a)), (100.0, None));
+        assert_eq!(button(&t.up(1, at(s, 110))), None);
+        assert!(t.due().is_some(), "it coasts again");
+    }
+
+    #[test]
+    fn the_coasting_goes_as_far_when_the_steps_are_late() {
+        let far = |step: u64| {
+            let (mut t, s) = (Touch::default(), Instant::now());
+            t.down(1, 100.0, 600.0, s);
+            t.motion(1, 100.0, 500.0, at(s, 50));
+            t.up(1, at(s, 50));
+            (1..400).map(|n| scrolled(&t.tick(at(s, 50 + n * step)))).sum::<f32>()
+        };
+        let (fast, slow) = (far(16), far(48));
+        assert!((fast - slow).abs() < fast * 0.15, "{fast} {slow}");
     }
 }

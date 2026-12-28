@@ -41,6 +41,8 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         link = Link(this)
+        // Before a widget is tapped: the first time takes a second.
+        kotlin.concurrent.thread(name = "assets") { Assets.ready(this) }
     }
 }
 

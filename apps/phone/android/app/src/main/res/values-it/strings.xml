@@ -68,4 +68,6 @@
     <string name="whyGone">Questa chat non c\'è più</string>
     <string name="whyOff">Sul computer l\'assistente non è in funzione</string>
     <string name="sendIt">Invia</string>
+    <string name="notes">Note</string>
+    <string name="noNotes">Tocca per scrivere la prima</string>
 </resources>

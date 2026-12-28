@@ -2,5 +2,6 @@
 .kotlin/
 build/
 native/out/
+native/assets/
 native/target/
 local.properties

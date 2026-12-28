@@ -13,6 +13,10 @@ android {
     }
     // The library comes from build.sh, for the processors it was built for.
     sourceSets["main"].jniLibs.directories.add("../native/out")
+    // The programs of Lite's apps are among the libraries: Android runs only what is there,
+    // and unpacked.
+    packaging.jniLibs.useLegacyPackaging = true
+    sourceSets["main"].assets.directories.add("../native/assets")
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

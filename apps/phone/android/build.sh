@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds the app: the Rust library for each processor, then the package.
 #   build.sh [arm64-v8a armeabi-v7a x86_64]     (arm64-v8a without arguments)
-# Needs ANDROID_HOME (with the ndk) and `gradle` on the PATH.
+# Needs ANDROID_HOME (with the ndk) and `gradle` on the PATH, and Roboto (ROBOTO: its folder).
 set -eu
 cd "$(dirname "$0")"
 : "${ANDROID_HOME:?}"
@@ -9,6 +9,20 @@ NDK=${ANDROID_NDK_HOME:-$(ls -d "$ANDROID_HOME"/ndk/* | tail -n 1)}
 BIN=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin
 export PATH="$BIN:$PATH"
 [ $# -gt 0 ] || set -- arm64-v8a
+# Lite's apps that come with it: the same programs as on a computer.
+APPS="notes"
+root=../../..
+rm -rf native/assets
+mkdir -p native/assets/lite/fonts native/assets/lite/i18n
+cp -r $root/icons native/assets/lite/
+rm -rf native/assets/lite/icons/store native/assets/lite/icons/README.md
+for f in Regular Medium Light Bold Italic MediumItalic; do
+    cp "${ROBOTO:-/usr/share/fonts/truetype/roboto/unhinted/RobotoTTF}/Roboto-$f.ttf" native/assets/lite/fonts/
+done
+for a in $APPS; do
+    mkdir -p native/assets/lite/i18n/lite-$a
+    cp $root/apps/$a/i18n/*.json native/assets/lite/i18n/lite-$a/
+done
 for abi; do
     case $abi in
         arm64-v8a) t=aarch64-linux-android cc=$t ;;
@@ -18,11 +32,16 @@ for abi; do
     esac
     low=$(echo $t | tr - _) up=$(echo $t | tr a-z- A-Z_)
     # From Android 15 on, memory may come in pages of 16 KB.
-    env "CC_$low=${cc}26-clang" "AR_$low=llvm-ar" "CARGO_TARGET_${up}_LINKER=${cc}26-clang" \
-        "CARGO_TARGET_${up}_RUSTFLAGS=-Clink-arg=-Wl,-z,max-page-size=16384" \
-        cargo build --release --manifest-path native/Cargo.toml --target $t
+    export "CC_$low=${cc}26-clang" "AR_$low=llvm-ar" "CARGO_TARGET_${up}_LINKER=${cc}26-clang" \
+        "CARGO_TARGET_${up}_RUSTFLAGS=-Clink-arg=-Wl,-z,max-page-size=16384"
+    cargo build --release --manifest-path native/Cargo.toml --target $t
     mkdir -p native/out/$abi
     cp native/target/$t/release/liblitephone.so native/out/$abi/
+    for a in $APPS; do
+        cargo build --release --manifest-path $root/Cargo.toml --target $t -p lite-$a --bin lite-$a
+        cp "${CARGO_TARGET_DIR:-$root/target}/$t/release/lite-$a" "native/out/$abi/liblite_$a.so"
+        llvm-strip "native/out/$abi/liblite_$a.so"
+    done
 done
 gradle --console=plain -q :app:assembleDebug
 ls -l app/build/outputs/apk/debug/app-debug.apk

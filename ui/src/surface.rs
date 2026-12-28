@@ -186,13 +186,15 @@ pub struct Surface {
     budget: motion::Budget,
     /// The buffer on screen, as its place in `bufs`.
     front: Option<usize>,
+    /// The text field with the focus ([`crate::written`]).
+    pub(crate) written: Option<R>,
     /// The parts that scrolled since the last frame ([`crate::slide`]).
     slides: crate::slide::Marks,
 }
 
 impl Surface {
     pub fn new(wl: WlSurface) -> Surface {
-        Surface { wl, w: 0, h: 0, s: 1.0, dw: 0, dh: 0, viewport: None, told: (1, (0, 0)), last: None, back: Vec::new(), scratch: Vec::new(), bufs: Vec::new(), damage: Vec::new(), frame: FrameFlag::default(), abgr: zero_copy(), alpha: None, mapped: false, pace: false, stage: motion::Stage::default(), turn: None, budget: motion::Budget::default(), front: None, slides: crate::slide::Marks::default() }
+        Surface { wl, w: 0, h: 0, s: 1.0, dw: 0, dh: 0, viewport: None, told: (1, (0, 0)), last: None, back: Vec::new(), scratch: Vec::new(), bufs: Vec::new(), damage: Vec::new(), frame: FrameFlag::default(), abgr: zero_copy(), alpha: None, mapped: false, pace: false, stage: motion::Stage::default(), turn: None, budget: motion::Budget::default(), front: None, written: None, slides: crate::slide::Marks::default() }
     }
 
     pub fn size(&self) -> (u32, u32) {
@@ -526,6 +528,8 @@ impl Surface {
                 self.compare(&mut paint);
             }
             motion::leave(&mut self.stage);
+            let s = self.s;
+            self.written = crate::written::after(self.written, merged.iter().map(|d| (d.x as f32 / s, d.y as f32 / s, d.w as f32 / s, d.h as f32 / s)));
             if let Some(plan) = self.stage.end(&merged, self.s, (self.w as f32, self.h as f32)) {
                 self.begin_turn(plan, &merged);
             }

@@ -68,4 +68,6 @@
     <string name="whyGone">This chat is no longer there</string>
     <string name="whyOff">The assistant is not running on the computer</string>
     <string name="sendIt">Send</string>
+    <string name="notes">Notes</string>
+    <string name="noNotes">Tap to write the first one</string>
 </resources>

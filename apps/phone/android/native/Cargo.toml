@@ -2,7 +2,7 @@
 name = "lite-phone-native"
 version = "0.0.1"
 edition = "2021"
-description = "The link and the code reader, for the Android app"
+description = "The link, the code reader and the windows of Lite's apps, for the Android app"
 license = "GPL-3.0-only"
 publish = false
 
@@ -12,6 +12,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 lite-phone-link = { path = "../../link" }
+lite-phone-shell = { path = "../../shell" }
 iroh = { version = "1.7", default-features = false, features = ["tls-ring"] }
 jni = "0.21"
 rqrr = { version = "0.10", default-features = false }

@@ -4379,6 +4379,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "lite-phone-shell"
+version = "0.0.1"
+dependencies = [
+ "lite-ui",
+ "memmap2",
+ "rustix 0.38.44",
+ "wayland-protocols",
+ "wayland-protocols-wlr",
+ "wayland-server",
+]
+
+[[package]]
 name = "lite-photos"
 version = "0.3.7"
 dependencies = [
@@ -9369,6 +9381,7 @@ dependencies = [
  "wayland-backend",
  "wayland-client",
  "wayland-scanner",
+ "wayland-server",
 ]
 
 [[package]]
@@ -9395,6 +9408,7 @@ dependencies = [
  "wayland-client",
  "wayland-protocols",
  "wayland-scanner",
+ "wayland-server",
 ]
 
 [[package]]
@@ -9406,6 +9420,19 @@ dependencies = [
  "proc-macro2",
  "quick-xml 0.41.0",
  "quote",
+]
+
+[[package]]
+name = "wayland-server"
+version = "0.31.14"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0dde9c29be0f723a573977de51ee455bf3dfa03652730a74f9dd3b337e374d75"
+dependencies = [
+ "bitflags 2.13.2",
+ "downcast-rs",
+ "rustix 1.1.6",
+ "wayland-backend",
+ "wayland-scanner",
 ]
 
 [[package]]
