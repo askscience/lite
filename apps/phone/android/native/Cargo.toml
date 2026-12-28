@@ -1,0 +1,27 @@
+[package]
+name = "lite-phone-native"
+version = "0.0.1"
+edition = "2021"
+description = "The link and the code reader, for the Android app"
+license = "GPL-3.0-only"
+publish = false
+
+[lib]
+name = "litephone"
+crate-type = ["cdylib"]
+
+[dependencies]
+lite-phone-link = { path = "../../link" }
+iroh = { version = "1.7", default-features = false, features = ["tls-ring"] }
+jni = "0.21"
+rqrr = { version = "0.10", default-features = false }
+serde_json = "1"
+
+# With a lock file of its own: it is built for Android only.
+[workspace]
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+strip = true

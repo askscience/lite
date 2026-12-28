@@ -1,0 +1,92 @@
+//! The link between a phone and a computer.
+//!
+//! Both sides run the same [`Engine`]: a thread of its own that is told things
+//! ([`Ask`]) and tells things ([`News`]). The two pair as two computers do for Sync
+//! (docs/sync.md): a code that is good once, then six digits both persons compare. What
+//! comes out is a [`Device`] in the file `phone.json` and nothing else: a phone is not in
+//! Sync's group and gets none of its documents or keys.
+//!
+//! Only paired devices get past the handshake. Nothing goes over a relay: the two meet
+//! on the local network (or a private VPN).
+
+mod engine;
+mod file;
+
+pub use engine::{clean_file, Engine};
+pub use lite_sync_net::net::Way;
+
+use lite_sync_core::id::Id;
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+
+/// What the QR code starts with, so that a phone knows what it reads.
+pub const SCHEME: &str = "lite-phone:";
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Device {
+    pub id: Id,
+    pub name: String,
+    /// Where it was seen last.
+    #[serde(default)]
+    pub at: Vec<std::net::SocketAddr>,
+}
+
+/// Where the bytes of a file to send are.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Source {
+    Path(PathBuf),
+    /// An open descriptor, handed over: the engine closes it (Android has no paths for
+    /// what another app shares).
+    Fd(i32),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "do", rename_all = "lowercase")]
+pub enum Ask {
+    /// Show a code.
+    Show,
+    /// Go to the one that shows `link`.
+    Join { link: String },
+    /// Is the number the same there?
+    Answer { yes: bool },
+    /// Give up pairing.
+    Cancel,
+    Send { to: Id, name: String, source: Source },
+    Forget { id: Id },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "is", rename_all = "lowercase")]
+pub enum News {
+    /// Who is paired; first when the engine is up, then at every change.
+    Devices { name: String, devices: Vec<Device> },
+    Code { code: String, link: String, seconds: u64 },
+    Question { name: String, number: String },
+    Paired { id: Id, name: String },
+    /// Pairing ended without a pair: `why` is a [`lite_sync_core::status::Trouble`].
+    Unpaired { why: lite_sync_core::status::Trouble },
+    /// `out`: from here to there.
+    Progress { out: bool, name: String, done: u64, size: u64 },
+    Sent { name: String },
+    Unsent { name: String, why: Failure },
+    /// A file arrived whole, at `path`.
+    Got { from: Id, name: String, path: PathBuf, size: u64 },
+    /// The engine could not start.
+    Down { why: String },
+}
+
+/// Why a file did not get there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Failure {
+    /// Not on this network, or its app is closed.
+    Away,
+    /// The other one does not know this device any more.
+    Forgotten,
+    /// The file cannot be read here.
+    Unread,
+    /// The other one could not keep it (a full disk).
+    Unkept,
+    Lost,
+}

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app">Lite</string>
+    <string name="none">Ancora nessun computer. Sul computer avvia lite-phone, scrivi pair e inquadra il codice.</string>
+    <string name="scan">Inquadra il codice</string>
+    <string name="send">Invia un file</string>
+    <string name="forget">Dimentica</string>
+    <string name="cancel">Annulla</string>
+    <string name="same">%1$s mostra lo stesso numero?</string>
+    <string name="yes">Uguale</string>
+    <string name="no">Diverso</string>
+    <string name="looking">Cerco il computer…</string>
+    <string name="waiting">Aspetto il computer…</string>
+    <string name="paired">Collegato a %1$s</string>
+    <string name="unpaired">Non collegato. Crea un nuovo codice e riprova.</string>
+    <string name="sending">Invio di %1$s</string>
+    <string name="getting">Ricezione di %1$s</string>
+    <string name="sent">%1$s inviato</string>
+    <string name="got">%1$s è in Download</string>
+    <string name="away">Il computer non risponde. Sono sulla stessa rete?</string>
+    <string name="forgotten">Il computer non conosce più questo dispositivo. Collegali di nuovo.</string>
+    <string name="unkept">Il computer non ha spazio per %1$s.</string>
+    <string name="unread">Non riesco a leggere %1$s.</string>
+    <string name="lost">Collegamento perso durante l\'invio di %1$s.</string>
+    <string name="nocamera">Senza la fotocamera non si può inquadrare il codice.</string>
+</resources>

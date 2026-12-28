@@ -244,13 +244,13 @@ pub async fn route_to_server(ep: &Endpoint, way: &Way, to: &Id, known: &[SocketA
 
 // ---------- frames ----------
 
-pub(crate) async fn send(tx: &mut SendStream, b: &[u8]) -> Result<(), Fault> {
+pub async fn send(tx: &mut SendStream, b: &[u8]) -> Result<(), Fault> {
     tx.write_all(&(b.len() as u32).to_le_bytes()).await.map_err(|_| Fault::Lost)?;
     tx.write_all(b).await.map_err(|_| Fault::Lost)
 }
 
 /// The next message, never more than `max` bytes: a larger one is refused by its length.
-pub(crate) async fn recv(rx: &mut RecvStream, max: usize) -> Result<Vec<u8>, Fault> {
+pub async fn recv(rx: &mut RecvStream, max: usize) -> Result<Vec<u8>, Fault> {
     let mut len = [0; 4];
     rx.read_exact(&mut len).await.map_err(|_| Fault::Lost)?;
     let len = u32::from_le_bytes(len) as usize;
@@ -277,7 +277,7 @@ pub enum Fault {
 }
 
 /// What the other side closed with.
-pub(crate) fn closed_with(conn: &Connection) -> Option<u32> {
+pub fn closed_with(conn: &Connection) -> Option<u32> {
     match conn.close_reason()? {
         ConnectionError::ApplicationClosed(c) => u32::try_from(c.error_code.into_inner()).ok(),
         _ => None,
@@ -417,7 +417,7 @@ pub struct Person {
 
 pub(crate) const KNOCK_MAX: usize = 1024;
 
-pub(crate) fn exported(conn: &Connection) -> Result<[u8; 32], Fault> {
+pub fn exported(conn: &Connection) -> Result<[u8; 32], Fault> {
     let mut b = [0; 32];
     conn.export_keying_material(&mut b, b"lite-sync pairing", b"").map_err(|_| Fault::Lost)?;
     Ok(b)
@@ -442,7 +442,7 @@ fn take_news(store: &Rc<RefCell<Store>>, ops: &[Op], person: &Person) -> Result<
     Ok(())
 }
 
-pub(crate) struct Guest {
+pub struct Guest {
     pub conn: Connection,
     pub tx: SendStream,
     pub rx: RecvStream,
@@ -452,7 +452,7 @@ pub(crate) struct Guest {
 
 /// Waits at `ep` (the endpoint whose key comes out of the code) for the first computer
 /// that knows the code. After that it is used up: whoever else has it comes too late.
-pub(crate) async fn guest(ep: &Endpoint, keys: &Rc<Keys>, lan: Option<&Lan>, lives: Duration) -> Result<Guest, Trouble> {
+pub async fn guest(ep: &Endpoint, keys: &Rc<Keys>, lan: Option<&Lan>, lives: Duration) -> Result<Guest, Trouble> {
     let end = Instant::now() + lives;
     let me = Id(*ep.id().as_bytes());
     let port = port_of(ep);
@@ -562,7 +562,7 @@ pub async fn show(ep: &Endpoint, keys: Rc<Keys>, store: &Rc<RefCell<Store>>, nam
 /// Goes to the computer that shows a code.
 pub async fn join(ep: &Endpoint, keys: &Keys, link: &Link, way: &Way, store: &Rc<RefCell<Store>>, name: &str, mut person: Person, lan: Option<&Lan>) -> Result<String, Trouble> {
     let there = Id(*SecretKey::from_bytes(&keys.endpoint).public().as_bytes());
-    let conn = find(ep, keys, &there, link, way, lan).await.ok_or(Trouble::Unfound)?;
+    let conn = find(ep, PAIR, keys, &there, link, way, lan).await.ok_or(Trouble::Unfound)?;
     let run = async {
         let bind = exported(&conn)?;
         let (mut tx, mut rx) = conn.open_bi().await.map_err(|_| Fault::Lost)?;
@@ -649,7 +649,9 @@ pub(crate) fn finish(conn: &Connection, done: Result<Result<String, Trouble>, Fa
     done
 }
 
-pub(crate) async fn find(ep: &Endpoint, keys: &Keys, there: &Id, link: &Link, way: &Way, lan: Option<&Lan>) -> Option<Connection> {
+/// The way to the computer that shows a code; `alpn` is what is said there ([`PAIR`], or
+/// the pairing of something else that uses the same codes).
+pub async fn find(ep: &Endpoint, alpn: &[u8], keys: &Keys, there: &Id, link: &Link, way: &Way, lan: Option<&Lan>) -> Option<Connection> {
     let end = Instant::now() + Duration::from_secs(30);
     let mut at: BTreeSet<SocketAddr> = link.addrs.iter().copied().collect();
     while Instant::now() < end {
@@ -670,7 +672,7 @@ pub(crate) async fn find(ep: &Endpoint, keys: &Keys, there: &Id, link: &Link, wa
         let known: Vec<SocketAddr> = at.iter().copied().collect();
         match route_to_server(ep, way, there, &known, &link.public, "").await {
             Some(to) => {
-                if let Ok(Ok(c)) = timeout(Duration::from_secs(8), ep.connect(to, PAIR)).await {
+                if let Ok(Ok(c)) = timeout(Duration::from_secs(8), ep.connect(to, alpn)).await {
                     return Some(c);
                 }
                 sleep(Duration::from_millis(500)).await;
@@ -682,7 +684,7 @@ pub(crate) async fn find(ep: &Endpoint, keys: &Keys, there: &Id, link: &Link, wa
 }
 
 /// Asks the person, and hears what the other one said: its `word` when both said yes.
-pub(crate) async fn both_say_yes(tx: &mut SendStream, rx: &mut RecvStream, person: &mut Person, question: Question, word: impl FnOnce() -> Vec<u8>) -> Result<Result<Vec<u8>, Trouble>, Fault> {
+pub async fn both_say_yes(tx: &mut SendStream, rx: &mut RecvStream, person: &mut Person, question: Question, word: impl FnOnce() -> Vec<u8>) -> Result<Result<Vec<u8>, Trouble>, Fault> {
     let _ = person.ask.send(question);
     let mine = async {
         let yes = person.answer.wait_for(Option::is_some).await.is_ok_and(|a| *a == Some(true));

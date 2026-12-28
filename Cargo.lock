@@ -4348,6 +4348,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "lite-phone"
+version = "0.0.1"
+dependencies = [
+ "lite-phone-link",
+ "serde_json",
+ "tsassist",
+]
+
+[[package]]
+name = "lite-phone-link"
+version = "0.0.1"
+dependencies = [
+ "iroh",
+ "lite-sync-core",
+ "lite-sync-net",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "lite-photos"
 version = "0.3.7"
 dependencies = [

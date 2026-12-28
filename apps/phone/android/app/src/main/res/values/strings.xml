@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app">Lite</string>
+    <string name="none">No computer yet. On the computer run lite-phone, type pair, and scan the code.</string>
+    <string name="scan">Scan the code</string>
+    <string name="send">Send a file</string>
+    <string name="forget">Forget</string>
+    <string name="cancel">Cancel</string>
+    <string name="same">Does %1$s show the same number?</string>
+    <string name="yes">Same</string>
+    <string name="no">Different</string>
+    <string name="looking">Looking for the computer…</string>
+    <string name="waiting">Waiting for the computer…</string>
+    <string name="paired">Connected to %1$s</string>
+    <string name="unpaired">Not connected. Make a new code and try again.</string>
+    <string name="sending">Sending %1$s</string>
+    <string name="getting">Receiving %1$s</string>
+    <string name="sent">%1$s sent</string>
+    <string name="got">%1$s is in Downloads</string>
+    <string name="away">The computer does not answer. Are the two on the same network?</string>
+    <string name="forgotten">The computer does not know this device any more. Connect them again.</string>
+    <string name="unkept">The computer has no room for %1$s.</string>
+    <string name="unread">%1$s cannot be read.</string>
+    <string name="lost">The connection was lost while sending %1$s.</string>
+    <string name="nocamera">Without the camera the code cannot be scanned.</string>
+</resources>
