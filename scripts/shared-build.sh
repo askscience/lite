@@ -50,7 +50,8 @@ for p in "$@"; do pkgs="$pkgs -p $p"; done
     -v "$CACHE/registry":/usr/local/cargo/registry -v "$CACHE/git":/usr/local/cargo/git \
     -e CPU="$CPU" -e IMAGE="$IMAGE" -e PKGS="$pkgs" -e TESTS="$TESTS" -e OWNER="$(id -u):$(id -g)" -e ENGINE="${engine##*/}" \
     "$IMAGE" sh -eu <<'IN'
-apk add -q musl-dev gcc make python3 >/dev/null
+# g++: lite-mail draws mails with litehtml, and carries the C++ runtime in itself.
+apk add -q musl-dev gcc g++ make python3 >/dev/null
 # A copy with the same path everywhere (part of the symbols' names), where lite-ui
 # can be told to be a shared library without touching the real tree.
 mkdir /work

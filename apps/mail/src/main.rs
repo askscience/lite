@@ -2887,6 +2887,10 @@ fn few_malloc_arenas() {
 }
 
 fn main() {
+    // What reads the HTML of a mail, apart from everything else.
+    if std::env::args().nth(1).as_deref() == Some(lite_mail_page::FLAG) {
+        lite_mail_page::serve();
+    }
     // `lite-mail --mcp`: the MCP server on stdin/stdout, no window.
     if std::env::args().nth(1).as_deref() == Some(lite_mcp::FLAG) {
         std::process::exit(mcp::run());

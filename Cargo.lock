@@ -4156,6 +4156,7 @@ version = "0.1.0"
 dependencies = [
  "cc",
  "image 0.24.9",
+ "libc",
  "lite-mail-core",
  "lite-ui",
 ]

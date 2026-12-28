@@ -8,6 +8,9 @@ use lite_ui::tiny_skia::Color;
 use lite_ui::{Canvas, Text};
 
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some(lite_mail_page::FLAG) {
+        lite_mail_page::serve();
+    }
     let a: Vec<String> = std::env::args().skip(1).collect();
     let html = std::fs::read(&a[0]).expect("the mail");
     let num = |i: usize, d: f32| a.get(i).and_then(|v| v.parse().ok()).unwrap_or(d);

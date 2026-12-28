@@ -49,23 +49,43 @@ it from 960 px. The window opens at 1040 x 640 px.
 
 Touch: a tap is a click, a finger held still is a right click, a finger moved up or down scrolls, moved sideways it drags.
 
-### HTML mail without a web engine
+### HTML mail
 
-The core's allow-list sanitizer runs first (no scripts, styles, forms,
-frames or event handlers; links only for http, https and mailto). The
-result becomes `lite_ui::richtext` blocks: headings, paragraphs, bold,
-italic, struck and monospace text, links (opened in the browser), bullet
-and numbered lists, quotes, preformatted text, rules and pictures. Data
-tables become one line per row with the header in bold; layout tables
-become paragraphs in reading order. A mail with no HTML part is shown as
-text with its quotes and links.
+A mail with a look of its own (tables, colours, pictures) is shown as its
+sender laid it out, on white paper in every theme: `apps/mail/page`
+(`lite-mail-page`) lays it out with [litehtml](https://github.com/litehtml/litehtml),
+a small HTML and CSS engine without scripts, and lite-ui draws the letters,
+boxes and pictures. A mail wider than the window is made smaller to fit. A
+mail that is only words (`body::designed` says which) becomes
+`lite_ui::richtext` blocks in Lite's own type, and so does one the engine
+gives up on. The other messages of a conversation follow the same rule,
+without pictures.
 
-Pictures from the web are held back by default, as in LiteAura: a bar says
-so, with Show pictures (this message) and Always from this sender (kept in
+Mail comes from anyone, so:
+
+- `tidy` drops scripts, forms, frames, SVG, event handlers and remote style
+  sheets first, and keeps links only for http, https and mailto.
+- litehtml runs in a process of its own (the program again, with
+  `--mail-page`): no environment, no open files but one socket, 512 MB of
+  memory at most, and a seccomp filter that leaves only memory, reading,
+  writing and the end. It cannot open files, connect, start programs or see
+  the app. It asks the app for the width of words and the size of pictures
+  and answers with a list of things to draw, which the app checks.
+- The app waits 2.5 s at most, then shows the text.
+
+Pictures that came inside the mail (`cid:`) show at once and are not listed
+as attachments. Pictures from the web are held back by default, as in
+LiteAura, with what they say of themselves in their place: a bar says so,
+with Show pictures (this message) and Always from this sender (kept in
 `settings.json`). Allowed pictures are fetched by a picture thread with no
 cookies, no referrer, a size cap and never from a private address, decoded
-at the size drawn and kept in `~/.cache/lite/mail/images`. Inline `cid:`
-pictures are not shown yet.
+at the size drawn and kept in `~/.cache/lite/mail/images`.
+
+`page/vendor/litehtml` is litehtml 0.10 with a few corrections, marked
+`Lite`: the height of table cells, margins inside them, empty columns that
+share the room, and the `align` attribute, which a table inside does not
+take over. `cargo run -p lite-mail-page --example mailshot -- MAIL.html
+OUT.png 700` draws a file.
 
 ### Compose
 

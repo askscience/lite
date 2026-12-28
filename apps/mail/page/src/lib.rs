@@ -4,53 +4,29 @@
 //! draws. A page is laid out for a width into a list of things to draw, in
 //! order; painting replays the ones that show. Nothing is fetched here: the
 //! app gives the pictures it has, by address.
+//!
+//! Mail comes from anyone, so litehtml never runs in the app: a process of its
+//! own reads the mail (see `child`), with no files, no network and nothing of
+//! the app's memory. It asks for the sizes of words over a socket and answers
+//! with the list, which is taken as what a stranger says.
 
+mod child;
 mod tidy;
+mod wire;
 
 use std::collections::HashMap;
-use std::ffi::{c_char, c_void, CStr, CString};
+use std::io::{self, Read, Write};
+use std::os::unix::net::UnixStream;
+use std::process::Child;
+use std::time::{Duration, Instant};
+
+pub use child::{serve, FLAG};
+use wire::{Reader, Writer};
 
 use lite_ui::canvas::{clipped, fill_rect, rrect_path};
 use lite_ui::image::blend_scaled;
 use lite_ui::tiny_skia::{Color, FillRule, GradientStop, LinearGradient, Paint, Pixmap, Point, RadialGradient, SpreadMode, Transform};
 use lite_ui::{Canvas, Text, Weight, R};
-
-#[repr(C)]
-struct RawCmd {
-    kind: i32,
-    font: i32,
-    color: u32,
-    color2: u32,
-    text: *const c_char,
-    rect: [f32; 4],
-    clip: [f32; 4],
-    radius: [f32; 4],
-    widths: [f32; 4],
-    colors: [u32; 4],
-    flags: i32,
-}
-
-#[repr(C)]
-struct RawHost {
-    me: *mut c_void,
-    font: extern "C" fn(*mut c_void, *const c_char, f32, i32, i32, i32, *mut f32) -> i32,
-    width: extern "C" fn(*mut c_void, *const c_char, i32) -> f32,
-    picture: extern "C" fn(*mut c_void, *const c_char, *mut f32, *mut f32) -> i32,
-    draw: extern "C" fn(*mut c_void, *const RawCmd),
-}
-
-#[repr(C)]
-struct RawPage {
-    _private: [u8; 0],
-}
-
-extern "C" {
-    fn lm_open(html: *const c_char, sheet: *const c_char, host: *const RawHost, view: f32) -> *mut RawPage;
-    fn lm_layout(page: *mut RawPage, view: f32, w: *mut f32, h: *mut f32) -> i32;
-    fn lm_draw(page: *mut RawPage) -> i32;
-    fn lm_link(page: *mut RawPage, x: f32, y: f32) -> *const c_char;
-    fn lm_close(page: *mut RawPage);
-}
 
 #[derive(Clone, Copy, PartialEq)]
 struct Font {
@@ -80,109 +56,12 @@ enum Cmd {
     Unclip,
 }
 
-/// The state litehtml calls back into; boxed, so that its address stays.
-struct Host {
-    text: Text,
-    fonts: Vec<Font>,
-    sizes: HashMap<String, (f32, f32)>,
-    /// Every picture asked for, in order.
-    asked: Vec<String>,
-    images: Vec<tidy::Image>,
-    list: Vec<Cmd>,
-}
-
 fn color(v: u32) -> Color {
     Color::from_rgba8((v >> 24) as u8, (v >> 16) as u8, (v >> 8) as u8, v as u8)
 }
 
 fn rect(v: [f32; 4]) -> R {
-    let f = |v: f32| if v.is_finite() { v.clamp(-1e6, 1e6) } else { 0.0 };
-    (f(v[0]), f(v[1]), f(v[2]).max(0.0), f(v[3]).max(0.0))
-}
-
-/// # Safety
-/// `s` is null or a C string that lives through the call.
-unsafe fn string(s: *const c_char) -> String {
-    if s.is_null() { String::new() } else { CStr::from_ptr(s).to_string_lossy().into_owned() }
-}
-
-// SAFETY of all four: litehtml only calls while `Page` holds the box `me` points to,
-// from the thread that made the call into it, and never two at once.
-extern "C" fn on_font(me: *mut c_void, family: *const c_char, size: f32, weight: i32, italic: i32, line: i32, m: *mut f32) -> i32 {
-    let (me, family) = unsafe { (&mut *(me as *mut Host), string(family)) };
-    // What kind of face the list is about: its last name says it when it is a plain one.
-    let names: Vec<&str> = family.split(',').map(|f| f.trim().trim_matches(['"', '\''])).filter(|f| !f.is_empty()).collect();
-    let named = names.iter().find(|f| ["monospace", "serif", "sans-serif"].contains(&f.to_ascii_lowercase().as_str())).or(names.first()).map_or(String::new(), |f| match f.to_ascii_lowercase().as_str() {
-        "monospace" => "Roboto Mono".into(),
-        "serif" => "Roboto Serif".into(),
-        "sans-serif" => "Roboto".into(),
-        _ => f.to_string(),
-    });
-    let size = if size.is_finite() { size.clamp(0.0, 400.0) } else { 16.0 };
-    let font = Font { face: Weight::of(&named, weight >= 600, italic != 0), size, line };
-    let out = unsafe { std::slice::from_raw_parts_mut(m, 4) };
-    out.copy_from_slice(&[font.ascent(), font.descent(), size * 0.528, me.text.width("0", size, font.face)]);
-    match me.fonts.iter().position(|f| *f == font) {
-        Some(i) => i as i32,
-        None => {
-            me.fonts.push(font);
-            me.fonts.len() as i32 - 1
-        }
-    }
-}
-
-extern "C" fn on_width(me: *mut c_void, s: *const c_char, font: i32) -> f32 {
-    let (me, s) = unsafe { (&mut *(me as *mut Host), string(s)) };
-    me.fonts.get(font as usize).map_or(0.0, |f| me.text.width(&s, f.size, f.face))
-}
-
-extern "C" fn on_picture(me: *mut c_void, url: *const c_char, w: *mut f32, h: *mut f32) -> i32 {
-    let (me, url) = unsafe { (&mut *(me as *mut Host), string(url)) };
-    let image = place(&url).and_then(|i| me.images.get(i));
-    let url = image.map_or(url, |i| i.url.clone());
-    // One that is not here takes a line, with what it says of itself.
-    let known = me.sizes.get(&url).copied().or_else(|| {
-        let i = image.filter(|i| !i.alt.is_empty())?;
-        let own = me.text.width(&i.alt, ALT, Weight::Regular) + 12.0;
-        Some((if i.width > 0.0 { i.width } else if i.fluid { 600.0 } else { own.min(560.0) }, 26.0))
-    });
-    if !me.asked.contains(&url) && me.asked.len() < 500 {
-        me.asked.push(url);
-    }
-    let Some((pw, ph)) = known else { return 0 };
-    unsafe {
-        *w = pw;
-        *h = ph;
-    }
-    1
-}
-
-extern "C" fn on_draw(me: *mut c_void, c: *const RawCmd) {
-    let (me, c) = unsafe { (&mut *(me as *mut Host), &*c) };
-    if me.list.len() > 200_000 {
-        return;
-    }
-    let (r, clip) = (rect(c.rect), rect(c.clip));
-    let font = usize::try_from(c.font).ok().and_then(|i| me.fonts.get(i)).copied();
-    let cmd = match c.kind {
-        0 => Cmd::Fill { r, clip, radius: c.radius, color: color(c.color) },
-        // 4 and 5 are dotted and dashed.
-        1 => Cmd::Border { r, radius: c.radius, widths: c.widths, colors: c.colors.map(color), dashed: matches!(c.flags, 2 | 3) },
-        2 => match font {
-            Some(font) => Cmd::Text { r, font, color: color(c.color), s: unsafe { string(c.text) } },
-            None => return,
-        },
-        3 => Cmd::Picture { r, clip, radius: c.radius, origin: rect(c.widths), repeat: c.flags, url: unsafe { string(c.text) } },
-        4 => match font {
-            Some(font) => Cmd::Marker { r, font, color: color(c.color), kind: c.flags, index: c.color2 as i32 },
-            None => return,
-        },
-        5 => Cmd::Clip(r),
-        6 => Cmd::Unclip,
-        7 => Cmd::Gradient { r, radius: c.radius, line: c.widths, from: color(c.color), to: color(c.color2), radial: c.flags == 1 },
-        _ => return,
-    };
-    me.list.push(cmd);
+    (v[0], v[1], v[2].max(0.0), v[3].max(0.0))
 }
 
 /// The size of the words that stand for a missing picture.
@@ -193,13 +72,97 @@ fn place(url: &str) -> Option<usize> {
     url.strip_prefix("lm:")?.parse().ok()
 }
 
+/// The longest a mail may take, for all it asks: the app waits for it.
+const PATIENCE: Duration = Duration::from_millis(2500);
+/// The most one answer may hold.
+const FRAME: usize = 48 << 20;
+const CMDS: usize = 200_000;
+
+/// The process that lays one mail out.
+struct Engine {
+    child: Option<Child>,
+    io: UnixStream,
+}
+
+impl Drop for Engine {
+    fn drop(&mut self) {
+        if let Some(c) = &mut self.child {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+    }
+}
+
+impl Engine {
+    fn start() -> io::Result<Engine> {
+        let (io, theirs) = UnixStream::pair()?;
+        #[cfg(test)]
+        {
+            std::thread::spawn(move || child::talk(theirs));
+            Ok(Engine { child: None, io })
+        }
+        #[cfg(not(test))]
+        {
+            use std::process::{Command, Stdio};
+            // The program that runs now, even when an update has replaced its file.
+            let child = Command::new("/proc/self/exe").arg(FLAG).env_clear().current_dir("/").stdin(Stdio::from(std::os::fd::OwnedFd::from(theirs))).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
+            Ok(Engine { child: Some(child), io })
+        }
+    }
+
+    fn send(&mut self, w: &Writer, end: Instant) -> io::Result<()> {
+        self.io.set_write_timeout(Some(left(end)?))?;
+        self.io.write_all(&(w.0.len() as u32).to_le_bytes())?;
+        self.io.write_all(&w.0)
+    }
+
+    /// Fills `buf`, however slowly it comes, but not after `end`.
+    fn fill(&mut self, mut buf: &mut [u8], end: Instant) -> io::Result<()> {
+        while !buf.is_empty() {
+            self.io.set_read_timeout(Some(left(end)?))?;
+            match self.io.read(buf) {
+                Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
+                Ok(n) => buf = &mut buf[n..],
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(())
+    }
+
+    fn receive(&mut self, end: Instant) -> io::Result<Vec<u8>> {
+        let mut len = [0; 4];
+        self.fill(&mut len, end)?;
+        let len = u32::from_le_bytes(len) as usize;
+        if len > FRAME {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let mut v = vec![0; len];
+        self.fill(&mut v, end)?;
+        Ok(v)
+    }
+}
+
+fn left(end: Instant) -> io::Result<Duration> {
+    end.checked_duration_since(Instant::now()).filter(|d| *d > Duration::from_millis(1)).ok_or_else(|| io::ErrorKind::TimedOut.into())
+}
+
+/// What the app knows of the mail, to answer the engine with.
+struct Host {
+    text: Text,
+    fonts: Vec<Font>,
+    sizes: HashMap<String, (f32, f32)>,
+    /// Every picture asked for, in order.
+    asked: Vec<String>,
+    images: Vec<tidy::Image>,
+    list: Vec<Cmd>,
+}
+
 pub struct Page {
-    raw: *mut RawPage,
-    host: Box<Host>,
-    html: CString,
-    sheet: CString,
-    /// The width it was last laid out for.
-    view: f32,
+    engine: Option<Engine>,
+    host: Host,
+    html: String,
+    sheet: String,
     /// As it came out, before `scale`.
     size: (f32, f32),
     /// Below 1 when the mail is wider than the room.
@@ -213,39 +176,72 @@ impl Page {
     /// too much): the app then shows the mail as text.
     pub fn new(html: &str) -> Option<Page> {
         let t = tidy::tidy(html)?;
-        let host = Box::new(Host { text: Text::new(), fonts: Vec::new(), sizes: HashMap::new(), asked: Vec::new(), images: t.images, list: Vec::new() });
-        let html = CString::new(t.html.replace('\0', "")).ok()?;
-        let sheet = CString::new(t.sheet).ok()?;
-        Some(Page { raw: std::ptr::null_mut(), host, html, sheet, view: 0.0, size: (0.0, 0.0), scale: 1.0, remote: t.remote })
-    }
-
-    fn open(&mut self, view: f32) -> bool {
-        unsafe { lm_close(self.raw) };
-        self.host.fonts.clear();
-        let raw = RawHost { me: &mut *self.host as *mut Host as *mut c_void, font: on_font, width: on_width, picture: on_picture, draw: on_draw };
-        self.raw = unsafe { lm_open(self.html.as_ptr(), self.sheet.as_ptr(), &raw, view) };
-        !self.raw.is_null()
+        let host = Host { text: Text::new(), fonts: Vec::new(), sizes: HashMap::new(), asked: Vec::new(), images: t.images, list: Vec::new() };
+        Some(Page { engine: None, host, html: t.html.replace('\0', ""), sheet: t.sheet, size: (0.0, 0.0), scale: 1.0, remote: t.remote })
     }
 
     /// Lays the mail out `room` wide. `sizes`: the pictures there are, by address.
-    /// Returns the height it takes.
+    /// Returns the height it takes; none when the engine could not, or took too long.
     pub fn layout(&mut self, room: f32, sizes: &HashMap<String, (f32, f32)>) -> Option<f32> {
         let room = room.max(80.0).floor();
-        if (self.raw.is_null() || self.host.sizes != *sizes) && {
-            self.host.sizes.clone_from(sizes);
-            !self.open(room)
-        } {
-            return None;
+        match self.lay(room, sizes) {
+            Ok((w, h)) => {
+                self.size = (w.max(room), h);
+                self.scale = (room / w.max(1.0)).clamp(0.35, 1.0);
+                Some(self.height())
+            }
+            Err(_) => {
+                self.engine = None;
+                None
+            }
         }
-        let (mut w, mut h) = (0.0, 0.0);
-        self.host.list.clear();
-        if unsafe { lm_layout(self.raw, room, &mut w, &mut h) } == 0 || unsafe { lm_draw(self.raw) } == 0 {
-            return None;
+    }
+
+    fn lay(&mut self, room: f32, sizes: &HashMap<String, (f32, f32)>) -> io::Result<(f32, f32)> {
+        let end = Instant::now() + PATIENCE;
+        let fresh = self.engine.is_none();
+        let mut e = match self.engine.take() {
+            Some(e) => e,
+            None => Engine::start()?,
+        };
+        let mut w = Writer::new(wire::LAY);
+        w.f32(room);
+        w.u32(u32::from(fresh || self.host.sizes != *sizes));
+        self.host.sizes.clone_from(sizes);
+        let known = self.host.known();
+        w.u32(known.len() as u32);
+        for (url, (pw, ph)) in &known {
+            w.str(url);
+            w.f32(*pw);
+            w.f32(*ph);
         }
-        self.view = room;
-        self.size = (w.max(room), h);
-        self.scale = (room / w.max(1.0)).clamp(0.35, 1.0);
-        Some(self.height())
+        w.str(if fresh { &self.html } else { "" });
+        w.str(if fresh { &self.sheet } else { "" });
+        if fresh {
+            self.host.fonts.clear();
+        }
+        e.send(&w, end)?;
+        loop {
+            let got = e.receive(end)?;
+            let bad = || io::Error::from(io::ErrorKind::InvalidData);
+            let mut r = Reader::new(&got);
+            match r.kind().ok_or_else(bad)? {
+                wire::FONT => {
+                    let a = self.host.font(&mut r).ok_or_else(bad)?;
+                    e.send(&a, end)?;
+                }
+                wire::WIDTH => {
+                    let a = self.host.width(&mut r).ok_or_else(bad)?;
+                    e.send(&a, end)?;
+                }
+                wire::DONE => {
+                    let size = self.host.take(&mut r).ok_or_else(bad)?;
+                    self.engine = Some(e);
+                    return Ok(size);
+                }
+                _ => return Err(bad()),
+            }
+        }
     }
 
     pub fn height(&self) -> f32 {
@@ -271,11 +267,14 @@ impl Page {
 
     /// The link at a point of the page.
     pub fn link(&mut self, x: f32, y: f32) -> Option<String> {
-        if self.raw.is_null() {
-            return None;
-        }
-        let p = unsafe { lm_link(self.raw, x / self.scale, y / self.scale) };
-        (!p.is_null()).then(|| unsafe { string(p) }).filter(|l| !l.is_empty())
+        let end = Instant::now() + PATIENCE;
+        let e = self.engine.as_mut()?;
+        let mut w = Writer::new(wire::LINK);
+        w.f32(x / self.scale);
+        w.f32(y / self.scale);
+        let got = e.send(&w, end).and_then(|()| e.receive(end)).ok()?;
+        let mut r = Reader::new(&got);
+        (r.kind()? == wire::LINK).then(|| r.str()).flatten().filter(|l| ["http://", "https://", "mailto:"].iter().any(|p| l.trim().to_ascii_lowercase().starts_with(p)))
     }
 
     /// Paints it with its top left corner at `x`, `y`. `picture`: one by its address.
@@ -444,9 +443,97 @@ impl Page {
     }
 }
 
-impl Drop for Page {
-    fn drop(&mut self) {
-        unsafe { lm_close(self.raw) };
+impl Host {
+    fn font(&mut self, r: &mut Reader) -> Option<Writer> {
+        let family = r.str()?;
+        let (size, weight, italic, line) = (r.f32()?, r.i32()?, r.i32()?, r.i32()?);
+        // What kind of face the list is about: its last name says it when it is a plain one.
+        let names: Vec<&str> = family.split(',').map(|f| f.trim().trim_matches(['"', '\''])).filter(|f| !f.is_empty()).collect();
+        let plain = |f: &&&str| ["monospace", "serif", "sans-serif"].contains(&f.to_ascii_lowercase().as_str());
+        let named = names.iter().find(plain).or(names.first()).map_or("", |f| match f.to_ascii_lowercase().as_str() {
+            "monospace" => "mono",
+            "serif" => "serif",
+            "sans-serif" => "",
+            _ => f,
+        });
+        let size = size.clamp(0.0, 400.0);
+        let font = Font { face: Weight::of(named, weight >= 600, italic != 0), size, line };
+        let i = self.fonts.iter().position(|f| *f == font).unwrap_or_else(|| {
+            self.fonts.push(font);
+            self.fonts.len() - 1
+        });
+        if self.fonts.len() > 4000 {
+            return None;
+        }
+        let mut w = Writer::new(wire::FONT);
+        w.u32(i as u32);
+        for v in [font.ascent(), font.descent(), size * 0.528, self.text.width("0", size, font.face)] {
+            w.f32(v);
+        }
+        Some(w)
+    }
+
+    fn width(&mut self, r: &mut Reader) -> Option<Writer> {
+        let f = *self.fonts.get(r.u32()? as usize)?;
+        let mut w = Writer::new(wire::WIDTH);
+        w.f32(self.text.width(&r.str()?, f.size, f.face));
+        Some(w)
+    }
+
+    /// The sizes the engine is told: the pictures there are, and for the others
+    /// a line with what they say of themselves.
+    fn known(&self) -> Vec<(String, (f32, f32))> {
+        let mut v: Vec<(String, (f32, f32))> = self.sizes.iter().map(|(u, s)| (u.clone(), *s)).collect();
+        for (n, i) in self.images.iter().enumerate() {
+            let size = self.sizes.get(&i.url).copied().or_else(|| {
+                let own = || self.text.width(&i.alt, ALT, Weight::Regular) + 12.0;
+                (!i.alt.is_empty()).then(|| (if i.width > 0.0 { i.width } else if i.fluid { 600.0 } else { own().min(560.0) }, 26.0))
+            });
+            if let Some(s) = size {
+                v.push((format!("lm:{n}"), s));
+            }
+        }
+        v
+    }
+
+    /// What the engine made: the size of it all, the pictures it asked for and the list.
+    fn take(&mut self, r: &mut Reader) -> Option<(f32, f32)> {
+        let size = (r.f32()?.clamp(0.0, 100_000.0), r.f32()?.clamp(0.0, 400_000.0));
+        self.asked.clear();
+        for _ in 0..r.u32()?.min(500) {
+            let url = r.str()?;
+            let url = place(&url).and_then(|i| self.images.get(i)).map_or(url, |i| i.url.clone());
+            if !self.asked.contains(&url) {
+                self.asked.push(url);
+            }
+        }
+        let n = r.u32()? as usize;
+        if n > CMDS {
+            return None;
+        }
+        self.list.clear();
+        for _ in 0..n {
+            let (kind, font, ink, ink2, flags) = (r.i32()?, r.u32()?, r.u32()?, r.u32()?, r.i32()?);
+            let mut four = || -> Option<[f32; 4]> { Some([r.f32()?, r.f32()?, r.f32()?, r.f32()?].map(|v| v.clamp(-1e6, 1e6))) };
+            let (b, clip, radius, widths) = (four()?, four()?, four()?, four()?);
+            let colors = [r.u32()?, r.u32()?, r.u32()?, r.u32()?].map(color);
+            let s = r.str()?;
+            let (b, clip) = (rect(b), rect(clip));
+            let radius = radius.map(|v| v.max(0.0));
+            self.list.push(match kind {
+                0 => Cmd::Fill { r: b, clip, radius, color: color(ink) },
+                // 4 and 5 are dotted and dashed.
+                1 => Cmd::Border { r: b, radius, widths: widths.map(|v| v.max(0.0)), colors, dashed: matches!(flags, 2 | 3) },
+                2 => Cmd::Text { r: b, font: *self.fonts.get(font as usize)?, color: color(ink), s },
+                3 => Cmd::Picture { r: b, clip, radius, origin: rect(widths), repeat: flags, url: s },
+                4 => Cmd::Marker { r: b, font: *self.fonts.get(font as usize)?, color: color(ink), kind: flags, index: ink2 as i32 },
+                5 => Cmd::Clip(b),
+                6 => Cmd::Unclip,
+                7 => Cmd::Gradient { r: b, radius, line: widths, from: color(ink), to: color(ink2), radial: flags == 1 },
+                _ => return None,
+            });
+        }
+        Some(size)
     }
 }
 
@@ -471,5 +558,61 @@ fn shape(cv: &mut Canvas, r: R, radius: [f32; 4], p: &Paint) {
         }
     } else if let Some(q) = lite_ui::tiny_skia::Rect::from_xywh(r.0, r.1, r.2, r.3) {
         cv.fill_rect(q, p, Transform::identity(), None);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn page(html: &str) -> Page {
+        Page::new(html).unwrap()
+    }
+
+    #[test]
+    fn a_page_is_laid_out_and_its_link_found() {
+        let mut p = page(r#"<table width=300 cellpadding=0 cellspacing=0><tr><td height=40><a href="https://e.x/" style="display:block;height:40px">Go</a></td></tr></table>"#);
+        let h = p.layout(400.0, &HashMap::new()).unwrap();
+        assert!((40.0..60.0).contains(&h), "{h}");
+        assert_eq!(p.link(10.0, 10.0).as_deref(), Some("https://e.x/"));
+        assert_eq!(p.link(390.0, 10.0), None);
+        // Another width, on the engine that is there.
+        assert!(p.layout(200.0, &HashMap::new()).is_some());
+        assert!(p.scale < 1.0, "300 px in 200");
+    }
+
+    #[test]
+    fn a_picture_that_comes_makes_room() {
+        let mut p = page(r#"<img src="cid:a">"#);
+        let before = p.layout(400.0, &HashMap::new()).unwrap();
+        assert_eq!(p.pictures(), ["cid:a"]);
+        let after = p.layout(400.0, &HashMap::from([("cid:a".to_string(), (100.0, 80.0))])).unwrap();
+        assert!(after >= before + 70.0, "{before} {after}");
+        assert_eq!(p.placed()[0].0, "cid:a");
+        assert_eq!((p.placed()[0].1 .2, p.placed()[0].1 .3), (100.0, 80.0));
+    }
+
+    #[test]
+    fn what_the_engine_says_is_not_trusted() {
+        let mut h = page("<p>x</p>").host;
+        // A text in a font nobody asked for.
+        let mut w = Writer::new(wire::DONE);
+        w.f32(10.0);
+        w.f32(f32::NAN);
+        w.u32(0);
+        w.u32(1);
+        w.u32(2);
+        w.u32(99);
+        for _ in 0..23 {
+            w.u32(0);
+        }
+        w.str("x");
+        let mut r = Reader::new(&w.0);
+        r.kind();
+        assert!(h.take(&mut r).is_none());
+        // Cut short, or more than it holds.
+        let mut r = Reader::new(&w.0[..9]);
+        r.kind();
+        assert!(h.take(&mut r).is_none());
     }
 }

@@ -747,8 +747,10 @@ translations.
 
 - Folders, message list (threads, unread and starred filters, search), reader;
   at 700 px and under the three are a pane stack.
-- HTML mail as `lite_ui::richtext` (no web engine), remote pictures blocked
-  until the user allows them for the message or the sender.
+- HTML mail as its sender laid it out (litehtml, a small HTML and CSS engine
+  with no scripts, in a confined process of its own), mail that is only words
+  in Lite's own type; remote pictures blocked until the user allows them for
+  the message or the sender.
 - Compose, reply, reply all, forward, drafts, attachments through the file
   chooser, recipients from Contacts; the formatting bar writes light markup and
   the message goes out as HTML and text.

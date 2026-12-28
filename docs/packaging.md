@@ -745,6 +745,16 @@ Sizes: `liblitevoice.a` 98 MB, `libstdc++.a` 7 MB, `libgcc.a` 3.3 MB, the
 eSpeak NG data 12 MB, the compressed archive 17.8 MB; the stripped lite-voice
 binary 22.8 MB.
 
+## lite-mail's litehtml
+
+`apps/mail/page` compiles litehtml (C++) and gumbo (C) with cargo, from
+`apps/mail/page/vendor`. On musl the C++ runtime goes inside the program
+(`libstdc++.a` of the compiler, found by `build.rs`), so nothing is needed
+beside it on any distribution: `scripts/shared-build.sh` installs Alpine's
+`g++` for it. A static build outside that container (`LITE_SHARED=0`, 32-bit)
+needs a musl C++ compiler in `CXX_<target>`. Their licences are in
+`apps/mail/licenses`, which `scripts/package.sh` puts in the package.
+
 ## Versions
 
 An app that is still being finished carries `hold = true` in

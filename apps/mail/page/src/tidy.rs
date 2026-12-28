@@ -110,7 +110,9 @@ pub fn tidy(source: &str) -> Option<Tidy> {
                         }
                         k => KEPT.contains(&k),
                     };
-                    if good {
+                    // A cell over a hundred thousand columns is no mail.
+                    let wide = matches!(k.as_str(), "colspan" | "rowspan") && v.trim().parse::<u32>().map_or(true, |n| n > 1000);
+                    if good && !wide {
                         out.push_str(&format!(" {k}=\"{}\"", html::escape(v.trim())));
                     }
                 }

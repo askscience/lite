@@ -364,6 +364,10 @@ for p in $PACKAGES; do
             for f in "$dir"/data/*.openrc; do
                 [ -e "$f" ] && put_text 755 "$f" "/etc/init.d/$(basename "$f" .openrc)"
             done
+            # Licences of C and C++ code inside the program (lite-mail: litehtml, gumbo).
+            for f in "$dir"/licenses/*; do
+                [ -e "$f" ] && put 644 "$f" "$PREFIX/share/licenses/$p/${f##*/}"
+            done
             # AppStream metainfo, for lite-store and every software centre (docs/store.md).
             if command -v python3 >/dev/null 2>&1; then
                 mkdir -p "$STAGE$PREFIX/share/metainfo"

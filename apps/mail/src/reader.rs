@@ -50,6 +50,15 @@ pub struct ThreadItem {
     pub open: bool,
     pub doc: Doc,
     pub lay: Layout,
+    html: String,
+    /// As its sender laid it out, once open.
+    page: Option<Page>,
+}
+
+impl ThreadItem {
+    fn height(&self) -> f32 {
+        self.page.as_ref().map_or(self.lay.height, |p| p.height())
+    }
 }
 
 /// The message's header and sections, laid out; positions from the top of
@@ -248,7 +257,7 @@ impl Open {
             })
             .map(|m| {
                 let row = Row::from_json(m);
-                ThreadItem { folder: row.folder.clone(), id: row.id.clone(), from: row.from.clone(), date: row.date.clone(), snippet: row.snippet.clone(), open: false, doc: plain_of(m), lay: Layout::default() }
+                ThreadItem { folder: row.folder.clone(), id: row.id.clone(), from: row.from.clone(), date: row.date.clone(), snippet: row.snippet.clone(), open: false, doc: plain_of(m), lay: Layout::default(), html: m["html"].as_str().unwrap_or("").to_string(), page: None }
             })
             .collect();
         self.lay_col = 0.0;
@@ -257,6 +266,7 @@ impl Open {
     pub fn toggle_thread_item(&mut self, i: usize) {
         if let Some(it) = self.thread.get_mut(i) {
             it.open = !it.open;
+            it.page = if it.open && body::designed(&it.html) { Page::new(&it.html) } else { None };
             self.lay_col = 0.0;
         }
     }
@@ -342,6 +352,9 @@ impl Mail {
                 o.lay = richtext::layout(&body.doc, BASE, col, &self.text);
             }
             for it in &mut o.thread {
+                if it.page.as_mut().is_some_and(|p| p.layout(col - 32.0, &HashMap::new()).is_none()) {
+                    it.page = None;
+                }
                 if it.open {
                     it.lay = richtext::layout(&it.doc, 14.0, col - 32.0, &self.text);
                 }
@@ -365,7 +378,7 @@ impl Mail {
                 h.items.push(y);
                 y += ITEM_H;
                 if it.open {
-                    y += it.lay.height + 16.0;
+                    y += it.height() + 16.0;
                 }
                 y += GAP;
             }
@@ -597,7 +610,7 @@ impl Mail {
                 media::heading(cv, text, ox, (ty + 22.0).round(), &label, h.col);
                 for (k, it) in o.thread.iter().enumerate() {
                     let r = item_rows[k];
-                    let full = if it.open { (r.0, r.1, r.2, r.3 + it.lay.height + 16.0) } else { r };
+                    let full = if it.open { (r.0, r.1, r.2, r.3 + it.height() + 16.0) } else { r };
                     if !cv.visible(full.0, full.1, full.2, full.3) {
                         continue;
                     }
@@ -612,8 +625,13 @@ impl Mail {
                         text.draw_fit(cv, &it.snippet, x, baseline(r.1 + 31.0, 20.0, SMALL), SMALL, Weight::Regular, muted, r.2 - 32.0);
                     } else {
                         fill_rect(cv, x, r.1 + r.3 - 6.0, r.2 - 32.0, 1.0, theme::current().color("control.separator"));
-                        let colors = richtext::Colors::current();
-                        richtext::paint(cv, text, &it.lay, (x, r.1 + r.3 + 4.0), &colors, |_, _, _| false);
+                        let at = (x, (r.1 + r.3 + 4.0).round());
+                        if let Some(p) = &it.page {
+                            fill_rect(cv, at.0, at.1, r.2 - 32.0, p.height(), Color::WHITE);
+                            clipped(cv, (at.0, at.1, r.2 - 32.0, p.height()), |cv| p.paint(cv, text, at.0, at.1, &|_| None));
+                        } else {
+                            richtext::paint(cv, text, &it.lay, at, &richtext::Colors::current(), |_, _, _| false);
+                        }
                     }
                 }
             }
@@ -629,6 +647,24 @@ impl Mail {
         let b = self.lay.reader;
         let off = self.reader_scroll.offset();
         let (lx, ly) = (x - b.0 - o.head.x, y - b.1 + off - o.head.body_y);
+        // In an open message of the conversation.
+        for (it, iy) in o.thread.iter_mut().zip(&o.head.items).filter(|(it, _)| it.open) {
+            let (tx, ty) = (lx - 16.0, ly + o.head.body_y - iy - ITEM_H - 4.0);
+            if ty < 0.0 || ty > it.height() {
+                continue;
+            }
+            let url = match &mut it.page {
+                Some(p) => p.link(tx, ty),
+                None => match richtext::hit(&it.lay, tx, ty) {
+                    Some(richtext::Hit::Link(i)) => it.doc.links.get(i as usize).cloned(),
+                    _ => None,
+                },
+            };
+            if let Some(url) = url {
+                crate::open_external(&url);
+            }
+            return;
+        }
         if let Some(p) = &mut o.page {
             if let Some(url) = p.link(lx, ly) {
                 crate::open_external(&url);
