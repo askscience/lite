@@ -1,6 +1,6 @@
 [package]
 name = "lite-touchbar"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "Lite shell Touch Bar: apps, the controls of the window in use, what plays, light and sound"
 license = "GPL-3.0-only"

@@ -3,6 +3,77 @@
 The versions of Lite's packages, newest first. Made by `scripts/release/changelog.py` from the notes
 of each package (`apps/<app>/store/changes.json`); the same list is on <https://liteaura.eu/changelog/>.
 
+## 28 December 2026
+
+### Calendar 0.3.6
+
+- An export asked by the assistant never replaces a file, and the password of an online calendar only goes to its own server, encrypted.
+- Fixes from a full review of Lite's shared library: windows no longer close or hang in rare cases, and holding Space no longer answers a question by itself.
+
+### Capture 0.3.7
+
+- Warnings have their colour back.
+- Fixes from a full review of Lite's shared library: windows no longer close or hang in rare cases, and holding Space no longer answers a question by itself.
+
+### Chat 0.3.2
+
+- Allow for this chat now counts for one tool, not for all of them.
+- It asks before opening an address that nobody gave it, once it has read your own things, and its questions show the whole command.
+- Fixes from a full review of Lite's shared library: windows no longer close or hang in rare cases, and holding Space no longer answers a question by itself.
+
+### Contacts 0.3.1
+
+- The password of an online address book only goes to its own server, encrypted.
+- Fixes from a full review of Lite's shared library: windows no longer close or hang in rare cases, and holding Space no longer answers a question by itself.
+
+### Feeds 0.2.9
+
+- An export asked by the assistant never replaces a file.
+- Fixes from a full review of Lite's shared library: windows no longer close or hang in rare cases, and holding Space no longer answers a question by itself.
+
+### Files 0.3.8
+
+- Fix: when a folder changed while a file was held, another file could be dragged.
+- Fixes from a full review of Lite's shared library: windows no longer close or hang in rare cases, and holding Space no longer answers a question by itself.
+
+### Impress 0.2.5
+
+- Fix: deleting a slide while dragging it closed the app.
+- Fixes from a full review of Lite's shared library: windows no longer close or hang in rare cases, and holding Space no longer answers a question by itself.
+
+### Session 0.2.5
+
+- On systems without logind, the session checks that its private folder is really its own.
+
+### Store 0.2.6
+
+- The assistant always asks before it installs or updates an app.
+- Fixes from a full review of Lite's shared library: windows no longer close or hang in rare cases, and holding Space no longer answers a question by itself.
+
+### Studio 0.3.4
+
+- Fix: shortening a very short clip from its start closed the app.
+- Fixes from a full review of Lite's shared library: windows no longer close or hang in rare cases, and holding Space no longer answers a question by itself.
+
+### Terminal 0.2.5
+
+- Pasted text can no longer press keys such as Ctrl+C.
+- Fixes from a full review of Lite's shared library: windows no longer close or hang in rare cases, and holding Space no longer answers a question by itself.
+
+### Lite UI 0.1.4
+
+- Fixes: the file chooser closed the app when going up a folder, very large or broken pictures and fonts could fill the memory, charts with extreme numbers, dragging and copying to a program that hangs.
+- A drawing no longer reads other files, and a question shows the whole command it asks about.
+
+### PDF 0.5.5, Reader 0.3.0
+
+- Fix: selecting text in a narrow window closed the app.
+- Fixes from a full review of Lite's shared library: windows no longer close or hang in rare cases, and holding Space no longer answers a question by itself.
+
+### Wallpaper 0.2.5, Top bar 0.2.5, Calc 0.2.3, Calculator 0.3.1, Clipboard 0.1.6, Clock 0.3.2, Dock 0.2.6, Editor 0.2.6, Installer 0.1.3, Keyboard 0.2.4, Launcher 0.2.4, Lock screen 0.1.7, Login screen 0.1.4, Mail 0.3.5, Monitor 0.2.8, Music 0.3.5, Notes 0.2.9, Notifications 0.2.1, Overview 0.1.6, Photos 0.3.7, Password request 0.2.3, Power menu 0.2.4, Quick menus 0.2.4, Recorder 0.2.2, Scan & Print 0.3.0, Screenshot 0.2.3, Settings 0.4.3, Tasks 0.3.2, Theme 0.2.4, Touch Bar 0.1.1, Traveler 0.3.2, Videos 0.2.7, Widgets 0.2.4, Word 0.2.8
+
+- Fixes from a full review of Lite's shared library: windows no longer close or hang in rare cases, and holding Space no longer answers a question by itself.
+
 ## 27 December 2026
 
 ### Boot menu 0.1.0

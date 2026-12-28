@@ -1,6 +1,20 @@
 {
   "releases": [
     {
+      "version": "0.1.4",
+      "date": "2026-12-28",
+      "changes": {
+        "en": [
+          "Fixes: the file chooser closed the app when going up a folder, very large or broken pictures and fonts could fill the memory, charts with extreme numbers, dragging and copying to a program that hangs.",
+          "A drawing no longer reads other files, and a question shows the whole command it asks about."
+        ],
+        "it": [
+          "Correzioni: la finestra di scelta dei file chiudeva l'app salendo di una cartella, immagini e caratteri enormi o rovinati potevano riempire la memoria, grafici con numeri estremi, trascinare e copiare verso un programma bloccato.",
+          "Un disegno non legge più altri file, e una domanda mostra per intero il comando di cui chiede."
+        ]
+      }
+    },
+    {
       "version": "0.1.3",
       "date": "2026-12-27",
       "changes": {

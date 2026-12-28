@@ -1,6 +1,18 @@
 {
   "releases": [
     {
+      "version": "0.3.1",
+      "date": "2026-12-28",
+      "changes": {
+        "en": [
+          "Fixes from a full review of Lite's shared library: windows no longer close or hang in rare cases, and holding Space no longer answers a question by itself."
+        ],
+        "it": [
+          "Correzioni da una revisione completa della libreria comune di Lite: le finestre non si chiudono e non si bloccano più in casi rari, e tenere premuto Spazio non risponde più da solo a una domanda."
+        ]
+      }
+    },
+    {
       "version": "0.3.0",
       "date": "2026-12-27",
       "changes": {

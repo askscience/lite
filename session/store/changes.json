@@ -1,6 +1,18 @@
 {
   "releases": [
     {
+      "version": "0.2.5",
+      "date": "2026-12-28",
+      "changes": {
+        "en": [
+          "On systems without logind, the session checks that its private folder is really its own."
+        ],
+        "it": [
+          "Sui sistemi senza logind, la sessione controlla che la sua cartella privata sia davvero sua."
+        ]
+      }
+    },
+    {
       "version": "0.2.4",
       "date": "2026-12-27",
       "changes": {

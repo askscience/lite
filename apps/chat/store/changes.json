@@ -1,6 +1,22 @@
 {
   "releases": [
     {
+      "version": "0.3.2",
+      "date": "2026-12-28",
+      "changes": {
+        "en": [
+          "Allow for this chat now counts for one tool, not for all of them.",
+          "It asks before opening an address that nobody gave it, once it has read your own things, and its questions show the whole command.",
+          "Fixes from a full review of Lite's shared library: windows no longer close or hang in rare cases, and holding Space no longer answers a question by itself."
+        ],
+        "it": [
+          "Consenti per questa chat ora vale per un solo strumento, non per tutti.",
+          "Chiede prima di aprire un indirizzo che nessuno le ha dato, se ha già letto cose tue, e le sue domande mostrano il comando per intero.",
+          "Correzioni da una revisione completa della libreria comune di Lite: le finestre non si chiudono e non si bloccano più in casi rari, e tenere premuto Spazio non risponde più da solo a una domanda."
+        ]
+      }
+    },
+    {
       "version": "0.3.1",
       "date": "2026-12-27",
       "changes": {
