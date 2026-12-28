@@ -1153,12 +1153,12 @@ impl Feeds {
     pub fn paint_head(&mut self, cv: &mut Canvas, top: f32) {
         let url = self.head_art().to_string();
         let feed = self.art.as_ref().map(|a| &a.item.feed_id).or(self.rows.first().map(|r| &r.feed_id));
-        let private_ok = self.feeds.iter().find(|f| Some(&f.id) == feed).is_some_and(|f| Self::private_feed(&f.url));
+        let from = feed.map(|f| self.feed_url(f)).unwrap_or_default();
         let spec = self.head.spec(cv.scale());
         let made = match &mut self.backs {
             Some(b) if !url.is_empty() => {
                 let id = url.clone();
-                b.head(0, &id, &spec, move || Box::new(move || images::whole(&url, private_ok)))
+                b.head(0, &id, &spec, move || Box::new(move || images::whole(&url, from)))
             }
             _ => None,
         };
@@ -1376,7 +1376,7 @@ impl Feeds {
         self.article_images(&mut reqs);
         let url = self.head_art();
         if self.barred() && !url.is_empty() {
-            reqs.push(images::Req { url: url.to_string(), fit: list::MINI_FIT, private_ok: false });
+            reqs.push(images::Req { url: url.to_string(), fit: list::MINI_FIT, from: String::new() });
         }
         for r in &mut reqs {
             r.fit = r.fit.at(s);
@@ -1388,9 +1388,9 @@ impl Feeds {
         }
     }
 
-    /// Whether the feed `feed_url` is on a private address (its pictures may be too).
-    pub fn private_feed(url: &str) -> bool {
-        lite_feeds_core::fetch::check_url(url).map(|u| lite_feeds_core::fetch::is_private_host(&u)).unwrap_or(false)
+    /// The address of the feed `id`, for what it names (see `lite_feeds_core::reach`).
+    pub fn feed_url(&self, id: &str) -> String {
+        self.feeds.iter().find(|f| f.id == id).map(|f| f.url.clone()).unwrap_or_default()
     }
 
     // ---------- Actions ----------

@@ -152,7 +152,7 @@ impl Feeds {
         }
         let b = self.lay.art;
         let off = self.art_scroll.offset();
-        let private_ok = self.feeds.iter().find(|f| f.id == a.item.feed_id).is_some_and(|f| Feeds::private_feed(&f.url));
+        let from = self.feed_url(&a.item.feed_id);
         // Those that show, then the nearest within a view above and below, as many as the
         // cache can hold beside them.
         let mut near: Vec<(f32, u32, usize)> = Vec::new();
@@ -171,7 +171,7 @@ impl Feeds {
             }
             room = room.saturating_sub(bytes);
             if let Some(url) = a.doc.images.get(index as usize) {
-                reqs.push(Req { url: url.clone(), fit: Fit::Width { room: a.place.col as u32, base: BASE as u32 }, private_ok });
+                reqs.push(Req { url: url.clone(), fit: Fit::Width { room: a.place.col as u32, base: BASE as u32 }, from: from.clone() });
             }
         }
     }

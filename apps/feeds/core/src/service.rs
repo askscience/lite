@@ -150,7 +150,7 @@ pub async fn refresh_feed(db: &Db, f: &Feed) -> Result<usize, String> {
             let fresh = store::record_fetch(db, f, &feed, &etag, &last_modified).map_err(|e| e.to_string())?;
             if f.full_text && !fresh.is_empty() {
                 for (id, url) in store::needing_extraction(db, &f.id, &fresh).into_iter().take(EXTRACT_PER_FETCH) {
-                    let _ = extract_into(db, &f.user_id, &id, &url).await;
+                    let _ = extract_into(db, &f.user_id, &id, &f.url, &url).await;
                 }
             }
             Ok(fresh.len())
@@ -193,8 +193,8 @@ async fn run_parallel(db: &Db, list: Vec<Feed>) -> Vec<Result<usize, String>> {
 
 /* ── Full text ──────────────────────────────────────────────── */
 
-async fn extract_into(db: &Db, uid: &str, id: &str, url: &str) -> Result<(), String> {
-    let (page, _final, ct) = fetch::fetch_page(url).await?;
+async fn extract_into(db: &Db, uid: &str, id: &str, feed: &str, url: &str) -> Result<(), String> {
+    let (page, _final, ct) = fetch::fetch_page(feed, url).await?;
     if !ct.is_empty() && !ct.contains("html") {
         return Err("the article is not a web page".into());
     }
@@ -211,7 +211,8 @@ pub async fn extract_item(db: &Db, uid: &str, id: &str) -> Result<store::Item, A
     if it.url.is_empty() {
         return Err(AppError::BadRequest("this item has no web page".into()));
     }
-    extract_into(db, uid, id, &it.url).await.map_err(AppError::BadRequest)?;
+    let feed = store::feed(db, uid, &it.feed_id).map(|f| f.url).unwrap_or_default();
+    extract_into(db, uid, id, &feed, &it.url).await.map_err(AppError::BadRequest)?;
     store::item(db, uid, id)
 }
 
@@ -345,12 +346,8 @@ async fn download(db: &Db, uid: &str, id: &str, path: &Path) -> Result<(), Strin
     }
     store::set_download(db, id, "downloading", 0.0, None).map_err(|e| e.to_string())?;
     // Episodes are large: no overall timeout, only a stall timeout per chunk.
-    let client = reqwest::Client::builder()
-        .user_agent("Mozilla/5.0 (X11; Linux x86_64) Lite-Feeds/0.1")
-        .connect_timeout(Duration::from_secs(15))
-        .build()
-        .map_err(|e| e.to_string())?;
-    let resp = client.get(&it.enclosure_url).send().await.map_err(|e| e.to_string())?;
+    let feed = store::feed(db, uid, &it.feed_id).map(|f| f.url).unwrap_or_default();
+    let resp = fetch::get(&feed, &it.enclosure_url).await?.timeout(Duration::from_secs(7 * 86400)).send().await.map_err(|e| e.to_string())?;
     if !resp.status().is_success() {
         return Err(format!("the server answered {}", resp.status()));
     }

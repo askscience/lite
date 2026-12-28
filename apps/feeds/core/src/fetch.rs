@@ -1,36 +1,18 @@
 //! Network access: feeds (with `ETag` / `Last-Modified`), article pages,
 //! images for the proxy, and the subscribe flow with autodiscovery.
 
-use std::sync::OnceLock;
-use std::time::Duration;
-
 use reqwest::header::{ACCEPT, CONTENT_TYPE, ETAG, IF_MODIFIED_SINCE, IF_NONE_MATCH, LAST_MODIFIED, RETRY_AFTER};
 use reqwest::StatusCode;
 
 use crate::discover::{self, Candidate};
 use crate::parse::{self, ParsedFeed};
+pub use crate::reach::{client, get, is_private_host};
 
-/// A generic client name; no user details leave the machine.
-const USER_AGENT: &str = "Mozilla/5.0 (X11; Linux x86_64) Lite-Feeds/0.1";
 pub const MAX_FEED: usize = 15 * 1024 * 1024;
 pub const MAX_PAGE: usize = 6 * 1024 * 1024;
 pub const MAX_IMAGE: usize = 12 * 1024 * 1024;
 
-pub fn client() -> &'static reqwest::Client {
-    static C: OnceLock<reqwest::Client> = OnceLock::new();
-    C.get_or_init(|| {
-        reqwest::Client::builder()
-            .user_agent(USER_AGENT)
-            .timeout(Duration::from_secs(25))
-            .connect_timeout(Duration::from_secs(10))
-            .redirect(reqwest::redirect::Policy::limited(8))
-            .build()
-            .unwrap_or_default()
-    })
-}
-
-/// Only http(s), and never a loopback or private address typed by hand
-/// (the image proxy must not become a door into the local network).
+/// Only http(s). Where it may lead is `reach`'s part.
 pub fn check_url(raw: &str) -> Result<url::Url, String> {
     let mut s = raw.trim().to_string();
     if s.starts_with("feed://") {
@@ -47,15 +29,6 @@ pub fn check_url(raw: &str) -> Result<url::Url, String> {
         return Err(format!("not a valid address: {raw}"));
     }
     Ok(u)
-}
-
-pub fn is_private_host(u: &url::Url) -> bool {
-    match u.host() {
-        Some(url::Host::Ipv4(ip)) => ip.is_loopback() || ip.is_private() || ip.is_link_local() || ip.is_unspecified(),
-        Some(url::Host::Ipv6(ip)) => ip.is_loopback() || ip.is_unspecified() || (ip.segments()[0] & 0xfe00) == 0xfc00,
-        Some(url::Host::Domain(d)) => d == "localhost" || d.ends_with(".localhost") || d.ends_with(".local"),
-        None => true,
-    }
 }
 
 async fn read_capped(resp: reqwest::Response, max: usize) -> Result<Vec<u8>, String> {
@@ -94,8 +67,8 @@ impl From<String> for FetchError {
 
 /// Fetch and parse a feed, sending the validators from the last fetch.
 pub async fn fetch_feed(url: &str, etag: &str, last_modified: &str) -> Result<FeedFetch, FetchError> {
-    let mut req = client()
-        .get(url)
+    let mut req = get(url, url)
+        .await?
         .header(ACCEPT, "application/rss+xml, application/atom+xml, application/feed+json, application/xml;q=0.9, text/xml;q=0.9, */*;q=0.5");
     if !etag.is_empty() {
         req = req.header(IF_NONE_MATCH, etag);
@@ -124,6 +97,14 @@ pub async fn fetch_feed(url: &str, etag: &str, last_modified: &str) -> Result<Fe
 }
 
 fn describe(e: &reqwest::Error) -> String {
+    let mut why: Option<&dyn std::error::Error> = Some(e);
+    while let Some(w) = why {
+        let s = w.to_string();
+        if s.contains("is not on the internet") || s.contains("private address") {
+            return "the address leads to this computer or the home network".into();
+        }
+        why = w.source();
+    }
     if e.is_timeout() {
         "the server did not answer in time".into()
     } else if e.is_connect() {
@@ -134,10 +115,11 @@ fn describe(e: &reqwest::Error) -> String {
     }
 }
 
-/// A web page as text, with its final URL.
-pub async fn fetch_page(url: &str) -> Result<(String, String, String), String> {
-    let resp = client()
-        .get(url)
+/// A web page as text, with its final URL. `from`: the feed that names it
+/// (the page itself, when the user typed it).
+pub async fn fetch_page(from: &str, url: &str) -> Result<(String, String, String), String> {
+    let resp = get(from, url)
+        .await?
         .header(ACCEPT, "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
         .send()
         .await
@@ -180,12 +162,13 @@ pub enum Found {
 /// advertises, or the first common feed path that answers.
 pub async fn discover(raw: &str) -> Result<Found, String> {
     let u = check_url(raw)?;
-    let (text, final_url, _ct) = fetch_page(u.as_str()).await?;
+    let (text, final_url, _ct) = fetch_page(u.as_str(), u.as_str()).await?;
     if parse::looks_like_feed(&text) {
         let feed = parse::parse(&text, &final_url)?;
         return Ok(Found::Feed { url: final_url, feed: Box::new(feed), etag: String::new(), last_modified: String::new() });
     }
     let mut found = discover::candidates(&text, &final_url);
+    found.retain(|c| url::Url::parse(&c.url).is_ok_and(|c| crate::reach::allowed(u.as_str(), &c)));
     if found.is_empty() {
         let base = url::Url::parse(&final_url).map_err(|e| e.to_string())?;
         for path in discover::COMMON_PATHS {
@@ -247,7 +230,7 @@ mod tests {
         // Full-text extraction on a real article.
         if let Ok(FeedFetch::Ok { feed, .. }) = fetch_feed("https://feeds.bbci.co.uk/news/rss.xml", "", "").await {
             let url = feed.items.iter().find(|i| i.url.contains("/articles/")).map(|i| i.url.clone()).unwrap_or_default();
-            let (page, _, _) = fetch_page(&url).await.unwrap();
+            let (page, _, _) = fetch_page(&url, &url).await.unwrap();
             match crate::extract::extract(&page) {
                 Some((html, title)) => println!("extracted {title}: {} chars", crate::html::to_text(&html).len()),
                 None => failures.push(format!("extract {url}")),

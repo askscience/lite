@@ -270,10 +270,6 @@ impl Feeds {
         out
     }
 
-    fn private_row(&self, r: &Row) -> bool {
-        self.feeds.iter().find(|f| f.id == r.feed_id).is_some_and(|f| Feeds::private_feed(&f.url))
-    }
-
     pub fn list_images(&self, reqs: &mut Vec<Req>) {
         if !self.lay.list || !self.settings.proxy_images {
             return;
@@ -281,7 +277,7 @@ impl Feeds {
         for (i, _) in self.list_visible() {
             let r = &self.rows[i];
             if !r.image.is_empty() {
-                reqs.push(Req { url: r.image.clone(), fit: THUMB_FIT, private_ok: self.private_row(r) });
+                reqs.push(Req { url: r.image.clone(), fit: THUMB_FIT, from: self.feed_url(&r.feed_id) });
             }
         }
     }

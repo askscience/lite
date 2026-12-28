@@ -75,6 +75,10 @@ icon; 4x4 puts the newest on a picture. A tap opens the article in the window.
 - Pictures (feed icons, thumbnails, article pictures) are fetched by a picture
   thread, decoded and scaled there, and kept in `~/.cache/lite/feeds/images`;
   private addresses are fetched only for a feed on a private address.
+- `core/src/reach.rs` decides where a request may go: articles, pictures,
+  episodes and redirects of a feed on the internet never reach this computer or
+  the home network, also through a name that leads there. A feed the user added
+  at home may name what is at home; one at home with a public name needs https.
 - Idle is free: no timer runs except the next refresh (and a 1 s tick while a
   download shows its progress).
 

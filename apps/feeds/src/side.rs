@@ -198,7 +198,7 @@ impl Feeds {
             if let SideKind::Feed(f, _) = self.side.rows[i].kind {
                 let f = &self.feeds[f];
                 if !f.icon_url.is_empty() {
-                    reqs.push(Req { url: f.icon_url.clone(), fit: ICON_FIT, private_ok: Feeds::private_feed(&f.url) });
+                    reqs.push(Req { url: f.icon_url.clone(), fit: ICON_FIT, from: f.url.clone() });
                 }
             }
         }

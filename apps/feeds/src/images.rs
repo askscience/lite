@@ -65,8 +65,8 @@ pub type Key = (String, Fit);
 pub struct Req {
     pub url: String,
     pub fit: Fit,
-    /// The feed is on a private address: its pictures may be too.
-    pub private_ok: bool,
+    /// The address of the feed that names it: one at home may name what is at home.
+    pub from: String,
 }
 
 /// A finished picture: its key, the pixmap and the source's natural size.
@@ -281,12 +281,8 @@ fn source(rt: &tokio::runtime::Runtime, dir: &Path, req: &Req) -> Option<Dynamic
     if let Some(img) = std::fs::read(dir.join(&name)).ok().and_then(|b| kept(&b, req.fit)) {
         return Some(img);
     }
-    let u = fetch::check_url(&req.url).ok()?;
-    if fetch::is_private_host(&u) && !req.private_ok {
-        return None;
-    }
     let bytes = rt.block_on(async {
-        let resp = fetch::client().get(u).header("Accept", "image/avif,image/webp,image/*;q=0.9").send().await.ok()?;
+        let resp = fetch::get(&req.from, &req.url).await.ok()?.header("Accept", "image/avif,image/webp,image/*;q=0.9").send().await.ok()?;
         if !resp.status().is_success() {
             return None;
         }
@@ -385,14 +381,14 @@ fn trim_disk(dir: &Path) {
 /// own worker.
 pub fn picture(url: &str, w: u32, h: u32) -> Option<Pixmap> {
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().ok()?;
-    let req = Req { url: url.to_string(), fit: Fit::Cover { w, h, round: 0 }, private_ok: false };
+    let req = Req { url: url.to_string(), fit: Fit::Cover { w, h, round: 0 }, from: String::new() };
     make(&rt, &cache_dir(), &req).map(|(pm, ..)| pm)
 }
 
 /// The whole picture at `url`, as large as it is kept: for a page's head, off the UI thread.
-pub fn whole(url: &str, private_ok: bool) -> Option<Pixmap> {
+pub fn whole(url: &str, from: String) -> Option<Pixmap> {
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().ok()?;
-    let img = source(&rt, &cache_dir(), &Req { url: url.to_string(), fit: Fit::Width { room: DISK_MAX, base: 16 }, private_ok })?;
+    let img = source(&rt, &cache_dir(), &Req { url: url.to_string(), fit: Fit::Width { room: DISK_MAX, base: 16 }, from })?;
     premultiplied(img.to_rgba8(), 0.0)
 }
 

@@ -261,7 +261,7 @@ impl Widgets {
             if s.item.w >= 4 && s.item.h >= 4 {
                 for l in &s.lines {
                     if let Some(url) = self.picture_of(&rows[l.row]) {
-                        reqs.push(Req { url, fit: thumb_fit(self.scale), private_ok: false });
+                        reqs.push(Req { url, fit: thumb_fit(self.scale), from: String::new() });
                     }
                 }
             }

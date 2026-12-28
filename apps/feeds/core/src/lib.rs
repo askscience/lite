@@ -7,6 +7,7 @@ pub mod extract;
 pub mod fetch;
 pub mod html;
 pub mod parse;
+pub mod reach;
 pub mod service;
 pub mod store;
 pub mod suggest;
