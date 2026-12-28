@@ -426,6 +426,28 @@
   "name": {
    "en": "Mail"
   },
+  "version": "0.4.0",
+  "date": "2026-12-28",
+  "changes": {
+   "en": [
+    "Messages look the way their senders made them: layout, colours, buttons and columns.",
+    "Pictures inside a message are shown in their place; pictures from the web still wait for your choice.",
+    "The earlier messages of a conversation look as they were sent too.",
+    "Messages are laid out in a closed process that cannot reach your files, your passwords or the network."
+   ],
+   "it": [
+    "I messaggi si vedono come li ha fatti chi li invia: impaginazione, colori, pulsanti e colonne.",
+    "Le immagini dentro un messaggio compaiono al loro posto; quelle dal web aspettano ancora la tua scelta.",
+    "Anche i messaggi precedenti di una conversazione si vedono come sono stati inviati.",
+    "I messaggi vengono impaginati in un processo chiuso, che non può raggiungere i tuoi file, le password o la rete."
+   ]
+  }
+ },
+ {
+  "package": "lite-mail",
+  "name": {
+   "en": "Mail"
+  },
   "version": "0.3.5",
   "date": "2026-12-28",
   "changes": {

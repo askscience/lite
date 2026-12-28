@@ -45,6 +45,13 @@ of each package (`apps/<app>/store/changes.json`); the same list is on <https://
 - Fix: deleting a slide while dragging it closed the app.
 - Fixes from a full review of Lite's shared library: windows no longer close or hang in rare cases, and holding Space no longer answers a question by itself.
 
+### Mail 0.4.0
+
+- Messages look the way their senders made them: layout, colours, buttons and columns.
+- Pictures inside a message are shown in their place; pictures from the web still wait for your choice.
+- The earlier messages of a conversation look as they were sent too.
+- Messages are laid out in a closed process that cannot reach your files, your passwords or the network.
+
 ### Session 0.2.5
 
 - On systems without logind, the session checks that its private folder is really its own.
