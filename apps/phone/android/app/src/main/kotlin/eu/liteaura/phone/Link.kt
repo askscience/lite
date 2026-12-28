@@ -33,11 +33,14 @@ object Native {
 
     @JvmStatic external fun start(context: Context, file: String, inbox: String, name: String, listener: Listener)
     @JvmStatic external fun ask(json: String)
-    /** The answer to the computer about the notes of `files`, or null. */
-    @JvmStatic external fun notes(files: String, json: String): String?
-    /** The title and the start of the notes that come first. */
-    @JvmStatic external fun firstNotes(files: String, many: Int): String?
-    @JvmStatic external fun notesWritten(files: String): Boolean
+    /** The apps whose rows are made one with the computer's, with a space between them. */
+    @JvmStatic external fun apps(): String
+    /** The answer to the computer about the rows of an app of `files`, or null. */
+    @JvmStatic external fun same(files: String, app: String, json: String): String?
+    /** What a widget of the app shows. */
+    @JvmStatic external fun first(files: String, app: String, many: Int): String?
+    /** The apps that wrote something since the last look. */
+    @JvmStatic external fun written(files: String): String
     @JvmStatic external fun scan(light: ByteArray, w: Int, h: Int, stride: Int): String?
 }
 
@@ -122,7 +125,7 @@ class Link(private val app: Application) {
             }
             "talking" -> {
                 here = true
-                say("do" to "hello", "notes" to true, "wallpaper" to (if (wallpaper != null) kept.getString("mark", null) ?: "" else ""))
+                say("do" to "hello", "same" to org.json.JSONArray(apps), "wallpaper" to (if (wallpaper != null) kept.getString("mark", null) ?: "" else ""))
                 Allow.key()?.let { say("do" to "key", "key" to it) }
                 chat.opened()
                 notices.forEach { say(*it) }
@@ -134,7 +137,7 @@ class Link(private val app: Application) {
                 flush()
             }
             "silent" -> { here = false; chat.closed() }
-            "said" -> n.getJSONObject("what").let { if (it.optString("for") == "chat") chat.take(it) else if (it.optString("for") == "notes") notes(it) else pc(it) }
+            "said" -> n.getJSONObject("what").let { val to = it.optString("for"); if (to == "chat") chat.take(it) else if (to in apps) same(to, it) else pc(it) }
             "sent", "got" -> if (!chat.sent(n.getString("name"), true)) {
                 moved.addFirst(Moved(n.getString("name"), n.getString("is") == "sent", System.currentTimeMillis()))
                 while (moved.size > 5) moved.removeLast()
@@ -168,31 +171,32 @@ class Link(private val app: Application) {
         }
     }
 
-    // ---------- notes ----------
+    // ---------- the apps' rows ----------
 
-    private val notes = Executors.newSingleThreadExecutor()
-    /** Called when the computer's notes came into this phone's. */
+    private val apps = Native.apps().split(' ')
+    private val rows = Executors.newSingleThreadExecutor()
+    /** Called when the computer's notes, tasks, events or contacts came into this phone's. */
     var noted: (() -> Unit)? = null
 
-    private fun notes(v: JSONObject) = notes.execute {
-        val a = Native.notes(app.filesDir.path, v.toString())?.let(::JSONObject) ?: return@execute
+    private fun same(name: String, v: JSONObject) = rows.execute {
+        val a = Native.same(app.filesDir.path, name, v.toString())?.let(::JSONObject) ?: return@execute
         val touched = a.remove("touched") == true
         main.post {
-            tellNotes(a)
+            tell(name, a)
             if (touched) noted?.invoke()
         }
     }
 
-    private fun tellNotes(a: JSONObject) {
+    private fun tell(name: String, a: JSONObject) {
         val pc = computers.firstOrNull() ?: return
-        ask("say", "to" to pc.id, "what" to a.put("for", "notes"))
+        ask("say", "to" to pc.id, "what" to a.put("for", name))
     }
 
-    /** Whether Notes wrote something, for as long as the two talk. */
+    /** Whether an app wrote something, for as long as the two talk. */
     private val look = object : Runnable {
         override fun run() {
             if (!here) return
-            notes.execute { if (Native.notesWritten(app.filesDir.path)) main.post { if (here) tellNotes(JSONObject().put("is", "changed")) } }
+            rows.execute { for (a in Native.written(app.filesDir.path).split(' ').filter(String::isNotEmpty)) main.post { if (here) tell(a, JSONObject().put("is", "changed")) } }
             main.removeCallbacks(this)
             main.postDelayed(this, LOOK)
         }

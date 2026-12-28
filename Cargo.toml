@@ -104,6 +104,7 @@ members = [
     "apps/sync-server",
     "apps/phone",
     "apps/phone/link",
+    "apps/phone/same",
     "apps/phone/shell",
     "apps/installer",
     "apps/installer/core",

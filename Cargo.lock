@@ -4353,10 +4353,10 @@ version = "0.0.1"
 dependencies = [
  "base64 0.22.1",
  "image 0.24.9",
- "lite-compat",
  "lite-core",
  "lite-notes-core",
  "lite-phone-link",
+ "lite-phone-same",
  "lite-sync-net",
  "lite-sys",
  "lite-ui",
@@ -4378,6 +4378,22 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+]
+
+[[package]]
+name = "lite-phone-same"
+version = "0.0.1"
+dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "lite-calendar-core",
+ "lite-compat",
+ "lite-contacts-core",
+ "lite-notes-core",
+ "lite-tasks-core",
+ "serde_json",
+ "tempfile",
+ "uuid",
 ]
 
 [[package]]

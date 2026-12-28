@@ -93,4 +93,11 @@
     <string name="searchedHow">Tocca per fermare il suono</string>
     <string name="found">Trovato</string>
     <string name="phone">Telefono</string>
+    <string name="tasks">Da fare</string>
+    <string name="noTasks">Niente da fare.</string>
+    <string name="calendar">Calendario</string>
+    <string name="freeToday">Oggi libero</string>
+    <string name="favorites">Preferiti</string>
+    <string name="contacts">Contatti</string>
+    <string name="noContacts">Ancora nessun contatto.</string>
 </resources>

@@ -10,7 +10,7 @@ BIN=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin
 export PATH="$BIN:$PATH"
 [ $# -gt 0 ] || set -- arm64-v8a
 # Lite's apps that come with it: the same programs as on a computer.
-APPS="notes"
+APPS="notes tasks calendar contacts"
 root=../../..
 rm -rf native/assets
 mkdir -p native/assets/lite/fonts native/assets/lite/i18n

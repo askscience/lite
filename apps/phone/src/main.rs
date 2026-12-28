@@ -9,7 +9,7 @@
 
 mod allow;
 mod service;
-mod notes;
+mod same;
 mod small;
 
 use std::os::unix::net::{UnixDatagram, UnixStream};
@@ -87,7 +87,7 @@ fn run() {
     });
     let o = Options {
         data: data(),
-        notes: notes::file(),
+        apps: lite_core::paths::data_dir("notes").parent().map(Into::into).unwrap_or_default(),
         inbox: downloads(),
         chat: runtime().join("lite-chat-far.sock"),
         status: status(),

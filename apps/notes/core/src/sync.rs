@@ -515,7 +515,7 @@ fn apart(n: &Note) -> Note {
 }
 
 /// The changes of both texts, line by line. `None`: they touch the same lines.
-fn weave(base: &str, a: &str, b: &str) -> Option<String> {
+pub fn weave(base: &str, a: &str, b: &str) -> Option<String> {
     let lines = |s: &str| s.split('\n').map(str::to_string).collect::<Vec<_>>();
     let (base, a, b) = (lines(base), lines(a), lines(b));
     let (ha, hb) = (hunks(&base, &a)?, hunks(&base, &b)?);

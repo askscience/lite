@@ -6,8 +6,8 @@
 //! (`do`: `hello` with the `wallpaper` it has, `key`, `media` with `what`, `lock`, `notice`: a
 //! notification with `key`, `app`, `title`, `text`; or `unnotice`, its `key`). To the phone:
 //! `chat` (far.rs' messages, pictures made small) or `pc` (`is`: `state`, `wallpaper`, `key`
-//! with `ok`, `ring`), or `notes` both ways (see notes.rs), when the phone's `hello` says it
-//! has them.
+//! with `ok`, `ring`), or both ways the app whose rows are made one (`notes`, `tasks`,
+//! `calendar`, `contacts`: see same.rs), when the phone's `hello` has it in `same`.
 //!
 //! A file for a phone that is not there waits, and goes when it is back.
 
@@ -26,14 +26,14 @@ use lite_sys::power;
 use serde_json::{json, Value};
 
 use crate::allow::{Asked, Keys};
-use crate::notes::Notes;
+use crate::same::Same;
 use crate::small;
 
 /// The battery is looked at this often while a phone talks.
 const LOOK: Duration = Duration::from_secs(30);
 const AGAIN: Duration = Duration::from_secs(5);
 /// Whether somebody wrote a note, while a phone that wants them talks.
-const NOTES: Duration = Duration::from_secs(2);
+const WRITTEN: Duration = Duration::from_secs(2);
 /// How long a phone that is not here is looked for, to let it ring.
 const RING: Duration = Duration::from_secs(30);
 /// Letters of a notification, at most.
@@ -47,8 +47,8 @@ const FILES: usize = 40;
 pub struct Options {
     /// The pairs and the phones' keys.
     pub data: PathBuf,
-    /// The notes of this computer.
-    pub notes: PathBuf,
+    /// The folder of all apps' data on this computer.
+    pub apps: PathBuf,
     /// Where files go.
     pub inbox: PathBuf,
     /// Where lite-chat listens for screens far away.
@@ -87,7 +87,7 @@ struct Service {
     engine: Engine,
     tx: Sender<In>,
     keys: Keys,
-    notes: Notes,
+    same: Same,
     /// Files to send, by phone, until they are there.
     waiting: Vec<(String, PathBuf)>,
     /// Those of them on their way now: one of a name at a time, as the news only tell the name.
@@ -111,15 +111,15 @@ pub fn run(o: Options, tx: Sender<In>, rx: std::sync::mpsc::Receiver<In>) {
     let out = tx.clone();
     let engine = Engine::start(o.data.join("phone.json"), o.inbox.clone(), o.name.clone(), o.way.clone(), move |n| drop(out.send(In::News(n))));
     let keys = Keys::load(o.data.join("keys.json"));
-    let notes = Notes::new(o.notes.clone(), o.data.clone(), o.send);
+    let same = Same::new(o.apps.clone(), o.data.clone(), o.send);
     let waiting = std::fs::read(o.data.join("waiting.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-    let mut s = Service { keys, notes, waiting, flying: Vec::new(), again: false, ring: None, engine, tx, devices: Vec::new(), talks: BTreeMap::new(), count: 0, files: Vec::new(), lite: None, mpris: Arc::default(), follows: false, status: json!({}), o };
+    let mut s = Service { keys, same, waiting, flying: Vec::new(), again: false, ring: None, engine, tx, devices: Vec::new(), talks: BTreeMap::new(), count: 0, files: Vec::new(), lite: None, mpris: Arc::default(), follows: false, status: json!({}), o };
     let mut look = Instant::now() + LOOK;
-    let mut notes = Instant::now();
+    let mut written = Instant::now();
     loop {
         let mut wait = if s.talks.is_empty() { Duration::from_secs(3600) } else { look.saturating_duration_since(Instant::now()) };
-        if s.notes.any() {
-            wait = wait.min(notes.saturating_duration_since(Instant::now()));
+        if s.same.any() {
+            wait = wait.min(written.saturating_duration_since(Instant::now()));
         }
         if let Some((_, end)) = s.ring {
             wait = wait.min(end.saturating_duration_since(Instant::now()));
@@ -140,10 +140,10 @@ pub fn run(o: Options, tx: Sender<In>, rx: std::sync::mpsc::Receiver<In>) {
         if std::mem::take(&mut s.again) {
             look = look.min(Instant::now() + AGAIN);
         }
-        if s.notes.any() && Instant::now() >= notes {
-            notes = Instant::now() + NOTES;
-            for (phone, v) in s.notes.look() {
-                s.say_notes(&phone, Some(v));
+        if s.same.any() && Instant::now() >= written {
+            written = Instant::now() + WRITTEN;
+            for (phone, v) in s.same.look() {
+                s.say(&phone, v);
             }
         }
         if Instant::now() >= look {
@@ -162,7 +162,7 @@ impl Service {
                 self.devices = devices;
                 let ids: Vec<String> = self.devices.iter().map(|d| key(&d.id)).collect();
                 self.keys.keep_only(&ids);
-                self.notes.keep_only(&ids);
+                self.same.keep_only(&ids);
                 self.waiting.retain(|(p, _)| ids.contains(p));
                 self.show(|_| {});
             }
@@ -208,7 +208,7 @@ impl Service {
             }
             News::Silent { with, .. } => {
                 self.talks.remove(&key(&with));
-                self.notes.end(&key(&with));
+                self.same.end(&key(&with));
                 self.show(|_| {});
             }
             News::Said { from, what } => self.said(&key(&from), what),
@@ -222,13 +222,6 @@ impl Service {
     fn say(&self, phone: &str, what: Value) {
         if let Some(d) = self.devices.iter().find(|d| key(&d.id) == phone) {
             self.engine.ask(Ask::Say { to: d.id, what });
-        }
-    }
-
-    fn say_notes(&self, phone: &str, m: Option<Value>) {
-        if let Some(mut m) = m {
-            m["for"] = json!("notes");
-            self.say(phone, m);
         }
     }
 
@@ -274,9 +267,10 @@ impl Service {
         }
         match (v["for"].as_str(), v["do"].as_str().unwrap_or("")) {
             (Some("chat"), what) => self.for_chat(phone, what, &v),
-            (Some("notes"), _) => {
-                let m = self.notes.hear(phone, &v);
-                self.say_notes(phone, m);
+            (Some(app), _) if lite_phone_same::APPS.contains(&app) => {
+                for (p, m) in self.same.hear(phone, app, &v) {
+                    self.say(&p, m);
+                }
             }
             (_, "hello") => {
                 self.follow();
@@ -285,9 +279,10 @@ impl Service {
                     t.state = Value::Null;
                 }
                 self.tell_state();
-                if v["notes"] == true {
-                    let m = self.notes.begin(phone);
-                    self.say_notes(phone, m);
+                for app in v["same"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+                    if let Some(m) = self.same.begin(phone, app) {
+                        self.say(phone, m);
+                    }
                 }
                 let mark = small::wallpaper_mark();
                 if v["wallpaper"].as_str() != Some(&mark) {
@@ -565,7 +560,7 @@ mod tests {
         let chat = d.path().join("chat.sock");
         let door = UnixListener::bind(&chat).unwrap();
         let status = d.path().join("status.json");
-        let options = || Options { data: d.path().join("pc"), notes: d.path().join("notes.db"), inbox: d.path().join("in"), chat: chat.clone(), status: status.clone(), name: "pc".into(), way: way.clone(), told: Box::new(|| {}), send: |_, m| { SENT.lock().unwrap().push(m.into()); false } };
+        let options = || Options { data: d.path().join("pc"), apps: d.path().join("apps"), inbox: d.path().join("in"), chat: chat.clone(), status: status.clone(), name: "pc".into(), way: way.clone(), told: Box::new(|| {}), send: |_, m| { SENT.lock().unwrap().push(m.into()); false } };
         let start = || {
             let (o, (tx, rx)) = (options(), channel());
             (tx.clone(), std::thread::spawn(move || run(o, tx, rx)))
@@ -639,10 +634,9 @@ mod tests {
         assert_eq!(next()["code"], "rm x");
 
         // A note written here is there, and one written there is here.
-        use lite_notes_core::{store, sync::Far, MIGRATIONS};
-        let (here, there) = (lite_compat::db::Db::open_file(&d.path().join("notes.db")).unwrap(), lite_compat::db::Db::open_file(&d.path().join("ph.db")).unwrap());
-        here.migrate(MIGRATIONS).unwrap();
-        there.migrate(MIGRATIONS).unwrap();
+        use lite_notes_core::{store, sync::Far};
+        use lite_phone_same::Book;
+        let (here, there) = (Book::open(&d.path().join("apps"), "notes").unwrap().db, Book::open(&d.path().join("ph"), "notes").unwrap().db);
         let write = |db, title: &str| store::create(db, "local", store::NewNote { title: title.into(), body: "x".into(), ..Default::default() }).unwrap();
         let count = |db| store::list(db, "local", &store::ListQuery::default()).unwrap().len();
         write(&here, "pc");
@@ -656,7 +650,7 @@ mod tests {
                 say(a);
             }
         };
-        say(json!({"for": "pc", "do": "hello", "notes": true}));
+        say(json!({"for": "pc", "do": "hello", "same": ["notes", "tasks", "../x"]}));
         meet(2);
         // While they talk, too.
         write(&here, "later");

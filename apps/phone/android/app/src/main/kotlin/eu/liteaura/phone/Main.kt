@@ -345,8 +345,9 @@ class Main : Activity() {
         }
         tiles.clear()
         val (first, others) = notes()
+        val (day, tasks, people) = Triple(day(wide), tasks(), people())
         val music = music()
-        val all = if (wide) listOfNotNull(first, others, music, files()) else listOfNotNull(music, first, others, files())
+        val all = if (wide) listOfNotNull(first, music, day, others, tasks, people, files()) else listOfNotNull(music, first, tasks, day, others ?: people, people.takeIf { others != null }, files())
         return ScrollView(this).apply {
             tag = "home"
             isVerticalScrollBarEnabled = false // It would flash each time the page is made again.
@@ -454,19 +455,50 @@ class Main : Activity() {
 
     /** The widgets of Notes: the note that comes first, and the ones after it. */
     private fun notes(): Pair<Tile, Tile?> {
-        val all = Notes.first(this, 6)
-        fun tile(key: String, name: Int, color: Int, vararg v: View) = Tile(box(color, *v).apply {
-            minimumHeight = look.dp(TILE)
-            contentDescription = getString(name)
-            setOnClickListener { open("lite-notes", key, color) }
-            tiles[key] = this
-        }, 1, TILE)
+        val all = First.notes(this, 6)
         val n = all.firstOrNull()
-        val pale = 0xD0FFFFFF.toInt()
-        val first = tile("note", R.string.notes, NOTE, look.words(n?.title ?: getString(R.string.notes), 16, Color.WHITE, 700, 2),
-            look.words(n?.lines?.joinToString("\n") { it.replace("- [ ]", "\u25CB").replace("- [x]", "\u25CF") } ?: getString(R.string.noNotes), 14, pale, 400, 5))
+        val first = tile("lite-notes", "note", R.string.notes, NOTE, look.words(n?.title ?: getString(R.string.notes), 16, Color.WHITE, 700, 2),
+            look.words(n?.lines?.joinToString("\n") { it.replace("- [ ]", "\u25CB").replace("- [x]", "\u25CF") } ?: getString(R.string.noNotes), 14, PALE, 400, 5))
         if (all.size < 2) return first to null
-        return first to tile("notes", R.string.moreNotes, NOTES, look.words(getString(R.string.moreNotes), 16, Color.WHITE, 700, 1), *all.drop(1).map { look.words(it.title, 14, pale, 400, 1) }.toTypedArray())
+        return first to tile("lite-notes", "notes", R.string.moreNotes, NOTES, look.words(getString(R.string.moreNotes), 16, Color.WHITE, 700, 1), *all.drop(1).map { look.words(it.title, 14, PALE, 400, 1) }.toTypedArray())
+    }
+
+    /** A widget that grows into a Lite app. */
+    private fun tile(app: String, key: String, name: Int, color: Int, vararg v: View) = Tile(box(color, *v).apply {
+        minimumHeight = look.dp(TILE)
+        contentDescription = getString(name)
+        setOnClickListener { open(app, key, color) }
+        tiles[key] = this
+    }, 1, TILE)
+
+    private fun tasks(): Tile {
+        val all = First.list(this, "tasks", 5)
+        return tile("lite-tasks", "tasks", R.string.tasks, TASKS, look.words(getString(R.string.tasks), 16, Color.WHITE, 700, 1),
+            *all.map { t -> look.words("\u25CB  ${t.getString("title")}", 14, if (t.getBoolean("late")) LATE else PALE, 400, 1) }.toTypedArray(),
+            *(if (all.isEmpty()) arrayOf(look.words(getString(R.string.noTasks), 14, PALE, 400, 3)) else arrayOf()))
+    }
+
+    /** Today, large, and what comes. */
+    private fun day(wide: Boolean): Tile {
+        val today = java.time.LocalDate.now()
+        val lang = resources.configuration.locales[0]
+        val all = First.list(this, "calendar", if (wide) 4 else 3)
+        val lines = all.map { e ->
+            val on = java.time.LocalDate.parse(e.getString("date"))
+            val day = if (on == today) "" else on.format(java.time.format.DateTimeFormatter.ofPattern("EEE d", lang)) + " "
+            look.words(listOf(day.trim(), e.getString("time"), e.getString("title")).filter(String::isNotEmpty).joinToString(" "), 14, if (on == today) Color.WHITE else PALE, 400, 1)
+        }
+        return tile("lite-calendar", "day", R.string.calendar, DAY, look.words(today.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, lang).uppercase(lang), 13, 0xFF9DB7FF.toInt(), 700, 1),
+            look.words(today.dayOfMonth.toString(), 40, Color.WHITE, 300, 1).apply { includeFontPadding = false },
+            *lines.toTypedArray(), *(if (all.none { it.getString("date") == today.toString() } && all.size < 3) arrayOf(look.words(getString(R.string.freeToday), 14, PALE, 400, 1)) else arrayOf()))
+    }
+
+    private fun people(): Tile {
+        val all = JSONObject(First.of(this, "contacts", 5) ?: """{"names":[]}""")
+        val names = all.getJSONArray("names").let { a -> (0 until a.length()).map(a::getString) }
+        val name = if (all.optBoolean("favorites")) R.string.favorites else R.string.contacts
+        return tile("lite-contacts", "people", name, PEOPLE, look.words(getString(name), 16, Color.WHITE, 700, 1), *names.map { look.words(it, 14, PALE, 400, 1) }.toTypedArray(),
+            *(if (names.isEmpty()) arrayOf(look.words(getString(R.string.noContacts), 14, PALE, 400, 3)) else arrayOf()))
     }
 
     /** Notes alone, before there is a computer. */
@@ -565,6 +597,11 @@ class Main : Activity() {
         const val LOCK = 6
         const val TELL = 7
         const val NOTES = 0xFF26345F.toInt()
+        const val TASKS = 0xFF13462F.toInt()
+        const val DAY = 0xFF2B3A66.toInt()
+        const val PEOPLE = 0xFF5C262B.toInt()
+        const val PALE = 0xD0FFFFFF.toInt()
+        const val LATE = 0xFFFFB4A9.toInt()
         const val FILES = 0xFF2B2D40.toInt()
         const val MUSIC = 0xFF4A3118.toInt()
         /** The height of a square widget. */

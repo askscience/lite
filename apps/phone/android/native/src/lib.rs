@@ -1,9 +1,9 @@
 //! What the app calls: the engine of `lite-phone-link`, spoken to in JSON, and the
 //! reader of QR codes. The Kotlin side is `Link.kt`. The windows of Lite's apps are in
-//! `window.rs`; their notes, made one with the computer's, in `notes.rs`.
+//! `window.rs`; what they keep, made one with the computer's, in `same.rs`.
 #![cfg(target_os = "android")]
 
-mod notes;
+mod same;
 mod window;
 
 use std::path::PathBuf;
