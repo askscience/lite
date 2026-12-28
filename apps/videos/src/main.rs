@@ -796,7 +796,18 @@ impl Videos {
         self.save_state();
         notify_widgets();
         self.write_state();
-        self.reload(cx);
+        self.pages_again(cx);
+    }
+
+    /// The pages show again after the player. What was watched moved the shelves of the
+    /// home and the library; results of the network stay as they are, where one was.
+    fn pages_again(&mut self, cx: &mut Cx<Self>) {
+        let web = self.saved.section == Section::Discover || !self.query.is_empty() || matches!(self.trail.last(), Some(Detail::Topic(_)));
+        if web && !self.blocks.is_empty() {
+            self.relayout(cx);
+        } else {
+            self.reload(cx);
+        }
     }
 
     /// The floating player fills the window again.
@@ -823,7 +834,6 @@ impl Videos {
     }
 
     pub fn close_player(&mut self, cx: &mut Cx<Self>) {
-        let floating = self.player.mini;
         self.player.stop(&self.db);
         self.next_ticket = None;
         if cx.is_fullscreen(self.id) {
@@ -834,14 +844,7 @@ impl Videos {
         self.save_state();
         notify_widgets();
         self.write_state();
-        // What was watched moved the home's and the library's shelves; results of the
-        // network behind a floating player are not asked for again.
-        let web = self.saved.section == Section::Discover || !self.query.is_empty() || matches!(self.trail.last(), Some(Detail::Topic(_)));
-        if floating && web {
-            self.relayout(cx);
-        } else {
-            self.reload(cx);
-        }
+        self.pages_again(cx);
     }
 
     pub fn toggle_full(&mut self, cx: &mut Cx<Self>) {
