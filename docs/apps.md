@@ -334,6 +334,10 @@ bin removes all that is not pinned, the switch stops it and empties it.
 - When the program that copied ends, the copy is offered on, with its other forms
   (HTML, file lists), so it can still be pasted.
 
+- `subscribe <app>` on its socket: the app is told each text as it is copied (`copied
+  <text>`, 8000 bytes at most, also while the history is off), and `take <text>` puts a
+  text on the clipboard. lite-phone uses both for a phone that shares its clipboard.
+
 ```sh
 lite-clipboard [open|close|toggle|clear]
 ```

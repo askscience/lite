@@ -40,7 +40,7 @@ use lite_ui::tiny_skia::Pixmap;
 use lite_ui::{inside, keys, widgets, Canvas, Key, Text, Weight, R};
 
 use store::{Kind, Store};
-use watch::{Copied, Watch};
+use watch::{Copied, Format, Watch, TEXT};
 
 const APP: &str = bus::CLIPBOARD;
 const WIDTH: f32 = 400.0;
@@ -48,6 +48,8 @@ const MARGIN: f32 = 6.0;
 const PAD: f32 = 10.0;
 /// A picture larger than this is not opened for the list.
 const MAX_PIXELS: u64 = 40_000_000;
+/// The longest text told to another app, in bytes: what fits in one message.
+const SHARED: usize = 8000;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 enum Hit {
@@ -80,6 +82,8 @@ struct Clip {
     on: Anim,
     fx: Fades<Hit>,
     moving: bool,
+    /// Apps told what text is copied (`subscribe <app>`): lite-phone, for the phones.
+    subs: Vec<String>,
     size: (f32, f32),
     scale: f32,
     empty: Empty,
@@ -120,6 +124,7 @@ impl Clip {
             on,
             fx: Fades::default(),
             moving: false,
+            subs: Vec::new(),
             size: (1024.0, 568.0),
             scale: 1.0,
             empty: Empty::default(),
@@ -140,8 +145,12 @@ impl Clip {
         if !self.settings.clipboard {
             self.store.clear(true);
             self.store.keep(None, 0);
-            self.watch = None;
             self.current = None;
+            if self.subs.is_empty() {
+                self.watch = None;
+            } else {
+                self.connect();
+            }
             // Also what an earlier session kept.
             let _ = std::fs::remove_dir_all(store::state_dir());
             return;
@@ -153,6 +162,10 @@ impl Clip {
             self.store.keep(None, limit);
         }
         self.store.trim(limit);
+        self.connect();
+    }
+
+    fn connect(&mut self) {
         if self.watch.is_none() {
             self.watch = Watch::connect();
             if self.watch.is_none() {
@@ -211,8 +224,43 @@ impl Clip {
             return;
         }
         if let Some(f) = w.read(limit) {
+            self.tell(&f);
+            // (Switched off it only tells.)
+            if self.settings.clipboard {
+                self.current = self.store.add(f, limit);
+                self.refresh(cx);
+            }
+        }
+    }
+
+    /// Tells who asked what text is on the clipboard now.
+    fn tell(&mut self, f: &[Format]) {
+        let text = f.iter().find(|f| TEXT.contains(&f.mime.as_str())).and_then(|f| std::str::from_utf8(&f.data).ok());
+        if let Some(t) = text.filter(|t| t.len() <= SHARED && !t.trim().is_empty()) {
+            self.subs.retain(|s| bus::send(s, &format!("copied {t}")));
+        }
+    }
+
+    /// A text of another device of the user's, put on the clipboard. It is not told again.
+    fn take(&mut self, cx: &mut Cx<Self>, text: &str) {
+        let f = vec![Format { mime: TEXT[0].into(), data: text.as_bytes().into() }];
+        self.connect();
+        let limit = self.limit();
+        let Some(w) = self.watch.as_mut() else { return };
+        w.set(f.clone());
+        if self.settings.clipboard {
             self.current = self.store.add(f, limit);
             self.refresh(cx);
+        }
+    }
+
+    fn subscribe(&mut self, app: &str) {
+        if !self.subs.iter().any(|s| s == app) {
+            self.subs.push(app.into());
+        }
+        self.connect();
+        if let Some(f) = self.current.and_then(|id| self.store.get(id)).map(|i| i.formats.clone()) {
+            self.tell(&f);
         }
     }
 
@@ -222,6 +270,7 @@ impl Clip {
         let limit = self.limit();
         if let Some(w) = self.watch.as_mut() {
             w.set(f.clone());
+            self.tell(&f);
             self.current = self.store.add(f, limit);
         }
         self.ov.close(cx);
@@ -624,7 +673,17 @@ impl App for Clip {
             "clear" => self.clear(cx),
             "reload" => self.reload(cx),
             "pictures" => self.take_pictures(cx),
-            _ => {}
+            _ => match msg.split_once(' ') {
+                Some(("subscribe", app)) => self.subscribe(app),
+                Some(("unsubscribe", app)) => {
+                    self.subs.retain(|s| s != app);
+                    if self.subs.is_empty() && !self.settings.clipboard {
+                        self.watch = None;
+                    }
+                }
+                Some(("take", text)) => self.take(cx, text),
+                _ => {}
+            },
         }
     }
 

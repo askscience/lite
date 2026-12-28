@@ -5,6 +5,8 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -36,6 +38,10 @@ class Wishes(private val at: Context) {
     var music: Boolean
         get() = of("music", true)
         set(v) = put("music", v)
+    /** What is copied on one is on the other too. */
+    var clip: Boolean
+        get() = of("clip", false)
+        set(v) = put("clip", v)
     /** Who holds the phone is asked for before the app opens. */
     var locked: Boolean
         get() = of("locked", false)
@@ -119,4 +125,39 @@ class Ringing(private val at: Context) {
         const val NAME = "ring"
         const val FOUND = "eu.liteaura.phone.FOUND"
     }
+}
+
+/**
+ * The clipboard, shared with the computer's. Android lets an app read it only while it is in
+ * front, and tells the user each time: it is read only when something new is there, and a
+ * password never.
+ */
+class Clip(private val at: Context, private val link: Link) {
+    private val board = at.getSystemService(ClipboardManager::class.java)
+    /** The app is in front. */
+    var front = false
+    private var had = ""
+    private var time = 0L
+
+    init { board.addPrimaryClipChangedListener { offer() } }
+
+    fun offer() {
+        if (!front || !link.here || !link.wishes.clip) return
+        val d = board.primaryClipDescription ?: return
+        if (d.timestamp == time || !d.hasMimeType("text/*") || d.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true) return
+        time = d.timestamp
+        val text = board.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString() ?: return
+        if (text.isBlank() || text == had || text.toByteArray().size > MOST) return
+        had = text
+        link.say("do" to "clip", "text" to text)
+    }
+
+    fun take(text: String) {
+        if (text == had) return
+        had = text
+        board.setPrimaryClip(ClipData.newPlainText(null, text))
+        time = board.primaryClipDescription?.timestamp ?: time
+    }
+
+    private companion object { const val MOST = 8000 }
 }

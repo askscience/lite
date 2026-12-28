@@ -80,7 +80,7 @@ fn run() {
     std::thread::spawn(move || {
         let mut buf = vec![0u8; 64 * 1024];
         while let Ok(n) = sock.recv(&mut buf) {
-            if to.send(In::Msg(String::from_utf8_lossy(&buf[..n]).trim().to_string())).is_err() {
+            if to.send(In::Msg(String::from_utf8_lossy(&buf[..n]).trim_start().to_string())).is_err() {
                 return;
             }
         }

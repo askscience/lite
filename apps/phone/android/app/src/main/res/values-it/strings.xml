@@ -100,4 +100,5 @@
     <string name="favorites">Preferiti</string>
     <string name="contacts">Contatti</string>
     <string name="noContacts">Ancora nessun contatto.</string>
+    <string name="sharedClip">Appunti condivisi</string>
 </resources>

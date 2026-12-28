@@ -4,9 +4,10 @@
 //! In a talk every message says whom it is `for`. From the phone: `chat` (passed on to
 //! lite-chat's far.rs, a yes to an approval only when signed, see allow.rs) or `pc`
 //! (`do`: `hello` with the `wallpaper` it has, `key`, `media` with `what`, `lock`, `notice`: a
-//! notification with `key`, `app`, `title`, `text`; or `unnotice`, its `key`). To the phone:
+//! notification with `key`, `app`, `title`, `text`; or `unnotice`, its `key`; `clip`: whether it
+//! is `on`, or a `text` copied there). To the phone:
 //! `chat` (far.rs' messages, pictures made small) or `pc` (`is`: `state`, `wallpaper`, `key`
-//! with `ok`, `ring`), or both ways the app whose rows are made one (`notes`, `tasks`,
+//! with `ok`, `ring`, `clip` with the `text` copied here), or both ways the app whose rows are made one (`notes`, `tasks`,
 //! `calendar`, `contacts`: see same.rs), when the phone's `hello` has it in `same`.
 //!
 //! A file for a phone that is not there waits, and goes when it is back.
@@ -38,6 +39,8 @@ const WRITTEN: Duration = Duration::from_secs(2);
 const RING: Duration = Duration::from_secs(30);
 /// Letters of a notification, at most.
 const NOTICE: usize = 600;
+/// Bytes of a copied text (as lite-clipboard's).
+const CLIP: usize = 8000;
 const PICTURE: u32 = 720;
 const COVER: u32 = 480;
 const WALLPAPER: u32 = 1080;
@@ -80,6 +83,8 @@ struct Talk {
     asked: Asked,
     state: Value,
     hello: bool,
+    /// It shares its clipboard.
+    clip: bool,
 }
 
 struct Service {
@@ -199,7 +204,7 @@ impl Service {
             }
             News::Talking { with } => {
                 self.count += 1;
-                self.talks.insert(key(&with), Talk { n: self.count, chat: None, asked: Asked::default(), state: Value::Null, hello: false });
+                self.talks.insert(key(&with), Talk { n: self.count, chat: None, asked: Asked::default(), state: Value::Null, hello: false, clip: false });
                 self.show(|_| {});
                 self.give();
                 if self.ring.as_ref().is_some_and(|(p, _)| *p == key(&with)) {
@@ -208,6 +213,7 @@ impl Service {
             }
             News::Silent { with, .. } => {
                 self.talks.remove(&key(&with));
+                self.clips();
                 self.same.end(&key(&with));
                 self.show(|_| {});
             }
@@ -223,6 +229,12 @@ impl Service {
         if let Some(d) = self.devices.iter().find(|d| key(&d.id) == phone) {
             self.engine.ask(Ask::Say { to: d.id, what });
         }
+    }
+
+    /// Hears what is copied here while a phone wants it.
+    fn clips(&self) {
+        let on = self.talks.values().any(|t| t.clip);
+        (self.o.send)(bus::CLIPBOARD, if on { "subscribe lite-phone" } else { "unsubscribe lite-phone" });
     }
 
     // ---------- files ----------
@@ -317,6 +329,16 @@ impl Service {
             (_, "unnotice") => {
                 let k: String = v["key"].as_str().unwrap_or("").chars().take(NOTICE).collect();
                 (self.o.send)(bus::NOTIFICATIONS, &format!("withdraw lite-phone {phone}/{k}"));
+            }
+            (_, "clip") => {
+                if let Some(on) = v["on"].as_bool() {
+                    if let Some(t) = self.talks.get_mut(phone) {
+                        t.clip = on;
+                    }
+                    self.clips();
+                } else if let Some(text) = v["text"].as_str().filter(|t| !t.is_empty() && t.len() <= CLIP && self.talks[phone].clip) {
+                    (self.o.send)(bus::CLIPBOARD, &format!("take {text}"));
+                }
             }
             (_, "lock") => {
                 (self.o.send)(bus::LOCK, "lock");
@@ -449,6 +471,14 @@ impl Service {
     // ---------- the window ----------
 
     fn message(&mut self, m: &str) {
+        // As it is, with its spaces.
+        if let Some(text) = m.strip_prefix("copied ") {
+            for (phone, _) in self.talks.iter().filter(|(_, t)| t.clip) {
+                self.say(phone, json!({"for": "pc", "is": "clip", "text": text}));
+            }
+            return;
+        }
+        let m = m.trim_end();
         let (cmd, rest) = m.split_once(' ').unwrap_or((m, ""));
         match cmd {
             "show" => self.engine.ask(Ask::Show),

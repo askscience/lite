@@ -123,6 +123,12 @@ class Main : Activity() {
         guard()
     }
 
+    override fun onWindowFocusChanged(on: Boolean) {
+        super.onWindowFocusChanged(on)
+        link.clip.front = on
+        if (on) link.clip.offer()
+    }
+
     override fun onStop() {
         super.onStop()
         link.hear = null
@@ -425,6 +431,10 @@ class Main : Activity() {
                 part(R.string.toComputer, wish(R.drawable.ic_bell, R.string.notices, w.notices) { on ->
                     w.notices = on
                     if (on && !w.mayRead) sure(R.string.noticesHow, R.string.proceed) { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+                }, wish(R.drawable.ic_clipboard, R.string.sharedClip, w.clip) { on ->
+                    w.clip = on
+                    link.say("do" to "clip", "on" to on)
+                    if (on) link.clip.offer()
                 }),
                 part(R.string.toPhone, wish(R.drawable.ic_volume, R.string.ring, w.ring) { on ->
                     w.ring = on

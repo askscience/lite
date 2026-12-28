@@ -82,6 +82,7 @@ class Link(private val app: Application) {
     private val kept = app.getSharedPreferences("computer", Context.MODE_PRIVATE)
     val wishes = Wishes(app)
     private val ringing = Ringing(app)
+    val clip = Clip(app, this)
     private val wallpaperFile = File(app.filesDir, "wallpaper.jpg")
 
     private val main = Handler(Looper.getMainLooper())
@@ -126,6 +127,7 @@ class Link(private val app: Application) {
             "talking" -> {
                 here = true
                 say("do" to "hello", "same" to org.json.JSONArray(apps), "wallpaper" to (if (wallpaper != null) kept.getString("mark", null) ?: "" else ""))
+                if (wishes.clip) { say("do" to "clip", "on" to true); clip.offer() }
                 Allow.key()?.let { say("do" to "key", "key" to it) }
                 chat.opened()
                 notices.forEach { say(*it) }
@@ -161,6 +163,7 @@ class Link(private val app: Application) {
                 m?.remove("jpeg")
                 state = v
             }
+            "clip" -> if (wishes.clip) clip.take(v.getString("text"))
             "ring" -> if (wishes.ring) ringing.start()
             "wallpaper" -> {
                 val b = Base64.decode(v.getString("jpeg"), Base64.DEFAULT)

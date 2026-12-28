@@ -6,7 +6,7 @@ here = pathlib.Path(__file__).parent
 src, out = here / "../../../icons/base/ui", here / "app/src/main/res/drawable"
 NAMES = {"send": "send", "lock": "lock", "mic": "mic", "image": "image", "plus": "plus", "stop": "stop", "check": "check", "close": "close", "arrow-left": "back", "history": "history", "play": "play", "pause": "pause",
          "monitor": "monitor", "download": "download", "upload": "upload", "file": "file", "trash": "trash", "puzzle": "puzzle", "shield": "shield",
-         "settings": "settings", "bell": "bell", "volume": "volume", "music": "music"}
+         "settings": "settings", "bell": "bell", "volume": "volume", "music": "music", "clipboard": "clipboard"}
 # Not among Lite's: drawn the same way.
 OWN = {
     "previous": '<svg viewBox="0 0 24 24" fill="none" stroke-width="1.5"><polygon points="19 5 9 12 19 19"/><path d="M5 5v14"/></svg>',
