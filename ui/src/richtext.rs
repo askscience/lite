@@ -100,6 +100,9 @@ pub enum Block {
     Para { spans: Vec<Span>, indent: u8, quote: u8, marker: Option<String> },
     /// Preformatted text: kept as is, wrapped by character, on a tinted band.
     Code { text: String, quote: u8 },
+    /// A table: rows of cells, the first row its head. Columns that do not fit share
+    /// the room and their cells wrap.
+    Table { rows: Vec<Vec<Vec<Span>>>, quote: u8 },
     /// A thin line across.
     Rule,
     /// Picture `index` of [`Doc::images`]: its natural size when known (0 x 0
@@ -253,6 +256,7 @@ impl Doc {
         !self.blocks.iter().any(|b| match b {
             Block::Para { spans, .. } => spans.iter().any(|s| !s.text.trim().is_empty()),
             Block::Code { text, .. } => !text.trim().is_empty(),
+            Block::Table { rows, .. } => rows.iter().flatten().flatten().any(|s| !s.text.trim().is_empty()),
             Block::Image { .. } => true,
             Block::Text(p) => p.runs.iter().any(|r| !r.text.trim().is_empty()),
             Block::Rule | Block::Gap(_) => false,
@@ -780,9 +784,10 @@ pub fn layout_with(doc: &Doc, o: &Opts, m: &impl Metrics) -> Layout {
                     y += para_gap;
                 }
                 let qx = *quote as f32 * QUOTE;
-                let size = (base * 0.84).round();
                 let inner = (maxw - qx - 2.0 * CODE_PAD).max(40.0);
                 let st = Style { mono: true, ..Style::default() };
+                // As it is painted.
+                let size = code_size(base);
                 let mut rows: Vec<String> = Vec::new();
                 for l in text.trim_end_matches('\n').split('\n') {
                     let mut cur = String::new();
@@ -814,6 +819,44 @@ pub fn layout_with(doc: &Doc, o: &Opts, m: &impl Metrics) -> Layout {
                 y += after;
                 prev_item = false;
             }
+            Block::Table { rows, quote } => {
+                if prev_item {
+                    y += para_gap;
+                }
+                let qx = *quote as f32 * QUOTE;
+                let cols = columns(rows, base, fam, m);
+                let wide = shared(&cols, maxw - qx);
+                for (n, row) in rows.iter().enumerate() {
+                    let mut cells: Vec<std::vec::IntoIter<Flowed>> = Vec::new();
+                    let mut x = qx;
+                    for (cell, w) in row.iter().zip(&wide) {
+                        // (A little more than measured, for the rounding.)
+                        cells.push(flow(&cell_items(cell, n == 0), x, 0.0, *w + 0.5, base, fam, m).into_iter());
+                        x += w + COLUMN_GAP;
+                    }
+                    let mut first = true;
+                    loop {
+                        let lines: Vec<Flowed> = cells.iter_mut().filter_map(Iterator::next).collect();
+                        if lines.is_empty() {
+                            break;
+                        }
+                        let (h, b) = line_metrics(lines.iter().map(|l| l.size).fold(0.0, f32::max), base);
+                        let top = if first && n > 1 { (base * 0.35).round() } else { 0.0 };
+                        first = false;
+                        y += top;
+                        out.push(Line { y, h, base: b, frags: lines.into_iter().flat_map(|l| l.frags).collect(), quote: *quote, deco: Deco::None, marker: None, off: NO_OFF });
+                        y += h;
+                    }
+                    if n == 0 {
+                        let h = (base * 0.6).round();
+                        out.push(Line { y, h, base: 0.0, frags: Vec::new(), quote: *quote, deco: Deco::Rule, marker: None, off: NO_OFF });
+                        y += h;
+                    }
+                }
+                after = para_gap;
+                y += after;
+                prev_item = false;
+            }
             Block::Rule => {
                 let h = (base * 2.0).round();
                 out.push(Line { y, h, base: 0.0, frags: Vec::new(), quote: 0, deco: Deco::Rule, marker: None, off: NO_OFF });
@@ -839,6 +882,63 @@ pub fn layout_with(doc: &Doc, o: &Opts, m: &impl Metrics) -> Layout {
         y = y.min(l.y + l.h);
     }
     Layout { lines: out, height: y, width: maxw, base, family: fam }
+}
+
+/// The text size of a block of code for body text of `base`.
+pub fn code_size(base: f32) -> f32 {
+    run_size(&Style { mono: true, ..Style::default() }, &Look::default(), base)
+}
+
+/// The room between two columns of a table.
+const COLUMN_GAP: f32 = 16.0;
+
+fn cell_items(cell: &[Span], head: bool) -> Vec<Item<'_>> {
+    cell.iter().map(|s| Item { text: &s.text, style: Style { bold: s.style.bold || head, ..s.style }, look: Look::default(), off: NO_OFF }).collect()
+}
+
+/// How wide each column of a table is with nothing wrapped, and its longest word.
+fn columns(rows: &[Vec<Vec<Span>>], base: f32, fam: Family, m: &impl Metrics) -> Vec<(f32, f32)> {
+    let mut out = vec![(0.0f32, 0.0f32); rows.iter().map(Vec::len).max().unwrap_or(0)];
+    for (n, row) in rows.iter().enumerate() {
+        for (w, cell) in out.iter_mut().zip(row) {
+            let items = cell_items(cell, n == 0);
+            let lines = flow(&items, 0.0, 0.0, f32::MAX / 4.0, base, fam, m);
+            w.0 = lines.iter().filter_map(|l| l.frags.last()).map(|f| f.x + f.w).fold(w.0, f32::max);
+            for i in &items {
+                let (size, weight) = (run_size(&i.style, &i.look, base), fam.weight(&i.style));
+                w.1 = i.text.split_whitespace().map(|t| m.width(t, size, weight)).fold(w.1, f32::max);
+            }
+        }
+    }
+    out
+}
+
+/// The columns in `room`: narrow ones keep their width, the others share what is left,
+/// more for those with more text, and as far as it goes no word is cut.
+fn shared(cols: &[(f32, f32)], room: f32) -> Vec<f32> {
+    let mut left = room - COLUMN_GAP * cols.len().saturating_sub(1) as f32;
+    let mut out: Vec<f32> = cols.iter().map(|c| c.0).collect();
+    if out.iter().sum::<f32>() <= left {
+        return out;
+    }
+    let mut parts: f32 = cols.iter().map(|c| c.0.sqrt()).sum();
+    let mut order: Vec<usize> = (0..cols.len()).collect();
+    order.sort_by(|a, b| cols[*a].0.total_cmp(&cols[*b].0));
+    for (k, i) in order.iter().enumerate() {
+        let (full, word) = cols[*i];
+        let share = left * full.sqrt() / parts.max(1.0);
+        let even = left / (cols.len() - k) as f32;
+        out[*i] = full.min(share.max(word.min(even * 1.2))).max(24.0).min(left.max(24.0));
+        left -= out[*i];
+        parts -= full.sqrt();
+    }
+    out
+}
+
+/// The room a table takes with nothing wrapped, body text `base` px.
+pub fn table_width(rows: &[Vec<Vec<Span>>], base: f32, m: &impl Metrics) -> f32 {
+    let cols = columns(rows, base, Family::default(), m);
+    cols.iter().map(|c| c.0).sum::<f32>() + COLUMN_GAP * cols.len().saturating_sub(1) as f32
 }
 
 fn marker_frag(t: &str, ix: f32, base: f32, m: &impl Metrics) -> Frag {
@@ -1145,6 +1245,30 @@ mod tests {
         assert_eq!((boxes[2].1 .2, boxes[2].1 .3), (320.0, 180.0));
         let (i, r) = boxes[1];
         assert_eq!(hit(&lay, r.0 + 5.0, r.1 + 5.0), Some(Hit::Image(i)));
+    }
+
+    #[test]
+    fn a_table_stays_in_its_room() {
+        let cell = |s: &str| vec![Span::plain(s)];
+        let rows = vec![vec![cell("Train"), cell("Speed")], vec![cell("TGV"), cell("320 km/h in service and much more on the day of the record")]];
+        let d = doc_of(vec![Block::Table { rows: rows.clone(), quote: 0 }]);
+        for room in [160.0, 260.0, 2000.0] {
+            let lay = layout(&d, 16.0, room, &Fixed);
+            let end = lay.lines.iter().flat_map(|l| &l.frags).map(|f| f.x + f.w).fold(0.0, f32::max);
+            assert!(end <= room + 1.0, "{end} in {room}");
+            // The second column starts at one place in every row.
+            let x: Vec<f32> = lay.lines.iter().filter_map(|l| l.frags.iter().find(|f| f.x > 0.0)).map(|f| f.x).collect();
+            assert!(x.windows(2).all(|p| p[0] == p[1]), "{x:?}");
+            assert_eq!(lay.lines.len() == 3, room > table_width(&rows, 16.0, &Fixed));
+        }
+    }
+
+    #[test]
+    fn code_is_measured_as_it_is_painted() {
+        let lay = layout(&doc_of(vec![Block::Code { text: "x".repeat(200), quote: 0 }]), 17.0, 300.0, &Fixed);
+        for f in lay.lines.iter().flat_map(|l| &l.frags) {
+            assert!(f.x + Fixed.width(&f.text, f.size(17.0), Weight::Mono) <= 300.0);
+        }
     }
 
     #[test]

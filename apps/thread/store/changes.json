@@ -1,6 +1,22 @@
 {
   "releases": [
     {
+      "version": "0.0.4",
+      "date": "2026-12-29",
+      "changes": {
+        "en": [
+          "Tables in an answer have real columns, and long lines of code stay in the card.",
+          "A file left on the thread goes with the question written right after it.",
+          "When the assistant offers choices you can also answer in your own words."
+        ],
+        "it": [
+          "Le tabelle in una risposta hanno colonne vere, e le righe lunghe di codice restano nella scheda.",
+          "Un file lasciato sul filo va con la domanda scritta subito dopo.",
+          "Quando l'assistente propone delle scelte puoi anche rispondere con parole tue."
+        ]
+      }
+    },
+    {
       "version": "0.0.3",
       "date": "2026-12-29",
       "changes": {

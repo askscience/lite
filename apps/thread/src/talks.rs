@@ -420,8 +420,10 @@ fn wait(r: &Value) -> Wait {
         text.push_str(&format!("\n{}. {s}", i + 1));
     }
     let mut buttons = Vec::new();
+    let what = word("what");
     for k in ["yes", "changes", "no"] {
-        if !word(k).is_empty() {
+        // A question is answered by its options, or in words with Enter.
+        if matches!(what.as_str(), "approval" | "plan") && !word(k).is_empty() {
             buttons.push((word(k), json!({ "choice": k })));
         }
     }
@@ -432,8 +434,7 @@ fn wait(r: &Value) -> Wait {
             text.push_str(&format!("\n- **{label}**: {hint}"));
         }
     }
-    let what = word("what");
-    Wait { id: r["ask"].as_u64().unwrap_or(0), text, code: word("code"), buttons, field: r["field"].as_bool().unwrap_or(false) && what != "plan", secret: r["secret"].as_bool().unwrap_or(false), what }
+    Wait { id: r["ask"].as_u64().unwrap_or(0), text, code: word("code"), buttons, field: what == "choice" || r["field"].as_bool().unwrap_or(false) && what != "plan", secret: r["secret"].as_bool().unwrap_or(false), what }
 }
 
 /// What the assistant wants to run, as a block that shows all of it: a tool's arguments

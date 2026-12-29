@@ -171,6 +171,8 @@ struct Home {
     hurry: bool,
     /// Files for the next question.
     files: Vec<PathBuf>,
+    /// Files just left on the thread: they go with a question asked before it is put away.
+    fresh: Vec<PathBuf>,
     /// The chat that gets the name being written.
     naming: Option<String>,
     /// The models are on the thread to choose from.
@@ -279,6 +281,7 @@ impl Home {
             asking: false,
             hurry: false,
             files: Vec::new(),
+            fresh: Vec::new(),
             naming: None,
             picking: false,
             doomed: None,
@@ -508,6 +511,7 @@ impl Home {
         self.entering = None;
         self.wide = false;
         self.widen = None;
+        self.fresh.clear();
         self.drop_chat();
         if !self.talks.busy() && !self.unseen {
             // Seen: from now on it is one of the day's things.
@@ -859,7 +863,8 @@ impl Home {
         let here = self.in_chat();
         let goes_on = self.thread.focus().is_some_and(|r| r.key == TALK);
         let chat = here.clone().or(self.asked.clone().filter(|_| goes_on)).unwrap_or_default();
-        let files = std::mem::take(&mut self.files);
+        let fresh = std::mem::take(&mut self.fresh);
+        let files = Some(std::mem::take(&mut self.files)).filter(|f| !f.is_empty()).unwrap_or(fresh);
         self.query = None;
         self.said = None;
         self.undo = None;
@@ -969,7 +974,10 @@ impl Home {
     /// The assistant's own question is answered in words.
     fn reply(&mut self, text: &str) -> bool {
         let Some(w) = self.thread.focus().and_then(|r| self.turn(&r.key)).and_then(|t| t.wait.clone()).filter(|w| w.field) else { return false };
-        self.talks.answer(&w, &serde_json::json!({ "choice": "text", "text": text }));
+        // The words of a button are that button.
+        let said = words::plain(text);
+        let own = w.buttons.iter().find(|b| words::plain(&b.0) == said).map(|b| b.1.clone());
+        self.talks.answer(&w, &own.unwrap_or_else(|| serde_json::json!({ "choice": "text", "text": text })));
         self.write_query(None);
         true
     }
@@ -1201,8 +1209,9 @@ impl Home {
                 h.big = rows::name(&m);
             }
         }
-        if h.typing && !self.files.is_empty() {
-            h.small = tp("lite.thread.talk.files", self.files.len() as i64, &[]);
+        let with = if self.files.is_empty() && self.asking { self.fresh.len() } else { self.files.len() };
+        if h.typing && with > 0 {
+            h.small = tp("lite.thread.talk.files", with as i64, &[]);
         }
         if let Some(s) = self.said.clone().filter(|_| !h.typing) {
             h.small = s;
@@ -1232,7 +1241,7 @@ impl Home {
 
     /// While the answer in focus is being written: how it goes, and how to stop it.
     fn step(&self, key: &str, h: &mut Head) {
-        if self.turn(key).is_some_and(|t| t.live) && self.talks.busy() {
+        if self.turn(key).is_some_and(|t| t.live || t.wait.is_some()) && self.talks.busy() {
             let step = self.talks.live.as_ref().map(|l| l.step.clone()).filter(|s| !s.is_empty());
             h.small = step.unwrap_or_else(|| t("lite.thread.thinking").into());
             h.link = t("lite.thread.talk.stop").into();
@@ -1468,7 +1477,7 @@ impl Home {
             if !q.is_empty() && self.reply(&q) {
                 return;
             }
-            if q.is_empty() || cx.modifiers().0 {
+            if q.is_empty() || cx.modifiers().0 || !self.files.is_empty() {
                 return self.question(&q);
             }
             if self.in_chat().is_some() {
@@ -2328,6 +2337,7 @@ impl App for Home {
             self.query.get_or_insert_with(String::new);
             return self.title();
         }
+        self.fresh = files.iter().take(12).cloned().collect();
         for f in files.into_iter().take(12) {
             let path = f.to_string_lossy().into_owned();
             let picture = matches!(lite_ui::thumbs::kind(&path), Some(lite_ui::thumbs::Kind::Picture)).then(|| path.clone());

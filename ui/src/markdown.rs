@@ -1,5 +1,5 @@
 //! Markdown as a [`crate::richtext`] document: headings, paragraphs, lists with
-//! task boxes, quotes, fenced and indented code, rules, tables as preformatted
+//! task boxes, quotes, fenced and indented code, rules, tables
 //! text, and inline bold, italic, code, strikethrough, links and pictures
 //! (shown by their description). The Editor's preview and Files' preview show it.
 //!
@@ -117,15 +117,18 @@ pub fn parse(src: &str) -> Doc {
             i += 1;
             continue;
         }
-        // Tables: kept as preformatted text.
+        // Tables: the second line only draws the head apart.
         if trimmed.starts_with('|') && lines.get(i + 1).is_some_and(|n| n.trim_start().starts_with('|') && n.contains('-')) {
             flush(&mut doc, &mut para);
             let mut rows = Vec::new();
+            let head = i;
             while i < lines.len() && lines[i].trim_start().starts_with('|') {
-                rows.push(lines[i]);
+                if i != head + 1 {
+                    rows.push(cells(lines[i]).iter().map(|c| inline(c, Style::default(), &mut doc)).collect());
+                }
                 i += 1;
             }
-            doc.push(Block::Code { text: table(&rows), quote: 0 });
+            doc.push(Block::Table { rows, quote: 0 });
             continue;
         }
         para.push(trimmed);
@@ -135,29 +138,11 @@ pub fn parse(src: &str) -> Doc {
     doc
 }
 
-/// A table's rows as text in columns, for a fixed width font.
-fn table(rows: &[&str]) -> String {
-    let cells = |r: &str| -> Vec<String> {
-        let r = r.trim().trim_start_matches('|');
-        let r = r.strip_suffix('|').unwrap_or(r).replace("\\|", "\u{1}");
-        r.split('|').map(|c| c.trim().replace('\u{1}', "|")).collect()
-    };
-    let rows: Vec<Vec<String>> = rows.iter().map(|r| cells(r)).collect();
-    let mut wide: Vec<usize> = Vec::new();
-    for (n, r) in rows.iter().enumerate() {
-        wide.resize(wide.len().max(r.len()), 0);
-        for (w, c) in wide.iter_mut().zip(r).filter(|_| n != 1) {
-            *w = (*w).max(c.chars().count());
-        }
-    }
-    let line = |(n, r): (usize, &Vec<String>)| {
-        if n == 1 {
-            return "\u{2500}".repeat(wide.iter().sum::<usize>() + 3 * wide.len().saturating_sub(1));
-        }
-        let s: String = r.iter().zip(&wide).map(|(c, w)| format!("{c:<w$}   ")).collect();
-        s.trim_end().to_string()
-    };
-    rows.iter().enumerate().map(line).collect::<Vec<_>>().join("\n")
+/// The cells of a table's row.
+fn cells(r: &str) -> Vec<String> {
+    let r = r.trim().trim_start_matches('|').replace("\\|", "\u{1}");
+    let r = r.strip_suffix('|').unwrap_or(&r);
+    r.split('|').map(|c| c.trim().replace('\u{1}', "|")).collect()
 }
 
 fn is_list(t: &str) -> bool {
@@ -305,8 +290,9 @@ mod tests {
     #[test]
     fn tables_stand_in_columns() {
         let d = parse("| Day | Miles |\n|---|:--|\n| Monday | 12 |\n| a \\| b |\n");
-        let Block::Code { text, .. } = &d.blocks[0] else { panic!() };
-        assert_eq!(*text, format!("Day      Miles\n{}\nMonday   12\na | b", "\u{2500}".repeat(14)));
+        let Block::Table { rows, .. } = &d.blocks[0] else { panic!() };
+        let words: Vec<Vec<String>> = rows.iter().map(|r| r.iter().map(|c| c.iter().map(|s| s.text.as_str()).collect()).collect()).collect();
+        assert_eq!(words, [vec!["Day", "Miles"], vec!["Monday", "12"], vec!["a | b"]]);
     }
 
     #[test]

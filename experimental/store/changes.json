@@ -1,6 +1,18 @@
 {
   "releases": [
     {
+      "version": "0.0.5",
+      "date": "2026-12-29",
+      "changes": {
+        "en": [
+          "Its Chat takes an answer in your own words where the assistant offers choices."
+        ],
+        "it": [
+          "La sua Chat accetta una risposta con parole tue quando l'assistente propone delle scelte."
+        ]
+      }
+    },
+    {
       "version": "0.0.4",
       "date": "2026-12-29",
       "changes": {

@@ -7,10 +7,10 @@ use std::rc::Rc;
 
 use crate::canvas::{blend_device, fill_rrect};
 use crate::color::{fade, mix, rgba};
-use crate::richtext::{self, Block, Colors, Deco, Doc, Layout, Opts, Para, Run, NO_OFF};
+use crate::richtext::{self, Block, Colors, Doc, Layout, Opts, Para, Run, NO_OFF};
 use crate::text::baseline;
 use crate::tiny_skia::{Color, Pixmap};
-use crate::{icon, inside, markdown, theme, Canvas, Text, Weight, R};
+use crate::{icon, inside, markdown, Canvas, Text, Weight, R};
 
 /// From the edges of the card.
 const X: f32 = 18.0;
@@ -74,6 +74,7 @@ pub enum Hit {
 pub struct Talk {
     pub width: f32,
     pub height: f32,
+    code: bool,
     /// It has lines (code, a table) that would be cut at this width.
     pub wide: bool,
     pub grows: bool,
@@ -175,8 +176,12 @@ impl Talk {
         close(&mut doc);
         let base = if p.large { 20.0 } else { 17.0 };
         let mut body = richtext::layout_with(&doc, &Opts { lead: if p.large { 1.3 } else { 1.38 }, ..Opts::new(base, room) }, text);
-        let code = theme::text_size((base * 0.84).round());
-        let wide = doc.blocks.iter().any(|b| matches!(b, Block::Code { text: t, .. } if t.lines().take(200).any(|l| text.width(l, code, Weight::Mono) > room - 24.0)));
+        let wide = doc.blocks.iter().any(|b| match b {
+            Block::Code { text: t, .. } => t.lines().take(200).any(|l| text.width(l, richtext::code_size(base), Weight::Mono) > room - 24.0),
+            Block::Table { rows, .. } => richtext::table_width(rows, base, text) > room,
+            _ => false,
+        });
+        let code = doc.blocks.iter().any(|b| matches!(b, Block::Code { .. } | Block::Table { .. }));
         let lit = p.lit.map(|w| light(&mut body, text, w)).unwrap_or_default();
         let (heads, plain): (Vec<_>, Vec<_>) = std::mem::take(&mut body.lines).into_iter().partition(|l| l.is_heading());
         let heads = Layout { lines: heads, ..body.clone() };
@@ -218,7 +223,7 @@ impl Talk {
             }
             y += BUTTON;
         }
-        Talk { width, height: (y + Y).max(64.0), wide, grows: p.grows, ask, body, heads, body_y, links: doc.links, lit, steps, below, buttons, picture, dots }
+        Talk { width, height: (y + Y).max(64.0), wide, code, grows: p.grows, ask, body, heads, body_y, links: doc.links, lit, steps, below, buttons, picture, dots }
     }
 
     /// How large a picture is on a card `width` wide.
@@ -281,7 +286,7 @@ impl Talk {
 
     /// Whether the answer has a block of code or a table.
     pub fn has_code(&self) -> bool {
-        self.body.lines.iter().any(|l| matches!(l.deco, Deco::Code { .. }))
+        self.code
     }
 }
 

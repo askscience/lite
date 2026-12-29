@@ -33,7 +33,7 @@ Removing it takes the session away and leaves everything else as it was.
   it speaks of come beside it. In the day a chat is one point with its title. Opened, it is a
   thread of its own: each question with its answer. A search finds any word of a question or
   of an answer and opens the chat there; write "chat" for all of them. A right click has copy,
-  stop, the model, rename and delete. Files dropped while you write go with the question.
+  stop, the model, rename and delete. Files dropped while you write, or just before, go with the question.
   With a table or code in the answer the thread is wider.
 - **Farther away.** Ctrl and the wheel: days, then months. Many files of one place are one
   point that opens.

@@ -1220,7 +1220,8 @@ impl Chat {
             ("approval" | "plan", "yes") => (false, 2),
             ("plan", "changes") => (false, 1),
             ("question" | "choice", "option") if look.options.get(i).is_some_and(|o| o.2) => (true, i),
-            ("question" | "choice", "text") if look.field => (false, 0),
+            ("choice", "text") => (false, 0),
+            ("question", "text") if look.field => (false, 0),
             _ => return,
         };
         self.answer_with(cx, row, option, i, v["text"].as_str().unwrap_or("").to_string());
