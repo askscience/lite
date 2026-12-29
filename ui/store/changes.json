@@ -1,6 +1,18 @@
 {
   "releases": [
     {
+      "version": "0.1.5",
+      "date": "2026-12-29",
+      "changes": {
+        "en": [
+          "Fix: long lines in a block of code no longer run past its edge."
+        ],
+        "it": [
+          "Correzione: le righe lunghe in un blocco di codice non escono più dal bordo."
+        ]
+      }
+    },
+    {
       "version": "0.1.4",
       "date": "2026-12-28",
       "changes": {

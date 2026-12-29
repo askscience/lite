@@ -17,6 +17,10 @@ of each package (`apps/<app>/store/changes.json`); the same list is on <https://
 
 - Assistant: Neutrino 2 is a second local model beside Qwen4, for graphics cards with 8 GB of their own. It downloads by itself; one of the two runs at a time.
 
+### Lite UI 0.1.5
+
+- Fix: long lines in a block of code no longer run past its edge.
+
 ## 28 December 2026
 
 ### Calendar 0.3.6

@@ -69,7 +69,8 @@ impl Style {
             2 => 1.35,
             3 => 1.15,
             4..=6 => 1.0,
-            _ if self.mono => 0.88,
+            // As blocks of code are measured in `layout_with`.
+            _ if self.mono => 0.84,
             _ if self.dim => 0.85,
             _ => 1.0,
         };
