@@ -52,7 +52,7 @@ chosen, nothing is asked.
 
 | Key | |
 |---|---|
-| Super | the thread, ready to search |
+| Super | the thread, ready to search; once more and it goes |
 | Up, Down | one thing back or on |
 | Page Up, Page Down | farther, closer |
 | Enter | open |

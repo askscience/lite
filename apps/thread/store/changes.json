@@ -1,6 +1,24 @@
 {
   "releases": [
     {
+      "version": "0.0.2",
+      "date": "2026-12-29",
+      "changes": {
+        "en": [
+          "Super starts a search also when the pointer brought the thread out.",
+          "An app that is called like a request (\"To do\") opens when you write its name.",
+          "Files dragged to the edge from a window on the whole screen stay on the thread.",
+          "Apps are found by their English name too."
+        ],
+        "it": [
+          "Super inizia una ricerca anche quando il filo è uscito con il puntatore.",
+          "Un'app che si chiama come una richiesta («Da fare») si apre scrivendone il nome.",
+          "I file trascinati al bordo da una finestra a tutto schermo restano sul filo.",
+          "Le app si trovano anche con il nome inglese."
+        ]
+      }
+    },
+    {
       "version": "0.0.1",
       "date": "2026-12-29",
       "changes": {

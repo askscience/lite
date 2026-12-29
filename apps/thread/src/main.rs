@@ -307,7 +307,8 @@ impl Home {
             return;
         }
         if self.edge.is_none() {
-            self.edge = Some(cx.create(LayerSpec { layer: Layer::Overlay, namespace: "lite-thread-edge", anchor: Anchor::Top | Anchor::Bottom | Anchor::Left, size: (2, 0), exclusive: -1, margin: (0, 0, 0, 0), keyboard: KeyboardInteractivity::None }));
+            // (A pixel is its own: a program hands on what is dragged once the pointer left its window.)
+            self.edge = Some(cx.create(LayerSpec { layer: Layer::Overlay, namespace: "lite-thread-edge", anchor: Anchor::Top | Anchor::Bottom | Anchor::Left, size: (2, 0), exclusive: 1, margin: (0, 0, 0, 0), keyboard: KeyboardInteractivity::None }));
         }
         let (shown, windows) = (self.shown(), !self.no_window());
         let peek = self.peek.is_some() && !shown;
@@ -324,7 +325,8 @@ impl Home {
                     anchor: Anchor::Top | Anchor::Bottom | Anchor::Left,
                     size: (if shown { WIDTH } else { PEEK as u32 }, 0),
                     exclusive: zone,
-                    margin: (0, 0, 0, 0),
+                    // (Over the edge's pixel.)
+                    margin: (0, 0, 0, -1),
                     keyboard: if shown { KeyboardInteractivity::Exclusive } else { KeyboardInteractivity::None },
                 });
                 self.line = Some(id);
@@ -521,7 +523,7 @@ impl Home {
         }
         // Apps by the start of their names.
         let typed = words::plain(self.query.as_deref().unwrap_or("").trim());
-        for a in self.strip.programs().iter().filter(|a| words::plain(&a.name).split_whitespace().any(|w| w.starts_with(&typed)) || words::plain(&a.name).starts_with(&typed)).take(4) {
+        for a in self.strip.programs().iter().filter(|a| phone::called(&a.name, &a.id, &typed)).take(4) {
             let at = out.iter().position(|(o, _)| o.when == When::Next).unwrap_or(out.len());
             out.insert(at, (Moment { id: format!("app:{}", a.id), app: a.id.clone(), title: a.name.clone(), at: now(), when: When::Now, open: Open::Program(a.id.clone()), ..Default::default() }, false));
         }
@@ -1409,7 +1411,8 @@ impl Home {
     fn event(&mut self, cx: &mut Cx<Home>, e: Event) {
         match e {
             Event::Super => {
-                if self.out {
+                // (Brought out by the pointer it is not searching yet: Super does that first.)
+                if self.out && self.query.is_some() {
                     self.hide(cx);
                 } else {
                     self.show(cx);

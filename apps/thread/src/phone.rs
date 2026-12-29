@@ -113,10 +113,17 @@ impl State {
         let typed = words::plain(typed.trim());
         self.apps
             .iter()
-            .filter(|a| typed.is_empty() || words::plain(&a.name).starts_with(&typed) || words::plain(&a.name).split_whitespace().any(|w| w.starts_with(&typed)))
+            .filter(|a| typed.is_empty() || called(&a.name, &a.id, &typed))
             .map(|a| Moment { id: format!("app:{}", a.id), app: a.id.clone(), title: a.name.clone(), at, when: When::Now, open: Open::Program(a.id.clone()), ..Default::default() })
             .collect()
     }
+}
+
+/// Whether an app is meant by what was typed (plain): the start of its name, of a word of it,
+/// or of its name in English, which is in the id of Lite's own ("files" is also "File").
+pub fn called(name: &str, id: &str, typed: &str) -> bool {
+    let name = words::plain(name);
+    name.starts_with(typed) || name.split_whitespace().any(|w| w.starts_with(typed)) || typed.len() > 2 && id.strip_prefix("lite-").is_some_and(|i| i.starts_with(typed))
 }
 
 fn file(m: &Moved) -> Moment {
@@ -145,5 +152,11 @@ mod tests {
         assert_eq!(s.apps("", 0).len(), 2);
         assert_eq!(s.apps("attiv", 0)[0].app, "lite-tasks");
         assert_eq!(serde_json::from_str::<State>("{}").unwrap(), State::default());
+    }
+
+    #[test]
+    fn an_app_by_either_name() {
+        assert!(called("Attività", "lite-tasks", "att") && called("File", "lite-files", "files") && called("Fogli di calcolo", "lite-sheets", "calc"));
+        assert!(!called("File", "lite-files", "le") && !called("Firefox", "firefox-esr", "lite"));
     }
 }
