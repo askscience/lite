@@ -67,6 +67,22 @@ without starting any server. The tools it can call are:
 Calling an app's tool directly loads the app too. Loaded apps are remembered in
 the conversation, so the next turn starts with them.
 
+**A model on this computer keeps one list of tools for the whole chat.** Models
+like Qwen4 and Neutrino-2 read the tools before the conversation, so a list that grows
+makes them read everything again, at 100 to 240 tokens a second. There `use_app`
+answers with the app's rules and the schemas of its tools, and one more built-in,
+`call_tool` (the tool's name and its arguments), runs them; approvals and cards are
+the same. Those answers are not clipped with the old results, and come back after a
+summary took them away. The servers the user added still join the list.
+`LITE_CHAT_STEADY_TOOLS` (0 or 1) decides it for a measurement.
+
+Seven questions in one chat that load four apps, on a Radeon 5500M (one run each):
+
+| Model | The list grows | One list |
+|---|---|---|
+| Qwen4 (Strata) | 317 s, 24,882 prompt tokens read | 148 s, 8,442 |
+| Neutrino-2 (llama.cpp) | 203 s, 27,805 | 108 s, 10,238 |
+
 Measured with all seven apps installed (the fake service logs every body):
 
 | Part of a request | Characters | About |
@@ -270,6 +286,9 @@ The daemon's answers (`voice ...`) arrive on the chat's own socket.
 
 ## Testing
 
+- `model_bench` (ignored, needs a model that runs) asks those seven questions and
+  prints the time, the prompt read again and the tools: how to start it is at the top
+  of `apps/chat/src/agent/model_bench.rs`.
 - `cargo test -p lite-chat` runs the unit tests and two live tests against
   `apps/chat/tests/fake_openai.py`, a scripted OpenAI-compatible service
   (streaming, reasoning, native and text calls, errors, refused fields, delays).

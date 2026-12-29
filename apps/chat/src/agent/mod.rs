@@ -296,6 +296,9 @@ struct Turn<'a> {
     /// All the model was told in this chat, by the user and by the tools, for
     /// [`Turn::may_leak`].
     heard: String,
+    /// With a steady list of tools: the apps whose rules and schemas are still
+    /// in the log (a summary takes them away).
+    docs: Vec<String>,
     /// Who draws pictures, when somebody is chosen and ready.
     draws: Option<lite_ai::image::Setup>,
     /// The files put in this chat and the pictures drawn in it.
@@ -335,6 +338,7 @@ pub fn run(mut inp: TurnInput, out: Outbox, ctl: Receiver<Ctl>, cancel: Cancel, 
         asked_aloud: false,
         consented: false,
         heard: String::new(),
+        docs: Vec::new(),
         draws: None,
         shown: Default::default(),
         busy: None,
@@ -421,6 +425,17 @@ fn heard(log: &[Value]) -> String {
     s
 }
 
+/// Whether the model at `base` keeps one list of tools for the whole chat: it
+/// does on this computer, where reading a prompt again takes long.
+/// `LITE_CHAT_STEADY_TOOLS` (0 or 1) decides for a measurement.
+fn steady_tools(base: &str) -> bool {
+    match std::env::var("LITE_CHAT_STEADY_TOOLS").as_deref() {
+        Ok("0") => false,
+        Ok("1") => true,
+        _ => lite_ai::url::local_key(base).is_some(),
+    }
+}
+
 /// The identity of a call: its name and its arguments with sorted keys.
 fn repeat_key(name: &str, args: &Value) -> String {
     format!("{name}\u{1f}{}", serde_json::to_string(args).unwrap_or_default())
@@ -495,6 +510,7 @@ impl Turn<'_> {
                 Toolbox::default()
             }
         };
+        self.tb.steady = steady_tools(&self.inp.ep.base);
     }
 
     fn turn(&mut self) -> TurnEnd {
@@ -598,8 +614,13 @@ impl Turn<'_> {
                 } else {
                     native.iter().map(|c: &Call| (Some(c.id.clone()), c.name.clone(), parse_args(&c.args))).collect()
                 };
+                let calls = calls.into_iter().map(|(id, name, args)| {
+                    let (name, args) = tools::unwrap_call(name, args);
+                    (id, name, args)
+                });
                 let mut notes: Vec<String> = Vec::new();
                 self.heard = heard(&log);
+                self.docs = tools::docs_in(&log);
                 for (id, name, args) in calls {
                     let result = if self.stopped || self.cancel.is_cancelled() {
                         self.stopped = true;
@@ -748,7 +769,7 @@ impl Turn<'_> {
 
     /// The messages of a request: the system prompt and the log, fitted.
     fn messages(&mut self, log: &[Value], turn_start: usize) -> Vec<Value> {
-        let system = prompt::system(&self.inp.name, &self.tb.index(), images::rule(self.draws.as_ref()), &self.inp.summary);
+        let system = prompt::system(&self.inp.name, &self.tb.index(), images::rule(self.draws.as_ref()), &self.inp.summary, self.tb.steady);
         let think = self.inp.think != Think::Off && self.extras;
         let mut ms = Vec::with_capacity(log.len() + 1);
         ms.push(msg("system", system));
@@ -956,6 +977,7 @@ impl Turn<'_> {
                 match self.tb.app(key) {
                     Some(app) => {
                         let (id, doc) = (app.id.clone(), self.tb.app_doc(app));
+                        self.docs.push(id.clone());
                         if !self.inp.apps.contains(&id) {
                             self.inp.apps.push(id);
                         }
@@ -1141,12 +1163,13 @@ impl Turn<'_> {
         let asks = if foreign { self.choices.asks(&app_id, &info) } else { (info.destructive() || self.may_leak(&info, args)) && !self.inp.allowed.contains(&tool) };
         // First use of the app in this chat: its rules go with the result, its
         // schemas into the next requests.
-        let doc = if self.inp.apps.contains(&app_id) {
-            None
-        } else {
+        let used = self.inp.apps.contains(&app_id);
+        let known = if self.tb.steady && !foreign { self.docs.contains(&app_id) } else { used };
+        let doc = (!known).then(|| self.tb.app_doc(app));
+        if !used {
             self.inp.apps.push(app_id.clone());
-            Some(self.tb.app_doc(app))
-        };
+        }
+        self.docs.push(app_id.clone());
         if foreign && self.consented {
             self.agreed(&app_id, None);
         }
