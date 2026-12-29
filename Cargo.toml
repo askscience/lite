@@ -107,7 +107,6 @@ members = [
     "apps/phone",
     "apps/phone/link",
     "apps/phone/same",
-    "apps/phone/shell",
     "apps/installer",
     "apps/installer/core",
     "apps/habits",

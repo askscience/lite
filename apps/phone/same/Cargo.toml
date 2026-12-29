@@ -12,6 +12,7 @@ lite-tasks-core = { path = "../../tasks/core" }
 lite-calendar-core = { path = "../../calendar/core" }
 lite-contacts-core = { path = "../../contacts/core" }
 serde_json = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 base64 = "0.22"
 uuid = { version = "1", features = ["v4"] }
 

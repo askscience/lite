@@ -30,7 +30,7 @@ package each part, and how to install the whole session.
 | [boot.md](boot.md) | the boot menu and the splash: themes, when the menu hides, drawing them again |
 | [t2.md](t2.md) | Macs with the T2 chip: what lite-t2 adds, for which models |
 | [lock.md](lock.md) | the lock screen: how it stays locked, how the password is checked, the way back in |
-| [phone.md](phone.md) | the Lite app for Android and the computer: pairing, what travels, who sees what, the apps on the phone, building |
+| [phone.md](phone.md) | the Lite app for Android and the computer: pairing, what travels, who sees what, the apps on the phone |
 | [sync.md](sync.md) | sync between a person's computers: what travels, who sees what, pairing, keys, merging, the browser, threats |
 | [sync-server.md](sync-server.md) | a server of one's own that keeps the sealed documents: setting it up, what it can see |
 | [configuration.md](configuration.md) | user files and environment variables |

@@ -111,10 +111,29 @@ pub fn scan(db: &Db, now: i64) -> Result<usize, AppError> {
     Ok(recorded)
 }
 
+/// A reminder that is still to come.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Coming {
+    /// When it fires (a UTC timestamp).
+    pub at: i64,
+    pub event: String,
+    /// The day of the occurrence it is for.
+    pub date: String,
+    /// Empty for a whole day.
+    pub time: String,
+    pub title: String,
+    pub location: String,
+}
+
 /// The time (a UTC timestamp) of the next reminder after `now`, looking at most
 /// `horizon_days` ahead: what a process without a timer loop sleeps until.
-/// Expands occurrences as [`scan`] does.
 pub fn next_fire(db: &Db, now: i64, horizon_days: i64) -> Result<Option<i64>, AppError> {
+    Ok(coming(db, now, horizon_days)?.first().map(|c| c.at))
+}
+
+/// The reminders after `now`, at most `horizon_days` ahead, the first first. Expands
+/// occurrences as [`scan`] does, and records nothing.
+pub fn coming(db: &Db, now: i64, horizon_days: i64) -> Result<Vec<Coming>, AppError> {
     let rows = db.query(
         &format!(
             "SELECT {} FROM calendar_events e LEFT JOIN calendar_calendars c ON c.id = e.calendar_id \
@@ -124,7 +143,7 @@ pub fn next_fire(db: &Db, now: i64, horizon_days: i64) -> Result<Option<i64>, Ap
         &[],
     )?;
     if rows.is_empty() {
-        return Ok(None);
+        return Ok(Vec::new());
     }
     let mut replaced: HashMap<String, Vec<NaiveDate>> = HashMap::new();
     for r in db.query("SELECT parent_id, recurrence_id FROM calendar_events WHERE parent_id != ''", &[])? {
@@ -134,7 +153,7 @@ pub fn next_fire(db: &Db, now: i64, horizon_days: i64) -> Result<Option<i64>, Ap
     }
     let now_local = Local.timestamp_opt(now, 0).single().map(|t| t.date_naive()).unwrap_or_else(|| Local::now().date_naive());
     let limit = now + horizon_days * 86_400;
-    let mut best: Option<i64> = None;
+    let mut all = Vec::new();
     for r in &rows {
         let ev = event_from_row(r);
         let Some(&max_lead) = ev.reminders.iter().max() else { continue };
@@ -159,13 +178,15 @@ pub fn next_fire(db: &Db, now: i64, horizon_days: i64) -> Result<Option<i64>, Ap
             let Some(start_ts) = local_timestamp(d, start_min) else { continue };
             for &m in &ev.reminders {
                 let fire = start_ts - m * 60;
-                if fire > now && fire <= limit && best.is_none_or(|b| fire < b) {
-                    best = Some(fire);
+                if fire > now && fire <= limit {
+                    let time = if ev.all_day { String::new() } else { ev.start_time.clone() };
+                    all.push(Coming { at: fire, event: ev.id.clone(), date: fmt_date(d), time, title: ev.title.clone(), location: ev.location.clone() });
                 }
             }
         }
     }
-    Ok(best)
+    all.sort_by_key(|c| c.at);
+    Ok(all)
 }
 
 /// The user's fired reminders not shown yet; they are marked delivered.
@@ -237,6 +258,8 @@ mod tests {
         assert_eq!(next_fire(&db, ts("2026-12-07", "09:45"), 30).unwrap(), Some(ts("2026-12-07", "10:00")));
         assert_eq!(next_fire(&db, ts("2026-12-07", "10:00"), 30).unwrap(), Some(ts("2026-12-08", "09:45")));
         assert_eq!(next_fire(&db, ts("2026-12-09", "10:00"), 30).unwrap(), None);
+        let all = coming(&db, ts("2026-12-07", "09:50"), 30).unwrap();
+        assert_eq!((all.len(), all[1].date.as_str(), all[1].time.as_str(), all[1].title.as_str()), (5, "2026-12-08", "10:00", "Call"));
         // Beyond the horizon: nothing yet.
         assert_eq!(next_fire(&db, ts("2026-11-01", "10:00"), 7).unwrap(), None);
     }

@@ -19,7 +19,7 @@ lite-phone status     # what the service says of itself (JSON)
 - Each phone has its buttons: let it ring, send files, forget. Files dropped on the window go too.
 - `+` adds another phone.
 
-What travels, who sees what, the messages, the files and how the Android app is built:
+What travels, who sees what, the messages and the files:
 [docs/phone.md](../../docs/phone.md).
 
 ## Needs
