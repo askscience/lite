@@ -576,6 +576,8 @@
   "settings.music.quality.q4": "Kompaktne (soovitatav)",
   "settings.music.quality.q8": "Stuudio",
   "lite.settings.download.heavy": "Kohalikud mudelid on sellele arvutile liiga rasked: vastus võib võtta palju minuteid või ei mahu mällu. Võid siiski proovida.",
+  "lite.settings.ai.license": "Litsents",
+  "lite.settings.ai.neutrinoLicense": "Isiklikuks kasutuseks tasuta; suuremad organisatsioonid vajavad tasulist litsentsi.",
   "lite.settings.ai.quality": "Kvaliteet",
   "lite.settings.download.noDisk": "Kettal pole piisavalt ruumi",
   "lite.settings.download.from": "Allikas: {hosts}, kontrollitud SHA-256-ga",

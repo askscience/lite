@@ -576,6 +576,8 @@
   "settings.music.quality.q4": "Kompakts (ieteicams)",
   "settings.music.quality.q8": "Studija",
   "lite.settings.download.heavy": "Lokālie modeļi šim datoram ir par smagu: atbilde var ilgt daudzas minūtes vai neietilpt atmiņā. Tomēr varat mēģināt.",
+  "lite.settings.ai.license": "Licence",
+  "lite.settings.ai.neutrinoLicense": "Personīgai lietošanai bez maksas; lielākām organizācijām nepieciešama maksas licence.",
   "lite.settings.ai.quality": "Kvalitāte",
   "lite.settings.download.noDisk": "Diskā nepietiek vietas",
   "lite.settings.download.from": "No {hosts}, pārbaudīts ar SHA-256",

@@ -1,0 +1,396 @@
+diff --git a/ggml/src/ggml-cpu/ops.cpp b/ggml/src/ggml-cpu/ops.cpp
+index a06892d..a71639b 100644
+--- a/ggml/src/ggml-cpu/ops.cpp
++++ b/ggml/src/ggml-cpu/ops.cpp
+@@ -12567,6 +12567,51 @@ static void ggml_compute_forward_inkling2_nf(
+     }
+ }
+ 
++// inkling2: relative position bias minus a sink logit. src: table [n_rel, n_extent], r [n_rel, n_head, n_tokens],
++// sink [n_head, n_tokens]. dst(i) = dot(table(i), r) - sink, and -sink for i = n_extent
++static void ggml_compute_forward_inkling2_bias(
++        const ggml_compute_params * params,
++        ggml_tensor * dst) {
++    const int64_t n_rel = dst->src[0]->ne[0];
++    const int64_t n     = dst->ne[0];
++    const int64_t rows  = ggml_nrows(dst);
++
++    for (int64_t r = rows*params->ith/params->nth; r < rows*(params->ith + 1)/params->nth; ++r) {
++        const float sink = ((const float *) dst->src[2]->data)[r];
++        float     * d    = (float *) dst->data + r*n;
++        for (int64_t i = 0; i < n - 1; ++i) {
++            ggml_vec_dot_f32(n_rel, &d[i], 0, (const float *) dst->src[0]->data + i*n_rel, 0, (const float *) dst->src[1]->data + r*n_rel, 0, 1);
++            d[i] -= sink;
++        }
++        d[n - 1] = -sink;
++    }
++}
++
++// inkling2: scale each row down to an L2 norm of at most t: y = x*scale, dst = y*min(1, t/|y|)*tau.
++// src: x [n, n_head, n_tokens], then scale [n, n_head] if flag 1 is set, then tau [n_tokens] if flag 2 is set
++static void ggml_compute_forward_inkling2_clip(
++        const ggml_compute_params * params,
++        ggml_tensor * dst) {
++    const float   t      = ggml_get_op_params_f32(dst, GGML_INTERNAL_OP_PARAMS);
++    const int     flags  = (int) ggml_get_op_params_f32(dst, GGML_INTERNAL_OP_PARAMS + 1);
++    const float * scale  = flags & 1 ? (const float *) dst->src[1]->data : nullptr;
++    const float * tau    = flags & 2 ? (const float *) dst->src[flags & 1 ? 2 : 1]->data : nullptr;
++    const int64_t n      = dst->ne[0];
++    const int64_t n_head = dst->ne[1];
++    const int64_t rows   = ggml_nrows(dst);
++
++    for (int64_t r = rows*params->ith/params->nth; r < rows*(params->ith + 1)/params->nth; ++r) {
++        float * d = (float *) dst->data + r*n;
++        ggml_vec_cpy_f32(n, d, (const float *) dst->src[0]->data + r*n);
++        if (scale) {
++            ggml_vec_mul_f32(n, d, d, scale + (r%n_head)*n);
++        }
++        float sq = 0.0f;
++        ggml_vec_dot_f32(n, &sq, 0, d, 0, d, 0, 1);
++        ggml_vec_scale_f32(n, d, t/std::max(sqrtf(sq), t)*(tau ? tau[r/n_head] : 1.0f));
++    }
++}
++
+ // inkling2: join the results of an output table in 4 parts, src[1..4], in token order. src[0] has the row of each token
+ static void ggml_compute_forward_inkling2_unsort(
+         const ggml_compute_params * params,
+@@ -12600,6 +12645,8 @@ static const struct {
+     { "ggml_inkling2_rot",   ggml_compute_forward_inkling2_rot   },
+     { "ggml_inkling2_nf",    ggml_compute_forward_inkling2_nf    },
+     { "ggml_inkling2_unsort", ggml_compute_forward_inkling2_unsort },
++    { "ggml_inkling2_bias",  ggml_compute_forward_inkling2_bias  },
++    { "ggml_inkling2_clip",  ggml_compute_forward_inkling2_clip  },
+ };
+ 
+ static ggml_internal_op_fun ggml_internal_op_find(const char * id) {
+diff --git a/ggml/src/ggml-vulkan/ggml-vulkan-types.h b/ggml/src/ggml-vulkan/ggml-vulkan-types.h
+index d9f8fc2..92fb63d 100644
+--- a/ggml/src/ggml-vulkan/ggml-vulkan-types.h
++++ b/ggml/src/ggml-vulkan/ggml-vulkan-types.h
+@@ -1091,6 +1091,8 @@ struct vk_device_struct {
+     vk_pipeline pipeline_inkling2_rot[2];   // for 2304 and 3072 columns
+     vk_pipeline pipeline_inkling2_nf[3][2]; // for 3, 4 and 5 bits, one vector and more
+     vk_pipeline pipeline_inkling2_unsort;
++    vk_pipeline pipeline_inkling2_bias;
++    vk_pipeline pipeline_inkling2_clip;
+     vk_pipeline pipeline_mul_mat_id_tb_grouped;
+ 
+     // [2] is for whether to take n_experts from spec constant (0) or push constant (1)
+diff --git a/ggml/src/ggml-vulkan/ggml-vulkan.cpp b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
+index ac8ece8..cd5c8ab 100644
+--- a/ggml/src/ggml-vulkan/ggml-vulkan.cpp
++++ b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
+@@ -4577,6 +4577,10 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
+     ggml_vk_create_pipeline(device, device->pipeline_inkling2_situ, "inkling2_situ", inkling2_situ_len, inkling2_situ_data, "main", 3, sizeof(vk_op_inkling2_push_constants), {64, 8, 1}, {}, 1, true);
+     ggml_vk_create_pipeline(device, device->pipeline_inkling2_conv, "inkling2_conv", inkling2_conv_len, inkling2_conv_data, "main", 4, sizeof(vk_op_inkling2_push_constants), {256, 1, 1}, {}, 1, true);
+     ggml_vk_create_pipeline(device, device->pipeline_inkling2_gate, "inkling2_gate", inkling2_gate_len, inkling2_gate_data, "main", 5, sizeof(vk_op_inkling2_push_constants), {256, 1, 1}, {}, 1, true);
++    ggml_vk_create_pipeline(device, device->pipeline_inkling2_bias, "inkling2_bias", inkling2_bias_len, inkling2_bias_data, "main", 4, sizeof(vk_op_inkling2_push_constants), {128, 1, 1}, {}, 1, true);
++    if (device->subgroup_arithmetic) {
++        ggml_vk_create_pipeline(device, device->pipeline_inkling2_clip, "inkling2_clip", inkling2_clip_len, inkling2_clip_data, "main", 4, sizeof(vk_op_inkling2_push_constants), {1, 1, 1}, {}, 1, true);
++    }
+     ggml_vk_create_pipeline(device, device->pipeline_inkling2_unsort, "inkling2_unsort", inkling2_unsort_len, inkling2_unsort_data, "main", 6, sizeof(vk_op_inkling2_push_constants), {256, 1, 1}, {}, 1, true);
+ 
+ #if defined(GGML_VULKAN_INTEGER_DOT_GLSLC_SUPPORT)
+@@ -12473,7 +12477,15 @@ static bool ggml_vk_inkling2_op_supported(const vk_device & device, const ggml_t
+     if (id == nullptr || strncmp(id, "ggml_inkling2_", 14) != 0) {
+         return false;
+     }
+-    if (strcmp(id, "ggml_inkling2_mix") == 0 && !device->subgroup_arithmetic) {
++    const bool is_clip = strcmp(id, "ggml_inkling2_clip") == 0;
++    if ((is_clip || strcmp(id, "ggml_inkling2_mix") == 0) && !device->subgroup_arithmetic) {
++        return false;
++    }
++    if (is_clip && op->ne[0] > 128) {
++        return false;
++    }
++    const bool is_bias = strcmp(id, "ggml_inkling2_bias") == 0;
++    if (is_bias && (op->src[0]->ne[0] % 4 != 0 || ggml_nbytes(op) > device->properties.limits.maxStorageBufferRange)) {
+         return false;
+     }
+     const uint32_t max_groups = std::min(device->properties.limits.maxComputeWorkGroupCount[0], device->properties.limits.maxComputeWorkGroupCount[1]);
+@@ -12494,7 +12506,7 @@ static bool ggml_vk_inkling2_op_supported(const vk_device & device, const ggml_t
+     for (int i = 0; i < GGML_MAX_SRC && op->src[i]; ++i) {
+         const ggml_tensor * src = op->src[i];
+         const bool is_i32 = is_nf || (i == 0 && strcmp(id, "ggml_inkling2_unsort") == 0);
+-        if (src->type != (is_i32 ? GGML_TYPE_I32 : GGML_TYPE_F32) || !ggml_is_contiguous(src) || (uint64_t) ggml_nrows(src) > max_groups ||
++        if (src->type != (is_i32 ? GGML_TYPE_I32 : GGML_TYPE_F32) || !ggml_is_contiguous(src) || (uint64_t) (is_bias || is_clip ? std::max(src->ne[1], src->ne[2]) : ggml_nrows(src)) > max_groups ||
+             (vk_tensor_offset(src) + src->view_offs) % device->properties.limits.minStorageBufferOffsetAlignment != 0) {
+             return false;
+         }
+@@ -12555,6 +12567,19 @@ static void ggml_vk_inkling2_op(ggml_backend_vk_context * ctx, vk_context& subct
+         vk_pipeline pipeline = ctx->device->pipeline_inkling2_nf[bits - 3][n_tokens > 1];
+         ggml_pipeline_request_descriptor_sets(ctx, pipeline, 1);
+         ggml_vk_dispatch_pipeline(ctx, subctx, pipeline, { buf(data), buf(dst->src[1]), buf(dst->src[2]), buf(dst) }, pc, { n_tokens, n, 1 });
++    } else if (strcmp(id, "ggml_inkling2_bias") == 0) {
++        const vk_op_inkling2_push_constants pc = { { n, n_tokens /* heads */, (uint32_t) dst->src[0]->ne[0], 0 }, { 0.0f, 0.0f } };
++        vk_pipeline pipeline = ctx->device->pipeline_inkling2_bias;
++        ggml_pipeline_request_descriptor_sets(ctx, pipeline, 1);
++        ggml_vk_dispatch_pipeline(ctx, subctx, pipeline, { buf(dst->src[0]), buf(dst->src[1]), buf(dst->src[2]), buf(dst) }, pc, { n, n_tokens, (uint32_t) dst->ne[2] });
++    } else if (strcmp(id, "ggml_inkling2_clip") == 0) {
++        const uint32_t flags = (uint32_t) f1;
++        const ggml_tensor * scale = flags & 1 ? dst->src[1] : dst->src[0];
++        const ggml_tensor * tau   = flags & 2 ? dst->src[flags & 1 ? 2 : 1] : dst->src[0];
++        const vk_op_inkling2_push_constants pc = { { n, n_tokens /* heads */, flags & 1, flags & 2 }, { f0, 0.0f } };
++        vk_pipeline pipeline = ctx->device->pipeline_inkling2_clip;
++        ggml_pipeline_request_descriptor_sets(ctx, pipeline, 1);
++        ggml_vk_dispatch_pipeline(ctx, subctx, pipeline, { buf(dst->src[0]), buf(scale), buf(tau), buf(dst) }, pc, { n_tokens, (uint32_t) dst->ne[2], 1 });
+     } else if (strcmp(id, "ggml_inkling2_unsort") == 0) {
+         vk_op_inkling2_push_constants pc = {};
+         for (int i = 0; i < 4; ++i) {
+diff --git a/ggml/src/ggml-vulkan/vulkan-shaders/inkling2_bias.comp b/ggml/src/ggml-vulkan/vulkan-shaders/inkling2_bias.comp
+new file mode 100644
+index 0000000..ae21852
+--- /dev/null
++++ b/ggml/src/ggml-vulkan/vulkan-shaders/inkling2_bias.comp
+@@ -0,0 +1,37 @@
++#version 450
++
++#extension GL_EXT_control_flow_attributes : require
++
++// ggml_inkling2_bias: the relative position bias of each head and token, minus the sink logit
++//   out(i) = dot(table(i), r) - sink, and -sink for the last i, which is past the table
++
++layout(local_size_x = 128, local_size_y = 1, local_size_z = 1) in;
++
++layout(binding = 0) readonly buffer Table { vec4  data_t[]; }; // [n_rel, n_extent]
++layout(binding = 1) readonly buffer R     { vec4  data_r[]; }; // [n_rel, n_head, n_tokens]
++layout(binding = 2) readonly buffer Sink  { float data_s[]; }; // [n_head, n_tokens]
++layout(binding = 3) writeonly buffer Dst  { float data_d[]; }; // [n_extent + 1, n_head, n_tokens]
++
++layout(push_constant) uniform PushConstants {
++    uint  n; // n_extent + 1
++    uint  n_head;
++    uint  n_rel;
++    uint  pad;
++    float pad0;
++    float pad1;
++} p;
++
++void main() {
++    const uint i   = gl_GlobalInvocationID.x;
++    const uint row = gl_WorkGroupID.z*p.n_head + gl_WorkGroupID.y;
++    if (i >= p.n) {
++        return;
++    }
++    float sum = -data_s[row];
++    if (i < p.n - 1) {
++        for (uint j = 0; j < p.n_rel/4; ++j) {
++            sum += dot(data_t[i*(p.n_rel/4) + j], data_r[row*(p.n_rel/4) + j]);
++        }
++    }
++    data_d[row*p.n + i] = sum;
++}
+diff --git a/ggml/src/ggml-vulkan/vulkan-shaders/inkling2_clip.comp b/ggml/src/ggml-vulkan/vulkan-shaders/inkling2_clip.comp
+new file mode 100644
+index 0000000..4bb55ad
+--- /dev/null
++++ b/ggml/src/ggml-vulkan/vulkan-shaders/inkling2_clip.comp
+@@ -0,0 +1,57 @@
++#version 450
++
++#extension GL_KHR_shader_subgroup_basic : require
++#extension GL_KHR_shader_subgroup_arithmetic : require
++
++// ggml_inkling2_clip: scale each row down to an L2 norm of at most t
++//   y = x*scale, out = y*min(1, t/|y|)*tau, where scale [n, n_head] and tau [n_tokens] are optional
++
++layout(local_size_x = 128, local_size_y = 1, local_size_z = 1) in;
++
++layout(binding = 0) readonly buffer X     { float data_x[]; }; // [n, n_head, n_tokens]
++layout(binding = 1) readonly buffer Scale { float data_s[]; };
++layout(binding = 2) readonly buffer Tau   { float data_t[]; };
++layout(binding = 3) writeonly buffer Dst  { float data_d[]; };
++
++layout(push_constant) uniform PushConstants {
++    uint  n;
++    uint  n_head;
++    uint  has_scale;
++    uint  has_tau;
++    float threshold;
++    float pad0;
++} p;
++
++shared float part[128];
++
++void main() {
++    const uint id    = gl_LocalInvocationIndex;
++    const uint token = gl_WorkGroupID.y;
++    const uint head  = gl_WorkGroupID.x;
++    const uint off   = (token*p.n_head + head)*p.n;
++
++    float y  = 0.0; // rows have at most 128 values
++    if (id < p.n) {
++        y = data_x[off + id];
++        if (p.has_scale != 0) {
++            y *= data_s[head*p.n + id];
++        }
++    }
++    const float s = subgroupAdd(y*y);
++    if (subgroupElect()) {
++        part[gl_SubgroupID] = s;
++    }
++    barrier();
++
++    float sq = 0.0;
++    for (uint i = 0; i < gl_NumSubgroups; ++i) {
++        sq += part[i];
++    }
++    float f = p.threshold/max(sqrt(sq), p.threshold);
++    if (p.has_tau != 0) {
++        f *= data_t[token];
++    }
++    if (id < p.n) {
++        data_d[off + id] = y*f;
++    }
++}
+diff --git a/ggml/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp b/ggml/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp
+index f8010e9..6ceb8f1 100644
+--- a/ggml/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp
++++ b/ggml/src/ggml-vulkan/vulkan-shaders/vulkan-shaders-gen.cpp
+@@ -1279,6 +1279,8 @@ void process_shaders() {
+     string_to_spv("inkling2_situ", "inkling2_situ.comp", {});
+     string_to_spv("inkling2_conv", "inkling2_conv.comp", {});
+     string_to_spv("inkling2_gate", "inkling2_gate.comp", {});
++    string_to_spv("inkling2_bias", "inkling2_bias.comp", {});
++    string_to_spv("inkling2_clip", "inkling2_clip.comp", {});
+     string_to_spv("inkling2_nf", "inkling2_nf.comp", {});
+     string_to_spv("inkling2_unsort", "inkling2_unsort.comp", {});
+ #if defined(GGML_VULKAN_INTEGER_DOT_GLSLC_SUPPORT)
+diff --git a/src/models/inkling2.cpp b/src/models/inkling2.cpp
+index 2b43693..02a8df2 100644
+--- a/src/models/inkling2.cpp
++++ b/src/models/inkling2.cpp
+@@ -255,20 +255,23 @@ std::unique_ptr<llm_graph_context> llama_model_inkling2::build_arch_graph(const
+ }
+ 
+ // an internal op of inkling2 with a CPU and a Vulkan implementation, see ggml-cpu/ops.cpp
+-static ggml_tensor * inkling2_op(ggml_context * ctx, const char * id, std::vector<ggml_tensor *> args, int64_t ne0, int64_t ne1, int64_t ne2, float f0 = 0.0f, ggml_type type = GGML_TYPE_F32) {
++static ggml_tensor * inkling2_op(ggml_context * ctx, const char * id, std::vector<ggml_tensor *> args, int64_t ne0, int64_t ne1, int64_t ne2, float f0 = 0.0f, ggml_type type = GGML_TYPE_F32, float f1 = 0.0f) {
+     ggml_tensor * res = ggml_custom_4d(ctx, type, ne0, ne1, ne2, 1, args.data(), args.size(), nullptr, GGML_N_TASKS_MAX, const_cast<char *>(id));
+-    memcpy(&res->op_params[GGML_INTERNAL_OP_PARAMS], &f0, sizeof(f0));
++    memcpy(&res->op_params[GGML_INTERNAL_OP_PARAMS],     &f0, sizeof(f0));
++    memcpy(&res->op_params[GGML_INTERNAL_OP_PARAMS + 1], &f1, sizeof(f1));
+     return res;
+ }
+ 
+-// scale each row down to an L2 norm of at most threshold, after the optional per-channel scale
+-ggml_tensor * llama_model_inkling2::graph::clip(ggml_tensor * cur, ggml_tensor * scale, float threshold) {
++// multiply with scale, scale each row down to an L2 norm of at most threshold, multiply with the factor of the token, after the optional per-channel scale
++ggml_tensor * llama_model_inkling2::graph::clip(ggml_tensor * cur, ggml_tensor * scale, float threshold, ggml_tensor * factor) {
++    std::vector<ggml_tensor *> args = { cur };
+     if (scale) {
+-        cur = ggml_mul(ctx0, cur, scale);
++        args.push_back(scale);
+     }
+-
+-    // x*min(1, t/|x|) = t*x/max(|x|, t), and l2_norm(x, eps) = x/max(|x|, eps)
+-    return ggml_scale(ctx0, ggml_l2_norm(ctx0, cur, threshold), threshold);
++    if (factor) {
++        args.push_back(factor);
++    }
++    return inkling2_op(ctx0, "ggml_inkling2_clip", args, cur->ne[0], cur->ne[1], cur->ne[2], threshold, GGML_TYPE_F32, (scale ? 1 : 0) + (factor ? 2 : 0));
+ }
+ 
+ // attention over the depth: mix the earlier block outputs and cur with learned queries
+@@ -484,15 +487,10 @@ ggml_tensor * llama_model_inkling2::graph::build_layer(int il, int ip, ggml_tens
+                 is_swa ? nullptr : build_lora_mm(layer.attn_v_conv_proj, inputs[2]), state, history, recr, n_embd_k_gqa);
+         ggml_tensor * Rcur = mm(layer.attn_rel, inputs[0]);
+ 
+-        Qcur = clip(ggml_reshape_3d(ctx0, Qcur, n_embd_head, n_head,    n_tokens), layer.attn_q_clip, hparams.f_qk_clip);
++        Qcur = clip(ggml_reshape_3d(ctx0, Qcur, n_embd_head, n_head,    n_tokens), layer.attn_q_clip, hparams.f_qk_clip, is_swa ? nullptr : tau);
+         Kcur = clip(ggml_reshape_3d(ctx0, Kcur, n_embd_head, n_head_kv, n_tokens), nullptr,           hparams.f_qk_clip);
+         Vcur = ggml_rms_norm(ctx0, ggml_reshape_3d(ctx0, Vcur, n_embd_head, n_head_kv, n_tokens), hparams.f_norm_rms_eps);
+-        Rcur = clip(ggml_reshape_3d(ctx0, Rcur, hparams.n_relative, n_head, n_tokens), layer.attn_rel_clip, hparams.f_relative_clip);
+-
+-        if (!is_swa) {
+-            Qcur = ggml_mul(ctx0, Qcur, tau);
+-            Rcur = ggml_mul(ctx0, Rcur, tau);
+-        }
++        Rcur = clip(ggml_reshape_3d(ctx0, Rcur, hparams.n_relative, n_head, n_tokens), layer.attn_rel_clip, hparams.f_relative_clip, is_swa ? nullptr : tau);
+ 
+         cb(Qcur, "Qcur", il);
+         cb(Kcur, "Kcur", il);
+@@ -501,10 +499,9 @@ ggml_tensor * llama_model_inkling2::graph::build_layer(int il, int ip, ggml_tens
+ 
+         ggml_tensor * sinks = build_lora_mm(layer.attn_sink_proj, inputs[0]);
+ 
+-        ggml_tensor * bias = ggml_mul_mat(ctx0, ggml_pad(ctx0, layer.attn_rel_bias, 0, 1, 0, 0), Rcur);
+-
+-        // the sink logit t is per query: exp(s - t)/(1 + sum(exp(s - t))) = exp(s)/(exp(t) + sum(exp(s))), with a zero sink
+-        bias = ggml_sub(ctx0, bias, ggml_reshape_3d(ctx0, sinks, 1, n_head, n_tokens));
++        // the bias by distance, zero past the end of the table, minus the sink logit t of the query:
++        // exp(s - t)/(1 + sum(exp(s - t))) = exp(s)/(exp(t) + sum(exp(s))), with a zero sink
++        ggml_tensor * bias = inkling2_op(ctx0, "ggml_inkling2_bias", { layer.attn_rel_bias, Rcur, sinks }, layer.attn_rel_bias->ne[1] + 1, n_head, n_tokens);
+ 
+         // one zero tensor per head count for the whole graph
+         ggml_tensor *& zero = zero_sinks[n_head];
+diff --git a/src/models/models.h b/src/models/models.h
+index 9bd6d2a..9efae39 100644
+--- a/src/models/models.h
++++ b/src/models/models.h
+@@ -2708,7 +2708,7 @@ struct llama_model_inkling2 : public llama_model_base {
+     struct graph : public llm_graph_context {
+         graph(const llm_graph_params & params);
+         ggml_tensor * mix(const std::vector<ggml_tensor *> & blocks, ggml_tensor * cur, ggml_tensor * query);
+-        ggml_tensor * clip(ggml_tensor * cur, ggml_tensor * scale, float threshold);
++        ggml_tensor * clip(ggml_tensor * cur, ggml_tensor * scale, float threshold, ggml_tensor * factor = nullptr);
+         ggml_tensor * mm(ggml_tensor * w, ggml_tensor * x); // for the weights that can be in nf_mats
+         ggml_tensor * build_nf_output(ggml_tensor * cur);
+         ggml_tensor * convolve(
+diff --git a/tests/test-backend-ops.cpp b/tests/test-backend-ops.cpp
+index c586a6b..a65ac04 100644
+--- a/tests/test-backend-ops.cpp
++++ b/tests/test-backend-ops.cpp
+@@ -11400,10 +11400,10 @@ struct test_internal_saxpy : public test_case {
+ 
+ // the internal ops of inkling2
+ struct test_inkling2 : public test_case {
+-    const std::string name; // mix, situ, conv or gate
++    const std::string name; // mix, situ, conv, gate, bias or clip
+     const int64_t n;
+     const int64_t n_tokens;
+-    const int     k; // mix: states, situ: experts, conv: taps
++    const int     k; // mix: states, situ: experts, conv: taps, bias and clip: heads, clip: flags in n_q
+     const int     n_q;
+ 
+     std::string op_desc(ggml_tensor * t) override {
+@@ -11436,11 +11436,26 @@ struct test_inkling2 : public test_case {
+         } else if (name == "conv") {
+             args = { f32(n, n_tokens), f32(k - 1, n), f32(k, n) };
+             params[0] = 0.5f;
++        } else if (name == "bias") {
++            args = { f32(16, n - 1), f32(16, k, n_tokens), f32(k, n_tokens) };
++            ne = { n, k, n_tokens };
++        } else if (name == "clip") {
++            args = { f32(n, k, n_tokens) };
++            if (n_q & 1) {
++                args.push_back(f32(n, k));
++            }
++            if (n_q & 2) {
++                args.push_back(f32(1, 1, n_tokens));
++            }
++            ne = { n, k, n_tokens };
++            params[0] = n == 128 ? 4.0f : 2.0f; // clips some of the rows
++            params[1] = n_q;
+         } else {
+             args = { f32(n, n_tokens), f32(n, n_tokens), f32(n, n_tokens), f32(n, n_tokens) };
+         }
+         static const std::map<std::string, const char *> ids = {
+             { "mix", "ggml_inkling2_mix" }, { "situ", "ggml_inkling2_situ" }, { "conv", "ggml_inkling2_conv" }, { "gate", "ggml_inkling2_gate" },
++            { "bias", "ggml_inkling2_bias" }, { "clip", "ggml_inkling2_clip" },
+         };
+         ggml_tensor * out = ggml_custom_4d(ctx, GGML_TYPE_F32, ne[0], ne[1], ne[2], 1, args.data(), args.size(), nullptr, GGML_N_TASKS_MAX, const_cast<char *>(ids.at(name)));
+         memcpy(&out->op_params[GGML_INTERNAL_OP_PARAMS], params, sizeof(params));
+@@ -13909,6 +13924,12 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
+         test_cases.emplace_back(new test_inkling2("conv", 100, n_tokens, 3));
+         test_cases.emplace_back(new test_inkling2("gate", 2304, n_tokens));
+         test_cases.emplace_back(new test_inkling2("gate", 100, n_tokens));
++        test_cases.emplace_back(new test_inkling2("bias", 1025, n_tokens, 24));
++        test_cases.emplace_back(new test_inkling2("bias", 100, n_tokens, 3));
++        for (int flags = 0; flags < 4; ++flags) {
++            test_cases.emplace_back(new test_inkling2("clip", 128, n_tokens, 24, flags));
++            test_cases.emplace_back(new test_inkling2("clip", 16, n_tokens, 24, flags));
++        }
+         for (int bits : { 3, 4, 5 }) {
+             test_cases.emplace_back(new test_inkling2_nf(1024, n_tokens, 2304, bits));
+             test_cases.emplace_back(new test_inkling2_nf(2304, n_tokens, 3072, bits));

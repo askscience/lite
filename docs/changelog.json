@@ -4,6 +4,22 @@
   "name": {
    "en": "Chat"
   },
+  "version": "0.3.4",
+  "date": "2026-12-29",
+  "changes": {
+   "en": [
+    "Neutrino 2, the new local model of Settings > Assistant, starts when you write to it and stops when it is not used."
+   ],
+   "it": [
+    "Neutrino 2, il nuovo modello locale di Impostazioni > Assistente, si avvia quando gli scrivi e si ferma quando non serve."
+   ]
+  }
+ },
+ {
+  "package": "lite-chat",
+  "name": {
+   "en": "Chat"
+  },
   "version": "0.3.3",
   "date": "2026-12-29",
   "changes": {
@@ -12,6 +28,23 @@
    ],
    "it": [
     "I modelli su questo computer rispondono molto prima quando una chat usa più app: non rileggono più tutta la conversazione ogni volta che se ne apre una."
+   ]
+  }
+ },
+ {
+  "package": "lite-settings",
+  "name": {
+   "en": "Settings",
+   "it": "Impostazioni"
+  },
+  "version": "0.4.4",
+  "date": "2026-12-29",
+  "changes": {
+   "en": [
+    "Assistant: Neutrino 2 is a second local model beside Qwen4, for graphics cards with 8 GB of their own. It downloads by itself; one of the two runs at a time."
+   ],
+   "it": [
+    "Assistente: Neutrino 2 è un secondo modello locale accanto a Qwen4, per schede grafiche con 8 GB di memoria propria. Si scarica da solo; dei due ne gira uno alla volta."
    ]
   }
  },

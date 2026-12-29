@@ -576,6 +576,8 @@
   "settings.music.quality.q4": "Compact (aanbevolen)",
   "settings.music.quality.q8": "Studio",
   "lite.settings.download.heavy": "Lokale modellen zijn te zwaar voor deze computer: een antwoord kan vele minuten duren of niet in het geheugen passen. Je kunt het toch proberen.",
+  "lite.settings.ai.license": "Licentie",
+  "lite.settings.ai.neutrinoLicense": "Gratis voor persoonlijk gebruik; grotere organisaties hebben een betaalde licentie nodig.",
   "lite.settings.ai.quality": "Kwaliteit",
   "lite.settings.download.noDisk": "Niet genoeg schijfruimte",
   "lite.settings.download.from": "Van {hosts}, gecontroleerd met SHA-256",

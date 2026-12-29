@@ -56,6 +56,15 @@ pub enum After {
     VaeTile,
     /// The local model, made into what its engine reads.
     Convert(crate::strata_install::Convert),
+    /// The same for Neutrino's.
+    Neutrino(crate::neutrino::install::Convert),
+}
+
+impl After {
+    /// It writes the file again beside it.
+    fn converts(&self) -> bool {
+        matches!(self, After::Convert(_) | After::Neutrino(_))
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -67,6 +76,8 @@ pub struct Item {
     /// The SHA-256 after [`After::VaeTile`].
     pub also: String,
     pub after: After,
+    /// What to have in its place when it is gone from the network, or is another file.
+    pub instead: Vec<Item>,
     pub ready: bool,
 }
 
@@ -327,7 +338,13 @@ mod work {
                 j.phase = Phase::Download;
                 j.clone()
             };
-            let end = self.work(&job, patience);
+            let mut job = job;
+            let end = loop {
+                let end = self.work(&job, patience);
+                if !matches!(end, Err((Failure::Gone | Failure::Checksum, _))) || !self.instead(&mut job) {
+                    break end;
+                }
+            };
             let order = self.order.swap(GO, Ordering::SeqCst);
             if order == CANCEL {
                 if let Ok(mut v) = self.jobs.lock() {
@@ -352,13 +369,28 @@ mod work {
             true
         }
 
+        /// Puts what there is in place of the file that could not be had; false: nothing.
+        fn instead(&self, job: &mut Job) -> bool {
+            let Some(now) = self.jobs().into_iter().find(|j| j.id == job.id) else { return false };
+            *job = now;
+            let Some(n) = job.items.iter().position(|i| !i.ready) else { return false };
+            let other = std::mem::take(&mut job.items[n].instead);
+            if other.is_empty() {
+                return false;
+            }
+            let _ = fs::remove_file(fetch::part_of(&job.items[n].want.to));
+            job.items.splice(n..=n, other);
+            self.change(&job.id, |j| j.items.clone_from(&job.items));
+            true
+        }
+
         fn work(&self, job: &Job, patience: Patience) -> Result<(), Fail> {
             let client = fetch::client()?;
             let stop = || self.order.load(Ordering::SeqCst) != GO;
             // The whole of it must fit, not each file alone.
             let missing: u64 = job.items.iter().filter(|i| !i.ready).map(|i| i.want.size.saturating_sub(fetch::have(&i.want))).sum();
             // A conversion writes its file again.
-            let missing = missing + job.items.iter().filter(|i| !i.ready && matches!(i.after, After::Convert(_))).map(|i| i.want.size).sum::<u64>();
+            let missing = missing + job.items.iter().filter(|i| !i.ready && i.after.converts()).map(|i| i.want.size).sum::<u64>();
             if let Some(i) = job.items.iter().find(|i| !i.ready) {
                 fetch::room_for(&i.want.to, missing)?;
             }
@@ -399,7 +431,7 @@ mod work {
                         install(&item.want.to, p, &stop)?;
                         let _ = fs::remove_file(&item.want.to);
                     }
-                    After::Convert(c) => {
+                    After::Convert(_) | After::Neutrino(_) => {
                         let mut step = |s: &str| {
                             self.change(&job.id, |j| {
                                 j.phase = Phase::Convert;
@@ -408,7 +440,12 @@ mod work {
                                 j.speed = 0;
                             })
                         };
-                        c.run(&item.want.to, &mut step, &stop).map_err(|e| (if stop() { Failure::Stopped } else { Failure::Engine }, e))?;
+                        let made = match &item.after {
+                            After::Neutrino(c) => c.run(&item.want.to, &mut step, &stop),
+                            After::Convert(c) => c.run(&item.want.to, &mut step, &stop),
+                            _ => Ok(()),
+                        };
+                        made.map_err(|e| (if stop() { Failure::Stopped } else { Failure::Engine }, e))?;
                     }
                 }
                 self.change(&job.id, |j| {
@@ -419,7 +456,9 @@ mod work {
                 });
             }
             if job.chat {
-                crate::strata_install::done().map_err(|e| (Failure::Engine, e))?;
+                let neutrino = job.id.split('/').next() == Some(crate::neutrino::install::FAMILY);
+                let done = if neutrino { crate::neutrino::install::done() } else { crate::strata_install::done() };
+                done.map_err(|e| (Failure::Engine, e))?;
             }
             Ok(())
         }
@@ -459,8 +498,12 @@ mod work {
     fn forget(j: &Job, others: &[Job]) {
         for i in j.items.iter().filter(|i| !others.iter().any(|o| o.items.iter().any(|x| x.want.to == i.want.to))) {
             let _ = fs::remove_file(fetch::part_of(&i.want.to));
-            if let After::Convert(c) = &i.after {
-                c.undo();
+            match &i.after {
+                After::Convert(c) => c.undo(),
+                After::Neutrino(c) => c.undo(),
+                _ => {}
+            }
+            if i.after.converts() {
                 let _ = fs::remove_file(&i.want.to);
             }
             if i.ready {
@@ -688,6 +731,62 @@ mod work {
             assert!(only(&board).active());
             board.take(Ask::Cancel("m".into()));
             assert!(board.jobs().is_empty() && !to.exists());
+        }
+
+        #[test]
+        fn a_file_that_is_gone_or_another_is_replaced() {
+            let (a, x, y) = (vec![1u8; 9_000], vec![2u8; 5_000], vec![3u8; 7_000]);
+            for gone in [true, false] {
+                // Gone, or not the promised bytes.
+                let s = Files::start(vec![("/a", vec![9u8; 9_000]), ("/x", x.clone()), ("/y", y.clone())]);
+                if gone {
+                    s.deny("/a");
+                }
+                let dir = tempfile::tempdir().unwrap();
+                let to = |n: &str| dir.path().join(n);
+                let first = Item { instead: vec![item(&s, "/x", &x, to("x")), item(&s, "/y", &y, to("y"))], ..item(&s, "/a", &a, to("a")) };
+                let board = Board::default();
+                board.take(Ask::Add(Box::new(Job { id: "m".into(), items: vec![first], ..Job::default() })));
+                assert!(board.step(FAST));
+                let j = only(&board);
+                assert_eq!((j.state, j.items.len(), j.total(), j.done), (State::Done, 2, 12_000, 12_000));
+                assert!(!to("a").exists() && !fetch::part_of(&to("a")).exists());
+                assert_eq!((fs::read(to("x")).unwrap(), fs::read(to("y")).unwrap()), (x.clone(), y.clone()));
+            }
+            // No connection: the same file is asked again later.
+            let dir = tempfile::tempdir().unwrap();
+            let s = Files::start(vec![("/x", x.clone())]);
+            let mut first = Item { instead: vec![item(&s, "/x", &x, dir.path().join("x"))], ..item(&s, "/a", &a, dir.path().join("a")) };
+            first.want.url = "http://127.0.0.1:1/a".into();
+            let board = Board::default();
+            board.take(Ask::Add(Box::new(Job { id: "m".into(), items: vec![first], ..Job::default() })));
+            assert!(board.step(FAST));
+            let j = only(&board);
+            assert_eq!((j.failure, j.items.len(), j.items[0].instead.len()), (Some(Failure::Network), 1, 1));
+        }
+
+        /// Neutrino as Settings installs it, its ready file gone from the network: the real
+        /// engine, the real weights, converted. `LITE_NEUTRINO_DATA` and `XDG_CONFIG_HOME` say
+        /// where, so that nothing of the user's is touched.
+        #[test]
+        #[ignore = "downloads up to 5 GB"]
+        fn neutrino_without_the_ready_file() {
+            use crate::neutrino::{install, Ctx};
+            assert!(std::env::var_os("LITE_NEUTRINO_DATA").is_some() && std::env::var_os("XDG_CONFIG_HOME").is_some());
+            let mut job = install::job();
+            let last = job.items.last_mut().unwrap();
+            last.want.url = last.want.url.replace("packed.gguf", "gone.gguf");
+            last.copies.clear();
+            let board = Board::default();
+            board.take(Ask::Add(Box::new(job)));
+            assert!(board.step(Patience::default()));
+            let j = only(&board);
+            assert_eq!((j.state, j.failure, j.detail.as_str()), (State::Done, None, ""));
+            let ctx = Ctx::from_env();
+            assert!(ctx.engine().is_some() && ctx.model().is_some());
+            let left: Vec<_> = fs::read_dir(&ctx.data).unwrap().flatten().map(|e| e.file_name()).collect();
+            assert_eq!(left.len(), 2, "{left:?}");
+            assert_eq!(crate::config::Config::load().openai_model, crate::neutrino::MODEL_NAME);
         }
 
         #[test]

@@ -576,6 +576,8 @@
   "settings.music.quality.q4": "Συμπαγής (συνιστάται)",
   "settings.music.quality.q8": "Studio",
   "lite.settings.download.heavy": "Τα τοπικά μοντέλα είναι πολύ βαριά για αυτόν τον υπολογιστή: μια απάντηση μπορεί να πάρει πολλά λεπτά ή να μη χωρά στη μνήμη. Μπορείτε να δοκιμάσετε ούτως ή άλλως.",
+  "lite.settings.ai.license": "Άδεια χρήσης",
+  "lite.settings.ai.neutrinoLicense": "Δωρεάν για προσωπική χρήση· οι μεγαλύτεροι οργανισμοί χρειάζονται άδεια επί πληρωμή.",
   "lite.settings.ai.quality": "Ποιότητα",
   "lite.settings.download.noDisk": "Δεν υπάρχει αρκετός χώρος στον δίσκο",
   "lite.settings.download.from": "Από {hosts}, έλεγχος με SHA-256",

@@ -62,7 +62,7 @@ hardware class (lite-hw, `LITE_HW_TIER` overrides it):
 |---|---|
 | Minimal (the netbook) | online services and other endpoints only; the hint says so |
 | Mid, Strong | also Ollama and the local servers |
-| Graphics card | also the local model card (Strata) |
+| Graphics card | also the local model card (Strata, Neutrino) |
 
 A provider already chosen stays shown whatever the class. Switching never
 loses a key: an endpoint with a key that is not a saved setup is saved as one
@@ -255,6 +255,37 @@ LiteAura's hardware reasons when it cannot run (VRAM, RAM, disk).
   downloads' process does it all (`lite_ai::strata_install`), so Settings can be
   closed, and at the end the chat uses the model. Lite never installs it by
   itself, and the installer does not offer it.
+
+### Neutrino 2
+
+The same card offers a second model where a graphics card has 8 GB of its own:
+Fermion's Neutrino-2 (`lite_ai::neutrino`). It is a mixture of experts small
+enough to stay whole in that memory, 5.2 GB against Qwen4's 35. With both on offer
+the card has a Model select; starting one stops the other, since each wants the
+whole card.
+
+- **The engine** is llama.cpp with the patches of
+  [neutrino2-vulkan](https://github.com/danslo/neutrino2-vulkan) (MIT), one archive
+  for every distribution ([packaging/neutrino](../packaging/neutrino/README.md)).
+  It needs a Vulkan driver, nothing of ROCm. Tried on a Radeon Pro 5500M only;
+  other makers' cards get a line that says so.
+- **The model** is not Lite's to give: it comes from Hugging Face, at a fixed
+  revision, checked with SHA-256. First the file somebody has already converted
+  (`hirokidesuyo/Neutrino-2-GGUF`). When that is gone, or is another file, Fermion's
+  own weights (4.8 GB) are downloaded and converted on this computer, in Rust
+  (`neutrino/convert.rs`, half a minute, 10 GB free meanwhile), and the result is
+  checked too. No connection is not "gone": the first file is tried again.
+- **The licence** is Fermion's: free for personal use, paid for larger
+  organisations. The card says so, links to it and carries the line it asks for,
+  "Powered by Neutrino, Fermion Research".
+- **The server** is on port 8093, with a context of 32K, prompts read 256 tokens at
+  a time and checkpoints 256 tokens apart (the thoughts of a turn leave the next
+  prompt, and it resumes from the last one before them). After the idle time it
+  frees the memory and loads again with the next question, in about 4 seconds.
+  On the 5500M it writes 27-33 tokens a second and reads 145-240.
+- `LITE_NEUTRINO_DIR` and `LITE_NEUTRINO_DATA` point to another engine and folder;
+  `the_real_server` and `the_real_weights` are the ignored tests that use them and
+  the real files.
 
 ## Voice
 

@@ -576,6 +576,8 @@
   "settings.music.quality.q4": "Kompakt (ajánlott)",
   "settings.music.quality.q8": "Stúdió",
   "lite.settings.download.heavy": "A helyi modellek túl nehezek ennek a számítógépnek: egy válasz sok percig tarthat, vagy nem fér el a memóriában. Azért kipróbálhatod.",
+  "lite.settings.ai.license": "Licenc",
+  "lite.settings.ai.neutrinoLicense": "Személyes használatra ingyenes; a nagyobb szervezeteknek fizetős licencre van szükségük.",
   "lite.settings.ai.quality": "Minőség",
   "lite.settings.download.noDisk": "Nincs elég hely a lemezen",
   "lite.settings.download.from": "Forrás: {hosts}, SHA-256-tal ellenőrizve",

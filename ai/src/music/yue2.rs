@@ -118,7 +118,7 @@ pub fn job(p: &MusicProfile, model: &str) -> Option<Job> {
                 copies: here.models.iter().map(|d| d.join("yue2").join(&name)).filter(|c| c.is_file()).collect(),
                 also: if vae { VAE_TILED.into() } else { String::new() },
                 after: if vae { After::VaeTile } else { After::Keep },
-                ready: false,
+                ..Item::default()
             });
         }
     }

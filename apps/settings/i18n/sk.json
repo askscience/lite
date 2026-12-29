@@ -576,6 +576,8 @@
   "settings.music.quality.q4": "Kompaktná (odporúčaná)",
   "settings.music.quality.q8": "Štúdiová",
   "lite.settings.download.heavy": "Miestne modely sú pre tento počítač príliš náročné: odpoveď môže trvať veľa minút alebo sa nezmestí do pamäte. Napriek tomu to môžete skúsiť.",
+  "lite.settings.ai.license": "Licencia",
+  "lite.settings.ai.neutrinoLicense": "Na osobné použitie zadarmo; väčšie organizácie potrebujú platenú licenciu.",
   "lite.settings.ai.quality": "Kvalita",
   "lite.settings.download.noDisk": "Na disku nie je dosť miesta",
   "lite.settings.download.from": "Z {hosts}, overené pomocou SHA-256",

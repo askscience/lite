@@ -5,9 +5,17 @@ of each package (`apps/<app>/store/changes.json`); the same list is on <https://
 
 ## 29 December 2026
 
+### Chat 0.3.4
+
+- Neutrino 2, the new local model of Settings > Assistant, starts when you write to it and stops when it is not used.
+
 ### Chat 0.3.3
 
 - Models on this computer answer much sooner when a chat uses several apps: they no longer read the whole conversation again each time one is opened.
+
+### Settings 0.4.4
+
+- Assistant: Neutrino 2 is a second local model beside Qwen4, for graphics cards with 8 GB of their own. It downloads by itself; one of the two runs at a time.
 
 ## 28 December 2026
 

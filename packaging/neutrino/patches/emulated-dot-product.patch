@@ -1,0 +1,69 @@
+diff --git a/ggml/src/ggml-vulkan/ggml-vulkan-types.h b/ggml/src/ggml-vulkan/ggml-vulkan-types.h
+index 3faea7b..eb2c588 100644
+--- a/ggml/src/ggml-vulkan/ggml-vulkan-types.h
++++ b/ggml/src/ggml-vulkan/ggml-vulkan-types.h
+@@ -792,6 +792,7 @@ struct vk_device_struct {
+     bool shader_64b_indexing;
+ 
+     bool integer_dot_product;
++    bool integer_dot_supported; // also if the driver emulates it, for the ops that have no other shader
+     // Which 4x8 bit packed integer dot products are accelerated
+     bool integer_dot_signed {};
+     bool integer_dot_mixed {};
+diff --git a/ggml/src/ggml-vulkan/ggml-vulkan.cpp b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
+index d022295..a8623f2 100644
+--- a/ggml/src/ggml-vulkan/ggml-vulkan.cpp
++++ b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
+@@ -4558,7 +4558,7 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
+     const uint32_t rot_wg       = large_groups && device->vendor_id == VK_VENDOR_ID_AMD ? 768 : 256;
+ 
+ #if defined(GGML_VULKAN_INTEGER_DOT_GLSLC_SUPPORT)
+-    if (device->integer_dot_product && device->shader_int16 && device->shader_int64) {
++    if (device->integer_dot_supported && device->shader_int16 && device->shader_int64) {
+         // For one vector the threads mostly wait for the matrix data, so the tiles of a row are read in parallel
+         const bool     tb_can_split = device->subgroup_require_full_support && device->subgroup_size <= 64;
+         const uint32_t tb_rows      = 64;
+@@ -4603,7 +4603,7 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
+     ggml_vk_create_pipeline(device, device->pipeline_inkling2_unsort, "inkling2_unsort", inkling2_unsort_len, inkling2_unsort_data, "main", 6, sizeof(vk_op_inkling2_push_constants), {256, 1, 1}, {}, 1, true);
+ 
+ #if defined(GGML_VULKAN_INTEGER_DOT_GLSLC_SUPPORT)
+-    if (device->integer_dot_product) {
++    if (device->integer_dot_supported) {
+         ggml_vk_create_pipeline(device, device->pipeline_inkling2_rot[0], "inkling2_rot", mul_mat_id_tb_rot_len, mul_mat_id_tb_rot_data, "main", 5, sizeof(vk_op_mul_mat_id_tb_rot_push_constants), {1, 1, 1}, {2304, 9, 128, 18, rot_wg}, 1, true);
+         ggml_vk_create_pipeline(device, device->pipeline_inkling2_rot[1], "inkling2_rot", mul_mat_id_tb_rot_len, mul_mat_id_tb_rot_data, "main", 5, sizeof(vk_op_mul_mat_id_tb_rot_push_constants), {1, 1, 1}, {3072, 3, 128, 24, rot_wg}, 1, true);
+ 
+@@ -5237,6 +5237,7 @@ vk_device ggml_vk_get_device(size_t idx) {
+         device->integer_dot_signed = shader_integer_dot_product_props.integerDotProduct4x8BitPackedSignedAccelerated;
+         device->integer_dot_mixed = shader_integer_dot_product_props.integerDotProduct4x8BitPackedMixedSignednessAccelerated;
+         device->integer_dot_unsigned = shader_integer_dot_product_props.integerDotProduct4x8BitPackedUnsignedAccelerated;
++        device->integer_dot_supported = device->integer_dot_product;
+         device->integer_dot_product = device->integer_dot_product && (device->integer_dot_signed || device->integer_dot_mixed);
+ 
+         device->min_imported_host_pointer_alignment = external_memory_host_props.minImportedHostPointerAlignment;
+@@ -5397,7 +5398,7 @@ vk_device ggml_vk_get_device(size_t idx) {
+ 
+         VkPhysicalDeviceShaderIntegerDotProductFeaturesKHR shader_integer_dot_product_features {};
+         shader_integer_dot_product_features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_INTEGER_DOT_PRODUCT_FEATURES_KHR;
+-        if (device->integer_dot_product) {
++        if (device->integer_dot_supported) {
+             last_struct->pNext = (VkBaseOutStructure *)&shader_integer_dot_product_features;
+             last_struct = (VkBaseOutStructure *)&shader_integer_dot_product_features;
+             device_extensions.push_back("VK_KHR_shader_integer_dot_product");
+@@ -5464,6 +5465,8 @@ vk_device ggml_vk_get_device(size_t idx) {
+ 
+         vkGetPhysicalDeviceFeatures2(device->physical_device, &device_features2);
+ 
++        device->integer_dot_supported = device->integer_dot_supported && shader_integer_dot_product_features.shaderIntegerDotProduct;
++
+         device->device_fault = device->device_fault && fault_features.deviceFault;
+ 
+         device->has_internally_synchronized_queues = internally_synchronized_queues_features.internallySynchronizedQueues;
+@@ -18641,7 +18644,7 @@ static bool ggml_backend_vk_device_supports_op(ggml_backend_dev_t dev, const ggm
+             return ggml_vk_inkling2_op_supported(device, op);
+         case GGML_OP_MUL_MAT_ID_TB:
+             {
+-                if (!device->integer_dot_product || !device->pipeline_mul_mat_id_tb[0]) {
++                if (!device->pipeline_mul_mat_id_tb[0]) {
+                     return false;
+                 }
+                 for (int i = 0; i < 8; ++i) {

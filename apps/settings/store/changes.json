@@ -1,6 +1,18 @@
 {
   "releases": [
     {
+      "version": "0.4.4",
+      "date": "2026-12-29",
+      "changes": {
+        "en": [
+          "Assistant: Neutrino 2 is a second local model beside Qwen4, for graphics cards with 8 GB of their own. It downloads by itself; one of the two runs at a time."
+        ],
+        "it": [
+          "Assistente: Neutrino 2 è un secondo modello locale accanto a Qwen4, per schede grafiche con 8 GB di memoria propria. Si scarica da solo; dei due ne gira uno alla volta."
+        ]
+      }
+    },
+    {
       "version": "0.4.3",
       "date": "2026-12-28",
       "changes": {

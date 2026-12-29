@@ -1,0 +1,56 @@
+diff --git a/ggml/src/ggml-vulkan/ggml-vulkan.cpp b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
+index 67bb0ed..7b78aeb 100644
+--- a/ggml/src/ggml-vulkan/ggml-vulkan.cpp
++++ b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
+@@ -4556,7 +4556,7 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
+ 
+ #if defined(GGML_VULKAN_INTEGER_DOT_GLSLC_SUPPORT)
+     if (device->integer_dot_product) {
+-        // For one vector the threads mostly wait for the matrix data, so two halves of a row are read in parallel
++        // For one vector the threads mostly wait for the matrix data, so the tiles of a row are read in parallel
+         const bool     tb_can_split = device->subgroup_require_full_support && device->subgroup_size <= 64;
+         const uint32_t tb_rows      = 64;
+         for (uint32_t i = 0; i < 3; ++i) {
+@@ -5204,8 +5204,8 @@ vk_device ggml_vk_get_device(size_t idx) {
+         device->subgroup_vote = (vk11_props.subgroupSupportedStages & vk::ShaderStageFlagBits::eCompute) &&
+                                 (vk11_props.subgroupSupportedOperations & vk::SubgroupFeatureFlagBits::eVote);
+ 
+-        // Submit at least every 100 nodes, in case there are workloads without as much matmul.
+-        device->max_nodes_per_submit = 100;
++        // Submit at least every 800 nodes, in case there are workloads without as much matmul. The first submissions are smaller.
++        device->max_nodes_per_submit = 800;
+         const char* GGML_VK_MAX_NODES_PER_SUBMIT = getenv("GGML_VK_MAX_NODES_PER_SUBMIT");
+         if (GGML_VK_MAX_NODES_PER_SUBMIT != nullptr) {
+             uint32_t max_nodes_per_submit = std::stoul(GGML_VK_MAX_NODES_PER_SUBMIT);
+@@ -16803,11 +16803,13 @@ static ggml_status ggml_backend_vk_graph_compute(ggml_backend_t backend, ggml_cg
+     // Submit after enough work has accumulated, to overlap CPU cmdbuffer generation with GPU execution.
+     // Estimate the amount of compute work using flops, and submit every 200 GFLOP
+     // (and scaled down based on total graph flops, so smaller models submit earlier).
+-    // Also submit at least every 100 nodes, in case there are workloads without heavy compute.
++    // Also submit after a number of nodes, in case there are workloads without heavy compute.
+     uint32_t submitted_nodes = 0;
+     uint32_t submit_count = 0;
+     uint64_t batch_flops = 0;
+     uint64_t total_flops = 0;
++    // Start small, so that the GPU does not wait long for its first work. Then grow, because it idles between two submissions
++    uint32_t nodes_per_submit = std::min(25u, ctx->device->max_nodes_per_submit);
+     uint64_t flops_cap = 200'000'000'000ULL;
+ 
+     // On weaker AMD GPUs larger submissions can hit a driver timeout, submit more often to avoid this
+@@ -16850,6 +16852,7 @@ static ggml_status ggml_backend_vk_graph_compute(ggml_backend_t backend, ggml_cg
+             flops_per_submit *= 2;
+         }
+         submit_count++;
++        nodes_per_submit = std::min(2*nodes_per_submit, ctx->device->max_nodes_per_submit);
+     };
+ 
+     for (int i = 0; i < cgraph->n_nodes; i++) {
+@@ -17134,7 +17137,7 @@ static ggml_status ggml_backend_vk_graph_compute(ggml_backend_t backend, ggml_cg
+ 
+         // Signal the almost_ready fence when the graph is mostly complete (< 20% remaining)
+         bool almost_ready = (cgraph->n_nodes - i) < cgraph->n_nodes / 5;
+-        bool submit = (submitted_nodes >= ctx->device->max_nodes_per_submit) ||
++        bool submit = (submitted_nodes >= nodes_per_submit) ||
+                       (flops_per_submit != 0 && batch_flops >= flops_per_submit) ||
+                       (i + ctx->num_additional_fused_ops >= last_node) ||
+                       (almost_ready && !ctx->almost_ready_fence_pending);

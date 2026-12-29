@@ -3755,7 +3755,7 @@ dependencies = [
 
 [[package]]
 name = "lite-chat"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "chrono",
  "image 0.24.9",
@@ -4584,7 +4584,7 @@ dependencies = [
 
 [[package]]
 name = "lite-settings"
-version = "0.4.3"
+version = "0.4.4"
 dependencies = [
  "libc",
  "lite-ai",

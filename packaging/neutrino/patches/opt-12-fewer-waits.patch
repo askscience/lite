@@ -1,0 +1,532 @@
+diff --git a/ggml/src/ggml-alloc.c b/ggml/src/ggml-alloc.c
+index 90082d8..48fa7c1 100644
+--- a/ggml/src/ggml-alloc.c
++++ b/ggml/src/ggml-alloc.c
+@@ -713,7 +713,51 @@ static int get_node_buffer_id(const int * node_buffer_ids, int i) {
+     return node_buffer_ids ? node_buffer_ids[i] : 0;
+ }
+ 
++// GPU backends run nodes that do not depend on each other at the same time. Memory that is reused right away makes them
++// wait, so freed tensors keep their memory for this many nodes, except in host buffers
++#define GGML_GALLOCR_FREE_DELAY  8
++#define GGML_GALLOCR_MAX_DELAYED 4096
++
++struct delayed_free {
++    struct ggml_tensor * node;
++    int i; // node after which it was freed
++};
++
++struct delayed_free_queue {
++    struct delayed_free items[GGML_GALLOCR_MAX_DELAYED];
++    int begin;
++    int end;
++};
++
++static void ggml_gallocr_free_node_later(ggml_gallocr_t galloc, struct delayed_free_queue * queue, struct ggml_tensor * node, int i) {
++    struct hash_node * hn = ggml_gallocr_hash_get(galloc, node);
++    if (ggml_backend_buft_is_host(galloc->bufts[hn->buffer_id])) {
++        ggml_gallocr_free_node(galloc, node);
++        return;
++    }
++    hn->allocated = false; // not reused in place either
++    queue->items[queue->end++ % GGML_GALLOCR_MAX_DELAYED] = (struct delayed_free) { node, i };
++}
++
++static void ggml_gallocr_free_delayed(ggml_gallocr_t galloc, struct delayed_free_queue * queue, int i) {
++    while (queue->begin < queue->end) {
++        const struct delayed_free * item = &queue->items[queue->begin % GGML_GALLOCR_MAX_DELAYED];
++        // leave room for the parents of a node and their view sources
++        const bool full = queue->end - queue->begin > GGML_GALLOCR_MAX_DELAYED - 2*GGML_MAX_SRC;
++        if (item->i + GGML_GALLOCR_FREE_DELAY >= i && !full) {
++            break;
++        }
++        ggml_gallocr_free_node(galloc, item->node);
++        queue->begin++;
++    }
++}
++
+ static void ggml_gallocr_alloc_graph_impl(ggml_gallocr_t galloc, struct ggml_cgraph * graph, const int * node_buffer_ids, const int * leaf_buffer_ids) {
++    struct delayed_free_queue * queue = malloc(sizeof(struct delayed_free_queue));
++    GGML_ASSERT(queue != NULL);
++    queue->begin = 0;
++    queue->end   = 0;
++
+     // clear hash tables
+     ggml_hash_set_reset(&galloc->hash_set);
+     memset(galloc->hash_values, 0, sizeof(struct hash_node) * galloc->hash_set.size);
+@@ -763,6 +807,8 @@ static void ggml_gallocr_alloc_graph_impl(ggml_gallocr_t galloc, struct ggml_cgr
+         struct ggml_tensor * node = graph->nodes[i];
+         int buffer_id = get_node_buffer_id(node_buffer_ids, i);
+ 
++        ggml_gallocr_free_delayed(galloc, queue, i);
++
+         // allocate parents (only leafs need to be allocated at this point)
+         for (int j = 0; j < GGML_MAX_SRC; j++) {
+             struct ggml_tensor * parent = node->src[j];
+@@ -808,16 +854,17 @@ static void ggml_gallocr_alloc_graph_impl(ggml_gallocr_t galloc, struct ggml_cgr
+                     AT_PRINTF("view_src %s: %d children, %d views\n",
+                         view_src->name, view_src_hn->n_children, view_src_hn->n_views);
+                     if (view_src_hn->n_views == 0 && view_src_hn->n_children == 0 && view_src_hn->allocated) {
+-                        ggml_gallocr_free_node(galloc, view_src);
++                        ggml_gallocr_free_node_later(galloc, queue, view_src, i);
+                     }
+                 }
+                 else if (p_hn->allocated) {
+-                    ggml_gallocr_free_node(galloc, parent);
++                    ggml_gallocr_free_node_later(galloc, queue, parent, i);
+                 }
+             }
+             AT_PRINTF("\n");
+         }
+     }
++    free(queue);
+ }
+ 
+ static bool ggml_gallocr_reserve_n_impl(
+diff --git a/ggml/src/ggml-vulkan/ggml-vulkan-push-constants.h b/ggml/src/ggml-vulkan/ggml-vulkan-push-constants.h
+index 9f178d8..6afa725 100644
+--- a/ggml/src/ggml-vulkan/ggml-vulkan-push-constants.h
++++ b/ggml/src/ggml-vulkan/ggml-vulkan-push-constants.h
+@@ -316,6 +316,8 @@ struct vk_op_mul_mat_id_tb_rot_push_constants {
+     uint32_t b_stride_token;
+     uint32_t y_stride;
+     float    norm;
++    float    beta; // of the activation, see inkling2_situ.comp
++    float    lb;
+ };
+ 
+ struct vk_op_mul_mat_id_tb_push_constants {
+diff --git a/ggml/src/ggml-vulkan/ggml-vulkan-types.h b/ggml/src/ggml-vulkan/ggml-vulkan-types.h
+index 07bc8c0..3faea7b 100644
+--- a/ggml/src/ggml-vulkan/ggml-vulkan-types.h
++++ b/ggml/src/ggml-vulkan/ggml-vulkan-types.h
+@@ -1087,8 +1087,9 @@ struct vk_device_struct {
+     std::map<vk_xe_fa_pipeline_state, vk_pipeline> pipeline_xe_fa_prefill;
+     vk_pipeline pipeline_count_experts;
+     vk_pipeline pipeline_mul_mat_id_tb_rot[3]; // for 576, 1152 and 2304 columns
++    vk_pipeline pipeline_mul_mat_id_tb_rot_situ; // with the activation before it
+     vk_pipeline pipeline_mul_mat_id_tb[3]; // like _rot
+-    vk_pipeline pipeline_inkling2_mix[8]; // by number of states
++    vk_pipeline pipeline_inkling2_mix[8][2]; // by number of states, and for one or up to 4 queries
+     vk_pipeline pipeline_inkling2_situ;
+     vk_pipeline pipeline_inkling2_conv;
+     vk_pipeline pipeline_inkling2_gate;
+diff --git a/ggml/src/ggml-vulkan/ggml-vulkan.cpp b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
+index 545f92d..d022295 100644
+--- a/ggml/src/ggml-vulkan/ggml-vulkan.cpp
++++ b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
+@@ -4565,8 +4565,9 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
+         // on AMD GPUs, two subgroups share a tile
+         const uint32_t tb_sub       = tb_can_split && large_groups && device->vendor_id == VK_VENDOR_ID_AMD ? 2 : 1;
+         const uint32_t sign_table   = device->driver_id == vk::DriverId::eAmdProprietary;
++        ggml_vk_create_pipeline(device, device->pipeline_mul_mat_id_tb_rot_situ, "mul_mat_id_tb_rot_situ", mul_mat_id_tb_rot_len, mul_mat_id_tb_rot_data, "main", 5, sizeof(vk_op_mul_mat_id_tb_rot_push_constants), {1, 1, 1}, {1152, 9, 576, 16, rot_wg, 1}, 1, true);
+         for (uint32_t i = 0; i < 3; ++i) {
+-            ggml_vk_create_pipeline(device, device->pipeline_mul_mat_id_tb_rot[i], "mul_mat_id_tb_rot", mul_mat_id_tb_rot_len, mul_mat_id_tb_rot_data, "main", 4, sizeof(vk_op_mul_mat_id_tb_rot_push_constants), {1, 1, 1}, {576u << i, 9, 576, 16, rot_wg}, 1, true);
++            ggml_vk_create_pipeline(device, device->pipeline_mul_mat_id_tb_rot[i], "mul_mat_id_tb_rot", mul_mat_id_tb_rot_len, mul_mat_id_tb_rot_data, "main", 5, sizeof(vk_op_mul_mat_id_tb_rot_push_constants), {1, 1, 1}, {576u << i, 9, 576, 16, rot_wg}, 1, true);
+ 
+             const uint32_t split = tb_can_split ? 1u << i : 1;
+             ggml_vk_create_pipeline(device, device->pipeline_mul_mat_id_tb[i], "mul_mat_id_tb", mul_mat_id_tb_len, mul_mat_id_tb_data, "main", 8, sizeof(vk_op_mul_mat_id_tb_push_constants), {tb_rows, 1, 1}, {split*tb_sub, 1, 0, split*tb_sub*tb_rows, 1, tb_sub, sign_table}, 1, true, split*tb_sub > 1, split*tb_sub > 1 ? device->subgroup_size : 0);
+@@ -4583,7 +4584,8 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
+         // many invocations with little work each, so that they do not wait for memory one value at a time
+         const uint32_t mix_size = large_groups ? 576 : 192;
+         for (uint32_t k = 1; k <= 8; ++k) {
+-            ggml_vk_create_pipeline(device, device->pipeline_inkling2_mix[k - 1], "inkling2_mix", inkling2_mix_len, inkling2_mix_data, "main", 11, sizeof(vk_op_inkling2_push_constants), {1, 1, 1}, {k, mix_size, 2304/4/mix_size}, 1, true);
++            ggml_vk_create_pipeline(device, device->pipeline_inkling2_mix[k - 1][0], "inkling2_mix_1", inkling2_mix_len, inkling2_mix_data, "main", 11, sizeof(vk_op_inkling2_push_constants), {1, 1, 1}, {k, mix_size, 2304/4/mix_size, 1}, 1, true);
++            ggml_vk_create_pipeline(device, device->pipeline_inkling2_mix[k - 1][1], "inkling2_mix", inkling2_mix_len, inkling2_mix_data, "main", 11, sizeof(vk_op_inkling2_push_constants), {1, 1, 1}, {k, mix_size, 2304/4/mix_size, 4}, 1, true);
+         }
+     }
+     ggml_vk_create_pipeline(device, device->pipeline_inkling2_situ, "inkling2_situ", inkling2_situ_len, inkling2_situ_data, "main", 3, sizeof(vk_op_inkling2_push_constants), {64, 8, 1}, {}, 1, true);
+@@ -4602,8 +4604,8 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
+ 
+ #if defined(GGML_VULKAN_INTEGER_DOT_GLSLC_SUPPORT)
+     if (device->integer_dot_product) {
+-        ggml_vk_create_pipeline(device, device->pipeline_inkling2_rot[0], "inkling2_rot", mul_mat_id_tb_rot_len, mul_mat_id_tb_rot_data, "main", 4, sizeof(vk_op_mul_mat_id_tb_rot_push_constants), {1, 1, 1}, {2304, 9, 128, 18, rot_wg}, 1, true);
+-        ggml_vk_create_pipeline(device, device->pipeline_inkling2_rot[1], "inkling2_rot", mul_mat_id_tb_rot_len, mul_mat_id_tb_rot_data, "main", 4, sizeof(vk_op_mul_mat_id_tb_rot_push_constants), {1, 1, 1}, {3072, 3, 128, 24, rot_wg}, 1, true);
++        ggml_vk_create_pipeline(device, device->pipeline_inkling2_rot[0], "inkling2_rot", mul_mat_id_tb_rot_len, mul_mat_id_tb_rot_data, "main", 5, sizeof(vk_op_mul_mat_id_tb_rot_push_constants), {1, 1, 1}, {2304, 9, 128, 18, rot_wg}, 1, true);
++        ggml_vk_create_pipeline(device, device->pipeline_inkling2_rot[1], "inkling2_rot", mul_mat_id_tb_rot_len, mul_mat_id_tb_rot_data, "main", 5, sizeof(vk_op_mul_mat_id_tb_rot_push_constants), {1, 1, 1}, {3072, 3, 128, 24, rot_wg}, 1, true);
+ 
+         const uint32_t nf_split = device->subgroup_require_full_support && device->subgroup_size <= 64 ? 4 : 1;
+         for (uint32_t i = 0; i < 3; ++i) {
+@@ -12516,7 +12518,7 @@ static bool ggml_vk_inkling2_op_supported(const vk_device & device, const ggml_t
+     const bool is_ctrl_down = strcmp(id, "ggml_inkling2_ctrl_down") == 0;
+     const bool is_ctrl_gate = strcmp(id, "ggml_inkling2_ctrl_gate") == 0;
+     if ((is_ctrl_down || is_ctrl_gate) && (!device->subgroup_arithmetic || op->src[0]->ne[0] % 64 != 0 || op->src[0]->ne[0] > 9*256 ||
+-                                          (is_ctrl_gate && op->src[2]->ne[0] % 64 != 0))) {
++                                          (is_ctrl_gate && (op->src[2]->ne[0] % 64 != 0 || op->src[2]->ne[0] > 128)))) {
+         return false;
+     }
+     const bool is_rot = strcmp(id, "ggml_inkling2_rot") == 0;
+@@ -12564,7 +12566,7 @@ static void ggml_vk_inkling2_op(ggml_backend_vk_context * ctx, vk_context& subct
+         const ggml_tensor * weight = f1 > 0.0f ? dst->src[k--] : nullptr;
+         auto state = [&](uint32_t i) { return buf(dst->src[1 + (i < k ? i : 0)]); };
+         const vk_op_inkling2_push_constants pc = { { n, n_tokens, (uint32_t) query->ne[1], weight != nullptr }, { f0, f1 } };
+-        vk_pipeline pipeline = ctx->device->pipeline_inkling2_mix[k - 1];
++        vk_pipeline pipeline = ctx->device->pipeline_inkling2_mix[k - 1][query->ne[1] > 1];
+         ggml_pipeline_request_descriptor_sets(ctx, pipeline, 1);
+         ggml_vk_dispatch_pipeline(ctx, subctx, pipeline,
+             { state(0), state(1), state(2), state(3), state(4), state(5), state(6), state(7), buf(query), buf(dst), buf(weight ? weight : query) }, pc, { n_tokens, 1, 1 });
+@@ -12587,11 +12589,11 @@ static void ggml_vk_inkling2_op(ggml_backend_vk_context * ctx, vk_context& subct
+     } else if (strcmp(id, "ggml_inkling2_rot") == 0) {
+         const ggml_tensor * x = dst->src[0];
+         const vk_op_mul_mat_id_tb_rot_push_constants pc = {
+-            1, 0, (uint32_t) x->ne[0], n, 1.0f/std::sqrt((float) (x->ne[0]/dst->src[2]->ne[0])),
++            1, 0, (uint32_t) x->ne[0], n, 1.0f/std::sqrt((float) (x->ne[0]/dst->src[2]->ne[0])), 0.0f, 0.0f,
+         };
+         vk_pipeline pipeline = ctx->device->pipeline_inkling2_rot[x->ne[0] == 2304 ? 0 : 1];
+         ggml_pipeline_request_descriptor_sets(ctx, pipeline, 1);
+-        ggml_vk_dispatch_pipeline(ctx, subctx, pipeline, { buf(x), buf(dst->src[1]), buf(dst->src[2]), buf(dst) }, pc, { n_tokens, 1, 1 });
++        ggml_vk_dispatch_pipeline(ctx, subctx, pipeline, { buf(x), buf(dst->src[1]), buf(dst->src[2]), buf(dst), buf(x) }, pc, { n_tokens, 1, 1 });
+     } else if (strcmp(id, "ggml_inkling2_nf") == 0) {
+         const ggml_tensor * data = dst->src[0];
+         const uint32_t bits = data->ne[0] == 16 + 128*3 ? 3 : data->ne[0] == 16 + 128*4 ? 4 : 5;
+@@ -12640,7 +12642,29 @@ static void ggml_vk_inkling2_op(ggml_backend_vk_context * ctx, vk_context& subct
+     }
+ }
+ 
+-static void ggml_vk_mul_mat_id_tb(ggml_backend_vk_context * ctx, vk_context& subctx, ggml_tensor * dst) {
++// the activation of the experts and the second trellis-coded matrix, which rotates it first
++// returns the number of nodes after the activation, there can be a view between the two, or 0
++static int ggml_vk_can_fuse_situ_tb(const ggml_cgraph * cgraph, int i) {
++    if (cgraph->nodes[i]->op != GGML_OP_CUSTOM) {
++        return 0;
++    }
++    int n = 1;
++    while (n < 3 && i + n < cgraph->n_nodes && ggml_op_is_empty(cgraph->nodes[i + n]->op)) {
++        ++n;
++    }
++    if (i + n >= cgraph->n_nodes || cgraph->nodes[i + n]->op != GGML_OP_MUL_MAT_ID_TB) {
++        return 0;
++    }
++    const ggml_tensor * situ = cgraph->nodes[i];
++    const ggml_tensor * tb   = cgraph->nodes[i + n];
++    const char * id = ggml_internal_op_id(situ);
++    const bool ok = id && strcmp(id, "ggml_inkling2_situ") == 0 && tb->src[1] == situ && situ->ne[0] == 1152 && ggml_node_has_n_uses(cgraph, i, 1) &&
++        situ->src[0]->ne[1] == situ->ne[1] && situ->src[0]->ne[2] == situ->ne[2] && ggml_is_contiguous(situ->src[0]) && ggml_is_contiguous(situ->src[1]) && (tb->flags & GGML_TENSOR_FLAG_COMPUTE);
++    return ok ? n : 0;
++}
++
++// with situ, the op that computes the vectors, it is done here too
++static void ggml_vk_mul_mat_id_tb(ggml_backend_vk_context * ctx, vk_context& subctx, ggml_tensor * dst, const ggml_tensor * situ = nullptr) {
+     const ggml_tensor * data     = dst->src[0];
+     const ggml_tensor * b        = dst->src[1];
+     const ggml_tensor * ids      = dst->src[2];
+@@ -12712,16 +12736,19 @@ static void ggml_vk_mul_mat_id_tb(ggml_backend_vk_context * ctx, vk_context& sub
+     // rotate and quantize the vectors
+     vk_subbuffer d_y = { ctx->prealloc_y, 0, y_size };
+     {
+-        vk_pipeline rotate = ctx->device->pipeline_mul_mat_id_tb_rot[size_idx];
++        vk_pipeline rotate = situ ? ctx->device->pipeline_mul_mat_id_tb_rot_situ : ctx->device->pipeline_mul_mat_id_tb_rot[size_idx];
++        const ggml_tensor * x = situ ? situ->src[0] : b;
+         ggml_pipeline_request_descriptor_sets(ctx, rotate, 1);
+         const vk_op_mul_mat_id_tb_rot_push_constants pc_rot = {
+-            n_b, (uint32_t) (b->nb[1] / sizeof(float)), (uint32_t) (b->nb[2] / sizeof(float)), y_stride, 1.0f/std::sqrt((float) (n_cols/9)),
++            n_b, (uint32_t) (x->nb[1] / sizeof(float)), (uint32_t) (x->nb[2] / sizeof(float)), y_stride, 1.0f/std::sqrt((float) (n_cols/9)),
++            situ ? ggml_get_op_params_f32(situ, GGML_INTERNAL_OP_PARAMS) : 0.0f, situ ? ggml_get_op_params_f32(situ, GGML_INTERNAL_OP_PARAMS + 1) : 0.0f,
+         };
+         ggml_vk_dispatch_pipeline(ctx, subctx, rotate, {
+-                ggml_vk_tensor_subbuffer(ctx, b),
++                ggml_vk_tensor_subbuffer(ctx, x),
+                 ggml_vk_tensor_subbuffer(ctx, rot_sign),
+                 ggml_vk_tensor_subbuffer(ctx, rot_q),
+                 d_y,
++                ggml_vk_tensor_subbuffer(ctx, situ ? situ->src[1] : x),
+             }, pc_rot, { n_b*n_tokens, 1, 1 });
+         // the matmuls reuse a converted src1 that is still in prealloc_y
+         ctx->prealloc_y_last_pipeline_used = nullptr;
+@@ -15128,7 +15155,11 @@ bool ggml_vk_build_graph(ggml_backend_vk_context * ctx, ggml_cgraph * cgraph, in
+ 
+         break;
+     case GGML_OP_CUSTOM:
+-        ggml_vk_inkling2_op(ctx, compute_ctx, node);
++        if (ctx->num_additional_fused_ops) {
++            ggml_vk_mul_mat_id_tb(ctx, compute_ctx, cgraph->nodes[node_idx + ctx->num_additional_fused_ops], node);
++        } else {
++            ggml_vk_inkling2_op(ctx, compute_ctx, node);
++        }
+ 
+         break;
+ 
+@@ -16913,10 +16944,15 @@ static ggml_status ggml_backend_vk_graph_compute(ggml_backend_t backend, ggml_cg
+         const char *fusion_string {};
+         if (!ctx->device->disable_fusion) {
+             uint32_t num_adds = ggml_vk_fuse_multi_add(ctx, cgraph, i);
++            const int num_situ_tb = ggml_vk_can_fuse_situ_tb(cgraph, i);
+             if (num_adds) {
+                 ctx->num_additional_fused_ops = num_adds - 1;
+                 fusion_string = "MULTI_ADD";
+                 std::fill_n(op_srcs_fused_elementwise, ctx->num_additional_fused_ops + 1, true);
++            } else if (num_situ_tb) {
++                ctx->num_additional_fused_ops = num_situ_tb;
++                fusion_string = "SITU_MUL_MAT_ID_TB";
++                std::fill_n(op_srcs_fused_elementwise, ctx->num_additional_fused_ops + 1, false);
+             } else if (ggml_vk_can_fuse(ctx, cgraph, i, { GGML_OP_MUL_MAT, GGML_OP_ADD, GGML_OP_ADD })) {
+                 ctx->num_additional_fused_ops = 2;
+                 fusion_string = "MUL_MAT_ADD_ADD";
+diff --git a/ggml/src/ggml-vulkan/vulkan-shaders/inkling2_ctrl_gate.comp b/ggml/src/ggml-vulkan/vulkan-shaders/inkling2_ctrl_gate.comp
+index 00164ae..83f6735 100644
+--- a/ggml/src/ggml-vulkan/vulkan-shaders/inkling2_ctrl_gate.comp
++++ b/ggml/src/ggml-vulkan/vulkan-shaders/inkling2_ctrl_gate.comp
+@@ -34,11 +34,34 @@ layout(push_constant) uniform PushConstants {
+ 
+ shared float part[WG_SIZE];
+ 
++// An unsigned byte takes one instruction to extract and convert on AMD, a signed one two.
++// So 128 is added to the weights, and 128 times the sum of the vector subtracted from the result
++vec4 bytes(uint w) {
++    return vec4(float(w & 0xFF), float((w >> 8) & 0xFF), float((w >> 16) & 0xFF), float(w >> 24));
++}
++
++// weights 4*(j & 7) to 4*(j & 7) + 3 of block j/8 of the pair, see Q8_VALUES, plus 128
++uint word(uint w[Q8_PAIR_WORDS], uint j) {
++    return (j < 8 ? (w[j] >> 16) | (w[j + 1] << 16) : w[1 + j]) ^ 0x80808080;
++}
++
+ void main() {
+     const uint id    = gl_LocalInvocationIndex;
+     const uint token = gl_WorkGroupID.x;
+     const uint off   = token*p.n;
+ 
++    float offset[4]; // per block, for a rank of up to 128
++    [[unroll]] for (uint block = 0; block < 4; ++block) {
++        offset[block] = 0.0;
++        if (block < p.rank/32) {
++            vec4 sum = vec4(0.0);
++            [[unroll]] for (uint j = 0; j < 8; ++j) {
++                sum += data_a[token*(p.rank/4) + block*8 + j];
++            }
++            offset[block] = dot(sum, vec4(128.0));
++        }
++    }
++
+     float y[PER_LANE];
+     float sq = 0.0;
+     [[unroll]] for (uint k = 0; k < PER_LANE; ++k) {
+@@ -59,11 +82,11 @@ void main() {
+                     float f = 0.0;
+                     [[unroll]] for (uint j = 8*block; j < 8*block + 8; ++j) {
+                         const vec4 a = data_a[token*(p.rank/4) + b*16 + j];
+-                        g += dot(Q8_VALUES(wg, j), a);
+-                        f += dot(Q8_VALUES(wf, j), a);
++                        g += dot(bytes(word(wg, j)), a);
++                        f += dot(bytes(word(wf, j)), a);
+                     }
+-                    gain   += g*Q8_SCALE(wg, block);
+-                    forget += f*Q8_SCALE(wf, block);
++                    gain   += (g - offset[2*b + block])*Q8_SCALE(wg, block);
++                    forget += (f - offset[2*b + block])*Q8_SCALE(wf, block);
+                 }
+             }
+             // the tanh of some drivers overflows for large inputs
+diff --git a/ggml/src/ggml-vulkan/vulkan-shaders/inkling2_mix.comp b/ggml/src/ggml-vulkan/vulkan-shaders/inkling2_mix.comp
+index c07f605..eac95b3 100644
+--- a/ggml/src/ggml-vulkan/vulkan-shaders/inkling2_mix.comp
++++ b/ggml/src/ggml-vulkan/vulkan-shaders/inkling2_mix.comp
+@@ -12,6 +12,7 @@
+ layout(constant_id = 0) const uint K = 2;
+ layout(constant_id = 1) const uint WG_SIZE = 192;
+ layout(constant_id = 2) const uint PER_LANE = 3; // vec4s that an invocation computes
++layout(constant_id = 3) const uint NQ = 4; // most queries
+ 
+ layout(local_size_x_id = 1, local_size_y = 1, local_size_z = 1) in;
+ 
+@@ -76,7 +77,7 @@ void main() {
+             sq[k] += dot(v[k][j], v[k][j]);
+         }
+     }
+-    [[unroll]] for (uint q = 0; q < 4; ++q) {
++    [[unroll]] for (uint q = 0; q < NQ; ++q) {
+         if (q < p.n_q) {
+             [[unroll]] for (uint j = 0; j < PER_LANE; ++j) {
+                 const vec4 x = data_q[q*n4 + min(id + j*WG_SIZE, n4 - 1)];
+@@ -88,7 +89,7 @@ void main() {
+     }
+     [[unroll]] for (uint k = 0; k < K; ++k) {
+         const float a = subgroupAdd(sq[k]);
+-        const vec4  b = subgroupAdd(dt[k]);
++        const vec4  b = NQ == 1 ? vec4(subgroupAdd(dt[k].x), 0.0, 0.0, 0.0) : subgroupAdd(dt[k]);
+         if (subgroupElect()) {
+             part_sq[gl_SubgroupID][k]  = a;
+             part_dot[gl_SubgroupID][k] = b;
+@@ -106,10 +107,14 @@ void main() {
+         vec4  b = vec4(0.0);
+         for (uint g = 0; g < gl_NumSubgroups; ++g) {
+             a += part_sq[g][k];
+-            b += part_dot[g][k];
++            if (NQ == 1) {
++                b.x += part_dot[g][k].x;
++            } else {
++                b += part_dot[g][k];
++            }
+         }
+         inv[k] = inversesqrt(a/float(p.n) + p.eps);
+-        w[k]   = b*inv[k]*scale;
++        w[k]   = NQ == 1 ? vec4(b.x*inv[k]*scale, 0.0, 0.0, 0.0) : b*inv[k]*scale;
+         peak   = max(peak, w[k]);
+     }
+     vec4 total = vec4(0.0);
+@@ -123,7 +128,7 @@ void main() {
+ 
+     vec4  y[PER_LANE]; // for the first query
+     float sq_out = 0.0;
+-    [[unroll]] for (uint q = 0; q < 4; ++q) {
++    [[unroll]] for (uint q = 0; q < NQ; ++q) {
+         if (q < p.n_q) {
+             [[unroll]] for (uint j = 0; j < PER_LANE; ++j) {
+                 vec4 sum = vec4(0.0);
+diff --git a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_id_tb_rot.comp b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_id_tb_rot.comp
+index 8254d5d..bce567c 100644
+--- a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_id_tb_rot.comp
++++ b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_id_tb_rot.comp
+@@ -13,6 +13,7 @@ layout(constant_id = 2) const uint TILE = 576;
+ layout(constant_id = 3) const uint HEAD = 4; // words for the scales, at least N/TILE
+ 
+ layout(constant_id = 4) const uint WG = 256;
++layout(constant_id = 5) const bool SITU = false; // x is the output of inkling2_situ.comp, computed here
+ 
+ const uint NH = N / NQ; // a power of 2
+ 
+@@ -22,6 +23,7 @@ layout(binding = 0) readonly buffer B    { float data_b[]; };
+ layout(binding = 1) readonly buffer Sign { float data_sign[]; };
+ layout(binding = 2) readonly buffer Q    { float data_q[]; };
+ layout(binding = 3) writeonly buffer Y   { uint  data_y[]; }; // per vector: HEAD scales, N/4 words
++layout(binding = 4) readonly buffer W    { float data_w[]; }; // for SITU, a weight per vector
+ 
+ layout(push_constant) uniform PushConstants {
+     uint  n_b;
+@@ -29,6 +31,8 @@ layout(push_constant) uniform PushConstants {
+     uint  b_stride_token;
+     uint  y_stride;
+     float norm;
++    float beta;
++    float lb;
+ } p;
+ 
+ shared float x[N];
+@@ -41,7 +45,15 @@ void main() {
+     const uint y_off = gl_WorkGroupID.x*p.y_stride;
+ 
+     for (uint i = id; i < N; i += WG) {
+-        x[i] = data_b[b_off + i]*data_sign[i];
++        if (SITU) {
++            const float g = data_b[b_off + i];
++            const float u = data_b[b_off + N + i];
++            // the tanh of some drivers overflows for large inputs
++            const float act = p.beta*tanh(clamp(g/p.beta, -20.0, 20.0))/(1.0 + exp(-g));
++            x[i] = act*p.lb*tanh(clamp(u/p.lb, -20.0, 20.0))*data_w[gl_WorkGroupID.x]*data_sign[i];
++        } else {
++            x[i] = data_b[b_off + i]*data_sign[i];
++        }
+     }
+     for (uint i = id; i < HEAD; i += WG) {
+         peak[i] = 0;
+diff --git a/src/models/inkling2.cpp b/src/models/inkling2.cpp
+index 4f4c8c9..33c8021 100644
+--- a/src/models/inkling2.cpp
++++ b/src/models/inkling2.cpp
+@@ -544,6 +544,10 @@ ggml_tensor * llama_model_inkling2::graph::build_layer(int il, int ip, ggml_tens
+             ggml_build_forward_expand(gf, res);
+         }
+ 
++        // independent of the convolutions: at the same time, so that the bias is ready with the keys
++        Rcur = clip(ggml_reshape_3d(ctx0, Rcur, hparams.n_relative, n_head, n_tokens), layer.attn_rel_clip, hparams.f_relative_clip, is_swa ? nullptr : tau);
++        ggml_build_forward_expand(gf, Rcur);
++
+         Kcur = convolve(Kcur, layer.attn_k_conv,
+                 is_swa ? nullptr : build_lora_mm(layer.attn_k_conv_proj, inputs[1]), state, history, recr, 0, nullptr, true);
+         Vcur = convolve(Vcur, layer.attn_v_conv,
+@@ -552,7 +556,6 @@ ggml_tensor * llama_model_inkling2::graph::build_layer(int il, int ip, ggml_tens
+         Qcur = clip(ggml_reshape_3d(ctx0, Qcur, n_embd_head, n_head,    n_tokens), layer.attn_q_clip, hparams.f_qk_clip, is_swa ? nullptr : tau);
+         Kcur = clip(ggml_reshape_3d(ctx0, Kcur, n_embd_head, n_head_kv, n_tokens), nullptr,           hparams.f_qk_clip);
+         Vcur = ggml_rms_norm(ctx0, ggml_reshape_3d(ctx0, Vcur, n_embd_head, n_head_kv, n_tokens), hparams.f_norm_rms_eps);
+-        Rcur = clip(ggml_reshape_3d(ctx0, Rcur, hparams.n_relative, n_head, n_tokens), layer.attn_rel_clip, hparams.f_relative_clip, is_swa ? nullptr : tau);
+ 
+         cb(Qcur, "Qcur", il);
+         cb(Kcur, "Kcur", il);
+@@ -562,6 +565,9 @@ ggml_tensor * llama_model_inkling2::graph::build_layer(int il, int ip, ggml_tens
+         // the bias by distance, zero past the end of the table, minus the sink logit t of the query:
+         // exp(s - t)/(1 + sum(exp(s - t))) = exp(s)/(exp(t) + sum(exp(s))), with a zero sink
+         ggml_tensor * bias = inkling2_op(ctx0, "ggml_inkling2_bias", { layer.attn_rel_bias, Rcur, sinks }, layer.attn_rel_bias->ne[1] + 1, n_head, n_tokens);
++        ggml_build_forward_expand(gf, Qcur);
++        ggml_build_forward_expand(gf, Kcur);
++        ggml_build_forward_expand(gf, bias);
+ 
+         // one zero tensor per head count for the whole graph
+         ggml_tensor *& zero = zero_sinks[n_head];
+diff --git a/tests/test-backend-ops.cpp b/tests/test-backend-ops.cpp
+index 0b1e3b7..df013b6 100644
+--- a/tests/test-backend-ops.cpp
++++ b/tests/test-backend-ops.cpp
+@@ -7041,11 +7041,14 @@ struct test_mul_mat_id_tb : public test_case {
+     const int64_t n;
+     const int64_t k;
+     const int     rate; // 0: all of them
++    const bool    situ; // b is the output of ggml_inkling2_situ, which backends can fuse
+ 
+     std::string vars() override {
+-        return VARS_TO_STR7(n_mats, n_used, b, m, n, k, rate);
++        return VARS_TO_STR8(n_mats, n_used, b, m, n, k, rate, situ);
+     }
+ 
++    bool run_whole_graph() override { return situ; }
++
+     uint64_t op_flops(ggml_tensor * t) override {
+         GGML_UNUSED(t);
+         return 2 * m * k * n * n_used;
+@@ -7056,8 +7059,8 @@ struct test_mul_mat_id_tb : public test_case {
+         return 5e-4;
+     }
+ 
+-    test_mul_mat_id_tb(int n_mats, int n_used, bool b, int64_t m, int64_t n, int64_t k, int rate = 0)
+-        : n_mats(n_mats), n_used(n_used), b(b), m(m), n(n), k(k), rate(rate) {}
++    test_mul_mat_id_tb(int n_mats, int n_used, bool b, int64_t m, int64_t n, int64_t k, int rate = 0, bool situ = false)
++        : n_mats(n_mats), n_used(n_used), b(b), m(m), n(n), k(k), rate(rate), situ(situ) {}
+ 
+     int     get_rate (int i) const { return rate ? rate : 4 + i % 5; }
+     int64_t get_words(int i) const { return m*(k/576)*((144*get_rate(i) + 31)/32); }
+@@ -7071,7 +7074,7 @@ struct test_mul_mat_id_tb : public test_case {
+         ggml_tensor * index    = ggml_new_tensor_2d(ctx, GGML_TYPE_I32, 2, n_mats);
+         ggml_tensor * scale    = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, m, n_mats);
+         ggml_tensor * codebook = ggml_new_tensor_1d(ctx, GGML_TYPE_I32, 1024);
+-        ggml_tensor * b        = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, k, this->b ? 1 : n_used, n);
++        ggml_tensor * b        = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, situ ? 2*k : k, this->b ? 1 : n_used, n);
+         ggml_tensor * ids      = ggml_new_tensor_2d(ctx, GGML_TYPE_I32, n_used, n);
+         ggml_set_name(data, "data");
+         ggml_set_name(index, "index");
+@@ -7085,6 +7088,15 @@ struct test_mul_mat_id_tb : public test_case {
+         ggml_set_name(rot_sign, "rot_sign");
+         ggml_set_name(rot_q, "rot_q");
+ 
++        if (situ) {
++            ggml_tensor * weight = ggml_new_tensor_3d(ctx, GGML_TYPE_F32, 1, b->ne[1], n);
++            ggml_set_name(weight, "weight");
++            ggml_tensor * args[] = { b, weight };
++            const float params[] = { 4.0f, 25.0f };
++            b = ggml_custom_4d(ctx, GGML_TYPE_F32, k, weight->ne[1], n, 1, args, 2, nullptr, GGML_N_TASKS_MAX, const_cast<char *>("ggml_inkling2_situ"));
++            memcpy(&b->op_params[GGML_INTERNAL_OP_PARAMS], params, sizeof(params));
++        }
++
+         ggml_tensor * out = ggml_mul_mat_id_tb(ctx, data, index, scale, codebook, rot_sign, rot_q, b, ids);
+         ggml_set_name(out, "out");
+         return out;
+@@ -7132,7 +7144,10 @@ struct test_mul_mat_id_tb : public test_case {
+         ggml_backend_tensor_set(ggml_get_tensor(ctx, "rot_sign"), sign.data(), 0, k*sizeof(float));
+         init_tensor_uniform(ggml_get_tensor(ctx, "rot_q"));
+         init_tensor_uniform(ggml_get_tensor(ctx, "scale"));
+-        init_tensor_uniform(ggml_get_tensor(ctx, "b"));
++        init_tensor_uniform(ggml_get_tensor(ctx, "b"), situ ? -10.0f : -1.0f, situ ? 10.0f : 1.0f);
++        if (situ) {
++            init_tensor_uniform(ggml_get_tensor(ctx, "weight"));
++        }
+         init_ids(ctx);
+     }
+ 
+@@ -13970,6 +13985,9 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
+     test_cases.emplace_back(new test_mul_mat_id_tb(128, 8, true,  128, 512, 2304));
+     test_cases.emplace_back(new test_mul_mat_id_tb(128, 8, false, 128, 512, 1152));
+     test_cases.emplace_back(new test_mul_mat_id_tb(1,   1, false, 640, 300, 2304));
++    for (int64_t n : { 1, 4, 512 }) {
++        test_cases.emplace_back(new test_mul_mat_id_tb(128, 8, false, 128, n, 1152, 0, true));
++    }
+     for (int rate = 4; rate <= 8; ++rate) {
+         test_cases.emplace_back(new test_mul_mat_id_tb(2, 2, true, 64, 1, 576, rate));
+     }

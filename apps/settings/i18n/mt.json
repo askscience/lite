@@ -576,6 +576,8 @@
   "settings.music.quality.q4": "Kompatt (rakkomandat)",
   "settings.music.quality.q8": "Studio",
   "lite.settings.download.heavy": "Il-mudelli lokali huma tqal wisq għal dan il-kompjuter: risposta tista' tieħu ħafna minuti jew ma toqgħodx fil-memorja. Xorta tista' tipprova.",
+  "lite.settings.ai.license": "Liċenzja",
+  "lite.settings.ai.neutrinoLicense": "B'xejn għall-użu personali; l-organizzazzjonijiet akbar jeħtieġu liċenzja bi ħlas.",
   "lite.settings.ai.quality": "Kwalità",
   "lite.settings.download.noDisk": "M'hemmx biżżejjed spazju fuq id-disk",
   "lite.settings.download.from": "Minn {hosts}, iċċekkjat b'SHA-256",

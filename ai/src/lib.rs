@@ -32,6 +32,7 @@
 //! - [`launch`]: local servers started on demand and stopped when idle;
 //! - [`ollama`]: the machine's Ollama or a private copy (download with a
 //!   pinned SHA-256, a supervisor), model list and delete;
+//! - [`neutrino`]: the other local model, Neutrino-2, on a card with 8 GB;
 //! - [`strata`]: the local Qwen4 model on an RDNA1 Radeon (hardware probe,
 //!   adopting an engine and model already there);
 //! - [`machine`]: whether this computer can run local models at all.
@@ -59,6 +60,7 @@ pub mod presets;
 pub mod profiles;
 pub mod qwen_tts;
 pub mod service;
+pub mod neutrino;
 pub mod strata;
 pub mod strata_install;
 pub mod url;
