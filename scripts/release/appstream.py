@@ -286,7 +286,7 @@ def repositories(out, spec):
     """What the package repositories carry for software centres: DIR/appstream.xml.gz (dnf)
     and DIR/Components-amd64.yml (apt's DEP-11)."""
     xml, yml = [], [{"File": "DEP-11", "Version": "0.16", "Origin": "lite", "MediaBaseUrl": MEDIA}]
-    for pkg in (p for p in app_packages() if not spec.get(p, {}).get("hold") and not spec.get(p, {}).get("iso")):
+    for pkg in (p for p in app_packages() if not any(spec.get(p, {}).get(k) for k in ("hold", "iso", "experimental"))):
         text, files = component(pkg, spec)
         xml.append(text)
         yml.append(dep11(text, files))
@@ -325,7 +325,7 @@ def main():
     if media.exists():
         shutil.rmtree(media)
     parts = []
-    for pkg in (p for p in app_packages() if not spec.get(p, {}).get("hold") and not spec.get(p, {}).get("iso")):
+    for pkg in (p for p in app_packages() if not any(spec.get(p, {}).get(k) for k in ("hold", "iso", "experimental"))):
         text, files = component(pkg, spec)
         parts.append(text)
         for f, name in files:

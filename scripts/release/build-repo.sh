@@ -127,6 +127,17 @@ drop_old() { # drop_old <dir> <what follows the name in a file name>
     done < "$CFG/packages.tsv"
 }
 
+# What software centres read. An experimental package leaves the published one as it is.
+CATALOGUE="$CFG/appstream"
+if [ -n "${LITE_EXPERIMENTAL:-}" ]; then
+    CATALOGUE="$WORK/catalogue"
+    mkdir -p "$CATALOGUE"
+    case $FMT in
+        deb) cp "$LITE_BASE/apt/dists/$SUITE/main/dep11/Components-amd64.yml" "$CATALOGUE/" ;;
+        rpm) cp "$LITE_BASE"/rpm/repodata/*appstream.xml.gz "$CATALOGUE/appstream.xml.gz" ;;
+    esac
+fi
+
 case $FMT in
 deb)
     gpg_key
@@ -148,7 +159,7 @@ deb)
     # What software centres show before an app is installed (DEP-11).
     D="dists/$SUITE/main/dep11"
     mkdir -p "$D"
-    cp "$CFG/appstream/Components-amd64.yml" "$D/"
+    cp "$CATALOGUE/Components-amd64.yml" "$D/"
     gzip -9cn "$D/Components-amd64.yml" > "$D/Components-amd64.yml.gz"
     gzip -9cn "$B/Packages" > "$B/Packages.gz"
     xz -9c "$B/Packages" > "$B/Packages.xz"
@@ -199,7 +210,7 @@ rpm)
         case $out in *"signatures OK"*) ;; *) die "bad signature: $out" ;; esac
     done
     createrepo_c -q --unique-md-filenames "$R"
-    modifyrepo_c --unique-md-filenames "$CFG/appstream/appstream.xml.gz" "$R/repodata" > /dev/null
+    modifyrepo_c --unique-md-filenames "$CATALOGUE/appstream.xml.gz" "$R/repodata" > /dev/null
     gpg_sign --armor --detach-sign -o "$R/repodata/repomd.xml.asc" "$R/repodata/repomd.xml"
     ;;
 apk)

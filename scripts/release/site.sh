@@ -8,6 +8,12 @@
 # and .nojekyll (GitHub Pages serves the files as they are).
 set -eu
 umask 022
+# The sums alone: what an experimental package needs (publish-one.yml).
+sums() {
+    (cd "$1" && find apt/pool rpm/packages apk atom/apk -type f \( -name '*.deb' -o -name '*.rpm' -o -name '*.apk' \) |
+        sort | xargs sha256sum | sed 's#  .*/#  #') > "$1/SHA256SUMS"
+}
+if [ "${1:-}" = --sums ]; then sums "${2:?SITE}"; exit 0; fi
 SITE=${1:?usage: site.sh SITE VERSION}
 VERSION=${2:?VERSION}
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
@@ -21,6 +27,5 @@ install -m 0644 "$P/site/lite.repo" "$P/lite-archive.gpg" "$P/lite-archive.asc" 
 : > "$SITE/.nojekyll"
 # Lite's AppStream catalogue and screenshots, read by lite-store (docs/store.md).
 python3 "$ROOT/scripts/release/appstream.py" catalog "$SITE/appstream"
-(cd "$SITE" && find apt/pool rpm/packages apk atom/apk -type f \( -name '*.deb' -o -name '*.rpm' -o -name '*.apk' \) |
-    sort | xargs sha256sum | sed 's#  .*/#  #') > "$SITE/SHA256SUMS"
+sums "$SITE"
 echo "site: $SITE ($(wc -l < "$SITE/SHA256SUMS") packages, $(du -sh "$SITE" | cut -f1))"

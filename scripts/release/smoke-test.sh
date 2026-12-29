@@ -136,6 +136,18 @@ files_check() {
     ok "files and fonts in place"
 }
 
+# The experimental session installs beside Lite's own and leaves its files alone.
+experimental_check() { # experimental_check <install command...>
+    "$@" lite-experimental >"$T/exp.log" 2>&1 || { cat "$T/exp.log" >&2; fail "lite-experimental does not install"; }
+    for f in /usr/bin/lite-experimental /usr/bin/lite-thread /usr/bin/lite-phone /etc/lite/sway-config-experimental \
+        /usr/share/wayland-sessions/lite-experimental.desktop /usr/lib/lite/experimental/lite-chat /usr/lib/lite/experimental/lite-clipboard; do
+        [ -e "$f" ] || fail "$f not installed"
+    done
+    ! grep -q lite-thread /etc/lite/sway-config || fail "Lite's own session names the thread"
+    WLR_BACKENDS=headless WLR_RENDERER=pixman XDG_RUNTIME_DIR="$T" sway -C -c /etc/lite/sway-config-experimental >"$T/exp.log" 2>&1 || { cat "$T/exp.log" >&2; fail "sway does not accept the experimental configuration"; }
+    ok "lite-experimental installs beside Lite"
+}
+
 mkdir -p "$T/home"
 case $FMT in
 deb)
@@ -170,6 +182,7 @@ deb)
     [ -f /usr/lib/systemd/system/lite-sync-server.service ] || fail "no systemd unit"
     apt-get install -y -qq --no-install-recommends lite-desktop >/dev/null
     ok "lite-desktop installed ($(dpkg-query -W -f '${Version}' lite-desktop))"
+    if apt-cache show lite-experimental >/dev/null 2>&1; then experimental_check apt-get install -y -qq --no-install-recommends; fi
     files_check
     mcp_check
     apt-get install -y -qq lite-swayfx >/dev/null
@@ -224,6 +237,7 @@ rpm)
     [ -f /usr/lib/systemd/system/lite-sync-server.service ] || fail "no systemd unit"
     dnf install -y -q --setopt=install_weak_deps=False lite-desktop </dev/null >"$T/dnf.log" 2>&1 || { cat "$T/dnf.log"; fail "dnf install"; }
     ok "lite-desktop installed ($(rpm -q lite-desktop))"
+    if dnf -q list --available lite-experimental >/dev/null 2>&1; then experimental_check dnf install -y -q --setopt=install_weak_deps=False; fi
     rpm -q --qf '%{NAME}: %{RSAHEADER:pgpsig}\n' lite-calculator
     files_check
     mcp_check
@@ -268,6 +282,7 @@ apk)
     [ -x /etc/init.d/lite-sync-server ] || fail "no OpenRC script"
     apk add -q lite-desktop
     ok "lite-desktop installed ($(apk info -e -v lite-desktop))"
+    if apk search -e lite-experimental | grep -q . >/dev/null 2>&1; then experimental_check apk add -q; fi
     files_check
     mcp_check
     apk add -q lite-swayfx

@@ -1,0 +1,5 @@
+[Desktop Entry]
+Name=Lite (experimental)
+Comment=Lite with the thread in place of the bar, the dock and the launcher
+Exec=lite-experimental
+Type=Application

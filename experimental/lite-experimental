@@ -1,0 +1,8 @@
+#!/bin/sh
+# Starts the experimental session: the same start as Lite's own (renderer, language,
+# keyboard, bus), then its own sway configuration, where lite-thread is the desktop.
+# The user's ~/.config/lite/sway-config-experimental wins over the system one.
+CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/lite/sway-config-experimental"
+[ -f "$CONFIG" ] || CONFIG=/etc/lite/sway-config-experimental
+# The last -c is the one sway reads.
+exec /usr/local/bin/lite-session -c "$CONFIG" "$@"

@@ -13,6 +13,9 @@
 #
 # `hold = true` keeps an app out of a release while it is still being finished:
 # it is built and tested with the rest, but has no package.
+#
+# `experimental = true` is a package of the experimental branch (docs/thread.md): it goes out
+# on its own, carries lite-ui inside, and no other package, list or catalogue names it.
 
 # System packages by their names on each distribution, checked against
 # Debian 13 (trixie), Fedora 45 and Alpine 3.24. A missing format means
@@ -204,12 +207,23 @@ recommends = ["lite-sync"]
 [package.lite-sync]
 depends = []
 
-# The Lite app for Android and this computer together (docs/phone.md). Out of every release
-# until the app itself has a place to be downloaded from.
+# The Lite app for Android and this computer together (docs/phone.md).
 [package.lite-phone]
-hold = true
+experimental = true
 depends = []
-recommends = ["lite-chat", "lite-clipboard"]
+
+# The desktop as one line of moments (docs/thread.md).
+[package.lite-thread]
+experimental = true
+depends = ["sway"]
+recommends = ["lite-voice", "lite-quick", "lite-power"]
+
+# The session that uses it, beside Lite's own on the login screen: a start script, sway's
+# configuration, and the Chat and the clipboard that know the phone.
+[package.lite-experimental]
+experimental = true
+summary = "Experimental Lite session with the thread as its desktop"
+depends = ["lite-core", "lite-thread", "lite-phone", "lite-chat", "lite-clipboard"]
 
 # Keeps the sealed documents of lite-sync for computers that are off (docs/sync-server.md).
 # For any machine, without a desktop: `server` keeps it out of lite-desktop and off the

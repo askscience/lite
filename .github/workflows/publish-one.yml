@@ -37,6 +37,7 @@ jobs:
       app: ${{ steps.meta.outputs.app }}
       version: ${{ steps.meta.outputs.version }}
       kind: ${{ steps.meta.outputs.kind }}
+      experimental: ${{ steps.meta.outputs.experimental }}
     steps:
       - uses: actions/checkout@v4
 
@@ -407,12 +408,13 @@ jobs:
           IMAGE: ${{ matrix.image }}
           FORMAT: ${{ matrix.format }}
           DIR: ${{ matrix.dir }}
+          EXPERIMENTAL: ${{ needs.plan.outputs.experimental }}
         run: |
           set -eu
           k="$RUNNER_TEMP/keys/key"
           docker run --rm -v "$PWD:$PWD" -v "$RUNNER_TEMP/keys:$RUNNER_TEMP/keys:ro" -w "$PWD" \
             -e LITE_NFPM="$PWD/work/bin/nfpm" -e LITE_NFPM_DIR="$PWD/work/nfpm" -e LITE_SITE="$PWD/work/site$DIR" \
-            -e LITE_BASE="$PWD/work/base$DIR" \
+            -e LITE_BASE="$PWD/work/base$DIR" -e LITE_EXPERIMENTAL="$EXPERIMENTAL" \
             -e LITE_GPG_KEY_FILE="$k" -e LITE_APK_KEY_FILE="$k" -e HOST_UID="$(id -u)" \
             "$IMAGE" "$PWD/scripts/release/build-repo.sh" "$FORMAT"
 
@@ -538,9 +540,13 @@ jobs:
             echo "$pin  work/site/voice/$name" | sha256sum -c
           done
 
+      # An experimental package changes nothing of the site but the repositories.
       - name: Complete the site
+        env:
+          EXPERIMENTAL: ${{ needs.plan.outputs.experimental }}
         run: |
           set -eu
+          if [ -n "$EXPERIMENTAL" ]; then exec scripts/release/site.sh --sums work/site; fi
           v=$(python3 -c 'import tomllib; print(tomllib.load(open("packaging/packages.toml", "rb"))["package"]["lite-desktop"]["version"])')
           scripts/release/site.sh work/site "$v"
 

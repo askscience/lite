@@ -103,6 +103,8 @@ struct Home {
     veil: Option<Id>,
     /// Out because asked for; the thread also stays with no window at all.
     out: bool,
+    /// When it last went back behind the edge.
+    went: Option<Instant>,
     peek: Option<(Instant, Color)>,
     came_in: Option<Instant>,
     /// The carried thing over the windows: they show where it goes.
@@ -187,6 +189,7 @@ impl Home {
             line: None,
             veil: None,
             out: false,
+            went: None,
             peek: None,
             came_in: None,
             aside: false,
@@ -223,7 +226,7 @@ impl Home {
             scale: 1.0,
             words: ask_words(),
         };
-        h.thread.still = theme::current().flag("motion.reduced");
+        h.thread.still = theme::current().flag("style.reduced_motion");
         bus::send(media::PLAYER, &format!("subscribe {NAME}"));
         bus::send(media::PLAYER, "state");
         media::follow(h.playing.clone(), || {
@@ -256,6 +259,13 @@ impl Home {
 
     fn at_home(&self) -> bool {
         self.strip.home.is_some() && self.strip.home == self.strip.network
+    }
+
+    fn set_home(&mut self, name: Option<String>) {
+        self.strip.home = name.clone();
+        self.write(move |s| {
+            let _ = s.set("home", &name.unwrap_or_default());
+        });
     }
 
     // The surfaces.
@@ -351,6 +361,7 @@ impl Home {
     /// Back behind the edge, on today.
     fn hide(&mut self, cx: &mut Cx<Home>) {
         self.out = false;
+        self.went = Some(Instant::now());
         self.stop_listening();
         self.query = None;
         self.said = None;
@@ -433,6 +444,8 @@ impl Home {
         let programs = &mut self.programs;
         let mut out: Vec<(Moment, bool)> = rows
             .into_iter()
+            // The search finds what the days and the months hold, not them.
+            .filter(|m| !m.id.starts_with("day:") && !m.id.starts_with("month:"))
             .map(|m| {
                 let hit = words::matches(&q, &format!("{} {} {} {} {}", rows::name(&m), m.sub, m.place, m.words, programs.name(&m.app)));
                 (m, !hit)
@@ -886,8 +899,9 @@ impl Home {
                 self.look();
                 return self.fill(None, None);
             }
-            Request::Only(w) => self.sift(|m| w.holds(m), None),
-            Request::Without(w) => self.sift(|m| !w.holds(m), None),
+            Request::Only(w) if !self.sift(|m| w.holds(m), None) => return,
+            Request::Without(w) if !self.sift(|m| !w.holds(m), None) => return,
+            Request::Only(_) | Request::Without(_) => {}
             Request::Add(w) => {
                 let q = match &w {
                     What::Words(ws) => ws.clone(),
@@ -908,11 +922,17 @@ impl Home {
     }
 
     /// Leaves on the thread only what `stays`. What goes is not deleted: the thread
-    /// becomes a subject without it.
-    fn sift(&mut self, stays: impl Fn(&Moment) -> bool, say: Option<String>) {
+    /// becomes a subject without it. Whether anything went.
+    fn sift(&mut self, stays: impl Fn(&Moment) -> bool, say: Option<String>) -> bool {
         let all = self.listed();
         let (keep, off): (Vec<Moment>, Vec<Moment>) = all.into_iter().partition(|m| stays(m));
         let gone = off.len();
+        if gone == 0 {
+            self.undo = None;
+            self.said = Some(t("lite.thread.none").into());
+            self.fill(None, None);
+            return false;
+        }
         match &mut self.subject {
             Some(s) => {
                 s.without.extend(off.into_iter().map(|m| m.id));
@@ -928,6 +948,7 @@ impl Home {
         self.subject_rows = keep;
         self.said = Some(say.unwrap_or_else(|| tp("lite.thread.said.without", gone as i64, &[])));
         self.fill(None, None);
+        true
     }
 
     fn take_back(&mut self) {
@@ -1027,10 +1048,12 @@ impl Home {
     }
 
     fn carry(&mut self, cx: &mut Cx<Home>, x: f32, y: f32) {
-        let Some(Drag::Lift { x: ox, y: oy, .. }) = &mut self.drag else { return };
+        let Some(Drag::Lift { key, x: ox, y: oy }) = &mut self.drag else { return };
         (*ox, *oy) = (x, y);
+        // The window in front cannot stand beside itself.
+        let front = self.desk.as_ref().and_then(|d| d.front()).is_some_and(|w| *key == format!("window:{}", w.id));
         let over = if x < WIDTH as f32 { self.thread.slot_at(y).map(|r| r.key.clone()) } else { None };
-        let aside = x > WIDTH as f32 + 20.0 && self.veil.is_some();
+        let aside = x > WIDTH as f32 + 20.0 && self.veil.is_some() && !front;
         if aside != self.aside {
             self.aside = aside;
             if let Some(v) = self.veil {
@@ -1395,8 +1418,7 @@ impl App for Home {
             if self.aside {
                 let (w, h) = (cv.width() as f32, cv.height() as f32);
                 let left = WIDTH as f32 + (w - WIDTH as f32) / 2.0 + 5.0;
-                fill_rrect(cv, left, 10.0, w - left - 10.0, h - 20.0, 22.0, rgba(169, 193, 255, 0.75));
-                fill_rrect(cv, left + 3.0, 13.0, w - left - 16.0, h - 26.0, 19.0, rgba(94, 110, 150, 0.9));
+                fill_rrect(cv, left, 10.0, w - left - 10.0, h - 20.0, 22.0, rgba(169, 193, 255, 0.22));
             }
             if let Some(Drag::Lift { key, x, y }) = &self.drag {
                 ghost(cv, &mut self.text, self.seen.get(key), *x, *y);
@@ -1472,7 +1494,9 @@ impl App for Home {
 
     fn pointer(&mut self, cx: &mut Cx<Home>, id: Id, ev: Pointer) {
         if Some(id) == self.edge {
-            if matches!(ev, Pointer::Enter { .. }) && !self.out {
+            // The pointer that finds the edge under it as the thread goes did not ask for it.
+            let left = self.went.is_some_and(|t| t.elapsed().as_millis() < 250);
+            if matches!(ev, Pointer::Enter { .. }) && !self.out && !left {
                 self.show(cx);
             }
             return;
@@ -1556,6 +1580,15 @@ impl App for Home {
                 let hit = self.thread.hit(x, y, &self.text);
                 self.drag = Some(Drag::Press { x, y, at: Instant::now(), hit });
             }
+            // The network in use becomes the one of home, or stops being it.
+            Pointer::Press { button: BTN_RIGHT, x, y } if matches!(self.strip.at(x, y), Some(b) if b.kind == strip::Kind::Network) => {
+                if let Some(name) = network() {
+                    let was = self.at_home();
+                    self.set_home((!was).then(|| name.clone()));
+                    self.said = Some(tf(if was { "lite.thread.home.off" } else { "lite.thread.home" }, &[("name", &name)]));
+                    self.title();
+                }
+            }
             Pointer::Press { button: BTN_RIGHT, x, y } => {
                 if let Some(Hit::Row(k) | Hit::Action(k, _)) = self.thread.hit(x, y, &self.text) {
                     if self.notice(&k).is_none() && k != "empty" {
@@ -1577,8 +1610,9 @@ impl App for Home {
                 None => {}
             },
             Pointer::Scroll { dy } => {
+                // One notch of a wheel (15) is one thing; a touchpad comes in small bits.
                 self.wheel += dy;
-                if self.wheel.abs() < 24.0 || self.drag.is_some() {
+                if (self.wheel.abs() < 30.0 && dy.abs() < 14.0) || self.drag.is_some() {
                     return;
                 }
                 let by = self.wheel.signum() as i32;
@@ -1613,6 +1647,8 @@ impl App for Home {
                     self.stop_listening();
                     self.asked = None;
                     self.write_query(None);
+                } else if let Some(k) = self.chosen.take() {
+                    self.fill(Some(&k), None);
                 } else if self.subject.is_some() || !self.path.is_empty() {
                     self.aside();
                 } else {
@@ -1687,11 +1723,7 @@ impl App for Home {
             "home" => {
                 // The network in use is the one of home, or no longer.
                 self.strip.read();
-                let name = if rest == "off" { None } else { network() };
-                self.strip.home = name.clone();
-                self.write(move |s| {
-                    let _ = s.set("home", &name.unwrap_or_default());
-                });
+                self.set_home(if rest == "off" { None } else { network() });
             }
             "player" => {
                 self.lite_track = media::lite(rest);
@@ -1815,7 +1847,7 @@ impl App for Home {
     }
 
     fn theme_changed(&mut self, cx: &mut Cx<Home>) {
-        self.thread.still = theme::current().flag("motion.reduced");
+        self.thread.still = theme::current().flag("style.reduced_motion");
         self.programs.forget();
         self.thread.redraw();
         cx.mark_all();

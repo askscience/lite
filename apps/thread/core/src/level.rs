@@ -52,7 +52,11 @@ pub fn far(things: Vec<Moment>, level: Level, now: i64) -> Vec<Moment> {
         by.entry(key).or_default().push(m);
     }
     by.into_iter()
-        .map(|((y, mo, d), inside)| {
+        .map(|((y, mo, d), mut inside)| {
+            if d != 0 && inside.len() == 1 {
+                // A day with one thing is that thing.
+                return inside.remove(0);
+            }
             let day = NaiveDate::from_ymd_opt(y, mo, d.max(1)).unwrap_or_default();
             let (id, span) = if d == 0 { (format!("month:{y}-{mo:02}"), Level::Month(y, mo).span(day)) } else { (format!("day:{}", day.format("%Y-%m-%d")), bounds(day)) };
             let when = if span.1 <= now { When::Past } else if span.0 > now { When::Next } else { When::Now };
@@ -121,6 +125,12 @@ mod tests {
         assert_eq!(days[1].title, "Eve\nMenu");
         let months = far(v, Level::Year(2026), now);
         assert_eq!(months.iter().map(|x| (x.id.as_str(), x.when)).collect::<Vec<_>>(), [("month:2026-11", When::Past), ("month:2026-12", When::Now)]);
+    }
+
+    #[test]
+    fn a_day_with_one_thing_is_that_thing() {
+        let days = far(vec![m("notes", "Menu", d(12, 24), "10:00")], Level::Month(2026, 12), local(d(12, 29), "12:00"));
+        assert_eq!((days.len(), days[0].title.as_str(), days[0].is_group()), (1, "Menu", false));
     }
 
     #[test]

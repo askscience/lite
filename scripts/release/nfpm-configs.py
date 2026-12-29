@@ -71,7 +71,7 @@ EXTRA_PROGRAMS = {"lite-voice": "voice"}
 # Packages of plain files: package name -> source folder, which holds VERSION.toml.
 # No archive of their own: files of the source, or only the names of other packages.
 BARE = ["lite-archive-keyring", "lite-core", "lite-desktop"]
-PLAIN = {"lite-session": "session", "lite-icons": "icons", "lite-boot": "boot", "lite-t2": "t2"}
+PLAIN = {"lite-session": "session", "lite-icons": "icons", "lite-boot": "boot", "lite-t2": "t2", "lite-experimental": "experimental"}
 # The shared library the apps load: machine code, but no program.
 LIBRARY = "lite-ui"
 
@@ -237,7 +237,9 @@ def main():
     if unknown:
         die(f"packages.toml names packages that do not exist: {', '.join(sorted(unknown))}")
     everything = apps + extras + [LIBRARY, *PLAIN]
-    desktop = [n for n in everything if not any(pkgs.get(n, {}).get(k) for k in ("server", "iso"))]
+    # Experimental packages only when they are named, and in no list of the others.
+    everything = [n for n in everything if not pkgs.get(n, {}).get("experimental") or n in (args.only or [])]
+    desktop = [n for n in everything if not any(pkgs.get(n, {}).get(k) for k in ("server", "iso", "experimental"))]
 
     epoch = os.environ.get("SOURCE_DATE_EPOCH") or subprocess.run(
         ["git", "-C", str(ROOT), "log", "-1", "--format=%ct"], capture_output=True, text=True
@@ -276,13 +278,13 @@ def main():
             contents.append({"src": str(ROOT / "LICENSE"), "dst": f"/usr/share/licenses/{name}/LICENSE", "file_info": {"mode": 0o644}})
 
         # Machine code only in the app packages; the rest is the same on any CPU.
-        arch = "amd64" if name in apps or name in extras or name == LIBRARY else "all"
+        arch = "amd64" if name in apps or name in extras or name in (LIBRARY, "lite-experimental") else "all"
         release = int(p.get("release", 1))
         if name == "lite-desktop" and args.release:
             release = args.release
         # What every app needs (fonts, icons), then what this one adds: an app that names
         # its own dependencies still draws text.
-        rel = {k: (defaults.get(k, []) if name in apps and name in desktop else []) + p.get(k, []) for k in ("depends", "recommends", "suggests")}
+        rel = {k: (defaults.get(k, []) if name in apps and not p.get("server") and not p.get("iso") else []) + p.get(k, []) for k in ("depends", "recommends", "suggests")}
         # The shared library by what the program was built against: a library that
         # changed under an app is never installed beside it.
         abi = next((Path(c["src"]).read_text().strip() for c in contents

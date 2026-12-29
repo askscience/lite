@@ -1,0 +1,104 @@
+# sway configuration of the experimental Lite session: lite-thread is the desktop. No bar,
+# no dock, no launcher and no notification boxes; each window has the whole screen, or
+# stands beside another one (docs/thread.md). Lite's own session uses sway-config, and
+# nothing here changes it.
+set $mod Mod4
+# Lite's own terminal; foot where it is not installed.
+set $term sh -c 'command -v lite-terminal >/dev/null && exec lite-terminal || exec foot'
+
+# No swaybg: lite-background draws it. No Xwayland: Wayland apps only.
+xwayland disable
+swaybg_command -
+output * scale_filter linear
+font pango:Roboto 10
+
+# The keyboard layout is the system's (session-env.sh).
+input type:touchpad {
+    tap enabled
+    natural_scroll disabled
+    dwt disabled
+}
+# What the user chose in Settings > Mouse, touchpad, keyboard, again after every reload.
+exec_always lite-background input
+
+# Windows fill the screen: no borders, no gaps, no title bars. A dialog floats by itself.
+default_border none
+default_floating_border none
+hide_edge_borders both
+focus_follows_mouse no
+focus_on_window_activation focus
+client.background #06070b
+
+# A tap of Super shows the thread, ready to search. lite-thread hears both of these and
+# tells a tap from Super held for a shortcut.
+bindsym --no-repeat Super_L nop lite-super down
+bindsym --release Super_L nop lite-super up
+bindsym $mod+d exec lite-thread toggle
+bindsym $mod+Return exec $term
+bindsym $mod+c exec lite-chat toggle
+bindsym $mod+q kill
+bindsym $mod+f fullscreen
+bindsym $mod+Shift+space floating toggle
+bindsym $mod+Left focus left
+bindsym $mod+Right focus right
+bindsym $mod+Shift+Left move left
+bindsym $mod+Shift+Right move right
+# The window before and the one after.
+bindsym $mod+Up workspace prev_on_output
+bindsym $mod+Down workspace next_on_output
+bindsym Ctrl+Mod1+Left workspace prev_on_output
+bindsym Ctrl+Mod1+Right workspace next_on_output
+bindsym $mod+Tab exec lite-overview toggle
+bindsym Mod1+Tab exec lite-overview next
+bindsym Mod1+Shift+Tab exec lite-overview prev
+# Three fingers: to the right the thread comes, to the left it goes; up and down change window.
+bindgesture swipe:3:right exec lite-thread show
+bindgesture swipe:3:left exec lite-thread hide
+bindgesture swipe:3:up workspace next_on_output
+bindgesture swipe:3:down workspace prev_on_output
+# What was copied (lite-clipboard).
+bindsym $mod+v exec lite-clipboard toggle
+bindsym $mod+Shift+c reload
+bindsym $mod+Shift+e exec swaymsg exit
+# The lock screen (lite-lock); swaylock where it is not installed.
+bindsym $mod+l exec sh -c 'lite-lock || swaylock -f -c 141a2a'
+# The sound and light keys, also while the screen is locked; lite-quick shows the
+# new level for a moment.
+bindsym --locked XF86AudioRaiseVolume exec lite-quick volume up
+bindsym --locked XF86AudioLowerVolume exec lite-quick volume down
+bindsym --locked XF86AudioMute exec lite-quick volume mute
+bindsym --locked XF86AudioMicMute exec lite-quick mic mute
+bindsym --locked XF86MonBrightnessUp exec lite-quick brightness up
+bindsym --locked XF86MonBrightnessDown exec lite-quick brightness down
+bindsym --locked XF86KbdBrightnessUp exec lite-quick keyboard up
+bindsym --locked XF86KbdBrightnessDown exec lite-quick keyboard down
+# Screenshots (lite-screenshot): saved to ~/Pictures/Screenshots and copied.
+bindsym Print exec lite-screenshot full
+bindsym Shift+Print exec lite-screenshot region
+bindsym Mod1+Print exec lite-screenshot focused
+# Screen recording (lite-capture): starts one, or stops the one that is on.
+bindsym Ctrl+Print exec lite-capture toggle
+# The on-screen keyboard (lite-keyboard), shown or hidden.
+bindsym $mod+k exec lite-keyboard toggle
+floating_modifier $mod normal
+
+# The screens as set in Settings > Display (scale, mode, place, on or off), one
+# line each, written by lite-settings (docs/session.md#screens). A missing file is
+# skipped quietly; the second line is for a configuration folder kept elsewhere.
+include ~/.config/lite/displays.conf
+include $XDG_CONFIG_HOME/lite/displays.conf
+
+# The parts of the session, one process each; any of them can be left out by removing its
+# word (docs/session.md says what each does). lite-thread takes the place of lite-bar,
+# lite-dock, lite-launcher, lite-notifications and lite-widgets.
+# Chat and the clipboard come from this package's own folder: they know the phone. Once
+# they run, every message for them finds them by name.
+exec sh -c '[ ! -e "${XDG_CONFIG_HOME:-$HOME/.config}/lite/first-ai.json" ] || exec lite-settings first-ai'
+exec sh -c 'export LITE_UI_RESERVE_TOP=0; own=/usr/local/lib/lite/experimental; lite-background fix-outputs; \
+    lite-background & lite-thread & lite-quick & \
+    lite-power & lite-settings & $own/lite-chat & lite-theme & \
+    lite-files --share-daemon & lite-settings --tailscale-daemon & \
+    lite-polkit-agent & lite-keyboard --daemon & lite-lock --daemon & \
+    $own/lite-clipboard & lite-sync --daemon & \
+    ! command -v lite-phone >/dev/null || lite-phone --daemon & \
+    ! command -v lite-touchbar >/dev/null || lite-touchbar &'

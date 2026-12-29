@@ -1,0 +1,72 @@
+# The thread (experimental)
+
+The thread is a desktop without a bar, a dock or a launcher: one line of dots at the left of
+the screen, with what happened above, what is going on in the middle and what comes below. It
+is an experiment, in packages of its own, beside the usual Lite.
+
+## Try it
+
+With Lite installed from its repository, install one package more and choose
+**Lite (experimental)** on the login screen:
+
+| | |
+|---|---|
+| Debian 13 | `sudo apt install lite-experimental` |
+| Fedora 45 | `sudo dnf install lite-experimental` |
+| Alpine 3.25 | `doas apk add lite-experimental` |
+
+Removing it takes the session away and leaves everything else as it was.
+
+## What it does
+
+- **Come and go.** Bring the mouse to the left edge, tap Super, or swipe right with three
+  fingers. Click a window or press Escape and it goes. With no window open it is the home.
+- **Now, before, later.** The wheel goes from one thing to the next, and the window behind
+  follows. Enter or a click opens the thing in its app. A day has no fixed hours: what is
+  past is there because it happened, and only what has a time stands in the future.
+- **Search by writing.** With the thread out, just write: names, words inside, app names.
+  Enter keeps what was found as a thread of its own on that subject. It can be changed in
+  words ("only mail", "without photos", "add notes"), always with a way back.
+- **Farther away.** Ctrl and the wheel: days, then months. Many files of one place are one
+  point that opens.
+- **Later.** Hold a thing, or drag it to the side, and leave it on an hour, this evening,
+  tomorrow, the weekend or when back home. It comes back by itself. A right click on the
+  network's icon says that this network is home.
+- **Pocket.** Drop files on the thread and they stay on it; drag them out into any program.
+- **Two windows.** Drag a thing onto the right half of the screen to have it beside the
+  window in front. Otherwise each window has the whole screen.
+- **Notifications** are points that light up, with their buttons. The line shows for a moment
+  and goes; do not disturb is respected.
+- **Voice.** Click the dots and speak (with lite-voice installed).
+- Volume, network, battery and power are small, on top.
+
+## Privacy
+
+The thread reads the files of Lite's apps on this computer and writes only its own
+(`~/.local/share/lite/thread/`): what was opened and when, what was put off, the pocket and
+the subjects. Nothing leaves the computer. A long question that finds nothing goes to the AI
+chosen in Settings, with the names of the things on the thread and no contents; with no AI
+chosen, nothing is asked.
+
+## Keys
+
+| Key | |
+|---|---|
+| Super | the thread, ready to search |
+| Up, Down | one thing back or on |
+| Page Up, Page Down | farther, closer |
+| Enter | open |
+| Escape | one step back, then away |
+| Super + Up, Super + Down | the window before or after |
+| Super + Q | close the window |
+
+The others are those of [Lite's session](session.md). They are in
+`/etc/lite/sway-config-experimental`; a copy in `~/.config/lite/` wins.
+
+## Building the packages
+
+The three packages (`lite-thread`, `lite-phone`, `lite-experimental`) come from the
+`experimental` branch and go out by themselves with tags of that branch. In
+`packaging/packages.toml` they are marked `experimental = true`: their programs carry their own lite-ui
+(never the shared one), lite-desktop does not name them, and the catalogue, the changelog
+and the front page stay as published (see [packaging.md](packaging.md)).

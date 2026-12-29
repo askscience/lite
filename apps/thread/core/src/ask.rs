@@ -51,6 +51,12 @@ fn starts<'a>(text: &'a str, words: &[String]) -> Option<&'a str> {
     words.iter().filter_map(|w| text.strip_prefix(w.as_str())).filter(|r| r.is_empty() || r.starts_with(|c: char| !c.is_alphanumeric())).min_by_key(|r| r.len())
 }
 
+/// Where a phrase of one or more words stands among `words`.
+fn phrase(words: &[String], p: &str) -> Option<usize> {
+    let p: Vec<&str> = p.split(' ').collect();
+    words.windows(p.len()).position(|w| w.iter().zip(&p).all(|(a, b)| a == b))
+}
+
 /// The request in `text`; `None` when it is a plain search. `subject`: a subject is on
 /// the thread, so "add" and "back" mean something.
 pub fn read(text: &str, w: &Words, today: NaiveDate, subject: bool) -> Option<Request> {
@@ -76,7 +82,7 @@ pub fn read(text: &str, w: &Words, today: NaiveDate, subject: bool) -> Option<Re
         if let Some((app, _)) = w.apps.iter().find(|(_, names)| ws.iter().any(|x| names.contains(x))) {
             return Some(What::App(app.clone()));
         }
-        if ws.iter().any(|x| w.next.contains(x)) {
+        if w.next.iter().any(|p| phrase(&ws, p).is_some()) {
             return Some(What::Next);
         }
         Some(What::Words(ws))
@@ -98,8 +104,22 @@ pub fn read(text: &str, w: &Words, today: NaiveDate, subject: bool) -> Option<Re
             return Some(Request::Back);
         }
     }
-    // The name of a day alone is that day.
+    // "What is left to do": nothing but words for what comes.
     let ws = split(&t);
+    if ws.len() > 1 {
+        let mut rest = ws.clone();
+        let mut found = false;
+        for p in &w.next {
+            while let Some(i) = phrase(&rest, p) {
+                rest.drain(i..i + p.split(' ').count());
+                found = true;
+            }
+        }
+        if found && rest.iter().all(|x| w.small.contains(x)) {
+            return Some(Request::Only(What::Next));
+        }
+    }
+    // The name of a day alone is that day.
     if ws.len() == 1 { day(&t).map(Request::Day) } else { None }
 }
 
@@ -124,7 +144,7 @@ mod tests {
             add: list("add,put"),
             back: list("back"),
             show: list("what did i do,show me"),
-            next: list("missing,left,next"),
+            next: list("missing,left,next,to do"),
             yesterday: list("yesterday"),
             today: list("today"),
             days: list("monday,tuesday,wednesday,thursday,friday,saturday,sunday"),
@@ -145,6 +165,10 @@ mod tests {
         assert_eq!(r("tuesday"), Some(Request::Day(NaiveDate::from_ymd_opt(2026, 12, 22).unwrap())));
         assert_eq!(r("yesterday"), Some(Request::Day(NaiveDate::from_ymd_opt(2026, 12, 28).unwrap())));
         assert_eq!(r("back"), Some(Request::Back));
+        assert_eq!(r("What is left to do?"), Some(Request::Only(What::Next)));
+        assert_eq!(r("only to do"), Some(Request::Only(What::Next)));
+        assert_eq!(r("next"), None);
+        assert_eq!(r("next train"), None);
         assert_eq!(r("lisbon"), None);
         assert_eq!(r("addresses"), None);
         assert_eq!(r("only"), None);

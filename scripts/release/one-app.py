@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[2]
 # How the packages that are not plain static programs are built.
 KINDS = {"lite-browser": "browser", "lite-happywalk": "games", "lite-oorbit": "games", "lite-voice": "voice"}
 FOLDERS = {"lite-voice": "voice/Cargo.toml", "lite-ui": "ui/Cargo.toml", "lite-session": "session/VERSION.toml", "lite-icons": "icons/VERSION.toml",
-           "lite-boot": "boot/VERSION.toml", "lite-t2": "t2/VERSION.toml"}
+           "lite-boot": "boot/VERSION.toml", "lite-t2": "t2/VERSION.toml", "lite-experimental": "experimental/VERSION.toml"}
 
 
 def toml(path):
@@ -78,18 +78,21 @@ def main():
     packages = toml("packaging/packages.toml")["package"]
     named = [one(t, packages) for t in args.tags]
     apps = [a for a, _ in named]
+    trial = {bool(packages.get(a, {}).get("experimental")) for a in apps}
+    if len(trial) > 1:
+        sys.exit("experimental packages go out by themselves")
     kinds = {KINDS.get(a, "static") for a in apps}
     if len(apps) > 1 and not kinds <= {"static", "voice"}:
         sys.exit("lite-browser and the games are built per distribution: one tag each")
     kind = "voice" if "voice" in kinds else kinds.pop()
-    print(f"app={' '.join(apps)}\nversion={' '.join(v for _, v in named)}\nkind={kind}")
+    print(f"app={' '.join(apps)}\nversion={' '.join(v for _, v in named)}\nkind={kind}\nexperimental={'1' if True in trial else ''}")
     if not args.published:
         return
     there = published(args.published)
     only = list(apps)
     # What lite-desktop pulls in: every app but servers, what goes in the live image only and the per-distribution ones.
     desktop = {f"lite-{p.parent.name}" for p in (ROOT / "apps").glob("*/Cargo.toml")} - {a for a, k in KINDS.items() if k != "voice"}
-    desktop = {a for a in desktop if not any(packages.get(a, {}).get(k) for k in ("hold", "server", "iso"))} | {"lite-ui"}
+    desktop = {a for a in desktop if not any(packages.get(a, {}).get(k) for k in ("hold", "server", "iso", "experimental"))} | {"lite-ui"}
     new = [a for a in apps if a not in there and a in desktop]
     if new:
         missing = sorted(desktop - set(there) - set(apps))
@@ -103,7 +106,7 @@ def main():
         print(f"release={release + 1}")
     # The basic desktop is only a list: it goes with the first release after a change.
     core = packages["lite-core"]
-    if there.get("lite-core", ("",))[0] != core["version"]:
+    if True not in trial and there.get("lite-core", ("",))[0] != core["version"]:
         missing = sorted(p for p in core["depends"] if p.startswith("lite-") and p not in there and p not in apps)
         if missing:
             sys.exit(f"lite-core asks for {', '.join(missing)}, never published")

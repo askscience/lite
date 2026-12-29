@@ -33,7 +33,7 @@ NAMES = {
 
 
 def rows():
-    held = {n for n, p in tomllib.loads((ROOT / "packaging/packages.toml").read_text())["package"].items() if p.get("hold")}
+    held = {n for n, p in tomllib.loads((ROOT / "packaging/packages.toml").read_text())["package"].items() if p.get("hold") or p.get("experimental")}
     out = []
     for f in sorted(ROOT.glob("*/store/changes.json")) + sorted(ROOT.glob("apps/*/store/changes.json")):
         folder = f.parent.parent

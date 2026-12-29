@@ -9,7 +9,7 @@
 #   -o  output folder (default dist/)
 #
 # PACKAGE is lite-<folder> for any app under apps/, lite-session, lite-icons (the
-# icon library), lite-boot (boot menu and splash), lite-t2 (Macs with the T2 chip) or lite-voice (speech, voice/). None means all of them except
+# icon library), lite-boot (boot menu and splash), lite-t2 (Macs with the T2 chip), lite-experimental or lite-voice (speech, voice/). None means all of them except
 # lite-browser, which links Qt WebEngine and is built per distribution
 # (packaging/browser/build.sh runs this script with the system's target), and the
 # games lite-happywalk and lite-oorbit, built per C library
@@ -54,7 +54,8 @@ case " $PACKAGES " in *" lite-session "*) NEED_BG=1 ;; *) NEED_BG=0 ;; esac
 # Apps that draw with lite-ui load it from the lite-ui package (scripts/shared-build.sh),
 # so that a correction of the library updates the library alone. That build is for
 # 64-bit musl; other targets link it in. LITE_SHARED=0 does the same here.
-uses_ui() { grep -Eq '^lite-ui *=' "$ROOT/apps/${1#lite-}/Cargo.toml"; }
+EXPERIMENTAL="lite-thread lite-phone lite-experimental"
+uses_ui() { case " $EXPERIMENTAL " in *" $1 "*) return 1 ;; esac; grep -Eq '^lite-ui *=' "$ROOT/apps/${1#lite-}/Cargo.toml"; }
 SHARE=0
 [ "$TARGET" = x86_64-unknown-linux-musl ] && SHARE=${LITE_SHARED:-1}
 shared=""
@@ -87,6 +88,8 @@ for p in $PACKAGES; do
     esac
 done
 [ "$NEED_BG" = 1 ] && [ "$SHARE" != 1 ] && case "$crates" in *"-p lite-background"*) ;; *) crates="$crates -p lite-background" ;; esac
+# The experimental session has its own Chat and clipboard, whole programs like the thread.
+case " $PACKAGES " in *" lite-experimental "*) crates="$crates -p lite-chat -p lite-clipboard" ;; esac
 features=""
 case " $PACKAGES " in *" lite-voice "*)
     crates="$crates -p lite-voice"
@@ -230,6 +233,18 @@ for p in $PACKAGES; do
             run_built lite-background png "$STAGE$PREFIX/share/lite/wallpaper.png" 1024 600 0 2>/dev/null ||
                 echo "note: $TARGET binaries do not run here, wallpaper.png left out" >&2
             put 644 "$S/README.md" "$PREFIX/share/doc/lite-session/README.md"
+            finish
+            ;;
+        lite-experimental)
+            # The session where the thread is the desktop (docs/thread.md).
+            S="$ROOT/experimental"
+            stage lite-experimental "$(version_of "$S/VERSION.toml")"
+            put_text 755 "$S/lite-experimental" "$PREFIX/bin/lite-experimental"
+            put_text 644 "$S/sway-config" /etc/lite/sway-config-experimental
+            put_text 644 "$S/lite-experimental.desktop" /usr/share/wayland-sessions/lite-experimental.desktop
+            for b in lite-chat lite-clipboard; do put 755 "$BIN/$b" "$PREFIX/lib/lite/experimental/$b"; done
+            crate_licenses "$ROOT/apps/chat/Cargo.toml"
+            put 644 "$S/README.md" "$PREFIX/share/doc/lite-experimental/README.md"
             finish
             ;;
         lite-icons)
