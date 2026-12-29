@@ -29,7 +29,7 @@ lite/                    Cargo workspace
 │   ├── clipboard/   lite-clipboard    the clipboard's history
 │   ├── sync/        lite-sync         settings, themes, AI services and the browser the same on one's computers (core/ = all but the network, net/ = the network; sync.md)
 │   ├── sync-server/ lite-sync-server  keeps the sealed documents, without a desktop (sync-server.md)
-│   ├── phone/       lite-phone        the Lite app for Android and its service here (link/ = the network, same/ = the apps' data in both, shell/ = the Wayland screen inside the app, android/ = the app; phone.md)
+│   ├── phone/       lite-phone        the window and service for phones with the Lite app (link/ = the network, same/ = the apps' data in both; phone.md)
 │   ├── installer/   lite-installer    puts Lite on a disk from the live USB stick (core/ = plan, probe, engine, helper protocol)
 │   ├── settings/    lite-settings     the settings window
 │   ├── chat/        lite-chat         chat with OpenAI-compatible services
