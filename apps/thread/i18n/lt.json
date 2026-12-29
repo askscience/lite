@@ -122,7 +122,7 @@
   "lite.thread.talk.ask": "Enter, kad paklaustumėte: {name}",
   "lite.thread.talk.from": "atsako {name}",
   "lite.thread.talk.go": "Tęskite",
-  "lite.thread.talk.go.sub": "rašykite arba ieškokite šiame pokalbyje",
+  "lite.thread.talk.go.sub": "rašykite ir tęskite",
   "lite.thread.talk.enter": "Enter, kad atsakytumėte",
   "lite.thread.talk.stop": "Stabdyti",
   "lite.thread.talk.copy": "Kopijuoti",
@@ -142,5 +142,14 @@
   "lite.thread.talk.copied": "Nukopijuota",
   "lite.thread.talk.deleted": "Pokalbis ištrintas",
   "lite.thread.talk.delete": "Ištrinti",
-  "lite.thread.talk.stopped": "Sustabdyta"
+  "lite.thread.talk.stopped": "Sustabdyta",
+  "lite.thread.talk.put": "Klausti: {name}, „{text}“",
+  "lite.thread.talk.tip": "Rašykite ir tęskite, Enter atidaro",
+  "lite.thread.talk.tip.open": "Enter atidaro",
+  "lite.thread.key.enter": "Enter",
+  "lite.thread.key.ctrl": "Ctrl+Enter",
+  "lite.thread.chats": "Pokalbiai",
+  "lite.thread.chats.count.one": "{count} pokalbis",
+  "lite.thread.chats.count.few": "{count} pokalbiai",
+  "lite.thread.chats.count.other": "{count} pokalbių"
 }

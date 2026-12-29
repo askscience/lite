@@ -84,6 +84,39 @@ pub fn sentence(text: &str, query: &[String]) -> String {
     first
 }
 
+/// The last question with the start of its answer, one line each, for a card.
+pub fn last(said: &[Said]) -> String {
+    const MOST: usize = 170;
+    let Some(s) = said.last() else { return String::new() };
+    let mut out = String::new();
+    let mut code = false;
+    for l in s.answer.lines() {
+        if l.trim_start().starts_with("```") {
+            code = !code;
+        } else if !code && !l.contains('|') {
+            for w in l.trim_start_matches(['#', '>', ' ']).split_whitespace() {
+                if out.chars().count() + w.chars().count() >= MOST {
+                    // A mark that was opened and is not closed any more would show.
+                    return format!("{}\n{}…", one_line(&s.ask), out.replace(['*', '`'], ""));
+                }
+                if !out.is_empty() {
+                    out.push(' ');
+                }
+                out.push_str(w);
+            }
+        }
+    }
+    if out.is_empty() && !s.answer.trim().is_empty() {
+        // Only code or a table.
+        out.push('…');
+    }
+    format!("{}\n{}", one_line(&s.ask), out.replace(['*', '`'], ""))
+}
+
+fn one_line(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 fn sentences(s: &str) -> impl Iterator<Item = &str> {
     let mut rest = s;
     std::iter::from_fn(move || {
@@ -147,5 +180,15 @@ mod tests {
         let long = format!("{} tram {}", "before ".repeat(60), "after ".repeat(60));
         let s = sentence(&long, &q);
         assert!(s.contains("tram") && s.starts_with('…') && s.chars().count() < 160, "{s}");
+    }
+
+    #[test]
+    fn the_last_words_of_a_chat() {
+        let said = |ask: &str, answer: &str| Said { ask: ask.into(), answer: answer.into(), ..Default::default() };
+        assert_eq!(last(&[said("One?", "No."), said("Two\nlines?", "## Yes\n\nThe **28**.\n```\ncode\n```")]), "Two lines?\nYes The 28.");
+        let long = last(&[said("Long?", &"word ".repeat(100))]);
+        assert!(long.ends_with('…') && long.chars().count() < 185);
+        assert_eq!(last(&[]), "");
+        assert_eq!(last(&[said("Table", "|a|b|\n|-|-|")]), "Table\n…");
     }
 }

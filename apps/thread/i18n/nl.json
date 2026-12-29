@@ -109,7 +109,7 @@
   "lite.thread.talk.ask": "Enter om het {name} te vragen",
   "lite.thread.talk.from": "antwoord van {name}",
   "lite.thread.talk.go": "Ga verder",
-  "lite.thread.talk.go.sub": "schrijf, of zoek in deze chat",
+  "lite.thread.talk.go.sub": "schrijf om verder te gaan",
   "lite.thread.talk.enter": "Enter om te antwoorden",
   "lite.thread.talk.stop": "Stoppen",
   "lite.thread.talk.copy": "Kopiëren",
@@ -128,5 +128,13 @@
   "lite.thread.talk.copied": "Gekopieerd",
   "lite.thread.talk.deleted": "Chat verwijderd",
   "lite.thread.talk.delete": "Verwijderen",
-  "lite.thread.talk.stopped": "Gestopt"
+  "lite.thread.talk.stopped": "Gestopt",
+  "lite.thread.talk.put": "Vraag {name}: “{text}”",
+  "lite.thread.talk.tip": "Schrijf om verder te gaan, Enter opent hem",
+  "lite.thread.talk.tip.open": "Enter opent hem",
+  "lite.thread.key.enter": "Enter",
+  "lite.thread.key.ctrl": "Ctrl+Enter",
+  "lite.thread.chats": "Chats",
+  "lite.thread.chats.count.one": "{count} chat",
+  "lite.thread.chats.count.other": "{count} chats"
 }

@@ -109,7 +109,7 @@
   "lite.thread.talk.ask": "Enter, niin kysyt: {name}",
   "lite.thread.talk.from": "vastaus: {name}",
   "lite.thread.talk.go": "Jatka",
-  "lite.thread.talk.go.sub": "kirjoita tai hae tästä keskustelusta",
+  "lite.thread.talk.go.sub": "jatka kirjoittamalla",
   "lite.thread.talk.enter": "Vastaa painamalla Enter",
   "lite.thread.talk.stop": "Pysäytä",
   "lite.thread.talk.copy": "Kopioi",
@@ -128,5 +128,13 @@
   "lite.thread.talk.copied": "Kopioitu",
   "lite.thread.talk.deleted": "Keskustelu poistettu",
   "lite.thread.talk.delete": "Poista",
-  "lite.thread.talk.stopped": "Pysäytetty"
+  "lite.thread.talk.stopped": "Pysäytetty",
+  "lite.thread.talk.put": "Kysy: {name}, ”{text}”",
+  "lite.thread.talk.tip": "Jatka kirjoittamalla, Enter avaa",
+  "lite.thread.talk.tip.open": "Enter avaa",
+  "lite.thread.key.enter": "Enter",
+  "lite.thread.key.ctrl": "Ctrl+Enter",
+  "lite.thread.chats": "Keskustelut",
+  "lite.thread.chats.count.one": "{count} keskustelu",
+  "lite.thread.chats.count.other": "{count} keskustelua"
 }

@@ -148,7 +148,7 @@
   "lite.thread.talk.ask": "Enter le fiafraí de {name}",
   "lite.thread.talk.from": "freagra ó {name}",
   "lite.thread.talk.go": "Lean ort",
-  "lite.thread.talk.go.sub": "scríobh, nó cuardaigh sa chomhrá seo",
+  "lite.thread.talk.go.sub": "scríobh le leanúint ort",
   "lite.thread.talk.enter": "Enter le freagairt",
   "lite.thread.talk.stop": "Stop",
   "lite.thread.talk.copy": "Cóipeáil",
@@ -170,5 +170,16 @@
   "lite.thread.talk.copied": "Cóipeáilte",
   "lite.thread.talk.deleted": "Scriosadh an comhrá",
   "lite.thread.talk.delete": "Scrios",
-  "lite.thread.talk.stopped": "Stoptha"
+  "lite.thread.talk.stopped": "Stoptha",
+  "lite.thread.talk.put": "Fiafraigh de {name}: “{text}”",
+  "lite.thread.talk.tip": "Scríobh le leanúint ort, osclaíonn Enter é",
+  "lite.thread.talk.tip.open": "Osclaíonn Enter é",
+  "lite.thread.key.enter": "Enter",
+  "lite.thread.key.ctrl": "Ctrl+Enter",
+  "lite.thread.chats": "Comhráite",
+  "lite.thread.chats.count.one": "{count} chomhrá",
+  "lite.thread.chats.count.two": "{count} chomhrá",
+  "lite.thread.chats.count.few": "{count} chomhrá",
+  "lite.thread.chats.count.many": "{count} gcomhrá",
+  "lite.thread.chats.count.other": "{count} comhrá"
 }

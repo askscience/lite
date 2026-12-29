@@ -109,7 +109,7 @@
   "lite.thread.talk.ask": "Enter, és megkérdezi: {name}",
   "lite.thread.talk.from": "{name} válasza",
   "lite.thread.talk.go": "Folytassa",
-  "lite.thread.talk.go.sub": "írjon, vagy keressen ebben a csevegésben",
+  "lite.thread.talk.go.sub": "írjon a folytatáshoz",
   "lite.thread.talk.enter": "Enter a válaszhoz",
   "lite.thread.talk.stop": "Leállítás",
   "lite.thread.talk.copy": "Másolás",
@@ -128,5 +128,13 @@
   "lite.thread.talk.copied": "Másolva",
   "lite.thread.talk.deleted": "Beszélgetés törölve",
   "lite.thread.talk.delete": "Törlés",
-  "lite.thread.talk.stopped": "Leállítva"
+  "lite.thread.talk.stopped": "Leállítva",
+  "lite.thread.talk.put": "Kérdés, {name}: „{text}”",
+  "lite.thread.talk.tip": "Írjon a folytatáshoz, az Enter megnyitja",
+  "lite.thread.talk.tip.open": "Az Enter megnyitja",
+  "lite.thread.key.enter": "Enter",
+  "lite.thread.key.ctrl": "Ctrl+Enter",
+  "lite.thread.chats": "Csevegések",
+  "lite.thread.chats.count.one": "{count} csevegés",
+  "lite.thread.chats.count.other": "{count} csevegés"
 }

@@ -135,7 +135,7 @@
   "lite.thread.talk.ask": "Enter, aby zapytać: {name}",
   "lite.thread.talk.from": "odpowiada {name}",
   "lite.thread.talk.go": "Pisz dalej",
-  "lite.thread.talk.go.sub": "napisz lub szukaj w tym czacie",
+  "lite.thread.talk.go.sub": "pisz, aby kontynuować",
   "lite.thread.talk.enter": "Enter, aby odpowiedzieć",
   "lite.thread.talk.stop": "Zatrzymaj",
   "lite.thread.talk.copy": "Kopiuj",
@@ -156,5 +156,15 @@
   "lite.thread.talk.copied": "Skopiowano",
   "lite.thread.talk.deleted": "Czat usunięty",
   "lite.thread.talk.delete": "Usuń",
-  "lite.thread.talk.stopped": "Zatrzymano"
+  "lite.thread.talk.stopped": "Zatrzymano",
+  "lite.thread.talk.put": "Zapytaj: {name}, „{text}”",
+  "lite.thread.talk.tip": "Pisz, aby kontynuować, Enter otwiera",
+  "lite.thread.talk.tip.open": "Enter otwiera",
+  "lite.thread.key.enter": "Enter",
+  "lite.thread.key.ctrl": "Ctrl+Enter",
+  "lite.thread.chats": "Czaty",
+  "lite.thread.chats.count.one": "{count} czat",
+  "lite.thread.chats.count.few": "{count} czaty",
+  "lite.thread.chats.count.many": "{count} czatów",
+  "lite.thread.chats.count.other": "{count} czatu"
 }

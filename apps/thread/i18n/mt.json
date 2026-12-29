@@ -148,7 +148,7 @@
   "lite.thread.talk.ask": "Enter biex tistaqsi lil {name}",
   "lite.thread.talk.from": "risposta minn {name}",
   "lite.thread.talk.go": "Kompli",
-  "lite.thread.talk.go.sub": "ikteb, jew fittex f'din iċ-chat",
+  "lite.thread.talk.go.sub": "ikteb biex tkompli",
   "lite.thread.talk.enter": "Enter biex tirrispondi",
   "lite.thread.talk.stop": "Waqqaf",
   "lite.thread.talk.copy": "Ikkopja",
@@ -170,5 +170,16 @@
   "lite.thread.talk.copied": "Ikkupjat",
   "lite.thread.talk.deleted": "Il-chat tħassar",
   "lite.thread.talk.delete": "Ħassar",
-  "lite.thread.talk.stopped": "Waqaf"
+  "lite.thread.talk.stopped": "Waqaf",
+  "lite.thread.talk.put": "Staqsi lil {name}: “{text}”",
+  "lite.thread.talk.tip": "Ikteb biex tkompli, Enter jiftaħha",
+  "lite.thread.talk.tip.open": "Enter jiftaħha",
+  "lite.thread.key.enter": "Enter",
+  "lite.thread.key.ctrl": "Ctrl+Enter",
+  "lite.thread.chats": "Chats",
+  "lite.thread.chats.count.one": "chat {count}",
+  "lite.thread.chats.count.two": "{count} chats",
+  "lite.thread.chats.count.few": "{count} chats",
+  "lite.thread.chats.count.many": "{count} chat",
+  "lite.thread.chats.count.other": "{count} chat"
 }

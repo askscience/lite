@@ -48,6 +48,8 @@ pub struct Turn {
 pub struct Live {
     pub step: String,
     pub text: String,
+    /// Asked while it writes: read before its next step.
+    pub queued: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -320,6 +322,10 @@ impl Talks {
                 }
                 l.text.push_str(v["add"].as_str().unwrap_or(""));
                 l.step = v["step"].as_str().unwrap_or("").into();
+                l.queued = v["queued"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();
+                if self.expect.as_ref().is_some_and(|e| l.queued.contains(e)) {
+                    self.expect = None;
+                }
                 Some(Said::Text)
             }
             "no" => {
@@ -332,14 +338,17 @@ impl Talks {
 
     fn build(&mut self) {
         self.turns = turns(&self.rows);
-        if let Some(ask) = &self.expect {
-            let n = self.turns.last().map_or(0, |t| t.n + 1);
-            self.turns.push(Turn { n, at: chrono::Local::now().timestamp(), ask: ask.clone(), live: true, ..Default::default() });
-        } else if let (Some(l), Some(t)) = (&self.live, self.turns.last_mut()) {
+        if let (Some(l), Some(t)) = (&self.live, self.turns.last_mut()) {
             t.live = true;
             if !l.text.trim().is_empty() {
                 join(&mut t.answer, &l.text);
             }
+        }
+        // What is asked and not read yet comes after the answer being written.
+        let later: Vec<String> = self.live.iter().flat_map(|l| l.queued.iter()).chain(&self.expect).cloned().collect();
+        for ask in later {
+            let n = self.turns.last().map_or(0, |t| t.n + 1);
+            self.turns.push(Turn { n, at: chrono::Local::now().timestamp(), ask, live: true, ..Default::default() });
         }
     }
 }
@@ -497,6 +506,23 @@ mod tests {
         assert_eq!(t.heard(json!({"is": "live", "on": false})), None);
         t.build();
         assert_eq!((t.turns[1].answer.as_str(), t.busy()), ("Yes", false));
+    }
+
+    #[test]
+    fn asked_while_it_writes() {
+        let mut t = talks();
+        t.heard(json!({"is": "live", "on": true, "step": "", "reset": false, "add": "More", "queued": []}));
+        t.ask("c1", "And two?", &[]);
+        let seen = |t: &Talks| t.turns.iter().map(|t| (t.ask.clone(), t.answer.clone())).collect::<Vec<_>>();
+        let want = vec![("One?".to_string(), "It is x².\n\nMore".to_string()), ("And two?".into(), String::new())];
+        assert_eq!(seen(&t), want);
+        t.heard(json!({"is": "live", "on": true, "step": "", "reset": false, "add": "", "queued": ["And two?"]}));
+        t.build();
+        assert_eq!(seen(&t), want);
+        t.heard(json!({"is": "rows", "from": 3, "rows": [{"kind": "assistant", "text": "More"}, {"kind": "user", "text": "And two?", "n": 5}]}));
+        t.heard(json!({"is": "live", "on": true, "step": "", "reset": true, "add": "Yes", "queued": []}));
+        t.build();
+        assert_eq!((seen(&t).len(), seen(&t)[1].1.as_str()), (2, "Yes"));
     }
 
     #[test]

@@ -109,7 +109,7 @@
   "lite.thread.talk.ask": "Enter, за да попитате {name}",
   "lite.thread.talk.from": "отговор от {name}",
   "lite.thread.talk.go": "Продължете",
-  "lite.thread.talk.go.sub": "пишете или търсете в този чат",
+  "lite.thread.talk.go.sub": "пишете, за да продължите",
   "lite.thread.talk.enter": "Enter за отговор",
   "lite.thread.talk.stop": "Спри",
   "lite.thread.talk.copy": "Копирай",
@@ -128,5 +128,13 @@
   "lite.thread.talk.copied": "Копирано",
   "lite.thread.talk.deleted": "Чатът е изтрит",
   "lite.thread.talk.delete": "Изтрий",
-  "lite.thread.talk.stopped": "Спряно"
+  "lite.thread.talk.stopped": "Спряно",
+  "lite.thread.talk.put": "Попитайте {name}: „{text}“",
+  "lite.thread.talk.tip": "Пишете, за да продължите, Enter го отваря",
+  "lite.thread.talk.tip.open": "Enter го отваря",
+  "lite.thread.key.enter": "Enter",
+  "lite.thread.key.ctrl": "Ctrl+Enter",
+  "lite.thread.chats": "Чатове",
+  "lite.thread.chats.count.one": "{count} чат",
+  "lite.thread.chats.count.other": "{count} чата"
 }

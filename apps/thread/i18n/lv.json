@@ -122,7 +122,7 @@
   "lite.thread.talk.ask": "Enter, lai jautātu: {name}",
   "lite.thread.talk.from": "atbild {name}",
   "lite.thread.talk.go": "Turpiniet",
-  "lite.thread.talk.go.sub": "rakstiet vai meklējiet šajā tērzēšanā",
+  "lite.thread.talk.go.sub": "rakstiet, lai turpinātu",
   "lite.thread.talk.enter": "Enter, lai atbildētu",
   "lite.thread.talk.stop": "Apturēt",
   "lite.thread.talk.copy": "Kopēt",
@@ -142,5 +142,14 @@
   "lite.thread.talk.copied": "Nokopēts",
   "lite.thread.talk.deleted": "Tērzēšana dzēsta",
   "lite.thread.talk.delete": "Dzēst",
-  "lite.thread.talk.stopped": "Apturēts"
+  "lite.thread.talk.stopped": "Apturēts",
+  "lite.thread.talk.put": "Jautāt: {name}, “{text}”",
+  "lite.thread.talk.tip": "Rakstiet, lai turpinātu, Enter atver",
+  "lite.thread.talk.tip.open": "Enter atver",
+  "lite.thread.key.enter": "Enter",
+  "lite.thread.key.ctrl": "Ctrl+Enter",
+  "lite.thread.chats": "Sarunas",
+  "lite.thread.chats.count.zero": "{count} sarunu",
+  "lite.thread.chats.count.one": "{count} saruna",
+  "lite.thread.chats.count.other": "{count} sarunas"
 }

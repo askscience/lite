@@ -27,14 +27,18 @@ Removing it takes the session away and leaves everything else as it was.
 - **Search by writing.** With the thread out, just write: names, words inside, app names.
   Enter keeps what was found as a thread of its own on that subject. It can be changed in
   words ("only mail", "without photos", "add notes"), always with a way back.
-- **The assistant.** There is no chat window here: the chats live on the thread. Write a
-  question and press Enter; the answer is written on the thread, and what you write next goes
-  on with it. What it may do only with your permission has its buttons there, and the things
-  it speaks of come beside it. In the day a chat is one point with its title. Opened, it is a
-  thread of its own: each question with its answer. A search finds any word of a question or
-  of an answer and opens the chat there; write "chat" for all of them. A right click has copy,
-  stop, the model, rename and delete. Files dropped while you write, or just before, go with the question.
-  With a table or code in the answer the thread is wider.
+- **The assistant.** There is no chat window here: the chats live on the thread, your words
+  in a bubble on the right and the answer on the left. What is selected decides where your
+  words go. With a chat selected, what you write is its next bubble, even one word. Anywhere
+  else writing searches, and the last result is always to ask the assistant what you wrote;
+  it is chosen by itself for a question, or when nothing is found. **Chats** at the top shows
+  only the chats, with the last question and the start of its answer; press it again, or
+  Escape, for the day. A search finds any word of a question or of an answer and opens the
+  chat there. What the assistant may do only with your permission has its buttons there, and
+  the things it speaks of come beside it. You can write while it is still answering: it reads
+  that before its next step. A right click has copy, stop, the model, rename and delete. Files
+  dropped while you write, or just before, go with the question. With a table or code in the
+  answer the thread is wider.
 - **Farther away.** Ctrl and the wheel: days, then months. Many files of one place are one
   point that opens.
 - **Later.** Hold a thing, or drag it to the side, and leave it on an hour, this evening,
@@ -63,8 +67,8 @@ permissions and the tools are the same. With no assistant chosen, nothing is ask
 | Super | the thread, ready to search; once more and it goes |
 | Up, Down | one thing back or on |
 | Page Up, Page Down | farther, closer |
-| Enter | open; ask, when it is a question |
-| Ctrl + Enter | ask the assistant, whatever else was found |
+| Enter | open what is selected; send, when a chat or the question is |
+| Ctrl + Enter | ask the assistant, whatever else is selected |
 | Ctrl + C, Ctrl + V | copy the answer in focus, paste |
 | Super + C | write to the assistant |
 | Escape | one step back, then away |

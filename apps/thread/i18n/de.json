@@ -109,7 +109,7 @@
   "lite.thread.talk.ask": "Eingabetaste, um {name} zu fragen",
   "lite.thread.talk.from": "Antwort von {name}",
   "lite.thread.talk.go": "Weiter",
-  "lite.thread.talk.go.sub": "schreiben oder in diesem Chat suchen",
+  "lite.thread.talk.go.sub": "schreiben, um fortzufahren",
   "lite.thread.talk.enter": "Eingabetaste zum Antworten",
   "lite.thread.talk.stop": "Anhalten",
   "lite.thread.talk.copy": "Kopieren",
@@ -128,5 +128,13 @@
   "lite.thread.talk.copied": "Kopiert",
   "lite.thread.talk.deleted": "Chat gelöscht",
   "lite.thread.talk.delete": "Löschen",
-  "lite.thread.talk.stopped": "Gestoppt"
+  "lite.thread.talk.stopped": "Gestoppt",
+  "lite.thread.talk.put": "{name} fragen: „{text}“",
+  "lite.thread.talk.tip": "Schreiben führt ihn fort, Eingabetaste öffnet ihn",
+  "lite.thread.talk.tip.open": "Eingabetaste öffnet ihn",
+  "lite.thread.key.enter": "Eingabe",
+  "lite.thread.key.ctrl": "Strg+Eingabe",
+  "lite.thread.chats": "Chats",
+  "lite.thread.chats.count.one": "{count} Chat",
+  "lite.thread.chats.count.other": "{count} Chats"
 }

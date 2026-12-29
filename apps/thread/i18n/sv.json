@@ -109,7 +109,7 @@
   "lite.thread.talk.ask": "Enter för att fråga {name}",
   "lite.thread.talk.from": "svar från {name}",
   "lite.thread.talk.go": "Fortsätt",
-  "lite.thread.talk.go.sub": "skriv, eller sök i den här chatten",
+  "lite.thread.talk.go.sub": "skriv för att fortsätta",
   "lite.thread.talk.enter": "Enter för att svara",
   "lite.thread.talk.stop": "Stoppa",
   "lite.thread.talk.copy": "Kopiera",
@@ -128,5 +128,13 @@
   "lite.thread.talk.copied": "Kopierad",
   "lite.thread.talk.deleted": "Chatten borttagen",
   "lite.thread.talk.delete": "Ta bort",
-  "lite.thread.talk.stopped": "Stoppad"
+  "lite.thread.talk.stopped": "Stoppad",
+  "lite.thread.talk.put": "Fråga {name}: ”{text}”",
+  "lite.thread.talk.tip": "Skriv för att fortsätta, Enter öppnar den",
+  "lite.thread.talk.tip.open": "Enter öppnar den",
+  "lite.thread.key.enter": "Enter",
+  "lite.thread.key.ctrl": "Ctrl+Enter",
+  "lite.thread.chats": "Chattar",
+  "lite.thread.chats.count.one": "{count} chatt",
+  "lite.thread.chats.count.other": "{count} chattar"
 }

@@ -91,7 +91,8 @@ fn work(sources: &Sources, own: &std::path::Path, todo: &Receiver<Job>, tell: &S
         let job = wait.remove(0);
         let stale = match &job {
             Job::View(..) => wait.iter().any(|j| matches!(j, Job::View(..))),
-            Job::Find(..) | Job::Chats(_) => wait.iter().any(|j| matches!(j, Job::Find(..) | Job::Chats(_))),
+            Job::Find(..) => wait.iter().any(|j| matches!(j, Job::Find(..))),
+            Job::Chats(_) => wait.iter().any(|j| matches!(j, Job::Chats(_))),
             Job::Index => wait.iter().any(|j| matches!(j, Job::Index)),
             _ => false,
         };

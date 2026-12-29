@@ -109,7 +109,7 @@
   "lite.thread.talk.ask": "Enter, et küsida: {name}",
   "lite.thread.talk.from": "vastab {name}",
   "lite.thread.talk.go": "Jätka",
-  "lite.thread.talk.go.sub": "kirjuta või otsi sellest vestlusest",
+  "lite.thread.talk.go.sub": "jätkamiseks kirjuta",
   "lite.thread.talk.enter": "Enter vastamiseks",
   "lite.thread.talk.stop": "Peata",
   "lite.thread.talk.copy": "Kopeeri",
@@ -128,5 +128,13 @@
   "lite.thread.talk.copied": "Kopeeritud",
   "lite.thread.talk.deleted": "Vestlus kustutatud",
   "lite.thread.talk.delete": "Kustuta",
-  "lite.thread.talk.stopped": "Peatatud"
+  "lite.thread.talk.stopped": "Peatatud",
+  "lite.thread.talk.put": "Küsi: {name}, „{text}“",
+  "lite.thread.talk.tip": "Jätkamiseks kirjuta, Enter avab",
+  "lite.thread.talk.tip.open": "Enter avab",
+  "lite.thread.key.enter": "Enter",
+  "lite.thread.key.ctrl": "Ctrl+Enter",
+  "lite.thread.chats": "Vestlused",
+  "lite.thread.chats.count.one": "{count} vestlus",
+  "lite.thread.chats.count.other": "{count} vestlust"
 }

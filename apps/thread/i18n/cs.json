@@ -123,7 +123,7 @@
   "lite.thread.talk.ask": "Enter a zeptáte se: {name}",
   "lite.thread.talk.from": "odpovídá {name}",
   "lite.thread.talk.go": "Pokračujte",
-  "lite.thread.talk.go.sub": "pište, nebo hledejte v tomto chatu",
+  "lite.thread.talk.go.sub": "pište a pokračujte",
   "lite.thread.talk.enter": "Enter pro odpověď",
   "lite.thread.talk.stop": "Zastavit",
   "lite.thread.talk.copy": "Kopírovat",
@@ -144,5 +144,15 @@
   "lite.thread.talk.copied": "Zkopírováno",
   "lite.thread.talk.deleted": "Konverzace smazána",
   "lite.thread.talk.delete": "Smazat",
-  "lite.thread.talk.stopped": "Zastaveno"
+  "lite.thread.talk.stopped": "Zastaveno",
+  "lite.thread.talk.put": "Zeptat se {name}: „{text}“",
+  "lite.thread.talk.tip": "Pište a pokračujte, Enter chat otevře",
+  "lite.thread.talk.tip.open": "Enter chat otevře",
+  "lite.thread.key.enter": "Enter",
+  "lite.thread.key.ctrl": "Ctrl+Enter",
+  "lite.thread.chats": "Chaty",
+  "lite.thread.chats.count.one": "{count} chat",
+  "lite.thread.chats.count.few": "{count} chaty",
+  "lite.thread.chats.count.many": "{count} chatu",
+  "lite.thread.chats.count.other": "{count} chatů"
 }

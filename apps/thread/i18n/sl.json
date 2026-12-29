@@ -135,7 +135,7 @@
   "lite.thread.talk.ask": "Enter za vprašanje: {name}",
   "lite.thread.talk.from": "odgovarja {name}",
   "lite.thread.talk.go": "Nadaljujte",
-  "lite.thread.talk.go.sub": "pišite ali iščite v tem pogovoru",
+  "lite.thread.talk.go.sub": "pišite za nadaljevanje",
   "lite.thread.talk.enter": "Enter za odgovor",
   "lite.thread.talk.stop": "Ustavi",
   "lite.thread.talk.copy": "Kopiraj",
@@ -156,5 +156,15 @@
   "lite.thread.talk.copied": "Kopirano",
   "lite.thread.talk.deleted": "Klepet izbrisan",
   "lite.thread.talk.delete": "Izbriši",
-  "lite.thread.talk.stopped": "Ustavljeno"
+  "lite.thread.talk.stopped": "Ustavljeno",
+  "lite.thread.talk.put": "Vprašaj: {name}, »{text}«",
+  "lite.thread.talk.tip": "Pišite za nadaljevanje, Enter ga odpre",
+  "lite.thread.talk.tip.open": "Enter ga odpre",
+  "lite.thread.key.enter": "Enter",
+  "lite.thread.key.ctrl": "Ctrl+Enter",
+  "lite.thread.chats": "Pogovori",
+  "lite.thread.chats.count.one": "{count} pogovor",
+  "lite.thread.chats.count.two": "{count} pogovora",
+  "lite.thread.chats.count.few": "{count} pogovori",
+  "lite.thread.chats.count.other": "{count} pogovorov"
 }

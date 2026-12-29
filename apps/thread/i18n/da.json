@@ -109,7 +109,7 @@
   "lite.thread.talk.ask": "Enter for at spørge {name}",
   "lite.thread.talk.from": "svar fra {name}",
   "lite.thread.talk.go": "Fortsæt",
-  "lite.thread.talk.go.sub": "skriv, eller søg i denne chat",
+  "lite.thread.talk.go.sub": "skriv for at fortsætte",
   "lite.thread.talk.enter": "Enter for at svare",
   "lite.thread.talk.stop": "Stop",
   "lite.thread.talk.copy": "Kopiér",
@@ -128,5 +128,13 @@
   "lite.thread.talk.copied": "Kopieret",
   "lite.thread.talk.deleted": "Chat slettet",
   "lite.thread.talk.delete": "Slet",
-  "lite.thread.talk.stopped": "Stoppet"
+  "lite.thread.talk.stopped": "Stoppet",
+  "lite.thread.talk.put": "Spørg {name}: „{text}“",
+  "lite.thread.talk.tip": "Skriv for at fortsætte, Enter åbner den",
+  "lite.thread.talk.tip.open": "Enter åbner den",
+  "lite.thread.key.enter": "Enter",
+  "lite.thread.key.ctrl": "Ctrl+Enter",
+  "lite.thread.chats": "Chats",
+  "lite.thread.chats.count.one": "{count} chat",
+  "lite.thread.chats.count.other": "{count} chats"
 }

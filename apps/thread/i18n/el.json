@@ -109,7 +109,7 @@
   "lite.thread.talk.ask": "Enter για να ρωτήσετε: {name}",
   "lite.thread.talk.from": "απάντηση από {name}",
   "lite.thread.talk.go": "Συνεχίστε",
-  "lite.thread.talk.go.sub": "γράψτε ή αναζητήστε σε αυτή τη συνομιλία",
+  "lite.thread.talk.go.sub": "γράψτε για να συνεχίσετε",
   "lite.thread.talk.enter": "Enter για απάντηση",
   "lite.thread.talk.stop": "Διακοπή",
   "lite.thread.talk.copy": "Αντιγραφή",
@@ -128,5 +128,13 @@
   "lite.thread.talk.copied": "Αντιγράφηκε",
   "lite.thread.talk.deleted": "Η συνομιλία διαγράφηκε",
   "lite.thread.talk.delete": "Διαγραφή",
-  "lite.thread.talk.stopped": "Σταμάτησε"
+  "lite.thread.talk.stopped": "Σταμάτησε",
+  "lite.thread.talk.put": "Ρωτήστε: {name}, «{text}»",
+  "lite.thread.talk.tip": "Γράψτε για να συνεχίσετε, Enter για άνοιγμα",
+  "lite.thread.talk.tip.open": "Enter για άνοιγμα",
+  "lite.thread.key.enter": "Enter",
+  "lite.thread.key.ctrl": "Ctrl+Enter",
+  "lite.thread.chats": "Συνομιλίες",
+  "lite.thread.chats.count.one": "{count} συνομιλία",
+  "lite.thread.chats.count.other": "{count} συνομιλίες"
 }

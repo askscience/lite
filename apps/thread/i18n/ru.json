@@ -135,7 +135,7 @@
   "lite.thread.talk.ask": "Enter, чтобы спросить: {name}",
   "lite.thread.talk.from": "отвечает {name}",
   "lite.thread.talk.go": "Продолжайте",
-  "lite.thread.talk.go.sub": "пишите или ищите в этом чате",
+  "lite.thread.talk.go.sub": "пишите, чтобы продолжить",
   "lite.thread.talk.enter": "Enter, чтобы ответить",
   "lite.thread.talk.stop": "Остановить",
   "lite.thread.talk.copy": "Копировать",
@@ -156,5 +156,15 @@
   "lite.thread.talk.copied": "Скопировано",
   "lite.thread.talk.deleted": "Чат удалён",
   "lite.thread.talk.delete": "Удалить",
-  "lite.thread.talk.stopped": "Остановлено"
+  "lite.thread.talk.stopped": "Остановлено",
+  "lite.thread.talk.put": "Спросить {name}: «{text}»",
+  "lite.thread.talk.tip": "Пишите, чтобы продолжить, Enter откроет",
+  "lite.thread.talk.tip.open": "Enter откроет",
+  "lite.thread.key.enter": "Enter",
+  "lite.thread.key.ctrl": "Ctrl+Enter",
+  "lite.thread.chats": "Чаты",
+  "lite.thread.chats.count.one": "{count} чат",
+  "lite.thread.chats.count.few": "{count} чата",
+  "lite.thread.chats.count.many": "{count} чатов",
+  "lite.thread.chats.count.other": "{count} чата"
 }

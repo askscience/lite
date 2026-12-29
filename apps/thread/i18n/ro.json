@@ -122,7 +122,7 @@
   "lite.thread.talk.ask": "Enter pentru a întreba: {name}",
   "lite.thread.talk.from": "răspuns de la {name}",
   "lite.thread.talk.go": "Continuați",
-  "lite.thread.talk.go.sub": "scrieți sau căutați în această conversație",
+  "lite.thread.talk.go.sub": "scrieți pentru a continua",
   "lite.thread.talk.enter": "Enter pentru a răspunde",
   "lite.thread.talk.stop": "Oprește",
   "lite.thread.talk.copy": "Copiază",
@@ -142,5 +142,14 @@
   "lite.thread.talk.copied": "Copiat",
   "lite.thread.talk.deleted": "Conversație ștearsă",
   "lite.thread.talk.delete": "Șterge",
-  "lite.thread.talk.stopped": "Oprit"
+  "lite.thread.talk.stopped": "Oprit",
+  "lite.thread.talk.put": "Întreabă {name}: „{text}”",
+  "lite.thread.talk.tip": "Scrieți pentru a continua, Enter o deschide",
+  "lite.thread.talk.tip.open": "Enter o deschide",
+  "lite.thread.key.enter": "Enter",
+  "lite.thread.key.ctrl": "Ctrl+Enter",
+  "lite.thread.chats": "Conversații",
+  "lite.thread.chats.count.one": "{count} conversație",
+  "lite.thread.chats.count.few": "{count} conversații",
+  "lite.thread.chats.count.other": "{count} de conversații"
 }

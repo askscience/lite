@@ -280,7 +280,9 @@ impl Sources {
             match ask {
                 Ask::Span(a, b) => {
                     if (a..b).contains(&at) {
-                        m.parts = talk::read(&folder, id, at).len() as u32;
+                        let said = talk::read(&folder, id, at);
+                        m.parts = said.len() as u32;
+                        m.words = talk::last(&said);
                         out.push(m);
                     }
                 }

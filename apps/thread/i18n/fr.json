@@ -110,7 +110,7 @@
   "lite.thread.talk.ask": "Entrée pour demander à {name}",
   "lite.thread.talk.from": "réponse de {name}",
   "lite.thread.talk.go": "Continuez",
-  "lite.thread.talk.go.sub": "écrivez, ou cherchez dans ce chat",
+  "lite.thread.talk.go.sub": "écrivez pour continuer",
   "lite.thread.talk.enter": "Entrée pour répondre",
   "lite.thread.talk.stop": "Arrêter",
   "lite.thread.talk.copy": "Copier",
@@ -130,5 +130,14 @@
   "lite.thread.talk.copied": "Copié",
   "lite.thread.talk.deleted": "Conversation supprimée",
   "lite.thread.talk.delete": "Supprimer",
-  "lite.thread.talk.stopped": "Arrêté"
+  "lite.thread.talk.stopped": "Arrêté",
+  "lite.thread.talk.put": "Demander à {name} : « {text} »",
+  "lite.thread.talk.tip": "Écrivez pour continuer, Entrée l’ouvre",
+  "lite.thread.talk.tip.open": "Entrée l’ouvre",
+  "lite.thread.key.enter": "Entrée",
+  "lite.thread.key.ctrl": "Ctrl+Entrée",
+  "lite.thread.chats": "Chats",
+  "lite.thread.chats.count.one": "{count} chat",
+  "lite.thread.chats.count.many": "{count} chats",
+  "lite.thread.chats.count.other": "{count} chats"
 }
