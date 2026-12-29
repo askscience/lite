@@ -13,7 +13,7 @@ use lite_ui::tiny_skia::{Color, Pixmap};
 use lite_ui::color::{of_name, rgba};
 
 /// Lite's apps: short name, colour, icon.
-const APPS: [(&str, (u8, u8, u8), &str); 22] = [
+const APPS: [(&str, (u8, u8, u8), &str); 23] = [
     ("notes", (255, 191, 102), "apps/notes"),
     ("tasks", (111, 227, 154), "apps/tasks"),
     ("calendar", (130, 172, 255), "apps/calendar"),
@@ -36,6 +36,8 @@ const APPS: [(&str, (u8, u8, u8), &str); 22] = [
     ("editor", (190, 178, 255), "apps/editor"),
     ("store", (120, 220, 214), "apps/plugins"),
     ("settings", (176, 186, 208), "ui/settings"),
+    // The one the phone is paired with.
+    ("computer", (140, 200, 255), "ui/monitor"),
 ];
 
 /// "lite-notes" and "notes" are the same app.
@@ -200,7 +202,8 @@ pub fn row(m: &Moment, now: i64, pictures: Vec<Rc<Pixmap>>, programs: &mut Progr
         own_icon,
         name: name(m),
         note,
-        time: when(m, now),
+        // An app that was searched for is of no time.
+        time: if m.id.starts_with("app:") { String::new() } else { when(m, now) },
         side: match m.when {
             When::Past => Side::Past,
             When::Now => Side::Now,

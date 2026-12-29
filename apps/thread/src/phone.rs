@@ -1,0 +1,138 @@
+//! The thread as the home of the phone app (`LITE_UI_PHONE=1`): one window on the whole
+//! screen that never closes. What Lite's desktop does around the thread, the Android app
+//! does here. It starts this program and hears it by the lines on its output, one JSON
+//! object each ([`say`]); it speaks by the same messages as on a computer, and `phone
+//! <json>` tells what only the phone knows ([`State`]).
+
+use std::sync::OnceLock;
+
+use lite_sys::media::{Source, Track};
+use lite_thread_core::words;
+use lite_thread_core::{Moment, Open, When};
+use serde::Deserialize;
+
+pub fn on() -> bool {
+    static P: OnceLock<bool> = OnceLock::new();
+    *P.get_or_init(|| std::env::var_os("LITE_UI_PHONE").is_some())
+}
+
+/// Asks the Android app for something: `{"do": what, …}`.
+pub fn say(what: &str, mut with: serde_json::Value) {
+    use std::io::Write;
+    if !with.is_object() {
+        with = serde_json::json!({});
+    }
+    with["do"] = what.into();
+    let mut out = std::io::stdout().lock();
+    let _ = writeln!(out, "{with}");
+    let _ = out.flush();
+}
+
+/// Something that can be asked for, with its name in the phone's language.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Named {
+    pub id: String,
+    pub name: String,
+}
+
+/// The computer this phone is paired with, or the invitation to pair one.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Computer {
+    pub name: String,
+    pub how: String,
+    pub actions: Vec<Named>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Music {
+    pub title: String,
+    pub artist: String,
+    pub playing: bool,
+    /// The file of the cover, or nothing.
+    pub cover: String,
+    /// Previous, play or pause, next.
+    pub actions: Vec<Named>,
+}
+
+/// A file that went from one to the other.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Moved {
+    pub name: String,
+    pub how: String,
+    /// Seconds since the epoch.
+    pub at: i64,
+    /// What Android opens it by; empty when it cannot be opened here.
+    pub uri: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct State {
+    pub computer: Option<Computer>,
+    pub music: Option<Music>,
+    pub moved: Vec<Moved>,
+    pub apps: Vec<Named>,
+}
+
+impl State {
+    pub fn track(&self) -> Option<Track> {
+        self.music.as_ref().map(|m| Track { title: m.title.clone(), artist: m.artist.clone(), playing: m.playing, cover: m.cover.clone(), source: Source::Lite })
+    }
+
+    /// The computer, as a thing of now.
+    pub fn computer(&self, at: i64) -> Option<Moment> {
+        let c = self.computer.as_ref()?;
+        Some(Moment { id: "computer".into(), app: "computer".into(), title: c.name.clone(), sub: c.how.clone(), at, when: When::Now, open: Open::Program("computer".into()), ..Default::default() })
+    }
+
+    /// The files that went, between two times.
+    pub fn moved(&self, from: i64, to: i64) -> Vec<Moment> {
+        self.moved.iter().filter(|m| (from..to).contains(&m.at)).map(file).collect()
+    }
+
+    /// The files whose names have these words.
+    pub fn found(&self, query: &[String]) -> Vec<Moment> {
+        self.moved.iter().filter(|m| words::matches(query, &m.name)).map(file).collect()
+    }
+
+    /// The apps, all of them or the ones a search starts to name.
+    pub fn apps(&self, typed: &str, at: i64) -> Vec<Moment> {
+        let typed = words::plain(typed.trim());
+        self.apps
+            .iter()
+            .filter(|a| typed.is_empty() || words::plain(&a.name).starts_with(&typed) || words::plain(&a.name).split_whitespace().any(|w| w.starts_with(&typed)))
+            .map(|a| Moment { id: format!("app:{}", a.id), app: a.id.clone(), title: a.name.clone(), at, when: When::Now, open: Open::Program(a.id.clone()), ..Default::default() })
+            .collect()
+    }
+}
+
+fn file(m: &Moved) -> Moment {
+    let open = if m.uri.is_empty() { Open::Nothing } else { Open::File(m.uri.clone()) };
+    Moment { id: format!("moved:{}:{}", m.at, m.name), app: "files".into(), title: m.name.clone(), sub: m.how.clone(), at: m.at, open, ..Default::default() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_the_phone_tells() {
+        let s: State = serde_json::from_str(
+            r#"{"computer":{"name":"Desk","how":"Connected","actions":[{"id":"chat","name":"Chat"}]},"music":{"title":"Spirals","playing":true},
+                "moved":[{"name":"menu.pdf","at":100,"uri":"content://x"},{"name":"old.txt","at":5}],"apps":[{"id":"lite-notes","name":"Note"},{"id":"lite-tasks","name":"Attività"}]}"#,
+        )
+        .unwrap();
+        assert!(s.track().unwrap().playing);
+        assert_eq!(s.computer(1).unwrap().title, "Desk");
+        assert_eq!(s.moved(50, 200).len(), 1);
+        assert_eq!(s.moved(0, 200)[1].open, Open::Nothing);
+        assert_eq!(s.found(&words::split("menu"))[0].open, Open::File("content://x".into()));
+        assert_eq!(s.apps("", 0).len(), 2);
+        assert_eq!(s.apps("attiv", 0)[0].app, "lite-tasks");
+        assert_eq!(serde_json::from_str::<State>("{}").unwrap(), State::default());
+    }
+}

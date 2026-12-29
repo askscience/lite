@@ -134,7 +134,7 @@ if [ -n "${LITE_EXPERIMENTAL:-}" ]; then
     mkdir -p "$CATALOGUE"
     case $FMT in
         deb) cp "$LITE_BASE/apt/dists/$SUITE/main/dep11/Components-amd64.yml" "$CATALOGUE/" ;;
-        rpm) cp "$LITE_BASE"/rpm/repodata/*appstream.xml.gz "$CATALOGUE/appstream.xml.gz" ;;
+        rpm) for f in "$LITE_BASE"/rpm/repodata/*appstream.xml.*; do cp "$f" "$CATALOGUE/appstream.xml.${f##*.}"; done ;;
     esac
 fi
 
@@ -210,7 +210,7 @@ rpm)
         case $out in *"signatures OK"*) ;; *) die "bad signature: $out" ;; esac
     done
     createrepo_c -q --unique-md-filenames "$R"
-    modifyrepo_c --unique-md-filenames "$CATALOGUE/appstream.xml.gz" "$R/repodata" > /dev/null
+    modifyrepo_c --unique-md-filenames "$CATALOGUE"/appstream.xml.* "$R/repodata" > /dev/null
     gpg_sign --armor --detach-sign -o "$R/repodata/repomd.xml.asc" "$R/repodata/repomd.xml"
     ;;
 apk)

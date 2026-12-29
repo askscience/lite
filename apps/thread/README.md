@@ -23,3 +23,12 @@ Messages (`lite-thread MESSAGE`): `show`, `hide`, `toggle`, `search WORDS`, `go`
 
 It is part of the experimental session only (`experimental/`), and is linked with the
 branch's own lite-ui, so the published library and apps are not touched.
+
+## On a phone
+
+In Lite's Android app the same program is the home (`LITE_UI_PHONE=1`, `src/phone.rs`): one
+window on the whole screen. What opens, what is said aloud and what goes to the assistant is
+asked of the Android app, one JSON line each on standard output; the Android app tells the
+computer it is paired with, its music, the files that went and the names of the apps with
+`phone <json>`. An empty search lists the apps. A finger moves the thread, held it lifts a
+thing, quickly sideways it goes to the subject and back.

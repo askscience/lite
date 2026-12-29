@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! tap X Y | drag X Y X2 Y2 MS | text WORDS | key CODE | back | clip | size W H
-//! wait MS | shot FILE | cost NAME
+//! wait MS | shot FILE | cost NAME | bus APP MESSAGE | hold X Y X2 Y2 (held, then moved)
 //! ```
 //!
 //! `shot` writes the screen as a PNG. `cost` prints what was shown since the last one:
@@ -72,6 +72,21 @@ fn main() {
                 wait(50.0);
                 shell.tell(Do::Up { id: 0 });
             }
+            "bus" => {
+                let (app, m) = rest.split_once(' ').unwrap_or((rest, ""));
+                let to = files.join(format!("run/lite/{app}.sock"));
+                std::os::unix::net::UnixDatagram::unbound().and_then(|s| s.send_to(m.as_bytes(), to)).unwrap();
+            }
+            "hold" => {
+                shell.tell(Do::Down { id: 0, x: v[0], y: v[1] });
+                wait(400.0);
+                for i in 1..=30 {
+                    let k = i as f32 / 30.0;
+                    shell.tell(Do::Move { id: 0, x: v[0] + (v[2] - v[0]) * k, y: v[1] + (v[3] - v[1]) * k });
+                    wait(16.0);
+                }
+            }
+            "up" => shell.tell(Do::Up { id: 0 }),
             "drag" => {
                 shell.tell(Do::Down { id: 0, x: v[0], y: v[1] });
                 let steps = (v[4] / 8.0).max(1.0);

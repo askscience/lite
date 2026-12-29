@@ -760,6 +760,10 @@ impl Thread {
             big = &big[i..];
         }
         let end = text.draw_fit(cv, big, 24.0, base, size, Weight::Medium, fade(ink, t), room);
+        if h.typing {
+            let name = h.small.clone();
+            crate::access::add(cv, (14.0, 40.0, self.size.0 - 28.0, TOP - 50.0), || crate::access::Info { role: Some(crate::access::Role::Field), on: true, name, ..Default::default() });
+        }
         if h.typing && (self.still || self.blink % 1.1 < 0.6) {
             let x = if h.hint { 22.0 } else { end + 3.0 };
             fill_rrect(cv, x, base - size * 0.78, 2.5, size * 0.92, 1.25, color);

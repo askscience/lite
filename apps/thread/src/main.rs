@@ -9,7 +9,8 @@
 //! No bar, no dock, no launcher: the state of the machine stands on top of the thread
 //! and is seen when it comes out ([`strip`]).
 //!
-//! `lite-thread show|hide|toggle|search` controls the running one.
+//! `lite-thread show|hide|toggle|search` controls the running one. On a phone it is the
+//! home of Lite's Android app ([`phone`]).
 
 mod data;
 mod desk;
@@ -18,6 +19,7 @@ mod desk;
 #[path = "../../notifications/src/model.rs"]
 mod model;
 mod notices;
+mod phone;
 mod rows;
 #[allow(dead_code)]
 #[path = "../../notifications/src/server.rs"]
@@ -40,7 +42,7 @@ use lite_thread_core::place::{offered, Place};
 use lite_thread_core::sources::Sources;
 use lite_thread_core::store::Subject;
 use lite_thread_core::{words, Moment, Open, When};
-use lite_ui::app::{self, Anchor, App, Cx, Id, KeyboardInteractivity, Layer, LayerSpec, Pointer, BTN_LEFT, BTN_RIGHT};
+use lite_ui::app::{self, Anchor, App, Cx, Id, KeyboardInteractivity, Layer, LayerSpec, Pointer, WindowSpec, BTN_LEFT, BTN_RIGHT};
 use lite_ui::canvas::{fill_rrect, soft_shadow};
 use lite_ui::color::rgba;
 use lite_ui::dnd::Dropped;
@@ -76,6 +78,8 @@ enum Drag {
     /// Not known yet: a click, a scroll or a lift.
     Press { x: f32, y: f32, at: Instant, hit: Option<Hit> },
     Scroll { y: f32 },
+    /// A finger goes sideways: to the subject and back.
+    Side { x: f32, dx: f32 },
     /// A thing is carried: where it is now.
     Lift { key: String, x: f32, y: f32 },
 }
@@ -148,6 +152,9 @@ struct Home {
     last: Instant,
     scale: f32,
     words: ask::Words,
+    phone: phone::State,
+    /// When the finger that is down came.
+    finger: Option<Instant>,
 }
 
 fn ask_words() -> ask::Words {
@@ -181,7 +188,7 @@ impl Home {
             text: Text::new(),
             thread: Thread::new(),
             data: Data::start(sources, share.join("thread.db")).map_err(|e| eprintln!("lite-thread: {e}")).ok(),
-            desk: Desk::connect(),
+            desk: if phone::on() { None } else { Desk::connect() },
             notices: Notices::start(),
             programs: Programs::default(),
             thumbs: Thumbs::new().ok(),
@@ -225,8 +232,13 @@ impl Home {
             last: Instant::now(),
             scale: 1.0,
             words: ask_words(),
+            phone: phone::State::default(),
+            finger: None,
         };
         h.thread.still = theme::current().flag("style.reduced_motion");
+        if phone::on() {
+            return h;
+        }
         bus::send(media::PLAYER, &format!("subscribe {NAME}"));
         bus::send(media::PLAYER, "state");
         media::follow(h.playing.clone(), || {
@@ -275,11 +287,17 @@ impl Home {
     }
 
     fn shown(&self) -> bool {
-        self.out || self.no_window()
+        self.out || phone::on() || self.no_window()
     }
 
     /// Makes the surfaces that the state asks for, and takes away the others.
     fn arrange(&mut self, cx: &mut Cx<Home>) {
+        if phone::on() {
+            if self.line.is_none() {
+                self.line = Some(cx.open_window(WindowSpec { app_id: NAME, title: "Lite".into(), size: (400, 800), min_size: (200, 200) }));
+            }
+            return;
+        }
         if self.edge.is_none() {
             self.edge = Some(cx.create(LayerSpec { layer: Layer::Overlay, namespace: "lite-thread-edge", anchor: Anchor::Top | Anchor::Bottom | Anchor::Left, size: (2, 0), exclusive: -1, margin: (0, 0, 0, 0), keyboard: KeyboardInteractivity::None }));
         }
@@ -360,6 +378,11 @@ impl Home {
 
     /// Back behind the edge, on today.
     fn hide(&mut self, cx: &mut Cx<Home>) {
+        if phone::on() {
+            // The home stays; the way out of it is Android's.
+            self.query = None;
+            return phone::say("back", serde_json::json!({}));
+        }
         self.out = false;
         self.went = Some(Instant::now());
         self.stop_listening();
@@ -391,13 +414,14 @@ impl Home {
             v.push(Moment { when: When::Now, at, ..m.clone() });
         }
         if let Some(tr) = self.track() {
-            v.push(Moment { id: "playing".into(), app: "music".into(), title: tr.title.clone(), sub: tr.artist.clone(), at, when: When::Now, open: Open::App { app: "lite-music".into(), message: "show".into() }, ..Default::default() });
+            v.push(Moment { id: "playing".into(), app: "music".into(), title: tr.title.clone(), sub: tr.artist.clone(), at, when: When::Now, open: Open::App { app: "lite-music".into(), message: "show".into() }, picture: self.phone.music.as_ref().map(|m| m.cover.clone()).filter(|c| !c.is_empty()), ..Default::default() });
         }
         if let Some(d) = &self.desk {
             for w in d.windows() {
                 v.push(Moment { id: format!("window:{}", w.id), app: w.app_id.clone(), title: if w.title.is_empty() { w.app_id.clone() } else { w.title.clone() }, at, when: When::Now, open: Open::Window(w.id), ..Default::default() });
             }
         }
+        v.extend(self.phone.computer(at));
         for e in &self.notices.fresh {
             v.push(Moment { id: format!("notice:{}", e.id), app: e.app_id.clone(), title: e.title.clone(), sub: e.body.lines().next().unwrap_or("").into(), at: e.at, when: When::Now, open: Open::Inside, ..Default::default() });
         }
@@ -405,6 +429,9 @@ impl Home {
     }
 
     fn track(&self) -> Option<Track> {
+        if phone::on() {
+            return self.phone.track();
+        }
         let other = self.playing.lock().ok().and_then(|o| o.clone());
         media::pick(self.lite_track.as_ref(), other.as_ref())
     }
@@ -428,6 +455,10 @@ impl Home {
         let today = self.level == Level::Day(None) && self.group.is_none();
         let typed = self.query.as_deref().map(str::trim).filter(|q| !q.is_empty()).map(str::to_string);
         let request = typed.as_deref().and_then(|q| self.request(q));
+        if phone::on() && typed.is_none() && self.query.is_some() && !self.listening {
+            // There is no other place to find the apps.
+            return self.phone.apps("", now()).into_iter().map(|m| (m, false)).collect();
+        }
         let mut rows: Vec<Moment> = if self.subject.is_some() && typed.is_none() {
             self.subject_rows.clone()
         } else if let Some(g) = &self.group {
@@ -438,6 +469,18 @@ impl Home {
         if (today || typed.is_some()) && self.subject.is_none() {
             let at = rows.iter().position(|m| m.when == When::Next).unwrap_or(rows.len());
             rows.splice(at..at, self.live());
+        }
+        if phone::on() && self.group.is_none() && self.subject.is_none() && typed.is_none() {
+            // The files that went, among the things of their hour.
+            let (a, b) = match self.level {
+                Level::Day(None) => (rows.first().map_or(i64::MAX, |m| m.at).min(lite_thread_core::moment::bounds(day_of(now())).0), i64::MAX),
+                Level::Day(Some(d)) => lite_thread_core::moment::bounds(d),
+                _ => (0, 0),
+            };
+            for m in self.phone.moved(a, b) {
+                let at = rows.iter().position(|o| (o.when, o.at) > (m.when, m.at)).unwrap_or(rows.len());
+                rows.insert(at, m);
+            }
         }
         let Some(q) = typed.filter(|_| request.is_none()) else { return rows.into_iter().map(|m| (m, false)).collect() };
         let q = words::split(&q);
@@ -459,6 +502,14 @@ impl Home {
             }
             let at = out.iter().position(|(o, _)| (o.when, o.at) > (m.when, m.at)).unwrap_or(out.len());
             out.insert(at, (m.clone(), false));
+        }
+        if phone::on() {
+            out.extend(self.phone.found(&q).into_iter().map(|m| (m, false)));
+            out.sort_by_key(|(m, _)| (m.when, m.at));
+            let at = out.iter().position(|(o, _)| o.when == When::Next).unwrap_or(out.len());
+            let apps = self.phone.apps(self.query.as_deref().unwrap_or(""), now());
+            out.splice(at..at, apps.into_iter().map(|m| (m, false)));
+            return out;
         }
         // Apps by the start of their names.
         let typed = words::plain(self.query.as_deref().unwrap_or("").trim());
@@ -538,6 +589,9 @@ impl Home {
                 let on = self.track().is_some_and(|t| t.playing);
                 r.note = if r.note.is_empty() { t(if on { "lite.thread.playing" } else { "lite.thread.paused" }).into() } else { r.note };
             }
+            if let Some(c) = self.phone.computer.as_ref().filter(|c| m.id == "computer" && !c.actions.is_empty()) {
+                r.body = Body::Actions(c.actions.iter().map(|a| a.name.clone()).collect());
+            }
             if self.chosen.as_ref() == Some(&m.id) {
                 r.body = Body::Actions(self.choices(m).into_iter().map(|c| c.1).collect());
             }
@@ -552,6 +606,9 @@ impl Home {
 
     /// What can be done with a thing besides opening it.
     fn choices(&mut self, m: &Moment) -> Vec<(&'static str, String)> {
+        if let Some(p) = self.phone.music.as_ref().filter(|_| m.id == "playing") {
+            return p.actions.iter().map(|a| ("", a.name.clone())).collect();
+        }
         let mut v = vec![("open", t("lite.thread.open").to_string())];
         if m.id.starts_with("window:") {
             v.push(("close", t("lite.thread.menu.close").into()));
@@ -673,6 +730,9 @@ impl Home {
             self.notices.press(&e, None);
             return self.hide(cx);
         }
+        if phone::on() {
+            return self.open_there(m);
+        }
         if m.id == "playing" {
             if let Some(tr) = self.track() {
                 media::act(&tr.source, Do::Toggle, bus::send);
@@ -705,6 +765,24 @@ impl Home {
             }
         }
         self.hide(cx);
+    }
+
+    /// On the phone the Android app opens it, out of the card that was touched.
+    fn open_there(&mut self, m: &Moment) {
+        let at = self.thread.card_area(&m.id).map(|r| [r.0, r.1, r.2, r.3]);
+        let color = rows::color(&m.app).to_color_u8();
+        let color = format!("#{:02x}{:02x}{:02x}", color.red(), color.green(), color.blue());
+        match &m.open {
+            _ if m.id == "playing" => phone::say("media", serde_json::json!({ "what": "toggle" })),
+            Open::Inside => self.enter(m.clone()),
+            Open::Nothing | Open::Window(_) => {}
+            Open::App { app, message } => phone::say("open", serde_json::json!({ "app": app, "message": message, "at": at, "color": color })),
+            Open::Program(id) => phone::say("open", serde_json::json!({ "app": id, "at": at, "color": color })),
+            Open::File(uri) => phone::say("file", serde_json::json!({ "uri": uri })),
+        }
+        if self.query.is_some() {
+            self.write_query(None);
+        }
     }
 
     /// The window of a running app comes to the front.
@@ -814,6 +892,11 @@ impl Home {
         if let Some(m) = self.focused().filter(|m| hits.iter().any(|h| h.id == m.id)) {
             self.query = None;
             return self.open(cx, &m);
+        }
+        if phone::on() {
+            // Anything else is for the assistant on the computer.
+            phone::say("ask", serde_json::json!({ "text": q }));
+            return self.write_query(None);
         }
         // Nothing by that name: a sentence may be a request in other words.
         if q.split_whitespace().count() > 2 && lite_ai::Config::load().ready() {
@@ -1005,6 +1088,10 @@ impl Home {
             return;
         }
         let Some(m) = self.seen.get(key).cloned() else { return };
+        if self.phone_act(key, n) {
+            self.chosen = None;
+            return self.fill(None, None);
+        }
         let what = self.choices(&m).get(n).map(|c| c.0).unwrap_or("");
         self.chosen = None;
         match what {
@@ -1036,6 +1123,19 @@ impl Home {
         self.fill(None, None);
     }
 
+    /// The buttons of the computer and of its music.
+    fn phone_act(&mut self, key: &str, n: usize) -> bool {
+        let (what, all) = match (key, &self.phone.computer, &self.phone.music) {
+            ("computer", Some(c), _) => ("computer", &c.actions),
+            ("playing", _, Some(m)) if !m.actions.is_empty() => ("media", &m.actions),
+            _ => return false,
+        };
+        if let Some(a) = all.get(n) {
+            phone::say(what, serde_json::json!({ "what": a.id }));
+        }
+        true
+    }
+
     // Carrying.
 
     fn lift(&mut self, key: String, x: f32, y: f32) {
@@ -1052,7 +1152,7 @@ impl Home {
         (*ox, *oy) = (x, y);
         // The window in front cannot stand beside itself.
         let front = self.desk.as_ref().and_then(|d| d.front()).is_some_and(|w| *key == format!("window:{}", w.id));
-        let over = if x < WIDTH as f32 { self.thread.slot_at(y).map(|r| r.key.clone()) } else { None };
+        let over = if x < WIDTH as f32 || phone::on() { self.thread.slot_at(y).map(|r| r.key.clone()) } else { None };
         let aside = x > WIDTH as f32 + 20.0 && self.veil.is_some() && !front;
         if aside != self.aside {
             self.aside = aside;
@@ -1115,6 +1215,62 @@ impl Home {
         self.look();
     }
 
+    /// A finger on the phone moves the thread itself; held first, it lifts the thing under
+    /// it; quickly sideways, it goes to the subject and back. False: like a pointer.
+    fn finger(&mut self, cx: &mut Cx<Home>, ev: &Pointer) -> bool {
+        match *ev {
+            Pointer::Enter { .. } => {
+                self.finger = Some(Instant::now());
+                false
+            }
+            Pointer::Scroll { dy } => {
+                self.thread.drag(-dy);
+                self.chosen = None;
+                self.said = None;
+                self.title();
+                true
+            }
+            Pointer::Leave => {
+                self.finger = None;
+                self.thread.release();
+                self.title();
+                true
+            }
+            Pointer::Motion { x, y } => match &mut self.drag {
+                Some(Drag::Press { x: px, hit, .. }) => {
+                    let held = self.finger.is_some_and(|f| f.elapsed() >= Duration::from_millis(250));
+                    match hit {
+                        Some(Hit::Row(k)) if held && self.query.is_none() && k != "computer" && k != "empty" && k != "playing" => {
+                            let k = k.clone();
+                            self.lift(k, x, y);
+                        }
+                        _ => self.drag = Some(Drag::Side { x: *px, dx: x - *px }),
+                    }
+                    true
+                }
+                Some(Drag::Side { x: from, dx }) => {
+                    *dx = x - *from;
+                    true
+                }
+                _ => false,
+            },
+            Pointer::Release { .. } => match self.drag {
+                Some(Drag::Side { dx, .. }) => {
+                    self.drag = None;
+                    if dx.abs() > 60.0 && self.query.is_none() && (self.subject.is_some() || !self.path.is_empty() || self.kept.is_some()) {
+                        self.aside();
+                    }
+                    true
+                }
+                _ => {
+                    let _ = cx;
+                    false
+                }
+            },
+            _ => false,
+        }
+    }
+
     /// Opens a thing next to the window in front.
     fn beside(&mut self, cx: &mut Cx<Home>, m: &Moment) {
         let running = match &m.open {
@@ -1144,7 +1300,12 @@ impl Home {
         if self.listening {
             return self.stop_listening();
         }
-        if voice::installed() {
+        if phone::on() {
+            self.listening = true;
+            self.thread.voice = Some(0.0);
+            self.query = Some(String::new());
+            phone::say("listen", serde_json::json!({}));
+        } else if voice::installed() {
             self.listening = true;
             self.thread.voice = Some(0.0);
             self.query = Some(String::new());
@@ -1155,7 +1316,7 @@ impl Home {
 
     fn stop_listening(&mut self) {
         if std::mem::take(&mut self.listening) {
-            voice::stop();
+            if phone::on() { phone::say("deaf", serde_json::json!({})) } else { voice::stop() }
         }
         self.thread.voice = None;
     }
@@ -1176,7 +1337,8 @@ impl Home {
                 let s = s.trim().trim_end_matches(['.', '?', '!']).to_string();
                 let request = self.request(&s).is_some();
                 self.write_query(Some(s));
-                if request {
+                // On the phone what was said aloud is done at once: there is no Enter to say.
+                if request || phone::on() {
                     self.go(cx);
                 }
             }
@@ -1438,7 +1600,7 @@ impl App for Home {
         } else {
             thread.paint(cv, text);
         }
-        if cv.width() >= WIDTH {
+        if cv.width() >= WIDTH && !phone::on() {
             self.strip.paint(cv, &mut self.text);
         }
         if let Some(Drag::Lift { key, x, y }) = &self.drag {
@@ -1448,11 +1610,14 @@ impl App for Home {
 
     fn configured(&mut self, _cx: &mut Cx<Home>, id: Id, w: u32, h: u32) {
         if Some(id) == self.line {
-            self.thread.resize(w.max(WIDTH) as f32, h as f32);
+            self.thread.resize(if phone::on() { w } else { w.max(WIDTH) } as f32, h as f32);
         }
     }
 
     fn closed(&mut self, cx: &mut Cx<Home>, id: Id) {
+        if phone::on() {
+            return cx.quit();
+        }
         for s in [&mut self.edge, &mut self.line, &mut self.veil] {
             if *s == Some(id) {
                 *s = None;
@@ -1516,6 +1681,10 @@ impl App for Home {
             }
             return;
         }
+        if phone::on() && self.finger(cx, &ev) {
+            cx.mark(id);
+            return;
+        }
         match ev {
             Pointer::Enter { x, y } | Pointer::Motion { x, y } => {
                 self.pointer = (x, y);
@@ -1557,6 +1726,7 @@ impl App for Home {
                         self.title();
                     }
                     Some(Drag::Lift { .. }) => self.carry(cx, x, y),
+                    Some(Drag::Side { .. }) => {}
                     None => {
                         if self.strip.hover(x, y) {
                             cx.mark(id);
@@ -1607,7 +1777,7 @@ impl App for Home {
                     self.drag = Some(l);
                     self.put_down(cx);
                 }
-                None => {}
+                Some(Drag::Side { .. }) | None => {}
             },
             Pointer::Scroll { dy } => {
                 // One notch of a wheel (15) is one thing; a touchpad comes in small bits.
@@ -1725,6 +1895,21 @@ impl App for Home {
                 self.strip.read();
                 self.set_home(if rest == "off" { None } else { network() });
             }
+            "phone" => match serde_json::from_str(rest) {
+                Ok(p) if p != self.phone => {
+                    let fresh = |p: &phone::State| p.moved.first().map(|m| (m.at, m.name.clone()));
+                    let file = fresh(&p).filter(|f| fresh(&self.phone).is_some_and(|o| o != *f));
+                    self.phone = p;
+                    self.refresh_live();
+                    if let Some((at, name)) = file {
+                        self.thread.ripple(&format!("moved:{at}:{name}"), true);
+                    }
+                }
+                Ok(_) => {}
+                Err(e) => eprintln!("lite-thread: {e}"),
+            },
+            // The apps' files changed under it.
+            "look" => self.look(),
             "player" => {
                 self.lite_track = media::lite(rest);
                 self.refresh_live();
@@ -1749,7 +1934,7 @@ impl App for Home {
         let t = Instant::now();
         let dt = t.duration_since(self.last).as_secs_f32();
         self.last = t;
-        if self.edge.is_none() {
+        if if phone::on() { self.line.is_none() } else { self.edge.is_none() } {
             self.arrange(cx);
             self.look();
             if let Some(d) = &self.data {
