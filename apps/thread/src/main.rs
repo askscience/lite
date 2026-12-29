@@ -529,6 +529,12 @@ impl Home {
     }
 
     fn request(&self, text: &str) -> Option<Request> {
+        // An app of that name comes first ("To do" is also a way to ask what is left).
+        let typed = words::plain(text.trim());
+        let named = |name: &str| words::plain(name) == typed;
+        if self.phone.apps.iter().any(|a| named(&a.name)) || self.strip.programs().iter().any(|a| named(&a.name)) {
+            return None;
+        }
         ask::read(text, &self.words, day_of(now()), self.subject.is_some())
     }
 
