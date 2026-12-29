@@ -27,6 +27,28 @@ pub fn gather(mut things: Vec<Moment>, lines: usize) -> Vec<Moment> {
     out
 }
 
+/// What a point holds, as lines of its own: each thing when they are few, else smaller
+/// points, tighter in time or simply parts of it.
+pub fn open(inside: &[Moment]) -> Vec<Moment> {
+    let all = flat(inside.to_vec());
+    if all.len() <= LINES + 2 {
+        return all;
+    }
+    // A group of several apps or places first falls apart into them.
+    let parts = gather(all.clone(), LINES);
+    if parts.len() > 1 {
+        return parts;
+    }
+    for gap in [CLOSE / 3, CLOSE / 9, 60] {
+        let parts = pass(all.clone(), gap, true, None);
+        if (2..=LINES + 2).contains(&parts.len()) {
+            return parts;
+        }
+    }
+    let size = all.len().div_ceil(LINES - 1);
+    all.chunks(size).map(|c| if c.len() == 1 { c[0].clone() } else { point(c.to_vec()) }).collect()
+}
+
 /// The single things behind the points.
 fn flat(points: Vec<Moment>) -> Vec<Moment> {
     let mut v = Vec::new();
@@ -112,6 +134,20 @@ mod tests {
     fn one_thing_stays_alone() {
         let g = gather(vec![m("notes", "", 1), m("files", "a", 2), m("files", "a", 90_000)], LINES);
         assert_eq!(g.iter().map(Moment::count).collect::<Vec<_>>(), [1, 1, 1]);
+    }
+
+    #[test]
+    fn opening_goes_down_to_the_things() {
+        let v: Vec<Moment> = (0..5000).map(|i| m("photos", "Site", 1000 + i)).collect();
+        let (mut now, mut steps) = (point(v), 0);
+        while now.is_group() {
+            let parts = open(&now.inside);
+            assert!((2..=LINES + 2).contains(&parts.len()));
+            assert_eq!(parts.iter().map(Moment::count).sum::<usize>(), now.count());
+            now = parts[0].clone();
+            steps += 1;
+        }
+        assert!(steps <= 5, "{steps}");
     }
 
     #[test]

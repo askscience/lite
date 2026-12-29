@@ -1,0 +1,21 @@
+[package]
+name = "lite-thread"
+version = "0.0.1"
+edition = "2021"
+description = "Lite's home as one line in time: what happened, what is live, what comes; windows, search and notifications on it"
+license = "GPL-3.0-only"
+
+[[bin]]
+name = "lite-thread"
+path = "src/main.rs"
+
+[dependencies]
+lite-ui = { path = "../../ui", version = "0.1.0" }
+lite-core = { path = "../../core", version = "0.1.0" }
+lite-sys = { path = "../../sys", version = "0.1.0" }
+lite-ai = { path = "../../ai", version = "0.1.0" }
+lite-voice = { path = "../../voice", version = "0.1.0" }
+lite-thread-core = { path = "core", version = "0.0.1" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = "0.4"

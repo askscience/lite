@@ -183,6 +183,7 @@ pub mod timeline;
 pub mod tint;
 pub mod tone;
 pub mod theme;
+pub mod thread;
 pub mod top;
 pub mod thumbs;
 pub mod tip;

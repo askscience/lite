@@ -4829,6 +4829,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "lite-thread"
+version = "0.0.1"
+dependencies = [
+ "chrono",
+ "lite-ai",
+ "lite-core",
+ "lite-sys",
+ "lite-thread-core",
+ "lite-ui",
+ "lite-voice",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "lite-thread-core"
 version = "0.0.1"
 dependencies = [
