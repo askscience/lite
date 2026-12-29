@@ -151,5 +151,17 @@
   "lite.thread.chats": "Conversații",
   "lite.thread.chats.count.one": "{count} conversație",
   "lite.thread.chats.count.few": "{count} conversații",
-  "lite.thread.chats.count.other": "{count} de conversații"
+  "lite.thread.chats.count.other": "{count} de conversații",
+  "lite.thread.board.hint": "Vorbește sau scrie",
+  "lite.thread.board.color": "Culoare",
+  "lite.thread.board.dark": "Întunecat",
+  "lite.thread.board.light": "Luminos",
+  "lite.thread.board.done": "{n} din {of}",
+  "lite.thread.board.without": "Fără {what}",
+  "lite.thread.board.start": "Pornește",
+  "lite.thread.board.stop": "Oprește",
+  "lite.thread.board.over": "Au trecut {n} minute",
+  "lite.thread.board.no-photo": "Nicio fotografie cu {what}",
+  "lite.thread.board.no-list": "Nu există o astfel de listă în Sarcini",
+  "lite.thread.board.no-weather": "Nicio prognoză pentru acest loc"
 }

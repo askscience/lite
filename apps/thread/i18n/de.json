@@ -136,5 +136,17 @@
   "lite.thread.key.ctrl": "Strg+Eingabe",
   "lite.thread.chats": "Chats",
   "lite.thread.chats.count.one": "{count} Chat",
-  "lite.thread.chats.count.other": "{count} Chats"
+  "lite.thread.chats.count.other": "{count} Chats",
+  "lite.thread.board.hint": "Sprich oder schreib",
+  "lite.thread.board.color": "Farbe",
+  "lite.thread.board.dark": "Dunkel",
+  "lite.thread.board.light": "Hell",
+  "lite.thread.board.done": "{n} von {of}",
+  "lite.thread.board.without": "Ohne {what}",
+  "lite.thread.board.start": "Start",
+  "lite.thread.board.stop": "Stopp",
+  "lite.thread.board.over": "{n} Minuten sind um",
+  "lite.thread.board.no-photo": "Keine Fotos von {what}",
+  "lite.thread.board.no-list": "Diese Liste gibt es in Aufgaben nicht",
+  "lite.thread.board.no-weather": "Keine Vorhersage für diesen Ort"
 }

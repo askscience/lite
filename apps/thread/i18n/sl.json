@@ -166,5 +166,17 @@
   "lite.thread.chats.count.one": "{count} pogovor",
   "lite.thread.chats.count.two": "{count} pogovora",
   "lite.thread.chats.count.few": "{count} pogovori",
-  "lite.thread.chats.count.other": "{count} pogovorov"
+  "lite.thread.chats.count.other": "{count} pogovorov",
+  "lite.thread.board.hint": "Govorite ali pišite",
+  "lite.thread.board.color": "Barva",
+  "lite.thread.board.dark": "Temno",
+  "lite.thread.board.light": "Svetlo",
+  "lite.thread.board.done": "{n} od {of}",
+  "lite.thread.board.without": "Brez: {what}",
+  "lite.thread.board.start": "Začni",
+  "lite.thread.board.stop": "Ustavi",
+  "lite.thread.board.over": "Minilo je {n} min",
+  "lite.thread.board.no-photo": "Ni fotografij: {what}",
+  "lite.thread.board.no-list": "Takega seznama v Opravilih ni",
+  "lite.thread.board.no-weather": "Za ta kraj ni napovedi"
 }

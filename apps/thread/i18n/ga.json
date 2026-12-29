@@ -181,5 +181,17 @@
   "lite.thread.chats.count.two": "{count} chomhrá",
   "lite.thread.chats.count.few": "{count} chomhrá",
   "lite.thread.chats.count.many": "{count} gcomhrá",
-  "lite.thread.chats.count.other": "{count} comhrá"
+  "lite.thread.chats.count.other": "{count} comhrá",
+  "lite.thread.board.hint": "Labhair, nó scríobh",
+  "lite.thread.board.color": "Dath",
+  "lite.thread.board.dark": "Dorcha",
+  "lite.thread.board.light": "Geal",
+  "lite.thread.board.done": "{n} as {of}",
+  "lite.thread.board.without": "Gan {what}",
+  "lite.thread.board.start": "Tosaigh",
+  "lite.thread.board.stop": "Stop",
+  "lite.thread.board.over": "Tá {n} nóiméad thart",
+  "lite.thread.board.no-photo": "Gan grianghraif de {what}",
+  "lite.thread.board.no-list": "Níl a leithéid de liosta i dTascanna",
+  "lite.thread.board.no-weather": "Gan réamhaisnéis don áit seo"
 }

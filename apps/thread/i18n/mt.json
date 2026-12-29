@@ -181,5 +181,17 @@
   "lite.thread.chats.count.two": "{count} chats",
   "lite.thread.chats.count.few": "{count} chats",
   "lite.thread.chats.count.many": "{count} chat",
-  "lite.thread.chats.count.other": "{count} chat"
+  "lite.thread.chats.count.other": "{count} chat",
+  "lite.thread.board.hint": "Tkellem, jew ikteb",
+  "lite.thread.board.color": "Kulur",
+  "lite.thread.board.dark": "Skur",
+  "lite.thread.board.light": "Ċar",
+  "lite.thread.board.done": "{n} minn {of}",
+  "lite.thread.board.without": "Mingħajr {what}",
+  "lite.thread.board.start": "Ibda",
+  "lite.thread.board.stop": "Ieqaf",
+  "lite.thread.board.over": "Għaddew {n} minuti",
+  "lite.thread.board.no-photo": "L-ebda ritratt ta' {what}",
+  "lite.thread.board.no-list": "M'hemmx lista bħal din fil-Kompiti",
+  "lite.thread.board.no-weather": "L-ebda tbassir għal dan il-post"
 }

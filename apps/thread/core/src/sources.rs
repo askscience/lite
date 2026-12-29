@@ -237,6 +237,12 @@ impl Sources {
         Some(v)
     }
 
+    /// The user's photos that match some words, the newest first.
+    pub fn photos_of(&self, query: &[String]) -> Vec<Moment> {
+        let ask = Ask::Words(query);
+        self.photos(ask).unwrap_or_default().into_iter().filter(|m| ask.keeps(m)).collect()
+    }
+
     fn photos(&self, ask: Ask) -> Option<Vec<Moment>> {
         // Photos writes the moment a picture was taken as local time.
         let (cond, args) = ask.sql("taken_ts", "path || ' ' || place_key", false);

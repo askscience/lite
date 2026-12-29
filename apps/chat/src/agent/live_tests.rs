@@ -125,6 +125,7 @@ fn input(ep: Endpoint, text: &str, catalog: (Vec<AppEntry>, HashMap<String, Stri
         text: text.into(),
         files: Vec::new(),
         context: "Now: Sunday 2026-12-20 10:00".into(),
+        screen: String::new(),
         voice: false,
         consent: None,
         conversation: "ctest".into(),

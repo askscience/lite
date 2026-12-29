@@ -3,7 +3,7 @@
 //! JSON message, one connection is one screen, and a screen looks at one chat at a time.
 //!
 //! A screen asks (`do`): `chats`, `open` (`id`, empty for a new chat), `ask` (`text`,
-//! `files`), `stop`, `answer` (`ask`, `choice`, `i`, `text`), `delete` (`id`),
+//! `files`, a `note` for the assistant alone on what the screen shows, and the `rules` of that screen, always the same), `stop`, `answer` (`ask`, `choice`, `i`, `text`), `delete` (`id`),
 //! `rename` (`id`, `title`), `models` (the list comes with the next `chats`), `model` (`name`).
 //!
 //! It is told (`is`):

@@ -1,0 +1,82 @@
+//! `lite-thread --mcp`: the assistant's hand on the screen, over MCP on stdin and stdout
+//! (docs/mcp.md). One tool, `board_show`: a title and what to show; the thread draws it.
+
+use lite_mcp::{Args, ServerInfo, Tool, ToolError};
+use lite_thread_core::board::{Board, FORMAT, KINDS, MOST};
+use serde_json::{json, Value};
+
+use crate::NAME;
+
+/// When a board is the answer. It goes in the assistant's system prompt with a question
+/// from the thread, always the same, so that a service keeps it.
+pub fn rules() -> String {
+    format!(
+        "## The screen\n\
+The user asks from the Lite thread, where an answer can be a board of widgets instead of a text. When the request is about something with \
+parts worth seeing together (a trip, a dinner, a plan, something to learn, a project, costs), call the tool board_show at once (no use_app \
+before it), then reply with ONE plain sentence of at most 90 characters that adds what the board does not say. \
+When the user's own data is needed, read it first with the apps' tools; never invent it. \
+For a plain question, or when a sentence is enough, answer in one or two plain sentences without a board.\n{}",
+        how()
+    )
+}
+
+/// What is on the screen now, with a question asked from a board.
+pub fn note(board: &Board) -> String {
+    format!("On the screen now:\n{}\nIf the request changes it, call board_show with the whole board as it becomes, keeping word for word what stays the same.", board.json())
+}
+
+fn how() -> String {
+    format!("board_show takes \"title\" (three to six words for the whole; what there is to say goes in your answer), \"point\" (one to three words that name this step) and \"show\": 4 to 7 widgets ({MOST} at most), the most important first, each {{\"<kind>\": <data>, \"title\": \"<two to four words>\"}}, everything in the user's language. The kinds:\n{FORMAT}")
+}
+
+/// Serves until stdin closes; the process exit code.
+pub fn run() -> i32 {
+    let info = ServerInfo::new(NAME, env!("CARGO_PKG_VERSION")).title("Screen");
+    match lite_mcp::serve_stdio(&info, &format!("A board is what the user sees instead of a window. Lite draws it: say what to show, never how.\n{}", how()), vec![show()]) {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("{NAME}: mcp: {e}");
+            1
+        }
+    }
+}
+
+fn show() -> Tool {
+    let kinds: serde_json::Map<String, Value> = KINDS.iter().map(|k| (k.1.to_string(), json!({}))).chain([("title".to_string(), json!({ "type": "string" })), ("unit".to_string(), json!({ "type": "string" }))]).collect();
+    Tool::new("board_show", |a| {
+        let board = Board::read(a).map_err(|e| ToolError::new(format!("{e}. Nothing was shown: correct it and call board_show again.")))?;
+        let point = a.param_str("point").unwrap_or_default();
+        let msg = json!({ "point": point, "board": board.json() }).to_string();
+        if msg.len() > 15_000 {
+            return Err(ToolError::new("The board is too long: use fewer words."));
+        }
+        if !lite_core::bus::send(NAME, &format!("board {msg}")) {
+            return Err(ToolError::new("The thread is not on the screen: answer in words."));
+        }
+        Ok(json!({ "shown": board.show.len() }))
+    })
+    .title("Show a board")
+    .description("Shows the user a board of widgets on the thread, or the present one changed. The kinds of widgets are in the app's rules.")
+    .schema(json!({
+        "type": "object",
+        "properties": {
+            "title": { "type": "string" },
+            "point": { "type": "string" },
+            "show": { "type": "array", "minItems": 1, "maxItems": MOST, "items": { "type": "object", "properties": kinds } }
+        },
+        "required": ["title", "show"]
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_rules_hold_the_format_and_the_note_the_board() {
+        let b = Board::parse(r#"{"title": "Three days", "show": [{"note": "a"}]}"#).unwrap();
+        assert!(rules().contains("\"weather\"") && rules().len() < 3500, "{}", rules().len());
+        assert!(note(&b).contains("Three days"));
+    }
+}

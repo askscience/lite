@@ -206,12 +206,12 @@ impl Talks {
     }
 
     /// Asks in `chat` (empty: a new one).
-    pub fn ask(&mut self, chat: &str, text: &str, files: &[PathBuf]) {
+    pub fn ask(&mut self, chat: &str, text: &str, files: &[PathBuf], note: &str) {
         self.open(chat);
         self.expect = Some(text.into());
         self.known = true;
         self.build();
-        self.say(json!({"do": "ask", "text": text, "files": files}));
+        self.say(json!({"do": "ask", "text": text, "files": files, "note": note, "rules": crate::mcp::rules()}));
     }
 
     pub fn stop(&mut self) {
@@ -458,9 +458,17 @@ fn wait(r: &Value) -> Wait {
 /// one a line, an id by the name of its thing (`name` knows them). The fence is longer
 /// than any in the text, so nothing can close it early and hide.
 pub fn shown(code: &str, name: impl Fn(&str, &str) -> Option<String>) -> String {
+    let words = spelled(code, name);
+    let run = words.split(|c| c != '~').map(str::len).max().unwrap_or(0);
+    let fence = "~".repeat(run.max(2) + 1);
+    format!("{fence}\n{words}\n{fence}")
+}
+
+/// The same, as plain words.
+pub fn spelled(code: &str, name: impl Fn(&str, &str) -> Option<String>) -> String {
     let code = code.trim();
     let parts = code.split_once(' ').and_then(|(tool, a)| Some((tool, serde_json::from_str::<serde_json::Map<String, Value>>(a.trim()).ok()?)));
-    let words = match parts {
+    match parts {
         Some((tool, args)) => {
             let app = tool.split('_').next().unwrap_or("");
             args.iter().fold(tool.to_string(), |out, (k, v)| {
@@ -469,10 +477,7 @@ pub fn shown(code: &str, name: impl Fn(&str, &str) -> Option<String>) -> String 
             })
         }
         None => code.to_string(),
-    };
-    let run = words.split(|c| c != '~').map(str::len).max().unwrap_or(0);
-    let fence = "~".repeat(run.max(2) + 1);
-    format!("{fence}\n{words}\n{fence}")
+    }
 }
 
 #[cfg(test)]
@@ -502,7 +507,7 @@ mod tests {
     #[test]
     fn asked_then_written_then_finished() {
         let mut t = talks();
-        t.ask("c1", "Two?", &[]);
+        t.ask("c1", "Two?", &[], "");
         assert!(t.busy() && t.turns[1].live && t.turns[1].n == 5);
         t.heard(json!({"is": "rows", "from": 3, "rows": [{"kind": "user", "text": "Two?", "n": 5, "files": []}]}));
         assert_eq!(t.heard(json!({"is": "live", "on": true, "step": "Writing", "reset": false, "add": "Ye"})), Some(Said::Text));
@@ -528,7 +533,7 @@ mod tests {
     fn asked_while_it_writes() {
         let mut t = talks();
         t.heard(json!({"is": "live", "on": true, "step": "", "reset": false, "add": "More", "queued": []}));
-        t.ask("c1", "And two?", &[]);
+        t.ask("c1", "And two?", &[], "");
         let seen = |t: &Talks| t.turns.iter().map(|t| (t.ask.clone(), t.answer.clone())).collect::<Vec<_>>();
         let want = vec![("One?".to_string(), "It is x².\n\nMore".to_string()), ("And two?".into(), String::new())];
         assert_eq!(seen(&t), want);

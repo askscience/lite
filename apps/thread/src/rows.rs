@@ -50,6 +50,9 @@ fn known(app: &str) -> Option<&'static (&'static str, (u8, u8, u8), &'static str
 }
 
 pub fn color(app: &str) -> Color {
+    if let Some(c) = app.strip_prefix("board:").and_then(crate::stage::color_of) {
+        return c;
+    }
     known(app).map_or_else(|| of_name(app, 0.8), |a| rgba(a.1 .0, a.1 .1, a.1 .2, 1.0))
 }
 
@@ -183,7 +186,7 @@ pub fn name(m: &Moment) -> String {
 /// The row of a moment. `pictures` are the ones ready now.
 pub fn row(m: &Moment, now: i64, pictures: Vec<Rc<Pixmap>>, programs: &mut Programs, scale: f32) -> Row {
     let app = known(&m.app);
-    let own_icon = if app.is_none() { programs.get(&m.app, scale).and_then(|a| a.1.clone()) } else { None };
+    let own_icon = if app.is_none() && !m.app.starts_with("board:") { programs.get(&m.app, scale).and_then(|a| a.1.clone()) } else { None };
     let count = m.count();
     let far = m.id.starts_with("day:") || m.id.starts_with("month:");
     let note = if far {
@@ -198,7 +201,7 @@ pub fn row(m: &Moment, now: i64, pictures: Vec<Rc<Pixmap>>, programs: &mut Progr
     Row {
         key: m.id.clone(),
         color: color(&m.app),
-        icon: app.map_or("", |a| a.2),
+        icon: if m.app.starts_with("board:") { "ui/grid" } else { app.map_or("", |a| a.2) },
         own_icon,
         name: name(m),
         note,

@@ -151,5 +151,17 @@
   "lite.thread.chats": "Razgovori",
   "lite.thread.chats.count.one": "{count} razgovor",
   "lite.thread.chats.count.few": "{count} razgovora",
-  "lite.thread.chats.count.other": "{count} razgovora"
+  "lite.thread.chats.count.other": "{count} razgovora",
+  "lite.thread.board.hint": "Govorite ili pišite",
+  "lite.thread.board.color": "Boja",
+  "lite.thread.board.dark": "Tamno",
+  "lite.thread.board.light": "Svijetlo",
+  "lite.thread.board.done": "{n} od {of}",
+  "lite.thread.board.without": "Bez: {what}",
+  "lite.thread.board.start": "Pokreni",
+  "lite.thread.board.stop": "Zaustavi",
+  "lite.thread.board.over": "Prošlo je {n} min",
+  "lite.thread.board.no-photo": "Nema fotografija: {what}",
+  "lite.thread.board.no-list": "Takav popis ne postoji u Zadacima",
+  "lite.thread.board.no-weather": "Nema prognoze za ovo mjesto"
 }

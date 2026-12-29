@@ -139,5 +139,17 @@
   "lite.thread.chats": "Conversas",
   "lite.thread.chats.count.one": "{count} conversa",
   "lite.thread.chats.count.many": "{count} conversas",
-  "lite.thread.chats.count.other": "{count} conversas"
+  "lite.thread.chats.count.other": "{count} conversas",
+  "lite.thread.board.hint": "Fale ou escreva",
+  "lite.thread.board.color": "Cor",
+  "lite.thread.board.dark": "Escuro",
+  "lite.thread.board.light": "Claro",
+  "lite.thread.board.done": "{n} de {of}",
+  "lite.thread.board.without": "Sem {what}",
+  "lite.thread.board.start": "Iniciar",
+  "lite.thread.board.stop": "Parar",
+  "lite.thread.board.over": "Passaram {n} minutos",
+  "lite.thread.board.no-photo": "Não há fotos de {what}",
+  "lite.thread.board.no-list": "Essa lista não existe em Tarefas",
+  "lite.thread.board.no-weather": "Sem previsão para este lugar"
 }

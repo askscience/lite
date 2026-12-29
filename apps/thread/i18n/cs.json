@@ -154,5 +154,17 @@
   "lite.thread.chats.count.one": "{count} chat",
   "lite.thread.chats.count.few": "{count} chaty",
   "lite.thread.chats.count.many": "{count} chatu",
-  "lite.thread.chats.count.other": "{count} chatů"
+  "lite.thread.chats.count.other": "{count} chatů",
+  "lite.thread.board.hint": "Mluvte, nebo pište",
+  "lite.thread.board.color": "Barva",
+  "lite.thread.board.dark": "Tmavý",
+  "lite.thread.board.light": "Světlý",
+  "lite.thread.board.done": "{n} z {of}",
+  "lite.thread.board.without": "Bez: {what}",
+  "lite.thread.board.start": "Spustit",
+  "lite.thread.board.stop": "Zastavit",
+  "lite.thread.board.over": "Uplynulo {n} min",
+  "lite.thread.board.no-photo": "Žádné fotky: {what}",
+  "lite.thread.board.no-list": "Takový seznam v Úkolech není",
+  "lite.thread.board.no-weather": "Pro toto místo není předpověď"
 }

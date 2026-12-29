@@ -166,5 +166,17 @@
   "lite.thread.chats.count.one": "{count} чат",
   "lite.thread.chats.count.few": "{count} чата",
   "lite.thread.chats.count.many": "{count} чатов",
-  "lite.thread.chats.count.other": "{count} чата"
+  "lite.thread.chats.count.other": "{count} чата",
+  "lite.thread.board.hint": "Говорите или пишите",
+  "lite.thread.board.color": "Цвет",
+  "lite.thread.board.dark": "Тёмный",
+  "lite.thread.board.light": "Светлый",
+  "lite.thread.board.done": "{n} из {of}",
+  "lite.thread.board.without": "Без: {what}",
+  "lite.thread.board.start": "Старт",
+  "lite.thread.board.stop": "Стоп",
+  "lite.thread.board.over": "Прошло {n} мин",
+  "lite.thread.board.no-photo": "Нет фото: {what}",
+  "lite.thread.board.no-list": "В Задачах нет такого списка",
+  "lite.thread.board.no-weather": "Нет прогноза для этого места"
 }

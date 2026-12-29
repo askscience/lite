@@ -136,5 +136,17 @@
   "lite.thread.key.ctrl": "Ctrl+Enter",
   "lite.thread.chats": "Csevegések",
   "lite.thread.chats.count.one": "{count} csevegés",
-  "lite.thread.chats.count.other": "{count} csevegés"
+  "lite.thread.chats.count.other": "{count} csevegés",
+  "lite.thread.board.hint": "Beszéljen vagy írjon",
+  "lite.thread.board.color": "Színes",
+  "lite.thread.board.dark": "Sötét",
+  "lite.thread.board.light": "Világos",
+  "lite.thread.board.done": "{n} / {of}",
+  "lite.thread.board.without": "Enélkül: {what}",
+  "lite.thread.board.start": "Indítás",
+  "lite.thread.board.stop": "Leállítás",
+  "lite.thread.board.over": "{n} perc letelt",
+  "lite.thread.board.no-photo": "Nincs fénykép: {what}",
+  "lite.thread.board.no-list": "Nincs ilyen lista a Feladatokban",
+  "lite.thread.board.no-weather": "Ehhez a helyhez nincs előrejelzés"
 }

@@ -136,5 +136,17 @@
   "lite.thread.key.ctrl": "Ctrl+Enter",
   "lite.thread.chats": "Чатове",
   "lite.thread.chats.count.one": "{count} чат",
-  "lite.thread.chats.count.other": "{count} чата"
+  "lite.thread.chats.count.other": "{count} чата",
+  "lite.thread.board.hint": "Говорете или пишете",
+  "lite.thread.board.color": "Цветно",
+  "lite.thread.board.dark": "Тъмно",
+  "lite.thread.board.light": "Светло",
+  "lite.thread.board.done": "{n} от {of}",
+  "lite.thread.board.without": "Без: {what}",
+  "lite.thread.board.start": "Старт",
+  "lite.thread.board.stop": "Стоп",
+  "lite.thread.board.over": "Изминаха {n} минути",
+  "lite.thread.board.no-photo": "Няма снимки: {what}",
+  "lite.thread.board.no-list": "В Задачи няма такъв списък",
+  "lite.thread.board.no-weather": "Няма прогноза за това място"
 }

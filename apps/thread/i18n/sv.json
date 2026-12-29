@@ -136,5 +136,17 @@
   "lite.thread.key.ctrl": "Ctrl+Enter",
   "lite.thread.chats": "Chattar",
   "lite.thread.chats.count.one": "{count} chatt",
-  "lite.thread.chats.count.other": "{count} chattar"
+  "lite.thread.chats.count.other": "{count} chattar",
+  "lite.thread.board.hint": "Tala eller skriv",
+  "lite.thread.board.color": "Färg",
+  "lite.thread.board.dark": "Mörkt",
+  "lite.thread.board.light": "Ljust",
+  "lite.thread.board.done": "{n} av {of}",
+  "lite.thread.board.without": "Utan {what}",
+  "lite.thread.board.start": "Starta",
+  "lite.thread.board.stop": "Stoppa",
+  "lite.thread.board.over": "{n} minuter har gått",
+  "lite.thread.board.no-photo": "Inga foton av {what}",
+  "lite.thread.board.no-list": "Den listan finns inte i Uppgifter",
+  "lite.thread.board.no-weather": "Ingen prognos för den här platsen"
 }

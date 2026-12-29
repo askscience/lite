@@ -136,5 +136,17 @@
   "lite.thread.key.ctrl": "Ctrl+Enter",
   "lite.thread.chats": "Συνομιλίες",
   "lite.thread.chats.count.one": "{count} συνομιλία",
-  "lite.thread.chats.count.other": "{count} συνομιλίες"
+  "lite.thread.chats.count.other": "{count} συνομιλίες",
+  "lite.thread.board.hint": "Μιλήστε ή γράψτε",
+  "lite.thread.board.color": "Χρώμα",
+  "lite.thread.board.dark": "Σκούρο",
+  "lite.thread.board.light": "Φωτεινό",
+  "lite.thread.board.done": "{n} από {of}",
+  "lite.thread.board.without": "Χωρίς: {what}",
+  "lite.thread.board.start": "Έναρξη",
+  "lite.thread.board.stop": "Διακοπή",
+  "lite.thread.board.over": "Πέρασαν {n} λεπτά",
+  "lite.thread.board.no-photo": "Καμία φωτογραφία: {what}",
+  "lite.thread.board.no-list": "Δεν υπάρχει τέτοια λίστα στις Εργασίες",
+  "lite.thread.board.no-weather": "Δεν υπάρχει πρόγνωση για αυτό το μέρος"
 }

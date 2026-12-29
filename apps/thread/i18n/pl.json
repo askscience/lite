@@ -166,5 +166,17 @@
   "lite.thread.chats.count.one": "{count} czat",
   "lite.thread.chats.count.few": "{count} czaty",
   "lite.thread.chats.count.many": "{count} czatów",
-  "lite.thread.chats.count.other": "{count} czatu"
+  "lite.thread.chats.count.other": "{count} czatu",
+  "lite.thread.board.hint": "Mów albo pisz",
+  "lite.thread.board.color": "Kolor",
+  "lite.thread.board.dark": "Ciemny",
+  "lite.thread.board.light": "Jasny",
+  "lite.thread.board.done": "{n} z {of}",
+  "lite.thread.board.without": "Bez: {what}",
+  "lite.thread.board.start": "Start",
+  "lite.thread.board.stop": "Stop",
+  "lite.thread.board.over": "Minęło {n} min",
+  "lite.thread.board.no-photo": "Brak zdjęć: {what}",
+  "lite.thread.board.no-list": "Nie ma takiej listy w Zadaniach",
+  "lite.thread.board.no-weather": "Brak prognozy dla tego miejsca"
 }

@@ -1,6 +1,26 @@
 {
   "releases": [
     {
+      "version": "0.0.6",
+      "date": "2026-12-29",
+      "changes": {
+        "en": [
+          "Ask the assistant for something to plan or to look at and it builds a screen of widgets for it: map, days, steps, to-do, costs, weather, photos, chart, people, timer, music and more.",
+          "Every request is a point on a thread below the widgets. Go back to any of them and ask from there: what came after is kept, on a strand of its own.",
+          "No buttons to learn: touch the sides of the screen to go back and on, the corners for the day and to return, and just write or speak.",
+          "Three looks: color, dark and light. A right click goes from one to the next.",
+          "What the assistant asks permission for is written there in full."
+        ],
+        "it": [
+          "Chiedi all'assistente qualcosa da organizzare o da guardare e costruisce uno schermo di widget: mappa, giorni, passi, cose da fare, costi, meteo, foto, grafico, persone, timer, musica e altro.",
+          "Ogni richiesta è un punto su un filo sotto i widget. Torna su uno qualsiasi e riparti da lì: quello che veniva dopo resta, su un filo suo.",
+          "Nessun pulsante da imparare: tocca i lati dello schermo per andare indietro e avanti, gli angoli per la giornata e per tornare, e scrivi o parla.",
+          "Tre aspetti: colore, scuro e chiaro. Il tasto destro passa dall'uno all'altro.",
+          "Quello per cui l'assistente chiede il permesso è scritto lì per intero."
+        ]
+      }
+    },
+    {
       "version": "0.0.5",
       "date": "2026-12-29",
       "changes": {

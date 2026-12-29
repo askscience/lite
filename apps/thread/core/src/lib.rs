@@ -5,9 +5,11 @@
 //! and each moment knows how to open the very thing it stands for. [`group`] keeps a
 //! level short whatever the number of things, [`level`] names days, months and years,
 //! [`ask`] understands short requests, and [`store`] keeps what belongs to the thread
-//! alone: the index of files, what was put off, subjects, and what was taken off.
+//! alone: the index of files, what was put off, subjects, boards, and what was taken off.
+//! [`board`] is what the assistant builds for a request.
 
 pub mod ask;
+pub mod board;
 pub mod files;
 pub mod group;
 pub mod level;

@@ -216,7 +216,7 @@ depends = []
 [package.lite-thread]
 experimental = true
 depends = ["sway"]
-recommends = ["lite-voice", "lite-quick", "lite-power"]
+recommends = ["lite-voice", "lite-quick", "lite-power", "notify-send"]
 
 # The session that uses it, beside Lite's own on the login screen: a start script, sway's
 # configuration, and the Chat and the clipboard that know the phone.

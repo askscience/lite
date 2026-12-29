@@ -139,5 +139,17 @@
   "lite.thread.chats": "Chats",
   "lite.thread.chats.count.one": "{count} chat",
   "lite.thread.chats.count.many": "{count} chats",
-  "lite.thread.chats.count.other": "{count} chats"
+  "lite.thread.chats.count.other": "{count} chats",
+  "lite.thread.board.hint": "Parlez, ou écrivez",
+  "lite.thread.board.color": "Couleur",
+  "lite.thread.board.dark": "Sombre",
+  "lite.thread.board.light": "Clair",
+  "lite.thread.board.done": "{n} sur {of}",
+  "lite.thread.board.without": "Sans {what}",
+  "lite.thread.board.start": "Démarrer",
+  "lite.thread.board.stop": "Arrêter",
+  "lite.thread.board.over": "{n} minutes sont écoulées",
+  "lite.thread.board.no-photo": "Aucune photo de {what}",
+  "lite.thread.board.no-list": "Cette liste n'existe pas dans Tâches",
+  "lite.thread.board.no-weather": "Pas de prévisions pour ce lieu"
 }

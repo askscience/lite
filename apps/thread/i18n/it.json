@@ -136,5 +136,17 @@
   "lite.thread.key.ctrl": "Ctrl+Invio",
   "lite.thread.chats": "Chat",
   "lite.thread.chats.count.one": "{count} conversazione",
-  "lite.thread.chats.count.other": "{count} conversazioni"
+  "lite.thread.chats.count.other": "{count} conversazioni",
+  "lite.thread.board.hint": "Parla, o scrivi",
+  "lite.thread.board.color": "Colore",
+  "lite.thread.board.dark": "Scuro",
+  "lite.thread.board.light": "Chiaro",
+  "lite.thread.board.done": "{n} di {of}",
+  "lite.thread.board.without": "Senza {what}",
+  "lite.thread.board.start": "Avvia",
+  "lite.thread.board.stop": "Ferma",
+  "lite.thread.board.over": "{n} minuti sono passati",
+  "lite.thread.board.no-photo": "Nessuna foto di {what}",
+  "lite.thread.board.no-list": "In Attività non c'è questa lista",
+  "lite.thread.board.no-weather": "Nessuna previsione per questo luogo"
 }

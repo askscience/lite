@@ -136,5 +136,17 @@
   "lite.thread.key.ctrl": "Ctrl+Enter",
   "lite.thread.chats": "Chats",
   "lite.thread.chats.count.one": "{count} chat",
-  "lite.thread.chats.count.other": "{count} chats"
+  "lite.thread.chats.count.other": "{count} chats",
+  "lite.thread.board.hint": "Tal eller skriv",
+  "lite.thread.board.color": "Farve",
+  "lite.thread.board.dark": "Mørk",
+  "lite.thread.board.light": "Lys",
+  "lite.thread.board.done": "{n} af {of}",
+  "lite.thread.board.without": "Uden {what}",
+  "lite.thread.board.start": "Start",
+  "lite.thread.board.stop": "Stop",
+  "lite.thread.board.over": "{n} minutter er gået",
+  "lite.thread.board.no-photo": "Ingen billeder af {what}",
+  "lite.thread.board.no-list": "Den liste findes ikke i Opgaver",
+  "lite.thread.board.no-weather": "Ingen vejrudsigt for dette sted"
 }

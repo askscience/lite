@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{channel, Receiver, Sender};
 
+use lite_thread_core::board::Point;
 use lite_thread_core::group::{self, gather, LINES};
 use lite_thread_core::level::{far, Level};
 use lite_thread_core::moment::{bounds, day_of};
@@ -28,6 +29,8 @@ pub enum Job {
     Chats(u64),
     /// The things an answer speaks of.
     Named(u64, String),
+    /// The thread of boards a point is on (0: the last one), and whether to go there.
+    Points(i64, bool),
 }
 
 pub enum News {
@@ -36,6 +39,7 @@ pub enum News {
     /// Files came or went.
     Files,
     Named { ask: u64, rows: Vec<Moment> },
+    Points { points: Vec<Point>, at: i64, go: bool, look: String },
 }
 
 pub struct Data {
@@ -107,6 +111,7 @@ fn work(sources: &Sources, own: &std::path::Path, todo: &Receiver<Job>, tell: &S
                 if let Some(s) = &store {
                     rows = apply(rows, &s.hidden().unwrap_or_default(), &[], now, false);
                 }
+                rows.extend(boards(store.as_ref(), 0, i64::MAX, now).into_iter().filter(|m| words::matches(&query, &format!("{} {} {}", m.title, m.sub, m.words))).take(20));
                 let known = settings.get_or_insert_with(settings_index);
                 rows.extend(known.iter().filter(|m| words::matches(&query, &format!("{} {} {}", m.title, m.sub, m.words))).take(4).cloned());
                 Some(News::Found { ask, rows })
@@ -126,6 +131,7 @@ fn work(sources: &Sources, own: &std::path::Path, todo: &Receiver<Job>, tell: &S
                 let hidden = store.as_ref().and_then(|s| s.hidden().ok()).unwrap_or_default();
                 Some(News::Found { ask, rows: apply(sources.all_chats(), &hidden, &[], now, false) })
             }
+            Job::Points(at, go) => Some(News::Points { points: store.as_ref().and_then(|s| s.points(at).ok()).unwrap_or_default(), at, go, look: store.as_ref().and_then(|s| s.get("board-look")).unwrap_or_default() }),
             Job::Named(ask, text) => {
                 const DAYS: i64 = 60 * 86_400;
                 let all = sources.between(store.as_ref().map(|s| &s.db), now - DAYS, now + DAYS, now);
@@ -141,14 +147,44 @@ fn work(sources: &Sources, own: &std::path::Path, todo: &Receiver<Job>, tell: &S
     }
 }
 
+/// The threads of boards, each as one thing at the time of its last point.
+fn boards(store: Option<&Store>, from: i64, to: i64, now: i64) -> Vec<Moment> {
+    let all = store.and_then(|s| s.threads(from, to).ok()).unwrap_or_default();
+    all.into_iter()
+        .map(|p| Moment {
+            id: format!("board:{}", p.root),
+            app: format!("board:{}", p.board.show.first().map_or("", |w| w.kind.name())),
+            title: p.board.title.clone(),
+            sub: p.name.clone(),
+            at: p.at.min(now),
+            open: Open::Nothing,
+            words: p.board.show.iter().map(|w| w.title.as_str()).collect::<Vec<_>>().join(" "),
+            ..Default::default()
+        })
+        .collect()
+}
+
+/// What the apps have between two times, with the boards; the chat that built one is there
+/// as its board.
+fn between(sources: &Sources, store: Option<&Store>, from: i64, to: i64, now: i64) -> Vec<Moment> {
+    let mut v = sources.between(store.map(|s| &s.db), from, to, now);
+    let own = boards(store, from, to, now);
+    if !own.is_empty() {
+        let chats = store.and_then(|s| s.board_chats().ok()).unwrap_or_default();
+        v.retain(|m| m.id.strip_prefix("chat:").is_none_or(|c| !chats.contains(c)));
+        v.extend(own);
+        v.sort_by(|a, b| a.at.cmp(&b.at).then_with(|| a.id.cmp(&b.id)));
+    }
+    v
+}
+
 fn view(sources: &Sources, store: Option<&Store>, ask: u64, level: Level, home: bool, now: i64) -> News {
-    let own = store.map(|s| &s.db);
     let hidden = store.and_then(|s| s.hidden().ok()).unwrap_or_default();
     let later = store.and_then(|s| s.later().ok()).unwrap_or_default();
     let today = day_of(now);
     let rows = match level {
         Level::Day(None) => {
-            let v = |a, b| sources.between(own, a, b, now);
+            let v = |a, b| between(sources, store, a, b, now);
             // Today and what comes in two weeks. A quiet morning has the days before it.
             let start = bounds(today).0;
             let mut v1 = apply(v(start, start + 15 * 86_400), &hidden, &later, now, home);
@@ -175,11 +211,11 @@ fn view(sources: &Sources, store: Option<&Store>, ask: u64, level: Level, home: 
         }
         Level::Day(Some(d)) => {
             let (a, b) = bounds(d);
-            gather(apply(sources.between(own, a, b, now), &hidden, &[], now, false), LINES + 2)
+            gather(apply(between(sources, store, a, b, now), &hidden, &[], now, false), LINES + 2)
         }
         Level::Month(..) | Level::Year(_) => {
             let (a, b) = level.span(today);
-            far(apply(sources.between(own, a, b, now), &hidden, &[], now, false), level, now)
+            far(apply(between(sources, store, a, b, now), &hidden, &[], now, false), level, now)
         }
     };
     News::View { ask, rows, later, pocket: store.and_then(|s| s.pocketed().ok()).unwrap_or_default(), subjects: store.and_then(|s| s.subjects().ok()).unwrap_or_default(), home: store.and_then(|s| s.get("home")).filter(|h| !h.is_empty()) }

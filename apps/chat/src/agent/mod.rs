@@ -237,6 +237,9 @@ pub struct TurnInput {
     /// The files that go with them.
     pub files: Vec<PathBuf>,
     pub context: String,
+    /// The rules of the screen it is asked from, the same in all its turns: they go in
+    /// the system prompt, which a provider keeps.
+    pub screen: String,
     /// The question was spoken and the answer will be read aloud: nothing is
     /// asked with a card, the assistant asks aloud.
     pub voice: bool,
@@ -769,7 +772,10 @@ impl Turn<'_> {
 
     /// The messages of a request: the system prompt and the log, fitted.
     fn messages(&mut self, log: &[Value], turn_start: usize) -> Vec<Value> {
-        let system = prompt::system(&self.inp.name, &self.tb.index(), images::rule(self.draws.as_ref()), &self.inp.summary, self.tb.steady);
+        let mut system = prompt::system(&self.inp.name, &self.tb.index(), images::rule(self.draws.as_ref()), &self.inp.summary, self.tb.steady);
+        if !self.inp.screen.is_empty() {
+            system = format!("{system}\n\n{}", self.inp.screen);
+        }
         let think = self.inp.think != Think::Off && self.extras;
         let mut ms = Vec::with_capacity(log.len() + 1);
         ms.push(msg("system", system));

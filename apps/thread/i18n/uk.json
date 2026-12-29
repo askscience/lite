@@ -166,5 +166,17 @@
   "lite.thread.chats.count.one": "{count} чат",
   "lite.thread.chats.count.few": "{count} чати",
   "lite.thread.chats.count.many": "{count} чатів",
-  "lite.thread.chats.count.other": "{count} чату"
+  "lite.thread.chats.count.other": "{count} чату",
+  "lite.thread.board.hint": "Говоріть або пишіть",
+  "lite.thread.board.color": "Колір",
+  "lite.thread.board.dark": "Темний",
+  "lite.thread.board.light": "Світлий",
+  "lite.thread.board.done": "{n} з {of}",
+  "lite.thread.board.without": "Без: {what}",
+  "lite.thread.board.start": "Старт",
+  "lite.thread.board.stop": "Стоп",
+  "lite.thread.board.over": "Минуло {n} хв",
+  "lite.thread.board.no-photo": "Немає фото: {what}",
+  "lite.thread.board.no-list": "У Завданнях немає такого списку",
+  "lite.thread.board.no-weather": "Немає прогнозу для цього місця"
 }

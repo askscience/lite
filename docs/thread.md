@@ -40,6 +40,19 @@ Removing it takes the session away and leaves everything else as it was.
   that before its next step. A right click has copy, stop, the model, rename and delete. Files
   dropped while you write, or just before, go with the question. With a table or code in the
   answer the thread is wider.
+- **Screens made for you.** Ask for something to plan, compare or look at ("three days in
+  Valencia", "dinner for six") and the assistant builds a screen of widgets for it: maps,
+  days, steps, things to tick, costs, the weather, your photos, charts, people, timers,
+  music. It sends only a few lines of data and the titles; the thread does the drawing.
+  - Just write or speak to change it ("spend less"). Every request is a point on the thread
+    below. Go back to any point and ask from there: a new strand starts, the others stay.
+  - The left and right sides of the screen go one point back and on; so do the arrow keys,
+    the wheel, and dragging the thread. The lower left corner is the day, the lower right one
+    comes back to the screen.
+  - A click ticks a thing, starts the timer, picks a day of the map. The upper right corner
+    of a widget takes it away; that is a point too.
+  - A right click goes from color to dark to light.
+  - What needs your permission is shown in full, in place of the widgets, before you answer.
 - **Farther away.** Ctrl and the wheel: days, then months. Many files of one place are one
   point that opens.
 - **Later.** Hold a thing, or drag it to the side, and leave it on an hour, this evening,
@@ -57,7 +70,8 @@ Removing it takes the session away and leaves everything else as it was.
 
 The thread reads the files of Lite's apps on this computer and writes only its own
 (`~/.local/share/lite/thread/`): what was opened and when, what was put off, the pocket and
-the subjects. Searches stay on the computer. A question you send goes to the assistant
+the subjects, and the screens the assistant built. A map asks its server for the area shown
+and the weather its service for the town, as Traveler and the weather widget do. Searches stay on the computer. A question you send goes to the assistant
 chosen in Settings, exactly as from Lite's Chat ([chat.md](chat.md)): the chats, the
 permissions and the tools are the same. With no assistant chosen, nothing is asked.
 
@@ -72,6 +86,7 @@ permissions and the tools are the same. With no assistant chosen, nothing is ask
 | Ctrl + Enter | ask the assistant, whatever else is selected |
 | Ctrl + C, Ctrl + V | copy the answer in focus, paste |
 | Super + C | write to the assistant |
+| Left, Right | on a screen of the assistant: one point back or on |
 | Escape | one step back, then away |
 | Super + Up, Super + Down | the window before or after |
 | Super + Q | close the window |

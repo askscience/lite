@@ -18,8 +18,15 @@
 //! `lite-thread show|hide|toggle|search` controls the running one. On a phone it is the
 //! home of Lite's Android app ([`phone`]).
 
+mod cards;
 mod data;
 mod desk;
+mod feeds;
+// How Traveler draws its maps, for the one on a board.
+#[allow(dead_code)]
+#[path = "../../traveler/src/map.rs"]
+mod map;
+mod mcp;
 // Formulas in answers, as lite-chat reads them.
 #[allow(dead_code)]
 #[path = "../../chat/src/math.rs"]
@@ -30,10 +37,14 @@ mod math;
 mod model;
 mod notices;
 mod phone;
+#[allow(dead_code)]
+#[path = "../../traveler/src/render.rs"]
+mod render;
 mod rows;
 #[allow(dead_code)]
 #[path = "../../notifications/src/server.rs"]
 mod server;
+mod stage;
 mod strip;
 mod talks;
 
@@ -67,9 +78,12 @@ use lite_ui::{i18n, keys, theme, Canvas, Key, Text, Weight};
 use lite_voice::client::{self as voice, Reply};
 
 use data::{Data, Job, News};
+use feeds::Feeds;
 use desk::{Desk, Event};
+use lite_thread_core::board::{Board, Point};
 use notices::{Came, Entry, Notices};
 use rows::Programs;
+use stage::{Act, Stage};
 use talks::{Said, Talks, Turn};
 
 const NAME: &str = "lite-thread";
@@ -161,6 +175,10 @@ struct Home {
     /// The number of the last search.
     find: u64,
     talks: Talks,
+    /// The boards, and the strip at the right edge that goes back to them.
+    stage: Stage,
+    aft: Option<Id>,
+    aft_since: Option<Instant>,
     /// The chat whose last answer stands in the day, and whether it was not seen yet.
     asked: Option<String>,
     unseen: bool,
@@ -251,10 +269,20 @@ fn network() -> Option<String> {
     lite_core::system::wifi_quality().and_then(|(iface, _)| lite_core::system::wifi_ssid(&iface))
 }
 
+/// This thread gives way to the others: maps are drawn beside what the user does.
+pub fn nice() {
+    // SAFETY: plain system calls on this thread's own id.
+    unsafe {
+        let tid = libc::syscall(libc::SYS_gettid) as libc::id_t;
+        libc::setpriority(libc::PRIO_PROCESS, tid as _, 5);
+    }
+}
+
 impl Home {
     fn new() -> Home {
         let share = lite_core::paths::data_dir("thread");
         let sources = Sources { data: share.parent().map_or_else(|| PathBuf::from("."), PathBuf::from) };
+        let own = Sources { data: sources.data.clone() };
         let mut h = Home {
             text: Text::new(),
             thread: Thread::new(),
@@ -288,6 +316,9 @@ impl Home {
             undo: None,
             find: 0,
             talks: Talks::default(),
+            stage: Stage::new(own),
+            aft: None,
+            aft_since: None,
             asked: None,
             unseen: false,
             entering: None,
@@ -335,6 +366,10 @@ impl Home {
         h.thread.still = theme::current().flag("style.reduced_motion");
         if phone::on() {
             return h;
+        }
+        h.stage.still = h.thread.still;
+        if let Some(d) = &h.data {
+            d.ask(Job::Points(0, false));
         }
         h.clip = Clipboard::connect();
         h.talks.connect();
@@ -391,7 +426,7 @@ impl Home {
     }
 
     fn shown(&self) -> bool {
-        self.out || phone::on() || self.no_window()
+        phone::on() || !self.stage.is_open() && (self.out || self.no_window())
     }
 
     /// Makes the surfaces that the state asks for, and takes away the others.
@@ -405,6 +440,27 @@ impl Home {
         if self.edge.is_none() {
             // (A pixel is its own: a program hands on what is dragged once the pointer left its window.)
             self.edge = Some(cx.create(LayerSpec { layer: Layer::Overlay, namespace: "lite-thread-edge", anchor: Anchor::Top | Anchor::Bottom | Anchor::Left, size: (2, 0), exclusive: 1, margin: (0, 0, 0, 0), keyboard: KeyboardInteractivity::None }));
+        }
+        // The screen of boards covers everything; the strip that goes back to it is there
+        // with the thread.
+        match self.stage.win {
+            None if self.stage.is_open() => {
+                self.stage.win = Some(cx.create(LayerSpec { layer: Layer::Overlay, namespace: "lite-thread-board", anchor: Anchor::all(), size: (0, 0), exclusive: -1, margin: (0, 0, 0, 0), keyboard: KeyboardInteractivity::Exclusive }));
+            }
+            Some(id) if !self.stage.is_open() => {
+                cx.destroy(id);
+                self.stage.win = None;
+            }
+            _ => {}
+        }
+        let back = self.shown() && self.stage.any();
+        match self.aft {
+            None if back => self.aft = Some(cx.create(LayerSpec { layer: Layer::Overlay, namespace: "lite-thread-aft", anchor: Anchor::Top | Anchor::Bottom | Anchor::Right, size: (3, 0), exclusive: -1, margin: (0, 0, 0, 0), keyboard: KeyboardInteractivity::None })),
+            Some(id) if !back => {
+                cx.destroy(id);
+                (self.aft, self.aft_since) = (None, None);
+            }
+            _ => {}
         }
         let (shown, windows) = (self.shown(), !self.no_window());
         let peek = self.peek.is_some() && !shown;
@@ -815,10 +871,7 @@ impl Home {
             if let Some(w) = &tn.wait {
                 answer.push_str(&format!("\n\n{}", w.text));
                 if !w.code.trim().is_empty() {
-                    answer.push_str(&format!("\n\n{}", talks::shown(&w.code, |app, id| {
-                        let id = format!("{app}:{id}");
-                        self.base.iter().find(|m| m.id == id).map(|m| m.title.clone())
-                    })));
+                    answer.push_str(&format!("\n\n{}", talks::shown(&w.code, |app, id| self.named(app, id))));
                 }
                 if !own {
                     buttons = w.buttons.iter().map(|b| b.0.clone()).collect();
@@ -949,7 +1002,8 @@ impl Home {
         self.near = None;
         self.picked = false;
         self.forget_question();
-        self.talks.ask(&chat, &text, &files);
+        self.stage.asked = None;
+        self.talks.ask(&chat, &text, &files, "");
         self.asked = Some(chat);
         if here.is_none() {
             // The answer is of today.
@@ -1026,6 +1080,9 @@ impl Home {
     /// lite-chat said something.
     fn told(&mut self, cx: &mut Cx<Home>, all: Vec<Said>) {
         self.adopt();
+        if self.stage.asked.is_some() {
+            return self.told_board(cx, all);
+        }
         for s in all {
             match s {
                 Said::Who if self.picking => self.fill(Some(&format!("model:{}", self.talks.model)), None),
@@ -1472,6 +1529,15 @@ impl Home {
         if m.id == TALK || m.id.starts_with("turn:") || m.id.starts_with("chat:") {
             self.enter_chat(m);
             return self.fill(None, None);
+        }
+        if let Some(root) = m.id.strip_prefix("board:").and_then(|r| r.parse().ok()) {
+            if self.stage.root() == root {
+                return self.show_board(cx);
+            }
+            if let Some(d) = &self.data {
+                d.ask(Job::Points(root, true));
+            }
+            return;
         }
         if m.id == "playing" {
             if let Some(tr) = self.track() {
@@ -2183,6 +2249,26 @@ impl Home {
         if !self.listening {
             return;
         }
+        if self.stage.is_open() {
+            match r {
+                Reply::Level(l) => self.stage.hear(Some(l.clamp(0.0, 1.0)), None),
+                Reply::Partial(s) => self.stage.hear(Some(0.0), Some(s)),
+                Reply::Text(s) => {
+                    self.listening = false;
+                    self.stage.hear(None, None);
+                    let s = s.trim().to_string();
+                    if !s.is_empty() {
+                        self.stage_act(cx, Act::Ask(s));
+                    }
+                }
+                Reply::Nothing | Reply::Error { .. } => {
+                    self.listening = false;
+                    self.stage.hear(None, None);
+                }
+                _ => {}
+            }
+            return;
+        }
         match r {
             Reply::Level(l) => self.thread.voice = Some(l.clamp(0.0, 1.0)),
             Reply::Partial(s) => {
@@ -2327,6 +2413,18 @@ impl Home {
                     self.fill(to.as_deref(), None);
                 }
                 new.iter().for_each(|k| self.thread.ripple(k, true));
+            }
+            News::Points { points, at, go, look } => {
+                self.stage.look = cards::Look::of(&look);
+                // What came meanwhile stays.
+                if !points.is_empty() && (go || !self.stage.any()) {
+                    self.stage.load(points, at);
+                    if go {
+                        self.show_board(cx);
+                    } else {
+                        self.arrange(cx);
+                    }
+                }
             }
             News::Found { ask, rows } if ask == self.chats_ask => {
                 self.chats = rows;
@@ -2488,7 +2586,10 @@ fn notice_buttons(e: &Entry) -> Vec<String> {
 
 impl App for Home {
     fn paint(&mut self, id: Id, cv: &mut Canvas) {
-        if Some(id) == self.edge {
+        if Some(id) == self.stage.win {
+            return self.stage.paint(cv, &mut self.text);
+        }
+        if Some(id) == self.edge || Some(id) == self.aft {
             return cv.fill(rgba(0, 0, 0, 0.0));
         }
         if Some(id) == self.veil {
@@ -2526,6 +2627,9 @@ impl App for Home {
     }
 
     fn configured(&mut self, _cx: &mut Cx<Home>, id: Id, w: u32, h: u32) {
+        if Some(id) == self.stage.win {
+            return self.stage.resize(w as f32, h as f32);
+        }
         if Some(id) == self.line {
             let was = self.thread.size.0;
             self.thread.resize(if phone::on() { w } else { w.max(WIDTH) } as f32, h as f32);
@@ -2540,7 +2644,7 @@ impl App for Home {
         if phone::on() {
             return cx.quit();
         }
-        for s in [&mut self.edge, &mut self.line, &mut self.veil] {
+        for s in [&mut self.edge, &mut self.line, &mut self.veil, &mut self.aft, &mut self.stage.win] {
             if *s == Some(id) {
                 *s = None;
             }
@@ -2587,7 +2691,47 @@ impl App for Home {
     }
 
     fn pointer(&mut self, cx: &mut Cx<Home>, id: Id, ev: Pointer) {
+        if Some(id) == self.stage.win {
+            let act = match ev {
+                Pointer::Enter { x, y } | Pointer::Motion { x, y } => {
+                    self.stage.moved(x, y);
+                    None
+                }
+                Pointer::Leave => {
+                    self.stage.moved(-1.0, -1.0);
+                    None
+                }
+                Pointer::Press { button, x, y } => self.stage.press(button, x, y),
+                Pointer::Release { button: BTN_LEFT, .. } => self.stage.release(),
+                Pointer::Release { .. } => None,
+                Pointer::Scroll { dy } => {
+                    self.stage.scroll(dy);
+                    None
+                }
+            };
+            if let Some(a) = act {
+                self.stage_act(cx, a);
+            }
+            return;
+        }
+        if Some(id) == self.aft {
+            // Its corners go back by themselves, the rest of the side with a touch.
+            let h = cx.size(id).map_or(0.0, |s| s.1 as f32);
+            match ev {
+                Pointer::Enter { y, .. } | Pointer::Motion { y, .. } => {
+                    let corner = y < 60.0 || y > h - 60.0;
+                    self.aft_since = if corner { self.aft_since.or(Some(Instant::now())) } else { None };
+                }
+                Pointer::Leave => self.aft_since = None,
+                Pointer::Press { .. } => self.show_board(cx),
+                _ => {}
+            }
+            return;
+        }
         if Some(id) == self.edge {
+            if self.stage.is_open() {
+                return;
+            }
             // The pointer that finds the edge under it as the thread goes did not ask for it.
             let left = self.went.is_some_and(|t| t.elapsed().as_millis() < 250);
             if matches!(ev, Pointer::Enter { .. }) && !self.out && !left {
@@ -2743,6 +2887,22 @@ impl App for Home {
     }
 
     fn key(&mut self, cx: &mut Cx<Home>, k: Key) {
+        if self.stage.is_open() {
+            if k.ctrl && k.letter == Some('v') {
+                if let Some(s) = self.clip.as_mut().and_then(Clipboard::request) {
+                    self.stage.paste(&s);
+                }
+                return;
+            }
+            if k.code == keys::code::ESC && self.listening {
+                self.stop_listening();
+                self.stage.hear(None, None);
+            }
+            if let Some(a) = self.stage.key(&k) {
+                self.stage_act(cx, a);
+            }
+            return;
+        }
         self.touched = true;
         use keys::code;
         match k.code {
@@ -2829,6 +2989,10 @@ impl App for Home {
             }
             // For the tests: Enter, and a step.
             "go" => self.go(cx),
+            // The assistant's own hand (lite-thread --mcp); the last board.
+            "board" if !rest.is_empty() => self.board(cx, rest),
+            "board" => self.show_board(cx),
+            "look" if !rest.is_empty() => self.stage_act(cx, Act::Look(cards::Look::of(rest))),
             // lite-chat, which has no window here: to write to it, its chats, one of them.
             "ask" => {
                 self.show(cx);
@@ -2881,12 +3045,19 @@ impl App for Home {
                 Err(e) => eprintln!("lite-thread: {e}"),
             },
             // The apps' files changed under it.
-            "look" => self.look(),
+            "look" => {
+                self.stage.reread();
+                self.look();
+            }
             "player" => {
                 self.lite_track = media::lite(rest);
+                self.stage.plays(self.track().map(|t| (t.title, t.playing)));
                 self.refresh_live();
             }
-            "media" => self.refresh_live(),
+            "media" => {
+                self.stage.plays(self.track().map(|t| (t.title, t.playing)));
+                self.refresh_live();
+            }
             "voice" => {
                 if let Some(r) = Reply::parse(msg) {
                     self.heard(cx, r);
@@ -2915,6 +3086,17 @@ impl App for Home {
             self.strip.read();
             self.journal();
             self.fill(None, None);
+        }
+        let (area, act) = self.stage.tick(dt);
+        if let (Some(id), Some(r)) = (self.stage.win, area) {
+            cx.mark_area(id, r);
+        }
+        if let Some(a) = act {
+            self.stage_act(cx, a);
+        }
+        if self.aft_since.is_some_and(|s| s.elapsed() >= Duration::from_millis(180)) {
+            self.aft_since = None;
+            self.show_board(cx);
         }
         if self.peek.is_some_and(|p| p.0.elapsed() >= PEEK_FOR) {
             self.peek = None;
@@ -2959,7 +3141,7 @@ impl App for Home {
     }
 
     fn animating(&self, id: Id) -> bool {
-        Some(id) == self.line && (self.thread.moving() || self.came_in.is_some())
+        Some(id) == self.line && (self.thread.moving() || self.came_in.is_some()) || Some(id) == self.stage.win && self.stage.moving()
     }
 
     fn wake_in(&self) -> Option<Duration> {
@@ -2972,6 +3154,8 @@ impl App for Home {
         }
         v.extend(self.peek.map(|p| left(p.0 + PEEK_FOR)));
         v.extend(self.follow.map(left));
+        v.extend(self.stage.wake_in());
+        v.extend(self.aft_since.map(|s| left(s + Duration::from_millis(180))));
         v.extend(self.talks.due().map(left));
         v.extend(self.doomed.as_ref().map(|d| left(d.1 + REGRET)));
         v.extend(self.widen.map(|w| left(w + Duration::from_millis(260))));
@@ -2984,7 +3168,7 @@ impl App for Home {
 
     fn fds(&self) -> Vec<BorrowedFd<'_>> {
         // In the order of `fd_ready`.
-        [self.desk.as_ref().map(Desk::fd), self.data.as_ref().map(Data::fd), self.thumbs.as_ref().map(Thumbs::fd), self.notices.ear(), self.notices.bus(), self.talks.fd(), self.clip.as_ref().map(Clipboard::fd), self.clip.as_ref().and_then(Clipboard::paste_fd)].into_iter().flatten().collect()
+        [self.desk.as_ref().map(Desk::fd), self.data.as_ref().map(Data::fd), self.thumbs.as_ref().map(Thumbs::fd), self.notices.ear(), self.notices.bus(), self.talks.fd(), self.clip.as_ref().map(Clipboard::fd), self.clip.as_ref().and_then(Clipboard::paste_fd)].into_iter().flatten().chain(self.stage.feeds.iter().flat_map(Feeds::fds)).collect()
     }
 
     fn fd_ready(&mut self, cx: &mut Cx<Home>, index: usize) {
@@ -3016,14 +3200,17 @@ impl App for Home {
             }
             Some(7) => {
                 if let Some(s) = self.clip.as_mut().and_then(Clipboard::paste_ready) {
+                    if self.stage.is_open() {
+                        return self.stage.paste(&s);
+                    }
                     self.paste(&s);
                 }
             }
+            None => self.stage.fed(),
             Some(_) => {
                 let v = self.notices.take();
                 v.into_iter().for_each(|c| self.came(cx, c));
             }
-            None => {}
         }
         if let Some(id) = self.line {
             cx.mark(id);
@@ -3032,6 +3219,7 @@ impl App for Home {
 
     fn theme_changed(&mut self, cx: &mut Cx<Home>) {
         self.thread.still = theme::current().flag("style.reduced_motion");
+        self.stage.still = self.thread.still;
         self.programs.forget();
         self.cards.clear();
         self.thread.redraw();
@@ -3040,6 +3228,168 @@ impl App for Home {
 }
 
 impl Home {
+    // The boards.
+
+    /// The assistant built a board: for what was asked, or by itself.
+    fn board(&mut self, cx: &mut Cx<Home>, msg: &str) {
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(msg) else { return };
+        let Ok(board) = Board::read(&v["board"]) else { return };
+        let name = v["point"].as_str().unwrap_or("");
+        let mine = self.stage.asked.is_some() || self.asked.is_some() && self.talks.busy();
+        if !mine {
+            // Asked elsewhere (the phone, another program): it waits on the day.
+            let at = chrono::Local::now();
+            let p = Point { id: at.timestamp_millis(), root: at.timestamp_millis(), name: name.into(), board, at: at.timestamp(), ..Default::default() };
+            self.write(move |s| {
+                let _ = s.add_point(&p);
+            });
+            return self.look();
+        }
+        let ask = self.talks.turns.last().map(|t| t.ask.clone()).unwrap_or_default();
+        if self.stage.asked.is_none() {
+            // It was asked on the day: the first point of a new thread.
+            self.stage.asked = Some(None);
+            self.asked = None;
+            self.path.clear();
+            self.group = None;
+            self.thread.thinking = false;
+        }
+        let known = self.stage.now().map(|p| p.id);
+        let p = self.stage.built(board, name, self.talks.view.as_deref().unwrap_or(""), &ask, now());
+        let again = known == Some(p.id);
+        self.write(move |s| {
+            let _ = if again { s.set_point(&p) } else { s.add_point(&p) };
+        });
+        self.show_board(cx);
+    }
+
+    fn show_board(&mut self, cx: &mut Cx<Home>) {
+        if phone::on() || !self.stage.any() {
+            return;
+        }
+        self.stop_listening();
+        self.write_query(None);
+        self.stage.plays(self.track().map(|t| (t.title, t.playing)));
+        self.stage.show();
+        self.out = false;
+        self.peek = None;
+        self.arrange(cx);
+    }
+
+    /// Back to the day, with the thread out.
+    fn leave_board(&mut self, cx: &mut Cx<Home>) {
+        self.stop_listening();
+        self.stage.hear(None, None);
+        self.stage.hide();
+        self.look();
+        self.show(cx);
+    }
+
+    /// The title of an app's thing.
+    fn named(&self, app: &str, id: &str) -> Option<String> {
+        let id = format!("{app}:{id}");
+        self.base.iter().find(|m| m.id == id).map(|m| m.title.clone())
+    }
+
+    /// What the assistant says to a question asked from a board.
+    fn told_board(&mut self, cx: &mut Cx<Home>, all: Vec<Said>) {
+        for s in all {
+            let last = self.talks.turns.last().cloned().unwrap_or_default();
+            match s {
+                Said::Who => {}
+                Said::Rows => {
+                    let w = self.talks.now().and_then(|t| t.wait.clone());
+                    let what = w.as_ref().map(|w| talks::spelled(&w.code, |app, id| self.named(app, id))).unwrap_or_default();
+                    if stage::fits(&what) {
+                        self.stage.waits(w, what);
+                    } else {
+                        // Nothing is allowed unseen: the chat has room for all of it.
+                        let chat = self.talks.view.clone().unwrap_or_default();
+                        self.leave_board(cx);
+                        bus::send(NAME, &format!("chat {chat}"));
+                    }
+                }
+                Said::Text => self.stage.saying(&last.answer),
+                Said::Ended => {
+                    let chat = self.talks.view.clone().unwrap_or_default();
+                    if let Some(a) = self.stage.answered(&last.answer, &chat, &last.ask, now()) {
+                        self.stage_act(cx, a);
+                    }
+                    self.look();
+                }
+                Said::No(why) => {
+                    let s = match why.as_str() {
+                        "setup" => "lite.thread.talk.setup",
+                        "busy" => "lite.thread.talk.busy",
+                        _ => "lite.thread.none",
+                    };
+                    self.stage.refused(t(s));
+                }
+            }
+        }
+    }
+
+    fn stage_act(&mut self, cx: &mut Cx<Home>, a: Act) {
+        match a {
+            Act::Home => self.leave_board(cx),
+            Act::Ask(text) => {
+                if self.talks.here() && !self.talks.ready {
+                    return self.stage.refused(t("lite.thread.talk.setup"));
+                }
+                self.talks.wake();
+                let chat = self.stage.chat();
+                let note = self.stage.now().map(|p| mcp::note(&p.board)).unwrap_or_default();
+                self.asked = None;
+                self.stage.asking(&text);
+                self.talks.ask(&chat, &text, &[], &note);
+            }
+            Act::Answer(w, v) => self.talks.answer(&w, &v),
+            Act::Stop => self.talks.stop(),
+            Act::Listen => {
+                if self.listening {
+                    self.stop_listening();
+                    self.stage.hear(None, None);
+                } else if voice::installed() {
+                    self.listening = true;
+                    self.stage.hear(Some(0.0), None);
+                    voice::listen(NAME);
+                }
+            }
+            Act::Play(song) => match self.track().filter(|t| cards::same_song(&t.title, &song)) {
+                Some(t) => media::act(&t.source, Do::Toggle, bus::send),
+                None => feeds::call("lite-music", "music_play", serde_json::json!({ "query": song.replace(',', " ") })),
+            },
+            Act::Open(app, message) => {
+                self.stage.hide();
+                self.arrange(cx);
+                bus::send_or_start(app, &message);
+            }
+            Act::File(p) => {
+                self.stage.hide();
+                self.arrange(cx);
+                let _ = std::thread::Builder::new().name("open".into()).spawn(move || lite_core::open::target(&p));
+            }
+            Act::New(p) => self.write(move |s| {
+                let _ = s.add_point(&p);
+            }),
+            Act::Keep(p) => self.write(move |s| {
+                let _ = s.set_point(&p);
+            }),
+            Act::Look(l) => {
+                self.stage.dress(l);
+                self.write(move |s| {
+                    let _ = s.set("board-look", l.id());
+                });
+            }
+            Act::Over(min) => {
+                let title = tf("lite.thread.board.over", &[("n", &cards::number(min))]);
+                let _ = std::thread::Builder::new().name("over".into()).spawn(move || {
+                    let _ = std::process::Command::new("notify-send").args(["-a", "Lite", "-u", "critical", &title]).status();
+                });
+            }
+        }
+    }
+
     /// Pasted words go on with what is being written, on one line.
     fn paste(&mut self, s: &str) {
         let words = s.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -3087,6 +3437,9 @@ fn ghost(cv: &mut Canvas, text: &mut Text, m: Option<&Moment>, x: f32, y: f32) {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.iter().any(|a| a == "--mcp") {
+        std::process::exit(mcp::run());
+    }
     let msg = args.join(" ");
     if !msg.is_empty() && bus::send(NAME, &msg) {
         return;

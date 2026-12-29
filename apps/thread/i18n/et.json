@@ -136,5 +136,17 @@
   "lite.thread.key.ctrl": "Ctrl+Enter",
   "lite.thread.chats": "Vestlused",
   "lite.thread.chats.count.one": "{count} vestlus",
-  "lite.thread.chats.count.other": "{count} vestlust"
+  "lite.thread.chats.count.other": "{count} vestlust",
+  "lite.thread.board.hint": "Räägi või kirjuta",
+  "lite.thread.board.color": "Värviline",
+  "lite.thread.board.dark": "Tume",
+  "lite.thread.board.light": "Hele",
+  "lite.thread.board.done": "{n}/{of}",
+  "lite.thread.board.without": "Ilma: {what}",
+  "lite.thread.board.start": "Käivita",
+  "lite.thread.board.stop": "Peata",
+  "lite.thread.board.over": "{n} minutit on möödas",
+  "lite.thread.board.no-photo": "Fotosid ei leitud: {what}",
+  "lite.thread.board.no-list": "Sellist loendit Ülesannetes ei ole",
+  "lite.thread.board.no-weather": "Selle koha kohta prognoosi ei ole"
 }

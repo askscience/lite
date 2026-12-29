@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Screen
+Comment=The user's screen in the Lite experimental session: builds a board of widgets (maps, days, lists, costs, weather, photos, timers, music) that shows an answer
+Exec=lite-thread
+NoDisplay=true
+X-Lite-MCP=--mcp

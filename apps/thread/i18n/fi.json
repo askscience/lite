@@ -136,5 +136,17 @@
   "lite.thread.key.ctrl": "Ctrl+Enter",
   "lite.thread.chats": "Keskustelut",
   "lite.thread.chats.count.one": "{count} keskustelu",
-  "lite.thread.chats.count.other": "{count} keskustelua"
+  "lite.thread.chats.count.other": "{count} keskustelua",
+  "lite.thread.board.hint": "Puhu tai kirjoita",
+  "lite.thread.board.color": "Väri",
+  "lite.thread.board.dark": "Tumma",
+  "lite.thread.board.light": "Vaalea",
+  "lite.thread.board.done": "{n}/{of}",
+  "lite.thread.board.without": "Ilman: {what}",
+  "lite.thread.board.start": "Käynnistä",
+  "lite.thread.board.stop": "Pysäytä",
+  "lite.thread.board.over": "{n} minuuttia on kulunut",
+  "lite.thread.board.no-photo": "Ei kuvia haulla {what}",
+  "lite.thread.board.no-list": "Tällaista luetteloa ei ole Tehtävissä",
+  "lite.thread.board.no-weather": "Ei ennustetta tälle paikalle"
 }

@@ -136,5 +136,17 @@
   "lite.thread.key.ctrl": "Ctrl+Enter",
   "lite.thread.chats": "Chats",
   "lite.thread.chats.count.one": "{count} chat",
-  "lite.thread.chats.count.other": "{count} chats"
+  "lite.thread.chats.count.other": "{count} chats",
+  "lite.thread.board.hint": "Speak, or write",
+  "lite.thread.board.color": "Color",
+  "lite.thread.board.dark": "Dark",
+  "lite.thread.board.light": "Light",
+  "lite.thread.board.done": "{n} of {of}",
+  "lite.thread.board.without": "Without {what}",
+  "lite.thread.board.start": "Start",
+  "lite.thread.board.stop": "Stop",
+  "lite.thread.board.over": "{n} minutes are over",
+  "lite.thread.board.no-photo": "No photos of {what}",
+  "lite.thread.board.no-list": "There is no such list in Tasks",
+  "lite.thread.board.no-weather": "No forecast for this place"
 }

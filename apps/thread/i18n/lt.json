@@ -151,5 +151,17 @@
   "lite.thread.chats": "Pokalbiai",
   "lite.thread.chats.count.one": "{count} pokalbis",
   "lite.thread.chats.count.few": "{count} pokalbiai",
-  "lite.thread.chats.count.other": "{count} pokalbių"
+  "lite.thread.chats.count.other": "{count} pokalbių",
+  "lite.thread.board.hint": "Kalbėkite arba rašykite",
+  "lite.thread.board.color": "Spalvota",
+  "lite.thread.board.dark": "Tamsu",
+  "lite.thread.board.light": "Šviesu",
+  "lite.thread.board.done": "{n} iš {of}",
+  "lite.thread.board.without": "Be: {what}",
+  "lite.thread.board.start": "Pradėti",
+  "lite.thread.board.stop": "Stabdyti",
+  "lite.thread.board.over": "Praėjo {n} min.",
+  "lite.thread.board.no-photo": "Nėra nuotraukų: {what}",
+  "lite.thread.board.no-list": "Užduotyse tokio sąrašo nėra",
+  "lite.thread.board.no-weather": "Šiai vietai prognozės nėra"
 }

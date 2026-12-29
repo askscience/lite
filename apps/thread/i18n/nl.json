@@ -136,5 +136,17 @@
   "lite.thread.key.ctrl": "Ctrl+Enter",
   "lite.thread.chats": "Chats",
   "lite.thread.chats.count.one": "{count} chat",
-  "lite.thread.chats.count.other": "{count} chats"
+  "lite.thread.chats.count.other": "{count} chats",
+  "lite.thread.board.hint": "Spreek of schrijf",
+  "lite.thread.board.color": "Kleur",
+  "lite.thread.board.dark": "Donker",
+  "lite.thread.board.light": "Licht",
+  "lite.thread.board.done": "{n} van {of}",
+  "lite.thread.board.without": "Zonder {what}",
+  "lite.thread.board.start": "Start",
+  "lite.thread.board.stop": "Stop",
+  "lite.thread.board.over": "{n} minuten zijn voorbij",
+  "lite.thread.board.no-photo": "Geen foto's van {what}",
+  "lite.thread.board.no-list": "Die lijst staat niet in Taken",
+  "lite.thread.board.no-weather": "Geen verwachting voor deze plaats"
 }

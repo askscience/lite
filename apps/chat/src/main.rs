@@ -255,6 +255,10 @@ struct Chat {
     link: ai::Link,
     /// The phones that show the chat.
     far: far::Screens,
+    /// What a screen adds, for the assistant alone, to the question being asked from it.
+    note: String,
+    /// The rules of the screen the last question came from.
+    rules: String,
     failed: bool,
     /// The voice daemon's side: listening, speaking, the spoken question.
     voice: voice::Voice,
@@ -804,7 +808,11 @@ impl Chat {
             allowed: self.conv.allowed.clone(),
             text,
             files,
-            context: context_block(),
+            context: match std::mem::take(&mut self.note) {
+                n if n.is_empty() => context_block(),
+                n => format!("{}\n\n{n}", context_block()),
+            },
+            screen: self.rules.clone(),
             voice,
             consent,
             conversation: self.conv.id.clone(),
@@ -1179,7 +1187,10 @@ impl Chat {
                         return self.far.no(id, "gone");
                     }
                 }
+                self.note = word("note").trim().to_string();
+                self.rules = word("rules").trim().to_string();
                 self.ask_with(cx, text, files);
+                self.note.clear();
                 self.far.look(id, &self.conv.id);
             }
             "stop" if here => self.stop(cx),
@@ -3319,6 +3330,8 @@ fn main() {
             pictures: Backdrops::new().ok(),
             link: ai::Link::default(),
             far: far::Screens::default(),
+            note: String::new(),
+            rules: String::new(),
             failed: false,
             voice: voice::Voice::default(),
             parked: None,

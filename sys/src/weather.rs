@@ -332,23 +332,44 @@ pub fn pick_geocode(v: &Value, zone: Option<&str>) -> Option<(String, f64, f64)>
     Some((best["name"].as_str().unwrap_or("").to_string(), best["latitude"].as_f64()?, best["longitude"].as_f64()?))
 }
 
+#[cfg(feature = "fetch")]
+fn client() -> Result<reqwest::blocking::Client, String> {
+    reqwest::blocking::Client::builder().timeout(Duration::from_secs(20)).user_agent("lite-bar").build().map_err(|e| e.to_string())
+}
+
+#[cfg(feature = "fetch")]
+fn get(client: &reqwest::blocking::Client, url: &str) -> Result<Value, String> {
+    let r = client.get(url).send().map_err(|e| e.to_string())?;
+    if !r.status().is_success() {
+        return Err(format!("HTTP {}", r.status()));
+    }
+    let t = r.text().map_err(|e| e.to_string())?;
+    serde_json::from_str::<Value>(&t).map_err(|e| e.to_string())
+}
+
+#[cfg(feature = "fetch")]
+fn locate(client: &reqwest::blocking::Client, name: &str, zone: Option<&str>) -> Result<(String, f64, f64), String> {
+    pick_geocode(&get(client, &geocode_url(name))?, zone).ok_or_else(|| format!("place not found: {name}"))
+}
+
+#[cfg(feature = "fetch")]
+fn forecast(client: &reqwest::blocking::Client, name: &str, lat: f64, lon: f64) -> Result<Weather, String> {
+    parse_forecast(&get(client, &forecast_url(lat, lon))?, name, lat, lon, now()).ok_or_else(|| "no current weather in the answer".into())
+}
+
+/// The forecast of a town by its name; nothing of it is kept.
+#[cfg(feature = "fetch")]
+pub fn fetch_for(place: &str) -> Result<Weather, String> {
+    let client = client()?;
+    let (name, lat, lon) = locate(&client, place, None)?;
+    forecast(&client, &name, lat, lon)
+}
+
 /// Downloads a fresh reading and writes the cache. The location comes from the
 /// settings, the previous reading, or the time zone's city.
 #[cfg(feature = "fetch")]
 pub fn fetch() -> Result<Weather, String> {
-    let client = reqwest::blocking::Client::builder()
-        .timeout(Duration::from_secs(20))
-        .user_agent("lite-bar")
-        .build()
-        .map_err(|e| e.to_string())?;
-    let get = |url: &str| -> Result<Value, String> {
-        let r = client.get(url).send().map_err(|e| e.to_string())?;
-        if !r.status().is_success() {
-            return Err(format!("HTTP {}", r.status()));
-        }
-        let t = r.text().map_err(|e| e.to_string())?;
-        serde_json::from_str::<Value>(&t).map_err(|e| e.to_string())
-    };
+    let client = client()?;
     let conf = parse_conf(&std::fs::read_to_string(conf_path()).unwrap_or_default());
     let old = load();
     let (name, lat, lon) = if let Some((lat, lon)) = conf.coords {
@@ -358,11 +379,9 @@ pub fn fetch() -> Result<Weather, String> {
     } else {
         let zone = system_zone();
         let query = if conf.name.is_empty() { zone.as_deref().and_then(zone_city).ok_or("no place set and no time zone city")? } else { conf.name.clone() };
-        let g = get(&geocode_url(&query))?;
-        pick_geocode(&g, if conf.name.is_empty() { zone.as_deref() } else { None }).ok_or_else(|| format!("place not found: {query}"))?
+        locate(&client, &query, if conf.name.is_empty() { zone.as_deref() } else { None })?
     };
-    let v = get(&forecast_url(lat, lon))?;
-    let w = parse_forecast(&v, &name, lat, lon, now()).ok_or("no current weather in the answer")?;
+    let w = forecast(&client, &name, lat, lon)?;
     let p = cache_path();
     if let Some(d) = p.parent() {
         let _ = std::fs::create_dir_all(d);

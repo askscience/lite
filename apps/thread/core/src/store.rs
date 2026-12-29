@@ -1,13 +1,14 @@
 //! What belongs to the thread alone. Taking something off the thread writes a line
 //! here and never touches the thing.
 
+use crate::board::{Board, Point};
 use crate::{Moment, When};
 use lite_compat::db::{Db, Value};
 use lite_compat::errors::AppError;
 use std::collections::HashSet;
 use std::path::Path;
 
-const MIGRATIONS: &[(&str, &str)] = &[("001_init", include_str!("../migrations/001_init.sql"))];
+const MIGRATIONS: &[(&str, &str)] = &[("001_init", include_str!("../migrations/001_init.sql")), ("002_boards", include_str!("../migrations/002_boards.sql"))];
 
 /// A subject: a search that was kept.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -120,6 +121,67 @@ impl Store {
         Ok(())
     }
 
+    // Boards.
+
+    /// Keeps a new point of a thread of boards.
+    pub fn add_point(&self, p: &Point) -> Result<(), AppError> {
+        let v = [
+            Value::Int(p.id),
+            Value::Int(p.root),
+            p.up.map_or(Value::Null, Value::Int),
+            Value::Int(p.lane),
+            Value::text(&p.chat),
+            Value::Int(p.turn),
+            Value::text(&p.name),
+            Value::text(&p.said),
+            Value::Int(p.words as i64),
+            json(&p.board.json()),
+            json(&p.state),
+            Value::Int(p.at),
+        ];
+        self.db.execute("INSERT INTO boards(id, root, up, lane, chat, turn, name, said, words, json, state, at) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)", &v)?;
+        Ok(())
+    }
+
+    /// Keeps what changes on a point once it is there.
+    pub fn set_point(&self, p: &Point) -> Result<(), AppError> {
+        let v = [Value::Int(p.id), Value::text(&p.chat), Value::Int(p.turn), Value::text(&p.name), Value::text(&p.said), json(&p.board.json()), json(&p.state)];
+        self.db.execute("UPDATE boards SET chat = ?2, turn = ?3, name = ?4, said = ?5, json = ?6, state = ?7 WHERE id = ?1", &v)?;
+        Ok(())
+    }
+
+    /// The whole thread a point is on, in the order it was made (0: the newest thread).
+    pub fn points(&self, id: i64) -> Result<Vec<Point>, AppError> {
+        self.read_points("WHERE root = (SELECT root FROM boards WHERE id = ?1 OR ?1 = 0 ORDER BY id DESC LIMIT 1) ORDER BY id", &[Value::Int(id)])
+    }
+
+    /// The last point of each thread of boards, the newest first.
+    pub fn threads(&self, from: i64, to: i64) -> Result<Vec<Point>, AppError> {
+        self.read_points("WHERE id IN (SELECT max(id) FROM boards GROUP BY root) AND at >= ?1 AND at < ?2 ORDER BY id DESC LIMIT 200", &[Value::Int(from), Value::Int(to)])
+    }
+
+    fn read_points(&self, cond: &str, args: &[Value]) -> Result<Vec<Point>, AppError> {
+        let rows = self.db.query(&format!("SELECT id, root, up, lane, chat, turn, name, said, words, json, state, at FROM boards {cond}"), args)?;
+        Ok(rows
+            .iter()
+            .filter_map(|r| {
+                let n = |i: usize| int(&r[i]).unwrap_or(0);
+                Some(Point { id: n(0), root: n(1), up: int(&r[2]), lane: n(3), chat: text(&r[4]), turn: n(5), name: text(&r[6]), said: text(&r[7]), words: n(8) != 0, board: Board::parse(&text(&r[9]))?, state: serde_json::from_str(&text(&r[10])).unwrap_or_default(), at: n(11) })
+            })
+            .collect())
+    }
+
+    /// The chats that built a board.
+    pub fn board_chats(&self) -> Result<HashSet<String>, AppError> {
+        Ok(self.db.query("SELECT DISTINCT chat FROM boards WHERE chat != ''", &[])?.iter().map(|r| text(&r[0])).collect())
+    }
+
+    /// A thread of boards goes for good.
+    pub fn drop_points(&self, root: i64) -> Result<(), AppError> {
+        self.db.execute("DELETE FROM boards WHERE root = ?1", &[Value::Int(root)])?;
+        Ok(())
+    }
+
     // Subjects.
 
     /// Keeps a subject; gives its number.
@@ -202,6 +264,24 @@ mod tests {
 
     fn m(id: &str) -> Moment {
         Moment { id: id.into(), app: id.split(':').next().unwrap().into(), at: 10, ..Default::default() }
+    }
+
+    #[test]
+    fn boards_are_kept_with_their_strands() {
+        let s = Store { db: memory() };
+        let board = Board::parse(r#"{"title": "T", "show": [{"note": "a"}]}"#).unwrap();
+        let a = Point { id: 1, root: 1, board, name: "First".into(), at: 10, ..Default::default() };
+        s.add_point(&a).unwrap();
+        let mut b = Point { id: 2, up: Some(1), at: 20, ..a.clone() };
+        s.add_point(&b).unwrap();
+        b.state.insert("tick".into(), true.into());
+        s.set_point(&b).unwrap();
+        s.add_point(&Point { id: 3, root: 3, at: 30, ..a.clone() }).unwrap();
+        assert_eq!(s.points(1).unwrap(), vec![a, b.clone()]);
+        assert_eq!((s.points(2).unwrap().len(), s.points(0).unwrap().len()), (2, 1));
+        assert_eq!(s.threads(0, 25).unwrap(), vec![b]);
+        s.drop_points(1).unwrap();
+        assert_eq!(s.threads(0, 99).unwrap().len(), 1);
     }
 
     #[test]

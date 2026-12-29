@@ -151,5 +151,17 @@
   "lite.thread.chats": "Sarunas",
   "lite.thread.chats.count.zero": "{count} sarunu",
   "lite.thread.chats.count.one": "{count} saruna",
-  "lite.thread.chats.count.other": "{count} sarunas"
+  "lite.thread.chats.count.other": "{count} sarunas",
+  "lite.thread.board.hint": "Runā vai raksti",
+  "lite.thread.board.color": "Krāsa",
+  "lite.thread.board.dark": "Tumšs",
+  "lite.thread.board.light": "Gaišs",
+  "lite.thread.board.done": "{n} no {of}",
+  "lite.thread.board.without": "Bez: {what}",
+  "lite.thread.board.start": "Sākt",
+  "lite.thread.board.stop": "Apturēt",
+  "lite.thread.board.over": "Pagājušas {n} minūtes",
+  "lite.thread.board.no-photo": "Nav fotoattēlu: {what}",
+  "lite.thread.board.no-list": "Uzdevumos nav šāda saraksta",
+  "lite.thread.board.no-weather": "Šai vietai nav prognozes"
 }
