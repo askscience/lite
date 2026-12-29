@@ -699,7 +699,7 @@ impl Home {
         // Until the search is done, what it was before holds: nothing blinks between two letters.
         self.asking = question || if self.found_now() { out.iter().all(|m| m.1) } else { asked && out.iter().all(|m| m.1) };
         // Asking is always there, after all that was found.
-        let name = if self.talks.name.is_empty() { "Lite" } else { &self.talks.name };
+        let name = self.talks.called();
         let title = tf("lite.thread.talk.put", &[("name", name), ("text", self.query.as_deref().unwrap_or("").trim())]);
         out.push((Moment { id: ASK.into(), app: "chat".into(), title, at: i64::MAX / 8, when: When::Next, open: Open::Inside, ..Default::default() }, false));
         out
@@ -1322,7 +1322,7 @@ impl Home {
                 h.small = t("lite.thread.talk.rename.sub").into();
                 h.big = q;
             } else if self.asking && !phone::on() && self.request(&q).is_none() {
-                let name = if self.talks.name.is_empty() { "Lite" } else { &self.talks.name };
+                let name = self.talks.called();
                 h.small = tf("lite.thread.talk.ask", &[("name", name)]);
                 h.big = q;
             } else {
@@ -1346,7 +1346,7 @@ impl Home {
             self.step(&k, &mut h);
         } else if let Some(k) = self.thread.focus().filter(|r| r.key == TALK).map(|r| r.key.clone()) {
             h.big = t("lite.thread.now").into();
-            let name = if self.talks.name.is_empty() { "Lite" } else { &self.talks.name };
+            let name = self.talks.called();
             h.small = tf("lite.thread.talk.from", &[("name", name)]);
             self.step(&k, &mut h);
         } else if self.only {

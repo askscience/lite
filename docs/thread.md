@@ -31,7 +31,8 @@ Removing it takes the session away and leaves everything else as it was.
   in a bubble on the right and the answer on the left. What is selected decides where your
   words go. With a chat selected, what you write is its next bubble, even one word. Anywhere
   else writing searches, and the last result is always to ask the assistant what you wrote;
-  it is chosen by itself for a question, or when nothing is found. **Chats** at the top shows
+  it is chosen by itself for a question, or when nothing is found. It is called by the name
+  given in Settings, Laura until there is one. **Chats** at the top shows
   only the chats, with the last question and the start of its answer; press it again, or
   Escape, for the day. A search finds any word of a question or of an answer and opens the
   chat there. What the assistant may do only with your permission has its buttons there, and

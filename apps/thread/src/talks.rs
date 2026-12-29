@@ -16,6 +16,9 @@ use serde_json::{json, Value};
 const AGAIN: Duration = Duration::from_millis(700);
 const TRIES: u32 = 12;
 
+/// The assistant's name until the user gives it one in Settings.
+const NAMED: &str = "Laura";
+
 /// What the assistant is waiting for.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Wait {
@@ -104,6 +107,11 @@ impl Talks {
     /// The turn to look at: one that waits for the user comes before a question asked after it.
     pub fn now(&self) -> Option<&Turn> {
         self.turns.iter().rev().find(|t| t.wait.is_some()).or(self.turns.last())
+    }
+
+    /// What the assistant is called.
+    pub fn called(&self) -> &str {
+        Some(self.name.trim()).filter(|n| !n.is_empty()).unwrap_or(NAMED)
     }
 
     /// Goes to lite-chat, and starts it when it does not run.
@@ -506,6 +514,14 @@ mod tests {
         assert_eq!(t.heard(json!({"is": "live", "on": false})), None);
         t.build();
         assert_eq!((t.turns[1].answer.as_str(), t.busy()), ("Yes", false));
+    }
+
+    #[test]
+    fn it_has_the_name_the_user_gave() {
+        let mut t = talks();
+        assert_eq!(t.called(), "Laura");
+        t.heard(json!({"is": "chats", "name": "Ada"}));
+        assert_eq!(t.called(), "Ada");
     }
 
     #[test]
