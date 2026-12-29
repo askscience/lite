@@ -576,6 +576,8 @@
   "settings.music.quality.q4": "Kompakti (suositus)",
   "settings.music.quality.q8": "Studio",
   "lite.settings.download.heavy": "Paikalliset mallit ovat liian raskaita tälle tietokoneelle: vastaus voi kestää monta minuuttia tai malli ei mahdu muistiin. Voit silti kokeilla.",
+  "lite.settings.ai.license": "Lisenssi",
+  "lite.settings.ai.neutrinoLicense": "Ilmainen henkilökohtaiseen käyttöön; suuremmat organisaatiot tarvitsevat maksullisen lisenssin.",
   "lite.settings.ai.quality": "Laatu",
   "lite.settings.download.noDisk": "Levytila ei riitä",
   "lite.settings.download.from": "Lähde: {hosts}, tarkistettu SHA-256:lla",

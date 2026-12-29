@@ -1,0 +1,228 @@
+diff --git a/ggml/src/ggml-vulkan/ggml-vulkan-common.h b/ggml/src/ggml-vulkan/ggml-vulkan-common.h
+index b664bd7..9ecb267 100644
+--- a/ggml/src/ggml-vulkan/ggml-vulkan-common.h
++++ b/ggml/src/ggml-vulkan/ggml-vulkan-common.h
+@@ -89,6 +89,7 @@ void ggml_vk_set_event(vk_context& ctx, vk::Event& event);
+ void ggml_vk_wait_events(vk_context& ctx, std::vector<vk::Event>&& events);
+ // vectors that a MUL_MAT_ID_TB shader invocation multiplies with the row it decodes
+ #define GGML_VK_TB_GROUP 32
++#define GGML_VK_TB_GROUP_FEW 8 // for batches of up to 8 tokens
+ 
+ vk_subbuffer ggml_vk_tensor_subbuffer(const ggml_backend_vk_context * ctx, const ggml_tensor * tensor, bool allow_misalign = false);
+ void ggml_vk_cmd_label_begin(vk::CommandBuffer buf, const char * name);
+diff --git a/ggml/src/ggml-vulkan/ggml-vulkan-types.h b/ggml/src/ggml-vulkan/ggml-vulkan-types.h
+index 24c256f..85c4aef 100644
+--- a/ggml/src/ggml-vulkan/ggml-vulkan-types.h
++++ b/ggml/src/ggml-vulkan/ggml-vulkan-types.h
+@@ -725,6 +725,9 @@ static constexpr std::array<ggml_type, 9> lightning_indexer_k_types = {
+ 
+ class vk_memory_logger;
+ 
++// vectors that a workgroup of ggml_inkling2_nf multiplies at once
++static constexpr uint32_t inkling2_nf_sizes[] = { 1, 2, 3, 4, 8, 16 };
++
+ struct vk_device_struct {
+     std::recursive_mutex mutex;
+     std::mutex queue_submit_mutex;
+@@ -1089,13 +1092,14 @@ struct vk_device_struct {
+     vk_pipeline pipeline_inkling2_conv;
+     vk_pipeline pipeline_inkling2_gate;
+     vk_pipeline pipeline_inkling2_rot[2];   // for 2304 and 3072 columns
+-    vk_pipeline pipeline_inkling2_nf[3][2]; // for 3, 4 and 5 bits, one vector and more
++    vk_pipeline pipeline_inkling2_nf[3][6]; // for 3, 4 and 5 bits, see inkling2_nf_sizes
+     vk_pipeline pipeline_inkling2_unsort;
+     vk_pipeline pipeline_inkling2_bias;
+     vk_pipeline pipeline_inkling2_clip;
+     vk_pipeline pipeline_inkling2_ctrl_down[2]; // a few tokens, many tokens
+     vk_pipeline pipeline_inkling2_ctrl_gate;
+     vk_pipeline pipeline_mul_mat_id_tb_grouped;
++    vk_pipeline pipeline_mul_mat_id_tb_few[3]; // same sizes as pipeline_mul_mat_id_tb
+ 
+     // [2] is for whether to take n_experts from spec constant (0) or push constant (1)
+     vk_pipeline pipeline_topk_moe[num_topk_moe_pipelines][2];
+diff --git a/ggml/src/ggml-vulkan/ggml-vulkan.cpp b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
+index 7b78aeb..80d850e 100644
+--- a/ggml/src/ggml-vulkan/ggml-vulkan.cpp
++++ b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
+@@ -4563,9 +4563,13 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
+             ggml_vk_create_pipeline(device, device->pipeline_mul_mat_id_tb_rot[i], "mul_mat_id_tb_rot", mul_mat_id_tb_rot_len, mul_mat_id_tb_rot_data, "main", 4, sizeof(vk_op_mul_mat_id_tb_rot_push_constants), {1, 1, 1}, {576u << i, 9, 576, 16}, 1, true);
+ 
+             const uint32_t split = tb_can_split ? 1u << i : 1;
+-            ggml_vk_create_pipeline(device, device->pipeline_mul_mat_id_tb[i], "mul_mat_id_tb", mul_mat_id_tb_len, mul_mat_id_tb_data, "main", 8, sizeof(vk_op_mul_mat_id_tb_push_constants), {tb_rows, 1, 1}, {split, 1, 0, split*tb_rows}, 1, true, split > 1, split > 1 ? device->subgroup_size : 0);
++            ggml_vk_create_pipeline(device, device->pipeline_mul_mat_id_tb[i], "mul_mat_id_tb", mul_mat_id_tb_len, mul_mat_id_tb_data, "main", 8, sizeof(vk_op_mul_mat_id_tb_push_constants), {tb_rows, 1, 1}, {split, 1, 0, split*tb_rows, 1}, 1, true, split > 1, split > 1 ? device->subgroup_size : 0);
++
++            // for a few tokens, most matrices have a single vector
++            const uint32_t split_few = std::min(split, 2u);
++            ggml_vk_create_pipeline(device, device->pipeline_mul_mat_id_tb_few[i], "mul_mat_id_tb_few", mul_mat_id_tb_len, mul_mat_id_tb_data, "main", 8, sizeof(vk_op_mul_mat_id_tb_push_constants), {tb_rows, 1, 1}, {split_few, GGML_VK_TB_GROUP_FEW, 1, split_few*tb_rows, 1}, 1, true, split_few > 1, split_few > 1 ? device->subgroup_size : 0);
+         }
+-        ggml_vk_create_pipeline(device, device->pipeline_mul_mat_id_tb_grouped, "mul_mat_id_tb_grouped", mul_mat_id_tb_len, mul_mat_id_tb_data, "main", 8, sizeof(vk_op_mul_mat_id_tb_push_constants), {tb_rows, 1, 1}, {1, GGML_VK_TB_GROUP, 1, tb_rows}, 1, true);
++        ggml_vk_create_pipeline(device, device->pipeline_mul_mat_id_tb_grouped, "mul_mat_id_tb_grouped", mul_mat_id_tb_len, mul_mat_id_tb_data, "main", 8, sizeof(vk_op_mul_mat_id_tb_push_constants), {tb_rows, 1, 1}, {1, GGML_VK_TB_GROUP, 1, tb_rows, 8}, 1, true);
+     }
+ #endif
+ 
+@@ -4597,12 +4601,15 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
+         ggml_vk_create_pipeline(device, device->pipeline_inkling2_rot[1], "inkling2_rot", mul_mat_id_tb_rot_len, mul_mat_id_tb_rot_data, "main", 4, sizeof(vk_op_mul_mat_id_tb_rot_push_constants), {1, 1, 1}, {3072, 3, 128, 24}, 1, true);
+ 
+         const uint32_t nf_split = device->subgroup_require_full_support && device->subgroup_size <= 64 ? 4 : 1;
+-        const uint32_t nf_nv    = 16;
+         for (uint32_t i = 0; i < 3; ++i) {
+             const uint32_t bits  = 3 + i;
+             const uint32_t group = bits == 5 ? 64 : 128;
+-            ggml_vk_create_pipeline(device, device->pipeline_inkling2_nf[i][0], "inkling2_nf", inkling2_nf_len, inkling2_nf_data, "main", 4, sizeof(vk_op_inkling2_push_constants), {1, 64, 1}, {bits, group, nf_split, 1, 64*nf_split}, 1, true, nf_split > 1, nf_split > 1 ? device->subgroup_size : 0);
+-            ggml_vk_create_pipeline(device, device->pipeline_inkling2_nf[i][1], "inkling2_nf_multi", inkling2_nf_len, inkling2_nf_data, "main", 4, sizeof(vk_op_inkling2_push_constants), {nf_nv, 64, 1}, {bits, group, 1, nf_nv, 64}, 1, true);
++            // a few vectors leave most of the GPU idle unless the rows are split up
++            for (uint32_t j = 0; j < 6; ++j) {
++                const uint32_t nv    = inkling2_nf_sizes[j];
++                const uint32_t split = nv <= 8 ? nf_split : 1;
++                ggml_vk_create_pipeline(device, device->pipeline_inkling2_nf[i][j], ("inkling2_nf_" + std::to_string(nv)).c_str(), inkling2_nf_len, inkling2_nf_data, "main", 4, sizeof(vk_op_inkling2_push_constants), {nv, 64, 1}, {bits, group, split, nv, 64*split}, 1, true, split > 1, split > 1 ? device->subgroup_size : 0);
++            }
+         }
+     }
+ #endif
+@@ -12583,7 +12590,11 @@ static void ggml_vk_inkling2_op(ggml_backend_vk_context * ctx, vk_context& subct
+         const ggml_tensor * data = dst->src[0];
+         const uint32_t bits = data->ne[0] == 16 + 128*3 ? 3 : data->ne[0] == 16 + 128*4 ? 4 : 5;
+         const vk_op_inkling2_push_constants pc = { { n, n_tokens, (uint32_t) data->ne[1], (uint32_t) dst->src[2]->ne[0] }, { 0.0f, 0.0f } };
+-        vk_pipeline pipeline = ctx->device->pipeline_inkling2_nf[bits - 3][n_tokens > 1];
++        uint32_t size = 0;
++        while (size < 5 && inkling2_nf_sizes[size] < n_tokens) {
++            ++size;
++        }
++        vk_pipeline pipeline = ctx->device->pipeline_inkling2_nf[bits - 3][size];
+         ggml_pipeline_request_descriptor_sets(ctx, pipeline, 1);
+         ggml_vk_dispatch_pipeline(ctx, subctx, pipeline, { buf(data), buf(dst->src[1]), buf(dst->src[2]), buf(dst) }, pc, { n_tokens, n, 1 });
+     } else if (strcmp(id, "ggml_inkling2_ctrl_down") == 0) {
+@@ -12661,10 +12672,12 @@ static void ggml_vk_mul_mat_id_tb(ggml_backend_vk_context * ctx, vk_context& sub
+     vk_subbuffer d_dst = ggml_vk_tensor_subbuffer(ctx, dst);
+ 
+     // group the vectors by matrix, so that a matrix is decoded once for several of them
+-    const bool grouped = n_tokens > 1;
++    const bool     grouped    = n_tokens > 1;
++    const bool     few        = grouped && n_tokens <= GGML_VK_TB_GROUP_FEW;
++    const uint32_t group_size = few ? GGML_VK_TB_GROUP_FEW : GGML_VK_TB_GROUP;
+ 
+     const uint32_t size_idx = n_tiles == 1 ? 0 : n_tiles == 2 ? 1 : 2;
+-    vk_pipeline pipeline = grouped ? ctx->device->pipeline_mul_mat_id_tb_grouped : ctx->device->pipeline_mul_mat_id_tb[size_idx];
++    vk_pipeline pipeline = few ? ctx->device->pipeline_mul_mat_id_tb_few[size_idx] : grouped ? ctx->device->pipeline_mul_mat_id_tb_grouped : ctx->device->pipeline_mul_mat_id_tb[size_idx];
+     ggml_pipeline_request_descriptor_sets(ctx, pipeline, 1);
+ 
+     uint32_t     n_groups = n_used*n_tokens;
+@@ -12672,7 +12685,6 @@ static void ggml_vk_mul_mat_id_tb(ggml_backend_vk_context * ctx, vk_context& sub
+     vk_subbuffer d_map    = d_ids; // unused
+ 
+     if (grouped) {
+-        const uint32_t group_size = GGML_VK_TB_GROUP;
+         n_groups    = (uint32_t) ggml_vk_mul_mat_id_max_tiles(n_as, n_used*n_tokens, group_size);
+         pc.map_rows = 1 + 2*n_groups;
+ 
+@@ -12714,7 +12726,7 @@ static void ggml_vk_mul_mat_id_tb(ggml_backend_vk_context * ctx, vk_context& sub
+         vk_pipeline count_experts = ctx->device->pipeline_count_experts;
+         ggml_pipeline_request_descriptor_sets(ctx, count_experts, 1);
+         vk_op_count_experts_push_constants pc_count = {
+-            n_used, n_tokens, 1, pc.ids_stride, 0, n_as, 0, 0, GGML_VK_TB_GROUP, pc.map_rows, pc.n_rows, pc.d_stride_used, pc.d_stride_token,
++            n_used, n_tokens, 1, pc.ids_stride, 0, n_as, 0, 0, group_size, pc.map_rows, pc.n_rows, pc.d_stride_used, pc.d_stride_token,
+         };
+         init_pushconst_fastdiv(pc_count);
+         ggml_vk_dispatch_pipeline(ctx, subctx, count_experts, { d_ids, d_map, d_dst }, pc_count, { 1, 1, 1 });
+diff --git a/ggml/src/ggml-vulkan/vulkan-shaders/inkling2_nf.comp b/ggml/src/ggml-vulkan/vulkan-shaders/inkling2_nf.comp
+index 0cc1696..74163c9 100644
+--- a/ggml/src/ggml-vulkan/vulkan-shaders/inkling2_nf.comp
++++ b/ggml/src/ggml-vulkan/vulkan-shaders/inkling2_nf.comp
+@@ -39,7 +39,7 @@ const uint N_WORDS  = 16 + GROUP*BITS;  // of a group in 32 rows
+ 
+ const uint TABLE_SIZE = 1u << (2*BITS);
+ 
+-shared float partial[SPLIT*ROWS];
++shared float partial[SPLIT > 1 ? SPLIT*ROWS*NV : 1];
+ shared uint  table[TABLE_SIZE]; // a copy, local memory is faster
+ 
+ void main() {
+@@ -113,13 +113,17 @@ void main() {
+     }
+ 
+     if (SPLIT > 1) {
+-        partial[local] = sum[0];
++        [[unroll]] for (uint v = 0; v < NV; ++v) {
++            partial[v*SPLIT*ROWS + local] = sum[v];
++        }
+         barrier();
+         if (part > 0) {
+             return;
+         }
+         [[unroll]] for (uint i = 1; i < SPLIT; ++i) {
+-            sum[0] += partial[i*ROWS + local];
++            [[unroll]] for (uint v = 0; v < NV; ++v) {
++                sum[v] += partial[v*SPLIT*ROWS + i*ROWS + local];
++            }
+         }
+     }
+ 
+diff --git a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_id_tb.comp b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_id_tb.comp
+index 1f14a33..97cbd86 100644
+--- a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_id_tb.comp
++++ b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_id_tb.comp
+@@ -9,7 +9,6 @@
+ // uniform in a subgroup: the matrix, its rate, the tile, the step and the vectors.
+ 
+ #define ROWS  64
+-#define BLOCK 8  // vectors that are in scalar registers at a time
+ #define HEAD  16 // words for the scales of the tiles
+ #define AHEAD 2  // words of the matrix that are requested in advance
+ 
+@@ -18,12 +17,13 @@ layout(constant_id = 1) const uint NV = 1;
+ layout(constant_id = 2) const bool GROUPED = false; // vectors grouped by matrix, see count_experts.comp
+ 
+ layout(constant_id = 3) const uint WG_SIZE = 64; // ROWS*SPLIT
++layout(constant_id = 4) const uint BLOCK = 1; // vectors that are in scalar registers at a time
+ 
+ const uint STEPS = NV > 1 ? 16 : 4; // of the decoder between the dot products: 16 take a cache line of each vector
+ 
+ layout(local_size_x_id = 3, local_size_y = 1, local_size_z = 1) in;
+ 
+-shared float partial[SPLIT*ROWS];
++shared float partial[SPLIT > 1 ? SPLIT*ROWS*NV : 1];
+ shared uint  codebook[1024]; // a copy, so that the lookups do not wait for the matrix data that is on its way
+ 
+ layout(binding = 0) readonly buffer Data     { uint  data_a[]; };
+@@ -189,13 +189,17 @@ void main() {
+     }
+ 
+     if (SPLIT > 1) {
+-        partial[local] = sum[0];
++        [[unroll]] for (uint v = 0; v < NV; ++v) {
++            partial[v*SPLIT*ROWS + local] = sum[v];
++        }
+         barrier();
+         if (part > 0) {
+             return;
+         }
+         [[unroll]] for (uint i = 1; i < SPLIT; ++i) {
+-            sum[0] += partial[i*ROWS + local];
++            [[unroll]] for (uint v = 0; v < NV; ++v) {
++                sum[v] += partial[v*SPLIT*ROWS + i*ROWS + local];
++            }
+         }
+     }
+ 
+diff --git a/tests/test-backend-ops.cpp b/tests/test-backend-ops.cpp
+index 31aba46..0b1e3b7 100644
+--- a/tests/test-backend-ops.cpp
++++ b/tests/test-backend-ops.cpp
+@@ -13933,7 +13933,7 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
+         }
+     }
+ 
+-    for (int n_tokens : { 1, 2, 17 }) {
++    for (int n_tokens : { 1, 2, 3, 4, 7, 17 }) {
+         for (int k = 1; k <= 8; ++k) {
+             test_cases.emplace_back(new test_inkling2("mix", 2304, n_tokens, k, 1 + k % 4));
+             if (k < 8) {
+@@ -13974,7 +13974,7 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
+         test_cases.emplace_back(new test_mul_mat_id_tb(2, 2, true, 64, 1, 576, rate));
+     }
+     for (bool b : {false, true}) {
+-        for (int n : {1, 2, 33, 200}) {
++        for (int n : {1, 2, 5, 8, 33, 200}) {
+             test_cases.emplace_back(new test_mul_mat_id_tb(16, 3, b, 96, n, 1152));
+             test_cases.emplace_back(new test_mul_mat_id_tb(5, 5, b, 256, n, 2304));
+         }

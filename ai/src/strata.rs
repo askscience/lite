@@ -393,6 +393,8 @@ pub fn start(ctx: &Ctx, idle_minutes: u32, name: &str) -> Result<(), String> {
     let model = all.swap_remove(all.iter().position(|v| v.name == name).unwrap_or(0));
     let hw = hardware(ctx);
     let gpu = hw.gpu.clone().ok_or("no AMD RDNA1 graphics card found")?;
+    // Both want the whole card.
+    crate::neutrino::stop(&crate::neutrino::Ctx::from_env());
     std::fs::create_dir_all(&ctx.data).map_err(|e| e.to_string())?;
     let cfg = engine_config(&engine, &model, &ctx.data, &gpu, hw.ram, idle_minutes);
     crate::paths::write_private(&ctx.config(), cfg.to_string().as_bytes()).map_err(|e| e.to_string())?;
@@ -438,20 +440,27 @@ pub fn start(ctx: &Ctx, idle_minutes: u32, name: &str) -> Result<(), String> {
 /// Stops the server Lite started (a server started by someone else is left alone).
 pub fn stop(ctx: &Ctx) {
     let Some(pid) = our_pid(ctx) else { return };
-    // SAFETY: signals to a process we checked is our server.
+    end(pid);
+    let _ = std::fs::remove_file(ctx.pid_file());
+}
+
+/// Ends a process checked to be a server of ours, and waits for it to be gone.
+pub(crate) fn end(pid: i32) {
+    let there = || Path::new(&format!("/proc/{pid}")).exists();
+    // SAFETY: a signal to a process that is ours.
     unsafe {
         libc::kill(pid, libc::SIGTERM);
     }
     let until = Instant::now() + Duration::from_secs(10);
-    while Instant::now() < until && Path::new(&format!("/proc/{pid}")).exists() {
+    while Instant::now() < until && there() {
         std::thread::sleep(Duration::from_millis(100));
     }
-    if Path::new(&format!("/proc/{pid}")).exists() {
+    if there() {
+        // SAFETY: as above.
         unsafe {
             libc::kill(pid, libc::SIGKILL);
         }
     }
-    let _ = std::fs::remove_file(ctx.pid_file());
 }
 
 /* ── status ───────────────────────────────────────────────────── */

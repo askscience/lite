@@ -576,6 +576,8 @@
   "settings.music.quality.q4": "Kompaktno (priporočeno)",
   "settings.music.quality.q8": "Studio",
   "lite.settings.download.heavy": "Lokalni modeli so pretežki za ta računalnik: odgovor lahko traja več minut ali pa ne gre v pomnilnik. Vseeno lahko poskusite.",
+  "lite.settings.ai.license": "Licenca",
+  "lite.settings.ai.neutrinoLicense": "Za osebno uporabo brezplačno; večje organizacije potrebujejo plačljivo licenco.",
   "lite.settings.ai.quality": "Kakovost",
   "lite.settings.download.noDisk": "Na disku ni dovolj prostora",
   "lite.settings.download.from": "Iz {hosts}, preverjeno s SHA-256",

@@ -576,6 +576,8 @@
   "settings.music.quality.q4": "Dlúth (molta)",
   "settings.music.quality.q8": "Stiúideo",
   "lite.settings.download.heavy": "Tá samhlacha áitiúla róthrom don ríomhaire seo: d'fhéadfadh freagra go leor nóiméad a thógáil nó gan luí sa chuimhne. Is féidir leat triail a bhaint as mar sin féin.",
+  "lite.settings.ai.license": "Ceadúnas",
+  "lite.settings.ai.neutrinoLicense": "Saor in aisce le haghaidh úsáid phearsanta; teastaíonn ceadúnas íoctha ó eagraíochtaí móra.",
   "lite.settings.ai.quality": "Cáilíocht",
   "lite.settings.download.noDisk": "Níl go leor spáis ar an diosca",
   "lite.settings.download.from": "Ó {hosts}, seiceáilte le SHA-256",

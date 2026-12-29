@@ -173,6 +173,7 @@ system's own locale, so Automatic still means that one.
 | `LITE_OLLAMA_DIR` | the folder of the Ollama Lite downloads instead of `~/.local/share/lite/ollama` |
 | `LITE_QWEN_TTS` | the `tts-server` Qwen3-TTS speaks with, before LiteAura's and Lite's own ([voice.md](voice.md#qwen3-tts)) |
 | `LITE_STRATA_DIR`, `LITE_STRATA_MODEL` | an engine and a model of the local model (Strata) to adopt, besides LiteAura's places |
+| `LITE_NEUTRINO_DIR`, `LITE_NEUTRINO_DATA` | another engine for Neutrino 2, and the folder of its model instead of `~/.local/share/lite/neutrino` |
 | `LITE_AUDIO`, `LITE_AUDIO_IN` | lite-audio's output and input instead of `audio.conf` (`null`, `file:<path>` for tests; [audio/README.md](../audio/README.md)) |
 | `GPSD_HOST`, `GPSD_PORT` | lite-traveler: where gpsd is (default 127.0.0.1:2947) |
 | `LITE_MDNS_ADDR`, `LITE_CUPS_SOCKET`, `LITE_SCANIMAGE` | lite-scanprint, for tests: a simulator's responder instead of the network, another CUPS socket, another `scanimage` ([apps/scanprint/README.md](../apps/scanprint/README.md)) |

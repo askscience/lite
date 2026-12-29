@@ -1,0 +1,15 @@
+llama.cpp-neutrino2.patch
+opt-1-merged-ops.patch
+opt-2-expert-shader.patch
+opt-3-native-bits.patch
+opt-4-merged-bias.patch
+opt-5-decoder.patch
+opt-6-control-gates.patch
+opt-7-parallel-attention.patch
+opt-8-cache-lines.patch
+opt-9-submissions.patch
+opt-10-small-batches.patch
+opt-11-split-tiles.patch
+opt-12-fewer-waits.patch
+emulated-dot-product.patch
+draft-head.patch

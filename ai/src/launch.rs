@@ -27,7 +27,7 @@ use std::time::{Duration, Instant};
 
 use crate::config::Config;
 use crate::url::local_key;
-use crate::{http, ollama, profiles, strata};
+use crate::{http, neutrino, ollama, profiles, strata};
 
 /// The models a start command offers (`{model:a,b,c}`), in order.
 pub fn placeholder_models(start: &str) -> Vec<String> {
@@ -55,6 +55,8 @@ pub enum Way {
     Ollama,
     /// The adopted Strata server.
     Strata,
+    /// Neutrino-2's.
+    Neutrino,
     /// A saved setup's commands (run with `sh -c`).
     Commands { start: String, stop: String },
 }
@@ -69,6 +71,12 @@ pub fn way(cfg: &Config, base: &str) -> Option<Way> {
         let ctx = strata::Ctx::from_env();
         if ctx.engine().is_some() && ctx.model().is_some() {
             return Some(Way::Strata);
+        }
+    }
+    if neutrino::is_local_endpoint(base) {
+        let ctx = neutrino::Ctx::from_env();
+        if ctx.engine().is_some() && ctx.model().is_some() {
+            return Some(Way::Neutrino);
         }
     }
     if local_key(&cfg.ollama_v1()).as_deref() == Some(key.as_str()) && ollama::program(&ollama::Layout::here()).is_some() {
@@ -88,7 +96,7 @@ fn choices(way: &Way) -> Vec<String> {
     match way {
         Way::Commands { start, .. } => placeholder_models(start),
         Way::Strata => strata::Ctx::from_env().names(),
-        Way::Ollama => Vec::new(),
+        Way::Ollama | Way::Neutrino => Vec::new(),
     }
 }
 
@@ -118,6 +126,10 @@ const T: Duration = Duration::from_secs(2);
 pub fn answers(base: &str) -> bool {
     if strata::is_local_endpoint(base) {
         return strata::server_state() != "stopped";
+    }
+    if neutrino::is_local_endpoint(base) {
+        // While it loads it refuses requests.
+        return matches!(neutrino::server_state(), "loaded" | "asleep");
     }
     http::request("GET", &format!("{}/models", base.trim_end_matches('/')), "", None, T).is_ok_and(|r| r.ok())
 }
@@ -224,7 +236,15 @@ fn launch(cfg: &Config, how: &Way, base: &str, model: Option<&str>) -> Result<()
             }
             Ok(())
         }
-        Way::Strata => strata::start(&strata::Ctx::from_env(), cfg.idle_minutes, model.unwrap_or("")),
+        // One of the two at a time: starting one stops the other, once its requests are done.
+        Way::Strata => {
+            wait_idle(&format!("127.0.0.1:{}", neutrino::PORT));
+            strata::start(&strata::Ctx::from_env(), cfg.idle_minutes, model.unwrap_or(""))
+        }
+        Way::Neutrino => {
+            wait_idle(&format!("127.0.0.1:{}", strata::PORT));
+            neutrino::start(&neutrino::Ctx::from_env(), cfg.idle_minutes)
+        }
         Way::Commands { start, .. } => {
             let command = match model {
                 Some(m) => with_model(start, m),
@@ -252,6 +272,7 @@ fn stop_with(how: &Way) {
     match how {
         Way::Ollama => ollama::daemon::stop(),
         Way::Strata => strata::stop(&strata::Ctx::from_env()),
+        Way::Neutrino => neutrino::stop(&neutrino::Ctx::from_env()),
         Way::Commands { stop, .. } => {
             if !stop.is_empty() {
                 let _ = sh(stop);

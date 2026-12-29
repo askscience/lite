@@ -576,6 +576,8 @@
   "settings.music.quality.q4": "Kompaktiškas (rekomenduojama)",
   "settings.music.quality.q8": "Studijinis",
   "lite.settings.download.heavy": "Vietiniai modeliai šiam kompiuteriui per sunkūs: atsakymas gali užtrukti daug minučių arba netilpti į atmintį. Vis tiek galite pabandyti.",
+  "lite.settings.ai.license": "Licencija",
+  "lite.settings.ai.neutrinoLicense": "Asmeniniam naudojimui nemokama; didesnėms organizacijoms reikia mokamos licencijos.",
   "lite.settings.ai.quality": "Kokybė",
   "lite.settings.download.noDisk": "Diske nepakanka vietos",
   "lite.settings.download.from": "Iš {hosts}, tikrinama pagal SHA-256",

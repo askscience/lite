@@ -1,0 +1,210 @@
+diff --git a/ggml/include/ggml.h b/ggml/include/ggml.h
+index 8f8e66e..c445a14 100644
+--- a/ggml/include/ggml.h
++++ b/ggml/include/ggml.h
+@@ -2359,7 +2359,7 @@ extern "C" {
+     // data:     I32 [n_words]
+     // index:    I32 [2, n_as]       first word and rate of each matrix
+     // scale:    F32 [n_rows, n_as]
+-    // codebook: I32 [1024]
++    // codebook: I32 [1024]          4 int8 values each, -127 to 127
+     // rot_sign: F32 [n_cols]
+     // rot_q:    F32 [n_q, n_q]
+     // b:        F32 [n_cols, n_used or 1, n_tokens], ids: I32 [n_used, n_tokens]
+diff --git a/ggml/src/ggml-vulkan/ggml-vulkan-types.h b/ggml/src/ggml-vulkan/ggml-vulkan-types.h
+index 8f838fb..e527138 100644
+--- a/ggml/src/ggml-vulkan/ggml-vulkan-types.h
++++ b/ggml/src/ggml-vulkan/ggml-vulkan-types.h
+@@ -1083,7 +1083,7 @@ struct vk_device_struct {
+     std::map<vk_xe_fa_pipeline_state, vk_pipeline> pipeline_xe_fa_prefill;
+     vk_pipeline pipeline_count_experts;
+     vk_pipeline pipeline_mul_mat_id_tb_rot[3]; // for 576, 1152 and 2304 columns
+-    vk_pipeline pipeline_mul_mat_id_tb;
++    vk_pipeline pipeline_mul_mat_id_tb[3]; // like _rot
+     vk_pipeline pipeline_inkling2_mix[8]; // by number of states
+     vk_pipeline pipeline_inkling2_situ;
+     vk_pipeline pipeline_inkling2_conv;
+diff --git a/ggml/src/ggml-vulkan/ggml-vulkan.cpp b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
+index bd93b06..e805b78 100644
+--- a/ggml/src/ggml-vulkan/ggml-vulkan.cpp
++++ b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
+@@ -4556,12 +4556,16 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
+ 
+ #if defined(GGML_VULKAN_INTEGER_DOT_GLSLC_SUPPORT)
+     if (device->integer_dot_product) {
+-        const uint32_t tb_rows = 64;
++        // For one vector the threads mostly wait for the matrix data, so two halves of a row are read in parallel
++        const bool     tb_can_split = device->subgroup_require_full_support && device->subgroup_size <= 64;
++        const uint32_t tb_rows      = 64;
+         for (uint32_t i = 0; i < 3; ++i) {
+             ggml_vk_create_pipeline(device, device->pipeline_mul_mat_id_tb_rot[i], "mul_mat_id_tb_rot", mul_mat_id_tb_rot_len, mul_mat_id_tb_rot_data, "main", 4, sizeof(vk_op_mul_mat_id_tb_rot_push_constants), {1, 1, 1}, {576u << i}, 1, true);
++
++            const uint32_t split = tb_can_split && i > 0 ? 2 : 1;
++            ggml_vk_create_pipeline(device, device->pipeline_mul_mat_id_tb[i], "mul_mat_id_tb", mul_mat_id_tb_len, mul_mat_id_tb_data, "main", 8, sizeof(vk_op_mul_mat_id_tb_push_constants), {tb_rows, 1, 1}, {split, 1, 0, split*tb_rows}, 1, true, split > 1, split > 1 ? device->subgroup_size : 0);
+         }
+-        ggml_vk_create_pipeline(device, device->pipeline_mul_mat_id_tb,         "mul_mat_id_tb",         mul_mat_id_tb_len, mul_mat_id_tb_data, "main", 8, sizeof(vk_op_mul_mat_id_tb_push_constants), {tb_rows, 1, 1}, {tb_rows, 1, 0}, 1, true);
+-        ggml_vk_create_pipeline(device, device->pipeline_mul_mat_id_tb_grouped, "mul_mat_id_tb_grouped", mul_mat_id_tb_len, mul_mat_id_tb_data, "main", 8, sizeof(vk_op_mul_mat_id_tb_push_constants), {tb_rows, 1, 1}, {tb_rows, GGML_VK_TB_GROUP, 1}, 1, true);
++        ggml_vk_create_pipeline(device, device->pipeline_mul_mat_id_tb_grouped, "mul_mat_id_tb_grouped", mul_mat_id_tb_len, mul_mat_id_tb_data, "main", 8, sizeof(vk_op_mul_mat_id_tb_push_constants), {tb_rows, 1, 1}, {1, GGML_VK_TB_GROUP, 1, tb_rows}, 1, true);
+     }
+ #endif
+ 
+@@ -12549,7 +12553,8 @@ static void ggml_vk_mul_mat_id_tb(ggml_backend_vk_context * ctx, vk_context& sub
+     // group the vectors by matrix, so that a matrix is decoded once for several of them
+     const bool grouped = n_tokens > 1;
+ 
+-    vk_pipeline pipeline = grouped ? ctx->device->pipeline_mul_mat_id_tb_grouped : ctx->device->pipeline_mul_mat_id_tb;
++    const uint32_t size_idx = n_tiles == 1 ? 0 : n_tiles == 2 ? 1 : 2;
++    vk_pipeline pipeline = grouped ? ctx->device->pipeline_mul_mat_id_tb_grouped : ctx->device->pipeline_mul_mat_id_tb[size_idx];
+     ggml_pipeline_request_descriptor_sets(ctx, pipeline, 1);
+ 
+     uint32_t     n_groups = n_used*n_tokens;
+@@ -12576,7 +12581,7 @@ static void ggml_vk_mul_mat_id_tb(ggml_backend_vk_context * ctx, vk_context& sub
+     // rotate and quantize the vectors
+     vk_subbuffer d_y = { ctx->prealloc_y, 0, y_size };
+     {
+-        vk_pipeline rotate = ctx->device->pipeline_mul_mat_id_tb_rot[n_tiles == 1 ? 0 : n_tiles == 2 ? 1 : 2];
++        vk_pipeline rotate = ctx->device->pipeline_mul_mat_id_tb_rot[size_idx];
+         ggml_pipeline_request_descriptor_sets(ctx, rotate, 1);
+         const vk_op_mul_mat_id_tb_rot_push_constants pc_rot = {
+             n_b, (uint32_t) (b->nb[1] / sizeof(float)), (uint32_t) (b->nb[2] / sizeof(float)), y_stride, 1.0f/std::sqrt((float) (n_cols/9)),
+@@ -18461,7 +18466,7 @@ static bool ggml_backend_vk_device_supports_op(ggml_backend_dev_t dev, const ggm
+             return ggml_vk_inkling2_op_supported(device, op);
+         case GGML_OP_MUL_MAT_ID_TB:
+             {
+-                if (!device->integer_dot_product || !device->pipeline_mul_mat_id_tb) {
++                if (!device->integer_dot_product || !device->pipeline_mul_mat_id_tb[0]) {
+                     return false;
+                 }
+                 for (int i = 0; i < 8; ++i) {
+diff --git a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_id_tb.comp b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_id_tb.comp
+index 969e2dc..3316b0a 100644
+--- a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_id_tb.comp
++++ b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_id_tb.comp
+@@ -2,16 +2,23 @@
+ 
+ #extension GL_EXT_control_flow_attributes : require
+ #extension GL_EXT_integer_dot_product : require
++#extension GL_KHR_shader_subgroup_basic : require
+ 
+-// Multiplies trellis-coded matrices, see ggml_mul_mat_id_tb. An invocation decodes one row and
+-// multiplies it with up to NV vectors at once. Everything but the tile words and the state is
+-// uniform in a workgroup: the matrix, its rate, the step and the vectors.
++// Multiplies trellis-coded matrices, see ggml_mul_mat_id_tb. An invocation decodes a row, or part of
++// it, and multiplies it with up to NV vectors at once. Everything but the tile words and the state is
++// uniform in a subgroup: the matrix, its rate, the tile, the step and the vectors.
+ 
+-layout(constant_id = 0) const uint ROWS = 64;
++#define ROWS 64
++
++layout(constant_id = 0) const uint SPLIT = 1; // subgroups that share a row, each takes every SPLIT-th tile
+ layout(constant_id = 1) const uint NV = 1;
+ layout(constant_id = 2) const bool GROUPED = false; // vectors grouped by matrix, see count_experts.comp
+ 
+-layout(local_size_x_id = 0, local_size_y = 1, local_size_z = 1) in;
++layout(constant_id = 3) const uint WG_SIZE = 64; // ROWS*SPLIT
++
++layout(local_size_x_id = 3, local_size_y = 1, local_size_z = 1) in;
++
++shared float partial[SPLIT*ROWS];
+ 
+ layout(binding = 0) readonly buffer Data     { uint  data_a[]; };
+ layout(binding = 1) readonly buffer Y        { uint  data_y[]; }; // see mul_mat_id_tb_rot.comp
+@@ -44,7 +51,12 @@ uint rotate_right(uint x, uint s) {
+ }
+ 
+ void main() {
+-    const uint row   = gl_GlobalInvocationID.x;
++    // needs full subgroups of at most ROWS invocations if SPLIT > 1
++    const uint first = SPLIT > 1 ? gl_SubgroupID*gl_SubgroupSize : 0;
++    const uint local = SPLIT > 1 ? first + gl_SubgroupInvocationID : gl_LocalInvocationIndex;
++    const uint part  = first/ROWS;
++    const uint row   = min(gl_WorkGroupID.x*ROWS + local%ROWS, p.n_rows - 1);
++    const bool valid = gl_WorkGroupID.x*ROWS + local%ROWS < p.n_rows;
+     const uint group = gl_WorkGroupID.y;
+ 
+     uint a;
+@@ -73,22 +85,18 @@ void main() {
+         d_off[0] = token*p.d_stride_token + used*p.d_stride_used;
+     }
+ 
+-    if (row >= p.n_rows) {
+-        return;
+-    }
+-
+     const uint rate    = data_index[2*a + 1];
+     const uint n_words = (144*rate + 31) >> 5;
+     const uint lead    = (rate & 1)*16;
+ 
+-    uint base = data_index[2*a] + (row/32)*32*p.n_tiles*n_words + row%32;
++    uint base = data_index[2*a] + ((row/32)*p.n_tiles + part)*32*n_words + row%32;
+ 
+     float sum[NV];
+     [[unroll]] for (uint v = 0; v < NV; ++v) {
+         sum[v] = 0.0;
+     }
+ 
+-    for (uint tile = 0; tile < p.n_tiles; ++tile) {
++    for (uint tile = part; tile < p.n_tiles; tile += SPLIT) {
+         int isum[NV];
+         [[unroll]] for (uint v = 0; v < NV; ++v) {
+             isum[v] = 0;
+@@ -125,26 +133,36 @@ void main() {
+ 
+                 const uint c = data_codebook[m & 1023];
+ 
+-                // -c = ~c + 1 in the bytes with their sign bit set, the 1 goes into a second dot product
++                // -c = ~c + 1 in the bytes with their sign bit set, added without a carry into the next byte
+                 const uint neg = (bitfieldExtract(m, 10, 4)*0x00204081) & 0x01010101;
+-                const int  w   = int(rotate_right(c, (m >> 14)*8) ^ (neg*255));
++                const uint inv = rotate_right(c, (m >> 14)*8) ^ (neg*255);
++                const int  w   = int(((inv & 0x7F7F7F7F) + neg) ^ (inv & 0x80808080));
+ 
+                 [[unroll]] for (uint v = 0; v < NV; ++v) {
+-                    const int y = int(data_y[y_off[v] + 4 + tile*144 + t + i]);
+-                    isum[v] += dotPacked4x8EXT(w, y);
+-                    isum[v] += dotPacked4x8EXT(int(neg), y);
++                    isum[v] += dotPacked4x8EXT(w, int(data_y[y_off[v] + 4 + tile*144 + t + i]));
+                 }
+             }
+         }
+         [[unroll]] for (uint v = 0; v < NV; ++v) {
+             sum[v] += float(isum[v])*uintBitsToFloat(data_y[y_off[v] + tile]);
+         }
+-        base += 32*n_words;
++        base += SPLIT*32*n_words;
++    }
++
++    if (SPLIT > 1) {
++        partial[local] = sum[0];
++        barrier();
++        if (part > 0) {
++            return;
++        }
++        [[unroll]] for (uint i = 1; i < SPLIT; ++i) {
++            sum[0] += partial[i*ROWS + local];
++        }
+     }
+ 
+     const float scale = data_scale[a*p.n_rows + row];
+     [[unroll]] for (uint v = 0; v < NV; ++v) {
+-        if (v < n) {
++        if (v < n && valid) {
+             data_d[d_off[v] + row] = sum[v]*scale;
+         }
+     }
+diff --git a/tests/test-backend-ops.cpp b/tests/test-backend-ops.cpp
+index 7adc79b..8c4c0fe 100644
+--- a/tests/test-backend-ops.cpp
++++ b/tests/test-backend-ops.cpp
+@@ -7107,6 +7107,11 @@ struct test_mul_mat_id_tb : public test_case {
+             ggml_tensor * t = ggml_get_tensor(ctx, name);
+             std::vector<uint32_t> v(t->ne[0]);
+             std::generate(v.begin(), v.end(), std::ref(rng));
++            if (t->ne[0] == 1024) {
++                // the codebook has no -128
++                int8_t * c = (int8_t *) v.data();
++                std::replace(c, c + 4*v.size(), (int8_t) -128, (int8_t) -127);
++            }
+             ggml_backend_tensor_set(t, v.data(), 0, ggml_nbytes(t));
+         }
+         std::vector<int32_t> index;

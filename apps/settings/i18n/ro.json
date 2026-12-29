@@ -576,6 +576,8 @@
   "settings.music.quality.q4": "Compact (recomandat)",
   "settings.music.quality.q8": "Studio",
   "lite.settings.download.heavy": "Modelele locale sunt prea grele pentru acest computer: un răspuns poate dura multe minute sau poate să nu încapă în memorie. Poți încerca oricum.",
+  "lite.settings.ai.license": "Licență",
+  "lite.settings.ai.neutrinoLicense": "Gratuit pentru uz personal; organizațiile mai mari au nevoie de o licență plătită.",
   "lite.settings.ai.quality": "Calitate",
   "lite.settings.download.noDisk": "Spațiu insuficient pe disc",
   "lite.settings.download.from": "De la {hosts}, verificat cu SHA-256",

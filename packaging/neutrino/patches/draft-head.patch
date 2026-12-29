@@ -1,0 +1,514 @@
+diff --git a/src/llama-arch.cpp b/src/llama-arch.cpp
+index 0b39fd5..d70099e 100644
+--- a/src/llama-arch.cpp
++++ b/src/llama-arch.cpp
+@@ -327,6 +327,7 @@ static const std::map<llm_kv, const char *> LLM_KV_NAMES = {
+     { LLM_KV_ATTENTION_RELATIVE_BUCKETS_COUNT,       "%s.attention.relative_buckets_count"       },
+     { LLM_KV_ATTENTION_SLIDING_WINDOW,               "%s.attention.sliding_window"               },
+     { LLM_KV_ATTENTION_SLIDING_WINDOW_PATTERN,       "%s.attention.sliding_window_pattern"       },
++    { LLM_KV_ATTENTION_SLIDING_WINDOW_GLOBAL,        "%s.attention.sliding_window_global"        },
+     { LLM_KV_ATTENTION_ROPE_PATTERN,                 "%s.attention.rope_pattern"                 },
+     { LLM_KV_ATTENTION_VALUE_EXPERT_COUNT,           "%s.attention.value_expert_count"           },
+     { LLM_KV_ATTENTION_VALUE_EXPERT_USED_COUNT,      "%s.attention.value_expert_used_count"      },
+@@ -947,6 +948,8 @@ static const std::map<llm_tensor, const char *> LLM_TENSOR_NAMES = {
+     { LLM_TENSOR_DFLASH_ATTN_K_CTX,                      "blk.%d.attn_k_ctx" },
+     { LLM_TENSOR_DFLASH_ATTN_V_CTX,                      "blk.%d.attn_v_ctx" },
+     { LLM_TENSOR_DFLASH_ATTN_K_CTX_NORM,                 "blk.%d.attn_k_ctx_norm" },
++    { LLM_TENSOR_DFLASH_REC_NORM,                        "rec_norm" },
++    { LLM_TENSOR_DFLASH_DRAFT_EMBD,                      "draft_embd" },
+     { LLM_TENSOR_LILICORR_TOKEN_PROJ,                    "lilicorr.token_proj" },
+     { LLM_TENSOR_LILICORR_PASS_HIDDEN_PROJ,              "lilicorr.pass_hidden_proj" },
+     { LLM_TENSOR_LILICORR_SLOT_EMBD,                     "lilicorr.slot_embedding" },
+@@ -1391,6 +1394,8 @@ static const std::map<llm_tensor, llm_tensor_info> LLM_TENSOR_INFOS = {
+     {LLM_TENSOR_DFLASH_ATTN_K_CTX,          {LLM_TENSOR_LAYER_REPEATING, GGML_OP_MUL_MAT}},
+     {LLM_TENSOR_DFLASH_ATTN_V_CTX,          {LLM_TENSOR_LAYER_REPEATING, GGML_OP_MUL_MAT}},
+     {LLM_TENSOR_DFLASH_ATTN_K_CTX_NORM,     {LLM_TENSOR_LAYER_REPEATING, GGML_OP_MUL}},
++    {LLM_TENSOR_DFLASH_REC_NORM,            {LLM_TENSOR_LAYER_OUTPUT,    GGML_OP_MUL}},
++    {LLM_TENSOR_DFLASH_DRAFT_EMBD,          {LLM_TENSOR_LAYER_OUTPUT,    GGML_OP_GET_ROWS}},
+     {LLM_TENSOR_LILICORR_TOKEN_PROJ,        {LLM_TENSOR_LAYER_OUTPUT,    GGML_OP_MUL_MAT}},
+     {LLM_TENSOR_LILICORR_PASS_HIDDEN_PROJ,  {LLM_TENSOR_LAYER_OUTPUT,    GGML_OP_MUL_MAT}},
+     {LLM_TENSOR_LILICORR_SLOT_EMBD,         {LLM_TENSOR_LAYER_OUTPUT,    GGML_OP_ADD}},
+diff --git a/src/llama-arch.h b/src/llama-arch.h
+index 1f6e24c..61e8f5a 100644
+--- a/src/llama-arch.h
++++ b/src/llama-arch.h
+@@ -333,6 +333,7 @@ enum llm_kv {
+     LLM_KV_ATTENTION_RELATIVE_BUCKETS_COUNT,
+     LLM_KV_ATTENTION_SLIDING_WINDOW,
+     LLM_KV_ATTENTION_SLIDING_WINDOW_PATTERN,
++    LLM_KV_ATTENTION_SLIDING_WINDOW_GLOBAL,
+     LLM_KV_ATTENTION_SCALE,
+     LLM_KV_ATTENTION_ROPE_PATTERN,
+     LLM_KV_ATTENTION_VALUE_EXPERT_COUNT,
+@@ -950,6 +951,8 @@ enum llm_tensor {
+     LLM_TENSOR_DFLASH_ATTN_K_CTX,
+     LLM_TENSOR_DFLASH_ATTN_V_CTX,
+     LLM_TENSOR_DFLASH_ATTN_K_CTX_NORM,
++    LLM_TENSOR_DFLASH_REC_NORM,
++    LLM_TENSOR_DFLASH_DRAFT_EMBD,
+     LLM_TENSOR_LILICORR_TOKEN_PROJ,
+     LLM_TENSOR_LILICORR_PASS_HIDDEN_PROJ,
+     LLM_TENSOR_LILICORR_SLOT_EMBD,
+diff --git a/src/llama-hparams.h b/src/llama-hparams.h
+index bc93fe5..654c90d 100644
+--- a/src/llama-hparams.h
++++ b/src/llama-hparams.h
+@@ -193,6 +193,7 @@ struct llama_hparams {
+     llama_swa_type swa_type = LLAMA_SWA_TYPE_NONE;
+     // the size of the sliding window (0 - no SWA)
+     uint32_t n_swa = 0;
++    uint32_t n_swa_global = 0; // window of the layers that are not SWA layers, 0: no window
+ 
+     // see llama_non_causal_type
+     // note: for SWA_FULL, older tokens (outside the current ubatch) are still window-clipped
+diff --git a/src/llama-kv-cache-iswa.cpp b/src/llama-kv-cache-iswa.cpp
+index 8ce8e01..6c95dbc 100644
+--- a/src/llama-kv-cache-iswa.cpp
++++ b/src/llama-kv-cache-iswa.cpp
+@@ -66,7 +66,10 @@ llama_kv_cache_iswa::llama_kv_cache_iswa(
+         return  model.hparams.is_swa(il);
+     };
+ 
+-    const uint32_t size_base = kv_size;
++    // the other layers can have a (larger) window too
++    const uint32_t n_swa_global = hparams.n_swa_global;
++    const uint32_t size_base    = n_swa_global == 0 || swa_full ? kv_size :
++        std::min(kv_size, GGML_PAD(n_swa_global*(unified ? n_seq_max : 1) + n_ubatch, 256));
+ 
+     // note: the SWA cache is always padded to 256 for performance
+     //       https://github.com/ggml-org/llama.cpp/issues/17037
+@@ -95,7 +98,7 @@ llama_kv_cache_iswa::llama_kv_cache_iswa(
+     kv_base = std::make_unique<llama_kv_cache>(
+             model, no_alloc, hparams, type_k, type_v,
+             v_trans, offload, unified, size_base, n_seq_max,
+-            0, LLAMA_SWA_TYPE_NONE, mem_other_base, filter_base, reuse, share);
++            n_swa_global, n_swa_global ? LLAMA_SWA_TYPE_STANDARD : LLAMA_SWA_TYPE_NONE, mem_other_base, filter_base, reuse, share);
+ 
+     LLAMA_LOG_INFO("%s: creating     SWA KV cache, size = %u cells\n", __func__, size_swa);
+ 
+diff --git a/src/llama-model.cpp b/src/llama-model.cpp
+index 4de6e71..c163824 100644
+--- a/src/llama-model.cpp
++++ b/src/llama-model.cpp
+@@ -3732,6 +3732,8 @@ llama_dflash_variant llama_model_dflash_variant(const llama_model * model) {
+         case llama_model_dflash::VARIANT_DFLASH2:  return LLAMA_DFLASH_VARIANT_DFLASH2;
+         case llama_model_dflash::VARIANT_DSPARK:   return LLAMA_DFLASH_VARIANT_DSPARK;
+         case llama_model_dflash::VARIANT_LILICORR: return LLAMA_DFLASH_VARIANT_LILICORR;
++        // same inputs and outputs as DSpark with a markov context
++        case llama_model_dflash::VARIANT_NEUTRINO2: return LLAMA_DFLASH_VARIANT_DSPARK;
+     }
+ 
+     return LLAMA_DFLASH_VARIANT_NONE;
+diff --git a/src/llama-model.h b/src/llama-model.h
+index baf1b0e..bf45b85 100644
+--- a/src/llama-model.h
++++ b/src/llama-model.h
+@@ -951,6 +951,11 @@ struct llama_model {
+     struct ggml_tensor * dspark_markov_ctx_mix   = nullptr; // rnn markov head: f_rnn from target features
+     struct ggml_tensor * dspark_markov_ctx_norm  = nullptr;
+ 
++    // neutrino-2 draft head: norm of the hidden state that a step hands to the next one, and the embeddings of the
++    // tokens that it can propose (the target's are usually not on the GPU, and a step needs the token of the one before)
++    struct ggml_tensor * dflash_rec_norm   = nullptr;
++    struct ggml_tensor * dflash_draft_embd = nullptr;
++
+     // zaya1
+     struct ggml_tensor * res_scale_in   = nullptr;
+     struct ggml_tensor * res_scale_in_b = nullptr;
+diff --git a/src/models/dflash.cpp b/src/models/dflash.cpp
+index 04749df..052db0b 100644
+--- a/src/models/dflash.cpp
++++ b/src/models/dflash.cpp
+@@ -51,6 +51,9 @@ void llama_model_dflash::load_arch_hparams(llama_model_loader & ml) {
+     } else if (has_lilicorr) {
+         variant = VARIANT_LILICORR;
+         load_hparams_lilicorr(ml);
++    } else if (ml.get_tensor_meta("rec_norm.weight")) {
++        variant = VARIANT_NEUTRINO2;
++        hparams.dspark_f_rnn = true; // the first step gets its state from the driver
+     }
+ 
+     if (!ml.get_arr(LLM_KV_TARGET_LAYERS, target_layer_ids, false)) {
+@@ -80,6 +83,7 @@ void llama_model_dflash::load_arch_hparams(llama_model_loader & ml) {
+         // DFlash has a single rope, so the SWA rope == main rope.
+         hparams.swa_type = LLAMA_SWA_TYPE_STANDARD;
+         ml.get_arr(LLM_KV_ATTENTION_SLIDING_WINDOW_PATTERN, hparams.is_swa_impl);
++        ml.get_key(LLM_KV_ATTENTION_SLIDING_WINDOW_GLOBAL, hparams.n_swa_global, false);
+         hparams.rope_freq_base_train_swa  = hparams.rope_freq_base_train;
+         hparams.rope_freq_scale_train_swa = hparams.rope_freq_scale_train;
+     }
+@@ -109,6 +113,14 @@ void llama_model_dflash::load_arch_tensors(llama_model_loader &) {
+         case VARIANT_DSPARK:   load_tensors_dspark(n_vocab_draft); break;
+         case VARIANT_DFLASH2:  load_tensors_dflash2();             break;
+         case VARIANT_LILICORR: load_tensors_lilicorr();            break;
++        case VARIANT_NEUTRINO2:
++            // a weight for each target feature and channel, the state of the first step comes from this mix
++            dspark_markov_ctx_mix  = create_tensor(tn(LLM_TENSOR_DSPARK_MARKOV_CTX_MIX,  "weight"), { n_embd, (int64_t) target_layer_ids.size() }, 0);
++            dspark_markov_ctx_norm = create_tensor(tn(LLM_TENSOR_DSPARK_MARKOV_CTX_NORM, "weight"), { n_embd }, 0);
++            dflash_rec_norm        = create_tensor(tn(LLM_TENSOR_DFLASH_REC_NORM,        "weight"), { n_embd }, 0);
++            tok_norm_b             = create_tensor(tn(LLM_TENSOR_TOKEN_EMBD_NORM,        "bias", 0), { n_embd }, 0);
++            dflash_draft_embd      = create_tensor(tn(LLM_TENSOR_DFLASH_DRAFT_EMBD,      "weight"), { n_embd, n_vocab_draft }, 0);
++            break;
+         case VARIANT_DFLASH:                                       break;
+     }
+ 
+@@ -138,6 +150,9 @@ uint32_t llama_model_dflash::graph_nodes_per_tensor() const {
+     if (hparams.dsv4_hc_mult > 0) {
+         return 32;
+     }
++    if (variant == VARIANT_NEUTRINO2) {
++        return 8*hparams.dflash_block_size; // all steps are in one graph
++    }
+     if (hparams.dflash_selector_rank > 0) {
+         // DFlash2's convolutions and selector are shape work rather than matmuls,
+         // so they cost ~8.6 nodes per tensor against ~5.9 for a plain DFlash draft.
+@@ -178,7 +193,10 @@ void llama_model_dflash::load_tensors_layers_base() {
+         layer.ffn_up   = create_tensor(tn(LLM_TENSOR_FFN_UP,   "weight", i), { n_embd, n_ff }, 0);
+ 
+         // optional: context K/V from this layer's own mix of the target features
+-        layer.dflash_ctx_mix = create_tensor(tn(LLM_TENSOR_DFLASH_CTX_MIX, "weight", i), { (int64_t) target_layer_ids.size() }, TENSOR_NOT_REQUIRED);
++        const int64_t n_target = target_layer_ids.size();
++        layer.dflash_ctx_mix = variant == VARIANT_NEUTRINO2
++            ? create_tensor(tn(LLM_TENSOR_DFLASH_CTX_MIX, "weight", i), { n_embd, n_target }, 0)
++            : create_tensor(tn(LLM_TENSOR_DFLASH_CTX_MIX, "weight", i), { n_target }, TENSOR_NOT_REQUIRED);
+         if (layer.dflash_ctx_mix) {
+             layer.dflash_ctx_norm        = create_tensor(tn(LLM_TENSOR_DFLASH_CTX_NORM,        "weight", i), { n_embd }, 0);
+             layer.dflash_wk_ctx          = create_tensor(tn(LLM_TENSOR_DFLASH_ATTN_K_CTX,      "weight", i), { n_embd, n_embd_k_gqa }, 0);
+@@ -222,7 +240,7 @@ llama_model_dflash::graph<true>::graph(const llm_graph_params & params) : llm_gr
+ }
+ 
+ // target features of an injection batch: host embd rows, or rows of the target's layer input device buffer
+-static ggml_tensor * build_inp_target_features(llm_graph_context & g, llm_graph_input_embd & inp, int64_t n_embd_inp) {
++ggml_tensor * llama_dflash_build_inp_target_features(llm_graph_context & g, llm_graph_input_embd & inp, int64_t n_embd_inp) {
+     if (g.ubatch.embd_row) {
+         GGML_ASSERT(g.layer_inp_src != nullptr && g.layer_inp_src->ne[0] == n_embd_inp);
+ 
+@@ -244,7 +262,7 @@ ggml_tensor * llama_model_dflash::build_inject_inp(llm_graph_context & g, const
+ 
+     auto inp = std::make_unique<llm_graph_input_embd>(n_embd_inp);
+ 
+-    ggml_tensor * inp_target = build_inp_target_features(g, *inp, n_embd_inp);
++    ggml_tensor * inp_target = llama_dflash_build_inp_target_features(g, *inp, n_embd_inp);
+     g.cb(inp_target, "inp_target_features", -1);
+ 
+     g.res->add_input(std::move(inp));
+@@ -391,7 +409,7 @@ void llama_model_dflash::graph_base::build_inject_ctx_mix() {
+     const int64_t n_target   = n_embd_inp / n_embd;
+ 
+     auto inp = std::make_unique<llm_graph_input_embd>(n_embd_inp);
+-    ggml_tensor * feats = build_inp_target_features(*this, *inp, n_embd_inp);
++    ggml_tensor * feats = llama_dflash_build_inp_target_features(*this, *inp, n_embd_inp);
+     res->add_input(std::move(inp));
+ 
+     // [n_target, n_embd, n_tokens]: the mix is a matmul over the target taps
+@@ -629,6 +647,7 @@ std::unique_ptr<llm_graph_context> llama_model_dflash::build_arch_graph(const ll
+                 case VARIANT_DFLASH2:  return std::make_unique<graph_dflash2>(params);
+                 case VARIANT_DSPARK:   return std::make_unique<graph_dspark>(params);
+                 case VARIANT_LILICORR: return std::make_unique<graph_lilicorr>(params);
++                case VARIANT_NEUTRINO2: return std::make_unique<graph_neutrino2>(params);
+             }
+             GGML_ABORT("invalid DFlash variant");
+         default:
+diff --git a/src/models/inkling2-loop.cpp b/src/models/inkling2-loop.cpp
+index 6d6732f..95e61d0 100644
+--- a/src/models/inkling2-loop.cpp
++++ b/src/models/inkling2-loop.cpp
+@@ -104,7 +104,8 @@ llama_model_inkling2_loop::graph::graph(const llm_graph_params & params) : llama
+         }
+         for (int ip = start; ip < end; ++ip) {
+             const int il = pass == 0 ? ip : m.n_phys + (pass - 1)*(end - start) + (ip - start);
+-            res->t_layer_inp[visit++] = cur;
++            // a pass starts from the prelude output again, a draft head wants what the pass before made of it
++            res->t_layer_inp[visit++] = bank_out && ip == start ? bank_out : cur;
+             if (pass == 0) {
+                 cur = build_layer(il, ip, cur, blocks);
+                 continue;
+diff --git a/src/models/models.h b/src/models/models.h
+index e861ae8..e876828 100644
+--- a/src/models/models.h
++++ b/src/models/models.h
+@@ -1631,6 +1631,8 @@ struct llama_model_eagle3 : public llama_model_base {
+     std::unique_ptr<llm_graph_context> build_arch_graph(const llm_graph_params & params) const override;
+ };
+ 
++ggml_tensor * llama_dflash_build_inp_target_features(llm_graph_context & g, llm_graph_input_embd & inp, int64_t n_embd_inp);
++
+ struct llama_model_dflash : public llama_model_base {
+     llama_model_dflash(const struct llama_model_params & params) : llama_model_base(params) {}
+     void load_arch_hparams(llama_model_loader & ml) override;
+@@ -1642,6 +1644,7 @@ struct llama_model_dflash : public llama_model_base {
+         VARIANT_DFLASH2,
+         VARIANT_DSPARK,
+         VARIANT_LILICORR,
++        VARIANT_NEUTRINO2,
+     };
+ 
+     enum backbone_type {
+@@ -1710,6 +1713,12 @@ struct llama_model_dflash : public llama_model_base {
+         graph_lilicorr(const llm_graph_params & params);
+     };
+ 
++    struct graph_neutrino2 : public graph_base {
++        graph_neutrino2(const llm_graph_params & params);
++
++        void build_inject();
++    };
++
+     struct graph_dsv4 : public llama_model_deepseek4::graph {
+         graph_dsv4(const llm_graph_params & params);
+     };
+diff --git a/src/models/neutrino2-draft.cpp b/src/models/neutrino2-draft.cpp
+new file mode 100644
+index 0000000..aeb214e
+--- /dev/null
++++ b/src/models/neutrino2-draft.cpp
+@@ -0,0 +1,249 @@
++#include "models.h"
++
++#include "llama-kv-cache.h"
++#include "llama-kv-cache-iswa.h"
++
++// The draft head of Neutrino-2: a small transformer that proposes one token per step.
++//   - it attends to the target's states of the context, which each layer mixes and projects itself (build_inject)
++//   - the first step gets such a mix of the last context token, the others get the hidden state of the step before
++// All steps are in one graph. The driver is the one of DSpark with a markov context: batches with target features fill
++// the cache and return the state for a first step, batches with tokens return the logits and the drawn token of each step.
++
++// target features -> K and V of the context for each layer, and the state for a first step in h_nextn
++void llama_model_dflash::graph_neutrino2::build_inject() {
++    const int64_t n_embd_inp = hparams.n_embd_inp_enc();
++    const int64_t n_target   = n_embd_inp/n_embd;
++
++    auto inp = std::make_unique<llm_graph_input_embd>(n_embd_inp);
++    ggml_tensor * feats = llama_dflash_build_inp_target_features(*this, *inp, n_embd_inp);
++    res->add_input(std::move(inp));
++
++    // [n_embd, n_tokens, n_target]
++    feats = ggml_rms_norm(ctx0, ggml_reshape_3d(ctx0, feats, n_embd, n_target, n_tokens), hparams.f_norm_rms_eps);
++    feats = ggml_cont(ctx0, ggml_permute(ctx0, feats, 0, 2, 1, 3));
++    cb(feats, "inp_target_features", -1);
++
++    const auto build_mix = [&](ggml_tensor * mix, ggml_tensor * norm, int il) {
++        ggml_tensor * cur = nullptr;
++        for (int64_t i = 0; i < n_target; ++i) {
++            ggml_tensor * part = ggml_mul(ctx0,
++                    ggml_view_2d(ctx0, feats, n_embd, n_tokens, feats->nb[1], i*feats->nb[2]),
++                    ggml_view_1d(ctx0, mix, n_embd, i*mix->nb[1]));
++            cur = cur ? ggml_add(ctx0, cur, part) : part;
++        }
++        return build_norm(cur, norm, nullptr, LLM_NORM_RMS, il);
++    };
++
++    res->t_h_nextn = build_mix(model.dspark_markov_ctx_mix, model.dspark_markov_ctx_norm, -1);
++    cb(res->t_h_nextn, "first_state", -1);
++    ggml_build_forward_expand(gf, res->t_h_nextn);
++
++    for (int il = 0; il < n_layer; ++il) {
++        const auto & layer = model.layers[il];
++
++        ggml_tensor * cur  = build_mix(layer.dflash_ctx_mix, layer.dflash_ctx_norm, il);
++        ggml_tensor * Kcur = ggml_reshape_3d(ctx0, build_lora_mm(layer.dflash_wk_ctx, cur), n_embd_head, n_head_kv, n_tokens);
++        ggml_tensor * Vcur = ggml_reshape_3d(ctx0, build_lora_mm(layer.dflash_wv_ctx, cur), n_embd_head, n_head_kv, n_tokens);
++
++        Kcur = build_norm(Kcur, layer.dflash_attn_k_ctx_norm, nullptr, LLM_NORM_RMS, il);
++        Kcur = build_rope(Kcur, inp_pos, il);
++        cb(Kcur, "Kcur_injected", il);
++        cb(Vcur, "Vcur_injected", il);
++
++        store_inject_kv(Kcur, Vcur, il);
++    }
++}
++
++llama_model_dflash::graph_neutrino2::graph_neutrino2(const llm_graph_params & params) : graph_base(params) {
++    ASSERT_EMBD_OR_TOKEN(ubatch);
++    if (ubatch.embd || ubatch.embd_row) {
++        build_inject();
++        return;
++    }
++    if (!use_iswa || !cparams.flash_attn) {
++        throw std::runtime_error("the Neutrino-2 draft head needs flash attention");
++    }
++
++    auto inp = std::make_unique<llm_graph_input_embd_h>(n_embd, n_embd);
++    ggml_tensor * tokens = inp->tokens = ggml_new_tensor_1d(ctx0, GGML_TYPE_I32, n_tokens);
++    ggml_set_input(tokens);
++    res->t_inp_tokens = tokens;
++
++    // a block has the last token of a sequence and a placeholder for each token to propose. A step takes the position and
++    // the cell of its row, and leaves its result in the next row: that one has the random number and temperature for it
++    // without states this is a warmup or measures the graph: one step for all tokens
++    const int64_t n_blocks = ubatch.n_seqs_unq;
++    const int64_t n_block  = n_blocks > 0 ? n_tokens/n_blocks : 0; // rows of a block
++    const bool    is_draft = ubatch.embd_state && n_block > 1 && n_tokens % n_blocks == 0 && n_block <= hparams.dflash_block_size;
++    const int64_t n_steps  = is_draft ? n_block - 1 : 1;
++    const int64_t stride   = is_draft ? n_block : 1;
++    const int64_t n_rows   = n_tokens/stride;
++
++    ggml_tensor * inp_h = nullptr; // the state in the first row of a block, [random number, 1/temp] in the others
++    if (ubatch.embd_state) {
++        inp_h = inp->h = ggml_new_tensor_2d(ctx0, GGML_TYPE_F32, n_embd, n_tokens);
++        ggml_set_input(inp_h);
++    }
++    res->add_input(std::move(inp));
++
++    // a row of every block, for each stream in dimension 3
++    const auto pick = [&](ggml_tensor * cur, int64_t row) {
++        const int64_t n = cur->ne[1]/stride;
++        cur = ggml_view_4d(ctx0, cur, cur->ne[0], n, cur->ne[2], cur->ne[3], cur->nb[1]*stride, cur->nb[2], cur->nb[3], row*cur->nb[1]);
++        return ggml_is_contiguous(cur) ? cur : ggml_cont(ctx0, cur);
++    };
++    const auto pick_1d = [&](ggml_tensor * cur, int64_t step) {
++        GGML_ASSERT(cur->ne[0] == n_tokens);
++        if (stride == 1) {
++            return cur;
++        }
++        cur = ggml_view_2d(ctx0, cur, 1, n_rows, stride*cur->nb[0], step*cur->nb[0]);
++        if (cur->type == GGML_TYPE_I64) {
++            // cache indices: the lower halves are enough, and Vulkan cannot copy I64
++            cur->type  = GGML_TYPE_I32;
++            cur->nb[0] = ggml_type_size(cur->type);
++        }
++        return ggml_reshape_1d(ctx0, ggml_is_contiguous(cur) ? cur : ggml_cont(ctx0, cur), n_rows);
++    };
++
++    const float   kq_scale = 1.0f/sqrtf(float(n_embd_head));
++    const float   cap      = hparams.f_final_logit_softcapping;
++    ggml_tensor * embd     = ggml_get_rows(ctx0, get_tok_embd(*this, model), pick_1d(tokens, 0));
++    ggml_tensor * rec      = inp_h ? pick(inp_h, 0) : nullptr;
++    ggml_tensor * all      = nullptr; // logits of all rows
++    ggml_tensor * draws    = nullptr;
++
++    const int64_t n_vocab_draft = model.output->ne[1];
++
++    // Draws a token of each block from the softmax of the best candidates, or takes the best one if 1/temp is 0. Returns
++    // the index in the vocabulary of the head, and what the driver needs in rows of [token, n_cand, tokens, probabilities]
++    const int64_t n_cand = std::min<int64_t>(64, n_vocab_draft);
++    GGML_ASSERT(2 + 2*n_cand <= n_embd);
++    const auto draw = [&](ggml_tensor * logits, ggml_tensor * params, ggml_tensor *& packed) {
++        const auto lookup = [&](ggml_tensor * table, ggml_tensor * idx) {
++            return ggml_reshape_2d(ctx0, ggml_get_rows(ctx0, ggml_reshape_3d(ctx0, table, 1, table->ne[0], table->ne[1]), idx), idx->ne[0], n_rows);
++        };
++        const auto param = [&](int64_t i) {
++            return ggml_cont(ctx0, ggml_view_2d(ctx0, params, 1, n_rows, params->nb[1], i*params->nb[0]));
++        };
++        ggml_tensor * inv_temp = param(1);
++
++        // sorted, so that a seed draws the same tokens
++        ggml_tensor * ids   = ggml_top_k(ctx0, logits, n_cand);
++        ggml_tensor * vals  = lookup(logits, ids);
++        ggml_tensor * order = ggml_argsort(ctx0, vals, GGML_SORT_ORDER_DESC);
++        ids  = lookup(ids,  order);
++        vals = lookup(vals, order);
++
++        // the first candidate with a cumulative probability above the random number
++        ggml_tensor * probs  = ggml_soft_max(ctx0, ggml_mul(ctx0, vals, inv_temp));
++        ggml_tensor * n_over = ggml_sum_rows(ctx0, ggml_step(ctx0, ggml_sub(ctx0, ggml_cumsum(ctx0, probs), param(0))));
++        ggml_tensor * idx    = ggml_scale_bias(ctx0, ggml_clamp(ctx0, n_over, 1.0f, (float) n_cand), -1.0f, (float) n_cand);
++        idx = ggml_cast(ctx0, ggml_mul(ctx0, idx, ggml_step(ctx0, inv_temp)), GGML_TYPE_I32);
++
++        ggml_tensor * tokens = ggml_cast(ctx0, ggml_reshape_2d(ctx0, ggml_get_rows(ctx0, ggml_reshape_2d(ctx0, model.d2t, 1, n_vocab_draft),
++                        ggml_reshape_1d(ctx0, ids, n_cand*n_rows)), n_cand, n_rows), GGML_TYPE_F32);
++        ggml_tensor * n      = ggml_fill(ctx0, ggml_new_tensor_2d(ctx0, GGML_TYPE_F32, 1, n_rows), (float) n_cand);
++
++        packed = ggml_concat(ctx0, ggml_concat(ctx0, ggml_concat(ctx0, lookup(tokens, idx), n, 0), tokens, 0), probs, 0);
++        packed = ggml_pad(ctx0, packed, n_embd - packed->ne[0], 0, 0, 0);
++
++        return ggml_reshape_1d(ctx0, lookup(ids, idx), n_rows);
++    };
++
++    for (int64_t step = 0; step < n_steps; ++step) {
++        ggml_tensor * inpL = build_norm(embd, model.tok_norm, model.tok_norm_b, LLM_NORM_RMS, -1);
++        if (rec) {
++            inpL = ggml_add(ctx0, inpL, rec);
++        }
++        cb(inpL, "inp_step", -1);
++
++        // the attention of this step: its cells of the cache and its rows of the masks
++        llm_graph_input_attn_kv_iswa inp_attn = *inp_attn_iswa;
++        inp_attn.self_k_idxs            = pick_1d(inp_attn.self_k_idxs,     step);
++        inp_attn.self_v_idxs            = pick_1d(inp_attn.self_v_idxs,     step);
++        inp_attn.self_k_idxs_swa        = pick_1d(inp_attn.self_k_idxs_swa, step);
++        inp_attn.self_v_idxs_swa        = pick_1d(inp_attn.self_v_idxs_swa, step);
++        inp_attn.self_attn_mask.raw     = pick(inp_attn.self_attn_mask.raw,     step);
++        inp_attn.self_attn_mask_swa.raw = pick(inp_attn.self_attn_mask_swa.raw, step);
++        ggml_tensor * pos = pick_1d(inp_pos, step);
++
++        for (int il = 0; il < n_layer; ++il) {
++            const auto & layer = model.layers[il];
++
++            ggml_tensor * cur = build_norm(inpL, layer.attn_norm, nullptr, LLM_NORM_RMS, il);
++
++            ggml_tensor * Qcur = ggml_reshape_3d(ctx0, build_lora_mm(layer.wq, cur), n_embd_head, n_head,    n_rows);
++            ggml_tensor * Kcur = ggml_reshape_3d(ctx0, build_lora_mm(layer.wk, cur), n_embd_head, n_head_kv, n_rows);
++            ggml_tensor * Vcur = ggml_reshape_3d(ctx0, build_lora_mm(layer.wv, cur), n_embd_head, n_head_kv, n_rows);
++
++            Qcur = build_rope(build_norm(Qcur, layer.attn_q_norm, nullptr, LLM_NORM_RMS, il), pos, il);
++            Kcur = build_rope(build_norm(Kcur, layer.attn_k_norm, nullptr, LLM_NORM_RMS, il), pos, il);
++            cb(Qcur, "Qcur", il);
++            cb(Kcur, "Kcur", il);
++            cb(Vcur, "Vcur", il);
++
++            cur = build_attn(&inp_attn, layer.wo, nullptr, Qcur, Kcur, Vcur, nullptr, nullptr, nullptr, kq_scale, il);
++
++            ggml_tensor * ffn_inp = ggml_add(ctx0, cur, inpL);
++            cb(ffn_inp, "ffn_inp", il);
++
++            cur = build_norm(ffn_inp, layer.ffn_norm, nullptr, LLM_NORM_RMS, il);
++            cur = build_ffn(cur,
++                    layer.ffn_up,   nullptr,
++                    layer.ffn_gate, nullptr,
++                    layer.ffn_down, nullptr,
++                    nullptr, LLM_FFN_SILU, LLM_FFN_PAR, il);
++
++            inpL = ggml_add(ctx0, cur, ffn_inp);
++            cb(inpL, "l_out", il);
++        }
++
++        ggml_tensor * cur = build_norm(inpL, model.output_norm, nullptr, LLM_NORM_RMS, -1);
++        cb(cur, "result_norm", -1);
++        res->t_embd = cur;
++
++        cur = build_lora_mm(model.output, cur);
++        if (cap > 0.0f) {
++            cur = ggml_scale(ctx0, ggml_tanh(ctx0, ggml_scale(ctx0, cur, 1.0f/cap)), cap);
++        }
++        if (!is_draft) {
++            all = cur;
++            break;
++        }
++        // nobody reads the first row
++        all = ggml_concat(ctx0, all ? all : cur, cur, 1);
++
++        ggml_tensor * packed = nullptr;
++        ggml_tensor * best   = draw(cur, pick(inp_h, step + 1), packed);
++        draws = ggml_concat(ctx0, draws ? draws : packed, packed, 1);
++
++        embd = ggml_get_rows(ctx0, model.dflash_draft_embd, best);
++        rec  = build_norm(inpL, model.dflash_rec_norm, nullptr, LLM_NORM_RMS, -1);
++    }
++
++    // from the order of the steps to the order of the batch
++    const auto reorder = [&](ggml_tensor * cur) {
++        if (!is_draft || n_blocks == 1) {
++            return cur;
++        }
++        const int64_t n = cur->ne[0];
++        cur = ggml_permute(ctx0, ggml_reshape_3d(ctx0, cur, n, n_rows, n_block), 0, 2, 1, 3);
++        return ggml_reshape_2d(ctx0, ggml_cont(ctx0, cur), n, n_tokens);
++    };
++
++    if (draws) {
++        res->t_h_nextn = reorder(draws);
++        ggml_build_forward_expand(gf, res->t_h_nextn);
++    }
++
++    // from the tokens that the head knows to the whole vocabulary
++    const int64_t n_vocab = model.vocab.n_tokens();
++    ggml_tensor * logits = ggml_fill(ctx0, ggml_new_tensor_3d(ctx0, GGML_TYPE_F32, 1, n_vocab, n_tokens), -INFINITY);
++    logits = ggml_set_rows(ctx0, logits, ggml_reshape_3d(ctx0, reorder(all), 1, n_vocab_draft, n_tokens), model.d2t);
++    logits = ggml_reshape_2d(ctx0, logits, n_vocab, n_tokens);
++    cb(logits, "result_output", -1);
++
++    res->t_logits = logits;
++    ggml_build_forward_expand(gf, logits);
++}

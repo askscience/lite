@@ -576,6 +576,8 @@
   "settings.music.quality.q4": "Kompakt (anbefales)",
   "settings.music.quality.q8": "Studio",
   "lite.settings.download.heavy": "Lokale modeller er for tunge til denne computer: et svar kan tage mange minutter eller ikke være plads til i hukommelsen. Du kan prøve alligevel.",
+  "lite.settings.ai.license": "Licens",
+  "lite.settings.ai.neutrinoLicense": "Gratis til personlig brug; større organisationer skal have en betalt licens.",
   "lite.settings.ai.quality": "Kvalitet",
   "lite.settings.download.noDisk": "Ikke nok plads på disken",
   "lite.settings.download.from": "Fra {hosts}, kontrolleret med SHA-256",

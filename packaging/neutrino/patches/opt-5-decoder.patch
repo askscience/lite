@@ -1,0 +1,240 @@
+diff --git a/ggml/src/ggml-vulkan/ggml-vulkan-common.h b/ggml/src/ggml-vulkan/ggml-vulkan-common.h
+index 560eb3b..b664bd7 100644
+--- a/ggml/src/ggml-vulkan/ggml-vulkan-common.h
++++ b/ggml/src/ggml-vulkan/ggml-vulkan-common.h
+@@ -88,7 +88,7 @@ void ggml_vk_sync_buffers(ggml_backend_vk_context* ctx, vk_context& subctx);
+ void ggml_vk_set_event(vk_context& ctx, vk::Event& event);
+ void ggml_vk_wait_events(vk_context& ctx, std::vector<vk::Event>&& events);
+ // vectors that a MUL_MAT_ID_TB shader invocation multiplies with the row it decodes
+-#define GGML_VK_TB_GROUP 16
++#define GGML_VK_TB_GROUP 32
+ 
+ vk_subbuffer ggml_vk_tensor_subbuffer(const ggml_backend_vk_context * ctx, const ggml_tensor * tensor, bool allow_misalign = false);
+ void ggml_vk_cmd_label_begin(vk::CommandBuffer buf, const char * name);
+diff --git a/ggml/src/ggml-vulkan/ggml-vulkan.cpp b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
+index cd5c8ab..cc1f4c3 100644
+--- a/ggml/src/ggml-vulkan/ggml-vulkan.cpp
++++ b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
+@@ -4562,7 +4562,7 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
+         for (uint32_t i = 0; i < 3; ++i) {
+             ggml_vk_create_pipeline(device, device->pipeline_mul_mat_id_tb_rot[i], "mul_mat_id_tb_rot", mul_mat_id_tb_rot_len, mul_mat_id_tb_rot_data, "main", 4, sizeof(vk_op_mul_mat_id_tb_rot_push_constants), {1, 1, 1}, {576u << i}, 1, true);
+ 
+-            const uint32_t split = tb_can_split && i > 0 ? 2 : 1;
++            const uint32_t split = tb_can_split ? 1u << i : 1;
+             ggml_vk_create_pipeline(device, device->pipeline_mul_mat_id_tb[i], "mul_mat_id_tb", mul_mat_id_tb_len, mul_mat_id_tb_data, "main", 8, sizeof(vk_op_mul_mat_id_tb_push_constants), {tb_rows, 1, 1}, {split, 1, 0, split*tb_rows}, 1, true, split > 1, split > 1 ? device->subgroup_size : 0);
+         }
+         ggml_vk_create_pipeline(device, device->pipeline_mul_mat_id_tb_grouped, "mul_mat_id_tb_grouped", mul_mat_id_tb_len, mul_mat_id_tb_data, "main", 8, sizeof(vk_op_mul_mat_id_tb_push_constants), {tb_rows, 1, 1}, {1, GGML_VK_TB_GROUP, 1, tb_rows}, 1, true);
+@@ -12702,6 +12702,11 @@ static void ggml_vk_mul_mat_id_tb(ggml_backend_vk_context * ctx, vk_context& sub
+             d_dst,
+             d_map,
+         }, pc, { pc.n_rows, n_groups, 1 });
++    // an op that runs at the same time must not write to these buffers before this one has read them
++    ctx->prealloc_y_need_sync = true;
++    if (grouped) {
++        ctx->prealloc_split_k_need_sync = true;
++    }
+ }
+ 
+ void ggml_vk_ssm_conv(ggml_backend_vk_context * ctx, vk_context& subctx, const struct ggml_cgraph * cgraph, int node_idx) {
+@@ -19176,6 +19181,9 @@ std::string vk_perf_logger::get_node_fusion_name(const ggml_tensor * node, const
+             " (" << node->src[0]->ne[0] << "," << node->src[0]->ne[1] << "," << node->src[0]->ne[2] << "," << node->src[0]->ne[3] << ")";
+         return name.str();
+     }
++    if (ggml_internal_op_id(node) != nullptr) {
++        return fusion_str + ggml_internal_op_id(node) + " m=" + std::to_string(node->ne[0]) + " n=" + std::to_string(ggml_nrows(node));
++    }
+     return fusion_str + ggml_op_name(node->op);
+ }
+ 
+diff --git a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_id_tb.comp b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_id_tb.comp
+index 3316b0a..86b3a15 100644
+--- a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_id_tb.comp
++++ b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_id_tb.comp
+@@ -8,7 +8,9 @@
+ // it, and multiplies it with up to NV vectors at once. Everything but the tile words and the state is
+ // uniform in a subgroup: the matrix, its rate, the tile, the step and the vectors.
+ 
+-#define ROWS 64
++#define ROWS  64
++#define BLOCK 16
++#define AHEAD 2  // words of the matrix that are requested in advance
+ 
+ layout(constant_id = 0) const uint SPLIT = 1; // subgroups that share a row, each takes every SPLIT-th tile
+ layout(constant_id = 1) const uint NV = 1;
+@@ -19,6 +21,7 @@ layout(constant_id = 3) const uint WG_SIZE = 64; // ROWS*SPLIT
+ layout(local_size_x_id = 3, local_size_y = 1, local_size_z = 1) in;
+ 
+ shared float partial[SPLIT*ROWS];
++shared uint  codebook[1024]; // a copy, so that the lookups do not wait for the matrix data that is on its way
+ 
+ layout(binding = 0) readonly buffer Data     { uint  data_a[]; };
+ layout(binding = 1) readonly buffer Y        { uint  data_y[]; }; // see mul_mat_id_tb_rot.comp
+@@ -41,13 +44,14 @@ layout(push_constant) uniform PushConstants {
+     uint map_rows;      // first vector of the grouped map
+ } p;
+ 
+-// written so that Mesa turns them into a single instruction
++// written so that Mesa turns them into a single instruction, s has to be less than 32
+ uint funnel_shift(uint hi, uint lo, uint s) {
+-    return (s & 31) == 0 ? lo : ((hi << (32 - s)) | (lo >> s));
++    return s == 0 ? lo : ((hi << (32 - s)) | (lo >> s));
+ }
+ 
++// for s = 0 this is x whether the shift by 32 gives 0 or x
+ uint rotate_right(uint x, uint s) {
+-    return (s & 31) == 0 ? x : ((x << (32 - s)) | (x >> s));
++    return (x >> s) | (x << (32 - s));
+ }
+ 
+ void main() {
+@@ -62,7 +66,7 @@ void main() {
+     uint a;
+     uint n = 1;
+     uint y_off[NV];
+-    uint d_off[NV];
++    uint d_off0;
+ 
+     if (GROUPED) {
+         if (group >= data_map[0]) {
+@@ -75,16 +79,20 @@ void main() {
+             const uint used  = id & 0xFFFF;
+             const uint token = id >> 16;
+             y_off[v] = token*p.y_stride_token + used*p.y_stride_used;
+-            d_off[v] = token*p.d_stride_token + used*p.d_stride_used;
+         }
+     } else {
+         const uint token = group / p.n_used;
+         const uint used  = group - token*p.n_used;
+         a = data_ids[token*p.ids_stride + used];
+         y_off[0] = token*p.y_stride_token + used*p.y_stride_used;
+-        d_off[0] = token*p.d_stride_token + used*p.d_stride_used;
++        d_off0   = token*p.d_stride_token + used*p.d_stride_used;
+     }
+ 
++    for (uint i = gl_LocalInvocationIndex; i < 1024; i += WG_SIZE) {
++        codebook[i] = data_codebook[i];
++    }
++    barrier();
++
+     const uint rate    = data_index[2*a + 1];
+     const uint n_words = (144*rate + 31) >> 5;
+     const uint lead    = (rate & 1)*16;
+@@ -106,6 +114,10 @@ void main() {
+         uint w2 = data_a[base + 32*(n_words - 2)];
+         uint w1 = data_a[base + 32*(n_words - 1)];
+         uint w0 = data_a[base];
++        uint next[AHEAD]; // the words after w0
++        [[unroll]] for (uint i = 0; i < AHEAD; ++i) {
++            next[i] = data_a[base + 32*(1 + i)];
++        }
+         uint k   = 0;
+         uint end = lead;
+ 
+@@ -116,30 +128,52 @@ void main() {
+                 ++k;
+                 w2 = w1;
+                 w1 = w0;
+-                w0 = data_a[base + 32*k];
++                w0 = next[0];
++                [[unroll]] for (uint i = 0; i + 1 < AHEAD; ++i) {
++                    next[i] = next[i + 1];
++                }
++                next[AHEAD - 1] = data_a[base + 32*min(k + AHEAD, n_words - 1)];
+             }
+             // the 64 bits before end
+             const uint shift = 32*(k + 1) - end;
+             const uint lo = funnel_shift(w1, w0, shift);
+             const uint hi = funnel_shift(w2, w1, shift);
+ 
++            int w[4];
+             [[unroll]] for (uint i = 0; i < 4; ++i) {
+-                uint m = funnel_shift(hi, lo, (3 - i)*rate) & 0xFFFF;
+-                m ^= m >> 8;
+-                m  = (m*0x88B5) & 0xFFFF;
+-                m ^= m >> 7;
+-                m  = (m*0xDB2D) & 0xFFFF;
+-                m ^= m >> 9;
++                // 16-bit arithmetic: the bits above are garbage, and are cut off before they matter
++                uint m = funnel_shift(hi, lo, (3 - i)*rate);
++                m ^= bitfieldExtract(m, 8, 8);
++                m  = (m & 0xFFFF)*0x88B5;
++                m ^= bitfieldExtract(m, 7, 9);
++                m  = (m & 0xFFFF)*0xDB2D;
++                m ^= bitfieldExtract(m, 9, 7);
+ 
+-                const uint c = data_codebook[m & 1023];
++                const uint c = codebook[m & 1023];
+ 
+-                // -c = ~c + 1 in the bytes with their sign bit set, added without a carry into the next byte
++                // -c = ~c + 1 in the bytes with their sign bit set
+                 const uint neg = (bitfieldExtract(m, 10, 4)*0x00204081) & 0x01010101;
+-                const uint inv = rotate_right(c, (m >> 14)*8) ^ (neg*255);
+-                const int  w   = int(((inv & 0x7F7F7F7F) + neg) ^ (inv & 0x80808080));
+-
+-                [[unroll]] for (uint v = 0; v < NV; ++v) {
+-                    isum[v] += dotPacked4x8EXT(w, int(data_y[y_off[v] + 4 + tile*144 + t + i]));
++                const uint inv = rotate_right(c, bitfieldExtract(m, 14, 2)*8) ^ ((neg << 8) - neg);
++
++                if (NV == 1) {
++                    const int y = int(data_y[y_off[0] + 4 + tile*144 + t + i]);
++                    isum[0] += dotPacked4x8EXT(int(inv), y);
++                    isum[0] += dotPacked4x8EXT(int(neg), y);
++                } else {
++                    // add the 1 without a carry into the next byte, then a dot product per vector is enough
++                    w[i] = int(((inv & 0x7F7F7F7F) + neg) ^ (inv & 0x80808080));
++                }
++            }
++            if (NV > 1) {
++                // skip the unused part of a group. This also limits the vectors that are in scalar registers at a time
++                [[unroll]] for (uint b = 0; b < NV; b += BLOCK) {
++                    if (b < n) {
++                        [[unroll]] for (uint v = b; v < b + BLOCK; ++v) {
++                            [[unroll]] for (uint i = 0; i < 4; ++i) {
++                                isum[v] += dotPacked4x8EXT(w[i], int(data_y[y_off[v] + 4 + tile*144 + t + i]));
++                            }
++                        }
++                    }
+                 }
+             }
+         }
+@@ -163,7 +197,12 @@ void main() {
+     const float scale = data_scale[a*p.n_rows + row];
+     [[unroll]] for (uint v = 0; v < NV; ++v) {
+         if (v < n && valid) {
+-            data_d[d_off[v] + row] = sum[v]*scale;
++            uint d_off = d_off0;
++            if (GROUPED) {
++                const uint id = data_map[p.map_rows + group*NV + v];
++                d_off = (id >> 16)*p.d_stride_token + (id & 0xFFFF)*p.d_stride_used;
++            }
++            data_d[d_off + row] = sum[v]*scale;
+         }
+     }
+ }
+diff --git a/tests/test-backend-ops.cpp b/tests/test-backend-ops.cpp
+index a65ac04..96677bd 100644
+--- a/tests/test-backend-ops.cpp
++++ b/tests/test-backend-ops.cpp
+@@ -7096,7 +7096,12 @@ struct test_mul_mat_id_tb : public test_case {
+         std::vector<int32_t> all(n_mats);
+         std::iota(all.begin(), all.end(), 0);
+         for (int64_t i = 0; i < n; ++i) {
++            // some matrices are used far more than others
++            std::sort(all.begin(), all.end());
+             std::shuffle(all.begin(), all.end(), rng);
++            if (n > 100) {
++                std::partial_sort(all.begin(), all.begin() + n_used, all.begin() + std::min(n_mats, 3*n_used));
++            }
+             ggml_backend_tensor_set(ids, all.data(), i*ids->nb[1], n_used*sizeof(int32_t));
+         }
+     }
+@@ -13937,6 +13942,9 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
+         }
+         test_cases.emplace_back(new test_inkling2_unsort({ 128, 256, 300, 58 }, n_tokens));
+     }
++    test_cases.emplace_back(new test_mul_mat_id_tb(128, 8, true,  128, 512, 2304));
++    test_cases.emplace_back(new test_mul_mat_id_tb(128, 8, false, 128, 512, 1152));
++    test_cases.emplace_back(new test_mul_mat_id_tb(1,   1, false, 640, 300, 2304));
+     for (int rate = 4; rate <= 8; ++rate) {
+         test_cases.emplace_back(new test_mul_mat_id_tb(2, 2, true, 64, 1, 576, rate));
+     }

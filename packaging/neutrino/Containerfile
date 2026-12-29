@@ -1,0 +1,14 @@
+# llama.cpp with Neutrino-2's patches, built for one C library: BASE is Debian 13 (Debian 12's
+# shader compiler does not know cooperative matrices) or Alpine (musl).
+ARG BASE
+FROM ${BASE}
+ARG COMMIT
+RUN if command -v apk >/dev/null; then \
+        apk add --no-cache git cmake samurai g++ linux-headers vulkan-headers vulkan-loader-dev shaderc spirv-headers patchelf; \
+    else \
+        apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates git cmake ninja-build g++ libvulkan-dev glslc spirv-headers patchelf; \
+    fi
+COPY patches /patches
+RUN git init -q /src && cd /src && git remote add origin https://github.com/ggml-org/llama.cpp \
+    && git fetch -q --depth 1 origin "$COMMIT" && git checkout -q FETCH_HEAD \
+    && while read -r p; do git apply "/patches/$p" || exit 1; done < /patches/series

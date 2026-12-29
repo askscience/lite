@@ -35,7 +35,7 @@ use lite_ai::models::{Choice, ModelList};
 use lite_ai::ollama::install::{Failure, Installer, Job, Phase, Source};
 use lite_ai::ollama::{self, NoDownload};
 use lite_ai::profiles::{self, ProfileSummary};
-use lite_ai::{context, strata, strata_install};
+use lite_ai::{context, neutrino, strata, strata_install};
 use lite_ai::music::yue2;
 use lite_core::theme::{accent, c, dim, fg};
 
@@ -106,6 +106,8 @@ pub enum Sel {
     MusicWho,
     MusicSaved,
     MusicModel,
+    /// Which model the local model's card is about.
+    LocalModel,
     /// Which of Strata's quantizations.
     StrataModel,
     /// Who draws pictures, with which model, in which size.
@@ -114,7 +116,7 @@ pub enum Sel {
     ImageQuality,
 }
 
-const SELECTS: usize = 14;
+const SELECTS: usize = 15;
 
 /// The model select's last row: type a model by hand.
 const OTHER_MODEL: &str = "\u{1}other";
@@ -136,9 +138,10 @@ pub enum AiHit {
     OllamaCancel,
     OllamaStart,
     OllamaStop,
-    StrataUse,
-    StrataStart,
-    StrataStop,
+    /// The local model's card, for the model it shows.
+    LocalUse,
+    LocalStart,
+    LocalStop,
     /// The local model's card: run models through Ollama instead.
     UseOllama,
     MusicSave,
@@ -155,11 +158,37 @@ pub enum AiHit {
     ImageGet,
     ImageDelete,
     Image(Ctl),
-    StrataGet,
+    LocalGet,
     /// Its download's buttons.
-    StrataJob(Ctl),
+    LocalJob(Ctl),
+    /// Its licence, on its maker's page.
+    LocalLicense,
     /// A row of the open menu.
     Item(usize),
+}
+
+/// The local models with a card.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Local {
+    Qwen,
+    Neutrino,
+}
+
+impl Local {
+    fn name(self) -> &'static str {
+        match self {
+            Local::Qwen => "Qwen4 35B",
+            Local::Neutrino => "Neutrino 2",
+        }
+    }
+
+    /// Of its download.
+    fn family(self) -> &'static str {
+        match self {
+            Local::Qwen => strata_install::FAMILY,
+            Local::Neutrino => neutrino::install::FAMILY,
+        }
+    }
 }
 
 enum Action {
@@ -183,9 +212,9 @@ enum Action {
     OllamaStart,
     OllamaStop,
     /// With this one of its models.
-    StrataUse(String),
-    StrataStart(String),
-    StrataStop,
+    LocalUse(Local, String),
+    LocalStart(Local, String),
+    LocalStop(Local),
     Music(music::Change),
     SongGet(String),
     SongDelete(String),
@@ -218,6 +247,7 @@ pub struct Snap {
     pub ollama: Option<ollama::Status>,
     pub job: Job,
     pub strata: Option<strata::Status>,
+    pub neutrino: Option<neutrino::Status>,
     pub music: music::Seen,
     pub images: images::Seen,
     /// What is being downloaded.
@@ -307,9 +337,10 @@ fn snapshot(lists: Option<bool>, installer: &Installer, unfit: Option<Unfit>) ->
     let choices = all.then(|| lite_ai::models::choices(&cfg));
     let ollama = (cfg.enabled && !cfg.is_openai()).then(|| ollama::status(&cfg.ollama_url, &ollama::Layout::here(), unfit));
     let strata = cfg.enabled.then(|| strata::status(&strata::Ctx::from_env()));
+    let neutrino = cfg.enabled.then(|| neutrino::status(&neutrino::Ctx::from_env()));
     let music = music::Seen::of(&cfg);
     let images = images::Seen::of(&cfg);
-    Snap { cfg, profiles, suggested, models, choices, ollama, job: installer.job(), strata, music, images, jobs: jobs::list() }
+    Snap { cfg, profiles, suggested, models, choices, ollama, job: installer.job(), strata, neutrino, music, images, jobs: jobs::list() }
 }
 
 fn save(f: impl FnOnce(&mut Config)) -> Option<(String, bool)> {
@@ -405,15 +436,23 @@ fn act(a: Action, installer: &Installer) -> (bool, Option<(String, bool)>) {
             ollama::daemon::stop();
             (true, None)
         }
-        Action::StrataUse(model) => {
+        Action::LocalUse(which, model) => {
             let r = lite_ai::config::update(|c| {
-                profiles::save_endpoint_and_apply(c, strata::PROFILE_NAME, &strata::base_url(), &model);
+                let (name, base) = match which {
+                    Local::Qwen => (strata::PROFILE_NAME, strata::base_url()),
+                    Local::Neutrino => (neutrino::PROFILE_NAME, neutrino::base_url()),
+                };
+                profiles::save_endpoint_and_apply(c, name, &base, &model);
             });
             (true, r.err().map(|e| (e.to_string(), true)))
         }
-        Action::StrataStart(model) => {
+        Action::LocalStart(which, model) => {
             let cfg = Config::load();
-            match strata::start(&strata::Ctx::from_env(), cfg.idle_minutes, &model) {
+            let started = match which {
+                Local::Qwen => strata::start(&strata::Ctx::from_env(), cfg.idle_minutes, &model),
+                Local::Neutrino => neutrino::start(&neutrino::Ctx::from_env(), cfg.idle_minutes),
+            };
+            match started {
                 Ok(()) => (false, None),
                 Err(e) => (false, Some((e, true))),
             }
@@ -425,8 +464,11 @@ fn act(a: Action, installer: &Installer) -> (bool, Option<(String, bool)>) {
         Action::ImageDelete(m, q) => (false, images::delete(&m, &q)),
         Action::Download(a) => (false, download::ask(&a).err().map(|e| (e, true))),
         Action::Music(ch) => (false, save(|c| ch.apply(&mut c.music))),
-        Action::StrataStop => {
-            strata::stop(&strata::Ctx::from_env());
+        Action::LocalStop(which) => {
+            match which {
+                Local::Qwen => strata::stop(&strata::Ctx::from_env()),
+                Local::Neutrino => neutrino::stop(&neutrino::Ctx::from_env()),
+            }
             (false, None)
         }
     }
@@ -501,6 +543,8 @@ pub struct Page {
     images_testing: bool,
     /// The one of Strata's models picked before it is in use.
     strata: String,
+    /// The model picked in the local model's card.
+    local: Option<Local>,
 }
 
 impl Default for Page {
@@ -542,6 +586,7 @@ impl Default for Page {
             images_tested: None,
             images_testing: false,
             strata: String::new(),
+            local: None,
         }
     }
 }
@@ -896,15 +941,27 @@ impl Page {
             AiHit::OllamaCancel => self.act(Action::OllamaCancel),
             AiHit::OllamaStart => self.act(Action::OllamaStart),
             AiHit::OllamaStop => self.act(Action::OllamaStop),
-            AiHit::StrataUse | AiHit::StrataStart => {
-                let Some(st) = &s.strata else { return true };
-                let model = self.strata_model(&s.cfg, st).to_string();
-                self.act(if hit == AiHit::StrataUse { Action::StrataUse(model) } else { Action::StrataStart(model) });
+            AiHit::LocalUse | AiHit::LocalStart => {
+                let which = self.local_shown(&s);
+                let model = match (which, &s.strata) {
+                    (Local::Qwen, Some(st)) => self.strata_model(&s.cfg, st).to_string(),
+                    _ => neutrino::MODEL_NAME.to_string(),
+                };
+                self.act(if hit == AiHit::LocalUse { Action::LocalUse(which, model) } else { Action::LocalStart(which, model) });
             }
-            AiHit::StrataStop => self.act(Action::StrataStop),
-            AiHit::StrataGet => self.act(Action::Download(jobs::Ask::Add(Box::new(strata_install::job())))),
-            AiHit::StrataJob(ctl) => {
-                if let Some(j) = jobs::of(&s.jobs, strata_install::FAMILY) {
+            AiHit::LocalStop => self.act(Action::LocalStop(self.local_shown(&s))),
+            AiHit::LocalGet => {
+                let job = match self.local_shown(&s) {
+                    Local::Qwen => strata_install::job(),
+                    Local::Neutrino => neutrino::install::job(),
+                };
+                self.act(Action::Download(jobs::Ask::Add(Box::new(job))));
+            }
+            AiHit::LocalLicense => {
+                crate::tailscale::open_url(neutrino::LICENSE_URL);
+            }
+            AiHit::LocalJob(ctl) => {
+                if let Some(j) = jobs::of(&s.jobs, self.local_shown(&s).family()) {
                     self.act(Action::Download(ctl.ask(j)));
                 }
             }
@@ -983,6 +1040,12 @@ impl Page {
             }
             Sel::ImageWho | Sel::ImageModel | Sel::ImageQuality => images::options(sel, cfg, &mut values, &mut labels),
             Sel::MusicWho | Sel::MusicSaved | Sel::MusicModel => music::options(sel, cfg, &mut values, &mut labels),
+            Sel::LocalModel => {
+                for m in locals(s) {
+                    values.push(m.name().to_string());
+                    labels.push(m.name().to_string());
+                }
+            }
             Sel::StrataModel => {
                 for v in s.strata.iter().flat_map(|st| &st.variants) {
                     values.push(v.name.clone());
@@ -1011,6 +1074,7 @@ impl Page {
             Sel::Provider => provider_value(cfg),
             Sel::OpenAiModel => if self.typed_model { OTHER_MODEL.to_string() } else { cfg.openai_model.clone() },
             Sel::OllamaModel => cfg.ollama_model.clone(),
+            Sel::LocalModel => self.local_shown(s).name().to_string(),
             Sel::StrataModel => s.strata.as_ref().map_or("", |st| self.strata_model(cfg, st)).to_string(),
             Sel::Idle | Sel::StrataIdle => cfg.idle_minutes.to_string(),
         };
@@ -1059,12 +1123,13 @@ impl Page {
                 self.act(Action::OpenAi { base, key, model: v });
             }
             Sel::OllamaModel => self.act(Action::OllamaModel(v)),
+            Sel::LocalModel => self.local = [Local::Qwen, Local::Neutrino].into_iter().find(|m| m.name() == v),
             Sel::StrataModel => {
                 // The one in use changes at once, else it waits for "Use it" or "Start".
                 let used = self.snap.as_ref().is_some_and(|s| s.strata.as_ref().is_some_and(|st| strata_used(&s.cfg, st)));
                 self.strata.clone_from(&v);
                 if used {
-                    self.act(Action::StrataUse(v));
+                    self.act(Action::LocalUse(Local::Qwen, v));
                 }
             }
             Sel::ImageWho | Sel::ImageModel | Sel::ImageQuality => self.act(Action::Images(images::Change::pick(sel, v))),
@@ -1300,9 +1365,9 @@ impl Page {
 
         // The local model, where the hardware can run it.
         // Local engines only where the hardware class offers them.
-        if let Some(st) = s.strata.as_ref().filter(|st| st.relevant() && self.tier == Tier::Gpu) {
+        if self.tier == Tier::Gpu && !locals(&s).is_empty() {
             marks.push(("settings.assistant.local.title", y, 60.0));
-            y = self.strata_card(cv, text, ox, ow, y, cfg, st, jobs::of(&s.jobs, strata_install::FAMILY), hover, hits) + GROUP_GAP;
+            y = self.local_card(cv, text, (ox, y, ow), &s, hover, hits) + GROUP_GAP;
         }
         cols.next(1, y);
         let (ox, ow, mut y) = cols.at(0);
@@ -1531,51 +1596,92 @@ impl Page {
         self.card(cv, text, (x, y, w), "ui/download", st.answering, title, &lines, bar, &buttons, None, hover, hits)
     }
 
-    /// The local model's card (LiteAura's `localModel.js`).
-    #[allow(clippy::too_many_arguments)]
-    fn strata_card(&mut self, cv: &mut Canvas, text: &mut Text, x: f32, w: f32, y: f32, cfg: &Config, st: &strata::Status, job: Option<&jobs::Job>, hover: &dyn Fn(AiHit) -> f32, hits: &mut Vec<(R, AiHit)>) -> f32 {
+    /// The local model the card is about: the one picked, in use, being downloaded, there, one
+    /// that can be, or the first.
+    fn local_shown(&self, s: &Snap) -> Local {
+        let all = locals(s);
+        let used = |m: &Local| match m {
+            Local::Qwen => s.strata.as_ref().is_some_and(|st| strata_used(&s.cfg, st)),
+            Local::Neutrino => neutrino_used(&s.cfg),
+        };
+        let there = |m: &Local| match m {
+            Local::Qwen => s.strata.as_ref().is_some_and(strata::Status::ready),
+            Local::Neutrino => s.neutrino.as_ref().is_some_and(neutrino::Status::ready),
+        };
+        let fits = |m: &Local| match m {
+            Local::Qwen => s.strata.as_ref().is_some_and(|st| st.hardware.problems.is_empty()),
+            Local::Neutrino => s.neutrino.as_ref().is_some_and(|st| st.hardware.problems.is_empty()),
+        };
+        let find = |f: &dyn Fn(&Local) -> bool| all.iter().copied().find(|m| f(m));
+        self.local
+            .filter(|m| all.contains(m))
+            .or_else(|| find(&used))
+            .or_else(|| find(&|m| jobs::of(&s.jobs, m.family()).is_some()))
+            .or_else(|| find(&there))
+            .or_else(|| find(&fits))
+            .or(all.first().copied())
+            .unwrap_or(Local::Qwen)
+    }
+
+    /// The local model's card (LiteAura's `localModel.js`), for Qwen4 or Neutrino.
+    fn local_card(&mut self, cv: &mut Canvas, text: &mut Text, (x, y, w): R3, s: &Snap, hover: &dyn Fn(AiHit) -> f32, hits: &mut Vec<(R, AiHit)>) -> f32 {
         let l = |k: &str| i18n::tn("settings.assistant.local", k);
-        let mut lines: Vec<(String, bool)> = vec![(strata::head_line(&st.hardware), false)];
+        let cfg = &s.cfg;
+        let which = self.local_shown(s);
+        let job = jobs::of(&s.jobs, which.family());
+        let (hw, head, ready, server, used, offered, bytes, engine) = match (which, &s.strata, &s.neutrino) {
+            (Local::Qwen, Some(st), _) => (&st.hardware, strata::head_line(&st.hardware), st.ready(), st.server, strata_used(cfg, st), st.portable, strata_install::DOWNLOAD, "Strata"),
+            (Local::Neutrino, _, Some(st)) => (&st.hardware, st.head_line(), st.ready(), st.server, neutrino_used(cfg), neutrino::install::offered(), neutrino::install::DOWNLOAD, "Neutrino"),
+            _ => return y,
+        };
+        let mut lines: Vec<(String, bool)> = vec![(head, false)];
         let mut buttons: Vec<(AiHit, &'static str, IconFn, ButtonKind)> = Vec::new();
-        let ready = st.ready();
         if !ready {
-            if st.hardware.problems.is_empty() {
-                lines.extend(st.hardware.warnings.iter().map(|w| (w.clone(), false)));
-                if st.portable {
-                    lines.push((i18n::tf("settings.assistant.local.about", &[("gb", &(strata_install::DOWNLOAD / 1_000_000_000).to_string())]), false));
+            if hw.problems.is_empty() {
+                lines.extend(hw.warnings.iter().map(|w| (w.clone(), false)));
+                if offered {
+                    lines.push((i18n::tf("settings.assistant.local.about", &[("gb", &(bytes / 1_000_000_000).to_string())]), false));
                     if job.is_none() {
-                        buttons.push((AiHit::StrataGet, l("install"), icons::download, ButtonKind::Secondary));
+                        buttons.push((AiHit::LocalGet, l("install"), icons::download, ButtonKind::Secondary));
                     }
                 } else {
-                    lines.push((i18n::tf("lite.settings.download.noEngine", &[("name", "Strata")]), false));
+                    lines.push((i18n::tf("lite.settings.download.noEngine", &[("name", engine)]), false));
                 }
                 // What runs on this computer today: Ollama.
-                if !st.portable && cfg.is_openai() && presets::ollama_offered(self.tier, false) {
+                if !offered && cfg.is_openai() && presets::ollama_offered(self.tier, false) {
                     buttons.push((AiHit::UseOllama, i18n::t("lite.settings.ai.useOllama"), icons::check, ButtonKind::Secondary));
                 }
             } else {
-                lines.extend(st.hardware.problems.iter().map(|p| (p.clone(), true)));
+                lines.extend(hw.problems.iter().map(|p| (p.clone(), true)));
             }
         } else {
-            let state = match st.server {
+            let state = match server {
                 "loaded" => l("loaded"),
-                "unloaded" => l("unloaded"),
+                "unloaded" | "loading" | "asleep" => l("unloaded"),
                 _ => l("stopped"),
             };
             lines.push((state.into(), false));
-            if !strata_used(cfg, st) {
-                buttons.push((AiHit::StrataUse, l("use"), icons::check, ButtonKind::Secondary));
+            if !used {
+                buttons.push((AiHit::LocalUse, l("use"), icons::check, ButtonKind::Secondary));
             }
-            if st.server == "stopped" {
-                buttons.push((AiHit::StrataStart, l("start"), icons::power, ButtonKind::Ghost));
+            if server == "stopped" {
+                buttons.push((AiHit::LocalStart, l("start"), icons::power, ButtonKind::Ghost));
             } else {
-                buttons.push((AiHit::StrataStop, l("stop"), icons::stop, ButtonKind::Ghost));
+                buttons.push((AiHit::LocalStop, l("stop"), icons::stop, ButtonKind::Ghost));
             }
         }
-        // Under the card's text: the quantization when there are several, and
-        // the idle time (one for every local model).
+        if which == Local::Neutrino {
+            // Its licence asks for the first; who downloads it accepts the rest.
+            lines.push((format!("{}. {}", neutrino::CREDIT, i18n::t("lite.settings.ai.neutrinoLicense")), false));
+            buttons.push((AiHit::LocalLicense, i18n::t("lite.settings.ai.license"), icons::chevron_right, ButtonKind::Ghost));
+        }
+        // Under the card's text: which model when there are two, the quantization when there
+        // are several, and the idle time (one for every local model).
         let mut rows = Vec::new();
-        if ready && st.variants.len() > 1 {
+        if locals(s).len() > 1 {
+            rows.push((i18n::t("settings.assistant.model"), Sel::LocalModel, which.name().to_string()));
+        }
+        if let Some(st) = s.strata.as_ref().filter(|st| ready && which == Local::Qwen && st.variants.len() > 1) {
             let quant = st.variants.iter().find(|v| v.name == self.strata_model(cfg, st)).map_or("", |v| v.quant.as_str());
             rows.push((i18n::t("lite.settings.ai.quality"), Sel::StrataModel, quant.to_string()));
         }
@@ -1583,21 +1689,24 @@ impl Page {
             rows.push((l("idle"), Sel::StrataIdle, idle_label(cfg.idle_minutes)));
         }
         let step = CONTROL_H + 8.0;
-        let extra = if ready { rows.len() as f32 * step + PAD - 4.0 } else { 0.0 };
-        let mut y = self.card(cv, text, (x, y, w), "ui/brain", ready && st.server != "stopped", l("title"), &lines, None, &buttons, Some(extra), hover, hits);
-        if !ready {
-            return job.map_or(y, |j| download::row(cv, text, x, y + 8.0, w, j, AiHit::StrataJob, hover, hits));
-        }
+        let extra = if rows.is_empty() { 0.0 } else { rows.len() as f32 * step + PAD - 4.0 };
+        let mut y = self.card(cv, text, (x, y, w), "ui/brain", ready && server != "stopped", l("title"), &lines, None, &buttons, Some(extra), hover, hits);
         let tx = x + CARD_LEAD;
         let lw = rows.iter().map(|r| text.width(r.0, TEXT, Weight::Regular)).fold(0.0, f32::max).min(w - CARD_LEAD - 12.0 - 110.0);
         let sx = tx + lw + 12.0;
-        for (name, sel, value) in rows {
+        for (name, sel, value) in &rows {
             y += 8.0;
             text.draw_fit(cv, name, tx, y + CONTROL_H / 2.0 + TEXT * 0.36, TEXT, Weight::Regular, c("panel.label"), lw + 1.0);
-            self.select(cv, text, (sx, y, 140.0f32.min(x + w - 8.0 - sx), CONTROL_H), sel, &value, hover, hits);
+            self.select(cv, text, (sx, y, 140.0f32.min(x + w - 8.0 - sx), CONTROL_H), *sel, value, hover, hits);
             y += CONTROL_H;
         }
-        y + PAD - 4.0
+        if !rows.is_empty() {
+            y += PAD - 4.0;
+        }
+        match job.filter(|_| !ready) {
+            Some(j) => download::row(cv, text, x, y + 8.0, w, j, AiHit::LocalJob, hover, hits),
+            None => y,
+        }
     }
 
     /// The one of Strata's models that is in use, or picked, or the first.
@@ -1660,6 +1769,22 @@ impl Page {
         }
         y + h
     }
+}
+
+/// The local models this computer can matter for, or has.
+fn locals(s: &Snap) -> Vec<Local> {
+    let mut v = Vec::new();
+    if s.strata.as_ref().is_some_and(strata::Status::relevant) {
+        v.push(Local::Qwen);
+    }
+    if s.neutrino.as_ref().is_some_and(neutrino::Status::relevant) {
+        v.push(Local::Neutrino);
+    }
+    v
+}
+
+fn neutrino_used(cfg: &Config) -> bool {
+    cfg.is_openai() && lite_ai::config::trim_base(&cfg.openai_base_url) == neutrino::base_url()
 }
 
 /// The chat answers through Strata.
@@ -1729,7 +1854,7 @@ mod tests {
         }
         for k in [
             "lite.settings.ai.downloadSize", "lite.settings.ai.noGlibc", "lite.settings.ai.noArch", "lite.settings.ai.unfitSlow", "lite.settings.ai.unfitRam",
-            "lite.settings.ai.quality", "lite.settings.download.noEngine", "lite.settings.music.nonCommercial", "settings.music.hint", "settings.music.modelReady",
+            "lite.settings.ai.quality", "lite.settings.ai.license", "lite.settings.ai.neutrinoLicense", "lite.settings.download.noEngine", "lite.settings.music.nonCommercial", "settings.music.hint", "settings.music.modelReady",
             "settings.music.quality.q4", "settings.music.quality.q8", "common.downloadStartFailed", "lite.settings.ai.unpacking", "settings.models.delete", "settings.models.deleteAsk", "settings.models.deleted",
             "settings.models.deleteFailed", "chat.thinking", "common.downloadFailed", "settings.section.assistant", "settings.section.assistant.desc",
             "lite.settings.images.who", "lite.settings.images.hint", "lite.settings.images.sent", "lite.settings.images.time", "lite.settings.images.change",
@@ -1807,6 +1932,29 @@ mod tests {
         let cfg = &mut p.snap.as_mut().unwrap().cfg;
         profiles::save_endpoint_and_apply(cfg, strata::PROFILE_NAME, &strata::base_url(), "q2");
         assert_eq!(p.options(Sel::StrataModel).2, Some(2));
+    }
+
+    #[test]
+    fn the_local_model_is_a_choice() {
+        let hardware = strata::Hardware { ram: 32 << 30, ..Default::default() };
+        let n = neutrino::Status { hardware, card: Some(("Radeon".into(), 8_573_157_376)), engine: false, model: false, server: "stopped" };
+        let none = strata::Ctx { engines: Vec::new(), python: "/none".into(), data: "/none".into(), models: Vec::new(), sys_root: "/none".into(), shard2_size: 0, trunk_size: 0 };
+        let mut q = strata::Status { package: true, ..strata::status(&none) };
+        q.hardware.problems.clear();
+        // A card Strata cannot use: Neutrino alone.
+        let mut p = Page { snap: Some(Snap { strata: Some(strata::status(&none)), neutrino: Some(n), ..Snap::default() }), ..Page::default() };
+        assert_eq!((p.options(Sel::LocalModel).1, p.options(Sel::LocalModel).2), (vec!["Neutrino 2".to_string()], Some(0)));
+        p.snap.as_mut().unwrap().strata = Some(q);
+        assert_eq!((p.options(Sel::LocalModel).1.len(), p.options(Sel::LocalModel).2), (2, Some(0)));
+        // No room for the first: the other is shown.
+        p.snap.as_mut().unwrap().strata.as_mut().unwrap().hardware.problems.push("full".into());
+        assert_eq!(p.options(Sel::LocalModel).2, Some(1));
+        p.snap.as_mut().unwrap().strata.as_mut().unwrap().hardware.problems.clear();
+        // The one in use is shown, then the one picked.
+        profiles::save_endpoint_and_apply(&mut p.snap.as_mut().unwrap().cfg, neutrino::PROFILE_NAME, &neutrino::base_url(), neutrino::MODEL_NAME);
+        assert_eq!(p.options(Sel::LocalModel).2, Some(1));
+        p.local = Some(Local::Qwen);
+        assert_eq!(p.options(Sel::LocalModel).2, Some(0));
     }
 
     #[test]

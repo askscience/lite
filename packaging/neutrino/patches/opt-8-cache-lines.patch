@@ -1,0 +1,233 @@
+diff --git a/ggml/src/ggml-vulkan/ggml-vulkan.cpp b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
+index 7766fcb..67bb0ed 100644
+--- a/ggml/src/ggml-vulkan/ggml-vulkan.cpp
++++ b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
+@@ -4560,7 +4560,7 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
+         const bool     tb_can_split = device->subgroup_require_full_support && device->subgroup_size <= 64;
+         const uint32_t tb_rows      = 64;
+         for (uint32_t i = 0; i < 3; ++i) {
+-            ggml_vk_create_pipeline(device, device->pipeline_mul_mat_id_tb_rot[i], "mul_mat_id_tb_rot", mul_mat_id_tb_rot_len, mul_mat_id_tb_rot_data, "main", 4, sizeof(vk_op_mul_mat_id_tb_rot_push_constants), {1, 1, 1}, {576u << i}, 1, true);
++            ggml_vk_create_pipeline(device, device->pipeline_mul_mat_id_tb_rot[i], "mul_mat_id_tb_rot", mul_mat_id_tb_rot_len, mul_mat_id_tb_rot_data, "main", 4, sizeof(vk_op_mul_mat_id_tb_rot_push_constants), {1, 1, 1}, {576u << i, 9, 576, 16}, 1, true);
+ 
+             const uint32_t split = tb_can_split ? 1u << i : 1;
+             ggml_vk_create_pipeline(device, device->pipeline_mul_mat_id_tb[i], "mul_mat_id_tb", mul_mat_id_tb_len, mul_mat_id_tb_data, "main", 8, sizeof(vk_op_mul_mat_id_tb_push_constants), {tb_rows, 1, 1}, {split, 1, 0, split*tb_rows}, 1, true, split > 1, split > 1 ? device->subgroup_size : 0);
+@@ -12641,8 +12641,8 @@ static void ggml_vk_mul_mat_id_tb(ggml_backend_vk_context * ctx, vk_context& sub
+     const uint32_t n_b     = (uint32_t) b->ne[1];
+     const uint32_t n_tiles = n_cols/576;
+ 
+-    // a rotated vector: the scale of each tile, then the int8 values
+-    const uint32_t y_stride = 4 + n_cols/4;
++    // a rotated vector: a cache line with the scale of each tile, then the int8 values
++    const uint32_t y_stride = 16 + n_cols/4;
+     const size_t   y_size   = sizeof(uint32_t)*y_stride*n_b*n_tokens;
+ 
+     vk_op_mul_mat_id_tb_push_constants pc = {
+diff --git a/ggml/src/ggml-vulkan/vulkan-shaders/inkling2_nf.comp b/ggml/src/ggml-vulkan/vulkan-shaders/inkling2_nf.comp
+index 6038afc..0cc1696 100644
+--- a/ggml/src/ggml-vulkan/vulkan-shaders/inkling2_nf.comp
++++ b/ggml/src/ggml-vulkan/vulkan-shaders/inkling2_nf.comp
+@@ -8,7 +8,9 @@
+ // The codes index a table of int8 values, a group of columns has a scale per row. See ggml-cpu/ops.cpp for the layout.
+ // An invocation takes a row, or part of it, and multiplies it with up to NV vectors at once.
+ 
+-#define ROWS 64
++#define ROWS  64
++#define STEP  64 // codes at a time
++#define BLOCK 4 // vectors that are in scalar registers at a time
+ 
+ layout(constant_id = 0) const uint BITS    = 4;
+ layout(constant_id = 1) const uint GROUP   = 128; // columns with the same scale
+@@ -35,7 +37,10 @@ layout(push_constant) uniform PushConstants {
+ const uint TABLE    = BITS == 3 ? 0 : BITS == 4 ? 64 : 320; // the values of all pairs of codes
+ const uint N_WORDS  = 16 + GROUP*BITS;  // of a group in 32 rows
+ 
++const uint TABLE_SIZE = 1u << (2*BITS);
++
+ shared float partial[SPLIT*ROWS];
++shared uint  table[TABLE_SIZE]; // a copy, local memory is faster
+ 
+ void main() {
+     // needs full subgroups of at most ROWS invocations if SPLIT > 1
+@@ -57,6 +62,11 @@ void main() {
+         sum[v]   = 0.0;
+     }
+ 
++    for (uint i = gl_LocalInvocationIndex; i < TABLE_SIZE; i += WG_SIZE) {
++        table[i] = data_table[TABLE + i];
++    }
++    barrier();
++
+     for (uint g = part; g < p.n_groups; g += SPLIT) {
+         const uint  off   = base + g*N_WORDS;
+         const float scale = unpackHalf2x16(data_a[off + lane/2])[lane & 1];
+@@ -66,27 +76,34 @@ void main() {
+             isum[v] = 0;
+         }
+         // 32 codes take BITS words
+-        for (uint u = 0; u < GROUP/32; ++u) {
+-            uint w[BITS + 1];
+-            [[unroll]] for (uint j = 0; j < BITS; ++j) {
+-                w[j] = data_a[off + 16 + (u*BITS + j)*32 + lane];
++        for (uint u = 0; u < GROUP/STEP; ++u) {
++            uint w[STEP/32*BITS + 1];
++            [[unroll]] for (uint j = 0; j < STEP/32*BITS; ++j) {
++                w[j] = data_a[off + 16 + (u*(STEP/32*BITS) + j)*32 + lane];
+             }
+-            w[BITS] = 0;
++            w[STEP/32*BITS] = 0;
+ 
+-            [[unroll]] for (uint i = 0; i < 8; ++i) {
++            int c[STEP/4];
++            [[unroll]] for (uint i = 0; i < STEP/4; ++i) {
+                 uint pair[2];
+                 [[unroll]] for (uint j = 0; j < 2; ++j) {
+                     const uint pos = (2*i + j)*2*BITS;
+                     const uint s   = pos%32;
+-                    uint code = w[pos/32] >> s;
+                     if (s + 2*BITS > 32) {
+-                        code |= w[pos/32 + 1] << (32 - s);
++                        pair[j] = table[((w[pos/32 + 1] << (32 - s)) | (w[pos/32] >> s)) & (TABLE_SIZE - 1)];
++                    } else {
++                        pair[j] = table[bitfieldExtract(w[pos/32], int(s), int(2*BITS))];
+                     }
+-                    pair[j] = data_table[TABLE + (code & ((1u << (2*BITS)) - 1))];
+                 }
+-                const int c = int(pair[0] | (pair[1] << 16));
+-                [[unroll]] for (uint v = 0; v < NV; ++v) {
+-                    isum[v] += dotPacked4x8EXT(c, int(data_y[y_off[v] + y_scales + (g*GROUP + u*32)/4 + i]));
++                c[i] = int(pair[0] | (pair[1] << 16));
++            }
++            [[unroll]] for (uint b = 0; b < NV; b += BLOCK) {
++                if (NV == 1 || gl_WorkGroupID.x*NV + b < p.n_vecs) {
++                    [[unroll]] for (uint v = b; v < min(b + BLOCK, NV); ++v) {
++                        [[unroll]] for (uint i = 0; i < STEP/4; ++i) {
++                            isum[v] += dotPacked4x8EXT(c[i], int(data_y[y_off[v] + y_scales + (g*GROUP + u*STEP)/4 + i]));
++                        }
++                    }
+                 }
+             }
+         }
+diff --git a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_id_tb.comp b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_id_tb.comp
+index 86b3a15..1f14a33 100644
+--- a/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_id_tb.comp
++++ b/ggml/src/ggml-vulkan/vulkan-shaders/mul_mat_id_tb.comp
+@@ -9,7 +9,8 @@
+ // uniform in a subgroup: the matrix, its rate, the tile, the step and the vectors.
+ 
+ #define ROWS  64
+-#define BLOCK 16
++#define BLOCK 8  // vectors that are in scalar registers at a time
++#define HEAD  16 // words for the scales of the tiles
+ #define AHEAD 2  // words of the matrix that are requested in advance
+ 
+ layout(constant_id = 0) const uint SPLIT = 1; // subgroups that share a row, each takes every SPLIT-th tile
+@@ -18,6 +19,8 @@ layout(constant_id = 2) const bool GROUPED = false; // vectors grouped by matrix
+ 
+ layout(constant_id = 3) const uint WG_SIZE = 64; // ROWS*SPLIT
+ 
++const uint STEPS = NV > 1 ? 16 : 4; // of the decoder between the dot products: 16 take a cache line of each vector
++
+ layout(local_size_x_id = 3, local_size_y = 1, local_size_z = 1) in;
+ 
+ shared float partial[SPLIT*ROWS];
+@@ -121,47 +124,49 @@ void main() {
+         uint k   = 0;
+         uint end = lead;
+ 
+-        // 4 steps take at most 32 bits, so at most one new word
+-        for (uint t = 0; t < 144; t += 4) {
+-            end += 4*rate;
+-            if (end > 32*(k + 1)) {
+-                ++k;
+-                w2 = w1;
+-                w1 = w0;
+-                w0 = next[0];
+-                [[unroll]] for (uint i = 0; i + 1 < AHEAD; ++i) {
+-                    next[i] = next[i + 1];
++        for (uint t = 0; t < 144; t += STEPS) {
++            int w[STEPS];
++            [[unroll]] for (uint u = 0; u < STEPS; u += 4) {
++                // 4 steps take at most 32 bits, so at most one new word
++                end += 4*rate;
++                if (end > 32*(k + 1)) {
++                    ++k;
++                    w2 = w1;
++                    w1 = w0;
++                    w0 = next[0];
++                    [[unroll]] for (uint i = 0; i + 1 < AHEAD; ++i) {
++                        next[i] = next[i + 1];
++                    }
++                    next[AHEAD - 1] = data_a[base + 32*min(k + AHEAD, n_words - 1)];
+                 }
+-                next[AHEAD - 1] = data_a[base + 32*min(k + AHEAD, n_words - 1)];
+-            }
+-            // the 64 bits before end
+-            const uint shift = 32*(k + 1) - end;
+-            const uint lo = funnel_shift(w1, w0, shift);
+-            const uint hi = funnel_shift(w2, w1, shift);
+-
+-            int w[4];
+-            [[unroll]] for (uint i = 0; i < 4; ++i) {
+-                // 16-bit arithmetic: the bits above are garbage, and are cut off before they matter
+-                uint m = funnel_shift(hi, lo, (3 - i)*rate);
+-                m ^= bitfieldExtract(m, 8, 8);
+-                m  = (m & 0xFFFF)*0x88B5;
+-                m ^= bitfieldExtract(m, 7, 9);
+-                m  = (m & 0xFFFF)*0xDB2D;
+-                m ^= bitfieldExtract(m, 9, 7);
+-
+-                const uint c = codebook[m & 1023];
+-
+-                // -c = ~c + 1 in the bytes with their sign bit set
+-                const uint neg = (bitfieldExtract(m, 10, 4)*0x00204081) & 0x01010101;
+-                const uint inv = rotate_right(c, bitfieldExtract(m, 14, 2)*8) ^ ((neg << 8) - neg);
+-
+-                if (NV == 1) {
+-                    const int y = int(data_y[y_off[0] + 4 + tile*144 + t + i]);
+-                    isum[0] += dotPacked4x8EXT(int(inv), y);
+-                    isum[0] += dotPacked4x8EXT(int(neg), y);
+-                } else {
+-                    // add the 1 without a carry into the next byte, then a dot product per vector is enough
+-                    w[i] = int(((inv & 0x7F7F7F7F) + neg) ^ (inv & 0x80808080));
++                // the 64 bits before end
++                const uint shift = 32*(k + 1) - end;
++                const uint lo = funnel_shift(w1, w0, shift);
++                const uint hi = funnel_shift(w2, w1, shift);
++
++                [[unroll]] for (uint i = 0; i < 4; ++i) {
++                    // 16-bit arithmetic: the bits above are garbage, and are cut off before they matter
++                    uint m = funnel_shift(hi, lo, (3 - i)*rate);
++                    m ^= bitfieldExtract(m, 8, 8);
++                    m  = (m & 0xFFFF)*0x88B5;
++                    m ^= bitfieldExtract(m, 7, 9);
++                    m  = (m & 0xFFFF)*0xDB2D;
++                    m ^= bitfieldExtract(m, 9, 7);
++
++                    const uint c = codebook[m & 1023];
++
++                    // -c = ~c + 1 in the bytes with their sign bit set
++                    const uint neg = (bitfieldExtract(m, 10, 4)*0x00204081) & 0x01010101;
++                    const uint inv = rotate_right(c, bitfieldExtract(m, 14, 2)*8) ^ ((neg << 8) - neg);
++
++                    if (NV == 1) {
++                        const int y = int(data_y[y_off[0] + HEAD + tile*144 + t + u + i]);
++                        isum[0] += dotPacked4x8EXT(int(inv), y);
++                        isum[0] += dotPacked4x8EXT(int(neg), y);
++                    } else {
++                        // add the 1 without a carry into the next byte, then a dot product per vector is enough
++                        w[u + i] = int(((inv & 0x7F7F7F7F) + neg) ^ (inv & 0x80808080));
++                    }
+                 }
+             }
+             if (NV > 1) {
+@@ -169,8 +174,8 @@ void main() {
+                 [[unroll]] for (uint b = 0; b < NV; b += BLOCK) {
+                     if (b < n) {
+                         [[unroll]] for (uint v = b; v < b + BLOCK; ++v) {
+-                            [[unroll]] for (uint i = 0; i < 4; ++i) {
+-                                isum[v] += dotPacked4x8EXT(w[i], int(data_y[y_off[v] + 4 + tile*144 + t + i]));
++                            [[unroll]] for (uint i = 0; i < STEPS; ++i) {
++                                isum[v] += dotPacked4x8EXT(w[i], int(data_y[y_off[v] + HEAD + tile*144 + t + i]));
+                             }
+                         }
+                     }
