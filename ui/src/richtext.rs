@@ -69,7 +69,8 @@ impl Style {
             2 => 1.35,
             3 => 1.15,
             4..=6 => 1.0,
-            _ if self.mono => 0.88,
+            // As blocks of code are measured in `layout_with`.
+            _ if self.mono => 0.84,
             _ if self.dim => 0.85,
             _ => 1.0,
         };
@@ -1145,6 +1146,14 @@ mod tests {
         assert_eq!((boxes[2].1 .2, boxes[2].1 .3), (320.0, 180.0));
         let (i, r) = boxes[1];
         assert_eq!(hit(&lay, r.0 + 5.0, r.1 + 5.0), Some(Hit::Image(i)));
+    }
+
+    #[test]
+    fn code_is_measured_as_it_is_painted() {
+        let lay = layout(&doc_of(vec![Block::Code { text: "x".repeat(200), quote: 0 }]), 17.0, 300.0, &Fixed);
+        for f in lay.lines.iter().flat_map(|l| &l.frags) {
+            assert!(f.x + Fixed.width(&f.text, f.size(17.0), Weight::Mono) <= 300.0);
+        }
     }
 
     #[test]
