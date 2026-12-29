@@ -23,6 +23,8 @@ class Chat(private val link: Link) {
     var step = ""; private set
     val text = StringBuilder()
     var queued = listOf<String>(); private set
+    /** Whether the last answer was heard to its end. */
+    var whole = true; private set
     /** Why the last question did nothing. */
     var no: Int? = null
     val files = ArrayList<File>()
@@ -116,6 +118,7 @@ class Chat(private val link: Link) {
             }
             "live" -> {
                 on = v.getBoolean("on")
+                whole = !on
                 step = v.s("step")
                 if (v.getBoolean("reset")) text.clear()
                 text.append(v.s("add"))

@@ -23,7 +23,6 @@
     <string name="forget">Dimentica questo computer</string>
     <string name="forgetSure">I due andranno collegati di nuovo.</string>
     <string name="forgetYes">Dimentica</string>
-    <string name="files">Ultimi file</string>
     <string name="fromPc">Dal computer</string>
     <string name="fromPhone">Dal telefono</string>
     <string name="sendingNow">Invio, %1$s di %2$s</string>
@@ -69,13 +68,7 @@
     <string name="whyOff">Sul computer l\'assistente non è in funzione</string>
     <string name="sendIt">Invia</string>
     <string name="notes">Note</string>
-    <string name="noNotes">Tocca per scrivere la prima</string>
     <string name="settings">Impostazioni</string>
-    <string name="morning">Buongiorno</string>
-    <string name="afternoon">Buon pomeriggio</string>
-    <string name="evening">Buonasera</string>
-    <string name="noFiles">Qui trovi quello che invii e ricevi</string>
-    <string name="moreNotes">Note recenti</string>
     <string name="toComputer">Dal telefono al computer</string>
     <string name="toPhone">Dal computer al telefono</string>
     <string name="safety">Sicurezza</string>
@@ -94,11 +87,11 @@
     <string name="found">Trovato</string>
     <string name="phone">Telefono</string>
     <string name="tasks">Da fare</string>
-    <string name="noTasks">Niente da fare.</string>
     <string name="calendar">Calendario</string>
-    <string name="freeToday">Oggi libero</string>
-    <string name="favorites">Preferiti</string>
     <string name="contacts">Contatti</string>
-    <string name="noContacts">Ancora nessun contatto.</string>
     <string name="sharedClip">Appunti condivisi</string>
+    <string name="chat">Chat</string>
+    <string name="speak">Parla</string>
+    <string name="noVoice">Il riconoscimento vocale non è disponibile su questo telefono</string>
+    <string name="gets">Lo prendo dal computer</string>
 </resources>

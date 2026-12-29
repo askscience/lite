@@ -145,6 +145,10 @@ pub struct Watch {
     fd: OwnedFd,
 }
 
+/// Links, IPv4 and IPv6 addresses, IPv4 routes: RTMGRP_LINK, _IPV4_IFADDR, _IPV6_IFADDR and
+/// _IPV4_ROUTE of rtnetlink.h, which libc does not name on Android.
+const GROUPS: u32 = 0x1 | 0x10 | 0x100 | 0x40;
+
 impl Watch {
     pub fn open() -> io::Result<Watch> {
         // SAFETY: plain socket calls; the fd is owned right after.
@@ -156,7 +160,7 @@ impl Watch {
             let fd = OwnedFd::from_raw_fd(raw);
             let mut addr: libc::sockaddr_nl = std::mem::zeroed();
             addr.nl_family = libc::AF_NETLINK as u16;
-            addr.nl_groups = (libc::RTMGRP_LINK | libc::RTMGRP_IPV4_IFADDR | libc::RTMGRP_IPV6_IFADDR | libc::RTMGRP_IPV4_ROUTE) as u32;
+            addr.nl_groups = GROUPS;
             let r = libc::bind(fd.as_raw_fd(), &addr as *const _ as *const libc::sockaddr, std::mem::size_of::<libc::sockaddr_nl>() as u32);
             if r < 0 {
                 return Err(io::Error::last_os_error());

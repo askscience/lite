@@ -23,7 +23,6 @@
     <string name="forget">Forget this computer</string>
     <string name="forgetSure">The two will have to be connected again.</string>
     <string name="forgetYes">Forget</string>
-    <string name="files">Last files</string>
     <string name="fromPc">From the computer</string>
     <string name="fromPhone">From the phone</string>
     <string name="sendingNow">Sending, %1$s of %2$s</string>
@@ -69,13 +68,7 @@
     <string name="whyOff">The assistant is not running on the computer</string>
     <string name="sendIt">Send</string>
     <string name="notes">Notes</string>
-    <string name="noNotes">Tap to write the first one</string>
     <string name="settings">Settings</string>
-    <string name="morning">Good morning</string>
-    <string name="afternoon">Good afternoon</string>
-    <string name="evening">Good evening</string>
-    <string name="noFiles">What you send and receive shows here</string>
-    <string name="moreNotes">Recent notes</string>
     <string name="toComputer">From the phone to the computer</string>
     <string name="toPhone">From the computer to the phone</string>
     <string name="safety">Security</string>
@@ -94,11 +87,11 @@
     <string name="found">Found</string>
     <string name="phone">Phone</string>
     <string name="tasks">To do</string>
-    <string name="noTasks">Nothing to do.</string>
     <string name="calendar">Calendar</string>
-    <string name="freeToday">Free today</string>
-    <string name="favorites">Favourites</string>
     <string name="contacts">Contacts</string>
-    <string name="noContacts">No contacts yet.</string>
     <string name="sharedClip">Shared clipboard</string>
+    <string name="chat">Chat</string>
+    <string name="speak">Speak</string>
+    <string name="noVoice">Speech recognition is not available on this phone</string>
+    <string name="gets">Getting it from the computer</string>
 </resources>

@@ -53,37 +53,6 @@ pub struct Data {
     bell: UnixStream,
 }
 
-/// The folders of the home that hold a person's own files.
-fn roots() -> Vec<PathBuf> {
-    let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else { return Vec::new() };
-    let conf = std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()).map_or_else(|| home.join(".config"), PathBuf::from);
-    let mut v = user_dirs(&std::fs::read_to_string(conf.join("user-dirs.dirs")).unwrap_or_default(), &home);
-    if v.is_empty() {
-        v = ["Desktop", "Documents", "Downloads", "Pictures", "Videos"].iter().map(|n| home.join(n)).collect();
-    }
-    v.retain(|p| p.is_dir());
-    v
-}
-
-/// The folders named in `user-dirs.dirs`, without music and templates. A folder set to
-/// the home itself is one that was turned off.
-fn user_dirs(text: &str, home: &std::path::Path) -> Vec<PathBuf> {
-    let mut v: Vec<PathBuf> = text
-        .lines()
-        .filter_map(|l| {
-            let (key, value) = l.trim().strip_prefix("XDG_")?.split_once("_DIR=")?;
-            if !matches!(key, "DESKTOP" | "DOCUMENTS" | "DOWNLOAD" | "PICTURES" | "VIDEOS") {
-                return None;
-            }
-            let value = value.trim_matches('"');
-            let p = value.strip_prefix("$HOME").map_or_else(|| PathBuf::from(value), |r| home.join(r.trim_start_matches('/')));
-            (p != home).then_some(p)
-        })
-        .collect();
-    v.dedup();
-    v
-}
-
 impl Data {
     pub fn start(sources: Sources, own: PathBuf) -> std::io::Result<Data> {
         let (bell, ring) = UnixStream::pair()?;
@@ -158,7 +127,7 @@ fn work(sources: &Sources, own: &std::path::Path, todo: &Receiver<Job>, tell: &S
             }
             Job::Index => {
                 let all = std::mem::take(&mut first);
-                let changed = store.as_ref().is_some_and(|s| files::refresh(&s.db, &roots(), all).unwrap_or(false));
+                let changed = store.as_ref().is_some_and(|s| files::refresh(&s.db, &files::roots(), all).unwrap_or(false));
                 changed.then_some(News::Files)
             }
             Job::Ask(n, text, titles) => {
@@ -283,9 +252,7 @@ mod tests {
     }
 
     #[test]
-    fn folders_and_settings() {
-        let v = user_dirs("# x\nXDG_DESKTOP_DIR=\"$HOME/Scrivania\"\nXDG_MUSIC_DIR=\"$HOME/Musica\"\nXDG_DOCUMENTS_DIR=\"$HOME/\"\nXDG_DOWNLOAD_DIR=\"/data/dl\"\n", std::path::Path::new("/home/u"));
-        assert_eq!(v, [PathBuf::from("/home/u/Scrivania"), PathBuf::from("/data/dl")]);
+    fn settings_by_name() {
         let s = parse_settings("display\tk\tScale\tDisplay\tzoom\nbroken\n");
         assert_eq!(s.len(), 1);
         assert_eq!(s[0].open, Open::App { app: "lite-settings".into(), message: "open display k".into() });

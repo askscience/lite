@@ -3,12 +3,11 @@
 
 use std::path::{Path, PathBuf};
 
-use chrono::{Days, Local, NaiveDateTime};
 use lite_compat::db::Db;
 use lite_compat::errors::AppError;
 use lite_compat::util::as_int;
 use lite_notes_core::sync as notes;
-use serde_json::{json, Value as Json};
+use serde_json::Value as Json;
 
 use crate::{kind, Base, Done, Far, Near, USER};
 
@@ -103,76 +102,23 @@ impl Answer {
     }
 }
 
-/// What a widget of the app shows: the first few.
-pub fn first(db: &Db, app: &str, many: usize) -> Result<Json, AppError> {
-    first_at(db, app, many, Local::now().naive_local())
-}
-
-fn first_at(db: &Db, app: &str, many: usize, now: NaiveDateTime) -> Result<Json, AppError> {
-    Ok(match app {
-        "tasks" => {
-            use lite_tasks_core::store;
-            let f = store::Filter { view: "all".into(), limit: many as i64, ..Default::default() };
-            store::query_tasks(db, USER, &f, now)?.iter().map(|t| json!({"title": t.title, "late": t.is_overdue(now)})).collect()
-        }
-        // Today's that are not over, then the next days'.
-        "calendar" => {
-            use lite_calendar_core::store;
-            let (day, hm) = (now.date().to_string(), now.format("%H:%M").to_string());
-            let to = now.date().checked_add_days(Days::new(30)).unwrap_or(now.date()).to_string();
-            let all = store::occurrences(db, USER, &store::RangeQuery { from: day.clone(), to, ..Default::default() })?;
-            all.iter()
-                .filter(|o| o.end_date > day || o.event.all_day || o.event.end_time.as_str().max(o.event.start_time.as_str()) >= hm.as_str())
-                .take(many)
-                .map(|o| json!({"title": o.event.title, "date": o.date.as_str().max(day.as_str()), "time": if o.event.all_day || o.date < day { "" } else { o.event.start_time.as_str() }}))
-                .collect()
-        }
-        "contacts" => {
-            let all = lite_contacts_core::store::list(db, USER)?;
-            let some = all.iter().any(|c| c.favorite);
-            json!({"favorites": some, "names": all.iter().filter(|c| c.favorite || !some).take(many).map(|c| c.full_name()).collect::<Vec<_>>()})
-        }
-        _ => {
-            use lite_notes_core::store;
-            let all = store::list(db, USER, &store::ListQuery { limit: Some(many as i64), ..Default::default() })?;
-            all.into_iter().map(|n| json!({"title": n.note.display_title(), "body": n.note.body.chars().take(600).collect::<String>()})).collect()
-        }
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn the_widgets_show_what_comes_first() {
+    fn what_another_program_writes_is_noticed_once() {
         let d = tempfile::tempdir().unwrap();
-        let now = "2026-12-28T15:00:00".parse().unwrap();
-        for app in APPS {
+        for (app, sql) in [
+            ("tasks", "INSERT INTO tasks_items (id, user_id, title) VALUES ('a', 'local', 'later')"),
+            ("contacts", "INSERT INTO contacts_contacts (id, user_id, uid, given_name) VALUES ('a', 'local', 'a', 'Ann')"),
+            ("notes", "INSERT INTO notes (id, user_id, title, body, created_at, updated_at) VALUES ('a', 'local', 'Trip', 'x', '2026', '2026')"),
+        ] {
             let mut b = Book::open(d.path(), app).unwrap();
             assert!(!b.written());
             let other = Book::open(d.path(), app).unwrap();
-            let sql = match app {
-                "tasks" => "INSERT INTO tasks_items (id, user_id, title, due_date) VALUES ('a', 'local', 'later', ''), ('b', 'local', 'late', '2026-12-27')",
-                "calendar" => {
-                    "INSERT INTO calendar_events (id, user_id, title, date, end_date, start_time, end_time, all_day, uid, calendar_id) SELECT v.*, c.id FROM calendar_calendars c, \
-                     (SELECT 'a', 'local', 'over', '2026-12-28', '2026-12-28', '10:00', '11:00', 0, 'a' UNION ALL SELECT 'b', 'local', 'now', '2026-12-28', '2026-12-28', '14:30', '16:00', 0, 'b' \
-                     UNION ALL SELECT 'c', 'local', 'next', '2026-12-30', '2026-12-30', '', '', 1, 'c') v"
-                }
-                "contacts" => "INSERT INTO contacts_contacts (id, user_id, uid, given_name, family_name, favorite) VALUES ('a', 'local', 'a', 'Ann', 'Lee', 0), ('b', 'local', 'b', 'Bo', 'Ray', 1)",
-                _ => "INSERT INTO notes (id, user_id, title, body, created_at, updated_at) VALUES ('a', 'local', 'Trip', 'x', '2026', '2026')",
-            };
-            // (The first look makes the default calendar.)
-            first_at(&other.db, app, 5, now).unwrap();
             other.db.execute(sql, &[]).unwrap();
             assert!(b.written() && !b.written());
-            let want = match app {
-                "tasks" => json!([{"title": "late", "late": true}, {"title": "later", "late": false}]),
-                "calendar" => json!([{"title": "now", "date": "2026-12-28", "time": "14:30"}, {"title": "next", "date": "2026-12-30", "time": ""}]),
-                "contacts" => json!({"favorites": true, "names": ["Bo Ray"]}),
-                _ => json!([{"title": "Trip", "body": "x"}]),
-            };
-            assert_eq!(first_at(&b.db, app, 5, now).unwrap(), want);
         }
     }
 }

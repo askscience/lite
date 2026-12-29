@@ -25,7 +25,7 @@ use lite_compat::errors::AppError;
 use lite_compat::util::as_text;
 use serde_json::{json, Value as Json};
 
-pub use any::{file, first, Answer, Book, Lead, APPS};
+pub use any::{file, Answer, Book, Lead, APPS};
 pub use kinds::{Kind, Table, KINDS};
 
 const USER: &str = "local";

@@ -9,8 +9,8 @@ NDK=${ANDROID_NDK_HOME:-$(ls -d "$ANDROID_HOME"/ndk/* | tail -n 1)}
 BIN=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin
 export PATH="$BIN:$PATH"
 [ $# -gt 0 ] || set -- arm64-v8a
-# Lite's apps that come with it: the same programs as on a computer.
-APPS="notes tasks calendar contacts"
+# Lite's home and the apps that come with it: the same programs as on a computer.
+APPS="thread notes tasks calendar contacts"
 root=../../..
 # (native/out too: a processor built before and not asked for now would stay in.)
 rm -rf native/assets native/out
@@ -41,8 +41,9 @@ for abi; do
     cargo build --release --manifest-path native/Cargo.toml --target $t
     mkdir -p native/out/$abi
     cp native/target/$t/release/liblitephone.so native/out/$abi/
+    # (One call for all of them: what they share is compiled in parallel.)
+    cargo build --release --manifest-path $root/Cargo.toml --target $t $(for a in $APPS; do echo "-p lite-$a --bin lite-$a"; done)
     for a in $APPS; do
-        cargo build --release --manifest-path $root/Cargo.toml --target $t -p lite-$a --bin lite-$a
         cp "${CARGO_TARGET_DIR:-$root/target}/$t/release/lite-$a" "native/out/$abi/liblite_$a.so"
         llvm-strip "native/out/$abi/liblite_$a.so"
     done

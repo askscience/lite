@@ -4359,6 +4359,7 @@ dependencies = [
  "lite-phone-same",
  "lite-sync-net",
  "lite-sys",
+ "lite-thread-core",
  "lite-ui",
  "ring",
  "serde",
@@ -4385,7 +4386,6 @@ name = "lite-phone-same"
 version = "0.0.1"
 dependencies = [
  "base64 0.22.1",
- "chrono",
  "lite-calendar-core",
  "lite-compat",
  "lite-contacts-core",

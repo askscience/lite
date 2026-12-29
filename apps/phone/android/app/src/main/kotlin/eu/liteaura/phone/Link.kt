@@ -37,8 +37,8 @@ object Native {
     @JvmStatic external fun apps(): String
     /** The answer to the computer about the rows of an app of `files`, or null. */
     @JvmStatic external fun same(files: String, app: String, json: String): String?
-    /** What a widget of the app shows. */
-    @JvmStatic external fun first(files: String, app: String, many: Int): String?
+    /** Says `message` to the program `app` of Lite, which runs in `files`. */
+    @JvmStatic external fun bus(files: String, app: String, message: String): Boolean
     /** The apps that wrote something since the last look. */
     @JvmStatic external fun written(files: String): String
     @JvmStatic external fun scan(light: ByteArray, w: Int, h: Int, stride: Int): String?
@@ -61,7 +61,12 @@ class Link(private val app: Application) {
     class Computer(val id: String, val name: String)
 
     /** A file on its way or arrived, for the list of the last ones. */
-    class Moved(val name: String, val out: Boolean, val at: Long)
+    class Moved(val name: String, val out: Boolean, val at: Long, val uri: String)
+
+    /** The computer's files and photos it told of, by id; and those that were asked for, to open. */
+    val things = LinkedHashMap<String, JSONObject>()
+    val wanted = HashSet<String>()
+    private val small = File(app.cacheDir, "things").apply { mkdirs() }
 
     var computers = listOf<Computer>()
         private set
@@ -91,6 +96,7 @@ class Link(private val app: Application) {
 
     init {
         wallpaper = BitmapFactory.decodeFile(wallpaperFile.path)
+        runCatching { JSONArray(kept.getString("moved", "[]")) }.getOrNull().all().forEach { moved.addLast(Moved(it.s("name"), it.optBoolean("out"), it.optLong("at"), it.s("uri"))) }
         app.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) = ask("moved")
         })
@@ -101,7 +107,7 @@ class Link(private val app: Application) {
         if (!pairs.exists()) runCatching { app.assets.open("trial.json").use { i -> pairs.outputStream().use(i::copyTo) } }
         Native.start(app, pairs.path, inbox.path, name) { json ->
             val n = JSONObject(json)
-            if (n.getString("is") == "got") files.execute { keep(n); tell(n) } else tell(n)
+            if (n.getString("is") == "got") files.execute { n.put("uri", keep(n)); tell(n) } else tell(n)
         }
     }
 
@@ -130,6 +136,7 @@ class Link(private val app: Application) {
                 if (wishes.clip) { say("do" to "clip", "on" to true); clip.offer() }
                 Allow.key()?.let { say("do" to "key", "key" to it) }
                 chat.opened()
+                (System.currentTimeMillis() / 1000).let { between(it - 4 * 86_400, it + 3600) }
                 notices.forEach { say(*it) }
                 notices.clear()
                 // (The computer may open the talk too, to let the phone ring.)
@@ -141,8 +148,10 @@ class Link(private val app: Application) {
             "silent" -> { here = false; chat.closed() }
             "said" -> n.getJSONObject("what").let { val to = it.optString("for"); if (to == "chat") chat.take(it) else if (to in apps) same(to, it) else pc(it) }
             "sent", "got" -> if (!chat.sent(n.getString("name"), true)) {
-                moved.addFirst(Moved(n.getString("name"), n.getString("is") == "sent", System.currentTimeMillis()))
-                while (moved.size > 5) moved.removeLast()
+                moved.addFirst(Moved(n.getString("name"), n.getString("is") == "sent", System.currentTimeMillis(), n.optString("uri")))
+                while (moved.size > 200) moved.removeLast()
+                val all = JSONArray(moved.map { JSONObject().put("name", it.name).put("out", it.out).put("at", it.at).put("uri", it.uri) })
+                kept.edit().putString("moved", all.toString()).apply()
                 if (n.getString("is") == "sent") landed(n.getString("name"), true)
             }
             "unsent" -> if (!chat.sent(n.getString("name"), false)) {
@@ -164,6 +173,14 @@ class Link(private val app: Application) {
                 state = v
             }
             "clip" -> if (wishes.clip) clip.take(v.getString("text"))
+            "things" -> {
+                v.optJSONArray("rows").all().forEach { things[it.getString("id")] = it.put("picture", smallOf(it.getString("id")).takeIf(File::exists)?.path ?: "") }
+                while (things.size > 2000) things.remove(things.keys.first())
+            }
+            "thumb" -> smallOf(v.getString("id")).let { f ->
+                f.writeBytes(Base64.decode(v.getString("jpeg"), Base64.DEFAULT))
+                things[v.getString("id")]?.put("picture", f.path)
+            }
             "ring" -> if (wishes.ring) ringing.start()
             "wallpaper" -> {
                 val b = Base64.decode(v.getString("jpeg"), Base64.DEFAULT)
@@ -173,6 +190,12 @@ class Link(private val app: Application) {
             }
         }
     }
+
+    private fun smallOf(id: String) = File(small, java.security.MessageDigest.getInstance("SHA-256").digest(id.toByteArray()).joinToString("") { "%02x".format(it) }.take(32) + ".jpg")
+
+    /** Its files and photos: those that a text finds, or of some days. */
+    fun find(text: String) { if (here) say("do" to "things", "text" to text) }
+    fun between(from: Long, to: Long) { if (here) say("do" to "things", "from" to from, "to" to to) }
 
     // ---------- the apps' rows ----------
 
@@ -248,7 +271,11 @@ class Link(private val app: Application) {
         cover = null
         wallpaper = null
         wallpaperFile.delete()
+        things.clear()
+        wanted.clear()
+        small.listFiles()?.forEach(File::delete)
         moved.clear()
+        kept.edit().remove("moved").apply()
         chat.clear()
     }
 
@@ -324,12 +351,12 @@ class Link(private val app: Application) {
             app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
         }.getOrNull() ?: uri.lastPathSegment ?: "file"
 
-    /** Moves what arrived from the app's own files to Downloads. */
-    private fun keep(n: JSONObject) {
+    /** Moves what arrived from the app's own files to Downloads; what opens it there. */
+    private fun keep(n: JSONObject): String {
         val from = File(n.getString("path"))
         val name = n.getString("name")
-        runCatching {
-            if (Build.VERSION.SDK_INT >= 29) {
+        return runCatching {
+            val at = if (Build.VERSION.SDK_INT >= 29) {
                 val type = MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream"
                 val r = app.contentResolver
                 val v = ContentValues().apply {
@@ -340,11 +367,14 @@ class Link(private val app: Application) {
                 val to = checkNotNull(r.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v))
                 checkNotNull(r.openOutputStream(to)).use { out -> from.inputStream().use { it.copyTo(out) } }
                 r.update(to, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+                to.toString()
             } else {
                 from.copyTo(File(app.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), name), overwrite = true)
+                ""
             }
             from.delete()
-        }
+            at
+        }.getOrDefault("")
     }
 }
 

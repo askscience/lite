@@ -12,6 +12,37 @@ const DEPTH: usize = 8;
 /// Folders that hold a program's own things.
 const SKIP: [&str; 7] = ["node_modules", "target", "__pycache__", "venv", "build", "dist", "vendor"];
 
+/// The folders of the home that hold a person's own files.
+pub fn roots() -> Vec<PathBuf> {
+    let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else { return Vec::new() };
+    let conf = std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()).map_or_else(|| home.join(".config"), PathBuf::from);
+    let mut v = user_dirs(&std::fs::read_to_string(conf.join("user-dirs.dirs")).unwrap_or_default(), &home);
+    if v.is_empty() {
+        v = ["Desktop", "Documents", "Downloads", "Pictures", "Videos"].iter().map(|n| home.join(n)).collect();
+    }
+    v.retain(|p| p.is_dir());
+    v
+}
+
+/// The folders named in `user-dirs.dirs`, without music and templates. A folder set to
+/// the home itself is one that was turned off.
+fn user_dirs(text: &str, home: &Path) -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = text
+        .lines()
+        .filter_map(|l| {
+            let (key, value) = l.trim().strip_prefix("XDG_")?.split_once("_DIR=")?;
+            if !matches!(key, "DESKTOP" | "DOCUMENTS" | "DOWNLOAD" | "PICTURES" | "VIDEOS") {
+                return None;
+            }
+            let value = value.trim_matches('"');
+            let p = value.strip_prefix("$HOME").map_or_else(|| PathBuf::from(value), |r| home.join(r.trim_start_matches('/')));
+            (p != home).then_some(p)
+        })
+        .collect();
+    v.dedup();
+    v
+}
+
 fn mtime(m: &std::fs::Metadata) -> i64 {
     m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs() as i64)
 }
@@ -138,5 +169,11 @@ mod tests {
         assert!(refresh(&db, &roots, false).unwrap());
         assert!(names(&db).is_empty());
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn the_homes_folders() {
+        let v = user_dirs("# x\nXDG_DESKTOP_DIR=\"$HOME/Scrivania\"\nXDG_MUSIC_DIR=\"$HOME/Musica\"\nXDG_DOCUMENTS_DIR=\"$HOME/\"\nXDG_DOWNLOAD_DIR=\"/data/dl\"\n", std::path::Path::new("/home/u"));
+        assert_eq!(v, [PathBuf::from("/home/u/Scrivania"), PathBuf::from("/data/dl")]);
     }
 }

@@ -144,7 +144,9 @@ experimental_check() { # experimental_check <install command...>
         [ -e "$f" ] || fail "$f not installed"
     done
     ! grep -q lite-thread /etc/lite/sway-config || fail "Lite's own session names the thread"
-    WLR_BACKENDS=headless WLR_RENDERER=pixman XDG_RUNTIME_DIR="$T" sway -C -c /etc/lite/sway-config-experimental >"$T/exp.log" 2>&1 || { cat "$T/exp.log" >&2; fail "sway does not accept the experimental configuration"; }
+    # (A copy: Alpine's own has a file capability that containers do not grant.)
+    cp "$(command -v sway)" "$T/sway"
+    WLR_BACKENDS=headless WLR_RENDERER=pixman XDG_RUNTIME_DIR="$T" "$T/sway" -C -c /etc/lite/sway-config-experimental >"$T/exp.log" 2>&1 || { cat "$T/exp.log" >&2; fail "sway does not accept the experimental configuration"; }
     ok "lite-experimental installs beside Lite"
 }
 

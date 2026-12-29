@@ -2055,7 +2055,6 @@ name = "lite-phone-same"
 version = "0.0.1"
 dependencies = [
  "base64 0.22.1",
- "chrono",
  "lite-calendar-core",
  "lite-compat",
  "lite-contacts-core",

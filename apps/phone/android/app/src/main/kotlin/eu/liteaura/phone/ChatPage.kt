@@ -28,6 +28,11 @@ class ChatPage(private val main: Main, private val look: Look, private val chat:
     private val strip = look.row(8)
     private val field = field(main.getString(R.string.message), true)
     private val action = look.round(R.string.sendIt, R.drawable.ic_send, look.accent, look.on) { act() }
+    private val ear = look.round(R.string.speak, R.drawable.ic_mic, 0) { if (main.voice.hearing) main.voice.deaf().also { lively() } else listen() }
+    /** Talking: what is answered is said aloud, and then it listens again. */
+    private var loud = false
+    /** The rows that were there at the question: the answer comes after them. */
+    private var before = 0
     private val stops = look.round(R.string.stop, R.drawable.ic_stop, look.accent, look.on) { chat.stop() }
     private var listing = false
     private val list = look.column(4).apply { setPadding(look.side(12), look.dp(8), look.side(12), look.dp(24)) }
@@ -46,7 +51,7 @@ class ChatPage(private val main: Main, private val look: Look, private val chat:
             look.round(R.string.chats, R.drawable.ic_history, 0) { list(!listing) },
             look.round(R.string.newChat, R.drawable.ic_plus, 0) { list(false); chat.open(""); all() })
         head.setPadding(look.dp(8), look.dp(6), look.dp(8), look.dp(6))
-        val box = look.row(6, look.round(R.string.attach, R.drawable.ic_image, 0) { attach(view) }, field.wide(), action, stops).apply {
+        val box = look.row(6, look.round(R.string.attach, R.drawable.ic_image, 0) { attach(view) }, field.wide(), ear, action, stops).apply {
             background = look.shape(look.soft2, 26)
             setPadding(look.dp(4), look.dp(4), look.dp(4), look.dp(4))
             gravity = Gravity.BOTTOM
@@ -85,11 +90,46 @@ class ChatPage(private val main: Main, private val look: Look, private val chat:
         val words = field.text.toString().trim()
         if (words.isEmpty() && chat.files.isEmpty()) return
         field.setText("")
+        loud = false
+        main.voice.quiet()
         chat.send(words)
         files()
         lively()
         stick = true
         down()
+    }
+
+    /** The next answer is said aloud. */
+    fun aloud() {
+        loud = true
+        before = chat.rows.size
+    }
+
+    private fun listen() {
+        main.voice.hear(object : Voice.Ear {
+            override fun level(of1: Float) { ear.alpha = .55f + .45f * of1 }
+            override fun partial(words: String) = field.setText(words)
+            override fun said(words: String?) {
+                ear.alpha = 1f
+                field.setText("")
+                if (words != null) {
+                    aloud()
+                    chat.send(words)
+                    stick = true
+                } else loud = false
+                lively()
+            }
+        })
+        lively()
+    }
+
+    /** The answer is whole: it is said, without the marks of its form. */
+    private fun answered() {
+        val r = chat.rows.lastOrNull() ?: return
+        if (!loud || chat.busy || chat.rows.size <= before || r.getString("kind") != "assistant" || !chat.whole) return
+        before = chat.rows.size
+        val words = r.s("text").replace(Regex("```.*?```", RegexOption.DOT_MATCHES_ALL), " ").replace(Regex("\\[([^]]*)]\\([^)]*\\)"), "$1").replace(Regex("[*_`#>|]+"), "")
+        main.voice.speak(words) { if (loud && view.isAttachedToWindow) listen() }
     }
 
     private fun attach(at: View) = PopupMenu(main, at, Gravity.START).apply {
@@ -242,6 +282,9 @@ class ChatPage(private val main: Main, private val look: Look, private val chat:
         if (no != null) live.addView(look.words(main.getString(no), 15, look.muted).apply { gravity = Gravity.CENTER })
         else if (chat.rows.isEmpty() && !chat.busy) live.addView(look.column(6, look.words(main.getString(R.string.ask, chat.name), 26, look.text, 700).apply { gravity = Gravity.CENTER }, look.words(main.getString(R.string.askHow), 15, look.muted).apply { gravity = Gravity.CENTER }).apply { setPadding(0, look.dp(120), 0, 0) })
         stops.visibility = if (chat.on) View.VISIBLE else View.GONE
+        ear.background = look.shape(if (main.voice.hearing) look.accent else 0, 23)
+        ear.setColorFilter(if (main.voice.hearing) look.on else look.text)
+        answered()
         action.visibility = if (chat.on && field.text.isEmpty()) View.GONE else View.VISIBLE
     }
 

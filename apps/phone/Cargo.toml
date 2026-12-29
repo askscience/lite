@@ -9,6 +9,7 @@ license = "GPL-3.0-only"
 lite-phone-link = { path = "link", version = "0.0.1" }
 tsassist = { path = "../../crates/tsassist", version = "0.1.0", features = ["qr"] }
 lite-phone-same = { path = "same", version = "0.0.1" }
+lite-thread-core = { path = "../thread/core", version = "0.0.1" }
 lite-core = { path = "../../core", version = "0.1.0" }
 lite-ui = { path = "../../ui", version = "0.1.0" }
 lite-sys = { path = "../../sys", version = "0.1.0" }

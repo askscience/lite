@@ -12,6 +12,7 @@ mod allow;
 mod service;
 mod same;
 mod small;
+mod things;
 mod window;
 
 use std::os::unix::net::{UnixDatagram, UnixStream};

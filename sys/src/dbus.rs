@@ -697,6 +697,9 @@ impl Bus {
 
     fn open(path: &str, fds: bool) -> io::Result<Bus> {
         let sock = if let Some(name) = path.strip_prefix('\0') {
+            #[cfg(target_os = "android")]
+            use std::os::android::net::SocketAddrExt;
+            #[cfg(not(target_os = "android"))]
             use std::os::linux::net::SocketAddrExt;
             let addr = std::os::unix::net::SocketAddr::from_abstract_name(name.as_bytes())?;
             UnixStream::connect_addr(&addr)?

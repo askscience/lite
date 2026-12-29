@@ -1,4 +1,4 @@
-//! What Lite's apps keep on this phone, for the computer and for the widgets (lite-phone-same).
+//! What Lite's apps keep on this phone, for the computer (lite-phone-same), and the way to speak to them.
 
 use std::collections::BTreeMap;
 use std::os::unix::net::UnixDatagram;
@@ -6,9 +6,9 @@ use std::path::Path;
 use std::sync::Mutex;
 
 use jni::objects::{JClass, JString};
-use jni::sys::{jint, jstring};
+use jni::sys::{jboolean, jstring};
 use jni::JNIEnv;
-use lite_phone_same::{first, Answer, Book, APPS};
+use lite_phone_same::{Answer, Book, APPS};
 
 struct Here {
     book: Book,
@@ -61,10 +61,12 @@ pub extern "system" fn Java_eu_liteaura_phone_Native_written(mut env: JNIEnv, _:
     give(&env, Some(all.join(" ")))
 }
 
-/// What a widget of the app shows first (JSON).
+/// Says `message` to a program of Lite on this phone. False: it does not run.
 #[no_mangle]
-pub extern "system" fn Java_eu_liteaura_phone_Native_first(mut env: JNIEnv, _: JClass, files: JString, app: JString, many: jint) -> jstring {
-    let (files, app) = (crate::text(&mut env, &files), crate::text(&mut env, &app));
-    let v = with(&files, &app, |h| first(&h.book.db, &app, many.max(0) as usize).ok());
-    give(&env, v.map(|v| v.to_string()))
+pub extern "system" fn Java_eu_liteaura_phone_Native_bus(mut env: JNIEnv, _: JClass, files: JString, app: JString, message: JString) -> jboolean {
+    let (files, app, message) = (crate::text(&mut env, &files), crate::text(&mut env, &app), crate::text(&mut env, &message));
+    let to = Path::new(&files).join(format!("run/lite/{app}.sock"));
+    // (One that does not read must not hold the screen.)
+    let sent = UnixDatagram::unbound().and_then(|s| s.set_nonblocking(true).and_then(|()| s.send_to(message.as_bytes(), to)));
+    sent.is_ok().into()
 }

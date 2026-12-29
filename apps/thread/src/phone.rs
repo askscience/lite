@@ -7,6 +7,7 @@
 use std::sync::OnceLock;
 
 use lite_sys::media::{Source, Track};
+use lite_thread_core::moment::seconds;
 use lite_thread_core::words;
 use lite_thread_core::{Moment, Open, When};
 use serde::Deserialize;
@@ -57,16 +58,22 @@ pub struct Music {
     pub actions: Vec<Named>,
 }
 
-/// A file that went from one to the other.
+/// What this phone did with the computer: a file that went from one to the other, a chat.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct Moved {
+    /// "files" or "chat".
+    pub app: String,
     pub name: String,
     pub how: String,
-    /// Seconds since the epoch.
+    /// Seconds or milliseconds since the epoch.
     pub at: i64,
     /// What Android opens it by; empty when it cannot be opened here.
     pub uri: String,
+    /// The folder it is in.
+    pub place: String,
+    /// The file of a small picture of it.
+    pub picture: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
@@ -76,6 +83,8 @@ pub struct State {
     pub music: Option<Music>,
     pub moved: Vec<Moved>,
     pub apps: Vec<Named>,
+    /// An app has room beside the thread (a tablet).
+    pub wide: bool,
 }
 
 impl State {
@@ -91,7 +100,7 @@ impl State {
 
     /// The files that went, between two times.
     pub fn moved(&self, from: i64, to: i64) -> Vec<Moment> {
-        self.moved.iter().filter(|m| (from..to).contains(&m.at)).map(file).collect()
+        self.moved.iter().map(file).filter(|m| (from..to).contains(&m.at)).collect()
     }
 
     /// The files whose names have these words.
@@ -112,7 +121,9 @@ impl State {
 
 fn file(m: &Moved) -> Moment {
     let open = if m.uri.is_empty() { Open::Nothing } else { Open::File(m.uri.clone()) };
-    Moment { id: format!("moved:{}:{}", m.at, m.name), app: "files".into(), title: m.name.clone(), sub: m.how.clone(), at: m.at, open, ..Default::default() }
+    let app = if m.app.is_empty() { "files".into() } else { m.app.clone() };
+    let id = if m.uri.starts_with("pc:") { m.uri.clone() } else { format!("moved:{}:{}", m.at, m.name) };
+    Moment { id, app, title: m.name.clone(), sub: m.how.clone(), at: seconds(m.at), open, place: if m.place.is_empty() { m.how.clone() } else { m.place.clone() }, picture: Some(m.picture.clone()).filter(|p| !p.is_empty()), ..Default::default() }
 }
 
 #[cfg(test)]

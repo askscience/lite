@@ -30,7 +30,10 @@ import android.widget.ScrollView
 import android.widget.Toast
 import org.json.JSONObject
 
-/** The app: connecting to a computer, the computer's page, its chat. */
+/**
+ * The app: the home, which is Lite's own thread and always there underneath; over it the
+ * apps it opens, the chat, the settings and what connects to a computer.
+ */
 class Main : Activity() {
     val link get() = (application as App).link
     private enum class Page { HOME, SCAN, WRITE, CHAT, SETTINGS }
@@ -48,8 +51,18 @@ class Main : Activity() {
     private var bars = intArrayOf(0, 0, 0, 0)
     /** The foot without the keyboard. */
     private var foot = 0
-    /** Lite's own app that is open, over the page. */
+    /** The home, and what it is told. */
+    private var thread: AppView? = null
+    private lateinit var home: Home
+    lateinit var voice: Voice
+        private set
+    /** What stands over the home: null when nothing does. */
+    private var over: View? = null
+    /** Lite's own app that is open, over the home or beside it, and its name. */
     private var app: AppView? = null
+    private var appName = ""
+    /** Room for an app beside the home. */
+    val wide get() = resources.configuration.screenWidthDp >= 840
     /** Over everything until the one who holds the phone is known. */
     private var shade: View? = null
     private var known = false
@@ -60,6 +73,9 @@ class Main : Activity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         root = FrameLayout(this)
+        root.setBackgroundColor(GROUND)
+        home = Home(this)
+        voice = Voice(this)
         root.setOnApplyWindowInsetsListener { _, i ->
             bars = if (Build.VERSION.SDK_INT >= 30) {
                 val b = i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())
@@ -89,7 +105,6 @@ class Main : Activity() {
     /** The colours, from the wallpaper and the phone's light or dark. */
     private fun dress() {
         look = Look(this, link.wallpaper?.let(Look::hueOf) ?: Look.HUE)
-        root.background = GradientDrawable().apply { gradientType = GradientDrawable.RADIAL_GRADIENT; colors = intArrayOf(look.tone, look.page); setGradientCenter(.7f, -.05f); gradientRadius = resources.displayMetrics.run { maxOf(widthPixels, heightPixels) } * .6f }
         chat = null
     }
 
@@ -97,12 +112,14 @@ class Main : Activity() {
     private fun bars() {
         if (Build.VERSION.SDK_INT < 30) return
         val both = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-        window.insetsController?.setSystemBarsAppearance(if (look.dark) 0 else both, both)
+        window.insetsController?.setSystemBarsAppearance(if (over == null || look.dark) 0 else both, both)
     }
 
     override fun onConfigurationChanged(c: Configuration) {
         super.onConfigurationChanged(c)
         dress()
+        over = null
+        place()
         draw()
     }
 
@@ -115,11 +132,14 @@ class Main : Activity() {
     override fun onStart() {
         super.onStart()
         link.hear = ::hear
-        link.noted = { if (page != Page.CHAT) draw() }
+        link.noted = { home.say("look") }
         link.seen(true)
         link.quiet()
         app?.seen(true)
+        thread?.seen(true)
+        start()
         draw()
+        home.say("look")
         guard()
     }
 
@@ -135,6 +155,9 @@ class Main : Activity() {
         link.noted = null
         link.seen(false)
         app?.seen(false)
+        thread?.seen(false)
+        voice.deaf()
+        voice.quiet()
         if (page == Page.SCAN) page = Page.HOME
         left = SystemClock.elapsedRealtime()
     }
@@ -166,6 +189,8 @@ class Main : Activity() {
     override fun onDestroy() {
         super.onDestroy()
         app?.stop()
+        thread?.stop()
+        voice.stop()
     }
 
     @Suppress("DEPRECATION") // The typed ones need Android 13.
@@ -198,7 +223,8 @@ class Main : Activity() {
             "paired" -> { question = null; said = ""; page = Page.HOME }
             "unpaired" -> { question = null; said = getString(R.string.unpaired) }
             "progress" -> progress = n
-            "sent", "got" -> progress = null
+            "sent" -> progress = null
+            "got" -> { progress = null; if (link.wanted.remove(n.getString("name")) && n.s("uri").isNotEmpty()) file(n.s("uri")) }
             "unsent" -> {
                 progress = null
                 say(when (n.getString("why")) {
@@ -233,10 +259,13 @@ class Main : Activity() {
 
     fun back() {
         if (shade != null) { moveTaskToBack(true); return }
-        app?.let { return it.back() }
         if (page == Page.CHAT && chat?.back() == true) return
+        if (page == Page.HOME && question == null) return (app ?: thread)?.back() ?: finish()
         getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(root.windowToken, 0)
-        if (page == Page.HOME) finish() else { page = Page.HOME; draw() }
+        voice.deaf()
+        voice.quiet()
+        page = Page.HOME
+        draw()
     }
 
     @Deprecated("The new way needs Android 13")
@@ -244,42 +273,51 @@ class Main : Activity() {
 
     // ---------- pages ----------
 
-    /** Not under an app that is open: when it closes ([open]). */
-    private fun draw() { if (app == null) lay() }
-
-    private fun lay() {
+    /** The page over the home, and what the home is told. */
+    private fun draw() {
         val pc = link.computers.firstOrNull()
-        val keeps = (root.getChildAt(0) as? ScrollView)?.scrollY ?: 0
         val v = when {
             question != null -> number(question!!)
             page == Page.SCAN -> scanner()
             page == Page.WRITE -> write()
-            pc == null -> start()
+            pc == null -> null
             page == Page.CHAT -> (chat ?: ChatPage(this, look, link.chat).also { chat = it }).view
             page == Page.SETTINGS -> settings(pc)
-            else -> home(pc)
+            else -> null
         }
-        if (root.getChildAt(0) !== v) {
-            root.getChildAt(0)?.takeIf { it !== app }?.let(root::removeView)
-            root.addView(v, 0, FrameLayout.LayoutParams(-1, -1))
+        val old = over
+        if (v !== old) {
+            val keeps = (old as? ScrollView)?.scrollY ?: 0
+            old?.let(root::removeView)
+            over = v
+            if (v != null) {
+                v.isClickable = true
+                if (page != Page.SCAN) v.background = v.background ?: ground()
+                root.addView(v, FrameLayout.LayoutParams(-1, -1))
+                if (old == null) { thread?.hush(); app?.hush(); v.alpha = 0f; v.translationY = look.dp(28).toFloat(); v.animate().alpha(1f).translationY(0f).setDuration(200) }
+                if (v is ScrollView && keeps > 0) v.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+                    override fun onPreDraw(): Boolean {
+                        v.viewTreeObserver.removeOnPreDrawListener(this)
+                        v.scrollTo(0, keeps)
+                        return true
+                    }
+                })
+            }
+            shade?.bringToFront()
         }
         pad()
-        if (app == null) root.post(::bars)
-        // Where it was, before it is ever seen elsewhere.
-        if (v is ScrollView && keeps > 0) v.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
-            override fun onPreDraw(): Boolean {
-                v.viewTreeObserver.removeOnPreDrawListener(this)
-                v.scrollTo(0, keeps)
-                return true
-            }
-        })
+        root.post(::bars)
+        home.tell(said, progress)
     }
 
+    private fun ground() = GradientDrawable().apply { gradientType = GradientDrawable.RADIAL_GRADIENT; colors = intArrayOf(look.tone, look.page); setGradientCenter(.7f, -.05f); gradientRadius = resources.displayMetrics.widthPixels * 1.1f }
+
     private fun pad() {
-        app?.setPadding(bars[0], bars[1], bars[2], bars[3])
-        val v = root.getChildAt(0) ?: return
-        // (The keyboard is of the app over it, or of nobody there.)
-        v.setPadding(bars[0], bars[1], bars[2], if (app != null || v.tag == "home") foot else bars[3])
+        // The keyboard is of what is on top.
+        val on = over ?: app ?: thread
+        thread?.setPadding(bars[0], bars[1], if (wide) 0 else bars[2], if (on === thread) bars[3] else foot)
+        app?.setPadding(if (wide) 0 else bars[0], bars[1], bars[2], if (on === app) bars[3] else foot)
+        over?.let { it.setPadding(bars[0], bars[1], bars[2], if (it.tag == "home") foot else bars[3]) }
         shade?.setPadding(bars[0], bars[1], bars[2], foot)
     }
 
@@ -295,16 +333,6 @@ class Main : Activity() {
     }
 
     private fun centered(s: CharSequence, size: Number, color: Int = look.text, weight: Int = 400) = look.words(s, size, color, weight).apply { gravity = Gravity.CENTER }
-
-    private fun start(): View {
-        val waits = said == getString(R.string.looking)
-        return middle(
-            look.icon(R.drawable.logo, 104, look.text), centered(getString(R.string.start), 30, look.text, 700),
-            centered(said.ifEmpty { getString(R.string.startHow) }, 16, look.muted),
-            if (waits) ProgressBar(this).apply { indeterminateTintList = android.content.res.ColorStateList.valueOf(look.accent) } else look.key(R.string.scan, R.drawable.ic_camera) { scan() },
-            if (waits) look.quiet(R.string.cancel) { said = ""; link.ask("cancel"); draw() } else look.quiet(R.string.write) { page = Page.WRITE; draw() },
-            note())
-    }
 
     private fun write(): View {
         val f = ChatPage(this, look, link.chat).field("ABCD-EFGH-JKLM", false).apply {
@@ -340,86 +368,6 @@ class Main : Activity() {
         return middle(two, n, centered(getString(R.string.same, q.getString("name")), 16, look.muted),
             look.key(R.string.yes, R.drawable.ic_check) { link.ask("answer", "yes" to true); q.put("said", true); draw() },
             look.quiet(R.string.no) { question = null; link.ask("answer", "yes" to false); draw() })
-    }
-
-    /** A widget: how many of the page's columns it takes, and how high it is when the page is narrow. */
-    private class Tile(val view: View, val span: Int, val height: Int)
-
-    private fun home(pc: Link.Computer): View {
-        val wide = resources.configuration.screenWidthDp >= 600
-        val hello = when (java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)) { in 5..12 -> R.string.morning; in 13..17 -> R.string.afternoon; else -> R.string.evening }
-        val b = link.state?.optJSONObject("battery")?.takeIf { link.here }
-        val how = listOfNotNull(pc.name, said.ifEmpty { getString(if (link.here) R.string.here else R.string.absent) },
-            b?.let { getString(if (it.optBoolean("charging")) R.string.charging else R.string.battery, it.getInt("percent")) }).joinToString(" \u00B7 ")
-        val top = look.row(8, look.column(1, look.words(getString(hello), 25, look.text, 700, 1), look.words(how, 14, look.muted, 400, 2)).wide(),
-            look.round(R.string.settings, R.drawable.ic_settings) { page = Page.SETTINGS; draw() }).apply { setPadding(look.dp(4), look.dp(8), 0, look.dp(4)) }
-        val ask = look.row(12, look.icon(R.drawable.ic_chat, 22, look.accent), look.words(getString(R.string.ask, link.chat.name), 16, look.muted, 500, 1).wide()).apply {
-            background = look.shape(look.soft2, 27)
-            minimumHeight = look.dp(54)
-            setPadding(look.dp(18), 0, look.dp(18), 0)
-            setOnClickListener { if (link.chat.view == null) link.chat.open(""); page = Page.CHAT; draw() }
-        }
-        tiles.clear()
-        val (first, others) = notes()
-        val (day, tasks, people) = Triple(day(wide), tasks(), people())
-        val music = music()
-        val all = if (wide) listOfNotNull(first, music, day, others, tasks, people, files()) else listOfNotNull(music, first, tasks, day, others ?: people, people.takeIf { others != null }, files())
-        return ScrollView(this).apply {
-            tag = "home"
-            isVerticalScrollBarEnabled = false // It would flash each time the page is made again.
-            addView(look.column(14, top, ask, grid(all, if (wide) 4 else 2)).apply { look.dp(if (wide) 28 else 16).let { setPadding(it, look.dp(4), it, look.dp(20)) } })
-        }
-    }
-
-    /** The widgets in rows; the last of a row takes what is left. */
-    private fun grid(all: List<Tile>, columns: Int): View {
-        val rows = ArrayList<ArrayList<Tile>>()
-        for (t in all) if (rows.isEmpty() || rows.last().sumOf { it.span } + t.span > columns) rows.add(arrayListOf(t)) else rows.last().add(t)
-        return look.column(12, *rows.map { r ->
-            // (Alone in its row it is as high as what it shows.)
-            val high = if (r.size == 1 && r[0].height == 0) WRAP_CONTENT else look.dp(r.maxOf { it.height }.coerceAtLeast(if (r.size > 1) TILE else 0))
-            r.forEachIndexed { i, t -> t.view.layoutParams = LinearLayout.LayoutParams(0, high, (if (i == r.size - 1) columns - r.dropLast(1).sumOf { it.span } else t.span).toFloat()) }
-            look.row(12, *r.map { it.view }.toTypedArray())
-        }.toTypedArray())
-    }
-
-    private fun box(color: Int, vararg all: View) = look.column(5, *all).apply {
-        background = look.shape(color, 22)
-        setPadding(look.dp(15), look.dp(13), look.dp(15), look.dp(13))
-    }
-
-    private fun music(): Tile? {
-        val m = link.state?.optJSONObject("media")?.takeIf { link.here && link.wishes.music } ?: return null
-        val play = m.optBoolean("playing")
-        return Tile(look.row(8, look.picture(link.cover, if (resources.configuration.screenWidthDp >= 600) TILE else 78, 0), look.column(0, look.words(m.s("title"), 16, Color.WHITE, 600, 1), look.words(m.s("artist"), 13, 0xB8FFFFFF.toInt(), 400, 1)).wide(),
-            look.round(R.string.previous, R.drawable.ic_previous, 0, Color.WHITE, 40) { media("previous") },
-            look.round(if (play) R.string.pause else R.string.play, if (play) R.drawable.ic_pause else R.drawable.ic_play, Color.WHITE, 0xFF16181F.toInt()) { media("toggle") },
-            look.round(R.string.next, R.drawable.ic_next, 0, Color.WHITE, 40) { media("next") }).apply {
-            background = look.shape(MUSIC, 22)
-            look.rounded(this, 22)
-            setPadding(0, 0, look.dp(12), 0)
-            getChildAt(0).layoutParams.height = -1
-        }, 2, 78)
-    }
-
-    /** What went from one to the other last, what is on its way, and the button that sends. */
-    private fun files(): Tile {
-        val v = box(FILES, look.row(8, look.words(getString(R.string.files), 16, Color.WHITE, 700, 1).wide(), look.round(R.string.send, R.drawable.ic_send, Color.WHITE, 0xFF16181F.toInt(), 44) { pick(FOR_COMPUTER) }))
-        progress?.let { p ->
-            val size = p.getLong("size")
-            val how = getString(if (p.getBoolean("out")) R.string.sendingNow else R.string.gettingNow, Formatter.formatShortFileSize(this, p.getLong("done")), Formatter.formatShortFileSize(this, size))
-            v.addView(look.words(p.getString("name"), 15, Color.WHITE, 500, 1))
-            v.addView(look.words(how, 13, 0xB8FFFFFF.toInt()))
-            v.addView(ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-                max = 1000
-                progress = (p.getLong("done") * 1000 / maxOf(1, size)).toInt()
-                progressTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
-            })
-        }
-        for (f in link.moved.take(if (progress == null) 4 else 2)) v.addView(look.row(12, look.icon(if (f.out) R.drawable.ic_upload else R.drawable.ic_download, 20, 0xB8FFFFFF.toInt()), look.column(0, look.words(f.name, 15, Color.WHITE, 500, 1),
-            look.words("${getString(if (f.out) R.string.fromPhone else R.string.fromPc)}, ${DateUtils.formatDateTime(this, f.at, DateUtils.FORMAT_SHOW_TIME)}", 13, 0xB8FFFFFF.toInt(), 400, 1)).wide()).apply { setPadding(0, look.dp(3), 0, look.dp(3)) })
-        if (progress == null && link.moved.isEmpty()) v.addView(look.words(getString(R.string.noFiles), 14, 0xB8FFFFFF.toInt(), 400, 3))
-        return Tile(v, 2, 0)
     }
 
     // ---------- settings ----------
@@ -471,97 +419,132 @@ class Main : Activity() {
         draw()
     }
 
-    // ---------- Lite's apps ----------
+    // ---------- the home and Lite's apps ----------
 
-    /** The widgets of Notes: the note that comes first, and the ones after it. */
-    private fun notes(): Pair<Tile, Tile?> {
-        val all = First.notes(this, 6)
-        val n = all.firstOrNull()
-        val first = tile("lite-notes", "note", R.string.notes, NOTE, look.words(n?.title ?: getString(R.string.notes), 16, Color.WHITE, 700, 2),
-            look.words(n?.lines?.joinToString("\n") { it.replace("- [ ]", "\u25CB").replace("- [x]", "\u25CF") } ?: getString(R.string.noNotes), 14, PALE, 400, 5))
-        if (all.size < 2) return first to null
-        return first to tile("lite-notes", "notes", R.string.moreNotes, NOTES, look.words(getString(R.string.moreNotes), 16, Color.WHITE, 700, 1), *all.drop(1).map { look.words(it.title, 14, PALE, 400, 1) }.toTypedArray())
-    }
-
-    /** A widget that grows into a Lite app. */
-    private fun tile(app: String, key: String, name: Int, color: Int, vararg v: View) = Tile(box(color, *v).apply {
-        minimumHeight = look.dp(TILE)
-        contentDescription = getString(name)
-        setOnClickListener { open(app, key, color) }
-        tiles[key] = this
-    }, 1, TILE)
-
-    private fun tasks(): Tile {
-        val all = First.list(this, "tasks", 5)
-        return tile("lite-tasks", "tasks", R.string.tasks, TASKS, look.words(getString(R.string.tasks), 16, Color.WHITE, 700, 1),
-            *all.map { t -> look.words("\u25CB  ${t.getString("title")}", 14, if (t.getBoolean("late")) LATE else PALE, 400, 1) }.toTypedArray(),
-            *(if (all.isEmpty()) arrayOf(look.words(getString(R.string.noTasks), 14, PALE, 400, 3)) else arrayOf()))
-    }
-
-    /** Today, large, and what comes. */
-    private fun day(wide: Boolean): Tile {
-        val today = java.time.LocalDate.now()
-        val lang = resources.configuration.locales[0]
-        val all = First.list(this, "calendar", if (wide) 4 else 3)
-        val lines = all.map { e ->
-            val on = java.time.LocalDate.parse(e.getString("date"))
-            val day = if (on == today) "" else on.format(java.time.format.DateTimeFormatter.ofPattern("EEE d", lang)) + " "
-            look.words(listOf(day.trim(), e.getString("time"), e.getString("title")).filter(String::isNotEmpty).joinToString(" "), 14, if (on == today) Color.WHITE else PALE, 400, 1)
+    /** Starts the home, once; one that ended starts again. */
+    private fun start() {
+        if (thread != null) return
+        val v = AppView(this, "lite-thread", GROUND, {}, ::asked) {
+            thread?.let(root::removeView)
+            thread = null
+            root.postDelayed({ if (!isDestroyed) start() }, 1000)
         }
-        return tile("lite-calendar", "day", R.string.calendar, DAY, look.words(today.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, lang).uppercase(lang), 13, 0xFF9DB7FF.toInt(), 700, 1),
-            look.words(today.dayOfMonth.toString(), 40, Color.WHITE, 300, 1).apply { includeFontPadding = false },
-            *lines.toTypedArray(), *(if (all.none { it.getString("date") == today.toString() } && all.size < 3) arrayOf(look.words(getString(R.string.freeToday), 14, PALE, 400, 1)) else arrayOf()))
+        thread = v
+        root.addView(v, 0, FrameLayout.LayoutParams(-1, -1))
+        place()
+        pad()
+        v.open(null)
     }
 
-    private fun people(): Tile {
-        val all = JSONObject(First.of(this, "contacts", 5) ?: """{"names":[]}""")
-        val names = all.getJSONArray("names").let { a -> (0 until a.length()).map(a::getString) }
-        val name = if (all.optBoolean("favorites")) R.string.favorites else R.string.contacts
-        return tile("lite-contacts", "people", name, PEOPLE, look.words(getString(name), 16, Color.WHITE, 700, 1), *names.map { look.words(it, 14, PALE, 400, 1) }.toTypedArray(),
-            *(if (names.isEmpty()) arrayOf(look.words(getString(R.string.noContacts), 14, PALE, 400, 3)) else arrayOf()))
+    /** Where the home and the app beside it stand. */
+    private fun place() {
+        val side = look.dp(430)
+        thread?.layoutParams = FrameLayout.LayoutParams(if (wide) side else -1, -1)
+        app?.layoutParams = FrameLayout.LayoutParams(-1, -1).apply { if (wide) leftMargin = side }
     }
 
-    /** Notes alone, before there is a computer. */
-    private fun note() = notes().first.view
-
-    /** The widgets on the page now, by name. */
-    private val tiles = HashMap<String, View>()
-
-    private fun place(widget: View): android.graphics.Rect {
-        val r = android.graphics.Rect(0, 0, widget.width, widget.height)
-        root.offsetDescendantRectToMyCoords(widget, r)
-        return r
-    }
-
-    private fun open(name: String, key: String, color: Int) {
-        val widget = tiles[key]
-        if (app != null || widget == null) return
-        val r = place(widget)
-        val v = AppView(this, name, color, { dark ->
-            if (Build.VERSION.SDK_INT >= 30) (WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS).let { window.insetsController?.setSystemBarsAppearance(if (dark) 0 else it, it) }
-        }, { back ->
-            lay()
-            val now = root.getChildAt(0)
-            now.alpha = 0f
-            now.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
-                override fun onPreDraw(): Boolean {
-                    now.viewTreeObserver.removeOnPreDrawListener(this)
-                    // (After the one that scrolls it back.)
-                    root.post { back(tiles[key]?.takeIf { it.isAttachedToWindow }?.let(::place) ?: r) }
-                    return true
+    /** What the home asks for (`say` in lite-thread's phone.rs). */
+    private fun asked(q: JSONObject) {
+        // One that waited while the phone was locked has no say.
+        if (shade != null && q.getString("do") != "shown") return
+        when (q.getString("do")) {
+            "shown" -> home.tell(said, progress, true)
+            "back" -> moveTaskToBack(true)
+            "open" -> open(q)
+            "file" -> file(q.getString("uri"))
+            "find" -> { root.removeCallbacks(find); looks = q.getString("text"); root.postDelayed(find, 250) }
+            "things" -> link.between(q.getLong("from"), q.getLong("to"))
+            "media" -> media(q.getString("what"))
+            "ask" -> { talk(); link.chat.open(""); link.chat.send(q.getString("text")); chat?.all() }
+            "listen" -> voice.hear(object : Voice.Ear {
+                override fun level(of1: Float) { home.say("voice level $of1") }
+                override fun partial(words: String) { home.say("voice partial $words") }
+                override fun said(words: String?) {
+                    // What goes on to the assistant is answered aloud.
+                    if (words != null) chat().aloud()
+                    home.say(if (words == null) "voice none" else "voice text $words")
                 }
             })
+            "deaf" -> voice.deaf()
+            "computer" -> when (q.getString("what")) {
+                "chat" -> talk()
+                "send" -> pick(FOR_COMPUTER)
+                "settings" -> { page = Page.SETTINGS; draw() }
+                "scan" -> scan()
+                "write" -> { page = Page.WRITE; draw() }
+                "cancel" -> { said = ""; link.ask("cancel"); draw() }
+            }
+        }
+    }
+
+    /** Asked of the computer once the typing rests. */
+    private var looks = ""
+    private val find = Runnable { if (looks.length > 1) link.find(looks) }
+
+    private fun chat() = chat ?: ChatPage(this, look, link.chat).also { chat = it }
+
+    private fun talk() {
+        if (link.computers.isEmpty()) return say(R.string.startHow)
+        if (link.chat.view == null) link.chat.open("")
+        page = Page.CHAT
+        draw()
+    }
+
+    private fun file(uri: String) {
+        if (uri.startsWith("chat:")) { link.chat.open(uri.substring(5)); return talk() }
+        if (uri.startsWith("pc:")) {
+            val it = link.things[uri.substring(3)] ?: return
+            if (!link.here) return say(R.string.away)
+            link.wanted.add(it.s("name"))
+            say(R.string.gets)
+            return link.say("do" to "fetch", "id" to uri.substring(3))
+        }
+        val at = Uri.parse(uri)
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(at, contentResolver.getType(at)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }.onFailure { say(R.string.unread) }
+    }
+
+    private fun open(q: JSONObject) {
+        val name = q.getString("app")
+        val message = q.optString("message")
+        when (name) {
+            "chat" -> return talk()
+            "settings", "computer" -> { if (link.computers.isEmpty()) return say(R.string.startHow); page = Page.SETTINGS; return draw() }
+            !in APPS -> return
+        }
+        val follows = q.optBoolean("follow")
+        if (app != null && appName == name) { if (message.isNotEmpty()) Home.say(this, name, message); return }
+        if (app != null && !wide) return
+        val k = resources.displayMetrics.density
+        val card = q.optJSONArray("at")?.takeIf { !wide }?.let { a -> android.graphics.Rect().apply {
+            left = bars[0] + (a.getDouble(0) * k).toInt(); top = bars[1] + (a.getDouble(1) * k).toInt()
+            right = left + (a.getDouble(2) * k).toInt(); bottom = top + (a.getDouble(3) * k).toInt()
+        } }
+        val before = app
+        lateinit var v: AppView
+        v = AppView(this, name, if (wide) GROUND else dark(Color.parseColor(q.getString("color"))), { dark ->
+            if (Build.VERSION.SDK_INT >= 30 && !wide) (WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS).let { window.insetsController?.setSystemBarsAppearance(if (dark) 0 else it, it) }
         }) {
-            app?.let(root::removeView)
+            root.removeView(v)
+            if (app !== v) return@AppView
             app = null
-            root.getChildAt(0)?.apply { alpha = 1f; scaleX = 1f; scaleY = 1f; bars() }
+            thread?.apply { alpha = 1f; scaleX = 1f; scaleY = 1f }
+            home.say("look")
             pad()
+            bars()
         }
         app = v
-        root.addView(v, FrameLayout.LayoutParams(-1, -1))
+        appName = name
+        root.addView(v, 1, FrameLayout.LayoutParams(-1, -1))
+        place()
         pad()
-        v.open(r)
+        if (!follows) thread?.hush()
+        if (message.isEmpty() || message == "show") v.open(card) else v.open(card, message)
+        // The one it takes the place of goes when the new one is there.
+        before?.let { root.postDelayed({ it.stop(); root.removeView(it) }, 350) }
     }
+
+    /** The ground a card grows on until its app is there. */
+    private fun dark(c: Int) = Color.rgb(Color.red(c) / 5, Color.green(c) / 5, Color.blue(c) / 5)
 
     private fun media(what: String) = link.say("do" to "media", "what" to what)
 
@@ -587,6 +570,8 @@ class Main : Activity() {
         when {
             yes && code == PHOTO -> photo()
             code == TELL -> {}
+            code == HEAR -> voice.allowed(yes)
+            code != SCAN -> {}
             yes -> scan()
             code == SCAN -> { said = getString(R.string.nocamera); draw() }
         }
@@ -608,7 +593,6 @@ class Main : Activity() {
     }
 
     companion object {
-        const val NOTE = 0xFF3B2F08.toInt()
         const val FOR_COMPUTER = 1
         const val SCAN = 2
         const val FOR_CHAT = 3
@@ -616,15 +600,9 @@ class Main : Activity() {
         const val WHO = 5
         const val LOCK = 6
         const val TELL = 7
-        const val NOTES = 0xFF26345F.toInt()
-        const val TASKS = 0xFF13462F.toInt()
-        const val DAY = 0xFF2B3A66.toInt()
-        const val PEOPLE = 0xFF5C262B.toInt()
-        const val PALE = 0xD0FFFFFF.toInt()
-        const val LATE = 0xFFFFB4A9.toInt()
-        const val FILES = 0xFF2B2D40.toInt()
-        const val MUSIC = 0xFF4A3118.toInt()
-        /** The height of a square widget. */
-        const val TILE = 158
+        const val HEAR = 8
+        /** The home's ground: lite-ui's own. */
+        const val GROUND = 0xFF07080C.toInt()
+        val APPS = listOf("lite-notes", "lite-tasks", "lite-calendar", "lite-contacts")
     }
 }

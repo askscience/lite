@@ -109,6 +109,8 @@ struct Home {
     out: bool,
     /// When it last went back behind the edge.
     went: Option<Instant>,
+    /// Somebody moved the thread since it started.
+    touched: bool,
     peek: Option<(Instant, Color)>,
     came_in: Option<Instant>,
     /// The carried thing over the windows: they show where it goes.
@@ -198,6 +200,7 @@ impl Home {
             out: false,
             went: None,
             peek: None,
+            touched: false,
             came_in: None,
             aside: false,
             level: Level::Day(None),
@@ -264,6 +267,11 @@ impl Home {
     /// Reads the level again.
     fn look(&mut self) {
         let level = self.level;
+        if let (true, Level::Day(Some(d))) = (phone::on(), level) {
+            // The computer knows its own files of that day.
+            let (a, b) = lite_thread_core::moment::bounds(d);
+            phone::say("things", serde_json::json!({ "from": a, "to": b }));
+        }
         let home = self.at_home();
         self.view = self.ask(|n| Job::View(n, level, home));
         self.looked = Some(Instant::now());
@@ -477,7 +485,7 @@ impl Home {
                 Level::Day(Some(d)) => lite_thread_core::moment::bounds(d),
                 _ => (0, 0),
             };
-            for m in self.phone.moved(a, b) {
+            for m in lite_thread_core::group::gather(self.phone.moved(a, b), 7) {
                 let at = rows.iter().position(|o| (o.when, o.at) > (m.when, m.at)).unwrap_or(rows.len());
                 rows.insert(at, m);
             }
@@ -862,6 +870,9 @@ impl Home {
             self.found.clear();
             self.found_for.clear();
         } else {
+            if phone::on() {
+                phone::say("find", serde_json::json!({ "text": self.query }));
+            }
             self.ask(|n| Job::Find(n, words));
         }
         self.fill(None, None);
@@ -1224,6 +1235,7 @@ impl Home {
                 false
             }
             Pointer::Scroll { dy } => {
+                self.touched = true;
                 self.thread.drag(-dy);
                 self.chosen = None;
                 self.said = None;
@@ -1233,6 +1245,9 @@ impl Home {
             Pointer::Leave => {
                 self.finger = None;
                 self.thread.release();
+                if self.query.is_none() && self.phone.wide {
+                    self.follow = Some(Instant::now() + Duration::from_millis(400));
+                }
                 self.title();
                 true
             }
@@ -1511,6 +1526,13 @@ impl Home {
     }
 
     fn follow_now(&mut self) {
+        if phone::on() {
+            // On a tablet the app beside the thread turns to the thing in focus.
+            if let Some(Open::App { app, message }) = self.focused().filter(|_| self.phone.wide).map(|m| m.open) {
+                phone::say("open", serde_json::json!({ "app": app, "message": message, "color": "#000000", "follow": true }));
+            }
+            return;
+        }
         let Some(m) = self.focused().filter(|_| self.out) else { return };
         match &m.open {
             Open::Window(id) => {
@@ -1740,6 +1762,7 @@ impl App for Home {
                 }
             }
             Pointer::Press { button: BTN_LEFT, x, y } => {
+                self.touched = true;
                 self.pointer = (x, y);
                 if let Some(b) = self.strip.at(x, y) {
                     if let Some((app, message)) = b.command() {
@@ -1806,6 +1829,7 @@ impl App for Home {
     }
 
     fn key(&mut self, cx: &mut Cx<Home>, k: Key) {
+        self.touched = true;
         use keys::code;
         match k.code {
             code::ESC => {
@@ -1901,6 +1925,10 @@ impl App for Home {
                     let file = fresh(&p).filter(|f| fresh(&self.phone).is_some_and(|o| o != *f));
                     self.phone = p;
                     self.refresh_live();
+                    if !self.touched {
+                        // What the phone tells comes after the first look: that starts at now.
+                        self.fill(Some(""), None);
+                    }
                     if let Some((at, name)) = file {
                         self.thread.ripple(&format!("moved:{at}:{name}"), true);
                     }

@@ -26,6 +26,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
+import org.json.JSONObject
 import java.io.File
 import java.util.Locale
 import kotlin.concurrent.thread
@@ -48,11 +49,11 @@ object Window {
 
 /**
  * One of Lite's own apps on the whole screen: its program, the same as on a computer, runs
- * beside this app and draws here. It grows out of the widget that opened it, and goes
- * back into it.
+ * beside this app and draws here. It grows out of the card that opened it, and goes back
+ * into it. The home ([asks] is set) and an app beside the home are there at once.
  */
 @SuppressLint("ViewConstructor")
-class AppView(private val at: Context, private val name: String, ground: Int, private val tinted: (Boolean) -> Unit, private val behind: (back: (Rect) -> Unit) -> Unit, private val ended: () -> Unit) : FrameLayout(at), TextureView.SurfaceTextureListener {
+class AppView(private val at: Context, private val name: String, ground: Int, private val tinted: (Boolean) -> Unit, private val asks: ((JSONObject) -> Unit)? = null, private val ended: () -> Unit) : FrameLayout(at), TextureView.SurfaceTextureListener {
     private val main = Handler(Looper.getMainLooper())
     private var window = 0L
     private var program: Process? = null
@@ -63,6 +64,7 @@ class AppView(private val at: Context, private val name: String, ground: Int, pr
     private var grown = 0f
     private var grow: ValueAnimator? = null
     private var leaving = false
+    private var still = false
     private val clipboard = at.getSystemService(ClipboardManager::class.java)
     private val clip = ClipboardManager.OnPrimaryClipChangedListener { offer() }
     private val born = System.nanoTime()
@@ -84,9 +86,10 @@ class AppView(private val at: Context, private val name: String, ground: Int, pr
         }
     }
 
-    /** Starts the program, and grows out of `widget` (in the parent's pixels). */
-    fun open(widget: Rect, vararg args: String) {
-        from = widget
+    /** Starts the program, and grows out of `card` (in the parent's pixels), if there is one. */
+    fun open(card: Rect?, vararg args: String) {
+        from = card ?: Rect()
+        still = card == null
         val files = at.filesDir
         val assets = Assets.ready(at)
         window = Window.open(File(files, "run/window-$name").path) { what, text -> main.post { hear(what, text) } }
@@ -97,8 +100,8 @@ class AppView(private val at: Context, private val name: String, ground: Int, pr
         Window.env(window, files.path, assets.path)?.forEach { run.environment()[it.substringBefore('=')] = it.substringAfter('=') }
         run.environment()["LANG"] = Locale.getDefault().run { "${language}_$country.UTF-8" }
         program = runCatching { run.start() }.onFailure { Log.e(name, "does not start", it) }.getOrNull() ?: return ended()
-        thread(name = "$name says") { runCatching { program?.inputStream?.bufferedReader()?.forEachLine { Log.i(name, it) } } }
-        go(1f) {}
+        thread(name = "$name says") { runCatching { program?.inputStream?.bufferedReader()?.forEachLine { l -> if (asks != null && l.startsWith("{")) main.post { if (window != 0L) asks.invoke(JSONObject(l)) } else Log.i(name, l) } } }
+        if (still) grown = 1f else go(1f) {}
     }
 
     private fun hear(what: String, text: String) {
@@ -107,6 +110,7 @@ class AppView(private val at: Context, private val name: String, ground: Int, pr
             "shown" -> {
                 Log.i(name, "first picture after ${(System.nanoTime() - born) / 1_000_000} ms")
                 glass.animate().alpha(1f).setDuration(120)
+                asks?.invoke(JSONObject().put("do", "shown"))
             }
             // The picture goes on under the clock and the gesture bar.
             "edges" -> text.split(' ').map(Color::parseColor).let { c ->
@@ -121,6 +125,8 @@ class AppView(private val at: Context, private val name: String, ground: Int, pr
         }
     }
 
+    fun hush() = glass.write(false)
+
     private fun offer() { if (window != 0L) Window.tell(window, if (clipboard.hasPrimaryClip()) "clip" else "noclip", "") }
 
     fun back() { if (!leaving && window != 0L) Window.tell(window, "back", "") }
@@ -132,8 +138,7 @@ class AppView(private val at: Context, private val name: String, ground: Int, pr
         if (leaving) return
         leaving = true
         glass.write(false)
-        // The page behind is made anew first, while it is covered: never at the end, in sight.
-        behind { widget -> from = widget; go(0f) { stop(); ended() } }
+        if (still) { stop(); ended() } else go(0f) { stop(); ended() }
     }
 
     fun stop() {
@@ -375,20 +380,5 @@ object Assets {
         val all = at.assets.list(from).orEmpty()
         if (all.isEmpty()) at.assets.open(from).use { i -> to.outputStream().use(i::copyTo) }
         else { to.mkdirs(); all.forEach { copy(at, "$from/$it", File(to, it)) } }
-    }
-}
-
-/** What the widgets show. Never read with Android's own database: two of them in one
- *  process lose each other's locks, and with them what was written last. */
-object First {
-    fun of(at: Context, app: String, many: Int): String? = Native.first(at.filesDir.path, app, many)
-
-    fun list(at: Context, app: String, many: Int): List<org.json.JSONObject> = org.json.JSONArray(of(at, app, many) ?: "[]").let { a -> (0 until a.length()).map(a::getJSONObject) }
-
-    class Note(val title: String, val lines: List<String>)
-
-    fun notes(at: Context, many: Int) = list(at, "notes", many).map { n ->
-        val title = n.getString("title")
-        Note(title, n.getString("body").lines().map { it.trimStart('#', ' ') }.filter(String::isNotBlank).dropWhile { it == title })
     }
 }
