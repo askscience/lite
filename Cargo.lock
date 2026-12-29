@@ -4829,6 +4829,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "lite-thread-core"
+version = "0.0.1"
+dependencies = [
+ "chrono",
+ "lite-calendar-core",
+ "lite-compat",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "lite-touchbar"
 version = "0.1.1"
 dependencies = [

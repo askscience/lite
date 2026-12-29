@@ -1,0 +1,17 @@
+[package]
+name = "lite-thread-core"
+version = "0.0.1"
+edition = "2021"
+description = "Core of lite-thread: what happened, what is live and what comes, as one line"
+license = "GPL-3.0-only"
+
+[lib]
+name = "lite_thread_core"
+path = "src/lib.rs"
+
+[dependencies]
+chrono = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+lite-calendar-core = { path = "../../calendar/core", version = "0.2.0" }
+lite-compat = { path = "../../../compat", version = "0.1.0", features = ["db"] }
