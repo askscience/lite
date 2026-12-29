@@ -1,5 +1,8 @@
 //! lite-thread: Lite's home as one line in time.
 //!
+//! A question goes to the assistant and its answer comes on the thread ([`talks`]): a chat
+//! is one thing of the day, and opened it is the thread, a question at every point.
+//!
 //! The thread holds what happened, what is live and what comes. It stands at the left
 //! edge: the pointer there, or the Super key, brings it out and the window makes room;
 //! with no window it stays, as the home. The wheel goes from thing to thing, a click
@@ -14,6 +17,10 @@
 
 mod data;
 mod desk;
+// Formulas in answers, as lite-chat reads them.
+#[allow(dead_code)]
+#[path = "../../chat/src/math.rs"]
+mod math;
 // The same notifications as lite-notifications, for which the thread stands in.
 #[allow(dead_code)]
 #[path = "../../notifications/src/model.rs"]
@@ -25,6 +32,7 @@ mod rows;
 #[path = "../../notifications/src/server.rs"]
 mod server;
 mod strip;
+mod talks;
 
 use std::collections::HashMap;
 use std::os::fd::BorrowedFd;
@@ -44,9 +52,11 @@ use lite_thread_core::store::Subject;
 use lite_thread_core::{words, Moment, Open, When};
 use lite_ui::app::{self, Anchor, App, Cx, Id, KeyboardInteractivity, Layer, LayerSpec, Pointer, WindowSpec, BTN_LEFT, BTN_RIGHT};
 use lite_ui::canvas::{fill_rrect, soft_shadow};
+use lite_ui::clipboard::Clipboard;
 use lite_ui::color::rgba;
 use lite_ui::dnd::Dropped;
 use lite_ui::i18n::{t, tf, tp};
+use lite_ui::talk::{self, Talk};
 use lite_ui::thread::{Body, Head, Hit, Row, Side, Thread};
 use lite_ui::thumbs::{Fit, Thumb, Thumbs, Want};
 use lite_ui::tiny_skia::{Color, Pixmap};
@@ -57,9 +67,16 @@ use data::{Data, Job, News};
 use desk::{Desk, Event};
 use notices::{Came, Entry, Notices};
 use rows::Programs;
+use talks::{Said, Talks, Turn};
 
 const NAME: &str = "lite-thread";
 const WIDTH: u32 = 470;
+/// Wider, for answers with code or tables.
+const WIDE: u32 = 820;
+/// The answer asked for from the day.
+const TALK: &str = "talk";
+/// A deleted chat can be taken back for so long.
+const REGRET: Duration = Duration::from_secs(8);
 /// How far the window moves aside for a notification, and for how long.
 const PEEK: i32 = 44;
 const PEEK_FOR: Duration = Duration::from_millis(2600);
@@ -89,6 +106,9 @@ enum Undo {
     Subject(Option<Subject>),
     Hidden(String),
     Later(String),
+    Chat,
+    /// Not a way back: there is no assistant yet, and this goes to choose one.
+    Setup,
 }
 
 struct Home {
@@ -132,7 +152,37 @@ struct Home {
     query: Option<String>,
     said: Option<String>,
     undo: Option<Undo>,
-    asked: Option<u64>,
+    /// The number of the last search.
+    find: u64,
+    talks: Talks,
+    /// The chat whose last answer stands in the day, and whether it was not seen yet.
+    asked: Option<String>,
+    unseen: bool,
+    /// A chat that opens as soon as its questions are here: at which one, out of what.
+    entering: Option<(Moment, Option<usize>, String)>,
+    /// What an answer was about: only that stays beside it.
+    near: Option<Vec<Moment>>,
+    near_for: u64,
+    /// The words that were searched, lit in the answers.
+    lit: Vec<String>,
+    /// What is written goes to the assistant: it is a question, or names nothing here.
+    asking: bool,
+    /// Enter came before the search was done.
+    hurry: bool,
+    /// Files for the next question.
+    files: Vec<PathBuf>,
+    /// The chat that gets the name being written.
+    naming: Option<String>,
+    /// The models are on the thread to choose from.
+    picking: bool,
+    doomed: Option<(String, Instant)>,
+    /// The assistant did something: what changed lights up.
+    did: bool,
+    clip: Option<Clipboard>,
+    /// When a tall answer was last scrolled.
+    read: Option<Instant>,
+    wide: bool,
+    widen: Option<Instant>,
     listening: bool,
     /// The row whose choices are open.
     chosen: Option<String>,
@@ -173,6 +223,7 @@ fn ask_words() -> ask::Words {
         today: l("lite.thread.today"),
         days: rows::DAYS.iter().map(|k| words::plain(t(k))).collect(),
         apps: apps.iter().map(|a| (a.to_string(), l(&format!("lite.thread.words.{a}")))).collect(),
+        question: l("lite.thread.words.question"),
         small: l("lite.thread.words.small"),
     }
 }
@@ -217,7 +268,25 @@ impl Home {
             query: None,
             said: None,
             undo: None,
+            find: 0,
+            talks: Talks::default(),
             asked: None,
+            unseen: false,
+            entering: None,
+            near: None,
+            near_for: 0,
+            lit: Vec::new(),
+            asking: false,
+            hurry: false,
+            files: Vec::new(),
+            naming: None,
+            picking: false,
+            doomed: None,
+            did: false,
+            clip: None,
+            read: None,
+            wide: false,
+            widen: None,
             listening: false,
             chosen: None,
             number: 0,
@@ -242,6 +311,8 @@ impl Home {
         if phone::on() {
             return h;
         }
+        h.clip = Clipboard::connect();
+        h.talks.connect();
         bus::send(media::PLAYER, &format!("subscribe {NAME}"));
         bus::send(media::PLAYER, "state");
         media::follow(h.playing.clone(), || {
@@ -312,7 +383,8 @@ impl Home {
         }
         let (shown, windows) = (self.shown(), !self.no_window());
         let peek = self.peek.is_some() && !shown;
-        let zone = if shown { WIDTH as i32 } else { PEEK };
+        let width = if self.wide { self.widest(cx) } else { WIDTH };
+        let zone = if shown { width as i32 } else { PEEK };
         match self.line {
             None if shown || peek => {
                 // The veil first: the thread stands over it.
@@ -323,7 +395,7 @@ impl Home {
                     layer: Layer::Overlay,
                     namespace: "lite-thread",
                     anchor: Anchor::Top | Anchor::Bottom | Anchor::Left,
-                    size: (if shown { WIDTH } else { PEEK as u32 }, 0),
+                    size: (if shown { width } else { PEEK as u32 }, 0),
                     exclusive: zone,
                     // (Over the edge's pixel.)
                     margin: (0, 0, 0, -1),
@@ -363,6 +435,32 @@ impl Home {
         }
     }
 
+    fn widest(&self, cx: &Cx<Home>) -> u32 {
+        WIDE.min(cx.screen_size().0 * 3 / 5).max(WIDTH)
+    }
+
+    /// Room for an answer with code or a table, as long as it is in focus.
+    fn fit_width(&mut self, cx: &mut Cx<Home>) {
+        let Some(id) = self.line.filter(|_| !phone::on() && self.shown()) else { return };
+        let want = match self.thread.focus().map(|r| &r.body) {
+            Some(Body::Talk(t)) => t.wide || self.wide && t.has_code(),
+            _ => false,
+        };
+        if want == self.wide || self.drag.is_some() {
+            self.widen = None;
+        } else if self.widen.get_or_insert_with(Instant::now).elapsed() >= Duration::from_millis(260) {
+            self.widen = None;
+            self.wide = want;
+            let w = if want { self.widest(cx) } else { WIDTH };
+            if let Some(d) = cx.win(id) {
+                d.layer().set_size(w, 0);
+                d.layer().set_exclusive_zone(w as i32);
+                d.ui.wl.commit();
+            }
+            cx.mark(id);
+        }
+    }
+
     fn make_veil(&mut self, cx: &mut Cx<Home>) {
         if self.veil.is_none() {
             self.veil = Some(cx.create(LayerSpec { layer: Layer::Overlay, namespace: "lite-thread-veil", anchor: Anchor::all(), size: (0, 0), exclusive: -1, margin: (0, 0, 0, 0), keyboard: KeyboardInteractivity::None }));
@@ -375,6 +473,7 @@ impl Home {
         self.peek = None;
         self.arrange(cx);
         if !was {
+            self.talks.wake();
             self.strip.read();
             self.look();
             if let Some(d) = &self.data {
@@ -382,7 +481,9 @@ impl Home {
             }
             let front = self.desk.as_ref().and_then(|d| d.front()).map(|w| format!("window:{}", w.id));
             let fresh = self.notices.fresh.last().map(|e| format!("notice:{}", e.id));
-            self.fill(fresh.or(front).as_deref(), None);
+            let talk = std::mem::take(&mut self.unseen) || self.talks.busy();
+            let talk = self.asked.as_ref().filter(|_| talk).map(|_| TALK.to_string());
+            self.fill(fresh.or(talk).or(front).as_deref(), None);
         }
     }
 
@@ -401,6 +502,17 @@ impl Home {
         self.undo = None;
         self.chosen = None;
         self.follow = None;
+        self.forget_question();
+        self.lit.clear();
+        self.near = None;
+        self.entering = None;
+        self.wide = false;
+        self.widen = None;
+        self.drop_chat();
+        if !self.talks.busy() && !self.unseen {
+            // Seen: from now on it is one of the day's things.
+            self.asked = None;
+        }
         self.drag = None;
         self.thread.lifted = None;
         self.aside = false;
@@ -435,6 +547,9 @@ impl Home {
         for e in &self.notices.fresh {
             v.push(Moment { id: format!("notice:{}", e.id), app: e.app_id.clone(), title: e.title.clone(), sub: e.body.lines().next().unwrap_or("").into(), at: e.at, when: When::Now, open: Open::Inside, ..Default::default() });
         }
+        if let (Some(_), Some(tn)) = (&self.asked, self.turn(TALK)) {
+            v.push(Moment { id: TALK.into(), app: "chat".into(), title: tn.ask.clone(), words: tn.answer.clone(), at, when: When::Now, open: Open::Inside, ..Default::default() });
+        }
         v
     }
 
@@ -462,8 +577,21 @@ impl Home {
             v.extend(slots.into_iter().map(|m| (m, false)));
             return v;
         }
+        if self.picking {
+            let model = |m: &String| Moment { id: format!("model:{m}"), app: "chat".into(), title: m.clone(), at: i64::MAX / 8, when: When::Next, open: Open::Inside, ..Default::default() };
+            return self.talks.models.iter().map(|m| (model(m), false)).collect();
+        }
         let today = self.level == Level::Day(None) && self.group.is_none();
-        let typed = self.query.as_deref().map(str::trim).filter(|q| !q.is_empty()).map(str::to_string);
+        let typed = self.query.as_deref().map(str::trim).filter(|q| !q.is_empty() && self.naming.is_none()).map(str::to_string);
+        if let Some(id) = self.in_chat() {
+            return self.compose_chat(&id, typed);
+        }
+        if let (Some(near), None) = (&self.near, &typed) {
+            let mut v: Vec<(Moment, bool)> = near.iter().map(|m| (m.clone(), false)).collect();
+            let at = v.iter().position(|(m, _)| m.when == When::Next).unwrap_or(v.len());
+            v.splice(at..at, self.live().into_iter().filter(|m| m.id == TALK).map(|m| (m, false)));
+            return v;
+        }
         let request = typed.as_deref().and_then(|q| self.request(q));
         if phone::on() && typed.is_none() && self.query.is_some() && !self.listening {
             // There is no other place to find the apps.
@@ -480,6 +608,9 @@ impl Home {
             let at = rows.iter().position(|m| m.when == When::Next).unwrap_or(rows.len());
             rows.splice(at..at, self.live());
         }
+        let gone = self.doomed.as_ref().map(|d| d.0.clone());
+        let of = |m: &Moment, id: &str| m.id.strip_prefix("chat:") == Some(id) || m.id.strip_prefix("turn:").and_then(|t| t.rsplit_once(':')).is_some_and(|t| t.0 == id);
+        rows.retain(|m| m.id.strip_prefix("chat:").is_none_or(|c| self.asked.as_deref() != Some(c)) && gone.as_deref().is_none_or(|g| !of(m, g)));
         if phone::on() && self.group.is_none() && self.subject.is_none() && typed.is_none() {
             // The files that went, among the things of their hour.
             let (a, b) = match self.level {
@@ -493,7 +624,10 @@ impl Home {
             }
         }
         let Some(q) = typed.filter(|_| request.is_none()) else { return rows.into_iter().map(|m| (m, false)).collect() };
+        let question = !phone::on() && ask::question(&q, &self.words);
+        let day: Vec<Moment> = if phone::on() { Vec::new() } else { rows.clone() };
         let q = words::split(&q);
+        let last = self.turn(TALK).filter(|_| self.asked.is_some()).map(|t| t.n);
         let programs = &mut self.programs;
         let mut out: Vec<(Moment, bool)> = rows
             .into_iter()
@@ -507,7 +641,9 @@ impl Home {
         for m in &self.found {
             // The last answer stays until the next one, as far as it still fits.
             let fits = self.found_for == self.query.as_deref().unwrap_or("") || words::matches(&q, &format!("{} {} {} {}", m.title, m.sub, m.place, m.words));
-            if !fits || out.iter().any(|(o, _)| o.id == m.id) {
+            // (The answer in the day is there already.)
+            let twice = self.asked.as_ref().zip(last).is_some_and(|(c, n)| m.id == format!("turn:{c}:{n}"));
+            if !fits || twice || gone.as_deref().is_some_and(|g| of(m, g)) || out.iter().any(|(o, _)| o.id == m.id) {
                 continue;
             }
             let at = out.iter().position(|(o, _)| (o.when, o.at) > (m.when, m.at)).unwrap_or(out.len());
@@ -527,7 +663,332 @@ impl Home {
             let at = out.iter().position(|(o, _)| o.when == When::Next).unwrap_or(out.len());
             out.insert(at, (Moment { id: format!("app:{}", a.id), app: a.id.clone(), title: a.name.clone(), at: now(), when: When::Now, open: Open::Program(a.id.clone()), ..Default::default() }, false));
         }
+        // A chat found by what is in it shows that, not itself.
+        let inside: Vec<String> = out.iter().filter_map(|(m, _)| Some(m.id.strip_prefix("turn:")?.rsplit_once(':')?.0.to_string())).collect();
+        out.iter_mut().filter(|(m, _)| m.id.strip_prefix("chat:").is_some_and(|c| inside.iter().any(|i| i == c))).for_each(|m| m.1 = true);
+        // Until the search is done, what it was before holds: nothing blinks between two letters.
+        if question {
+            self.asking = true;
+        } else if self.found_now() {
+            self.asking = out.iter().all(|m| m.1);
+        } else if out.iter().any(|m| !m.1) {
+            self.asking = false;
+        }
+        if self.asking {
+            return day.into_iter().map(|m| (m, false)).collect();
+        }
         out
+    }
+
+    /// Whether what was found belongs to the words as they are now.
+    fn found_now(&self) -> bool {
+        self.query.as_ref().is_some_and(|q| *q == self.found_for)
+    }
+
+    /// The questions of a chat, one after the other; words leave the ones that have them.
+    fn compose_chat(&mut self, id: &str, typed: Option<String>) -> Vec<(Moment, bool)> {
+        if self.talks.view.as_deref() != Some(id) {
+            return Vec::new();
+        }
+        let q = typed.as_deref().map(words::split).unwrap_or_default();
+        let question = typed.as_deref().is_some_and(|t| ask::question(t, &self.words));
+        let live = self.talks.busy();
+        let mut v: Vec<(Moment, bool)> = self
+            .talks
+            .turns
+            .iter()
+            .map(|t| {
+                let when = if t.live && live { When::Now } else { When::Past };
+                let m = Moment { id: format!("turn:{id}:{}", t.n), app: "chat".into(), title: t.ask.clone(), at: t.at, when, open: Open::Inside, ..Default::default() };
+                let out = !q.is_empty() && !words::matches(&q, &format!("{} {}", t.ask, t.answer));
+                (m, out)
+            })
+            .collect();
+        self.asking = !q.is_empty() && (question || v.iter().all(|m| m.1));
+        if self.asking {
+            v.iter_mut().for_each(|m| m.1 = false);
+        }
+        v
+    }
+
+    // The assistant's chats.
+
+    /// The chat that is the thread now.
+    fn in_chat(&self) -> Option<String> {
+        self.group.as_ref().and_then(|g| g.id.strip_prefix("chat:")).map(str::to_string)
+    }
+
+    /// The question a row stands for, of the chat looked at.
+    fn turn(&self, key: &str) -> Option<&Turn> {
+        if key == TALK {
+            return self.talks.now().filter(|_| self.asked.is_some() && self.asked == self.talks.view);
+        }
+        let (id, n) = key.strip_prefix("turn:")?.rsplit_once(':')?;
+        let n: usize = n.parse().ok()?;
+        self.talks.turns.iter().find(|t| t.n == n && self.talks.view.as_deref() == Some(id))
+    }
+
+    /// The card of a question, whole; or, as a search found it, the sentence with the word.
+    fn talk(&mut self, m: &Moment) -> Option<Rc<Talk>> {
+        let wide = self.thread.card_width();
+        let lit = std::mem::take(&mut self.lit);
+        let on = |w: &str| words::matches(&lit, w) || lit.iter().any(|q| words::plain(w).starts_with(q.as_str()));
+        let light: Option<&dyn Fn(&str) -> bool> = if lit.is_empty() { None } else { Some(&on) };
+        let own = self.chosen.as_deref() == Some(&m.id);
+        let mut buttons: Vec<String> = if own { self.choices(m).into_iter().map(|c| c.1).collect() } else { Vec::new() };
+        let made = if let Some(tn) = self.turn(&m.id).cloned() {
+            let mut answer = tn.answer.clone();
+            if let Some(w) = &tn.wait {
+                answer.push_str(&format!("\n\n{}", w.text));
+                if !w.code.trim().is_empty() {
+                    answer.push_str(&format!("\n\n{}", talks::shown(&w.code, |app, id| {
+                        let id = format!("{app}:{id}");
+                        self.base.iter().find(|m| m.id == id).map(|m| m.title.clone())
+                    })));
+                }
+                if !own {
+                    buttons = w.buttons.iter().map(|b| b.0.clone()).collect();
+                }
+            }
+            let picture = tn.picture.as_deref().and_then(|p| self.talk_picture(p, wide));
+            // A short answer in the day is said aloud, so to speak.
+            let large = m.id == TALK && tn.wait.is_none() && answer.chars().count() <= 160 && !answer.contains('\n');
+            let waits = tn.live && tn.answer.is_empty() && tn.wait.is_none();
+            Some(Talk::new(&talk::Parts { ask: &tn.ask, answer: &answer, steps: &tn.steps, buttons: &buttons, picture, lit: light, large, waits, grows: tn.live && tn.wait.is_none(), ..Default::default() }, wide, &self.text))
+        } else if m.id.starts_with("turn:") && !m.place.is_empty() {
+            let below = tf("lite.thread.talk.in", &[("title", &m.place)]);
+            Some(Talk::new(&talk::Parts { ask: &m.title, answer: &m.sub, below: &below, buttons: &buttons, lit: light, large: true, ..Default::default() }, wide, &self.text))
+        } else {
+            None
+        };
+        self.lit = lit;
+        made.map(Rc::new)
+    }
+
+    fn talk_picture(&mut self, file: &str, wide: f32) -> Option<Rc<Pixmap>> {
+        let (w, h) = Talk::picture_size(wide);
+        let (path, k) = (PathBuf::from(file), self.scale);
+        let want = Want { stamp: lite_ui::thumbs::stamp(&path), path, w: (w * k) as u32, h: (h * k) as u32, fit: Fit::Cover, radius: (14.0 * k) as u32 };
+        match self.thumbs.as_mut()?.get(&want).as_deref() {
+            Some(Thumb::Picture(p, _)) => Some(Rc::new(p.clone())),
+            _ => None,
+        }
+    }
+
+    /// The cards that are open or may be soon get their answers; `again`: also the ones
+    /// that have it.
+    fn near_talks(&mut self, again: bool) {
+        let keys: Vec<String> = self.thread.near().filter(|r| (r.key == TALK || r.key.starts_with("turn:")) && (again || matches!(r.body, Body::Plain))).map(|r| r.key.clone()).collect();
+        for k in keys {
+            let Some(m) = self.seen.get(&k).cloned() else { continue };
+            if let Some(b) = self.talk(&m) {
+                self.thread.change(&k, |r| r.body = Body::Talk(b));
+            }
+        }
+    }
+
+    /// The row of the answer that is being written.
+    fn writing(&self) -> Option<String> {
+        let last = self.talks.now()?;
+        match self.in_chat() {
+            Some(id) => (self.talks.view.as_ref() == Some(&id)).then(|| format!("turn:{id}:{}", last.n)),
+            None => (self.asked.is_some() && self.asked == self.talks.view).then(|| TALK.to_string()),
+        }
+    }
+
+    /// Opens a chat on the thread, at a question or at its first one.
+    fn enter_chat(&mut self, m: &Moment) {
+        let from = m.id.clone();
+        let (id, n) = if m.id == TALK {
+            (self.asked.clone().unwrap_or_default(), self.talks.turns.last().map(|t| t.n))
+        } else if let Some((id, n)) = m.id.strip_prefix("turn:").and_then(|t| t.rsplit_once(':')) {
+            (id.to_string(), n.parse().ok())
+        } else {
+            (m.id.trim_start_matches("chat:").to_string(), None)
+        };
+        if id.is_empty() || self.in_chat().as_ref() == Some(&id) {
+            return;
+        }
+        let title = if m.id.starts_with("chat:") { m.title.clone() } else { m.place.clone() };
+        self.entering = Some((Moment { id: format!("chat:{id}"), app: "chat".into(), title, ..Default::default() }, n, from));
+        if self.talks.open(&id) {
+            self.entered();
+        }
+    }
+
+    fn entered(&mut self) {
+        let Some((m, n, from)) = self.entering.take() else { return };
+        let id = m.id.trim_start_matches("chat:").to_string();
+        if self.talks.turns.is_empty() {
+            // It was deleted meanwhile.
+            return self.refused("gone");
+        }
+        let (first, last) = (self.talks.turns.first(), self.talks.now());
+        let n = n.filter(|n| *n != usize::MAX).or(if n.is_some() { last } else { first }.map(|t| t.n)).unwrap_or(0);
+        if self.asked.as_ref().is_some_and(|a| *a != id) {
+            self.asked = None;
+        }
+        self.path.push((self.level, self.group.take()));
+        self.group = Some(m);
+        self.query = None;
+        self.chosen = None;
+        let key = format!("turn:{id}:{n}");
+        self.fill(Some(&key), Some(&from));
+        self.near_talks(true);
+        self.thread.ripple(&key, true);
+    }
+
+    /// What was typed for the assistant is dropped.
+    fn forget_question(&mut self) {
+        self.files.clear();
+        self.naming = None;
+        self.picking = false;
+        self.asking = false;
+        self.hurry = false;
+    }
+
+    /// Asks the assistant: in the chat on the thread, after the answer in focus, or in a
+    /// new chat.
+    fn question(&mut self, text: &str) {
+        if self.talks.here() && !self.talks.ready {
+            return self.refused("setup");
+        }
+        self.talks.wake();
+        let mut c = text.trim().chars();
+        let text: String = c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default();
+        let here = self.in_chat();
+        let goes_on = self.thread.focus().is_some_and(|r| r.key == TALK);
+        let chat = here.clone().or(self.asked.clone().filter(|_| goes_on)).unwrap_or_default();
+        let files = std::mem::take(&mut self.files);
+        self.query = None;
+        self.said = None;
+        self.undo = None;
+        self.lit.clear();
+        self.near = None;
+        self.forget_question();
+        self.talks.ask(&chat, &text, &files);
+        if here.is_none() {
+            // The answer is of today.
+            self.asked = Some(chat);
+            self.subject = None;
+            self.group = None;
+            self.path.clear();
+            if self.level != Level::Day(None) {
+                self.level = Level::Day(None);
+                self.look();
+            }
+        }
+        let key = self.writing();
+        self.fill(key.as_deref(), None);
+        self.near_talks(true);
+        if let Some(k) = key {
+            self.thread.ripple(&k, true);
+        }
+    }
+
+    fn refused(&mut self, why: &str) {
+        if self.asked.as_deref() == Some("") {
+            self.asked = None;
+        }
+        self.undo = (why == "setup").then_some(Undo::Setup);
+        self.said = Some(t(match why {
+            "setup" => "lite.thread.talk.setup",
+            "busy" => "lite.thread.talk.busy",
+            _ => "lite.thread.none",
+        }).into());
+        self.query = None;
+        self.fill(None, None);
+    }
+
+    /// lite-chat said something.
+    fn told(&mut self, cx: &mut Cx<Home>, all: Vec<Said>) {
+        for s in all {
+            match s {
+                Said::Who if self.picking => self.fill(Some(&format!("model:{}", self.talks.model)), None),
+                Said::Who => {}
+                Said::Rows => {
+                    if self.asked.as_deref() == Some("") && self.talks.view.as_ref().is_some_and(|v| !v.is_empty()) {
+                        self.asked = self.talks.view.clone();
+                    }
+                    let there = self.entering.as_ref().is_some_and(|e| self.talks.view.as_deref() == e.0.id.strip_prefix("chat:"));
+                    if there {
+                        self.entered();
+                    } else {
+                        self.refresh_live();
+                        self.near_talks(true);
+                    }
+                    if self.talks.turns.last().is_some_and(|t| t.wait.is_some()) {
+                        self.call(cx);
+                    }
+                }
+                Said::Text => {
+                    if let Some(k) = self.writing().filter(|_| self.line.is_some()) {
+                        if self.thread.near().any(|r| r.key == k) {
+                            if let Some(b) = self.seen.get(&k).cloned().and_then(|m| self.talk(&m)) {
+                                self.thread.change(&k, |r| r.body = Body::Talk(b));
+                            }
+                        } else {
+                            self.thread.change(&k, |r| r.body = Body::Plain);
+                        }
+                        self.title();
+                    }
+                }
+                Said::Ended => {
+                    let last = self.talks.turns.last().cloned().unwrap_or_default();
+                    self.call(cx);
+                    self.refresh_live();
+                    self.near_talks(true);
+                    if last.steps.iter().any(|s| !s.failed) {
+                        self.did = true;
+                        self.look();
+                        // What it was about comes beside it, when it is in the day.
+                        if self.in_chat().is_none() && self.asked.is_some() && self.thread.focus().is_some_and(|r| r.key == TALK) {
+                            self.near_for = self.ask(|n| Job::Named(n, last.answer));
+                        }
+                    }
+                }
+                Said::No(why) => self.refused(&why),
+            }
+        }
+        self.thread.thinking = self.talks.busy() && self.writing().is_some();
+    }
+
+    /// An answer, or a question of the assistant's, while nobody looks: the thread shows
+    /// for a moment.
+    fn call(&mut self, cx: &mut Cx<Home>) {
+        if self.shown() || self.asked.is_none() || self.unseen {
+            return;
+        }
+        self.unseen = true;
+        self.peek = Some((Instant::now(), rows::color("chat")));
+        self.arrange(cx);
+        self.fill(Some(TALK), None);
+        self.thread.ripple(TALK, true);
+    }
+
+    /// The assistant's own question is answered in words.
+    fn reply(&mut self, text: &str) -> bool {
+        let Some(w) = self.thread.focus().and_then(|r| self.turn(&r.key)).and_then(|t| t.wait.clone()).filter(|w| w.field) else { return false };
+        self.talks.answer(&w, &serde_json::json!({ "choice": "text", "text": text }));
+        self.write_query(None);
+        true
+    }
+
+    /// Deletes for good the chat that nobody took back.
+    fn drop_chat(&mut self) {
+        if let Some((id, _)) = self.doomed.take() {
+            self.talks.delete(&id);
+            self.base.retain(|m| m.id != format!("chat:{id}"));
+            if matches!(self.undo, Some(Undo::Chat)) {
+                (self.undo, self.said) = (None, None);
+            }
+        }
+    }
+
+    /// A search, or every chat when that is what was written.
+    fn search(&mut self, words: Vec<String>) {
+        let chats = self.words.apps.iter().find(|a| a.0 == "chat").is_some_and(|a| a.1.contains(&words.join(" ")));
+        self.find = self.ask(|n| if chats && !phone::on() { Job::Chats(n) } else { Job::Find(n, words) });
     }
 
     fn request(&self, text: &str) -> Option<Request> {
@@ -608,7 +1069,23 @@ impl Home {
             if let Some(c) = self.phone.computer.as_ref().filter(|c| m.id == "computer" && !c.actions.is_empty()) {
                 r.body = Body::Actions(c.actions.iter().map(|a| a.name.clone()).collect());
             }
-            if self.chosen.as_ref() == Some(&m.id) {
+            if m.id == TALK || m.id.starts_with("turn:") {
+                if m.at == 0 {
+                    r.time.clear();
+                }
+                r.note.clear();
+                let close = close || focus == Some(m.id.as_str());
+                if let Some(b) = Some(m).filter(|_| close && !dim).and_then(|m| self.talk(m)) {
+                    r.body = Body::Talk(b);
+                }
+            } else if m.parts > 0 {
+                r.note = tp("lite.thread.talk.count", i64::from(m.parts), &[]);
+                r.amount = (m.parts as f32 / 40.0).min(0.5);
+            }
+            if m.id.strip_prefix("model:") == Some(self.talks.model.as_str()) {
+                r.note = t("lite.thread.talk.model.now").into();
+            }
+            if self.chosen.as_ref() == Some(&m.id) && !matches!(r.body, Body::Talk(_)) {
                 r.body = Body::Actions(self.choices(m).into_iter().map(|c| c.1).collect());
             }
             out.push(r);
@@ -617,6 +1094,7 @@ impl Home {
             out.push(Row { key: "empty".into(), name: t("lite.thread.empty").into(), note: t("lite.thread.empty.sub").into(), time: String::new(), side: Side::Now, ..Default::default() });
         }
         self.thread.set(out, focus, from);
+        self.thread.thinking = self.talks.busy() && self.writing().is_some();
         self.title();
     }
 
@@ -625,7 +1103,23 @@ impl Home {
         if let Some(p) = self.phone.music.as_ref().filter(|_| m.id == "playing") {
             return p.actions.iter().map(|a| ("", a.name.clone())).collect();
         }
+        if m.id.starts_with("model:") {
+            return Vec::new();
+        }
+        if !phone::on() && (m.id == TALK || m.id.starts_with("turn:")) {
+            let mut v = vec![("copy", t("lite.thread.talk.copy").to_string())];
+            if self.turn(&m.id).is_some_and(|t| t.live) {
+                v = vec![("stop", t("lite.thread.talk.stop").to_string())];
+            }
+            v.push(("model", t("lite.thread.talk.model").into()));
+            return v;
+        }
         let mut v = vec![("open", t("lite.thread.open").to_string())];
+        if !phone::on() && m.id.starts_with("chat:") {
+            v.push(("rename", t("lite.thread.talk.rename").into()));
+            v.push(("delete", t("lite.thread.talk.delete").into()));
+            return v;
+        }
         if m.id.starts_with("window:") {
             v.push(("close", t("lite.thread.menu.close").into()));
         } else if self.pocket.iter().any(|p| p.id == m.id) {
@@ -657,19 +1151,45 @@ impl Home {
         } else if self.listening {
             h.big = typed.filter(|q| !q.is_empty()).unwrap_or_else(|| t("lite.thread.listen").into());
             h.small = t("lite.thread.listen.sub").into();
-        } else if self.asked.is_some() {
-            h.big = typed.unwrap_or_default();
-            h.small = t("lite.thread.thinking").into();
+        } else if self.picking {
+            h.big = t("lite.thread.talk.model").into();
+            h.small = if !self.talks.note.is_empty() { self.talks.note.clone() } else if self.talks.models.is_empty() { t("lite.thread.thinking").into() } else { self.talks.model.clone() };
         } else if let Some(q) = typed {
             h.typing = true;
+            let chat = self.in_chat().is_some();
+            let secret = self.thread.focus().and_then(|r| self.turn(&r.key)).and_then(|t| t.wait.as_ref()).is_some_and(|w| w.field && w.secret);
             if q.is_empty() {
                 h.hint = true;
-                h.big = t("lite.thread.ask").into();
-                h.small = t("lite.thread.ask.sub").into();
+                h.big = t(if chat { "lite.thread.talk.go" } else { "lite.thread.ask" }).into();
+                h.small = t(if chat { "lite.thread.talk.go.sub" } else { "lite.thread.ask.sub" }).into();
+            } else if secret {
+                h.small = t("lite.thread.talk.enter").into();
+                h.big = "•".repeat(q.chars().count());
+            } else if self.naming.is_some() {
+                h.small = t("lite.thread.talk.rename.sub").into();
+                h.big = q;
+            } else if self.asking && !phone::on() && self.request(&q).is_none() {
+                let name = if self.talks.name.is_empty() { "Lite" } else { &self.talks.name };
+                h.small = tf("lite.thread.talk.ask", &[("name", name)]);
+                h.big = q;
             } else {
                 h.small = if self.request(&q).is_some() { t("lite.thread.ask.go").into() } else { self.found_words() };
                 h.big = q;
             }
+        } else if let Some(k) = self.in_chat().and_then(|_| self.thread.focus()).map(|r| r.key.clone()) {
+            // The chat's name, and which of its questions this is.
+            h.big = Some(self.talks.title.clone()).filter(|s| !s.is_empty()).or_else(|| self.group.as_ref().map(|g| g.title.clone())).unwrap_or_default();
+            if let Some(m) = self.seen.get(&k).filter(|_| self.turn(&k).is_some()) {
+                let i = self.talks.turns.iter().position(|t| k.ends_with(&format!(":{}", t.n))).unwrap_or(0) + 1;
+                let of = tf("lite.thread.talk.of", &[("n", &i.to_string()), ("count", &self.talks.turns.len().to_string())]);
+                h.small = if m.at > 0 { format!("{}, {of}", if m.when == When::Now { rows::clock(m.at) } else { rows::when(m, now()) }) } else { of };
+            }
+            self.step(&k, &mut h);
+        } else if let Some(k) = self.thread.focus().filter(|r| r.key == TALK).map(|r| r.key.clone()) {
+            h.big = t("lite.thread.now").into();
+            let name = if self.talks.name.is_empty() { "Lite" } else { &self.talks.name };
+            h.small = tf("lite.thread.talk.from", &[("name", name)]);
+            self.step(&k, &mut h);
         } else if let Some(s) = &self.subject {
             h.big = s.name.clone();
             h.color = Some(rows::color(&s.color));
@@ -681,18 +1201,25 @@ impl Home {
                 h.big = rows::name(&m);
             }
         }
+        if h.typing && !self.files.is_empty() {
+            h.small = tp("lite.thread.talk.files", self.files.len() as i64, &[]);
+        }
         if let Some(s) = self.said.clone().filter(|_| !h.typing) {
             h.small = s;
-            if self.undo.is_some() {
-                h.link = t("lite.thread.undo").into();
-            }
+            h.link = match self.undo {
+                Some(Undo::Setup) => t("lite.thread.talk.setup.go").into(),
+                Some(_) => t("lite.thread.undo").into(),
+                None => String::new(),
+            };
         } else if self.subject.is_some() && h.small.is_empty() {
             if let Some(m) = self.focused() {
                 h.small = [rows::when(&m, now()), rows::far(&m, now())].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", ");
             }
         }
         if !h.typing && self.drag.is_none() {
-            h.aside = if self.subject.is_some() {
+            h.aside = if self.picking || self.near.is_some() && self.in_chat().is_none() {
+                t("lite.thread.day").into()
+            } else if self.subject.is_some() && self.in_chat().is_none() {
                 t("lite.thread.day").into()
             } else if let Some((l, g)) = self.path.last() {
                 self.level_name(*l, g.as_ref())
@@ -701,6 +1228,15 @@ impl Home {
             };
         }
         self.thread.set_head(h);
+    }
+
+    /// While the answer in focus is being written: how it goes, and how to stop it.
+    fn step(&self, key: &str, h: &mut Head) {
+        if self.turn(key).is_some_and(|t| t.live) && self.talks.busy() {
+            let step = self.talks.live.as_ref().map(|l| l.step.clone()).filter(|s| !s.is_empty());
+            h.small = step.unwrap_or_else(|| t("lite.thread.thinking").into());
+            h.link = t("lite.thread.talk.stop").into();
+        }
     }
 
     fn level_name(&self, l: Level, g: Option<&Moment>) -> String {
@@ -748,6 +1284,16 @@ impl Home {
         }
         if phone::on() {
             return self.open_there(m);
+        }
+        if let Some(model) = m.id.strip_prefix("model:") {
+            self.talks.choose(model);
+            self.picking = false;
+            self.said = Some(tf("lite.thread.talk.model.set", &[("model", model)]));
+            return self.fill(None, None);
+        }
+        if m.id == TALK || m.id.starts_with("turn:") || m.id.starts_with("chat:") {
+            self.enter_chat(m);
+            return self.fill(None, None);
         }
         if m.id == "playing" {
             if let Some(tr) = self.track() {
@@ -817,6 +1363,9 @@ impl Home {
 
     /// Closer: a day, a month or a group opens on the thread.
     fn enter(&mut self, m: Moment) {
+        if !phone::on() && m.app == "chat" && !m.is_group() {
+            return self.enter_chat(&m);
+        }
         let (level, group) = if let Some(d) = m.id.strip_prefix("day:") {
             (d.parse().map_or(self.level, |d| Level::Day(Some(d))), None)
         } else if let Some((y, mo)) = m.id.strip_prefix("month:").and_then(|r| r.split_once('-')) {
@@ -865,15 +1414,25 @@ impl Home {
             return;
         }
         self.chosen = None;
+        self.lit.clear();
+        let was = if was.as_deref().and_then(|w| w.strip_prefix("chat:")).is_some_and(|c| self.asked.as_deref() == Some(c)) { Some(TALK.to_string()) } else { was };
         self.fill(was.as_deref(), None);
     }
 
     /// Search begins, or goes on with other words.
     fn write_query(&mut self, q: Option<String>) {
+        if q.is_none() {
+            self.forget_question();
+        }
         self.query = q;
         self.said = None;
         self.chosen = None;
-        let words = self.query.as_deref().map(words::split).unwrap_or_default();
+        self.hurry = false;
+        let words = self.query.as_deref().filter(|_| self.naming.is_none()).map(words::split).unwrap_or_default();
+        if !phone::on() {
+            // A letter or two would light half of an answer.
+            self.lit = words.iter().filter(|w| w.chars().count() > 2 || w.chars().any(|c| c as u32 > 0x0e00)).cloned().collect();
+        }
         if words.is_empty() {
             self.found.clear();
             self.found_for.clear();
@@ -881,7 +1440,7 @@ impl Home {
             if phone::on() {
                 phone::say("find", serde_json::json!({ "text": self.query }));
             }
-            self.ask(|n| Job::Find(n, words));
+            if self.in_chat().is_none() { self.search(words) }
         }
         self.fill(None, None);
     }
@@ -895,14 +1454,47 @@ impl Home {
             }
             return;
         };
-        if q.is_empty() {
+        if let Some(id) = self.naming.take() {
+            if !q.is_empty() {
+                self.talks.rename(&id, &q);
+                self.base.iter_mut().filter(|m| m.id == format!("chat:{id}")).for_each(|m| m.title = q.clone());
+            }
             return self.write_query(None);
+        }
+        if q.is_empty() && self.files.is_empty() {
+            return self.write_query(None);
+        }
+        if !phone::on() {
+            if !q.is_empty() && self.reply(&q) {
+                return;
+            }
+            if q.is_empty() || cx.modifiers().0 {
+                return self.question(&q);
+            }
+            if self.in_chat().is_some() {
+                self.compose();
+                if self.asking {
+                    return self.question(&q);
+                }
+                // At what was found, with the whole chat around it.
+                let key = self.thread.focus().map(|r| r.key.clone());
+                self.query = None;
+                return self.fill(key.as_deref(), None);
+            }
         }
         if let Some(r) = self.request(&q) {
             self.query = None;
             return self.obey(r);
         }
         let hits: Vec<Moment> = self.compose().into_iter().filter(|x| !x.1).map(|x| x.0).collect();
+        if !phone::on() && !ask::question(&q, &self.words) && !self.found_now() {
+            // The search answers first.
+            self.hurry = true;
+            return;
+        }
+        if self.asking && !phone::on() {
+            return self.question(&q);
+        }
         let things = hits.iter().filter(|m| !m.id.starts_with("app:") && !m.id.starts_with("settings:") && !m.id.starts_with("window:")).count();
         let app = hits.iter().any(|m| m.id.starts_with("app:"));
         if things > 2 && !app && q.chars().count() > 3 {
@@ -916,12 +1508,6 @@ impl Home {
             // Anything else is for the assistant on the computer.
             phone::say("ask", serde_json::json!({ "text": q }));
             return self.write_query(None);
-        }
-        // Nothing by that name: a sentence may be a request in other words.
-        if q.split_whitespace().count() > 2 && lite_ai::Config::load().ready() {
-            let titles: Vec<String> = self.listed().iter().map(|m| format!("{}, {}, {}", rows::name(m), self.programs.name(&m.app), rows::when(m, now()))).collect();
-            self.asked = Some(self.ask(|n| Job::Ask(n, q, titles)));
-            self.title();
         }
     }
 
@@ -958,7 +1544,11 @@ impl Home {
 
     /// The word on the right: between the day and the subject, or one step farther.
     fn aside(&mut self) {
-        if self.subject.take().is_some() {
+        if std::mem::take(&mut self.picking) || self.in_chat().is_none() && self.near.take().is_some() {
+            self.fill(None, None);
+        } else if self.in_chat().is_some() {
+            self.leave();
+        } else if self.subject.take().is_some() {
             self.said = None;
             self.undo = None;
             self.fill(None, None);
@@ -967,7 +1557,7 @@ impl Home {
         } else if let Some(s) = self.kept.clone() {
             let words = words::split(&s.query);
             self.subject = Some(s);
-            self.ask(|n| Job::Find(n, words));
+            self.search(words);
             self.fill(None, None);
         }
     }
@@ -1054,6 +1644,9 @@ impl Home {
     }
 
     fn take_back(&mut self) {
+        if self.undo.is_none() && self.talks.busy() {
+            return self.talks.stop();
+        }
         self.said = None;
         match self.undo.take() {
             Some(Undo::Subject(s)) => {
@@ -1064,11 +1657,11 @@ impl Home {
                         self.write(move |st| {
                             let _ = st.keep(&s);
                         });
-                        self.ask(|n| Job::Find(n, words));
+                        self.search(words);
                     }
                     Some(s) => {
                         let words = words::split(&s.query);
-                        self.ask(|n| Job::Find(n, words));
+                        self.search(words);
                     }
                     None => {}
                 }
@@ -1085,6 +1678,11 @@ impl Home {
                     let _ = s.done_later(&id);
                 });
                 self.look();
+            }
+            Some(Undo::Chat) => self.doomed = None,
+            Some(Undo::Setup) => {
+                bus::send_or_start(bus::SETTINGS, "assistant");
+                self.out = false;
             }
             None => {}
         }
@@ -1111,6 +1709,11 @@ impl Home {
             self.chosen = None;
             return self.fill(None, None);
         }
+        if self.chosen.as_deref() != Some(key) {
+            if let Some((w, b)) = self.turn(key).and_then(|t| t.wait.clone()).and_then(|w| Some((w.buttons.get(n)?.1.clone(), w))).map(|(b, w)| (w, b)) {
+                return self.talks.answer(&w, &b);
+            }
+        }
         let what = self.choices(&m).get(n).map(|c| c.0).unwrap_or("");
         self.chosen = None;
         match what {
@@ -1130,6 +1733,27 @@ impl Home {
                 self.undo = Some(Undo::Hidden(m.id));
                 self.said = Some(t("lite.thread.off").into());
             }
+            "copy" => {
+                let text = self.turn(key).map_or(m.words.clone(), |t| t.answer.clone());
+                self.copy(text);
+            }
+            "stop" => self.talks.stop(),
+            "model" => {
+                self.picking = true;
+                self.talks.list_models();
+            }
+            "rename" => {
+                self.naming = Some(m.id.trim_start_matches("chat:").into());
+                self.query = Some(m.title.clone());
+                self.found.clear();
+            }
+            "delete" => {
+                self.drop_chat();
+                let id = m.id.trim_start_matches("chat:").to_string();
+                self.doomed = Some((id, Instant::now()));
+                self.undo = Some(Undo::Chat);
+                self.said = Some(t("lite.thread.talk.deleted").into());
+            }
             "unpocket" => {
                 let id = m.id.clone();
                 self.write(move |s| {
@@ -1140,6 +1764,13 @@ impl Home {
             _ => {}
         }
         self.fill(None, None);
+    }
+
+    fn copy(&mut self, text: String) {
+        if let Some(c) = self.clip.as_mut().filter(|_| !text.is_empty()) {
+            c.set(text);
+            self.said = Some(t("lite.thread.talk.copied").into());
+        }
     }
 
     /// The buttons of the computer and of its music.
@@ -1171,8 +1802,8 @@ impl Home {
         (*ox, *oy) = (x, y);
         // The window in front cannot stand beside itself.
         let front = self.desk.as_ref().and_then(|d| d.front()).is_some_and(|w| *key == format!("window:{}", w.id));
-        let over = if x < WIDTH as f32 || phone::on() { self.thread.slot_at(y).map(|r| r.key.clone()) } else { None };
-        let aside = x > WIDTH as f32 + 20.0 && self.veil.is_some() && !front;
+        let over = if x < self.thread.size.0 || phone::on() { self.thread.slot_at(y).map(|r| r.key.clone()) } else { None };
+        let aside = x > self.thread.size.0 + 20.0 && self.veil.is_some() && !front;
         if aside != self.aside {
             self.aside = aside;
             if let Some(v) = self.veil {
@@ -1357,7 +1988,11 @@ impl Home {
             Reply::Text(s) => {
                 self.listening = false;
                 self.thread.voice = None;
-                let s = s.trim().trim_end_matches(['.', '?', '!']).to_string();
+                let aloud = s.trim().to_string();
+                if !phone::on() && (self.in_chat().is_some() || ask::question(&aloud, &self.words)) && self.request(aloud.trim_end_matches(['.', '?', '!'])).is_none() {
+                    return self.question(&aloud);
+                }
+                let s = aloud.trim_end_matches(['.', '?', '!']).to_string();
                 let request = self.request(&s).is_some();
                 self.write_query(Some(s));
                 // On the phone what was said aloud is done at once: there is no Enter to say.
@@ -1452,13 +2087,19 @@ impl Home {
         }
     }
 
-    fn news(&mut self, n: News) {
+    fn news(&mut self, cx: &mut Cx<Home>, n: News) {
         match n {
             News::View { ask, rows, later, pocket, subjects, home } => {
                 if ask != self.view {
                     return;
                 }
                 self.strip.home = home;
+                let new: Vec<String> = if std::mem::take(&mut self.did) {
+                    let same = |m: &Moment| self.base.iter().any(|o| o.id == m.id && o.at == m.at && o.title == m.title && o.sub == m.sub);
+                    rows.iter().filter(|m| m.app != "chat" && !m.is_group() && !same(m)).map(|m| m.id.clone()).take(3).collect()
+                } else {
+                    Vec::new()
+                };
                 self.base = rows;
                 self.later = later;
                 self.pocket = pocket;
@@ -1474,13 +2115,18 @@ impl Home {
                 if self.drag.is_none() {
                     self.fill(None, None);
                 }
+                new.iter().for_each(|k| self.thread.ripple(k, true));
             }
             News::Found { ask, rows } => {
                 if self.query.is_some() {
-                    if ask == self.number {
+                    if ask == self.find {
                         self.found_for = self.query.clone().unwrap_or_default();
                     }
                     self.found = rows;
+                    if self.hurry && self.found_now() {
+                        self.fill(None, None);
+                        return self.go(cx);
+                    }
                 } else if let Some(s) = self.subject.as_mut() {
                     if self.found_for == "+" {
                         self.found_for.clear();
@@ -1507,22 +2153,12 @@ impl Home {
                 self.fill(None, None);
             }
             News::Files => self.look(),
-            News::Answer { ask, answer } => {
-                if self.asked != Some(ask) {
-                    return;
+            News::Named { ask, rows } => {
+                let here = self.in_chat().is_none() && self.query.is_none() && self.drag.is_none() && self.thread.focus().is_some_and(|r| r.key == TALK);
+                if ask == self.near_for && here && !rows.is_empty() {
+                    self.near = Some(rows);
+                    self.fill(Some(TALK), None);
                 }
-                self.asked = None;
-                self.query = None;
-                let before = self.subject.clone();
-                match answer {
-                    Some(a) => {
-                        let ids: Vec<String> = self.listed().iter().enumerate().filter(|(i, _)| a.keep.contains(i)).map(|(_, m)| m.id.clone()).collect();
-                        self.sift(|m| ids.contains(&m.id), Some(a.say).filter(|s| !s.is_empty()));
-                        self.undo = Some(Undo::Subject(before));
-                    }
-                    None => self.said = Some(t("lite.thread.said.no").into()),
-                }
-                self.fill(None, None);
             }
         }
     }
@@ -1574,6 +2210,16 @@ impl Home {
                 self.listen();
             }
             Some(Hit::Action(k, n)) => self.act(cx, &k, n),
+            Some(Hit::Web(l)) => {
+                lite_core::open::later(l);
+                self.hide(cx);
+            }
+            Some(Hit::Picture(k)) => {
+                if let Some(p) = self.turn(&k).and_then(|t| t.picture.clone()) {
+                    lite_core::open::later(p);
+                    self.hide(cx);
+                }
+            }
             Some(Hit::Row(k)) => {
                 self.thread.go(&k);
                 if let Some(m) = self.seen.get(&k).cloned() {
@@ -1610,7 +2256,8 @@ impl App for Home {
             cv.fill(rgba(0, 0, 0, 0.0));
             if self.aside {
                 let (w, h) = (cv.width() as f32, cv.height() as f32);
-                let left = WIDTH as f32 + (w - WIDTH as f32) / 2.0 + 5.0;
+                let from = self.thread.size.0;
+                let left = from + (w - from) / 2.0 + 5.0;
                 fill_rrect(cv, left, 10.0, w - left - 10.0, h - 20.0, 22.0, rgba(169, 193, 255, 0.22));
             }
             if let Some(Drag::Lift { key, x, y }) = &self.drag {
@@ -1641,7 +2288,12 @@ impl App for Home {
 
     fn configured(&mut self, _cx: &mut Cx<Home>, id: Id, w: u32, h: u32) {
         if Some(id) == self.line {
+            let was = self.thread.size.0;
             self.thread.resize(if phone::on() { w } else { w.max(WIDTH) } as f32, h as f32);
+            if was > 0.0 && was != self.thread.size.0 {
+                // The answers are laid out for their width.
+                self.near_talks(true);
+            }
         }
     }
 
@@ -1670,6 +2322,12 @@ impl App for Home {
 
     fn dropped(&mut self, _cx: &mut Cx<Home>, _id: Id, _at: (f32, f32), what: Dropped) {
         let Dropped::Files(files) = what else { return };
+        if !phone::on() && (self.query.is_some() || self.in_chat().is_some()) {
+            // They go with the question being written.
+            self.files.extend(files.into_iter().take(12));
+            self.query.get_or_insert_with(String::new);
+            return self.title();
+        }
         for f in files.into_iter().take(12) {
             let path = f.to_string_lossy().into_owned();
             let picture = matches!(lite_ui::thumbs::kind(&path), Some(lite_ui::thumbs::Kind::Picture)).then(|| path.clone());
@@ -1811,6 +2469,13 @@ impl App for Home {
                 }
                 Some(Drag::Side { .. }) | None => {}
             },
+            // An answer taller than the thread is read first; what is left of the same turn
+            // of the wheel does not jump on.
+            Pointer::Scroll { dy } if !cx.modifiers().0 && self.thread.read(if dy.abs() >= 14.0 { dy * 6.0 } else { dy * 1.6 }) => {
+                self.wheel = 0.0;
+                self.read = Some(Instant::now());
+            }
+            Pointer::Scroll { dy } if dy.abs() < 14.0 && self.read.is_some_and(|r| r.elapsed() < Duration::from_millis(350)) => self.read = Some(Instant::now()),
             Pointer::Scroll { dy } => {
                 // One notch of a wheel (15) is one thing; a touchpad comes in small bits.
                 self.wheel += dy;
@@ -1848,17 +2513,17 @@ impl App for Home {
                     self.put_down(cx);
                 } else if self.listening || self.query.is_some() {
                     self.stop_listening();
-                    self.asked = None;
                     self.write_query(None);
                 } else if let Some(k) = self.chosen.take() {
                     self.fill(Some(&k), None);
-                } else if self.subject.is_some() || !self.path.is_empty() {
+                } else if self.picking || self.near.is_some() || self.subject.is_some() || !self.path.is_empty() {
                     self.aside();
                 } else {
                     self.hide(cx);
                 }
             }
             code::ENTER => self.go(cx),
+            code::UP | code::DOWN if self.thread.read(if k.code == code::UP { -90.0 } else { 90.0 }) => {}
             code::UP | code::DOWN => {
                 if self.thread.step(if k.code == code::UP { -1 } else { 1 }) {
                     self.follow_soon();
@@ -1881,10 +2546,21 @@ impl App for Home {
                     self.write_query(Some(q));
                 }
             }
+            _ if k.ctrl && k.letter == Some('c') => {
+                if let Some(text) = self.thread.focus().and_then(|r| self.turn(&r.key)).map(|t| t.answer.clone()) {
+                    self.copy(text);
+                    self.title();
+                }
+            }
+            _ if k.ctrl && k.letter == Some('v') => {
+                if let Some(s) = self.clip.as_mut().and_then(Clipboard::request) {
+                    self.paste(&s);
+                }
+            }
             _ => {
                 if let Some(c) = k.ch.filter(|c| !c.is_control() && !k.ctrl && !k.alt) {
                     let mut q = self.query.take().unwrap_or_default();
-                    if q.len() < 200 && !(q.is_empty() && c == ' ') {
+                    if q.len() < 2000 && !(q.is_empty() && c == ' ') {
                         q.push(c);
                     }
                     self.write_query(Some(q));
@@ -1913,6 +2589,26 @@ impl App for Home {
             }
             // For the tests: Enter, and a step.
             "go" => self.go(cx),
+            // lite-chat, which has no window here: to write to it, its chats, one of them.
+            "ask" => {
+                self.show(cx);
+                self.write_query(Some(String::new()));
+            }
+            "chats" => {
+                self.show(cx);
+                let word = self.words.apps.iter().find(|a| a.0 == "chat").and_then(|a| a.1.first().cloned());
+                self.write_query(word);
+            }
+            "chat" if !rest.is_empty() => {
+                self.show(cx);
+                self.write_query(None);
+                // At what was said last.
+                self.enter_chat(&Moment { id: format!("turn:{rest}:{}", usize::MAX), ..Default::default() });
+            }
+            "listen" => {
+                self.show(cx);
+                self.listen();
+            }
             "step" => {
                 self.thread.step(rest.parse().unwrap_or(1));
                 self.follow_soon();
@@ -1991,11 +2687,20 @@ impl App for Home {
                 self.lift(k, x, y);
             }
         }
+        if self.talks.due().is_some_and(|d| d <= t) {
+            self.talks.connect();
+        }
+        if self.doomed.as_ref().is_some_and(|d| d.1.elapsed() >= REGRET) {
+            self.drop_chat();
+            self.refresh_live();
+        }
         if self.follow.is_some_and(|f| f <= t) {
             self.follow = None;
             self.follow_now();
         }
         let Some(id) = self.line else { return };
+        self.near_talks(false);
+        self.fit_width(cx);
         if self.looked.is_none_or(|l| l.elapsed() >= AGAIN) && self.query.is_none() && self.drag.is_none() {
             self.strip.read();
             self.look();
@@ -2028,6 +2733,9 @@ impl App for Home {
         }
         v.extend(self.peek.map(|p| left(p.0 + PEEK_FOR)));
         v.extend(self.follow.map(left));
+        v.extend(self.talks.due().map(left));
+        v.extend(self.doomed.as_ref().map(|d| left(d.1 + REGRET)));
+        v.extend(self.widen.map(|w| left(w + Duration::from_millis(260))));
         if let Some(Drag::Press { at, .. }) = &self.drag {
             // Past the time a thing that cannot be lifted waits for the next event.
             v.extend(Some(left(*at + HOLD)).filter(|d| !d.is_zero()));
@@ -2037,11 +2745,11 @@ impl App for Home {
 
     fn fds(&self) -> Vec<BorrowedFd<'_>> {
         // In the order of `fd_ready`.
-        [self.desk.as_ref().map(Desk::fd), self.data.as_ref().map(Data::fd), self.thumbs.as_ref().map(Thumbs::fd), self.notices.ear(), self.notices.bus()].into_iter().flatten().collect()
+        [self.desk.as_ref().map(Desk::fd), self.data.as_ref().map(Data::fd), self.thumbs.as_ref().map(Thumbs::fd), self.notices.ear(), self.notices.bus(), self.talks.fd(), self.clip.as_ref().map(Clipboard::fd), self.clip.as_ref().and_then(Clipboard::paste_fd)].into_iter().flatten().collect()
     }
 
     fn fd_ready(&mut self, cx: &mut Cx<Home>, index: usize) {
-        let there = [self.desk.is_some(), self.data.is_some(), self.thumbs.is_some(), self.notices.ear().is_some(), self.notices.bus().is_some()];
+        let there = [self.desk.is_some(), self.data.is_some(), self.thumbs.is_some(), self.notices.ear().is_some(), self.notices.bus().is_some(), self.talks.fd().is_some(), self.clip.is_some(), self.clip.as_ref().is_some_and(|c| c.paste_fd().is_some())];
         let which = (0..there.len()).filter(|&i| there[i]).nth(index);
         match which {
             Some(0) => match self.desk.as_mut().and_then(Desk::take) {
@@ -2050,11 +2758,26 @@ impl App for Home {
             },
             Some(1) => {
                 let v = self.data.as_ref().map(Data::take).unwrap_or_default();
-                v.into_iter().for_each(|n| self.news(n));
+                v.into_iter().for_each(|n| self.news(cx, n));
             }
             Some(2) => {
                 if self.thumbs.as_mut().is_some_and(Thumbs::take) && self.drag.is_none() {
                     self.refresh_pictures();
+                    self.near_talks(true);
+                }
+            }
+            Some(5) => {
+                let v = self.talks.take();
+                self.told(cx, v);
+            }
+            Some(6) => {
+                if let Some(c) = &mut self.clip {
+                    c.dispatch();
+                }
+            }
+            Some(7) => {
+                if let Some(s) = self.clip.as_mut().and_then(Clipboard::paste_ready) {
+                    self.paste(&s);
                 }
             }
             Some(_) => {
@@ -2077,6 +2800,14 @@ impl App for Home {
 }
 
 impl Home {
+    /// Pasted words go on with what is being written, on one line.
+    fn paste(&mut self, s: &str) {
+        let words = s.split_whitespace().collect::<Vec<_>>().join(" ");
+        let mut q = self.query.take().unwrap_or_default();
+        q.extend(words.chars().take(2000usize.saturating_sub(q.len())));
+        self.write_query(Some(q));
+    }
+
     fn refresh_live(&mut self) {
         if self.line.is_some() && self.drag.is_none() {
             self.fill(None, None);

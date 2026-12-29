@@ -313,6 +313,16 @@ fn save_list(list: &[Entry]) {
     write_private(&list_path(), &serde_json::to_vec(&items).unwrap_or_default());
 }
 
+/// Gives a chat another name; it stays where it is in the list.
+pub fn rename(id: &str, title: &str) {
+    let Some(mut c) = load(id) else { return };
+    c.title = title.to_string();
+    write_private(&chat_path(id), &serde_json::to_vec(&c.to_json()).unwrap_or_default());
+    let mut l = list();
+    l.iter_mut().filter(|e| e.id == id).for_each(|e| e.title = title.to_string());
+    save_list(&l);
+}
+
 pub fn delete(id: &str) {
     if valid_id(id) {
         let _ = std::fs::remove_file(chat_path(id));

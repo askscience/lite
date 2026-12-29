@@ -12,8 +12,9 @@ use std::rc::Rc;
 
 use crate::tiny_skia::{Color, Pixmap, PixmapMut};
 
-use crate::canvas::{fill_rrect, shade_down};
+use crate::canvas::{fill_rect, fill_rrect, shade_down};
 use crate::color::{fade, mix, mix_ok, rgba};
+use crate::talk::{self, Talk};
 use crate::text::baseline;
 use crate::{icon, inside, Canvas, Text, Weight, R};
 
@@ -56,6 +57,8 @@ pub enum Body {
     Pictures(Vec<Rc<Pixmap>>),
     /// Buttons, the first one filled.
     Actions(Vec<String>),
+    /// A question with its answer, as tall as it needs.
+    Talk(Rc<Talk>),
 }
 
 /// Which side of now.
@@ -108,6 +111,7 @@ impl Row {
             Body::Pictures(p) if p.is_empty() => 128.0,
             Body::Pictures(_) => 190.0,
             Body::Actions(_) => 178.0,
+            Body::Talk(t) => t.height + 14.0,
         }
     }
 }
@@ -134,6 +138,9 @@ pub struct Head {
 pub enum Hit {
     Row(String),
     Action(String, usize),
+    /// A link in an answer, and the picture under it.
+    Web(String),
+    Picture(String),
     Head,
     Link,
     Aside,
@@ -153,7 +160,21 @@ struct Cell {
     flip: Option<f32>,
     /// No longer given: it fades away.
     gone: bool,
-    card: Option<(u32, u32, Rc<Pixmap>)>,
+    card: Option<Drawn>,
+    /// The height of its card, which grows with what is written on it.
+    full: f32,
+    /// How far a card taller than the thread was read, and where that goes.
+    pan: f32,
+    pan_to: f32,
+    /// The end of what is being written stays in sight.
+    follow: bool,
+}
+
+/// A card as it was drawn: its size in device pixels, from which of its rows on.
+struct Drawn {
+    size: (u32, u32),
+    from: u32,
+    pm: Rc<Pixmap>,
 }
 
 struct Ripple {
@@ -184,6 +205,8 @@ pub struct Thread {
     b: f32,
     /// Listening: the dots move with this voice, 0 to 1.
     pub voice: Option<f32>,
+    /// The assistant is at work: the dots are lively, and nothing goes away.
+    pub thinking: bool,
     /// The thing being carried, and the place under it.
     pub lifted: Option<String>,
     pub over: Option<String>,
@@ -250,6 +273,7 @@ impl Thread {
             a: 1.2,
             b: 0.4,
             voice: None,
+            thinking: false,
             lifted: None,
             over: None,
             head: Head::default(),
@@ -340,7 +364,7 @@ impl Thread {
                     c.row = row;
                     c
                 }
-                None => Cell { row, g: if first { 1.0 } else { 0.0 }, f: 0.0, h: 0.0, y: 0.0, sy: source.unwrap_or(0.0), off: 0.0, flip: source, gone: false, card: None },
+                None => Cell { row, g: if first { 1.0 } else { 0.0 }, f: 0.0, h: 0.0, y: 0.0, sy: source.unwrap_or(0.0), off: 0.0, flip: source, gone: false, card: None, full: 0.0, pan: 0.0, pan_to: 0.0, follow: true },
             });
         }
         // What is no longer given fades where it was: after the row it followed.
@@ -396,6 +420,45 @@ impl Thread {
         }
     }
 
+    /// The place of the card in focus among the cells.
+    fn here(&self) -> Option<usize> {
+        let i = self.to.round().max(0.0) as usize;
+        self.cells.iter().enumerate().filter(|(_, c)| !c.gone && !c.row.dim).nth(i).map(|(i, _)| i)
+    }
+
+    /// How far down a card of `full` stands to begin under the head, and how much of it
+    /// is still below the end.
+    fn reach(&self, full: f32) -> (f32, f32) {
+        let (top, end) = (TOP + 8.0, self.bottom() - 30.0);
+        ((full / 2.0 - (self.eye - top)).max(0.0), (full - (end - top)).max(0.0))
+    }
+
+    /// Reads on in a card taller than the thread. False when it has no more that way.
+    pub fn read(&mut self, dy: f32) -> bool {
+        let Some(i) = self.here() else { return false };
+        let most = self.reach(self.cells[i].full).1;
+        let c = &mut self.cells[i];
+        let to = (c.pan_to + dy).clamp(0.0, most);
+        if c.f < 0.5 || (to - c.pan_to).abs() < 0.5 {
+            return false;
+        }
+        c.pan_to = to;
+        c.follow = to >= most - 1.0;
+        self.whole = true;
+        true
+    }
+
+    /// The rows that are cards now or may be soon.
+    pub fn near(&self) -> impl Iterator<Item = &Row> {
+        let i = self.to.round().max(0.0) as usize;
+        self.shown().skip(i.saturating_sub(1)).take(if i == 0 { 2 } else { 3 }).map(|c| &c.row)
+    }
+
+    /// Whether what is in focus waits for the first words of its answer.
+    fn waits(&self) -> bool {
+        self.here().is_some_and(|i| matches!(&self.cells[i].row.body, Body::Talk(t) if t.dots.is_some()))
+    }
+
     /// The next (or the one before) comes in focus. True when it changed.
     pub fn step(&mut self, by: i32) -> bool {
         let to = (self.to.round() + by as f32).clamp(0.0, self.len().saturating_sub(1) as f32);
@@ -449,12 +512,12 @@ impl Thread {
             self.since += dt;
             self.blink += dt;
             let fresh = self.cells.iter().any(|c| c.row.fresh);
-            if (self.still && !fresh) || self.since < self.rest {
+            if (self.still && !fresh) || self.since < self.pace() {
                 return None;
             }
             let dt = std::mem::take(&mut self.since);
             self.wave(dt.min(0.25));
-            let caret = self.head.typing;
+            let caret = self.head.typing || self.waits();
             return Some(if caret { (0.0, 0.0, w, h) } else { (0.0, 0.0, TEXT_X - 6.0, h) });
         }
         self.since = 0.0;
@@ -491,6 +554,8 @@ impl Thread {
 
         // Heights and places.
         let carried = self.lifted.is_some();
+        let (reach, still) = ((TOP + 8.0, self.bottom() - 30.0, self.eye), self.still);
+        let mut read = 0.0;
         let (at, quick, slow) = (self.at, now(0.3), now(0.13));
         let (mut i, mut y, mut side, mut spots) = (0usize, 0.0f32, None, Vec::new());
         for c in &mut self.cells {
@@ -504,7 +569,28 @@ impl Thread {
                 c.g = there;
             }
             let least = if c.gone { 0.0 } else { DIM };
-            c.h = between(least, between(LINE, c.row.card(), c.f), c.g);
+            let card = c.row.card();
+            if c.full == 0.0 || c.f < 0.05 || still || !matches!(c.row.body, Body::Talk(_)) {
+                c.full = card;
+            } else if c.full != card {
+                c.full += (card - c.full) * quick;
+                if (card - c.full).abs() < 0.4 { c.full = card } else { busy = true }
+            }
+            c.h = between(least, between(LINE, c.full, c.f), c.g);
+            // A tall card begins under the head and is read from there.
+            let (down, most) = ((c.full / 2.0 - (reach.2 - reach.0)).max(0.0), (c.full - (reach.1 - reach.0)).max(0.0));
+            if matches!(&c.row.body, Body::Talk(t) if t.grows) && c.follow {
+                c.pan_to = most;
+            }
+            if c.f < 0.05 {
+                (c.pan, c.pan_to, c.follow) = (0.0, 0.0, true);
+            }
+            c.pan_to = c.pan_to.min(most);
+            c.pan += (c.pan_to - c.pan) * now(0.2);
+            if (c.pan_to - c.pan).abs() < 0.3 { c.pan = c.pan_to } else { busy = true }
+            if on {
+                read += (c.pan - down) * c.f;
+            }
             if side.is_some_and(|s| s != c.row.side) {
                 y += GAP * c.g;
             }
@@ -525,7 +611,7 @@ impl Thread {
                 let i = a.floor() as usize;
                 between(spots[i], spots[(i + 1).min(n - 1)], a.fract()) + (self.at - a) * 60.0
             }
-        };
+        } + read;
         let was = self.cam.unwrap_or(cam);
         self.cam = Some(was + (cam - was) * between(1.0, now(0.12), self.jolt));
         let keep = if self.still { 0.0 } else { 0.87f32.powf(dt * 60.0) };
@@ -551,10 +637,15 @@ impl Thread {
         if self.still {
             return;
         }
-        let to = self.voice.map_or(0.16, |v| 0.45 + v * 0.7);
+        let to = self.voice.map_or(if self.thinking { 0.6 } else { 0.16 }, |v| 0.45 + v * 0.7);
         self.lv += (to - self.lv) * step(0.07, dt);
         self.a = (self.a + dt * (1.2 + self.lv * 4.0)) % std::f32::consts::TAU;
         self.b = (self.b + dt * 0.8) % std::f32::consts::TAU;
+    }
+
+    /// How often the dots take a step at rest.
+    fn pace(&self) -> f32 {
+        if self.thinking { self.rest.min(0.05) } else { self.rest }
     }
 
     /// Seconds to the next step, for the loop's sleep.
@@ -564,7 +655,7 @@ impl Thread {
         } else if self.still && !self.cells.iter().any(|c| c.row.fresh) {
             None
         } else {
-            Some((self.rest - self.since).max(0.001))
+            Some((self.pace() - self.since).max(0.001))
         }
     }
 
@@ -579,7 +670,9 @@ impl Thread {
 
     /// How much of row `c` shows, by its place and by the rest.
     fn opacity(&self, c: &Cell) -> f32 {
-        let out = unit((c.sy - TOP) / 46.0) * unit((self.bottom() - 24.0 - c.sy) / 50.0);
+        // A tall card is there as long as a part of it is.
+        let tall = (c.h / 2.0 - 90.0).max(0.0);
+        let out = unit((c.sy + tall - TOP) / 46.0) * unit((self.bottom() - 24.0 - c.sy + tall) / 50.0);
         let past = if c.row.side == Side::Past { 0.66 } else { 0.9 };
         let carried = match &self.lifted {
             Some(k) if *k == c.row.key => 0.25,
@@ -599,6 +692,12 @@ impl Thread {
         if cv.visible(TEXT_X - 5.0, 0.0, w, h) {
             for i in 0..self.cells.len() {
                 self.paint_row(cv, text, i);
+            }
+            if self.cells.iter().any(|c| c.f > 0.2 && c.sy - c.h / 2.0 < TOP && c.h > 200.0) {
+                // What is read goes under the head.
+                let edge = TOP - 4.0;
+                fill_rect(cv, TEXT_X - 4.0, 0.0, w, edge, ground());
+                (0..12).for_each(|i| fill_rect(cv, TEXT_X - 4.0, edge + i as f32, w, 1.0, fade(ground(), 1.0 - (i as f32 + 0.5) / 12.0)));
             }
         }
         self.paint_head(cv, text, color);
@@ -727,15 +826,33 @@ impl Thread {
         let card = unit(c.f * 2.2 - 0.55) * alpha;
         if card > 0.01 {
             let whole = c.row.card() - 14.0;
-            let cut = ((whole - high) / 2.0).max(0.0);
-            let (dw, dh) = (cv.dev(wide) as u32, cv.dev(whole) as u32);
             let (scale, sy) = (cv.scale(), c.sy);
-            if c.card.as_ref().is_none_or(|k| k.0 != dw || k.1 != dh) {
-                let made = draw_card(&self.cells[i].row, wide, whole, (dw, dh), scale, text);
-                self.cells[i].card = made.map(|pm| (dw, dh, Rc::new(pm)));
+            let (dw, dh) = (cv.dev(wide) as u32, cv.dev(whole) as u32);
+            // An answer grows and shrinks at its end, the others around their middle.
+            let talk = matches!(c.row.body, Body::Talk(_));
+            let top = cv.dev(if talk { sy - c.h / 2.0 + 7.0 } else { sy - whole / 2.0 });
+            let cut = cv.dev(((whole - high) / 2.0).max(0.0));
+            let cuts = if talk { (0, (dh as i32 - cv.dev(high)).max(0)) } else { (cut, cut) };
+            // Of a very long one only the part that shows is drawn, with some to spare.
+            let screen = cv.dev(self.size.1).max(1) as u32;
+            let (from, rows) = if dh > screen * 2 { (((-top).max(0) as u32 / screen * screen).min(dh - 1), screen * 2) } else { (0, dh) };
+            let rows = rows.min(dh - from);
+            if c.card.as_ref().is_none_or(|k| k.size != (dw, dh) || k.from != from) {
+                let made = draw_card(&self.cells[i].row, wide, whole, (dw, rows), from, scale, text);
+                self.cells[i].card = made.map(|pm| Drawn { size: (dw, dh), from, pm: Rc::new(pm) });
             }
-            if let Some((_, _, pm)) = &self.cells[i].card {
-                lay(cv, pm, cv.dev(TEXT_X), cv.dev(sy - whole / 2.0), cv.dev(cut), RADIUS * scale, card);
+            let c = &self.cells[i];
+            if let Some(d) = &c.card {
+                lay(cv, &d.pm, (cv.dev(TEXT_X), top), dh as i32, d.from as i32, cuts, RADIUS * scale, card);
+            }
+            if let (Body::Talk(t), true) = (&c.row.body, c.f > 0.6) {
+                if let Some((x, y)) = t.dots {
+                    let y0 = top as f32 / scale + y;
+                    for n in 0..3 {
+                        let on = if self.still { 0.7 } else { 0.3 + 0.6 * (0.5 + 0.5 * (self.blink * 5.0 - n as f32 * 0.9).sin()) };
+                        dot(cv, TEXT_X + x + n as f32 * 13.0, y0, 3.4, c.row.color, on * card);
+                    }
+                }
             }
         }
     }
@@ -810,6 +927,14 @@ impl Thread {
                 }
             }
         }
+        if let (Body::Talk(t), true) = (&c.row.body, c.f > 0.6) {
+            match t.hit(x - TEXT_X, y - (c.sy - c.h / 2.0 + 7.0)) {
+                Some(talk::Hit::Button(i)) => return Some(Hit::Action(c.row.key.clone(), i)),
+                Some(talk::Hit::Link(l)) => return Some(Hit::Web(l)),
+                Some(talk::Hit::Picture) => return Some(Hit::Picture(c.row.key.clone())),
+                None => {}
+            }
+        }
         Some(Hit::Row(c.row.key.clone()))
     }
 
@@ -840,11 +965,15 @@ fn actions(names: &[String], high: f32, text: &Text) -> Vec<R> {
 }
 
 /// A card on its own, laid down later as it is.
-fn draw_card(r: &Row, w: f32, h: f32, px: (u32, u32), scale: f32, text: &mut Text) -> Option<Pixmap> {
+fn draw_card(r: &Row, w: f32, h: f32, px: (u32, u32), from: u32, scale: f32, text: &mut Text) -> Option<Pixmap> {
     let mut pm = Pixmap::new(px.0.max(1), px.1.max(1))?;
     let dark = rgba(16, 18, 25, 1.0);
     let ground = mix_ok(dark, r.color, 0.15);
     pm.fill(ground);
+    if let Body::Talk(t) = &r.body {
+        t.paint(&mut Canvas::scaled(pm.as_mut(), 0, from, w.ceil() as u32, h.ceil() as u32, scale), text, r.color);
+        return Some(pm);
+    }
     let mut pictures = false;
     if let Body::Pictures(p) = &r.body {
         pictures = !p.is_empty();
@@ -926,18 +1055,20 @@ fn edge(d: f32) -> f32 {
     unit(d + 0.5)
 }
 
-/// Lays an opaque card at (`x`, `y`) device pixels, `cut` rows less above and below, with
-/// round corners and `alpha`.
-fn lay(cv: &mut Canvas, pm: &Pixmap, x: i32, y: i32, cut: i32, radius: f32, alpha: f32) {
+/// Lays an opaque card `h` tall at `at` in device pixels, `cut` rows less above and below,
+/// with round corners and `alpha`. `pm` holds its rows from `from` on.
+#[allow(clippy::too_many_arguments)]
+fn lay(cv: &mut Canvas, pm: &Pixmap, at: (i32, i32), h: i32, from: i32, cut: (i32, i32), radius: f32, alpha: f32) {
+    let (x, y) = at;
     let (ox, oy) = cv.origin();
     let (rw, rh) = (cv.raw_width() as i32, cv.raw_height() as i32);
-    let (w, h) = (pm.width() as i32, pm.height() as i32);
-    let (top, high) = (cut, h - 2 * cut);
+    let w = pm.width() as i32;
+    let (top, high) = (cut.0, h - cut.0 - cut.1);
     let r = radius.min(high as f32 / 2.0);
     let stride = rw as usize * 4;
     let src = pm.data();
     let data = cv.data_mut();
-    for j in top.max(oy - y)..(top + high).min(rh + oy - y) {
+    for j in top.max(oy - y).max(from)..(top + high).min(rh + oy - y).min(from + pm.height() as i32) {
         let v = (j - top) as f32 + 0.5;
         let dy = (r - v).max(r - (high as f32 - v)).max(0.0);
         for i in 0.max(ox - x)..w.min(rw + ox - x) {
@@ -951,7 +1082,7 @@ fn lay(cv: &mut Canvas, pm: &Pixmap, x: i32, y: i32, cut: i32, radius: f32, alph
             if k == 0 {
                 continue;
             }
-            let s = (j as usize * w as usize + i as usize) * 4;
+            let s = ((j - from) as usize * w as usize + i as usize) * 4;
             let d = (y + j - oy) as usize * stride + (x + i - ox) as usize * 4;
             for c in 0..4 {
                 data[d + c] = ((u32::from(src[s + c]) * k + u32::from(data[d + c]) * (256 - k)) >> 8) as u8;
@@ -1071,6 +1202,55 @@ mod tests {
             }
         }
         assert!(whole.pixels().iter().any(|p| p.blue() > 150));
+    }
+
+    fn long(lines: usize) -> Rc<Talk> {
+        let answer = "One more line of the answer.\n\n".repeat(lines);
+        Rc::new(Talk::new(&talk::Parts { ask: "And then?", answer: &answer, buttons: &["Allow".into()], ..Default::default() }, 358.0, &Text::new()))
+    }
+
+    #[test]
+    fn a_long_answer_is_read_before_the_next_thing() {
+        let mut t = thread();
+        t.change("b", |r| r.body = Body::Talk(long(80)));
+        t.go("b");
+        settle(&mut t);
+        // It begins under the head, and its end comes to the bottom.
+        let top = |t: &Thread| t.card_area("b").unwrap().1;
+        assert!((top(&t) - TOP - 15.0).abs() < 2.0, "{}", top(&t));
+        assert!(t.read(100.0));
+        settle(&mut t);
+        assert!((top(&t) - TOP + 85.0).abs() < 2.0, "{}", top(&t));
+        while t.read(400.0) {}
+        settle(&mut t);
+        let (area, text) = (t.card_area("b").unwrap(), Text::new());
+        assert!(area.1 + area.3 < 712.0);
+        assert_eq!(t.hit(TEXT_X + 30.0, area.1 + area.3 - 25.0, &text), Some(Hit::Action("b".into(), 0)));
+        // A part drawn on its own is the same.
+        let mut text = Text::new();
+        let mut whole = Pixmap::new(470, 712).unwrap();
+        t.paint(&mut Canvas::new(whole.as_mut(), 0, 0, 470, 712), &mut text);
+        t.redraw();
+        let mut part = Pixmap::new(470, 200).unwrap();
+        t.paint(&mut Canvas::new(part.as_mut(), 0, 300, 470, 712), &mut text);
+        assert!((0..200u32).all(|y| (100..460u32).all(|x| whole.pixel(x, y + 300) == part.pixel(x, y))));
+        assert!(!t.read(50.0) && t.step(1));
+        settle(&mut t);
+        assert!((t.card_area("now").unwrap().1 + 57.0 - t.eye).abs() < 1.0);
+    }
+
+    #[test]
+    fn what_is_being_written_stays_in_sight() {
+        let mut t = thread();
+        let grow = |n| Rc::new(Talk::new(&talk::Parts { ask: "And then?", answer: &"More of it.\n\n".repeat(n), grows: true, ..Default::default() }, 358.0, &Text::new()));
+        t.go("b");
+        for n in 1..60 {
+            t.change("b", |r| r.body = Body::Talk(grow(n)));
+            t.tick(1.0 / 60.0);
+        }
+        settle(&mut t);
+        let a = t.card_area("b").unwrap();
+        assert!(a.1 < 0.0 && a.1 + a.3 < 712.0 && a.1 + a.3 > 600.0, "{a:?}");
     }
 
     #[test]

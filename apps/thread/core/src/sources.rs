@@ -3,7 +3,7 @@
 
 use crate::moment::{bounds, day_of, local, seconds, stamp};
 use crate::words::{matches, plain};
-use crate::{Moment, Open, When};
+use crate::{talk, Moment, Open, When};
 use chrono::{Datelike, Duration, NaiveDate};
 use lite_calendar_core::rrule::Rule;
 use lite_compat::db::{Db, Value};
@@ -111,7 +111,7 @@ impl Sources {
 
     fn all(&self, own: Option<&Db>, ask: Ask, now: i64) -> Vec<Moment> {
         let mut v = Vec::new();
-        let parts = [self.notes(ask), self.tasks(ask, now), self.calendar(ask, now), self.birthdays(ask, now), self.photos(ask), self.mail(ask), self.chats()];
+        let parts = [self.notes(ask), self.tasks(ask, now), self.calendar(ask, now), self.birthdays(ask, now), self.photos(ask), self.mail(ask), self.chats(ask)];
         for p in parts {
             let mut p: Vec<Moment> = p.unwrap_or_default().into_iter().filter(|m| ask.keeps(m)).collect();
             if matches!(ask, Ask::Words(_)) && p.len() > FOUND as usize {
@@ -260,13 +260,47 @@ impl Sources {
         }).collect())
     }
 
-    fn chats(&self) -> Option<Vec<Moment>> {
+    /// Every chat there is, by its title, oldest first.
+    pub fn all_chats(&self) -> Vec<Moment> {
+        let mut v = self.chats(Ask::Span(0, i64::MAX)).unwrap_or_default();
+        v.sort_by_key(|m| m.at);
+        v
+    }
+
+    /// A chat is one thing; a search finds the questions and answers inside it.
+    fn chats(&self, ask: Ask) -> Option<Vec<Moment>> {
         let v = self.json("chat/chats.json");
         let list = v.as_array().or_else(|| v["chats"].as_array())?;
-        Some(list.iter().filter_map(|e| {
-            let id = e["id"].as_str()?;
-            Some(Moment { id: format!("chat:{id}"), app: "chat".into(), title: e["title"].as_str().unwrap_or("").into(), sub: line(e["preview"].as_str().unwrap_or("")), at: seconds(e["updated"].as_i64()?), open: lite("chat", id), ..Default::default() })
-        }).collect())
+        let folder = self.data.join("chat");
+        let mut out = Vec::new();
+        for e in list {
+            let (Some(id), Some(at)) = (e["id"].as_str(), e["updated"].as_i64().map(seconds)) else { continue };
+            let title = e["title"].as_str().unwrap_or("");
+            let mut m = Moment { id: format!("chat:{id}"), app: "chat".into(), title: title.into(), sub: line(e["preview"].as_str().unwrap_or("")), at, open: lite("chat", id), ..Default::default() };
+            match ask {
+                Ask::Span(a, b) => {
+                    if (a..b).contains(&at) {
+                        m.parts = talk::read(&folder, id, at).len() as u32;
+                        out.push(m);
+                    }
+                }
+                Ask::Words(q) => {
+                    let said = talk::read(&folder, id, at);
+                    let was = out.len();
+                    for s in said.iter() {
+                        let own = format!("{} {}", s.ask, s.answer);
+                        // The title helps, but something has to be said there too.
+                        if q.iter().any(|w| matches(std::slice::from_ref(w), &own)) && matches(q, &format!("{title} {own}")) {
+                            out.push(Moment { id: format!("turn:{id}:{}", s.n), app: "chat".into(), title: s.ask.clone(), sub: talk::sentence(&s.answer, q), at: if s.at > 0 { s.at } else { at }, open: lite("chat", id), place: title.into(), words: s.answer.clone(), ..Default::default() });
+                        }
+                    }
+                    if out.len() == was {
+                        out.push(m);
+                    }
+                }
+            }
+        }
+        Some(out)
     }
 }
 
@@ -339,7 +373,8 @@ mod tests {
             "INSERT INTO mail_messages(id,user_id,account_id,folder,uid,subject,from_addr,from_json,sent_at) VALUES('x','u','a1','INBOX','7','Flight','air@example.org','[{\"name\":\"Air\"}]','2026-12-29T06:00:00Z')",
         ]);
         std::fs::create_dir_all(dir.join("chat")).unwrap();
-        std::fs::write(dir.join("chat/chats.json"), r#"[{"id":"c9","title":"Where to sleep","preview":"Alfama","updated":1}]"#).unwrap();
+        std::fs::write(dir.join("chat/chats.json"), r#"[{"id":"c9","title":"Where to sleep","preview":"Alfama","updated":1},{"id":"c8","title":"Three days away","preview":"","updated":1798500000}]"#).unwrap();
+        std::fs::write(dir.join("chat/c8.json"), r#"{"rows":[{"role":"user","text":"How do I split them?","data":{"at":1798400000}},{"role":"assistant","text":"First the castle."},{"role":"user","text":"Is the funicular paid on board?"},{"role":"assistant","text":"No.\n\nThe **funicular** wants a card."}]}"#).unwrap();
         let s = Sources { data: dir.clone() };
         (Home(dir), s, local(day(29), "15:40"))
     }
@@ -372,6 +407,12 @@ mod tests {
         assert_eq!(find("lisb"), ["notes:n1"]);
         assert_eq!(find("alfama"), ["chat:c9"]);
         assert_eq!(find("site"), ["photos:1"]);
+        // Inside a chat: the question, or every question of a chat of that name.
+        assert_eq!(find("funic"), ["turn:c8:1"]);
+        assert_eq!(find("days castle"), ["turn:c8:0"]);
+        let m = s.search(None, &split("funicular"), now).remove(0);
+        assert_eq!((m.sub.as_str(), m.place.as_str()), ("The funicular wants a card.", "Three days away"));
+        assert_eq!(s.all_chats().iter().map(|m| m.parts).collect::<Vec<_>>(), [0, 2]);
         assert_eq!(find("swim"), ["calendar:e2:2026-12-29"]);
         assert_eq!(find("air"), ["mail:a1:INBOX:7"]);
         assert_eq!(find("some day"), ["tasks:t4"]);

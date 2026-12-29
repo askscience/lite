@@ -11,6 +11,7 @@ it is used; this page is about the program.
 |---|---|
 | `core/` | the moments: reading the apps' own files (`sources.rs`), groups, days and months, places for later, requests, the thread's own small database |
 | `src/data.rs` | a worker thread that asks `core` and keeps the index of files |
+| `src/talks.rs` | the assistant's chats: a client of lite-chat's private socket (`apps/chat/src/far.rs`), one more screen of it like the phone |
 | `src/desk.rs` | windows, through sway: each on a workspace of its own, or two side by side |
 | `src/notices.rs` | notifications, in place of lite-notifications (same messages, same history) |
 | `src/rows.rs` | colours, icons and words of a moment |
@@ -19,7 +20,10 @@ it is used; this page is about the program.
 | `../../ui/src/thread.rs` | the drawing, in lite-ui: dots, card, names, places |
 
 Messages (`lite-thread MESSAGE`): `show`, `hide`, `toggle`, `search WORDS`, `go`, `step N`,
-`far`, `near`, `home` (this network is home; `home off`).
+`ask` (write to the assistant), `chats`, `chat ID`, `listen`, `far`, `near`, `home` (this network is home; `home off`).
+
+lite-chat runs with `LITE_CHAT_ON=lite-thread` in this session: it keeps its engine and opens
+no window, and what would show one (Super+C, a notification) comes here as a message.
 
 It is part of the experimental session only (`experimental/`), and is linked with the
 branch's own lite-ui, so the published library and apps are not touched.

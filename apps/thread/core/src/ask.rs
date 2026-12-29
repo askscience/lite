@@ -21,6 +21,8 @@ pub struct Words {
     pub days: Vec<String>,
     /// Each app's short name and the words for it.
     pub apps: Vec<(String, Vec<String>)>,
+    /// How a question begins.
+    pub question: Vec<String>,
     /// Articles and the like, skipped.
     pub small: Vec<String>,
 }
@@ -49,6 +51,12 @@ pub fn list(s: &str) -> Vec<String> {
 
 fn starts<'a>(text: &'a str, words: &[String]) -> Option<&'a str> {
     words.iter().filter_map(|w| text.strip_prefix(w.as_str())).filter(|r| r.is_empty() || r.starts_with(|c: char| !c.is_alphanumeric())).min_by_key(|r| r.len())
+}
+
+/// Whether `text` asks something, rather than naming what to look for.
+pub fn question(text: &str, w: &Words) -> bool {
+    let t = plain(text.trim());
+    t.len() > 1 && t.ends_with(['?', '？', ';']) || starts(&t, &w.question).is_some_and(|rest| rest.trim().chars().count() > 1)
 }
 
 /// Where a phrase of one or more words stands among `words`.
@@ -150,6 +158,7 @@ mod tests {
             days: list("monday,tuesday,wednesday,thursday,friday,saturday,sunday"),
             apps: vec![("photos".into(), list("photos,pictures")), ("chat".into(), list("chat"))],
             small: list("the,what,is"),
+            question: list("what,how,can you"),
         }
     }
 

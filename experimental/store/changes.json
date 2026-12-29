@@ -1,6 +1,18 @@
 {
   "releases": [
     {
+      "version": "0.0.4",
+      "date": "2026-12-29",
+      "changes": {
+        "en": [
+          "Chat has no window here any more: the thread shows the chats, and Super+C writes to the assistant on it."
+        ],
+        "it": [
+          "La Chat qui non ha più una finestra: il filo mostra le chat, e Super+C scrive all'assistente sul filo."
+        ]
+      }
+    },
+    {
       "version": "0.0.3",
       "date": "2026-12-29",
       "changes": {

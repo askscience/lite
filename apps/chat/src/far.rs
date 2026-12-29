@@ -1,14 +1,17 @@
-//! The chat on a second screen: lite-phone shows it on the phone through a private
-//! socket, `$XDG_RUNTIME_DIR/lite/lite-chat-far.sock` (this user only). One line is one
+//! The chat on a second screen: lite-phone shows it on the phone and lite-thread on the
+//! thread, through a private socket, `$XDG_RUNTIME_DIR/lite/lite-chat-far.sock` (this user only). One line is one
 //! JSON message, one connection is one screen, and a screen looks at one chat at a time.
 //!
 //! A screen asks (`do`): `chats`, `open` (`id`, empty for a new chat), `ask` (`text`,
-//! `files`), `stop`, `answer` (`ask`, `choice`, `i`, `text`), `delete` (`id`).
+//! `files`), `stop`, `answer` (`ask`, `choice`, `i`, `text`), `delete` (`id`),
+//! `rename` (`id`, `title`), `models` (the list comes with the next `chats`), `model` (`name`).
 //!
 //! It is told (`is`):
-//! - `chats`: the history, the assistant's `name`, whether it is `ready`;
+//! - `chats`: the history, the assistant's `name`, whether it is `ready`, its `model` and,
+//!   once asked for, the `models` there are;
 //! - `chat`: the chat it looks at now (`id`, `title`);
-//! - `rows`: from row `from` on, the chat goes on with `rows` (what was there goes);
+//! - `rows`: from row `from` on, the chat goes on with `rows` (what was there goes). A
+//!   question has its number in the chat (`n`) and, since it is kept, its time (`at`);
 //! - `live`: the answer being written: `on`, the `step`, the text to `add` (after
 //!   dropping what was there when `reset`), what waits to be read (`queued`);
 //! - `no`: why an `ask` did nothing (`setup`, `busy`, `gone`).
@@ -51,6 +54,17 @@ pub struct Now<'a> {
     pub step: String,
     pub text: &'a str,
     pub queued: Vec<String>,
+}
+
+/// The assistant as a screen shows it.
+#[derive(Clone, Copy, Default)]
+pub struct Who<'a> {
+    pub name: &'a str,
+    pub ready: bool,
+    pub model: &'a str,
+    pub models: &'a [String],
+    /// Why there are none.
+    pub note: &'a str,
 }
 
 struct Screen {
@@ -190,13 +204,13 @@ impl Screens {
     }
 
     /// Tells every screen what changed. `open` is the chat open here, `now` its turn.
-    pub fn tell(&mut self, open: &Conversation, now: Option<Now>, chats: &[Entry], name: &str, ready: bool) {
+    pub fn tell(&mut self, open: &Conversation, now: Option<Now>, chats: &[Entry], who: Who) {
         let all = std::mem::take(&mut self.dirty);
         self.flowing = false;
         self.told = Some(Instant::now());
         let history = all.then(|| {
             let list: Vec<Value> = chats.iter().map(|e| json!({"id": e.id, "title": e.title, "small": e.small(), "at": e.updated})).collect();
-            json!({"is": "chats", "name": name, "ready": ready, "busy": now.is_some(), "open": open.id, "chats": list})
+            json!({"is": "chats", "name": who.name, "ready": who.ready, "model": who.model, "models": who.models, "note": who.note, "busy": now.is_some(), "open": open.id, "chats": list})
         });
         let waits = now.is_some();
         let mut here: Option<Vec<Value>> = None;
@@ -288,7 +302,18 @@ impl Screen {
 /// waits only while the turn runs.
 fn small(rows: &[Row], runs: bool) -> Vec<Value> {
     let skip = rows.len().saturating_sub(ROWS);
-    rows[skip..].iter().filter_map(|r| small_row(r, runs)).collect()
+    let mut n = rows[..skip].iter().filter(|r| r.kind == Kind::User).count();
+    rows[skip..]
+        .iter()
+        .filter_map(|r| {
+            let mut v = small_row(r, runs)?;
+            if r.kind == Kind::User {
+                v["n"] = json!(n);
+                n += 1;
+            }
+            Some(v)
+        })
+        .collect()
 }
 
 fn small_row(r: &Row, runs: bool) -> Option<Value> {
@@ -296,7 +321,11 @@ fn small_row(r: &Row, runs: bool) -> Option<Value> {
         Kind::Note => return None,
         Kind::User => {
             let files: Vec<String> = attach::paths(&r.data).iter().map(|p| attach::name(p)).collect();
-            json!({"kind": "user", "text": r.text, "files": files})
+            let mut v = json!({"kind": "user", "text": r.text, "files": files});
+            if let Some(at) = r.data["at"].as_u64() {
+                v["at"] = json!(at);
+            }
+            v
         }
         Kind::Assistant => json!({"kind": "assistant", "text": r.text, "stopped": r.stopped}),
         Kind::Error => json!({"kind": "error", "text": r.text}),
@@ -310,9 +339,11 @@ fn small_row(r: &Row, runs: bool) -> Option<Value> {
         Kind::Approval | Kind::Ask => {
             let l = view::ask_look(&r.data);
             let options: Vec<Value> = l.options.iter().map(|(label, hint, on)| json!({"label": label, "hint": hint, "on": on})).collect();
+            let button = |i: usize| l.buttons.get(i).map(|b| b.0.as_str());
+            let (no, other, yes) = (button(0), button(1).filter(|_| l.kind == "plan"), button(2));
             json!({
                 "kind": "ask", "ask": r.data["id"], "what": l.kind, "title": l.title, "text": l.text, "code": l.code, "steps": l.steps,
-                "options": options, "field": l.field, "secret": l.secret,
+                "options": options, "field": l.field, "secret": l.secret, "yes": yes, "no": no, "changes": other,
                 "outcome": l.outcome.as_ref().map(|(label, ok)| json!({"label": label, "ok": ok})),
                 "waits": runs && l.outcome.is_none(),
             })
@@ -323,6 +354,8 @@ fn small_row(r: &Row, runs: bool) -> Option<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const ME: Who = Who { name: "Lite", ready: true, model: "", models: &[], note: "" };
 
     fn screen(all: &mut Screens) -> BufReader<UnixStream> {
         let (a, b) = UnixStream::pair().unwrap();
@@ -355,26 +388,26 @@ mod tests {
         let mut r = screen(&mut all);
         let mut c = chat(vec![Row::new(Kind::User, "hi"), Row::new(Kind::Note, "hidden")]);
         all.look(1, "c1");
-        all.tell(&c, now("Hèl"), &[], "Lite", true);
+        all.tell(&c, now("Hèl"), &[], ME);
         let v = heard(&mut r);
         assert_eq!(v.iter().map(|m| m["is"].as_str().unwrap()).collect::<Vec<_>>(), ["chats", "chat", "rows", "live"]);
-        assert_eq!(v[2]["rows"], json!([{"kind": "user", "text": "hi", "files": []}]));
+        assert_eq!(v[2]["rows"], json!([{"kind": "user", "text": "hi", "files": [], "n": 0}]));
         // The answer goes on, then starts again.
         all.flows();
-        all.tell(&c, now("Hèllo"), &[], "Lite", true);
-        all.tell(&c, now("New"), &[], "Lite", true);
+        all.tell(&c, now("Hèllo"), &[], ME);
+        all.tell(&c, now("New"), &[], ME);
         let v = heard(&mut r);
         assert_eq!((v.len(), &v[0]["add"], &v[0]["reset"]), (2, &json!("lo"), &json!(false)));
         assert_eq!((&v[1]["add"], &v[1]["reset"]), (&json!("New"), &json!(true)));
         // The end: the row that is new, and nothing is written any more.
         c.rows.push(Row::new(Kind::Assistant, "New"));
         all.changed();
-        all.tell(&c, None, &[], "Lite", true);
+        all.tell(&c, None, &[], ME);
         let v: Vec<Value> = heard(&mut r).into_iter().filter(|m| m["is"] != "chats").collect();
         assert_eq!((v.len(), &v[0]["from"], &v[1]["on"]), (2, &json!(1), &json!(false)));
         // Nothing new: nothing said.
         all.changed();
-        all.tell(&c, None, &[], "Lite", true);
+        all.tell(&c, None, &[], ME);
         assert!(heard(&mut r).is_empty());
     }
 
@@ -384,7 +417,7 @@ mod tests {
         let mut r = screen(&mut all);
         let c = chat((0..9).map(|_| Row::new(Kind::Assistant, "x".repeat(60_000))).collect());
         all.look(1, "c1");
-        all.tell(&c, None, &[], "Lite", true);
+        all.tell(&c, None, &[], ME);
         let v: Vec<Value> = heard(&mut r).into_iter().filter(|m| m["is"] == "rows").collect();
         let at: Vec<(u64, usize)> = v.iter().map(|m| (m["from"].as_u64().unwrap(), m["rows"].as_array().unwrap().len())).collect();
         assert_eq!(at, [(0, 3), (3, 3), (6, 3)]);
@@ -407,7 +440,7 @@ mod tests {
         all.look(1, "c1");
         for n in 0..4000 {
             let t = format!("{n}{}", "y".repeat(2000));
-            all.tell(&c, now(&t), &[], "Lite", true);
+            all.tell(&c, now(&t), &[], ME);
         }
         assert!(all.list.is_empty());
         drop(r);

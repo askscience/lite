@@ -177,6 +177,7 @@ pub mod strip;
 pub mod surface;
 pub mod swatches;
 pub mod tabs;
+pub mod talk;
 pub mod text;
 pub mod textarea;
 pub mod timeline;

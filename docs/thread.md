@@ -27,6 +27,14 @@ Removing it takes the session away and leaves everything else as it was.
 - **Search by writing.** With the thread out, just write: names, words inside, app names.
   Enter keeps what was found as a thread of its own on that subject. It can be changed in
   words ("only mail", "without photos", "add notes"), always with a way back.
+- **The assistant.** There is no chat window here: the chats live on the thread. Write a
+  question and press Enter; the answer is written on the thread, and what you write next goes
+  on with it. What it may do only with your permission has its buttons there, and the things
+  it speaks of come beside it. In the day a chat is one point with its title. Opened, it is a
+  thread of its own: each question with its answer. A search finds any word of a question or
+  of an answer and opens the chat there; write "chat" for all of them. A right click has copy,
+  stop, the model, rename and delete. Files dropped while you write go with the question.
+  With a table or code in the answer the thread is wider.
 - **Farther away.** Ctrl and the wheel: days, then months. Many files of one place are one
   point that opens.
 - **Later.** Hold a thing, or drag it to the side, and leave it on an hour, this evening,
@@ -44,9 +52,9 @@ Removing it takes the session away and leaves everything else as it was.
 
 The thread reads the files of Lite's apps on this computer and writes only its own
 (`~/.local/share/lite/thread/`): what was opened and when, what was put off, the pocket and
-the subjects. Nothing leaves the computer. A long question that finds nothing goes to the AI
-chosen in Settings, with the names of the things on the thread and no contents; with no AI
-chosen, nothing is asked.
+the subjects. Searches stay on the computer. A question you send goes to the assistant
+chosen in Settings, exactly as from Lite's Chat ([chat.md](chat.md)): the chats, the
+permissions and the tools are the same. With no assistant chosen, nothing is asked.
 
 ## Keys
 
@@ -55,7 +63,10 @@ chosen, nothing is asked.
 | Super | the thread, ready to search; once more and it goes |
 | Up, Down | one thing back or on |
 | Page Up, Page Down | farther, closer |
-| Enter | open |
+| Enter | open; ask, when it is a question |
+| Ctrl + Enter | ask the assistant, whatever else was found |
+| Ctrl + C, Ctrl + V | copy the answer in focus, paste |
+| Super + C | write to the assistant |
 | Escape | one step back, then away |
 | Super + Up, Super + Down | the window before or after |
 | Super + Q | close the window |

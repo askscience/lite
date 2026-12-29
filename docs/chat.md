@@ -28,6 +28,7 @@ The window side (panel, detach, Markdown, settings) is in
 | `apps/chat/src/files.rs` | attached files on screen (lite-ui's `attachments` and `thumbs`) |
 | `apps/chat/src/net.rs` | `curl` requests, streaming, cancel |
 | `apps/chat/src/store.rs` | conversations on disk |
+| `apps/chat/src/far.rs` | the chat on another screen, over a private socket: the phone, and the thread of the experimental session ([thread.md](thread.md)), where `LITE_CHAT_ON=lite-thread` leaves the engine running with no window |
 | `apps/chat/src/ai.rs` | the link with the assistant's dots in lite-dock |
 | `apps/chat/src/voice.rs` | the voice daemon's side: listening once for a question, reading the answer aloud ([voice.md](voice.md#the-chat-and-the-dock)) |
 | `ui/src/chat.rs` | lite-ui's chat controls: pending row, thinking fold, line of steps, result row, ask card, stopped mark, context gauge |

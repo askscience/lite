@@ -35,7 +35,7 @@ bindsym --no-repeat Super_L nop lite-super down
 bindsym --release Super_L nop lite-super up
 bindsym $mod+d exec lite-thread toggle
 bindsym $mod+Return exec $term
-bindsym $mod+c exec lite-chat toggle
+bindsym $mod+c exec lite-thread ask
 bindsym $mod+q kill
 bindsym $mod+f fullscreen
 bindsym $mod+Shift+space floating toggle
@@ -94,7 +94,7 @@ include $XDG_CONFIG_HOME/lite/displays.conf
 # Chat and the clipboard come from this package's own folder: they know the phone. Once
 # they run, every message for them finds them by name.
 exec sh -c '[ ! -e "${XDG_CONFIG_HOME:-$HOME/.config}/lite/first-ai.json" ] || exec lite-settings first-ai'
-exec sh -c 'export LITE_UI_RESERVE_TOP=0; own=/usr/local/lib/lite/experimental; lite-background fix-outputs; \
+exec sh -c 'export LITE_UI_RESERVE_TOP=0 LITE_CHAT_ON=lite-thread; own=/usr/local/lib/lite/experimental; lite-background fix-outputs; \
     lite-background & lite-thread & lite-quick & \
     lite-power & lite-settings & $own/lite-chat & lite-theme & \
     lite-files --share-daemon & lite-settings --tailscale-daemon & \

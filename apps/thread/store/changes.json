@@ -1,6 +1,24 @@
 {
   "releases": [
     {
+      "version": "0.0.3",
+      "date": "2026-12-29",
+      "changes": {
+        "en": [
+          "The assistant's chats live on the thread: write a question and its answer is written there.",
+          "A chat is one point of the day; opened, it shows every question with its answer.",
+          "A search finds any word of a question or of an answer and opens the chat there.",
+          "Permissions, stop, copy, model, rename and delete are on the thread; files can be dropped with a question."
+        ],
+        "it": [
+          "Le chat con l'assistente vivono sul filo: scrivi una domanda e la risposta nasce lì.",
+          "Una chat è un punto della giornata; aperta, mostra ogni domanda con la sua risposta.",
+          "Una ricerca trova qualsiasi parola di una domanda o di una risposta e apre la chat in quel punto.",
+          "Permessi, ferma, copia, modello, rinomina ed elimina sono sul filo; si possono lasciare file insieme a una domanda."
+        ]
+      }
+    },
+    {
       "version": "0.0.2",
       "date": "2026-12-29",
       "changes": {

@@ -49,6 +49,9 @@ pub struct Moment {
     pub words: String,
     /// A picture's file.
     pub picture: Option<String>,
+    /// How many questions a chat has.
+    #[serde(default)]
+    pub parts: u32,
     /// What a group, a day or a month holds.
     pub inside: Vec<Moment>,
 }

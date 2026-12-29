@@ -15,6 +15,7 @@ pub mod moment;
 pub mod place;
 pub mod sources;
 pub mod store;
+pub mod talk;
 pub mod words;
 
 pub use moment::{Moment, Open, When};

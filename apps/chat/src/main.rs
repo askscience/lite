@@ -276,9 +276,10 @@ struct Chat {
 
 /// A message of the user's, with its files.
 fn user_row(text: &str, files: &[PathBuf]) -> Row {
-    let mut r = Row::new(Kind::User, text);
+    let mut r = Row::with_data(Kind::User, json!({ "at": store::now() }));
+    r.text = text.into();
     if !files.is_empty() {
-        r.data = json!({ attach::KEY: attach::to_json(files) });
+        r.data[attach::KEY] = attach::to_json(files);
     }
     r
 }
@@ -1039,6 +1040,7 @@ impl Chat {
                         self.models_note = Some(e);
                     }
                 }
+                self.far.changed();
                 if std::mem::take(&mut self.menu_wanted) && self.shown() {
                     self.open_model_menu(cx);
                 }
@@ -1185,6 +1187,23 @@ impl Chat {
             // The chat at work is not deleted from far.
             "delete" if self.live.is_some() && self.conv.id == word("id") => self.far.no(id, "busy"),
             "delete" => self.delete_chat(cx, word("id")),
+            "rename" if !word("title").trim().is_empty() => {
+                let title: String = word("title").trim().chars().take(120).collect();
+                store::rename(word("id"), &title);
+                if self.conv.id == word("id") {
+                    self.conv.title = title;
+                }
+                self.load_chats();
+                self.far.changed();
+                self.damage_all(cx);
+            }
+            "models" if self.models.is_empty() && self.models_cancel.is_none() => self.fetch_models(),
+            "models" => self.far.forget_chats(id),
+            "model" if !word("name").is_empty() => {
+                self.conf.set_model(word("name"));
+                self.update_link();
+                self.far.changed();
+            }
             _ => {}
         }
     }
@@ -1213,7 +1232,7 @@ impl Chat {
         }
         let step = self.step_label();
         let now = self.live.as_ref().map(|l| far::Now { step, text: &l.text, queued: l.queued.iter().map(|q| q.text.clone()).collect() });
-        self.far.tell(&self.conv, now, &self.chats.entries, &self.conf.name, self.conf.ready());
+        self.far.tell(&self.conv, now, &self.chats.entries, far::Who { name: &self.conf.name, ready: self.conf.ready(), model: self.conf.model.trim(), models: &self.models, note: self.models_note.as_deref().filter(|_| self.models.is_empty() && self.models_cancel.is_none()).unwrap_or("") });
     }
 
     // ---------- chats ----------
@@ -1853,8 +1872,31 @@ impl Chat {
 
     // ---------- commands ----------
 
+    /// Shows the chat on the thread, which stands in for the window. False: it has a
+    /// window as usual.
+    fn on_thread(&mut self, cx: &mut Cx<Self>, cmd: &ai::Cmd) -> bool {
+        use ai::Cmd;
+        let Some(home) = std::env::var_os("LITE_CHAT_ON").and_then(|h| h.into_string().ok()).filter(|h| !h.is_empty()) else { return false };
+        let say = |what: &str| lite_core::bus::send_or_start(&home, what);
+        match cmd {
+            Cmd::Show | Cmd::Toggle | Cmd::New => say("ask"),
+            Cmd::History => say("chats"),
+            Cmd::Hide => {}
+            Cmd::Listen => say("listen"),
+            Cmd::Ask(text) => {
+                self.ask_text(cx, text.clone());
+                say(&format!("chat {}", self.conv.id));
+            }
+            _ => return false,
+        }
+        true
+    }
+
     fn command(&mut self, cx: &mut Cx<Self>, cmd: ai::Cmd) {
         use ai::Cmd;
+        if self.on_thread(cx, &cmd) {
+            return;
+        }
         match cmd {
             Cmd::Show => self.show(cx),
             Cmd::Toggle => self.toggle(cx),
