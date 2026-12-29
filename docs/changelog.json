@@ -1,5 +1,21 @@
 [
  {
+  "package": "lite-chat",
+  "name": {
+   "en": "Chat"
+  },
+  "version": "0.3.3",
+  "date": "2026-12-29",
+  "changes": {
+   "en": [
+    "Models on this computer answer much sooner when a chat uses several apps: they no longer read the whole conversation again each time one is opened."
+   ],
+   "it": [
+    "I modelli su questo computer rispondono molto prima quando una chat usa più app: non rileggono più tutta la conversazione ogni volta che se ne apre una."
+   ]
+  }
+ },
+ {
   "package": "lite-background",
   "name": {
    "en": "Wallpaper",

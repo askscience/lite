@@ -3,6 +3,12 @@
 The versions of Lite's packages, newest first. Made by `scripts/release/changelog.py` from the notes
 of each package (`apps/<app>/store/changes.json`); the same list is on <https://liteaura.eu/changelog/>.
 
+## 29 December 2026
+
+### Chat 0.3.3
+
+- Models on this computer answer much sooner when a chat uses several apps: they no longer read the whole conversation again each time one is opened.
+
 ## 28 December 2026
 
 ### Calendar 0.3.6
