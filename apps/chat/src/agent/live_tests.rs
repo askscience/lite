@@ -10,6 +10,9 @@ use std::sync::mpsc;
 
 use super::*;
 
+#[path = "model_bench.rs"]
+mod model_bench;
+
 /// The two tests change the process environment: one at a time.
 static SERIAL: Mutex<()> = Mutex::new(());
 
@@ -142,7 +145,7 @@ fn run_turn(inp: TurnInput, pool: &SharedPool, mut react: impl FnMut(&Seen, &Han
     let mut seen = Vec::new();
     let mut end = None;
     loop {
-        let ev = match rx.recv_timeout(Duration::from_secs(30)) {
+        let ev = match rx.recv_timeout(Duration::from_secs(180)) {
             Ok(ev) => ev,
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
             Err(e) => panic!("no event: {e}"),
@@ -353,7 +356,7 @@ fn loop_with_app_servers() {
 
     // What a request costs: the index of all apps, then with notes loaded.
     let tb = Toolbox::load(&entries, &labels, &Choices::default());
-    let system = prompt::system("", &tb.index(), "", "");
+    let system = prompt::system("", &tb.index(), "", "", false);
     let bare = Value::Array(tb.schemas(&[], None)).to_string();
     let notes = Value::Array(tb.schemas(&["lite-notes".to_string()], None)).to_string();
     let every: Vec<String> = entries.iter().map(|e| e.id.clone()).collect();
@@ -386,8 +389,20 @@ fn loop_with_app_servers() {
     assert!(r.end.apps.contains(&"lite-notes".to_string()));
     let reqs = f.loop_requests();
     let names = |req: &Value| req["tools"].as_array().unwrap().iter().map(|t| t["function"]["name"].as_str().unwrap().to_string()).collect::<Vec<_>>();
-    assert!(!names(&reqs[0]).contains(&"notes_create".to_string()));
-    assert!(names(&reqs[1]).contains(&"notes_create".to_string()));
+    // A model on this computer: the list stays the same, the schemas come with
+    // the result.
+    assert_eq!(names(&reqs[0]), names(&reqs[1]));
+    assert!(names(&reqs[0]).contains(&"call_tool".to_string()) && !names(&reqs[0]).contains(&"notes_create".to_string()));
+    assert!(contents(&reqs[1]).contains("\"name\":\"notes_create\""));
+    let f = Fake::start(json!({"responses": [
+        {"calls": [{"name": "use_app", "args": {"app": "lite-notes"}}]},
+        {"calls": [{"name": "call_tool", "args": {"tool": "notes_list", "arguments": {}}}]},
+        {"text": "One note."}
+    ]}));
+    let r = run_turn(input(f.endpoint(), "list my notes", catalog()), &pool, |_, _| {});
+    assert_eq!((r.tools()[0]["action"].as_str(), r.tools()[0]["ok"].as_bool()), (Some("notes_list"), Some(true)));
+    let last = contents(&f.loop_requests()[2]);
+    assert_eq!(last.matches(tools::DOC_TOOLS).count(), 1, "the schemas come once");
     assert!(reqs[1]["messages"].as_array().unwrap().iter().any(|m| m["role"] == "tool"));
     let note_id = {
         let m = reqs[1]["messages"].as_array().unwrap().iter().find(|m| m["role"] == "tool").unwrap()["content"].as_str().unwrap().to_string();

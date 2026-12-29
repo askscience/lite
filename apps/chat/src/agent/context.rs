@@ -143,7 +143,7 @@ pub fn clip_old_results(ms: &mut [Value]) -> bool {
     let long: Vec<usize> = ms
         .iter()
         .enumerate()
-        .filter(|(_, m)| is_result(m) && content(m).chars().count() > RESULT_CLIP_AT && !content(m).contains(RESULT_CUT_MARK))
+        .filter(|(_, m)| is_result(m) && content(m).chars().count() > RESULT_CLIP_AT && !content(m).contains(RESULT_CUT_MARK) && !content(m).contains(super::tools::DOC_TOOLS))
         .map(|(i, _)| i)
         .collect();
     if long.len() < RESULTS_WHOLE + RESULTS_BATCH {
