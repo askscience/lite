@@ -262,6 +262,8 @@ impl<H: Clone> Pen<'_, '_, '_, H> {
         theme::set_text_scale(self.text_scale);
         let text = &mut *self.text;
         let (z, (x, y)) = (1.0 / self.zoom, self.from);
+        // Back to exactly one: pictures are then copied, not drawn again.
+        let z = [z, z.next_up(), z.next_down()].into_iter().find(|z| self.zoom * z == 1.0).unwrap_or(z);
         zoomed(self.cv, (-x * z, -y * z), z, |cv| draw(cv, text));
         theme::set_text_scale(own);
     }
@@ -430,7 +432,11 @@ impl<H: Clone> Pen<'_, '_, '_, H> {
     }
 
     /// A line to slide along, with its name and value over it.
+    /// Left out where the widget has no room for all of it.
     pub fn slider(&mut self, s: &str, value: &str, part: f32, h: H) {
+        if self.y + 38.0 > self.h {
+            return;
+        }
         let (x, w, y) = (self.pad, self.inner(), self.y);
         let base = baseline(y, 22.0, 16.0);
         self.text.draw_right(self.cv, value, x + w, base, 16.0, Weight::Regular, self.skin.muted);
@@ -746,6 +752,16 @@ impl<H: Clone + PartialEq> Loom<H> {
         (0.0, y, self.w, self.h - y)
     }
 
+    /// The part of the screen with the words over the thread.
+    pub fn say_area(&self) -> R {
+        (0.0, self.h - 134.0 * self.k, self.w, 46.0 * self.k)
+    }
+
+    /// The action at a place of the window: for the wheel and the right button.
+    pub fn under(&self, x: f32, y: f32) -> Option<H> {
+        self.found(x, y).map(|f| f.0)
+    }
+
     /// Where a widget stands, when it shows.
     pub fn area(&self, id: &str) -> Option<R> {
         self.cards.iter().find(|c| c.tile.id == id && c.shown).map(|c| c.to)
@@ -927,8 +943,7 @@ impl<H: Clone + PartialEq> Loom<H> {
     pub fn key(&mut self, k: &crate::Key) -> Result<Option<Out<H>>, ()> {
         let grown = self.grown;
         let out = self.typing(k);
-        let y = self.h - 134.0 * self.k;
-        self.dirty.push(if grown != self.grown || matches!(out, Ok(Some(_))) { (0.0, 0.0, self.w, self.h) } else { (0.0, y, self.w, 46.0 * self.k) });
+        self.dirty.push(if grown != self.grown || matches!(out, Ok(Some(_))) { (0.0, 0.0, self.w, self.h) } else { self.say_area() });
         out
     }
 

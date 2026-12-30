@@ -222,10 +222,12 @@ fn draw_clip(e: &Editor, p: &mut Pen<Hit>) {
     if let Some((value, at)) = speed {
         p.slider(t("plugin.capture.editor.speed"), &value, at, Hit::Ed(Ed::SpeedAt));
     }
-    if let Some((name, value, at)) = e.number_now(N::Volume) {
-        p.slider(name, &value, at, Hit::Ed(Ed::Num(N::Volume)));
-    }
     let r = 15.0;
+    if p.y + 36.0 <= p.h - p.pad - 2.0 * r {
+        if let Some((name, value, at)) = e.number_now(N::Volume) {
+            p.slider(name, &value, at, Hit::Ed(Ed::Num(N::Volume)));
+        }
+    }
     let mut x = p.pad + r;
     for (icon, name, k) in [("ui/scissors", "plugin.capture.editor.split", Ed::Split), ("ui/copy", "plugin.capture.insp.duplicate", Ed::Duplicate), ("ui/trash", "plugin.capture.editor.delete", Ed::Delete)] {
         let own = p.skin;
