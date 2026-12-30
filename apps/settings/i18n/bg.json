@@ -190,6 +190,7 @@
   "settings.voice.stopListening": "Спри да слушаш след",
   "settings.voice.stopListeningHint": "Колко дълго да се изчаква реч, преди да се отмени гласово въвеждане.",
   "settings.voice.seconds": "{count} секунди",
+  "settings.voice.wakeWord": "Дума за събуждане",
   "settings.voice.voice": "Глас",
   "settings.voice.ttsEngine.qwen": "Qwen3-TTS (експериментално)",
   "settings.voice.qwenModel": "Qwen модел",

@@ -190,6 +190,7 @@
   "settings.voice.stopListening": "Lõpeta kuulamine pärast",
   "settings.voice.stopListeningHint": "Kui kaua oodata kõnet, enne kui häälsisend tühistatakse.",
   "settings.voice.seconds": "{count} sekundit",
+  "settings.voice.wakeWord": "Äratussõna",
   "settings.voice.voice": "Hääl",
   "settings.voice.ttsEngine.qwen": "Qwen3-TTS (katseline)",
   "settings.voice.qwenModel": "Qweni mudel",

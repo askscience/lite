@@ -7,10 +7,13 @@
 //! Idle it holds no model and no audio device: a few MB. The Vosk model
 //! leaves memory after the tier's idle time; the process leaves after ten
 //! minutes without a request (three on the netbook).
+//!
+//! A program may ask it to wait for the wake words (`wake`): the microphone is then open
+//! whenever nothing else runs, and the process stays. Any other job goes first.
 
 use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixDatagram;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -24,6 +27,9 @@ use lite_voice::{lang, models, paths, piper, whisper, Voice};
 /// The worker tells the main loop it finished (sent to our own socket), with
 /// its job's number: one that gave way to a newer job must not end that one.
 const DONE: &str = "\u{1}done ";
+
+/// The job that gives way to every other: the microphone waits for the wake words.
+const WAITING: &str = "waiting";
 
 struct Job {
     number: u64,
@@ -43,6 +49,11 @@ struct Daemon {
     /// Settings changed while a job ran: read them when it ends.
     reload: bool,
     quit: bool,
+    /// Who asked for the wake words, and the name that goes in them.
+    wake: Option<(String, String)>,
+    /// The microphone or its model were not there: when to try again, and how often it went so.
+    again: Option<Instant>,
+    failed: Arc<AtomicU32>,
 }
 
 /// Runs until `quit` or the idle exit. `first`: a request given on the command line.
@@ -68,7 +79,7 @@ pub fn run(first: Option<String>) -> i32 {
     let _ = sock.set_nonblocking(true);
     let voice = Voice::new();
     let exit_after = Duration::from_secs(if voice.tier == Tier::Minimal { 180 } else { 600 });
-    let mut d = Daemon { jobs: 0, sock, voice: Arc::new(voice), job: None, last_request: Instant::now(), exit_after, reload: false, quit: false };
+    let mut d = Daemon { jobs: 0, sock, voice: Arc::new(voice), job: None, last_request: Instant::now(), exit_after, reload: false, quit: false, wake: None, again: None, failed: Arc::default() };
     if let Some(m) = first {
         d.command(&m);
     }
@@ -95,7 +106,18 @@ fn event_reply(e: &Event) -> Reply {
         Event::State(s) => Reply::State((*s).to_string()),
         Event::Download(p) => Reply::Download(*p),
         Event::Level(l) => Reply::Level(*l),
+        Event::Wave(p) => Reply::Wave(p.clone()),
+        Event::Woke => Reply::Woke,
         Event::Partial(t) => Reply::Partial(t.clone()),
+    }
+}
+
+/// Tells `app` how a job goes; the shape of the sound only to who asked for it.
+fn events(app: &str, shape: bool) -> impl Fn(Event) + '_ {
+    move |e| {
+        if shape || !matches!(e, Event::Wave(_)) {
+            reply(app, &event_reply(&e));
+        }
     }
 }
 
@@ -107,6 +129,7 @@ impl Daemon {
     fn run_loop(&mut self) {
         let mut buf = vec![0u8; 256 * 1024];
         while !self.quit {
+            self.wait_for_name();
             let timeout = self.timeout();
             let mut fds = [libc::pollfd { fd: self.sock.as_raw_fd(), events: libc::POLLIN, revents: 0 }];
             // SAFETY: one pollfd we own.
@@ -118,7 +141,7 @@ impl Daemon {
             if self.voice.unload_idle() {
                 self.write_state();
             }
-            if self.job.is_none() && self.voice.loaded().is_none() && self.voice.piper_loaded().is_none() && self.voice.qwen_loaded().is_none() && self.voice.whisper_loaded().is_none() && self.last_request.elapsed() >= self.exit_after {
+            if self.job.is_none() && self.wake.is_none() && self.voice.loaded().is_none() && self.voice.piper_loaded().is_none() && self.voice.qwen_loaded().is_none() && self.voice.whisper_loaded().is_none() && self.last_request.elapsed() >= self.exit_after {
                 self.quit = true;
             }
         }
@@ -126,7 +149,10 @@ impl Daemon {
 
     /// Milliseconds until something is due: the model's unload or the exit.
     fn timeout(&self) -> i32 {
-        let mut due = self.exit_after.saturating_sub(self.last_request.elapsed());
+        let mut due = if self.wake.is_some() { Duration::from_secs(3600) } else { self.exit_after.saturating_sub(self.last_request.elapsed()) };
+        if let Some(a) = self.again.filter(|_| self.job.is_none()) {
+            due = due.min(a.saturating_duration_since(Instant::now()));
+        }
         if let Some(u) = self.voice.unload_in() {
             due = due.min(u);
         }
@@ -152,10 +178,20 @@ impl Daemon {
         self.last_request = Instant::now();
         let (verb, rest) = msg.split_once(' ').unwrap_or((msg, ""));
         match verb {
-            "listen" => {
+            "wake" => {
+                let (app, name) = rest.split_once(' ').unwrap_or((rest, ""));
+                let want = Some((app.trim().to_string(), name.trim().to_string())).filter(|w| !w.1.is_empty() && self.voice.cfg.wake_word);
+                self.again = None;
+                if self.wake != want {
+                    self.wake = want;
+                    self.stop_waiting();
+                }
+            }
+            "listen" | "hear" => {
+                let shape = verb == "hear";
                 let app = rest.trim().to_string();
                 self.start("listening", &app, move |v, stop, app| {
-                    let ev = |e: Event| reply(app, &event_reply(&e));
+                    let ev = events(app, shape);
                     match v.listen_once(&SourceSpec::from_env(), stop, &ev) {
                         Ok(Some(t)) => reply(app, &Reply::Text(t)),
                         Ok(None) => reply(app, &Reply::Nothing),
@@ -163,7 +199,8 @@ impl Daemon {
                     }
                 });
             }
-            "speak" => {
+            "speak" | "say" => {
+                let shape = verb == "say";
                 let (app, text) = rest.split_once(' ').unwrap_or((rest, ""));
                 let text = match text.strip_prefix('@') {
                     // A long text in a file of the runtime folder, read and removed.
@@ -175,7 +212,7 @@ impl Daemon {
                     _ => text.to_string(),
                 };
                 self.start("speaking", app, move |v, stop, app| {
-                    let ev = |e: Event| reply(app, &event_reply(&e));
+                    let ev = events(app, shape);
                     match v.say(&text, &Spec::from_env(), stop, &ev) {
                         Ok(()) => reply(app, &Reply::Spoken),
                         Err(e) => reply(app, &error_reply(&e)),
@@ -215,7 +252,7 @@ impl Daemon {
                 let mut it = rest.split_whitespace();
                 let app = it.next().unwrap_or("-").to_string();
                 let r = match it.nth(1).and_then(whisper::find) {
-                    _ if self.job.is_some() => Err(("busy", "a job runs".to_string())),
+                    _ if self.busy() => Err(("busy", "a job runs".to_string())),
                     None => Err(("model", "no such Whisper model".to_string())),
                     Some(m) => {
                         if self.voice.whisper_loaded() == Some(m.id) {
@@ -237,7 +274,7 @@ impl Daemon {
                 let app = it.next().unwrap_or("-").to_string();
                 let key = it.nth(1).unwrap_or("");
                 match piper::find(key) {
-                    Some(_) if self.job.is_some() => reply(&app, &Reply::Error { code: "busy".into(), message: "a job runs".into() }),
+                    Some(_) if self.busy() => reply(&app, &Reply::Error { code: "busy".into(), message: "a job runs".into() }),
                     Some(pv) => {
                         if self.voice.piper_loaded() == Some(pv.key) {
                             self.voice.unload();
@@ -285,7 +322,7 @@ impl Daemon {
                 let size = it.next().unwrap_or("small");
                 let m = lang::find(code).and_then(|l| if size == "large" { l.large } else { l.small });
                 match m {
-                    Some(_) if self.job.is_some() => reply(&app, &Reply::Error { code: "busy".into(), message: "a job runs".into() }),
+                    Some(_) if self.busy() => reply(&app, &Reply::Error { code: "busy".into(), message: "a job runs".into() }),
                     Some(m) => {
                         if self.voice.loaded() == Some(m.name) {
                             self.voice.unload();
@@ -321,7 +358,7 @@ impl Daemon {
                 self.write_state();
             }
             "reload" => {
-                if self.job.is_some() {
+                if self.job.as_ref().is_some_and(|j| j.kind != WAITING) {
                     self.reload = true;
                 } else {
                     self.reload_voice();
@@ -349,6 +386,62 @@ impl Daemon {
         }
     }
 
+    /// Ends the wait for the wake words, when that is what runs.
+    fn stop_waiting(&mut self) {
+        if let Some(j) = self.job.take_if(|j| j.kind == WAITING) {
+            j.stop.store(true, Ordering::Relaxed);
+            let _ = j.handle.join();
+        }
+    }
+
+    /// Waits for the wake words when somebody wants them and nothing else runs.
+    fn wait_for_name(&mut self) {
+        let Some((app, name)) = self.wake.clone().filter(|_| self.job.is_none() && !self.quit && self.again.is_none_or(|a| a <= Instant::now())) else { return };
+        // Unless it goes well: a microphone may be plugged in, a model may come later.
+        let failed = self.failed.clone();
+        self.again = Some(Instant::now() + Duration::from_secs(match failed.load(Ordering::Relaxed) {
+            0 => 0,
+            n => (15 << n.min(5)).min(300),
+        }));
+        let stop = Arc::new(AtomicBool::new(false));
+        let (voice, s) = (self.voice.clone(), stop.clone());
+        self.jobs += 1;
+        let number = self.jobs;
+        let handle = std::thread::spawn(move || {
+            let woke = AtomicBool::new(false);
+            let tell = events(&app, true);
+            // Before the wake words nobody hears of it.
+            let ev = |e: Event| {
+                if e == Event::Woke {
+                    woke.store(true, Ordering::Relaxed);
+                }
+                if woke.load(Ordering::Relaxed) {
+                    tell(e);
+                }
+            };
+            let r = voice.wait_for(&name, &SourceSpec::from_env(), &s, &ev);
+            match &r {
+                Err(Error::Cancelled) | Ok(_) => failed.store(0, Ordering::Relaxed),
+                Err(e) => {
+                    if failed.fetch_add(1, Ordering::Relaxed) == 0 {
+                        eprintln!("lite-voice: waiting for \"{name}\": {e}");
+                    }
+                }
+            }
+            if woke.load(Ordering::Relaxed) {
+                reply(&app, &match r {
+                    Ok(Some(t)) => Reply::Text(t),
+                    Ok(None) => Reply::Nothing,
+                    Err(e) => error_reply(&e),
+                });
+                reply(&app, &Reply::State("idle".into()));
+            }
+            lite_voice::client::send(&format!("{DONE}{number}"));
+        });
+        self.job = Some(Job { number, kind: WAITING, stop, handle });
+        self.write_state();
+    }
+
     fn reload_voice(&mut self) {
         let fresh = Voice::new();
         // The loaded model stays when the language did not change.
@@ -362,10 +455,21 @@ impl Daemon {
         fresh.adopt_whisper(&self.voice);
         fresh.adopt_qwen(&self.voice);
         self.voice = Arc::new(fresh);
+        if !self.voice.cfg.wake_word {
+            self.wake = None;
+        }
+        // It waits with the settings of before.
+        self.stop_waiting();
+    }
+
+    /// A job somebody asked for runs.
+    fn busy(&self) -> bool {
+        self.job.as_ref().is_some_and(|j| j.kind != WAITING)
     }
 
     /// Runs `work` on the worker thread unless a job runs; `app` gets `busy` then.
     fn start(&mut self, kind: &'static str, app: &str, work: impl FnOnce(&Voice, &AtomicBool, &str) + Send + 'static) {
+        self.stop_waiting();
         if let Some(j) = &self.job {
             // Speaking gives way to listening (the user wants to talk now).
             if kind == "listening" && j.kind == "speaking" {

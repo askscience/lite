@@ -190,6 +190,7 @@
   "settings.voice.stopListening": "Διακοπή ακρόασης μετά από",
   "settings.voice.stopListeningHint": "Πόσο να περιμένει για ομιλία πριν ακυρώσει μια φωνητική εισαγωγή.",
   "settings.voice.seconds": "{count} δευτ.",
+  "settings.voice.wakeWord": "Λέξη αφύπνισης",
   "settings.voice.voice": "Φωνή",
   "settings.voice.ttsEngine.qwen": "Qwen3-TTS (πειραματικό)",
   "settings.voice.qwenModel": "Μοντέλο Qwen",

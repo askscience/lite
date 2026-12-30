@@ -1,6 +1,6 @@
 [package]
 name = "lite-thread"
-version = "0.0.8"
+version = "0.0.9"
 edition = "2021"
 description = "Lite's home as one line in time: what happened, what is live, what comes; windows, search and notifications on it"
 license = "GPL-3.0-only"

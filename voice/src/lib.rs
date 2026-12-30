@@ -16,6 +16,7 @@
 //! - [`models`]: Vosk models downloaded on demand, pinned by SHA-256;
 //! - [`lang`]: Lite's 26 languages, their models and voices;
 //! - [`vad`]: energy voice activity detection and endpointing;
+//! - [`wake`]: the wake words, "hey" and the assistant's name; [`wave`]: the shape of a sound;
 //! - [`text`]: Markdown made speakable, cut into sentences;
 //! - [`config`]: the settings, in `~/.config/lite/voice.json`;
 //! - [`client`]: the daemon's messages, for the dock and the chat;
@@ -56,6 +57,8 @@ pub mod text;
 pub mod vad;
 #[cfg(feature = "offline")]
 pub mod vosk;
+pub mod wake;
+pub mod wave;
 #[cfg(feature = "engine")]
 pub mod whisper;
 

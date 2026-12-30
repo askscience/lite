@@ -265,9 +265,9 @@ jobs:
           shared-key: lite-release-v2${{ matrix.cpu }}
           save-if: false
 
-      # lite-voice links Vosk and eSpeak NG, built once by a whole release.
+      # lite-voice links Vosk and eSpeak NG, built once by a whole release; the experimental session has its own.
       - name: Voice engines
-        if: needs.plan.outputs.kind == 'voice' && steps.again.outputs.done != '1'
+        if: (needs.plan.outputs.kind == 'voice' || contains(needs.plan.outputs.app, 'lite-experimental')) && steps.again.outputs.done != '1'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

@@ -1,6 +1,18 @@
 {
   "releases": [
     {
+      "version": "0.0.8",
+      "date": "2026-12-30",
+      "changes": {
+        "en": [
+          "The microphone waits for \"Hey\" and the assistant's name; nothing is kept or sent before it. It can be turned off in Settings, Voice, Wake word."
+        ],
+        "it": [
+          "Il microfono aspetta «Ehi» e il nome dell'assistente; prima di sentirlo non conserva e non manda niente. Si spegne in Impostazioni, Voce, Parola di attivazione."
+        ]
+      }
+    },
+    {
       "version": "0.0.7",
       "date": "2026-12-30",
       "changes": {

@@ -190,6 +190,7 @@
   "settings.voice.stopListening": "Przestań słuchać po",
   "settings.voice.stopListeningHint": "Jak długo czekać na mowę, zanim anulowane zostanie wejście głosowe.",
   "settings.voice.seconds": "{count} s",
+  "settings.voice.wakeWord": "Słowo aktywacyjne",
   "settings.voice.voice": "Głos",
   "settings.voice.ttsEngine.qwen": "Qwen3-TTS (eksperymentalny)",
   "settings.voice.qwenModel": "Model Qwen",

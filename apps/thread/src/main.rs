@@ -221,6 +221,13 @@ struct Home {
     wide: bool,
     widen: Option<Instant>,
     listening: bool,
+    /// What is heard now was called for by name: it is a question.
+    called: bool,
+    /// The next question was said aloud; the one being answered was.
+    aloud: bool,
+    spoken: bool,
+    /// The answer is being said, and whether it asks something back.
+    telling: Option<bool>,
     /// The row whose choices are open.
     chosen: Option<String>,
     number: u64,
@@ -277,6 +284,12 @@ pub fn nice() {
         let tid = libc::syscall(libc::SYS_gettid) as libc::id_t;
         libc::setpriority(libc::PRIO_PROCESS, tid as _, 5);
     }
+}
+
+/// The microphone waits for the assistant's name.
+fn waits() -> bool {
+    let c = lite_voice::Config::load();
+    c.wake_word && c.stt != "off"
 }
 
 impl Home {
@@ -345,6 +358,10 @@ impl Home {
             wide: false,
             widen: None,
             listening: false,
+            called: false,
+            aloud: false,
+            spoken: false,
+            telling: None,
             chosen: None,
             number: 0,
             view: 0,
@@ -374,6 +391,7 @@ impl Home {
         }
         h.clip = Clipboard::connect();
         h.talks.connect();
+        h.await_name();
         bus::send(media::PLAYER, &format!("subscribe {NAME}"));
         bus::send(media::PLAYER, "state");
         media::follow(h.playing.clone(), || {
@@ -1004,6 +1022,8 @@ impl Home {
         self.picked = false;
         self.forget_question();
         self.stage.asked = None;
+        self.hush();
+        self.spoken = std::mem::take(&mut self.aloud);
         self.talks.ask(&chat, &text, &files, "");
         self.asked = Some(chat);
         if here.is_none() {
@@ -1086,8 +1106,11 @@ impl Home {
         }
         for s in all {
             match s {
-                Said::Who if self.picking => self.fill(Some(&format!("model:{}", self.talks.model)), None),
-                Said::Who => {}
+                Said::Who if self.picking => {
+                    self.await_name();
+                    self.fill(Some(&format!("model:{}", self.talks.model)), None);
+                }
+                Said::Who => self.await_name(),
                 Said::Rows => {
                     let there = self.entering.as_ref().is_some_and(|e| self.talks.view.as_deref() == e.0.id.strip_prefix("chat:"));
                     if there {
@@ -1114,6 +1137,7 @@ impl Home {
                 }
                 Said::Ended => {
                     let last = self.talks.turns.last().cloned().unwrap_or_default();
+                    self.tell(&last.answer);
                     self.call(cx);
                     self.refresh_live();
                     self.near_talks(true);
@@ -2221,7 +2245,70 @@ impl Home {
 
     // Voice.
 
+    /// The microphone waits for "hey" and the assistant's name, unless the user does not
+    /// want it to.
+    fn await_name(&self) {
+        if phone::on() || !voice::installed() {
+            return;
+        }
+        if waits() {
+            voice::wake(NAME, self.talks.called());
+        } else {
+            voice::send(&format!("wake {NAME}"));
+        }
+    }
+
+    /// Somebody called the assistant by name: what follows is for it.
+    fn woken(&mut self, cx: &mut Cx<Home>) {
+        self.hush();
+        self.listening = true;
+        self.called = true;
+        if self.stage.is_open() {
+            return self.stage.hear(Some(0.0), None);
+        }
+        self.show(cx);
+        self.forget_question();
+        self.thread.voice = Some(0.0);
+        self.query = Some(String::new());
+        self.title();
+    }
+
+    /// The shape of what is heard goes on the thread that is there.
+    fn sounds(&mut self, points: &[i8]) {
+        if self.thread.still || !self.listening && self.telling.is_none() {
+            return;
+        }
+        let sound = if self.stage.is_open() { &mut self.stage.sound } else { &mut self.thread.sound };
+        sound.hear(points, !self.listening);
+    }
+
+    /// An answer to something said aloud is said aloud (voice.json's `speak_replies`).
+    fn tell(&mut self, answer: &str) {
+        let spoken = std::mem::take(&mut self.spoken);
+        let cfg = lite_voice::Config::load();
+        let wanted = cfg.speak_replies == "always" || cfg.speak_replies == "voice" && spoken;
+        if phone::on() || !wanted || cfg.tts == "off" || answer.trim().is_empty() || !voice::installed() {
+            return;
+        }
+        self.telling = Some(spoken && answer.trim_end_matches(|c: char| c.is_whitespace() || matches!(c, '"' | '»' | '”' | ')' | '*')).ends_with('?'));
+        voice::say(NAME, answer.trim());
+    }
+
+    /// It says no more.
+    fn hush(&mut self) {
+        if self.telling.take().is_some() {
+            voice::stop();
+        }
+        self.quiet();
+    }
+
+    fn quiet(&mut self) {
+        self.stage.sound.end();
+        self.thread.sound.end();
+    }
+
     fn listen(&mut self) {
+        self.hush();
         if self.listening {
             return self.stop_listening();
         }
@@ -2234,7 +2321,7 @@ impl Home {
             self.listening = true;
             self.thread.voice = Some(0.0);
             self.query = Some(String::new());
-            voice::listen(NAME);
+            voice::hear(NAME);
         }
         self.title();
     }
@@ -2243,10 +2330,27 @@ impl Home {
         if std::mem::take(&mut self.listening) {
             if phone::on() { phone::say("deaf", serde_json::json!({})) } else { voice::stop() }
         }
+        self.called = false;
+        self.quiet();
         self.thread.voice = None;
     }
 
     fn heard(&mut self, cx: &mut Cx<Home>, r: Reply) {
+        match &r {
+            Reply::Woke => return self.woken(cx),
+            Reply::Wave(points) => return self.sounds(points),
+            Reply::Spoken | Reply::Error { .. } if self.telling.is_some() => {
+                self.quiet();
+                if self.telling.take() == Some(true) && r == Reply::Spoken {
+                    // It asked something: the answer needs no name.
+                    voice::hear(NAME);
+                    self.woken(cx);
+                }
+                return;
+            }
+            Reply::Text(_) | Reply::Nothing | Reply::Error { .. } => self.quiet(),
+            _ => {}
+        }
         if !self.listening {
             return;
         }
@@ -2259,6 +2363,7 @@ impl Home {
                     self.stage.hear(None, None);
                     let s = s.trim().to_string();
                     if !s.is_empty() {
+                        self.aloud = true;
                         self.stage_act(cx, Act::Ask(s));
                     }
                 }
@@ -2280,10 +2385,13 @@ impl Home {
                 self.listening = false;
                 self.thread.voice = None;
                 let aloud = s.trim().to_string();
-                if !phone::on() && (self.in_chat().is_some() || ask::question(&aloud, &self.words)) && self.request(aloud.trim_end_matches(['.', '?', '!'])).is_none() {
+                let called = std::mem::take(&mut self.called);
+                self.aloud = true;
+                if !phone::on() && (called || self.in_chat().is_some() || ask::question(&aloud, &self.words)) && self.request(aloud.trim_end_matches(['.', '?', '!'])).is_none() {
                     return self.question(&aloud);
                 }
                 let s = aloud.trim_end_matches(['.', '?', '!']).to_string();
+                self.aloud = false;
                 let request = self.request(&s).is_some();
                 self.write_query(Some(s));
                 // On the phone what was said aloud is done at once: there is no Enter to say.
@@ -2526,9 +2634,9 @@ impl Home {
             Some(Hit::Link) => self.take_back(),
             Some(Hit::Aside) => self.aside(),
             Some(Hit::Tab) => self.show_chats(!self.only),
-            Some(Hit::Dots) => {
-                self.listen();
-            }
+            // (Where the name wakes it, that is the way to talk to it.)
+            Some(Hit::Dots) if self.listening || phone::on() || !waits() => self.listen(),
+            Some(Hit::Dots) => self.hush(),
             Some(Hit::Action(k, n)) => self.act(cx, &k, n),
             Some(Hit::Web(l)) => {
                 lite_core::open::later(l);
@@ -2895,9 +3003,10 @@ impl App for Home {
                 }
                 return;
             }
-            if k.code == keys::code::ESC && self.listening {
+            if k.code == keys::code::ESC && (self.listening || self.telling.is_some()) {
+                self.hush();
                 self.stop_listening();
-                self.stage.hear(None, None);
+                return self.stage.hear(None, None);
             }
             if let Some(a) = self.stage.key(&k) {
                 self.stage_act(cx, a);
@@ -2907,6 +3016,7 @@ impl App for Home {
         self.touched = true;
         use keys::code;
         match k.code {
+            code::ESC if self.telling.is_some() => self.hush(),
             code::ESC => {
                 if matches!(self.drag, Some(Drag::Lift { .. })) {
                     self.thread.over = None;
@@ -3009,6 +3119,8 @@ impl App for Home {
                 // At what was said last.
                 self.enter_chat(&Moment { id: format!("turn:{rest}:{}", usize::MAX), ..Default::default() });
             }
+            // Settings changed whether it waits for its name.
+            "wake" => self.await_name(),
             "listen" => {
                 self.show(cx);
                 self.listen();
@@ -3297,7 +3409,7 @@ impl Home {
         for s in all {
             let last = self.talks.turns.last().cloned().unwrap_or_default();
             match s {
-                Said::Who => {}
+                Said::Who => self.await_name(),
                 Said::Rows => {
                     let w = self.talks.now().and_then(|t| t.wait.clone());
                     let what = w.as_ref().map(|w| talks::spelled(&w.code, |app, id| self.named(app, id))).unwrap_or_default();
@@ -3312,6 +3424,7 @@ impl Home {
                 }
                 Said::Text => self.stage.saying(&last.answer),
                 Said::Ended => {
+                    self.tell(&last.answer);
                     let chat = self.talks.view.clone().unwrap_or_default();
                     if let Some(a) = self.stage.answered(&last.answer, &chat, &last.ask, now()) {
                         self.stage_act(cx, a);
@@ -3342,6 +3455,8 @@ impl Home {
                 let note = self.stage.now().map(|p| mcp::note(&p.board)).unwrap_or_default();
                 self.asked = None;
                 self.stage.asking(&text);
+                self.hush();
+                self.spoken = std::mem::take(&mut self.aloud);
                 self.talks.ask(&chat, &text, &[], &note);
             }
             Act::Answer(w, v) => self.talks.answer(&w, &v),
@@ -3350,10 +3465,11 @@ impl Home {
                 if self.listening {
                     self.stop_listening();
                     self.stage.hear(None, None);
-                } else if voice::installed() {
+                } else if voice::installed() && !waits() {
+                    self.hush();
                     self.listening = true;
                     self.stage.hear(Some(0.0), None);
-                    voice::listen(NAME);
+                    voice::hear(NAME);
                 }
             }
             Act::Play(song) => match self.track().filter(|t| cards::same_song(&t.title, &song)) {

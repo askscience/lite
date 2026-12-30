@@ -190,6 +190,7 @@
   "settings.voice.stopListening": "Oprește ascultarea după",
   "settings.voice.stopListeningHint": "Cât timp să aștepte vorbirea înainte de a anula o intrare vocală.",
   "settings.voice.seconds": "{count} secunde",
+  "settings.voice.wakeWord": "Cuvânt de activare",
   "settings.voice.voice": "Voce",
   "settings.voice.ttsEngine.qwen": "Qwen3-TTS (experimental)",
   "settings.voice.qwenModel": "Model Qwen",

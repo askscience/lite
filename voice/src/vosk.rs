@@ -25,6 +25,8 @@ extern "C" {
     fn vosk_model_new(path: *const c_char) -> *mut VoskModel;
     fn vosk_model_free(model: *mut VoskModel);
     fn vosk_recognizer_new(model: *mut VoskModel, rate: c_float) -> *mut VoskRecognizer;
+    fn vosk_model_find_word(model: *mut VoskModel, word: *const c_char) -> c_int;
+    fn vosk_recognizer_new_grm(model: *mut VoskModel, rate: c_float, grammar: *const c_char) -> *mut VoskRecognizer;
     fn vosk_recognizer_set_words(r: *mut VoskRecognizer, words: c_int);
     fn vosk_recognizer_accept_waveform_s(r: *mut VoskRecognizer, data: *const c_short, len: c_int) -> c_int;
     fn vosk_recognizer_result(r: *mut VoskRecognizer) -> *const c_char;
@@ -67,6 +69,12 @@ impl Model {
         }
         Ok(Model { ptr })
     }
+
+    /// Whether it can hear this word at all.
+    pub fn knows(&self, word: &str) -> bool {
+        // SAFETY: a live model and a valid C string; -1 for a word it does not have.
+        CString::new(word).is_ok_and(|w| unsafe { vosk_model_find_word(self.ptr, w.as_ptr()) } >= 0)
+    }
 }
 
 pub struct Recognizer {
@@ -108,6 +116,19 @@ impl Recognizer {
     pub fn new(model: &Model, rate: u32) -> Result<Recognizer, String> {
         // SAFETY: a live model; the recognizer keeps its own reference.
         let ptr = unsafe { vosk_recognizer_new(model.ptr, rate as c_float) };
+        if ptr.is_null() {
+            return Err("Vosk recognizer".into());
+        }
+        Ok(Recognizer { ptr })
+    }
+
+    /// One that hears nothing but these phrases, all as likely as each other, or something
+    /// else (`[unk]`): the sound alone decides.
+    pub fn among(model: &Model, rate: u32, phrases: &[String]) -> Result<Recognizer, String> {
+        let all: Vec<&str> = phrases.iter().map(String::as_str).chain(["[unk]"]).collect();
+        let g = CString::new(serde_json::json!(all).to_string()).map_err(|_| "bad phrase")?;
+        // SAFETY: a live model and a valid C string, both read during the call.
+        let ptr = unsafe { vosk_recognizer_new_grm(model.ptr, rate as c_float, g.as_ptr()) };
         if ptr.is_null() {
             return Err("Vosk recognizer".into());
         }

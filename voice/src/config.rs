@@ -55,6 +55,8 @@ pub struct Config {
     pub unload_seconds: u32,
     /// The chat reads its replies aloud: [`SPEAK_REPLIES`].
     pub speak_replies: String,
+    /// The microphone waits for the assistant's name, where a program asks for it (`wake`).
+    pub wake_word: bool,
 }
 
 impl Default for Config {
@@ -78,6 +80,7 @@ impl Default for Config {
             silence_seconds: 8,
             unload_seconds: 0,
             speak_replies: "voice".into(),
+            wake_word: true,
         }
     }
 }

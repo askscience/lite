@@ -190,6 +190,7 @@
   "settings.voice.stopListening": "Arrêter l'écoute après",
   "settings.voice.stopListeningHint": "Durée d'attente de la parole avant d'annuler une saisie vocale.",
   "settings.voice.seconds": "{count} secondes",
+  "settings.voice.wakeWord": "Mot d'activation",
   "settings.voice.voice": "Voix",
   "settings.voice.ttsEngine.qwen": "Qwen3-TTS (expérimental)",
   "settings.voice.qwenModel": "Modèle Qwen",

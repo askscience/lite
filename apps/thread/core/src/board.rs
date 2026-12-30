@@ -128,7 +128,7 @@ pub struct Board {
 }
 
 /// How each kind is written, for the assistant.
-pub const FORMAT: &str = r#"{"map": [["Name", latitude, longitude, day]]} places; day (1, 2...) is optional
+pub const FORMAT: &str = r#"{"map": [["Name", latitude, longitude, day]]} places; with a day (1, 2...) those of the same day are joined by the real way along the roads, in this order: use day 1 for a route or a walk, no day for places on their own
 {"days": [["Friday 12", "what happens"]]} up to 5 days
 {"steps": [["18:30", "what to do"]]} up to 6, in order
 {"todo": ["Passport", "Tickets"]} things to tick, up to 7; or {"todo": "Shopping"} for a list of the Tasks app by its name

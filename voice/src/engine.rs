@@ -9,6 +9,7 @@
 //! first sentence Piper speaks. The model and the helper leave memory after
 //! an idle time ([`Voice::unload_idle`], by tier: a minute on the netbook).
 
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
@@ -27,7 +28,8 @@ use crate::qwen;
 use crate::remote::{self, Endpoint};
 use crate::whisper::{self, Partials};
 use crate::vad::{self, Endpointer, Event as Vad, Preroll};
-use crate::{models, text};
+use crate::wave::Scope;
+use crate::{models, text, wake};
 
 /// Speech is recognized at this rate.
 pub const RATE: u32 = 16_000;
@@ -53,6 +55,10 @@ pub enum Event {
     Download(u8),
     /// 0..1, for the dots.
     Level(f32),
+    /// The shape of the sound ([`crate::wave`]).
+    Wave(Vec<i8>),
+    /// The wake words were heard.
+    Woke,
     /// Words heard so far.
     Partial(String),
 }
@@ -484,46 +490,7 @@ impl Voice {
 
         // The microphone opens first and records on its own thread while the
         // model loads; frames wait in the channel.
-        let (tx, rx) = mpsc::channel::<Vec<i16>>();
-        let done = Arc::new(AtomicBool::new(false));
-        let (open_tx, open_rx) = mpsc::channel::<Result<(), String>>();
-        let src = src.clone();
-        let d = done.clone();
-        let reader = std::thread::spawn(move || {
-            let mut cap = match capture::open(&src, RATE) {
-                Ok(c) => {
-                    let _ = open_tx.send(Ok(()));
-                    c
-                }
-                Err(e) => {
-                    let _ = open_tx.send(Err(e));
-                    return;
-                }
-            };
-            let mut buf = Vec::with_capacity(FRAME * 2);
-            while !d.load(Ordering::Relaxed) {
-                match cap.read(FRAME, &mut buf) {
-                    Ok(0) | Err(_) => break,
-                    Ok(_) => {
-                        while buf.len() >= FRAME {
-                            let rest = buf.split_off(FRAME);
-                            if tx.send(std::mem::replace(&mut buf, rest)).is_err() {
-                                return;
-                            }
-                        }
-                    }
-                }
-            }
-        });
-        let finish = |r| {
-            done.store(true, Ordering::Relaxed);
-            r
-        };
-        match open_rx.recv() {
-            Ok(Ok(())) => {}
-            Ok(Err(e)) => return finish(Err(Error::Microphone(e))),
-            Err(_) => return finish(Err(Error::Microphone("the microphone did not open".into()))),
-        }
+        let mic = Mic::open(src, FRAME)?;
 
         // Vosk listens as the words come; Whisper hears what was said so far again and
         // again, and like a remote engine gets the utterance at the end.
@@ -533,25 +500,26 @@ impl Voice {
                 match self.whisper_ready(m, ev) {
                     Ok(()) => partials = Some(Partials::new(self.whisper.clone(), lang.map_or("", |l| l.iso))),
                     Err(e) if engines.len() > 1 => eprintln!("lite-voice: {e}; trying {}", engines[1].name()),
-                    Err(e) => return finish(Err(e)),
+                    Err(e) => return Err(e),
                 }
                 None
             }
             Stt::Vosk(m) => match self.model(&m, true, stop, ev).and_then(|model| Recognizer::new(&model, RATE).map_err(Error::Model)) {
                 Ok(r) => Some(r),
-                Err(Error::Cancelled) => return finish(Err(Error::Cancelled)),
+                Err(Error::Cancelled) => return Err(Error::Cancelled),
                 // The next engine (remote) takes over.
                 Err(e) if engines.len() > 1 => {
                     eprintln!("lite-voice: {e}; trying {}", engines[1].name());
                     None
                 }
-                Err(e) => return finish(Err(e)),
+                Err(e) => return Err(e),
             },
             Stt::Remote => None,
         };
         ev(Event::State("listening"));
         let mut ep = Endpointer::new(RATE, wait_ms);
         let mut pre = Preroll::new(RATE);
+        let mut scope = Scope::new(RATE);
         let mut utterance: Vec<i16> = Vec::new();
         let mut words = String::new();
         let mut last_level = Instant::now() - LEVEL_EVERY;
@@ -562,13 +530,14 @@ impl Voice {
             if stop.load(Ordering::Relaxed) {
                 break Vad::None;
             }
-            let frame = match rx.recv_timeout(Duration::from_millis(500)) {
+            let frame = match mic.rx.recv_timeout(Duration::from_millis(500)) {
                 Ok(f) => f,
                 Err(mpsc::RecvTimeoutError::Timeout) => continue,
                 // The source ended (a file): what was heard is the utterance.
                 Err(mpsc::RecvTimeoutError::Disconnected) => break if ep.speaking() { Vad::End } else { Vad::Timeout },
             };
             let e = ep.push(&frame);
+            ev(Event::Wave(scope.points(&frame)));
             if last_level.elapsed() >= LEVEL_EVERY {
                 last_level = Instant::now();
                 ev(Event::Level(ep.level()));
@@ -614,9 +583,7 @@ impl Voice {
                 break e;
             }
         };
-        done.store(true, Ordering::Relaxed);
-        drop(rx);
-        let _ = reader.join();
+        drop(mic);
         if let Some(p) = partials {
             p.end();
         }
@@ -637,6 +604,201 @@ impl Voice {
             return Ok(Some(words).filter(|w| !w.is_empty()));
         }
         self.recognize(&engines, &utterance, stop, ev).map(|t| Some(t).filter(|w| !w.is_empty()))
+    }
+
+    /// Waits for the wake words, "hey" and `name`, for as long as it takes, then hears
+    /// the request that goes with them, in the same breath or after a pause. `Ok(None)`:
+    /// woken, and nothing followed.
+    ///
+    /// Until the wake words are heard nothing leaves this computer and nothing is kept:
+    /// silence costs a measure of loudness, and speech goes to the small Vosk model alone
+    /// (the English one in a language without). The model leaves memory as always when
+    /// nobody speaks, and what is said while it loads again is not lost.
+    pub fn wait_for(&self, name: &str, src: &SourceSpec, stop: &AtomicBool, ev: &dyn Fn(Event)) -> Result<Option<String>, Error> {
+        let engines = self.stt_plan();
+        if engines.is_empty() {
+            return Err(Error::NoEngine(no_stt_reason(&self.cfg.language(), self.lang())));
+        }
+        let small = |l: Option<&Lang>| l.and_then(|l| l.small);
+        let model = small(self.lang()).or_else(|| small(lang::find("en"))).ok_or_else(|| Error::NoEngine("no model for the wake words".into()))?;
+        // On disk before the microphone opens; in memory when somebody speaks.
+        let mut model = model;
+        let knows = |m: &VoskModel| Ok(name.split_whitespace().all({
+            let m = self.model(m, true, stop, ev)?;
+            move |w| m.knows(&w.to_lowercase())
+        }));
+        if !knows(&model)? {
+            // A name of another language may be known to the English one.
+            if let Some(en) = small(lang::find("en")).filter(|en| en.name != model.name) {
+                if knows(&en)? {
+                    model = en;
+                }
+            }
+        }
+        let same = matches!(engines[0], Stt::Vosk(m) if m.name == model.name);
+        let mic = Mic::open(&beside_bluetooth(src), FRAME * 2)?;
+        let mut scope = Scope::new(RATE);
+        let mut woken = false;
+        loop {
+            // After the wake words alone, a while for the request.
+            let alone = woken;
+            let mut ep = Endpointer::new(RATE, if alone { self.cfg.silence_seconds * 1000 } else { u32::MAX });
+            let mut pre = Preroll::new(RATE);
+            let (mut utterance, mut pending): (Vec<i16>, Vec<i16>) = Default::default();
+            let mut rec: Option<Recognizer> = None;
+            let mut words: Vec<Word> = Vec::new();
+            let mut sent = String::new();
+            // Where the wake words end, in seconds.
+            let mut ends: Option<f64> = None;
+            let mut called = (String::new(), 0);
+            // What sounded like the wake words and was not them.
+            let mut not = String::new();
+            let mut last_level = Instant::now();
+            let mut ended = false;
+            loop {
+                if stop.load(Ordering::Relaxed) {
+                    return Err(Error::Cancelled);
+                }
+                let frame = match mic.rx.recv_timeout(Duration::from_millis(500)) {
+                    Ok(f) => f,
+                    Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                    // (A file that ends while somebody speaks.)
+                    Err(mpsc::RecvTimeoutError::Disconnected) if ep.speaking() && !ended => {
+                        ended = true;
+                        Vec::new()
+                    }
+                    Err(mpsc::RecvTimeoutError::Disconnected) => return Err(Error::Microphone("the microphone went away".into())),
+                };
+                let e = ep.push(&frame);
+                if woken {
+                    ev(Event::Wave(scope.points(&frame)));
+                    if last_level.elapsed() >= LEVEL_EVERY {
+                        last_level = Instant::now();
+                        ev(Event::Level(ep.level()));
+                    }
+                }
+                if e == Vad::Timeout {
+                    return Ok(None);
+                }
+                if !ep.speaking() {
+                    pre.push(&frame);
+                    continue;
+                }
+                if e == Vad::Start {
+                    if !woken && locked() {
+                        // Nobody is heard from the other side of the lock.
+                        ep = Endpointer::new(RATE, u32::MAX);
+                        continue;
+                    }
+                    pending = pre.take();
+                    let mut r = Recognizer::new(&*self.model(&model, true, stop, &|_| {})?, RATE).map_err(Error::Model)?;
+                    r.time_words();
+                    rec = Some(r);
+                }
+                pending.extend_from_slice(&frame);
+                let over = ended || matches!(e, Vad::End | Vad::Max);
+                if let Some(r) = rec.as_mut().filter(|_| over || pending.len() >= VOSK_CHUNK) {
+                    if r.accept(&pending) {
+                        words.extend(r.timed(false));
+                    }
+                    utterance.append(&mut pending);
+                    if over {
+                        words.extend(r.timed(true));
+                    }
+                    let mut p = join(&words);
+                    if !over {
+                        push_words(&mut p, &r.partial());
+                    }
+                    if !woken {
+                        if let Some(f) = wake::find(&p, name).filter(|f| f.heard != not) {
+                            ends = self.sounds_like(&model, name, f.heard, &utterance)?;
+                            if f.sure || ends.is_some() {
+                                woken = true;
+                                called = (f.heard.to_string(), utterance.len());
+                                ev(Event::Woke);
+                                ev(Event::State("listening"));
+                            } else {
+                                not = f.heard.to_string();
+                            }
+                        }
+                    }
+                    if woken {
+                        let q = if alone { p.as_str() } else { wake::find(&p, name).map_or("", |f| f.rest) };
+                        if q != sent && !q.is_empty() {
+                            sent = q.to_string();
+                            ev(Event::Partial(sent.clone()));
+                        }
+                    }
+                }
+                if over {
+                    break;
+                }
+            }
+            self.touch();
+            if std::env::var_os("LITE_VOICE_DEBUG").is_some() {
+                eprintln!("lite-voice: heard \"{}\"", join(&words));
+            }
+            if !woken {
+                continue;
+            }
+            if ends.is_some() && !alone {
+                // With what comes after it a name has a clearer end.
+                let more = (called.1 + RATE as usize).min(utterance.len());
+                ends = self.sounds_like(&model, name, &called.0, &utterance[..more])?.or(ends);
+            }
+            // Without the wake words: what is left, and the sound it is in.
+            let skip = match ends {
+                _ if alone => 0,
+                Some(t) => words.iter().take_while(|w| w.1 < t - 0.1).count(),
+                None => wake::find(&join(&words), name).map_or(0, |f| words.len() - f.rest.split_whitespace().count().min(words.len())),
+            };
+            let rest = join(&words[skip..]);
+            if rest.is_empty() {
+                if alone {
+                    return Ok(None);
+                }
+                continue;
+            }
+            if same {
+                return Ok(Some(rest));
+            }
+            // The engine for requests hears that part again.
+            let from = ends.or(skip.checked_sub(1).map(|i| words[i].2)).unwrap_or(0.0);
+            let from = ((from * f64::from(RATE)) as usize).min(utterance.len());
+            ev(Event::Level(0.0));
+            ev(Event::State("processing"));
+            return match self.recognize(&engines, &utterance[from..], stop, ev) {
+                Ok(t) if !t.trim().is_empty() => Ok(Some(t.trim().to_string())),
+                Err(Error::Cancelled) => Err(Error::Cancelled),
+                // What was understood here will do.
+                _ => Ok(Some(rest)),
+            };
+        }
+    }
+
+    /// Where in `sound` the wake words end, in seconds, when its last part is them rather
+    /// than what was `heard`: a model prefers what people usually say, the sound does not.
+    fn sounds_like(&self, m: &VoskModel, name: &str, heard: &str, sound: &[i16]) -> Result<Option<f64>, Error> {
+        let model = self.model(m, false, &AtomicBool::new(false), &|_| {})?;
+        let name = name.to_lowercase();
+        let mut all: Vec<String> = wake::CALLS.iter().filter(|c| model.knows(c)).map(|c| format!("{c} {name}")).collect();
+        if !wake::find(heard, &name).is_some_and(|f| f.sure) {
+            all.push(heard.to_lowercase());
+        }
+        let mut r = Recognizer::among(&model, RATE, &all).map_err(Error::Model)?;
+        r.time_words();
+        let from = sound.len().saturating_sub(RATE as usize * 4);
+        r.accept(&sound[from..]);
+        let words = r.timed(true);
+        let said = join(&words);
+        if std::env::var_os("LITE_VOICE_DEBUG").is_some() {
+            eprintln!("lite-voice: \"{heard}\" sounds like \"{said}\"");
+        }
+        if !wake::find(&said, &name).is_some_and(|f| f.sure) {
+            return Ok(None);
+        }
+        let last = name.split_whitespace().last().unwrap_or("");
+        Ok(words.iter().rfind(|w| w.0 == last).map(|w| w.2 + from as f64 / f64::from(RATE)))
     }
 
     fn touch(&self) {
@@ -803,6 +965,98 @@ impl Default for Voice {
     }
 }
 
+/// The microphone, read on a thread of its own: what nobody has taken yet waits.
+struct Mic {
+    rx: mpsc::Receiver<Vec<i16>>,
+    done: Arc<AtomicBool>,
+}
+
+impl Mic {
+    /// `frame` samples at a time.
+    fn open(src: &SourceSpec, frame: usize) -> Result<Mic, Error> {
+        let (tx, rx) = mpsc::channel::<Vec<i16>>();
+        let done = Arc::new(AtomicBool::new(false));
+        let (open_tx, open_rx) = mpsc::channel::<Result<(), String>>();
+        let (src, d) = (src.clone(), done.clone());
+        std::thread::spawn(move || {
+            let mut cap = match capture::open(&src, RATE) {
+                Ok(c) => {
+                    let _ = open_tx.send(Ok(()));
+                    c
+                }
+                Err(e) => {
+                    let _ = open_tx.send(Err(e));
+                    return;
+                }
+            };
+            let mut buf = Vec::with_capacity(frame * 2);
+            while !d.load(Ordering::Relaxed) {
+                match cap.read(frame, &mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {
+                        while buf.len() >= frame {
+                            let rest = buf.split_off(frame);
+                            if tx.send(std::mem::replace(&mut buf, rest)).is_err() {
+                                return;
+                            }
+                        }
+                    }
+                }
+            }
+        });
+        match open_rx.recv() {
+            Ok(Ok(())) => Ok(Mic { rx, done }),
+            Ok(Err(e)) => Err(Error::Microphone(e)),
+            Err(_) => Err(Error::Microphone("the microphone did not open".into())),
+        }
+    }
+}
+
+impl Drop for Mic {
+    fn drop(&mut self) {
+        self.done.store(true, Ordering::Relaxed);
+        // Closed when this returns: the next to listen may want it.
+        while self.rx.recv().is_ok() {}
+    }
+}
+
+/// Lite's lock is over this session (lite-lock's mark; the same test as its own).
+fn locked() -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(mark) = std::fs::read_to_string(crate::paths::runtime_dir().join("locked")) else { return false };
+    let session = std::env::var_os("WAYLAND_DISPLAY").zip(std::env::var_os("XDG_RUNTIME_DIR")).and_then(|(w, r)| std::path::Path::new(&r).join(w).metadata().ok());
+    // Without a session to compare with, a mark is believed.
+    session.is_none_or(|m| mark == format!("{} {}", m.ino(), m.ctime_nsec() ^ m.ctime()))
+}
+
+/// A headset's microphone turns its music into a phone call for as long as it is open:
+/// waiting is for another microphone, when the usual one is a headset's.
+fn beside_bluetooth(src: &SourceSpec) -> SourceSpec {
+    if *src != SourceSpec::Auto || !sink::sound_server() {
+        return src.clone();
+    }
+    let dump = std::process::Command::new("pw-dump").stderr(std::process::Stdio::null()).output();
+    match dump.ok().and_then(|o| other_microphone(&serde_json::from_slice(&o.stdout).ok()?)) {
+        Some(name) => SourceSpec::Pipe(Some(format!("pw-record --target '{name}' --rate {{rate}} --channels 1 --format s16 -"))),
+        None => src.clone(),
+    }
+}
+
+/// From what `pw-dump` says: a microphone with a wire, when the one in use has none.
+fn other_microphone(dump: &serde_json::Value) -> Option<String> {
+    let all = dump.as_array()?;
+    let used = all.iter().flat_map(|o| o["metadata"].as_array().into_iter().flatten()).find(|m| m["key"] == "default.audio.source")?["value"]["name"].as_str()?;
+    if !used.starts_with("bluez") {
+        return None;
+    }
+    all.iter()
+        .map(|o| &o["info"]["props"])
+        .filter(|p| p["media.class"] == "Audio/Source")
+        .filter_map(|p| p["node.name"].as_str())
+        .find(|n| !n.starts_with("bluez") && n.chars().all(|c| c.is_ascii_alphanumeric() || "._-:+@".contains(c)))
+        .map(str::to_string)
+}
+
 /// Why nothing can listen in `code`.
 fn no_stt_reason(code: &str, lang: Option<&Lang>) -> String {
     match lang {
@@ -811,6 +1065,10 @@ fn no_stt_reason(code: &str, lang: Option<&Lang>) -> String {
         Some(_) => format!("speech to text is off or has no engine for {code}"),
         None => format!("no speech engine for {code}"),
     }
+}
+
+fn join(words: &[Word]) -> String {
+    words.iter().map(|w| w.0.as_str()).collect::<Vec<_>>().join(" ")
 }
 
 fn push_words(acc: &mut String, more: &str) {
@@ -833,14 +1091,39 @@ fn decode_mono(bytes: Vec<u8>) -> Result<(Vec<i16>, u32), String> {
     Ok((mono, d.rate))
 }
 
-/// Plays mono pieces as they arrive; levels for the dots.
+/// The sound of 30 ms and when it comes out of the loudspeakers.
+type Due = (Instant, f32, Vec<i8>);
+
+/// Tells what is heard by now.
+fn tell(due: &mut VecDeque<Due>, ev: &dyn Fn(Event)) {
+    while due.front().is_some_and(|d| d.0 <= Instant::now()) {
+        if let Some((_, level, points)) = due.pop_front() {
+            ev(Event::Wave(points));
+            ev(Event::Level(level));
+        }
+    }
+}
+
+/// Plays mono pieces as they arrive; levels and shape for the dots, in time with
+/// what is heard.
 fn play(rx: mpsc::Receiver<(Vec<i16>, u32)>, out: &Spec, stop: &AtomicBool, ev: &dyn Fn(Event)) -> Result<(), Error> {
     let mut sink: Option<Box<dyn sink::Sink>> = None;
     let mut res: Option<lite_audio::resample::Resampler> = None;
     let mut started = false;
     let mut stereo = Vec::new();
     let mut conv = Vec::new();
-    for (samples, rate) in rx.iter() {
+    let mut scope: Option<Scope> = None;
+    let mut due: VecDeque<Due> = VecDeque::new();
+    loop {
+        // What was written is still being heard while the next piece is made.
+        let (samples, rate) = match rx.recv_timeout(if due.is_empty() { Duration::from_millis(200) } else { Duration::from_millis(10) }) {
+            Ok(p) => p,
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                tell(&mut due, ev);
+                continue;
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        };
         if stop.load(Ordering::Relaxed) {
             break;
         }
@@ -856,8 +1139,9 @@ fn play(rx: mpsc::Receiver<(Vec<i16>, u32)>, out: &Spec, stop: &AtomicBool, ev: 
             started = true;
             ev(Event::State("speaking"));
         }
-        // 50 ms at a time: a level for the dots and a check for stop.
-        for chunk in samples.chunks(rate as usize / 20) {
+        let scope = scope.get_or_insert_with(|| Scope::new(rate));
+        // 30 ms at a time: a level and a shape for the dots, and a check for stop.
+        for chunk in samples.chunks(rate as usize * 3 / 100) {
             if stop.load(Ordering::Relaxed) {
                 break;
             }
@@ -870,11 +1154,18 @@ fn play(rx: mpsc::Receiver<(Vec<i16>, u32)>, out: &Spec, stop: &AtomicBool, ev: 
             } else {
                 &stereo
             };
+            let ahead = Duration::from_secs_f64(s.delay() as f64 / f64::from(card.max(1)));
+            // (A sink that keeps no time is not waited for.)
+            due.push_back((Instant::now() + ahead.min(Duration::from_millis(600)), vad::level_of(vad::rms(chunk)), scope.points(chunk)));
             s.write(data).map_err(|e| Error::Audio(e.to_string()))?;
-            ev(Event::Level(vad::level_of(vad::rms(chunk))));
+            tell(&mut due, ev);
         }
     }
     if let Some(mut s) = sink {
+        while !stop.load(Ordering::Relaxed) && !due.is_empty() {
+            tell(&mut due, ev);
+            std::thread::sleep(Duration::from_millis(10));
+        }
         if stop.load(Ordering::Relaxed) {
             let _ = s.flush();
             return Err(Error::Cancelled);
@@ -899,6 +1190,20 @@ mod tests {
         push_words(&mut w, "");
         push_words(&mut w, "il calendario");
         assert_eq!(w, "apri il calendario");
+    }
+
+    #[test]
+    fn a_headset_is_left_to_its_music() {
+        let node = |class: &str, name: &str| serde_json::json!({ "info": { "props": { "media.class": class, "node.name": name } } });
+        let dump = |used: &str| serde_json::json!([
+            node("Audio/Sink", "alsa_output.pci"),
+            node("Audio/Source", "bluez_input.AA"),
+            node("Audio/Source", "alsa_input.pci-0000_00_1f.3"),
+            { "metadata": [{ "key": "default.audio.source", "value": { "name": used } }] },
+        ]);
+        assert_eq!(other_microphone(&dump("bluez_input.AA")).as_deref(), Some("alsa_input.pci-0000_00_1f.3"));
+        assert_eq!(other_microphone(&dump("alsa_input.pci-0000_00_1f.3")), None);
+        assert_eq!(other_microphone(&serde_json::json!([])), None);
     }
 
     #[test]

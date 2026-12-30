@@ -49,6 +49,8 @@ Removing it takes the session away and leaves everything else as it was.
   - The left and right sides of the screen go one point back and on; so do the arrow keys,
     the wheel, and dragging the thread. The lower left corner is the day, the lower right one
     comes back to the screen.
+  - Places to visit in order are joined by the real way along the roads, on foot when it can be
+    walked: a color for each day, or for each stretch when there is one day.
   - A click ticks a thing, starts the timer, picks a day of the map. The upper right corner
     of a widget takes it away; that is a point too.
   - A right click goes from color to dark to light.
@@ -68,14 +70,21 @@ Removing it takes the session away and leaves everything else as it was.
   window in front. Otherwise each window has the whole screen.
 - **Notifications** are points that light up, with their buttons. The line shows for a moment
   and goes; do not disturb is respected.
-- **Voice.** Click the dots and speak (with lite-voice installed).
+- **Voice.** Say "Hey Laura" (the name you gave the assistant) and what you want, together or
+  after a pause. An answer to something said aloud is said aloud, and when it ends with a
+  question you just answer. The thread moves with the sound itself: your voice comes in from
+  its ends, the answer goes out from the point it belongs to. ESC stops it. In Settings,
+  Voice, the wake word can be turned off; then you click the dots to speak.
 - Volume, network, battery and power are small, on top.
 
 ## Privacy
 
 The thread reads the files of Lite's apps on this computer and writes only its own
 (`~/.local/share/lite/thread/`): what was opened and when, what was put off, the pocket and
-the subjects, and the screens the assistant built. A map asks its server for the area shown
+the subjects, and the screens the assistant built. The microphone waits for the
+assistant's name on this computer: until then nothing is kept or sent
+([voice.md](voice.md#waiting-for-its-name)). A map asks its server for the area shown, a route
+its service for the way between the places,
 and the weather its service for the town, as Traveler and the weather widget do. When the
 assistant searches the web, its words go to DuckDuckGo, or to Brave Search with your key.
 Searches on the thread stay on the computer. A question you send goes to the assistant

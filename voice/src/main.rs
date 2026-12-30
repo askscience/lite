@@ -2,6 +2,7 @@
 //!
 //! ```text
 //! lite-voice listen --once [--source SPEC]   listen once, print the words
+//! lite-voice listen --once --name NAME       the same, after "hey NAME"
 //! lite-voice transcribe FILE [--stats]       print the words in a sound file
 //! lite-voice transcribe FILE --words [--lang LANG]
 //!                                            one `["word", start, end]` a line (seconds), heard on this computer
@@ -16,6 +17,7 @@
 //! lite-voice download whisper MODEL          download Faster Whisper's `tiny` or `small` (and its engine the first time)
 //! lite-voice remove whisper MODEL            delete it
 //! lite-voice --daemon [REQUEST]              run the daemon (started on demand)
+//! lite-voice wake APP NAME                   wait for "hey NAME" and give APP the request; without NAME no longer
 //! lite-voice listen APP | speak APP TEXT | stop | preload | unload | reload | quit
 //!                                            a request to the daemon (started when needed)
 //! ```
@@ -34,10 +36,10 @@ use lite_voice::config::Config;
 use lite_voice::engine::Event;
 use lite_voice::{lang, models, piper, whisper, Voice};
 
-const USAGE: &str = "usage: lite-voice listen --once [--source SPEC] | transcribe FILE [--stats | --words [--lang LANG]] | say TEXT [--out SPEC] | tier [--json] | models | download LANG [small|large] | remove LANG [small|large] | voices [LANG] | download piper VOICE | remove piper VOICE | download whisper tiny|small | remove whisper tiny|small | --daemon [REQUEST] | listen APP | speak APP TEXT | stop | preload | unload | reload | state | quit";
+const USAGE: &str = "usage: lite-voice listen --once [--name NAME] [--source SPEC] | transcribe FILE [--stats | --words [--lang LANG]] | say TEXT [--out SPEC] | tier [--json] | models | download LANG [small|large] | remove LANG [small|large] | voices [LANG] | download piper VOICE | remove piper VOICE | download whisper tiny|small | remove whisper tiny|small | --daemon [REQUEST] | listen APP | speak APP TEXT | stop | preload | unload | reload | state | quit";
 
 /// Requests the daemon understands.
-const REQUESTS: [&str; 10] = ["listen", "speak", "stop", "preload", "unload", "reload", "state", "ping", "quit", "download"];
+const REQUESTS: [&str; 12] = ["wake", "hear", "listen", "speak", "stop", "preload", "unload", "reload", "state", "ping", "quit", "download"];
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -53,7 +55,8 @@ fn verbose_events(e: Event) {
         Event::State(s) => eprintln!("[{s}]"),
         Event::Download(p) => eprint!("\rdownload {p}%{}", if p == 100 { "\n" } else { "" }),
         Event::Partial(t) => eprintln!("… {t}"),
-        Event::Level(_) => {}
+        Event::Woke => eprintln!("[woke]"),
+        Event::Level(_) | Event::Wave(_) => {}
     }
 }
 
@@ -94,7 +97,11 @@ fn run(args: &[String]) -> i32 {
         "listen" if args.iter().any(|a| a == "--once") => {
             let src = opt(args, "--source").map(|s| SourceSpec::parse(&s)).unwrap_or_else(SourceSpec::from_env);
             let v = Voice::new();
-            match v.listen_once(&src, &stop, &verbose_events) {
+            let heard = match opt(args, "--name") {
+                Some(name) => v.wait_for(&name, &src, &stop, &verbose_events),
+                None => v.listen_once(&src, &stop, &verbose_events),
+            };
+            match heard {
                 Ok(Some(t)) => {
                     println!("{t}");
                     0

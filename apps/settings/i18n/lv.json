@@ -190,6 +190,7 @@
   "settings.voice.stopListening": "Pārtraukt klausīšanos pēc",
   "settings.voice.stopListeningHint": "Cik ilgi gaidīt runu, pirms atcelt balss ievadi.",
   "settings.voice.seconds": "{count} sek.",
+  "settings.voice.wakeWord": "Pamošanās vārds",
   "settings.voice.voice": "Balss",
   "settings.voice.ttsEngine.qwen": "Qwen3-TTS (eksperimentāls)",
   "settings.voice.qwenModel": "Qwen modelis",

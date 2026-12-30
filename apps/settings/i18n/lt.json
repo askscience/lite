@@ -190,6 +190,7 @@
   "settings.voice.stopListening": "Nustoti klausytis po",
   "settings.voice.stopListeningHint": "Kiek laukti kalbos, prieš atšaukiant balso įvestį.",
   "settings.voice.seconds": "{count} sekundžių",
+  "settings.voice.wakeWord": "Pabudinimo žodis",
   "settings.voice.voice": "Balsas",
   "settings.voice.ttsEngine.qwen": "Qwen3-TTS (eksperimentinis)",
   "settings.voice.qwenModel": "Qwen modelis",

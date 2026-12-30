@@ -8,6 +8,8 @@
 //! Costs: at rest only the column of dots is painted, a few times a second; cards are
 //! drawn once and then only laid down; rows out of sight cost nothing.
 
+use std::collections::VecDeque;
+
 use std::rc::Rc;
 
 use crate::tiny_skia::{Color, Pixmap, PixmapMut};
@@ -202,6 +204,97 @@ struct Ripple {
     big: bool,
 }
 
+/// How many points of a sound go by in a second (lite-voice sends one every 3.75 ms), and
+/// how many of them are in a pixel of the thread.
+const POINTS: f32 = 1000.0 / 3.75;
+const DENSE: f32 = 0.5;
+/// Points kept back, so that one that comes late is not missed.
+const SPARE: usize = 16;
+
+/// A sound on the thread, as it is: a question comes in from the ends to the thing in
+/// focus, an answer goes out from it.
+#[derive(Clone, Debug, Default)]
+pub struct Sound {
+    /// Heard already, the newest first.
+    past: VecDeque<f32>,
+    next: VecDeque<f32>,
+    flowing: bool,
+    owed: f32,
+    hers: bool,
+    on: bool,
+    height: f32,
+}
+
+impl Sound {
+    /// Some more of it (-127 to 127), of the user's voice or the assistant's.
+    pub fn hear(&mut self, points: &[i8], hers: bool) {
+        if self.hers != hers {
+            *self = Sound { hers, height: self.height, ..Default::default() };
+        }
+        self.on = true;
+        self.next.extend(points.iter().map(|p| f32::from(*p) / 127.0));
+        // Never more than a moment behind.
+        let late = self.next.len().saturating_sub(120);
+        self.next.drain(..late);
+    }
+
+    pub fn end(&mut self) {
+        self.on = false;
+    }
+
+    /// There is something of it to be seen.
+    pub fn moving(&self) -> bool {
+        self.on || self.height > 0.01
+    }
+
+    pub fn hers(&self) -> bool {
+        self.hers
+    }
+
+    /// How much of the thread is the sound's, 0 to 1.
+    pub fn height(&self) -> f32 {
+        self.height
+    }
+
+    pub fn tick(&mut self, dt: f32) {
+        self.height += (f32::from(u8::from(self.on)) - self.height) * step(0.12, dt);
+        if !self.moving() {
+            *self = Sound { hers: self.hers, ..Default::default() };
+            return;
+        }
+        // A little faster when it is behind.
+        self.owed += dt * POINTS * if self.next.len() > SPARE * 3 { 1.2 } else { 1.0 };
+        while self.owed >= 1.0 {
+            self.owed -= 1.0;
+            self.flowing = !self.next.is_empty() && (self.flowing || self.next.len() >= SPARE);
+            let p = if self.flowing { self.next.pop_front() } else { None };
+            self.past.push_front(p.unwrap_or(0.0));
+        }
+        self.past.truncate(1200);
+    }
+
+    /// How far the sound goes to either side, -1 to 1, on `wide` pixels of the thread
+    /// that are `from` pixels away from where it enters.
+    pub fn reach(&self, from: f32, wide: f32) -> (f32, f32) {
+        let a = (from.max(0.0) * DENSE) as usize;
+        let far = (-from.max(0.0) / 900.0).exp() * self.height;
+        let (lo, hi) = self.past.iter().skip(a).take((wide * DENSE).ceil() as usize).fold((0.0f32, 0.0f32), |m, p| (m.0.min(*p), m.1.max(*p)));
+        (lo * far, hi * far)
+    }
+
+    /// Silence: the middle line, still, while somebody may speak.
+    pub fn rest(&self, at: f32) -> f32 {
+        if at.abs() < 0.5 { 0.45 * self.height } else { 0.0 }
+    }
+
+    /// How lit a dot is that stands `at` from the middle line (in dots, up to `half`),
+    /// where the sound has that reach.
+    pub fn lit(at: f32, half: f32, (lo, hi): (f32, f32)) -> f32 {
+        let out = (lo * half - at).max(at - hi * half).max(0.0);
+        unit(1.0 - out / 0.9) * unit((hi - lo) * 5.0)
+    }
+}
+
 /// The state of the thread.
 pub struct Thread {
     cells: Vec<Cell>,
@@ -223,6 +316,8 @@ pub struct Thread {
     b: f32,
     /// Listening: the dots move with this voice, 0 to 1.
     pub voice: Option<f32>,
+    /// What is heard, on the dots.
+    pub sound: Sound,
     /// The rows are one conversation: it begins under the head, and its end stays at the
     /// bottom.
     pub talking: bool,
@@ -303,6 +398,7 @@ impl Thread {
             a: 1.2,
             b: 0.4,
             voice: None,
+            sound: Sound::default(),
             talking: false,
             shift: 0.0,
             lamp: None,
@@ -552,7 +648,7 @@ impl Thread {
 
     /// Whether everything is to be painted again, not only the dots.
     pub fn moving(&self) -> bool {
-        self.whole || self.scrolling || self.voice.is_some()
+        self.whole || self.scrolling || self.voice.is_some() || self.sound.moving()
     }
 
     /// The place (a slot) nearest to `y`, while something is carried.
@@ -716,7 +812,9 @@ impl Thread {
         if self.still {
             return;
         }
-        let to = self.voice.map_or(if self.thinking { 0.6 } else { 0.16 }, |v| 0.45 + v * 0.7);
+        self.sound.tick(dt);
+        // The sound itself moves the dots; only a level, where that is all there is.
+        let to = self.voice.filter(|_| !self.sound.moving()).map_or(if self.thinking { 0.6 } else { 0.16 }, |v| 0.45 + v * 0.7);
         self.lv += (to - self.lv) * step(0.07, dt);
         self.a = (self.a + dt * (1.2 + self.lv * 4.0)) % std::f32::consts::TAU;
         self.b = (self.b + dt * 0.8) % std::f32::consts::TAU;
@@ -830,6 +928,7 @@ impl Thread {
         let ripples: Vec<(f32, &Ripple)> = self.ripples.iter().filter_map(|r| Some((self.cells.iter().find(|c| c.row.key == r.key)?.sy, r))).collect();
         let quiet = between(1.0, 0.2, self.calm.max(self.second));
         let base = light();
+        let hers = self.shown().find(|c| c.f > 0.5).map_or(base, |c| c.row.color);
         let (mut n, mut q) = (0.0f32, TOP - 4.0 - off);
         while q < bottom {
             let edge = unit((q - TOP + 6.0) / 60.0) * unit((bottom - q) / 40.0);
@@ -858,10 +957,20 @@ impl Thread {
                         (run, run_color) = (v, r.color);
                     }
                 }
+                // The sound is between the ends and the focus, whoever speaks.
+                let eye = self.lamp.unwrap_or(self.eye);
+                let end = if q < eye { q - TOP } else { bottom - q };
+                let sound = self.sound.reach(if self.sound.hers() { (q - eye).abs() } else { end }, PITCH);
+                let calm = 1.0 - 0.8 * self.sound.height();
                 let bright = if q < now { 0.9 } else { 0.42 + 0.45 * e.max(hot).max(run).min(1.0) };
                 for x in 0..COLUMNS {
                     let warm = hot * (1.0 - (x as f32 - 4.0).abs() / (2.0 + 3.0 * wide));
-                    let (mut on, mut c) = ((lit(first + n, x, lv, self.a, self.b) * quiet).max(warm), color);
+                    let (mut on, mut c) = ((lit(first + n, x, lv, self.a, self.b) * quiet * calm).max(warm * calm), color);
+                    let heard = Sound::lit(x as f32 - 4.0, 4.4, sound).max(self.sound.rest(x as f32 - 4.0));
+                    if heard > on {
+                        on = heard;
+                        c = if self.sound.hers() { hers } else { base };
+                    }
                     if self.second > 0.02 {
                         let u = lit(first + n, x, lv * 0.8, 2.4 - self.a * 0.8, self.b + 1.7) * self.second;
                         if u > on {
@@ -873,7 +982,7 @@ impl Thread {
                         on = between(on, run, 0.9);
                         c = run_color;
                     }
-                    let alpha = (0.1 + on * bright).min(1.0) * edge;
+                    let alpha = (0.1 + on * between(bright, 0.95, heard)).min(1.0) * edge;
                     dot(cv, DOTS_X + x as f32 * PITCH, q, 0.85 + on.min(1.25) * 1.55, c, alpha);
                 }
             }
@@ -1260,6 +1369,27 @@ mod tests {
 
     fn settle(t: &mut Thread) -> usize {
         (0..600).take_while(|_| t.tick(1.0 / 60.0).is_some() && t.moving()).count()
+    }
+
+    #[test]
+    fn the_dots_are_the_sound() {
+        let mut s = Sound::default();
+        s.tick(0.1);
+        assert!(!s.moving());
+        // A tall moment, then silence.
+        s.hear(&[127, -127, 127, -127, 127, -127, 127, -127], true);
+        s.hear(&[0; 32], true);
+        (0..6).for_each(|_| s.tick(1.0 / 60.0));
+        let near = |s: &Sound| (0..100).map(|i| s.reach(i as f32 * 7.0, 7.0).1).fold((0, 0.0, 0), |m, v| if v > m.1 { (m.2, v, m.2 + 1) } else { (m.0, m.1, m.2 + 1) }).0;
+        let a = near(&s);
+        s.hear(&[0; 32], true);
+        (0..6).for_each(|_| s.tick(1.0 / 60.0));
+        assert!(near(&s) > a, "it goes on along the thread");
+        assert!(Sound::lit(3.0, 4.4, (-0.1, 0.9)) > 0.9 && Sound::lit(-3.0, 4.4, (-0.1, 0.9)) == 0.0);
+        assert_eq!(Sound::lit(0.0, 4.4, (0.0, 0.0)), 0.0);
+        s.end();
+        (0..90).for_each(|_| s.tick(1.0 / 60.0));
+        assert!(!s.moving());
     }
 
     #[test]

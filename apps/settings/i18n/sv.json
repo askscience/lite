@@ -190,6 +190,7 @@
   "settings.voice.stopListening": "Sluta lyssna efter",
   "settings.voice.stopListeningHint": "Hur länge den väntar på tal innan en röstinmatning avbryts.",
   "settings.voice.seconds": "{count} sekunder",
+  "settings.voice.wakeWord": "Väckningsord",
   "settings.voice.voice": "Röst",
   "settings.voice.ttsEngine.qwen": "Qwen3-TTS (experimentell)",
   "settings.voice.qwenModel": "Qwen-modell",

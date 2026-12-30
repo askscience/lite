@@ -190,6 +190,7 @@
   "settings.voice.stopListening": "Figyelés leállítása ennyi után",
   "settings.voice.stopListeningHint": "Mennyi ideig várjon a beszédre, mielőtt megszakítja a hangbemenetet.",
   "settings.voice.seconds": "{count} másodperc",
+  "settings.voice.wakeWord": "Ébresztőszó",
   "settings.voice.voice": "Beszéd",
   "settings.voice.ttsEngine.qwen": "Qwen3-TTS (kísérleti)",
   "settings.voice.qwenModel": "Qwen-modell",

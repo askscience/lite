@@ -125,7 +125,7 @@ impl Voice {
                 }
                 Outcome::None
             }
-            Reply::Level(_) | Reply::Partial(_) | Reply::Status => Outcome::None,
+            Reply::Level(_) | Reply::Wave(_) | Reply::Woke | Reply::Partial(_) | Reply::Status => Outcome::None,
             Reply::Download(p) if self.hearing() => {
                 self.phase = Phase::Warming;
                 let step = p / 10 * 10;

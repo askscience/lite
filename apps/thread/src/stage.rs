@@ -13,7 +13,7 @@ use lite_ui::canvas::{blend_device, fill_circle, fill_rrect};
 use lite_ui::color::{fade, mix_ok, oklch, to_oklch};
 use lite_ui::i18n::{t, tf};
 use lite_ui::text::baseline;
-use lite_ui::thread::light;
+use lite_ui::thread::{light, Sound};
 use lite_ui::tiny_skia::{Color, Pixmap, PixmapPaint};
 use lite_ui::{access, icon, theme, Canvas, Key, Text, Weight, R};
 use serde_json::Value;
@@ -172,6 +172,7 @@ pub struct Stage {
     lie: f32,
     level: f32,
     voice: Option<f32>,
+    pub sound: Sound,
     waves: (f32, f32),
     blink: f32,
     pub still: bool,
@@ -237,6 +238,7 @@ impl Stage {
             lie: 1.0,
             level: 0.0,
             voice: None,
+            sound: Sound::default(),
             waves: (2.0, 1.0),
             blink: 0.0,
             still: false,
@@ -668,7 +670,7 @@ impl Stage {
         use lite_ui::keys::code;
         self.all = true;
         match k.code {
-            code::ESC if self.typed.is_some() || self.voice.is_some() => self.typed = None,
+            code::ESC if self.typed.is_some() || self.voice.is_some() || self.sound.moving() => self.typed = None,
             code::ESC if self.asked.is_some() => return Some(Act::Stop),
             code::ESC => return Some(Act::Home),
             code::ENTER => {
@@ -778,6 +780,7 @@ impl Stage {
                 || self.level > 0.01
                 || self.asked.is_some()
                 || self.voice.is_some()
+                || self.sound.moving()
                 || self.drag.is_some()
                 || !self.gone.is_empty()
                 || self.cards.iter().any(|c| self.pace(c, Instant::now()) < 1.0 || c.run.is_some())
@@ -828,7 +831,9 @@ impl Stage {
         let dt = dt.min(0.1);
         let ease = |x: f32, to: f32, r: f32| if self.still || (to - x).abs() < 0.001 { to } else { x + (to - x) * (1.0 - (1.0 - r).powf(dt * 60.0)) };
         let busy = self.asked.is_some() && self.wait.is_none() || self.typed.is_some();
-        let loud = self.voice.map(|v| 0.6 + v);
+        self.sound.tick(dt);
+        // The sound itself moves the dots; only a level, where that is all there is.
+        let loud = self.voice.filter(|_| !self.sound.moving()).map(|v| 0.6 + v);
         self.level = ease(self.level, loud.unwrap_or(if busy { 1.0 } else { 0.0 }), 0.08);
         if !self.still {
             self.waves.0 += dt * (1.1 + self.level * 4.0);
@@ -1073,7 +1078,7 @@ impl Stage {
             let (y0, y1) = (first.up.map_or(0.0, |u| self.off(u)), self.off(last.id));
             let clumps: Vec<Clump> = own.iter().map(|p| clump(p)).collect();
             let end = (self.depth(last.id) as f32 - self.pos) * GAP + 22.0;
-            self.field(cv, turn, (from.max(-half), end.min(half)), &|x| between(y0, y1, smooth((x - from) / (GAP * 0.55))), &clumps, false);
+            self.field(cv, turn, (from.max(-half), end.min(half)), &|x| between(y0, y1, smooth((x - from) / (GAP * 0.55))), &clumps, false, light());
         }
         let clumps: Vec<Clump> = self.points.iter().filter(|p| path.contains(&p.id)).map(clump).collect();
         let offs: Vec<f32> = path.iter().map(|p| self.off(*p)).collect();
@@ -1082,11 +1087,11 @@ impl Stage {
             let i = d as usize;
             between(offs[i], offs[(i + 1).min(offs.len() - 1)], smooth((d - i as f32) / 0.7))
         };
-        let _ = cur;
-        self.field(cv, turn, (-half, half), &bend, &clumps, true);
+        self.field(cv, turn, (-half, half), &bend, &clumps, true, self.hue(cur).1);
     }
 
-    fn field(&self, cv: &mut Canvas, (o, ca, sa): ((f32, f32), f32, f32), (x0, x1): (f32, f32), bend: &dyn Fn(f32) -> f32, clumps: &[Clump], main: bool) {
+    #[allow(clippy::too_many_arguments)]
+    fn field(&self, cv: &mut Canvas, (o, ca, sa): ((f32, f32), f32, f32), (x0, x1): (f32, f32), bend: &dyn Fn(f32) -> f32, clumps: &[Clump], main: bool, hers: Color) {
         let k = self.f.k;
         let half = self.f.w / 2.0 / k;
         let gone = self.pos * GAP;
@@ -1113,18 +1118,26 @@ impl Stage {
             }
             let lv = (0.12 + self.level * 0.1 + e * 0.2).min(1.15) * thin + more * 0.8 * thin;
             let past = x < 4.0;
+            let sound = if main { self.sound.reach(if self.sound.hers() { x.abs() } else { half - x.abs() }, PITCH) } else { (0.0, 0.0) };
+            let calm = 1.0 - 0.8 * self.sound.height();
             let v = bend(x);
             for y in 0..rows {
                 let y = y as f32;
                 let wave = mid + thin * ((z * 0.42 - self.waves.0).sin() * 1.7 * lv + (z * 0.19 + self.waves.1).sin() * 1.1);
                 let lit = unit(1.0 - (y - wave).abs() / (1.1 + lv * 2.4));
                 let warm = hot * (1.0 - (y - mid).abs() / ((2.0 + 3.0 * f32::max(big, more * 0.9)) * thin));
-                let on = lit.max(warm).max(0.0);
+                let mut on = lit.max(warm).max(0.0) * calm;
+                let heard = Sound::lit(y - mid, mid + 0.4, sound).max(if main { self.sound.rest(y - mid) } else { 0.0 });
+                let mut color = color;
+                if heard > on {
+                    on = heard;
+                    color = if self.sound.hers() { hers } else { base };
+                }
                 if !main && on < 0.1 {
                     continue;
                 }
                 let down = v + (y - mid) * PITCH * if main { 1.0 } else { 0.74 };
-                let alpha = unit((0.06 + on * if past { 0.72 + 0.18 * hot } else { 0.42 + 0.45 * hot }) * edge * faint);
+                let alpha = unit((0.06 + on * between(if past { 0.72 + 0.18 * hot } else { 0.42 + 0.45 * hot }, 0.95, heard)) * edge * faint);
                 dot(cv, o.0 + (x * ca - down * sa) * k, o.1 + (x * sa + down * ca) * k, (0.85 + on.min(1.25) * 1.55) * small * k, color, alpha);
             }
             z += 1.0;

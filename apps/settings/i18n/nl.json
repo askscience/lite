@@ -190,6 +190,7 @@
   "settings.voice.stopListening": "Stoppen met luisteren na",
   "settings.voice.stopListeningHint": "Hoelang op spraak wordt gewacht voordat een spraakinvoer wordt geannuleerd.",
   "settings.voice.seconds": "{count} seconden",
+  "settings.voice.wakeWord": "Wekwoord",
   "settings.voice.voice": "Stem",
   "settings.voice.ttsEngine.qwen": "Qwen3-TTS (experimenteel)",
   "settings.voice.qwenModel": "Qwen-model",

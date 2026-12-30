@@ -44,9 +44,30 @@ pub fn listen(reply_to: &str) {
     send_or_start(&format!("listen {reply_to}"));
 }
 
+/// Wait for "hey" and `name` from now on: `voice woke` when they are heard, then the
+/// request like [`hear`]. It lasts until the daemon is told another name, or none.
+/// Whether the microphone may wait is the user's setting (`Config::wake_word`).
+pub fn wake(reply_to: &str, name: &str) {
+    send_or_start(&format!("wake {reply_to} {name}"));
+}
+
+/// [`listen`], with the shape of the sound too ([`Reply::Wave`]).
+pub fn hear(reply_to: &str) {
+    send_or_start(&format!("hear {reply_to}"));
+}
+
+/// [`speak`], with the shape of the sound too.
+pub fn say(reply_to: &str, text: &str) {
+    speak_as("say", reply_to, text);
+}
+
 /// Speak `text`; a long text travels in a file of the runtime folder.
 pub fn speak(reply_to: &str, text: &str) {
-    let msg = format!("speak {reply_to} {text}");
+    speak_as("speak", reply_to, text);
+}
+
+fn speak_as(verb: &str, reply_to: &str, text: &str) {
+    let msg = format!("{verb} {reply_to} {text}");
     if msg.len() <= 8000 {
         send_or_start(&msg);
         return;
@@ -55,7 +76,7 @@ pub fn speak(reply_to: &str, text: &str) {
     let _ = std::fs::create_dir_all(&dir);
     let p = dir.join(format!("voice-say-{}-{}.txt", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0)));
     if std::fs::write(&p, text).is_ok() {
-        send_or_start(&format!("speak {reply_to} @{}", p.display()));
+        send_or_start(&format!("{verb} {reply_to} @{}", p.display()));
     }
 }
 
@@ -110,6 +131,10 @@ pub enum Reply {
     State(String),
     Download(u8),
     Level(f32),
+    /// The sound itself, a point every [`crate::wave::POINT_MS`], as it is heard.
+    Wave(Vec<i8>),
+    /// The wake words were said: it listens to the request.
+    Woke,
     Partial(String),
     /// The words heard (listening ended).
     Text(String),
@@ -131,6 +156,8 @@ impl Reply {
             "state" => Reply::State(arg.to_string()),
             "download" => Reply::Download(arg.trim().parse().ok()?),
             "level" => Reply::Level(arg.trim().parse().ok()?),
+            "wave" => Reply::Wave(arg.split(',').map(|v| v.trim().parse()).collect::<Result<_, _>>().ok()?),
+            "woke" => Reply::Woke,
             "partial" => Reply::Partial(arg.to_string()),
             "text" => Reply::Text(arg.to_string()),
             "none" => Reply::Nothing,
@@ -149,6 +176,8 @@ impl Reply {
             Reply::State(s) => format!("voice state {s}"),
             Reply::Download(p) => format!("voice download {p}"),
             Reply::Level(l) => format!("voice level {l:.2}"),
+            Reply::Wave(v) => format!("voice wave {}", v.iter().map(i8::to_string).collect::<Vec<_>>().join(",")),
+            Reply::Woke => "voice woke".into(),
             Reply::Partial(t) => format!("voice partial {t}"),
             Reply::Text(t) => format!("voice text {t}"),
             Reply::Nothing => "voice none".into(),
@@ -169,6 +198,8 @@ mod tests {
             Reply::State("listening".into()),
             Reply::Download(42),
             Reply::Level(0.5),
+            Reply::Wave(vec![-127, 0, 42]),
+            Reply::Woke,
             Reply::Partial("apri il".into()),
             Reply::Text("apri il calendario".into()),
             Reply::Nothing,

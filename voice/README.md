@@ -28,9 +28,11 @@ are in [docs/voice.md](../docs/voice.md).
 | `models` | Vosk models: download, SHA-256 check, unzip, remove |
 | `lang` | Lite's 26 languages, their models (URL, size, SHA-256) and eSpeak NG voices |
 | `vad` | energy voice activity detection and endpointing |
+| `wake` | a greeting and a name in what was heard, by how they sound |
+| `wave` | the shape of a sound, for who draws it |
 | `text` | Markdown made speakable, cut into sentences |
 | `config` | `~/.config/lite/voice.json` |
-| `client` | the daemon's messages, for other apps (`listen`, `speak`, `stop`, `status`, `download`, `remove`, `reload`, `Reply`) |
+| `client` | the daemon's messages, for other apps (`listen`, `hear`, `wake`, `speak`, `say`, `stop`, `status`, `download`, `remove`, `reload`, `Reply`) |
 | `status` | what Settings › Voice shows (computed by the daemon, read from its file by the page) |
 
 Features: `engine` (default) builds the engines and the daemon; an app
@@ -47,6 +49,7 @@ file.
 
 ```sh
 lite-voice listen --once [--source SPEC]   # listen once, print the words
+lite-voice listen --once --name Laura      # wait for "hey Laura", print the request
 lite-voice transcribe FILE [--stats]       # the words in a sound file (time, peak RSS)
 lite-voice transcribe FILE --words [--lang LANG]   # a ["word", start, end] a line, for Capture
 lite-voice say TEXT [--out SPEC]           # speak
@@ -78,7 +81,7 @@ are in [docs/messages.md](../docs/messages.md#lite-voice). One job at a
 time; speaking gives way to listening. Idle it holds no model and no
 device; the model is freed after 60 s on a minimal machine (5 minutes on
 mid, 10 on strong) and the daemon leaves after 3 minutes (10) without a
-request. `$XDG_RUNTIME_DIR/lite/voice.json` says what it does.
+request, unless it waits for a name (`wake`): then it stays, with the microphone open. `$XDG_RUNTIME_DIR/lite/voice.json` says what it does.
 
 ## Building the offline engines
 

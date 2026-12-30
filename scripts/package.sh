@@ -90,8 +90,9 @@ done
 [ "$NEED_BG" = 1 ] && [ "$SHARE" != 1 ] && case "$crates" in *"-p lite-background"*) ;; *) crates="$crates -p lite-background" ;; esac
 # The experimental session has its own Chat, clipboard and Settings, whole programs like the thread.
 case " $PACKAGES " in *" lite-experimental "*) crates="$crates -p lite-chat -p lite-clipboard -p lite-settings" ;; esac
+# ... and its own voice, which waits for the assistant's name.
 features=""
-case " $PACKAGES " in *" lite-voice "*)
+case " $PACKAGES " in *" lite-voice "*|*" lite-experimental "*)
     crates="$crates -p lite-voice"
     if [ "${LITE_VOICE_OFFLINE:-1}" != 0 ]; then
         native=${LITE_VOICE_NATIVE:-$HOME/.cache/lite-voice-native/1-${TARGET%%-*}-musl}
@@ -242,9 +243,13 @@ for p in $PACKAGES; do
             put_text 755 "$S/lite-experimental" "$PREFIX/bin/lite-experimental"
             put_text 644 "$S/sway-config" /etc/lite/sway-config-experimental
             put_text 644 "$S/lite-experimental.desktop" /usr/share/wayland-sessions/lite-experimental.desktop
-            for b in lite-chat lite-clipboard lite-settings; do put 755 "$BIN/$b" "$PREFIX/lib/lite/experimental/$b"; done
+            for b in lite-chat lite-clipboard lite-settings lite-voice; do put 755 "$BIN/$b" "$PREFIX/lib/lite/experimental/$b"; done
             crate_licenses "$ROOT/apps/chat/Cargo.toml"
             crate_licenses "$ROOT/apps/settings/Cargo.toml" LICENSES.settings-crates.txt
+            crate_licenses "$ROOT/voice/Cargo.toml" LICENSES.voice-crates.txt
+            for f in "$ROOT"/voice/native/licenses/*.txt; do
+                put 644 "$f" "$PREFIX/share/licenses/lite-experimental/LICENSE.$(basename "$f")"
+            done
             put 644 "$S/README.md" "$PREFIX/share/doc/lite-experimental/README.md"
             finish
             ;;

@@ -23,7 +23,7 @@ use lite_ui::button::tool_button;
 use lite_ui::canvas::fill_rrect;
 use lite_ui::dialog::{Confirm, DialogEvent};
 use lite_ui::feedback::{progress, Toast};
-use lite_ui::field::{self, hint, FieldEvent, TextField, CONTROL_H, LABEL_GAP, LABEL_H};
+use lite_ui::field::{self, hint, FieldEvent, TextField, ToggleRow, CONTROL_H, LABEL_GAP, LABEL_H};
 use lite_ui::icons;
 use lite_ui::layout::{Tiles, PAD_X};
 use lite_ui::menu::{Menu, Select};
@@ -91,6 +91,8 @@ pub enum VHit {
     QwenGet,
     QwenDelete,
     Qwen(Ctl),
+    /// The microphone waits for the assistant's name.
+    Wake,
     /// A row of the open menu.
     Item(usize),
 }
@@ -461,6 +463,11 @@ impl Page {
                     self.ask(ctl.ask(j));
                 }
             }
+            VHit::Wake => {
+                self.cfg.wake_word = !self.cfg.wake_word;
+                self.save();
+                lite_core::bus::send("lite-thread", "wake");
+            }
             VHit::Field(_) | VHit::Item(_) => {}
         }
         true
@@ -740,6 +747,15 @@ impl Page {
             self.select(cv, text, (x, y, narrow.min(220.0), CONTROL_H), Sel::Silence, &seconds(cfg.silence_seconds), hover, hits);
             y += CONTROL_H;
             y += hint(cv, text, x, y, w, i18n::t("settings.voice.stopListeningHint"), false, &mut self.lines);
+            // Only the thread waits for its name.
+            if crate::assistant::web::here() {
+                y += GAP - 8.0;
+                let mut row = ToggleRow::new(i18n::t("settings.voice.wakeWord"), "");
+                let r = (x, y, w, row.layout(&*text, w));
+                row.paint(cv, text, r, if cfg.wake_word { 1.0 } else { 0.0 }, hover(VHit::Wake));
+                hits.push((r, VHit::Wake));
+                y += r.3;
+            }
         }
         y = self.tiles.close(y);
 

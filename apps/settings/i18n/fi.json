@@ -190,6 +190,7 @@
   "settings.voice.stopListening": "Lopeta kuuntelu, kun on kulunut",
   "settings.voice.stopListeningHint": "Kuinka kauan puhetta odotetaan, ennen kuin äänisyöte peruutetaan.",
   "settings.voice.seconds": "{count} sekuntia",
+  "settings.voice.wakeWord": "Herätyssana",
   "settings.voice.voice": "Ääni",
   "settings.voice.ttsEngine.qwen": "Qwen3-TTS (kokeellinen)",
   "settings.voice.qwenModel": "Qwen-malli",

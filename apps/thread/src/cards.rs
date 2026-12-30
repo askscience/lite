@@ -7,7 +7,7 @@ use lite_ui::canvas::{fill_circle, fill_ring, fill_rrect, round_corners, shade_d
 use lite_ui::color::{fade, mix_ok, oklch, rgba, to_oklch};
 use lite_ui::i18n::{t, tf};
 use lite_ui::text::baseline;
-use lite_ui::tiny_skia::{Color, FillRule, FilterQuality, LineCap, Paint, PathBuilder, Pixmap, PixmapPaint, Stroke, StrokeDash, Transform};
+use lite_ui::tiny_skia::{Color, FillRule, FilterQuality, LineCap, LineJoin, Paint, PathBuilder, Pixmap, PixmapPaint, Stroke, Transform};
 use lite_ui::{icon, Canvas, Text, Weight, R};
 use serde_json::{Map, Value};
 
@@ -243,32 +243,33 @@ fn body(cv: &mut Canvas, o: &Widget, (w, h): (f32, f32), px: f32, (_, rows): (us
             if let Some(c) = &chart {
                 cover(cv, &c.pm, w, h);
             }
-            let at: Vec<(f32, f32)> = chart.map(|c| c.spots.iter().map(|p| (p.0 / px, p.1 / px)).collect()).unwrap_or_default();
-            let days: Vec<Option<usize>> = spots.iter().fold(Vec::new(), |mut v, s| {
-                if !v.contains(&s.day) {
-                    v.push(s.day);
-                }
-                v
-            });
-            for d in days {
-                let on = if live.day.is_none() || d.is_none() || live.day == d { 1.0 } else { 0.15 };
-                let color = fade(d.map_or(hue, day_color), on);
-                let p: Vec<(f32, f32)> = spots.iter().zip(&at).filter(|s| s.0.day == d).map(|s| *s.1).collect();
-                if d.is_some() && p.len() > 1 {
+            let (at, ways) = chart.map(|c| (c.spots, c.ways)).unwrap_or_default();
+            let on = |d: Option<usize>| if live.day.is_none() || d.is_none() || live.day == d { 1.0 } else { 0.15 };
+            let first = spots.iter().find_map(|s| s.day);
+            let many = spots.iter().any(|s| s.day.is_some() && s.day != first);
+            // Each day has its colour; on a day alone each stretch has one.
+            let stretch = |i: usize| spots[..i].iter().filter(|s| s.day.is_some()).count();
+            let color = |i: usize| match spots[i].day {
+                Some(d) if many => day_color(d),
+                Some(_) => day_color(stretch(i)),
+                None => hue,
+            };
+            for (wide, inner) in [(7.0, false), (4.0, true)] {
+                for (i, line) in &ways {
                     let mut b = PathBuilder::new();
-                    b.move_to(p[0].0, p[0].1);
-                    p[1..].iter().for_each(|q| b.line_to(q.0, q.1));
+                    line.iter().enumerate().for_each(|(n, q)| if n == 0 { b.move_to(q.0 / px, q.1 / px) } else { b.line_to(q.0 / px, q.1 / px) });
                     if let Some(path) = b.finish() {
-                        let stroke = Stroke { width: 3.4, line_cap: LineCap::Round, dash: StrokeDash::new(vec![0.1, 8.0], 0.0), ..Default::default() };
+                        let stroke = Stroke { width: wide, line_cap: LineCap::Round, line_join: LineJoin::Round, ..Default::default() };
                         let mut paint = Paint { anti_alias: true, ..Default::default() };
-                        paint.set_color(color);
+                        paint.set_color(fade(if inner { color(*i) } else { ground }, on(spots[*i].day)));
                         cv.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
                     }
                 }
-                for q in p {
-                    fill_circle(cv, q.0, q.1, 10.5, fade(ground, on));
-                    fill_circle(cv, q.0, q.1, 7.5, color);
-                }
+            }
+            for (i, q) in at.iter().enumerate() {
+                let on = on(spots[i].day);
+                fill_circle(cv, q.0 / px, q.1 / px, 10.5, fade(ground, on));
+                fill_circle(cv, q.0 / px, q.1 / px, 7.5, fade(color(i), on));
             }
             let ink = if live.look == Look::Light { hex(0x17181c) } else { hex(0xf5f4f2) };
             shade_down(cv, (0.0, h - 80.0, w, 80.0), 0.0, 0.0, ground, 0.85, 1.0);

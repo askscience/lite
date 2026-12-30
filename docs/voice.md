@@ -254,6 +254,39 @@ language, means the best downloaded one the tier runs well.
 Before speech starts nothing is decoded: waiting costs only the RMS of each
 frame.
 
+## Waiting for its name
+
+In the experimental session ([thread.md](thread.md)) the microphone waits for
+"hey" and the assistant's name, the one the user gave it. It is on until
+Settings › Voice, Wake word turns it off (`wake_word`).
+
+1. A quiet room costs the RMS of each frame: 0.6% of a core on an i3-4130.
+2. When somebody speaks, the language's small Vosk model listens, whatever
+   engine is chosen. It loads on the first word (about 170 MB) and leaves
+   memory with the tier's rule. The first time it is downloaded (about 40 MB).
+3. `wake.rs` looks for a greeting and the name in what it heard, by how they
+   sound. When that is only alike ("ehi aula" for "ehi Laura"), the same sound
+   is heard again with a grammar of two: the wake words, and what was heard.
+4. What follows the name is the request, in the same breath or after a pause.
+   With a better engine than the small model, that engine hears it again.
+
+Until the name nothing is kept, written or sent, and no other engine or service
+hears it. While the screen is locked nobody is heard. A Bluetooth headset's own
+microphone is left alone when the computer has another, since opening it lowers
+the sound of the music. Where there is no sound server (ALSA alone) the
+microphone is held while it waits, and other programs cannot record.
+
+Made with eSpeak NG's voices, 8 of 11 calls woke it and none of 13 other sentences
+did. A name the language's model does not know is looked for in the English one; a
+usual first name works best.
+
+## The shape of a sound
+
+`hear` and `say` are `listen` and `speak` that also send the sound itself: a point
+for every 3.75 ms, the sample furthest from silence, as tall for a soft voice as
+for a loud one. Those of an answer go out when they are heard, not when they are
+made. The thread draws them.
+
 ### Qwen3-TTS
 
 The more natural voice of LiteAura, on the same engine and models. It is
@@ -333,6 +366,7 @@ of `ai.json`):
 | `remote_tts_profile`, `remote_tts_model`, `remote_tts_voice` | the same; `tts-1`, `alloy` |
 | `rate`, `pitch` | 0.5-2.0; eSpeak NG's 0-99 |
 | `silence_seconds` | the wait for speech, 3-30 |
+| `wake_word` | wait for the assistant's name (experimental session): `true`, `false` |
 | `unload_seconds` | when the model leaves memory (0: by tier) |
 | `speak_replies` | when the chat reads its answers aloud: `voice` (after a spoken question), `always`, `never` |
 
@@ -449,7 +483,7 @@ Next:
    gesture once it is recognized (in `apps/dock/src/main.rs`, which calls
    `face.gestures.press`); a press hook there could send it. Listening does
    not need it: the model loads while the microphone already records.
-2. Wake word on Vosk with a grammar (LiteAura listens for it with Vosk too).
+2. Wake words in Lite's own session too.
 3. Piper: stop inside a long sentence (end the helper), an
    operator-reduced ONNX Runtime build for a smaller helper, the planner
    patch offered to ONNX Runtime upstream.

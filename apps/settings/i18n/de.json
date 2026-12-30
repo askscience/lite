@@ -190,6 +190,7 @@
   "settings.voice.stopListening": "Zuhören beenden nach",
   "settings.voice.stopListeningHint": "Wie lange auf Sprache gewartet wird, bevor eine Spracheingabe abgebrochen wird.",
   "settings.voice.seconds": "{count} Sekunden",
+  "settings.voice.wakeWord": "Weckwort",
   "settings.voice.voice": "Sprache",
   "settings.voice.ttsEngine.qwen": "Qwen3-TTS (experimentell)",
   "settings.voice.qwenModel": "Qwen-Modell",

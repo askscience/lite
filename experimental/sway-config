@@ -95,7 +95,7 @@ include $XDG_CONFIG_HOME/lite/displays.conf
 # and the web search. Once
 # they run, every message for them finds them by name.
 exec sh -c '[ ! -e "${XDG_CONFIG_HOME:-$HOME/.config}/lite/first-ai.json" ] || exec lite-settings first-ai'
-exec sh -c 'export LITE_UI_RESERVE_TOP=0 LITE_CHAT_ON=lite-thread; own=/usr/local/lib/lite/experimental; lite-background fix-outputs; \
+exec sh -c 'export LITE_UI_RESERVE_TOP=0 LITE_CHAT_ON=lite-thread; own=/usr/local/lib/lite/experimental; export PATH="$own:$PATH"; lite-background fix-outputs; \
     lite-background & lite-thread & lite-quick & \
     lite-power & $own/lite-settings & $own/lite-chat & lite-theme & \
     lite-files --share-daemon & lite-settings --tailscale-daemon & \

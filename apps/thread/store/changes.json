@@ -1,6 +1,22 @@
 {
   "releases": [
     {
+      "version": "0.0.9",
+      "date": "2026-12-30",
+      "changes": {
+        "en": [
+          "Say \"Hey Laura\", with the name you gave the assistant, and what you want: no click. The answer is spoken too.",
+          "While you speak, and while the assistant answers, the thread moves with the sound itself.",
+          "The places of a day are joined on the map by the real way along the roads, each day in its color."
+        ],
+        "it": [
+          "Di' «Ehi Laura», con il nome che hai dato all'assistente, e quello che vuoi: senza clic. Anche la risposta è parlata.",
+          "Mentre parli, e mentre l'assistente risponde, il filo si muove con il suono vero.",
+          "Sulla mappa i luoghi di un giorno sono uniti dal percorso vero lungo le strade, ogni giorno con il suo colore."
+        ]
+      }
+    },
+    {
       "version": "0.0.8",
       "date": "2026-12-30",
       "changes": {

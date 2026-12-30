@@ -190,6 +190,7 @@
   "settings.voice.stopListening": "Nehaj poslušati po",
   "settings.voice.stopListeningHint": "Koliko časa čakati na govor, preden se glasovni vnos prekliče.",
   "settings.voice.seconds": "{count} s",
+  "settings.voice.wakeWord": "Prebudna beseda",
   "settings.voice.voice": "Glas",
   "settings.voice.ttsEngine.qwen": "Qwen3-TTS (preizkusno)",
   "settings.voice.qwenModel": "Model Qwen",

@@ -190,6 +190,7 @@
   "settings.voice.stopListening": "Prestani slušati nakon",
   "settings.voice.stopListeningHint": "Koliko dugo čekati govor prije nego što se glasovni unos otkaže.",
   "settings.voice.seconds": "{count} sekundi",
+  "settings.voice.wakeWord": "Aktivacijska riječ",
   "settings.voice.voice": "Glas",
   "settings.voice.ttsEngine.qwen": "Qwen3-TTS (eksperimentalno)",
   "settings.voice.qwenModel": "Qwen model",

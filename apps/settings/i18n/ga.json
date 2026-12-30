@@ -190,6 +190,7 @@
   "settings.voice.stopListening": "Stop an éisteacht tar éis",
   "settings.voice.stopListeningHint": "Cé chomh fada a fhanfar le caint sula gcealófar ionchur gutha.",
   "settings.voice.seconds": "{count} soicind",
+  "settings.voice.wakeWord": "Focal dúiseachta",
   "settings.voice.voice": "Guth",
   "settings.voice.ttsEngine.qwen": "Qwen3-TTS (turgnamhach)",
   "settings.voice.qwenModel": "Múnla Qwen",

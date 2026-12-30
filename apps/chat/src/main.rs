@@ -881,7 +881,9 @@ impl Chat {
         self.failed = end.error.is_some();
         // A spoken question gets a spoken answer (voice.json's `speak_replies`).
         let spoken = self.voice.take_spoken();
-        if end.error.is_none() && !end.stopped && !end.reply.trim().is_empty() && self.voice.speak_reply(spoken, end.asked_aloud, end.reply.trim()) {
+        // (Where the thread is the chat's face, the thread says it.)
+        let mine = std::env::var_os("LITE_CHAT_ON").is_none_or(|h| h.is_empty());
+        if mine && end.error.is_none() && !end.stopped && !end.reply.trim().is_empty() && self.voice.speak_reply(spoken, end.asked_aloud, end.reply.trim()) {
             // Heard, not read: the panel stays as it was.
         } else if spoken && !self.shown() {
             self.show(cx);

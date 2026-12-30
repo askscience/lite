@@ -27,7 +27,7 @@ it is used; this page is about the program.
 
 Messages (`lite-thread MESSAGE`): `show`, `hide`, `toggle`, `search WORDS`, `go`, `step N`,
 `ask` (write to the assistant), `chats`, `chat ID`, `listen`, `board` (the last screen), `board JSON`,
-`look color|dark|light`, `far`, `near`, `home` (this network is home; `home off`).
+`look color|dark|light`, `far`, `near`, `wake` (read again whether to wait for the name), `home` (this network is home; `home off`).
 
 lite-chat runs with `LITE_CHAT_ON=lite-thread` in this session: it keeps its engine and opens
 no window, and what would show one (Super+C, a notification) comes here as a message.

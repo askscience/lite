@@ -22,12 +22,18 @@ mod stand_in {
         pub fn load(_dir: &Path) -> Result<Model, String> {
             Err(NOT_BUILT.into())
         }
+        pub fn knows(&self, _word: &str) -> bool {
+            false
+        }
     }
 
     pub struct Recognizer;
 
     impl Recognizer {
         pub fn new(_model: &Model, _rate: u32) -> Result<Recognizer, String> {
+            Err(NOT_BUILT.into())
+        }
+        pub fn among(_model: &Model, _rate: u32, _phrases: &[String]) -> Result<Recognizer, String> {
             Err(NOT_BUILT.into())
         }
         pub fn time_words(&mut self) {}

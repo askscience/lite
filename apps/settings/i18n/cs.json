@@ -190,6 +190,7 @@
   "settings.voice.stopListening": "Přestat poslouchat po",
   "settings.voice.stopListeningHint": "Jak dlouho čekat na řeč, než se zruší hlasový vstup.",
   "settings.voice.seconds": "{count} sekund",
+  "settings.voice.wakeWord": "Aktivační slovo",
   "settings.voice.voice": "Hlas",
   "settings.voice.ttsEngine.qwen": "Qwen3-TTS (experimentální)",
   "settings.voice.qwenModel": "Model Qwen",

@@ -190,6 +190,7 @@
   "settings.voice.stopListening": "Прекратить прослушивание через",
   "settings.voice.stopListeningHint": "Сколько ждать речи, прежде чем отменить голосовой ввод.",
   "settings.voice.seconds": "{count} с",
+  "settings.voice.wakeWord": "Слово-активатор",
   "settings.voice.voice": "Голос",
   "settings.voice.ttsEngine.qwen": "Qwen3-TTS (экспериментально)",
   "settings.voice.qwenModel": "Модель Qwen",

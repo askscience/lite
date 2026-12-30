@@ -190,6 +190,7 @@
   "settings.voice.stopListening": "Waqqaf is-smigħ wara",
   "settings.voice.stopListeningHint": "Kemm nistennew għad-diskors qabel ma nikkanċellaw dħul bil-vuċi.",
   "settings.voice.seconds": "{count} sekondi",
+  "settings.voice.wakeWord": "Kelma tal-qajm",
   "settings.voice.voice": "Vuċi",
   "settings.voice.ttsEngine.qwen": "Qwen3-TTS (sperimentali)",
   "settings.voice.qwenModel": "Mudell Qwen",
