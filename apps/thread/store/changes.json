@@ -1,6 +1,20 @@
 {
   "releases": [
     {
+      "version": "0.0.7",
+      "date": "2026-12-30",
+      "changes": {
+        "en": [
+          "The assistant searches the web for prices, opening hours, news and whatever changes: with DuckDuckGo, or with Brave Search and your own key (`lite-thread brave-key` in a terminal).",
+          "A widget says which site its facts come from, or that a figure is an estimate."
+        ],
+        "it": [
+          "L'assistente cerca sul web prezzi, orari, notizie e tutto ciò che cambia: con DuckDuckGo, oppure con Brave Search e la tua chiave (`lite-thread brave-key` in un terminale).",
+          "Un widget dice da quale sito vengono i suoi dati, o che una cifra è una stima."
+        ]
+      }
+    },
+    {
       "version": "0.0.6",
       "date": "2026-12-29",
       "changes": {

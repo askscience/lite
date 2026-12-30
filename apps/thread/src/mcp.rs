@@ -1,5 +1,5 @@
 //! `lite-thread --mcp`: the assistant's hand on the screen, over MCP on stdin and stdout
-//! (docs/mcp.md). One tool, `board_show`: a title and what to show; the thread draws it.
+//! (docs/mcp.md). `board_show`: a title and what to show; the thread draws it. `web_search`: the web (search.rs).
 
 use lite_mcp::{Args, ServerInfo, Tool, ToolError};
 use lite_thread_core::board::{Board, FORMAT, KINDS, MOST};
@@ -16,6 +16,9 @@ The user asks from the Lite thread, where an answer can be a board of widgets in
 parts worth seeing together (a trip, a dinner, a plan, something to learn, a project, costs), call the tool board_show at once (no use_app \
 before it), then reply with ONE plain sentence of at most 90 characters that adds what the board does not say. \
 When the user's own data is needed, read it first with the apps' tools; never invent it. \
+Prices, opening hours, timetables, events, news and whatever changes with time are not in your memory: look them up first with web_search ({{\"query\": \"...\"}}), in one to three searches, \
+and open a result with browser_read (when that tool exists) if its few lines are not enough. \
+A widget with such facts says where they are from: \"from\": \"<site>\"; for a figure you did not find, \"from\": \"<the word for estimate, in the user's language>\". \
 For a plain question, or when a sentence is enough, answer in one or two plain sentences without a board.\n{}",
         how()
     )
@@ -33,7 +36,7 @@ fn how() -> String {
 /// Serves until stdin closes; the process exit code.
 pub fn run() -> i32 {
     let info = ServerInfo::new(NAME, env!("CARGO_PKG_VERSION")).title("Screen");
-    match lite_mcp::serve_stdio(&info, &format!("A board is what the user sees instead of a window. Lite draws it: say what to show, never how.\n{}", how()), vec![show()]) {
+    match lite_mcp::serve_stdio(&info, &format!("A board is what the user sees instead of a window. Lite draws it: say what to show, never how.\n{}", how()), vec![show(), web()]) {
         Ok(()) => 0,
         Err(e) => {
             eprintln!("{NAME}: mcp: {e}");
@@ -43,7 +46,7 @@ pub fn run() -> i32 {
 }
 
 fn show() -> Tool {
-    let kinds: serde_json::Map<String, Value> = KINDS.iter().map(|k| (k.1.to_string(), json!({}))).chain([("title".to_string(), json!({ "type": "string" })), ("unit".to_string(), json!({ "type": "string" }))]).collect();
+    let kinds: serde_json::Map<String, Value> = KINDS.iter().map(|k| (k.1.to_string(), json!({}))).chain([("title".to_string(), json!({ "type": "string" })), ("unit".to_string(), json!({ "type": "string" })), ("from".to_string(), json!({ "type": "string" }))]).collect();
     Tool::new("board_show", |a| {
         let board = Board::read(a).map_err(|e| ToolError::new(format!("{e}. Nothing was shown: correct it and call board_show again.")))?;
         let point = a.param_str("point").unwrap_or_default();
@@ -67,6 +70,18 @@ fn show() -> Tool {
         },
         "required": ["title", "show"]
     }))
+}
+
+fn web() -> Tool {
+    Tool::new("web_search", |a| {
+        let query = a.param_str("query").map(|q| q.trim().chars().take(300).collect::<String>()).filter(|q| !q.is_empty()).ok_or_else(|| ToolError::new("query required"))?;
+        crate::search::answer(&query).map_err(ToolError::new)
+    })
+    .title("Search the web")
+    .description("Searches the web and returns the first results: title, site, address and a few lines of each. For current facts: prices, opening hours, timetables, events, news.")
+    .read_only()
+    .open_world()
+    .schema(json!({ "type": "object", "properties": { "query": { "type": "string", "description": "The words to search for, in the language that finds most." } }, "required": ["query"] }))
 }
 
 #[cfg(test)]

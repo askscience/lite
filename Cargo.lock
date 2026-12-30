@@ -4819,7 +4819,7 @@ dependencies = [
 
 [[package]]
 name = "lite-thread"
-version = "0.0.6"
+version = "0.0.7"
 dependencies = [
  "chrono",
  "futures",
@@ -4833,6 +4833,7 @@ dependencies = [
  "lite-traveler-core",
  "lite-ui",
  "lite-voice",
+ "reqwest 0.12.28",
  "serde",
  "serde_json",
  "tokio",

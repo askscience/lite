@@ -14,6 +14,7 @@ it is used; this page is about the program.
 | `src/talks.rs` | the assistant's chats: a client of lite-chat's private socket (`apps/chat/src/far.rs`), one more screen of it like the phone |
 | `core/src/board.rs` | a screen of widgets: the short JSON it is made of, the grid, the points and strands |
 | `src/mcp.rs` | `lite-thread --mcp`: the tool `board_show`, with which the assistant builds a screen |
+| `src/search.rs` | `web_search`, from LiteAura: DuckDuckGo, or Brave Search with the user's key |
 | `src/stage.rs` | the screen: widgets, thread below, sides, corners, keys |
 | `src/cards.rs` | the drawing of each kind of widget, in the three looks |
 | `src/feeds.rs` | what widgets read from Lite's apps: tasks, photos, weather, maps, music |

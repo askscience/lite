@@ -1,6 +1,6 @@
 [package]
 name = "lite-thread"
-version = "0.0.6"
+version = "0.0.7"
 edition = "2021"
 description = "Lite's home as one line in time: what happened, what is live, what comes; windows, search and notifications on it"
 license = "GPL-3.0-only"
@@ -23,5 +23,6 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 chrono = "0.4"
 libc = "0.2"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls-native-roots"] }
 futures = "0.3"
 tokio = { version = "1", features = ["rt", "net", "time"] }

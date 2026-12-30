@@ -52,6 +52,11 @@ Removing it takes the session away and leaves everything else as it was.
   - A click ticks a thing, starts the timer, picks a day of the map. The upper right corner
     of a widget takes it away; that is a point too.
   - A right click goes from color to dark to light.
+  - For prices, opening hours, news and whatever changes with time the assistant searches the
+    web. A widget says which site its facts come from, or that they are an estimate.
+    The search is DuckDuckGo's, which refuses many searches in a short time. With a key of
+    your own it is Brave Search: `lite-thread brave-key` in a terminal asks for it, tries it
+    and keeps it in `~/.config/lite/brave-key`, readable by you alone; an empty line goes back.
   - What needs your permission is shown in full, in place of the widgets, before you answer.
 - **Farther away.** Ctrl and the wheel: days, then months. Many files of one place are one
   point that opens.
@@ -71,7 +76,9 @@ Removing it takes the session away and leaves everything else as it was.
 The thread reads the files of Lite's apps on this computer and writes only its own
 (`~/.local/share/lite/thread/`): what was opened and when, what was put off, the pocket and
 the subjects, and the screens the assistant built. A map asks its server for the area shown
-and the weather its service for the town, as Traveler and the weather widget do. Searches stay on the computer. A question you send goes to the assistant
+and the weather its service for the town, as Traveler and the weather widget do. When the
+assistant searches the web, its words go to DuckDuckGo, or to Brave Search with your key.
+Searches on the thread stay on the computer. A question you send goes to the assistant
 chosen in Settings, exactly as from Lite's Chat ([chat.md](chat.md)): the chats, the
 permissions and the tools are the same. With no assistant chosen, nothing is asked.
 

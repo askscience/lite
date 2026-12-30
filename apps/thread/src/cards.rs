@@ -342,6 +342,11 @@ fn body(cv: &mut Canvas, o: &Widget, (w, h): (f32, f32), px: f32, (_, rows): (us
         What::People(v) if v.len() > 4 => v.len().to_string(),
         _ => String::new(),
     };
+    let beside = match (beside.is_empty(), o.from.is_empty()) {
+        (_, true) => beside,
+        (true, _) => o.from.clone(),
+        _ => format!("{} · {beside}", o.from),
+    };
     let base = baseline(top, 22.0, 17.0);
     let room = if beside.is_empty() { 0.0 } else { text.width(&beside, 15.0, Weight::Regular) + 10.0 };
     if room > 0.0 {

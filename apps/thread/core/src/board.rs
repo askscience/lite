@@ -115,6 +115,8 @@ pub struct Widget {
     pub kind: Kind,
     pub title: String,
     pub what: What,
+    /// The site its facts come from, or a word that says they are an estimate.
+    pub from: String,
     /// As it was written.
     pub json: Value,
 }
@@ -238,7 +240,7 @@ impl Widget {
             return Err("one widget shows one thing: write two".into());
         }
         let own = |k: &str| o.get(k).and_then(text).unwrap_or_default();
-        Ok(Widget { kind, title: own("title"), what: what(kind, val, own("unit"))?, json: v.clone() })
+        Ok(Widget { kind, title: own("title"), what: what(kind, val, own("unit"))?, from: own("from").chars().take(28).collect(), json: v.clone() })
     }
 
     /// The same thing under any title.

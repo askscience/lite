@@ -41,6 +41,7 @@ mod phone;
 #[path = "../../traveler/src/render.rs"]
 mod render;
 mod rows;
+mod search;
 #[allow(dead_code)]
 #[path = "../../notifications/src/server.rs"]
 mod server;
@@ -3439,6 +3440,9 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "--mcp") {
         std::process::exit(mcp::run());
+    }
+    if args == ["brave-key"] {
+        std::process::exit(search::set_key());
     }
     let msg = args.join(" ");
     if !msg.is_empty() && bus::send(NAME, &msg) {
