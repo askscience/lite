@@ -51,9 +51,9 @@ const US: [(u32, char, char); 47] = [
 ];
 
 /// Keys with a name: evdev code, keysym.
-const NAMED: [(u32, &str); 18] = [
+const NAMED: [(u32, &str); 19] = [
     (code::ESC, "Escape"), (code::BACKSPACE, "BackSpace"), (code::TAB, "Tab"), (code::ENTER, "Return"),
-    (57, "space"), (42, "Shift_L"), (29, "Control_L"), (code::DELETE, "Delete"),
+    (57, "space"), (42, "Shift_L"), (29, "Control_L"), (56, "Alt_L"), (code::DELETE, "Delete"),
     (code::UP, "Up"), (code::DOWN, "Down"), (code::LEFT, "Left"), (code::RIGHT, "Right"),
     (code::HOME, "Home"), (code::END, "End"), (code::PAGE_UP, "Prior"), (code::PAGE_DOWN, "Next"), (code::F6, "F6"), (code::MENU, "Menu"),
 ];
@@ -137,7 +137,7 @@ impl Layout {
              type \"ALPHABETIC\" {{ modifiers = Shift; map[Shift] = Level2; level_name[Level1] = \"Base\"; level_name[Level2] = \"Caps\"; }};\n\
              }};\n\
              xkb_compatibility \"lite\" {{ interpret Any+AnyOf(all) {{ action = SetMods(modifiers=modMapMods,clearLocks); }}; }};\n\
-             xkb_symbols \"lite\" {{\n{syms}modifier_map Shift {{ <K42> }};\nmodifier_map Control {{ <K29> }};\n}};\n\
+             xkb_symbols \"lite\" {{\n{syms}modifier_map Shift {{ <K42> }};\nmodifier_map Control {{ <K29> }};\nmodifier_map Mod1 {{ <K56> }};\n}};\n\
              }};\n"
         )
     }
@@ -341,7 +341,7 @@ impl Typer {
     pub fn hold(&mut self, key: u32, down: bool) {
         self.kb.key(self.time(), key, down as u32);
         // Shift and Control count for the keys that follow only when told so.
-        if let Some(bit) = [(42, 1), (29, 4)].iter().find(|m| m.0 == key).map(|m| m.1) {
+        if let Some(bit) = [(42, 1), (29, 4), (56, 8)].iter().find(|m| m.0 == key).map(|m| m.1) {
             self.held = if down { self.held | bit } else { self.held & !bit };
             self.kb.modifiers(self.held, 0, 0, 0);
         }

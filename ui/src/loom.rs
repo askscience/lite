@@ -987,6 +987,7 @@ impl<H: Clone + PartialEq> Loom<H> {
                     self.typed.pop();
                 }
                 code::ENTER => return Ok(Some(Out::Say(std::mem::take(&mut self.typed).trim().to_string()))),
+                _ if k.alt => return Err(()),
                 _ => self.typed.extend(k.text()),
             }
             return Ok(None);
@@ -1113,7 +1114,7 @@ impl<H: Clone + PartialEq> Loom<H> {
                 let alpha = unit(0.05 + v * if x < 4.0 { 0.85 } else { 0.6 }) * edge;
                 let (px, py) = (cx + x * k, mid + y * PITCH * k);
                 if alpha > 0.02 && cv.visible(px - 4.0, py - 4.0, 8.0, 8.0) {
-                    fill_circle(cv, px, py, (0.85 + v * 1.45) * k, fade(color, alpha));
+                    crate::thread::dot(cv, px, py, (0.85 + v * 1.45) * k, color, alpha);
                 }
             }
             z += 1.0;

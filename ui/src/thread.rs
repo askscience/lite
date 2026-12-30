@@ -1329,7 +1329,7 @@ fn lay(cv: &mut Canvas, pm: &Pixmap, at: (i32, i32), h: i32, from: i32, cut: (i3
 }
 
 /// One dot, straight on the pixels: there are hundreds in a frame.
-fn dot(cv: &mut Canvas, x: f32, y: f32, r: f32, color: Color, alpha: f32) {
+pub(crate) fn dot(cv: &mut Canvas, x: f32, y: f32, r: f32, color: Color, alpha: f32) {
     let s = cv.scale();
     let (ox, oy) = cv.origin();
     let (rw, rh) = (cv.raw_width() as i32, cv.raw_height() as i32);
