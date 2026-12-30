@@ -329,8 +329,6 @@ pub struct ClipLook<'a> {
     /// Where the tracks start to show: the name of a clip that began before
     /// stays there.
     pub left: f32,
-    /// Filled with its color, its name dark on it: on a board ([`crate::loom`]).
-    pub solid: bool,
 }
 
 /// Room for the name of a clip.
@@ -339,13 +337,22 @@ pub const CLIP_LABEL: f32 = 15.0;
 /// A clip in `r`: its card, `body` under the name, its ends while the pointer is
 /// on it.
 pub fn clip(cv: &mut Canvas, text: &mut Text, r: R, look: &ClipLook, body: impl FnOnce(&mut Canvas, R)) {
+    card(cv, text, r, look, false, body);
+}
+
+/// The same filled with its color, its name dark on it: on a board ([`crate::loom`]).
+pub fn solid_clip(cv: &mut Canvas, text: &mut Text, r: R, look: &ClipLook, body: impl FnOnce(&mut Canvas, R)) {
+    card(cv, text, r, look, true, body);
+}
+
+fn card(cv: &mut Canvas, text: &mut Text, r: R, look: &ClipLook, filled: bool, body: impl FnOnce(&mut Canvas, R)) {
     if !cv.visible(r.0, r.1, r.2, r.3) {
         return;
     }
     let th = theme::current();
     let k = if look.dim { 0.45 } else { 1.0 };
-    let solid = look.solid && !look.ghost;
-    let rad = if look.solid { 8.0f32.min(r.3 / 3.0) } else { 5.0 }.min(r.2 / 2.0);
+    let solid = filled && !look.ghost;
+    let rad = if filled { 8.0f32.min(r.3 / 3.0) } else { 5.0 }.min(r.2 / 2.0);
     if look.selected {
         fill_rrect(cv, r.0 - 1.5, r.1 - 1.5, r.2 + 3.0, r.3 + 3.0, rad + 1.5, th.color("palette.text"));
         fill_rrect(cv, r.0, r.1, r.2, r.3, rad, th.color("palette.panel"));

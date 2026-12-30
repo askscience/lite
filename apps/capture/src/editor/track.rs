@@ -997,13 +997,17 @@ impl Editor {
                 dim: tr.muted || tr.hidden || tr.locked || (solo && tr.kind == "audio" && !tr.solo),
                 hover: fx(Ed::Clip(n as u16)),
                 left: self.lay.lanes.0,
-                solid: self.board.is_some(),
             };
-            timeline::clip(cv, text, r, &look, |cv, inner| {
+            let media = |cv: &mut Canvas, inner| {
                 if let Kind::Clip(c) = i.kind {
                     self.paint_media(cv, inner, &self.p.clips[c], (a - i.a, b - i.b, slip));
                 }
-            });
+            };
+            if self.board.is_some() {
+                timeline::solid_clip(cv, text, r, &look, media);
+            } else {
+                timeline::clip(cv, text, r, &look, media);
+            }
             if let Kind::Clip(c) = i.kind {
                 for k in &self.p.clips[c].keys {
                     let x = self.x_of(a + k.t);
