@@ -15,6 +15,7 @@ The common part is `ui/src/loom.rs`. `apps/capture/src/face.rs` (recording) and
   is the application's own enum of what can be touched, and a `Text` of its own.
 - `Look::load().dress(HUE)`, once at the start: every control of lite-ui (menus, dialogs,
   fields, panels) follows the look, color, dark or light.
+  The look is chosen on the thread; an open application takes a new one by itself.
 - `Tile`: a widget and its place on a grid of 5 by 4. `Tile::main` is the thing worked on,
   `Tile::tool` a tool; `.filled()` with its color, `.calm()` not once it has grown, `.grows(..)`
   what a touch makes of it. A place without a width: only there beside one that has grown.

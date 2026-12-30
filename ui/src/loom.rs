@@ -40,6 +40,9 @@ pub enum Look {
     Light,
 }
 
+/// The accent the controls were last dressed with.
+static HUE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
 impl Look {
     pub fn of(id: &str) -> Look {
         match id {
@@ -69,6 +72,7 @@ impl Look {
 
     /// Every control of lite-ui takes the colours of this look, with `hue` as the accent.
     pub fn dress(self, hue: u32) {
+        HUE.store(hue, std::sync::atomic::Ordering::Relaxed);
         let s = Skin::of(hue, false, self);
         let light = self == Look::Light;
         let veil = if light { Color::BLACK } else { Color::WHITE };
@@ -560,12 +564,14 @@ pub struct Loom<H> {
     wheel: f32,
     typed: String,
     dirty: Vec<R>,
+    /// When it last asked which look is chosen.
+    looked: Instant,
 }
 
 impl<H: Clone + PartialEq> Loom<H> {
     pub fn new(look: Look) -> Loom<H> {
         crate::chrome::load_strings();
-        Loom { look, still: false, sound: Sound::default(), w: 0.0, h: 0.0, k: 1.0, tall: false, cards: Vec::new(), grown: None, since: None, knots: Vec::new(), cur: 0, pos: 0.0, waves: 2.0, held: None, pointer: (-1.0, -1.0), wheel: 0.0, typed: String::new(), dirty: Vec::new() }
+        Loom { look, still: false, sound: Sound::default(), w: 0.0, h: 0.0, k: 1.0, tall: false, cards: Vec::new(), grown: None, since: None, knots: Vec::new(), cur: 0, pos: 0.0, waves: 2.0, held: None, pointer: (-1.0, -1.0), wheel: 0.0, typed: String::new(), dirty: Vec::new(), looked: Instant::now() }
     }
 
     /// The widgets there are now. Those that stay go to their new place.
@@ -838,6 +844,16 @@ impl<H: Clone + PartialEq> Loom<H> {
     pub fn pointer(&mut self, ev: &Pointer) -> Option<Out<H>> {
         let (lit, grown) = (self.lit(), self.grown);
         let out = self.touch(ev);
+        // Another look may have been chosen on the thread meanwhile.
+        if self.looked.elapsed().as_secs() >= 1 {
+            self.looked = Instant::now();
+            let look = Look::load();
+            if look != self.look {
+                self.look = look;
+                look.dress(HUE.load(std::sync::atomic::Ordering::Relaxed));
+                self.dirty.push((0.0, 0.0, self.w, self.h));
+            }
+        }
         let whole = (0.0, 0.0, self.w, self.h);
         if grown != self.grown || matches!(out, Some(Out::Go(_) | Out::Press(..) | Out::Drag(_, _, true))) {
             self.dirty.push(whole);

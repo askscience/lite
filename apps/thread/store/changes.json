@@ -1,6 +1,18 @@
 {
   "releases": [
     {
+      "version": "0.1.0",
+      "date": "2026-12-30",
+      "changes": {
+        "en": [
+          "The look chosen for the boards, color, dark or light, is also the look of the applications of the experimental session."
+        ],
+        "it": [
+          "L'aspetto scelto per le schermate, a colori, scuro o chiaro, è anche quello delle applicazioni della sessione sperimentale."
+        ]
+      }
+    },
+    {
       "version": "0.0.9",
       "date": "2026-12-30",
       "changes": {

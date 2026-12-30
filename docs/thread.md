@@ -76,6 +76,8 @@ Removing it takes the session away and leaves everything else as it was.
   its ends, the answer goes out from the point it belongs to. ESC stops it. In Settings,
   Voice, the wake word can be turned off; then you click the dots to speak.
 - Volume, network, battery and power are small, on top.
+- **Applications as widgets.** In the experimental session Capture, Word, Calc, Impress, Photos,
+  Mail and Studio open as boards in the same look ([docs/boards.md](boards.md)).
 
 ## Privacy
 
