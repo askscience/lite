@@ -3494,6 +3494,8 @@ impl Home {
             }),
             Act::Look(l) => {
                 self.stage.dress(l);
+                // The applications wear it too (docs/boards.md).
+                lite_ui::loom::Look::save(l.id());
                 self.write(move |s| {
                     let _ = s.set("board-look", l.id());
                 });

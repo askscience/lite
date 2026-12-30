@@ -55,6 +55,8 @@ case " $PACKAGES " in *" lite-session "*) NEED_BG=1 ;; *) NEED_BG=0 ;; esac
 # so that a correction of the library updates the library alone. That build is for
 # 64-bit musl; other targets link it in. LITE_SHARED=0 does the same here.
 EXPERIMENTAL="lite-thread lite-phone lite-experimental"
+# The applications that open as boards in the experimental session (docs/boards.md): it carries its own.
+BOARDS="lite-capture lite-word lite-mail lite-calc lite-impress lite-photos lite-studio"
 uses_ui() { case " $EXPERIMENTAL " in *" $1 "*) return 1 ;; esac; grep -Eq '^lite-ui *=' "$ROOT/apps/${1#lite-}/Cargo.toml"; }
 SHARE=0
 [ "$TARGET" = x86_64-unknown-linux-musl ] && SHARE=${LITE_SHARED:-1}
@@ -89,7 +91,7 @@ for p in $PACKAGES; do
 done
 [ "$NEED_BG" = 1 ] && [ "$SHARE" != 1 ] && case "$crates" in *"-p lite-background"*) ;; *) crates="$crates -p lite-background" ;; esac
 # The experimental session has its own Chat, clipboard and Settings, whole programs like the thread.
-case " $PACKAGES " in *" lite-experimental "*) crates="$crates -p lite-chat -p lite-clipboard -p lite-settings" ;; esac
+case " $PACKAGES " in *" lite-experimental "*) crates="$crates -p lite-chat -p lite-clipboard -p lite-settings"; for b in $BOARDS; do crates="$crates -p $b"; done ;; esac
 # ... and its own voice, which waits for the assistant's name.
 features=""
 case " $PACKAGES " in *" lite-voice "*|*" lite-experimental "*)
@@ -243,7 +245,8 @@ for p in $PACKAGES; do
             put_text 755 "$S/lite-experimental" "$PREFIX/bin/lite-experimental"
             put_text 644 "$S/sway-config" /etc/lite/sway-config-experimental
             put_text 644 "$S/lite-experimental.desktop" /usr/share/wayland-sessions/lite-experimental.desktop
-            for b in lite-chat lite-clipboard lite-settings lite-voice; do put 755 "$BIN/$b" "$PREFIX/lib/lite/experimental/$b"; done
+            for b in lite-chat lite-clipboard lite-settings lite-voice $BOARDS; do put 755 "$BIN/$b" "$PREFIX/lib/lite/experimental/$b"; done
+            for b in $BOARDS; do crate_licenses "$ROOT/apps/${b#lite-}/Cargo.toml" "LICENSES.${b#lite-}-crates.txt"; done
             crate_licenses "$ROOT/apps/chat/Cargo.toml"
             crate_licenses "$ROOT/apps/settings/Cargo.toml" LICENSES.settings-crates.txt
             crate_licenses "$ROOT/voice/Cargo.toml" LICENSES.voice-crates.txt

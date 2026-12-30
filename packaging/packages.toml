@@ -225,6 +225,8 @@ experimental = true
 summary = "Experimental Lite session with the thread as its desktop"
 # lite-voice: eSpeak NG's data for the session's own voice.
 depends = ["lite-core", "lite-thread", "lite-phone", "lite-chat", "lite-clipboard", "lite-voice"]
+# The applications it opens as boards (docs/boards.md): its own programs, their packages' entries and helpers.
+recommends = ["lite-capture", "lite-word", "lite-mail", "lite-calc", "lite-impress", "lite-photos", "lite-studio"]
 
 # Keeps the sealed documents of lite-sync for computers that are off (docs/sync-server.md).
 # For any machine, without a desktop: `server` keeps it out of lite-desktop and off the
