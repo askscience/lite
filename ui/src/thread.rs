@@ -1337,23 +1337,7 @@ pub fn dot(cv: &mut Canvas, x: f32, y: f32, r: f32, color: Color, alpha: f32) {
     let s = cv.scale();
     let (ox, oy) = cv.origin();
     let (rw, rh) = (cv.raw_width() as i32, cv.raw_height() as i32);
-    let (cx, cy, r) = (x * s - ox as f32, y * s - oy as f32, r * s);
-    let rgb = [color.red() * 255.0, color.green() * 255.0, color.blue() * 255.0];
-    let (x0, x1) = (((cx - r - 1.0) as i32).max(0), ((cx + r + 2.0) as i32).min(rw));
-    let (y0, y1) = (((cy - r - 1.0) as i32).max(0), ((cy + r + 2.0) as i32).min(rh));
-    let data = cv.data_mut();
-    for j in y0..y1 {
-        for i in x0..x1 {
-            let (dx, dy) = (i as f32 + 0.5 - cx, j as f32 + 0.5 - cy);
-            let a = edge(r - (dx * dx + dy * dy).sqrt()) * alpha;
-            if a > 0.0 {
-                let p = (j * rw + i) as usize * 4;
-                for (d, c) in data[p..p + 3].iter_mut().zip(rgb) {
-                    *d = (f32::from(*d) + (c - f32::from(*d)) * a) as u8;
-                }
-            }
-        }
-    }
+    crate::stamp::Dots::new(cv.data_mut(), rw, rh, color).dot(x * s - ox as f32, y * s - oy as f32, r * s, alpha);
 }
 
 #[cfg(test)]

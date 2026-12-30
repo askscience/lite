@@ -8,7 +8,7 @@
 
 use std::collections::HashMap;
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use lite_thread_core::board::Place;
 use lite_thread_core::lay::{lay, Wish};
@@ -38,8 +38,8 @@ const AWAY: f64 = 900.0;
 const FLY: f64 = 0.9;
 const SIGNAL: f64 = 2.6;
 /// The seconds between two frames when only what is live moves, and on the first look.
-const REST: f64 = 0.05;
-const WATER: f64 = 0.033;
+const REST: f32 = 0.05;
+const WATER: f32 = 0.033;
 
 /// What the first screen asks for.
 #[derive(Clone, Debug, PartialEq)]
@@ -228,6 +228,11 @@ fn between(a: Color, b: Color, t: f32) -> Color {
     Color::from_rgba(mix(a.red(), b.red(), t), mix(a.green(), b.green(), t), mix(a.blue(), b.blue(), t), 1.0).unwrap_or(a)
 }
 
+/// The same to the eye.
+fn near(a: Color, b: Color) -> bool {
+    [a.red() - b.red(), a.green() - b.green(), a.blue() - b.blue()].iter().all(|d| d.abs() < 0.004)
+}
+
 fn inside(r: R, x: f32, y: f32) -> bool {
     x >= r.0 && y >= r.1 && x < r.0 + r.2 && y < r.1 + r.3
 }
@@ -310,6 +315,13 @@ pub struct Light {
     places: Vec<(R, Who)>,
     picks: Vec<R>,
     glow: Option<([u8; 3], u32, Pixmap)>,
+    /// The dark with the light of the hour on it, while that does not change.
+    dusk: Option<(Look, [u8; 3], Pixmap)>,
+    calm: bool,
+    /// The time since the last picture at rest, and what drawing one takes, in seconds.
+    held: f32,
+    cost: f32,
+    spent: f32,
 }
 
 impl Light {
@@ -371,6 +383,11 @@ impl Light {
             places: Vec::new(),
             picks: Vec::new(),
             glow: None,
+            dusk: None,
+            calm: false,
+            held: 0.0,
+            cost: 0.0,
+            spent: 0.0,
         }
     }
 
@@ -536,7 +553,9 @@ impl Light {
         }
         let mut was = std::mem::take(&mut self.cards);
         for (i, p) in self.day.parts.iter().enumerate() {
-            let wishes: Vec<Wish> = p.things.iter().map(|t| t.wish).collect();
+            // Few things may be taller: no hole is left under the small ones.
+            let few = p.things.len() <= 4;
+            let wishes: Vec<Wish> = p.things.iter().map(|t| if few { Wish { most: (t.wish.most.0, t.wish.most.1.max(2)), ..t.wish } } else { t.wish }).collect();
             for (o, at) in p.things.iter().zip(lay(&wishes, self.f.cols, self.f.rows)) {
                 let Some(cells) = at else { continue };
                 let area = self.f.cell(cells);
@@ -1069,6 +1088,8 @@ impl Light {
             self.steps.retain(|x| !matches!(x.1, Step::Count(_)));
         }
         self.next = Some(s);
+        // With nobody there it is still seen, then the hour comes back.
+        self.idle = self.idle.max(self.clock - IDLE + 8.0);
         if self.home {
             self.land();
             self.later(0.95, Step::Signal);
@@ -1138,9 +1159,14 @@ impl Light {
             v.push(IDLE - quiet);
         }
         if !self.still && quiet < AWAY {
-            v.push(if self.home { WATER } else { REST });
+            v.push(f64::from((self.pause() - self.held).max(0.002)));
         }
         v.into_iter().min_by(f64::total_cmp).map(Duration::from_secs_f64)
+    }
+
+    /// From a picture at rest to the next: a quarter of the time is for drawing, at most.
+    fn pause(&self) -> f32 {
+        (if self.home { WATER } else { REST }).max(self.cost * 4.0).min(0.1)
     }
 
     fn written(&mut self, text: &mut Text, s: &str, hour: bool) -> Rc<Written> {
@@ -1172,7 +1198,14 @@ impl Light {
         if quiet && (self.still || self.clock - self.idle > AWAY) && self.steps.is_empty() && self.sig.is_none() {
             return Vec::new();
         }
-        let dt = dt.min(0.1);
+        // At rest it is slower than the screen, more so where drawing takes long.
+        self.held += dt;
+        if quiet && self.calm && self.sig.is_none() && self.steps.iter().all(|s| s.0 > self.clock) && self.held < self.pause() - 0.004 {
+            return Vec::new();
+        }
+        let dt = std::mem::take(&mut self.held).min(0.1);
+        self.cost = if self.cost == 0.0 { self.spent } else { mix(self.cost, self.spent, 0.2) };
+        self.spent = 0.0;
         let c = self.clock;
         let due: Vec<Step> = self.steps.iter().filter(|s| s.0 <= c).map(|s| s.1).collect();
         self.steps.retain(|s| s.0 > c);
@@ -1239,7 +1272,12 @@ impl Light {
         let color = self.seen(&self.big.clone()).map(|s| s.color);
         if let Some(to) = color {
             let r = if still { 1.0 } else { 1.0 - 0.91f32.powf(dt * 60.0) };
+            let was = self.tint;
             self.tint = between(self.tint, to, r);
+            self.calm = near(was, to);
+            if self.calm {
+                self.tint = to;
+            }
         }
         let fall = self.her.fell.filter(|_| self.big == Who::Her).is_some();
         for (i, w) in std::iter::once(self.big.clone()).chain(row).enumerate() {
@@ -1281,9 +1319,16 @@ impl Light {
                 areas.push((self.f.w - 420.0 * self.f.k, 0.0, 420.0 * self.f.k, 92.0 * self.f.k));
             }
         }
-        if std::mem::take(&mut self.all) || full || self.busy_board() {
+        let all = std::mem::take(&mut self.all);
+        if self.home && u <= 0.0 && !all && !self.odd && self.calm && !self.busy() {
+            // The hour on its water, or a scene, and the thread that crosses it: not the words.
+            let row = self.fields.get(&self.big).map_or(0, |f| f.0.from);
+            let top = (self.f.mid(8.0) + (row as f32 - 1.0) * scene::STEP * self.f.big()).min(self.f.mid(206.0)).max(0.0);
+            return vec![(0.0, top, self.f.w, self.f.mid(462.0) - top)];
+        }
+        if all || full || self.busy_board() {
             // (Once more after the last change.)
-            self.odd = !full && self.busy();
+            self.odd = self.busy();
             return vec![(0.0, 0.0, self.f.w, self.f.h)];
         }
         let top = self.f.low(655.0);
@@ -1355,13 +1400,18 @@ impl Light {
     // Drawing.
 
     pub fn paint(&mut self, cv: &mut Canvas, text: &mut Text, feeds: Option<&mut Feeds>) {
+        let from = Instant::now();
+        self.picture(cv, text, feeds);
+        self.spent += from.elapsed().as_secs_f32();
+    }
+
+    fn picture(&mut self, cv: &mut Canvas, text: &mut Text, feeds: Option<&mut Feeds>) {
         let _own = theme::unscaled();
-        cv.fill(self.look.ground());
         if self.f.w < 1.0 || self.day.parts.is_empty() {
-            return;
+            return cv.fill(self.look.ground());
         }
         let u = self.turned();
-        self.paint_tint(cv, u);
+        self.paint_dark(cv, u);
         self.paint_cards(cv, text, feeds);
         self.paint_board(cv, text);
         self.paint_big(cv, text);
@@ -1395,6 +1445,39 @@ impl Light {
                 (s.melt, s.swell) = (w != Who::Hour, if w == Who::Hour { 0.56 } else { 0.44 });
                 d.paint(cv, &s);
             }
+        }
+    }
+
+    /// What is behind everything, kept while it stays the same.
+    fn paint_dark(&mut self, cv: &mut Canvas, u: f32) {
+        if u > 0.0 || !self.calm {
+            self.dusk = None;
+            cv.fill(self.look.ground());
+            return self.paint_tint(cv, u);
+        }
+        let t = self.tint.to_color_u8();
+        let key = [t.red(), t.green(), t.blue()];
+        let s = cv.scale();
+        let (w, h) = ((self.f.w * s).round() as u32, (self.f.h * s).round() as u32);
+        if self.dusk.as_ref().is_none_or(|d| d.0 != self.look || d.1 != key || (d.2.width(), d.2.height()) != (w, h)) {
+            self.dusk = Pixmap::new(w, h).map(|mut pm| {
+                let mut on = Canvas::scaled(pm.as_mut(), 0, 0, self.f.w as u32, self.f.h as u32, s);
+                on.fill(self.look.ground());
+                self.paint_tint(&mut on, 0.0);
+                (self.look, key, pm)
+            });
+        }
+        let Some((_, _, pm)) = &self.dusk else { return cv.fill(self.look.ground()) };
+        let (ox, oy) = cv.origin();
+        let (cw, ch) = (cv.raw_width() as usize, cv.raw_height() as usize);
+        if ox < 0 || oy < 0 || ox as usize + cw > w as usize || oy as usize + ch > h as usize {
+            cv.fill(self.look.ground());
+            return self.paint_tint(cv, u);
+        }
+        let (from, to) = (pm.data(), cv.data_mut());
+        for (j, row) in to.chunks_exact_mut(cw * 4).enumerate() {
+            let p = ((oy as usize + j) * w as usize + ox as usize) * 4;
+            row.copy_from_slice(&from[p..p + cw * 4]);
         }
     }
 
@@ -1725,6 +1808,29 @@ fn laid(cv: &mut Canvas, pm: &Pixmap, (x, y): (f32, f32), z: f32, alpha: f32, br
     // Sixteen bits for the parts of a pixel.
     let (fx, fy) = ((i64::from(sw) << 16) / i64::from(w), (i64::from(sh) << 16) / i64::from(h));
     let at = |x: i32, y: i32| ((y.clamp(0, sh - 1) * sw + x.clamp(0, sw - 1)) * 4) as usize;
+    if whole && br == 256 {
+        // As it is, line by line.
+        let (from, to) = ((-x0).max(0), w.min(cw - x0));
+        if from >= to {
+            return;
+        }
+        for j in (-y0).max(0)..h.min(ch - y0) {
+            let (a, b) = (((j * sw + from) * 4) as usize, (((j + y0) * cw + x0 + from) * 4) as usize);
+            let n = (to - from) as usize * 4;
+            for (d, p) in dst[b..b + n].chunks_exact_mut(4).zip(src[a..a + n].chunks_exact(4)) {
+                if p[3] == 255 && al == 256 {
+                    d.copy_from_slice(p);
+                } else if p[3] > 0 {
+                    let back = 256 - ((u32::from(p[3]) * al + 255) >> 8).min(256);
+                    for (d, c) in d[..3].iter_mut().zip(p) {
+                        *d = ((u32::from(*c) * al + u32::from(*d) * back) >> 8).min(255) as u8;
+                    }
+                    d[3] = 255;
+                }
+            }
+        }
+        return;
+    }
     for j in (-y0).max(0)..h.min(ch - y0) {
         let v = if whole { i64::from(j) << 16 } else { i64::from(j) * fy + fy / 2 - 32_768 };
         let (sy, py) = ((v >> 16) as i32, ((v & 0xffff) >> 8) as u32);
@@ -1988,6 +2094,39 @@ mod tests {
         assert!(l.wake_in().is_none());
     }
 
+    /// How long a picture takes: cargo test -p lite-thread speed -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn speed() {
+        let (mut l, mut tx) = light();
+        l.resize(1366.0, 768.0);
+        let mut pm = Pixmap::new(1366, 768).unwrap();
+        let time = |l: &mut Light, tx: &mut Text, name: &str, dt: f32| {
+            let (mut a, mut b, mut px) = (0.0, 0.0, 0.0);
+            for _ in 0..60 {
+                let t = std::time::Instant::now();
+                let areas = l.tick(dt, tx);
+                a += t.elapsed().as_secs_f64();
+                let t = std::time::Instant::now();
+                for r in areas {
+                    let (x, y, w, h) = (r.0 as u32, r.1 as u32, r.2 as u32, r.3 as u32);
+                    let mut part = Pixmap::new(w.max(1), h.max(1)).unwrap();
+                    l.paint(&mut Canvas::new(part.as_mut(), x, y, w, h), tx, None);
+                    px += f64::from(w * h);
+                }
+                b += t.elapsed().as_secs_f64();
+            }
+            println!("{name}: turn {:.1} ms, paint {:.1} ms, {:.0}% of the screen", a / 0.06, b / 0.06, px / 60.0 / f64::from(1366 * 768) * 100.0);
+        };
+        run(&mut l, &mut tx, 4.0);
+        time(&mut l, &mut tx, "hour at rest", 0.033);
+        l.paint(&mut Canvas::new(pm.as_mut(), 0, 0, 1366, 768), &mut tx, None);
+        l.land();
+        time(&mut l, &mut tx, "to the board", 0.0166);
+        run(&mut l, &mut tx, 3.0);
+        time(&mut l, &mut tx, "board at rest", 0.05);
+    }
+
     #[test]
     fn along_the_day() {
         let (mut l, mut tx) = light();
@@ -2058,6 +2197,18 @@ mod tests {
         l.tell(Signal { number: "3".into(), count: true, ..Default::default() });
         run(&mut l, &mut tx, 2.6);
         assert!(l.act == Some(Act::Record) && l.sig.as_ref().unwrap().s.scene == Scene::Recording);
+    }
+
+    #[test]
+    fn a_signal_is_seen_after_a_long_quiet() {
+        let (mut l, mut tx) = light();
+        run(&mut l, &mut tx, 100.0);
+        assert!(l.home);
+        l.tell(Signal { scene: Scene::Volume(0.5), name: "Volume 50%".into(), level: Some(0.5), ..Default::default() });
+        run(&mut l, &mut tx, 2.0);
+        assert!(!l.home && l.sig.is_some() && l.peek.a > 0.9);
+        run(&mut l, &mut tx, 9.0);
+        assert!(l.home && l.sig.is_none());
     }
 
     #[test]

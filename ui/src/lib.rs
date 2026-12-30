@@ -171,6 +171,7 @@ pub mod recents;
 pub mod scene;
 pub mod scroll;
 pub mod slide;
+pub mod stamp;
 pub mod sidecolumn;
 pub mod sprites;
 pub mod stepgrid;
