@@ -158,5 +158,9 @@
   "plugin.impress.widget.label": "Esitlused",
   "plugin.impress.widget.new": "Uus esitlus",
   "plugin.impress.widget.empty": "Esitlusi veel pole",
-  "plugin.impress.widget.unavailable": "Praegu pole saadaval"
+  "plugin.impress.widget.unavailable": "Praegu pole saadaval",
+  "lite.impress.rehearsal": "Proov",
+  "lite.impress.about": "umbes {count} min",
+  "lite.impress.fromHere": "Sellest slaidist",
+  "lite.impress.again": "Alusta uuesti"
 }

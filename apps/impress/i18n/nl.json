@@ -158,5 +158,9 @@
   "plugin.impress.widget.label": "Presentaties",
   "plugin.impress.widget.new": "Nieuwe presentatie",
   "plugin.impress.widget.empty": "Nog geen presentaties",
-  "plugin.impress.widget.unavailable": "Nu niet beschikbaar"
+  "plugin.impress.widget.unavailable": "Nu niet beschikbaar",
+  "lite.impress.rehearsal": "Repetitie",
+  "lite.impress.about": "ongeveer {count} min",
+  "lite.impress.fromHere": "Vanaf deze dia",
+  "lite.impress.again": "Opnieuw beginnen"
 }

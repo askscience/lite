@@ -162,5 +162,9 @@
   "plugin.impress.widget.label": "Pateiktys",
   "plugin.impress.widget.new": "Nauja pateiktis",
   "plugin.impress.widget.empty": "Dar nėra pateikčių",
-  "plugin.impress.widget.unavailable": "Šiuo metu nepasiekiama"
+  "plugin.impress.widget.unavailable": "Šiuo metu nepasiekiama",
+  "lite.impress.rehearsal": "Repeticija",
+  "lite.impress.about": "apie {count} min.",
+  "lite.impress.fromHere": "Nuo šios skaidrės",
+  "lite.impress.again": "Pradėti iš naujo"
 }

@@ -158,5 +158,9 @@
   "plugin.impress.widget.label": "Esitykset",
   "plugin.impress.widget.new": "Uusi esitys",
   "plugin.impress.widget.empty": "Ei vielä esityksiä",
-  "plugin.impress.widget.unavailable": "Ei juuri nyt saatavilla"
+  "plugin.impress.widget.unavailable": "Ei juuri nyt saatavilla",
+  "lite.impress.rehearsal": "Harjoitus",
+  "lite.impress.about": "noin {count} min",
+  "lite.impress.fromHere": "Tästä diasta",
+  "lite.impress.again": "Aloita alusta"
 }

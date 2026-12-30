@@ -77,6 +77,7 @@ pub fn start(me: &mut Impress, cx: &mut Cx<Impress>, slide: usize) {
     // From the start: the first that shows. The one on the stage always does.
     let slide = if slide == 0 { next(me, 0, true).unwrap_or(0) } else { slide };
     let step = first(me, slide);
+    crate::face::on_slide(me, slide);
     me.show = Some(Present { slide, step, now: None, was: None, go: Anim::new(1.0), kind: String::new(), full });
     cx.set_window_controls(me.sh.id, None);
     if !full {
@@ -87,7 +88,9 @@ pub fn start(me: &mut Impress, cx: &mut Cx<Impress>, slide: usize) {
 
 pub fn stop(me: &mut Impress, cx: &mut Cx<Impress>) {
     let Some(p) = me.show.take() else { return };
-    cx.set_window_controls(me.sh.id, Some(lite_ui::top::CY));
+    if me.face.is_none() {
+        cx.set_window_controls(me.sh.id, Some(lite_ui::top::CY));
+    }
     if !p.full {
         cx.set_fullscreen(me.sh.id, false);
     }
@@ -115,6 +118,7 @@ fn on(me: &mut Impress, cx: &mut Cx<Impress>, forward: bool) {
         return;
     };
     let kind = if to > slide { me.d.st.slides[to].base.transition.clone() } else { "none".into() };
+    crate::face::on_slide(me, to);
     let Some(p) = &mut me.show else { return };
     (p.slide, p.step) = (to, step);
     p.was = p.now.take();

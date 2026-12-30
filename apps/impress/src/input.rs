@@ -25,7 +25,7 @@ use crate::{present, stage, t, tag, view, Act, Answer, Drag, Event as Ev, Impres
 
 const SIZES: [&str; 12] = ["10", "12", "14", "16", "18", "20", "24", "28", "32", "40", "54", "72"];
 const WIDTHS: [&str; 6] = ["1", "2", "3", "4", "6", "10"];
-const TRANSITIONS: [&str; 5] = ["none", "fade", "slide", "push", "zoom"];
+pub const TRANSITIONS: [&str; 5] = ["none", "fade", "slide", "push", "zoom"];
 const PLACES: [&str; 4] = ["full", "left", "right", "center"];
 
 fn item(id: u32, label: impl Into<String>, icon: &'static str) -> Entry {
@@ -149,7 +149,7 @@ pub fn act(me: &mut Impress, cx: &mut Cx<Impress>, a: Act) {
     if !look && !(rich && matches!(a, Act::Size | Act::Ink | Act::VAlign)) {
         commit(me, cx);
     }
-    let at = me.sh.anchor(a);
+    let at = crate::face::anchor(me).unwrap_or_else(|| me.sh.anchor(a));
     let e = me.object.and_then(|i| me.slide().elements.get(i)).cloned();
     match a {
         Act::Undo | Act::Redo => step(me, cx, a == Act::Undo),
@@ -214,6 +214,7 @@ pub fn act(me: &mut Impress, cx: &mut Cx<Impress>, a: Act) {
             me.changed(cx);
             me.sh.say(cx, t("plugin.impress.inspector.applyAllLabel"), false);
         }
+        Act::Notes if me.face.is_some() => crate::face::grow(me, cx, "notes"),
         Act::Notes => {
             me.notes_on = !me.notes_on;
             me.notes_focus = me.notes_on;
@@ -341,7 +342,7 @@ pub fn act(me: &mut Impress, cx: &mut Cx<Impress>, a: Act) {
     }
 }
 
-fn step(me: &mut Impress, cx: &mut Cx<Impress>, back: bool) {
+pub fn step(me: &mut Impress, cx: &mut Cx<Impress>, back: bool) {
     if let Some(i) = me.d.step(back, me.at) {
         me.object = None;
         me.at = i;
@@ -375,7 +376,7 @@ fn add_slide(me: &mut Impress, cx: &mut Cx<Impress>, copy: bool) {
     me.turn(cx, at + 1);
 }
 
-fn drop_slide(me: &mut Impress, cx: &mut Cx<Impress>) {
+pub fn drop_slide(me: &mut Impress, cx: &mut Cx<Impress>) {
     let at = me.at;
     if me.d.st.slides.len() > 1 {
         me.d.change(at, None, |st| drop(st.slides.remove(at)));
@@ -438,8 +439,11 @@ pub fn add_picture(me: &mut Impress, cx: &mut Cx<Impress>, p: Picture, name: &st
 // ---------- Menus ----------
 
 /// The menu of the open document, under its tab.
-fn documents(me: &mut Impress, cx: &mut Cx<Impress>) {
+pub fn documents(me: &mut Impress, cx: &mut Cx<Impress>) {
     commit(me, cx);
+    if me.face.is_some() {
+        return crate::face::documents(me, cx);
+    }
     let file = me.d.path.is_some();
     let rows = vec![
         Entry::Item(Item::new(3, t("lite.office.save"), "ui/save").disabled(!me.d.dirty())),
@@ -453,13 +457,14 @@ fn documents(me: &mut Impress, cx: &mut Cx<Impress>) {
 }
 
 /// Shows the start page, or the open document.
-fn go(me: &mut Impress, cx: &mut Cx<Impress>, home: bool) {
+pub fn go(me: &mut Impress, cx: &mut Cx<Impress>, home: bool) {
     commit(me, cx);
     me.sh.go(cx, home);
+    crate::face::plain(me, cx);
     me.relayout(cx);
 }
 
-fn slide_menu(me: &mut Impress, cx: &mut Cx<Impress>, at: (f32, f32)) {
+pub fn slide_menu(me: &mut Impress, cx: &mut Cx<Impress>, at: (f32, f32)) {
     let (i, n) = (me.at, me.d.st.slides.len());
     let mut rows = vec![
         item(0, t("plugin.impress.ops.addSlide"), "ui/plus"),
@@ -499,7 +504,7 @@ fn object_menu(me: &mut Impress, cx: &mut Cx<Impress>, at: (f32, f32)) {
     me.sh.menu_at(cx, rows, at, tag::CONTEXT);
 }
 
-fn menu(me: &mut Impress, cx: &mut Cx<Impress>, what: u32, id: u32) {
+pub fn menu(me: &mut Impress, cx: &mut Cx<Impress>, what: u32, id: u32) {
     let i = id as usize;
     match what {
         tag::DOCUMENTS => match id {
@@ -520,6 +525,15 @@ fn menu(me: &mut Impress, cx: &mut Cx<Impress>, what: u32, id: u32) {
             6 => {
                 let title = me.title();
                 me.sh.prompt(cx, t("plugin.impress.layout.title"), &title, t("lite.office.ok"), t("lite.office.cancel"), tag::TITLE);
+            }
+            // The rest is in the menu of a board only.
+            7 => go(me, cx, true),
+            8 => act(me, cx, Act::Print),
+            20..=22 => menu(me, cx, tag::EXPORT, id - 20),
+            n if n >= 100 => {
+                if let Some(r) = STORE.recent().get(n as usize - 100) {
+                    event(me, cx, Ev::Open(r.path.clone()));
+                }
             }
             _ => {}
         },
@@ -574,7 +588,7 @@ fn menu(me: &mut Impress, cx: &mut Cx<Impress>, what: u32, id: u32) {
             0 => color(me, cx, what, None),
             100 => {
                 let a = [Act::Ink, Act::Fill, Act::Stroke][(what - tag::INK) as usize % 3];
-                let at = me.sh.anchor(a);
+                let at = crate::face::anchor(me).unwrap_or_else(|| me.sh.anchor(a));
                 me.sh.colors(cx, at, t("plugin.impress.color.none"), t("lite.office.colorCode"), None, what + 1000);
             }
             n => {

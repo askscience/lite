@@ -164,5 +164,9 @@
   "plugin.impress.widget.label": "Preżentazzjonijiet",
   "plugin.impress.widget.new": "Preżentazzjoni ġdida",
   "plugin.impress.widget.empty": "Għad m'hemmx preżentazzjonijiet",
-  "plugin.impress.widget.unavailable": "Mhux disponibbli bħalissa"
+  "plugin.impress.widget.unavailable": "Mhux disponibbli bħalissa",
+  "lite.impress.rehearsal": "Prova",
+  "lite.impress.about": "madwar {count} min",
+  "lite.impress.fromHere": "Minn din is-slajd",
+  "lite.impress.again": "Ibda mill-ġdid"
 }

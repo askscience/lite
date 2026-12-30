@@ -158,5 +158,9 @@
   "plugin.impress.widget.label": "Presentations",
   "plugin.impress.widget.new": "New presentation",
   "plugin.impress.widget.empty": "No presentations yet",
-  "plugin.impress.widget.unavailable": "Not available right now"
+  "plugin.impress.widget.unavailable": "Not available right now",
+  "lite.impress.rehearsal": "Rehearsal",
+  "lite.impress.about": "about {count} min",
+  "lite.impress.fromHere": "From this slide",
+  "lite.impress.again": "Start over"
 }

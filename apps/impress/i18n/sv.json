@@ -158,5 +158,9 @@
   "plugin.impress.widget.label": "Presentationer",
   "plugin.impress.widget.new": "Ny presentation",
   "plugin.impress.widget.empty": "Inga presentationer än",
-  "plugin.impress.widget.unavailable": "Inte tillgänglig just nu"
+  "plugin.impress.widget.unavailable": "Inte tillgänglig just nu",
+  "lite.impress.rehearsal": "Repetition",
+  "lite.impress.about": "cirka {count} min",
+  "lite.impress.fromHere": "Från den här bilden",
+  "lite.impress.again": "Börja om"
 }

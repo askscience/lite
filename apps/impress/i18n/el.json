@@ -158,5 +158,9 @@
   "plugin.impress.widget.label": "Παρουσιάσεις",
   "plugin.impress.widget.new": "Νέα παρουσίαση",
   "plugin.impress.widget.empty": "Δεν υπάρχουν παρουσιάσεις ακόμη",
-  "plugin.impress.widget.unavailable": "Μη διαθέσιμο αυτή τη στιγμή"
+  "plugin.impress.widget.unavailable": "Μη διαθέσιμο αυτή τη στιγμή",
+  "lite.impress.rehearsal": "Πρόβα",
+  "lite.impress.about": "περίπου {count} λεπτά",
+  "lite.impress.fromHere": "Από αυτή τη διαφάνεια",
+  "lite.impress.again": "Από την αρχή"
 }

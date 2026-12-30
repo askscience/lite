@@ -162,5 +162,9 @@
   "plugin.impress.widget.label": "Prezentacje",
   "plugin.impress.widget.new": "Nowa prezentacja",
   "plugin.impress.widget.empty": "Brak prezentacji",
-  "plugin.impress.widget.unavailable": "Teraz niedostępne"
+  "plugin.impress.widget.unavailable": "Teraz niedostępne",
+  "lite.impress.rehearsal": "Próba",
+  "lite.impress.about": "około {count} min",
+  "lite.impress.fromHere": "Od tego slajdu",
+  "lite.impress.again": "Zacznij od nowa"
 }

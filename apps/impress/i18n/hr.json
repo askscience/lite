@@ -160,5 +160,9 @@
   "plugin.impress.widget.label": "Prezentacije",
   "plugin.impress.widget.new": "Nova prezentacija",
   "plugin.impress.widget.empty": "Još nema prezentacija",
-  "plugin.impress.widget.unavailable": "Trenutačno nije dostupno"
+  "plugin.impress.widget.unavailable": "Trenutačno nije dostupno",
+  "lite.impress.rehearsal": "Proba",
+  "lite.impress.about": "oko {count} min",
+  "lite.impress.fromHere": "Od ovog slajda",
+  "lite.impress.again": "Počni ispočetka"
 }

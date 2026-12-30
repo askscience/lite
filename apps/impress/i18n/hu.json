@@ -158,5 +158,9 @@
   "plugin.impress.widget.label": "Bemutatók",
   "plugin.impress.widget.new": "Új bemutató",
   "plugin.impress.widget.empty": "Még nincsenek bemutatók",
-  "plugin.impress.widget.unavailable": "Most nem érhető el"
+  "plugin.impress.widget.unavailable": "Most nem érhető el",
+  "lite.impress.rehearsal": "Próba",
+  "lite.impress.about": "kb. {count} perc",
+  "lite.impress.fromHere": "Ettől a diától",
+  "lite.impress.again": "Újrakezdés"
 }

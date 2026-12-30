@@ -162,5 +162,9 @@
   "plugin.impress.widget.label": "Презентации",
   "plugin.impress.widget.new": "Новая презентация",
   "plugin.impress.widget.empty": "Презентаций пока нет",
-  "plugin.impress.widget.unavailable": "Сейчас недоступно"
+  "plugin.impress.widget.unavailable": "Сейчас недоступно",
+  "lite.impress.rehearsal": "Репетиция",
+  "lite.impress.about": "около {count} мин",
+  "lite.impress.fromHere": "С этого слайда",
+  "lite.impress.again": "Начать заново"
 }

@@ -158,5 +158,9 @@
   "plugin.impress.widget.label": "Präsentationen",
   "plugin.impress.widget.new": "Neue Präsentation",
   "plugin.impress.widget.empty": "Noch keine Präsentationen",
-  "plugin.impress.widget.unavailable": "Gerade nicht verfügbar"
+  "plugin.impress.widget.unavailable": "Gerade nicht verfügbar",
+  "lite.impress.rehearsal": "Probe",
+  "lite.impress.about": "etwa {count} Min.",
+  "lite.impress.fromHere": "Ab dieser Folie",
+  "lite.impress.again": "Neu beginnen"
 }

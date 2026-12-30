@@ -252,6 +252,9 @@ pub fn status(me: &Impress) -> (String, String) {
 }
 
 pub fn place(me: &mut Impress) {
+    if me.face.is_some() {
+        return crate::face::lay_out(me);
+    }
     let b = me.sh.lay.body;
     let compact = me.sh.lay.compact;
     let nh = if me.notes_on { theme::line(104.0).min(b.3 * 0.35) } else { 0.0 };
@@ -392,6 +395,9 @@ fn hint(field: &str) -> &'static str {
 }
 
 pub fn paint(me: &mut Impress, cv: &mut Canvas) {
+    if me.face.is_some() {
+        return crate::face::paint(me, cv);
+    }
     let th = theme::current();
     lite_ui::glass::fill_window(cv, th.color("palette.panel"));
     if me.sh.home {
@@ -410,7 +416,7 @@ pub fn paint(me: &mut Impress, cv: &mut Canvas) {
     me.sh.paint_over(cv, &acts, &tools);
 }
 
-fn paint_stage(me: &mut Impress, cv: &mut Canvas) {
+pub fn paint_stage(me: &mut Impress, cv: &mut Canvas) {
     let a = me.lay_stage;
     if !cv.visible(a.0, a.1, a.2, a.3) {
         return;
@@ -418,8 +424,10 @@ fn paint_stage(me: &mut Impress, cv: &mut Canvas) {
     let th = theme::current();
     let (fg, accent) = (th.color("palette.text"), th.color("palette.accent"));
     let r = me.page;
-    // Its edge alone: a veil under the whole slide would cost more than the slide.
-    for l in [(r.0 - 1.0, r.1 - 1.0, r.2 + 2.0, 1.0), (r.0 - 1.0, r.1 + r.3, r.2 + 2.0, 1.0), (r.0 - 1.0, r.1, 1.0, r.3), (r.0 + r.2, r.1, 1.0, r.3)] {
+    // Its edge alone: a veil under the whole slide would cost more than the slide. On a
+    // board the widget is its edge.
+    let edge = !me.board;
+    for l in [(r.0 - 1.0, r.1 - 1.0, r.2 + 2.0, 1.0), (r.0 - 1.0, r.1 + r.3, r.2 + 2.0, 1.0), (r.0 - 1.0, r.1, 1.0, r.3), (r.0 + r.2, r.1, 1.0, r.3)].into_iter().filter(|_| edge) {
         fill_rect(cv, l.0, l.1, l.2, l.3, fade(fg, 0.25));
     }
     match me.edit {
@@ -533,7 +541,7 @@ fn paint_behind(me: &mut Impress, cv: &mut Canvas, r: R) {
     }
 }
 
-fn stamp(s: &DeckSlide, theme: &str, w: u32) -> u64 {
+pub fn stamp(s: &DeckSlide, theme: &str, w: u32) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     serde_json::to_string(s).unwrap_or_default().hash(&mut h);
     // The rich parts are new ones when they change.
@@ -543,15 +551,17 @@ fn stamp(s: &DeckSlide, theme: &str, w: u32) -> u64 {
     h.finish()
 }
 
-fn paint_strip(me: &mut Impress, cv: &mut Canvas) {
+pub fn paint_strip(me: &mut Impress, cv: &mut Canvas) {
     let r = me.lay_strip;
     if !cv.visible(r.0, r.1, r.2, r.3) {
         return;
     }
     let th = theme::current();
     let p = th.color("palette.panel");
-    fill_rect(cv, r.0, r.1, r.2, r.3, Color::from_rgba(p.red(), p.green(), p.blue(), 1.0).unwrap_or(p));
-    lite_ui::parts::side_ground(cv, r);
+    if !me.board {
+        fill_rect(cv, r.0, r.1, r.2, r.3, Color::from_rgba(p.red(), p.green(), p.blue(), 1.0).unwrap_or(p));
+        lite_ui::parts::side_ground(cv, r);
+    }
     let vis = me.strip.visible();
     let s = cv.scale();
     // The thumbnails in view, drawn when their slide changed.

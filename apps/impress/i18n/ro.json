@@ -160,5 +160,9 @@
   "plugin.impress.widget.label": "Prezentări",
   "plugin.impress.widget.new": "Prezentare nouă",
   "plugin.impress.widget.empty": "Încă nicio prezentare",
-  "plugin.impress.widget.unavailable": "Indisponibil acum"
+  "plugin.impress.widget.unavailable": "Indisponibil acum",
+  "lite.impress.rehearsal": "Repetiție",
+  "lite.impress.about": "circa {count} min",
+  "lite.impress.fromHere": "De la acest diapozitiv",
+  "lite.impress.again": "Ia de la capăt"
 }

@@ -10,14 +10,17 @@
 //!
 //! - [`doc`]: the open deck, undo, reading and writing its file; [`pdf`];
 //! - [`view`]: layout and painting; [`input`]: pointer, keys, menus;
+//! - [`face`]: the board of the experimental session, with [`rehearse`], the clock of a talk;
 //! - [`present`]: full screen; [`mcp`]: the assistant's tools; [`widget`].
 
 mod doc;
+mod face;
 mod icons;
 mod input;
 mod mcp;
 mod pdf;
 mod present;
+mod rehearse;
 mod view;
 mod widget;
 
@@ -186,6 +189,10 @@ pub enum Drag {
 }
 
 pub struct Impress {
+    /// The other face, of the experimental session.
+    pub face: Option<Box<face::Face>>,
+    /// There is one, also while it paints.
+    pub board: bool,
     pub sh: Shell<Act>,
     pub d: Doc,
     pub stage: stage::Stage,
@@ -244,7 +251,10 @@ pub fn filter() -> Filter {
 
 impl Impress {
     fn new(id: Id, started: Instant) -> Impress {
+        let face = face::Face::wanted().map(Box::new);
         Impress {
+            board: face.is_some(),
+            face,
             sh: Shell::new(id, widget::KIND, Act::New, None, Act::Open),
             d: Doc::new(""),
             stage: stage::Stage::patient(),
@@ -301,7 +311,10 @@ impl Impress {
 
     fn show_deck(&mut self, cx: &mut Cx<Self>, d: Doc) {
         self.sh.go(cx, false);
+        face::plain(self, cx);
         self.d = d;
+        self.d.named = self.board;
+        face::fresh(self);
         self.at = 0;
         self.object = None;
         self.edit = None;
@@ -619,9 +632,11 @@ impl Impress {
         let tools = view::tools(self, &look);
         self.sh.layout(&acts, &tools);
         drop(tools);
+        face::lay_out(self);
         self.shown = Some(look);
         cx.mark_area(self.sh.id, self.sh.lay.format);
         self.sh.sync(cx, &acts, named);
+        face::sync(self, cx);
         let st = view::status(self);
         if st != self.status {
             self.status = st;
@@ -702,6 +717,9 @@ impl App for Impress {
         if self.show.is_some() {
             return present::pointer(self, cx, ev);
         }
+        if face::pointer(self, cx, &ev) {
+            return;
+        }
         let (acts, look) = (view::actions(self), view::look(self));
         let tools = view::tools(self, &look);
         let e = self.sh.pointer(cx, ev, &acts, &tools);
@@ -713,6 +731,9 @@ impl App for Impress {
     fn key(&mut self, cx: &mut Cx<Self>, k: Key) {
         if self.show.is_some() {
             return present::key(self, cx, k);
+        }
+        if face::key(self, cx, &k) {
+            return;
         }
         let e = self.sh.key(cx, k);
         if !input::event(self, cx, e) {
@@ -753,10 +774,12 @@ impl App for Impress {
         while let Some(e) = self.sh.tick(cx) {
             input::event(self, cx, e);
         }
+        face::tick(self, cx);
         self.strip.mark_scrolled(cx, self.sh.id);
         if self.thumb_due.is_some_and(|d| Instant::now() >= d) {
             self.thumb_due = None;
             cx.mark_area(self.sh.id, self.lay_strip);
+            face::sync(self, cx);
         }
         if self.show.is_some() {
             present::tick(self, cx);
@@ -770,13 +793,14 @@ impl App for Impress {
     }
 
     fn animating(&self, _id: Id) -> bool {
-        self.sh.animating() || self.strip.running() || self.notes.scrolling() || self.show.as_ref().is_some_and(|p| p.running())
+        self.sh.animating() || self.strip.running() || self.notes.scrolling() || self.show.as_ref().map_or_else(|| self.face.as_ref().is_some_and(|f| f.loom.moving()), |p| p.running())
     }
 
     fn wake_in(&self) -> Option<Duration> {
         let due = self.recover_due.filter(|_| self.jobs.running == 0).map(|d| d.saturating_duration_since(Instant::now()));
         let thumb = self.thumb_due.map(|d| d.saturating_duration_since(Instant::now()));
-        due.into_iter().chain(thumb).chain(self.sh.wake_in()).min()
+        let clock = self.face.as_ref().filter(|_| self.show.is_none()).and_then(|f| f.clock.next());
+        due.into_iter().chain(thumb).chain(clock).chain(self.sh.wake_in()).min()
     }
 
     fn fds(&self) -> Vec<std::os::fd::BorrowedFd<'_>> {
@@ -834,11 +858,15 @@ fn main() {
     }
     app::run(APP, |cx: &mut Cx<Impress>| {
         let id = cx.open_window(WindowSpec { app_id: APP, title: "Impress".to_string(), size: (980, 640), min_size: (320, 320) });
-        cx.set_window_controls(id, Some(lite_ui::top::CY));
         let mut me = Impress::new(id, started);
+        if me.face.is_none() {
+            cx.set_window_controls(id, Some(lite_ui::top::CY));
+        }
         // With a file or a new document asked for, its page; else the start page.
         let home = cmds.iter().all(|c| !c.starts_with("open ") && c != "new");
         me.sh.go(cx, home);
+        face::plain(&me, cx);
+        me.d.named = me.board;
         for c in &cmds {
             me.command(cx, c);
         }

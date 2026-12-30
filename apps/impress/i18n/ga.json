@@ -164,5 +164,9 @@
   "plugin.impress.widget.label": "Láithreoireachtaí",
   "plugin.impress.widget.new": "Láithreoireacht nua",
   "plugin.impress.widget.empty": "Níl aon láithreoireacht ann fós",
-  "plugin.impress.widget.unavailable": "Níl sé ar fáil faoi láthair"
+  "plugin.impress.widget.unavailable": "Níl sé ar fáil faoi láthair",
+  "lite.impress.rehearsal": "Cleachtadh",
+  "lite.impress.about": "thart ar {count} nóim",
+  "lite.impress.fromHere": "Ón sleamhnán seo",
+  "lite.impress.again": "Tosaigh arís"
 }

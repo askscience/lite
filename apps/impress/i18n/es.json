@@ -160,5 +160,9 @@
   "plugin.impress.widget.label": "Presentaciones",
   "plugin.impress.widget.new": "Nueva presentación",
   "plugin.impress.widget.empty": "Aún no hay presentaciones",
-  "plugin.impress.widget.unavailable": "No disponible ahora"
+  "plugin.impress.widget.unavailable": "No disponible ahora",
+  "lite.impress.rehearsal": "Ensayo",
+  "lite.impress.about": "unos {count} min",
+  "lite.impress.fromHere": "Desde esta diapositiva",
+  "lite.impress.again": "Empezar de nuevo"
 }

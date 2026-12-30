@@ -158,5 +158,9 @@
   "plugin.impress.widget.label": "Præsentationer",
   "plugin.impress.widget.new": "Ny præsentation",
   "plugin.impress.widget.empty": "Ingen præsentationer endnu",
-  "plugin.impress.widget.unavailable": "Ikke tilgængelig lige nu"
+  "plugin.impress.widget.unavailable": "Ikke tilgængelig lige nu",
+  "lite.impress.rehearsal": "Prøve",
+  "lite.impress.about": "ca. {count} min.",
+  "lite.impress.fromHere": "Fra dette dias",
+  "lite.impress.again": "Start forfra"
 }

@@ -162,5 +162,9 @@
   "plugin.impress.widget.label": "Predstavitve",
   "plugin.impress.widget.new": "Nova predstavitev",
   "plugin.impress.widget.empty": "Ni še predstavitev",
-  "plugin.impress.widget.unavailable": "Trenutno ni na voljo"
+  "plugin.impress.widget.unavailable": "Trenutno ni na voljo",
+  "lite.impress.rehearsal": "Vaja",
+  "lite.impress.about": "približno {count} min",
+  "lite.impress.fromHere": "Od te prosojnice",
+  "lite.impress.again": "Začni znova"
 }

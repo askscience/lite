@@ -162,5 +162,9 @@
   "plugin.impress.widget.label": "Prezentácie",
   "plugin.impress.widget.new": "Nová prezentácia",
   "plugin.impress.widget.empty": "Zatiaľ žiadne prezentácie",
-  "plugin.impress.widget.unavailable": "Teraz nie je k dispozícii"
+  "plugin.impress.widget.unavailable": "Teraz nie je k dispozícii",
+  "lite.impress.rehearsal": "Skúška",
+  "lite.impress.about": "asi {count} min",
+  "lite.impress.fromHere": "Od tejto snímky",
+  "lite.impress.again": "Začať znova"
 }

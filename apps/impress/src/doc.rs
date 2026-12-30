@@ -36,6 +36,9 @@ const UNDO_MAX: usize = 150;
 /// Longest side a picture is kept at.
 const PICTURE_SIDE: u32 = 1920;
 
+/// The name and the color of a step.
+pub type Name = (String, u32);
+
 pub struct Doc {
     pub st: State,
     pub pictures: Arc<Pictures>,
@@ -49,8 +52,10 @@ pub struct Doc {
     /// Saving without what does not fit was agreed to.
     pub accepted: bool,
     pub mtime: Option<SystemTime>,
-    undo: Vec<(State, u64, usize)>,
-    redo: Vec<(State, u64, usize)>,
+    undo: Vec<(State, u64, usize, Name)>,
+    /// Every step gets a name: they are the points of a board ([`crate::face`]).
+    pub named: bool,
+    redo: Vec<(State, u64, usize, Name)>,
     /// What the last step was, so typing in one place is one step.
     last: Option<String>,
     rev: u64,
@@ -339,7 +344,7 @@ impl Doc {
     }
 
     pub fn of(st: State, pictures: Pictures, title: &str) -> Doc {
-        Doc { st, pictures: Arc::new(pictures), path: None, format: Format::Odp, title: title.into(), file: None, origin: None, lock: None, accepted: false, mtime: None, undo: Vec::new(), redo: Vec::new(), last: None, rev: 0, next_rev: 0, saved_rev: 0 }
+        Doc { st, pictures: Arc::new(pictures), path: None, format: Format::Odp, title: title.into(), file: None, origin: None, lock: None, accepted: false, mtime: None, undo: Vec::new(), redo: Vec::new(), named: false, last: None, rev: 0, next_rev: 0, saved_rev: 0 }
     }
 
     pub fn opened(l: Loaded, path: Option<PathBuf>, title: &str) -> Doc {
@@ -409,11 +414,14 @@ impl Doc {
         if self.st == old {
             return;
         }
+        let name = if self.named { called(&old, &self.st) } else { Name::default() };
         if what.is_none() || what != self.last || self.undo.is_empty() {
-            self.undo.push((old, self.rev, at));
+            self.undo.push((old, self.rev, at, name));
             if self.undo.len() > UNDO_MAX {
                 self.undo.remove(0);
             }
+        } else if let Some(u) = self.undo.last_mut() {
+            u.3 = name;
         }
         self.last = what;
         self.redo.clear();
@@ -427,17 +435,92 @@ impl Doc {
 
     /// Undoes or redoes: the slide it was on.
     pub fn step(&mut self, back: bool, at: usize) -> Option<usize> {
-        let (st, rev, slide) = if back { self.undo.pop() } else { self.redo.pop() }?;
-        let was = (std::mem::replace(&mut self.st, st), std::mem::replace(&mut self.rev, rev), at);
+        let (st, rev, slide, name) = if back { self.undo.pop() } else { self.redo.pop() }?;
+        let was = (std::mem::replace(&mut self.st, st), std::mem::replace(&mut self.rev, rev), at, name);
         if back { &mut self.redo } else { &mut self.undo }.push(was);
         self.last = None;
         Some(slide.min(self.st.slides.len() - 1))
+    }
+
+    /// The steps, those undone after the others, and how many are done.
+    pub fn points(&self) -> (Vec<Name>, usize) {
+        (self.undo.iter().chain(self.redo.iter().rev()).map(|s| s.3.clone()).collect(), self.undo.len())
     }
 
     pub fn add_picture(&mut self, p: Picture) -> String {
         let id = model::new_element_id();
         Arc::make_mut(&mut self.pictures).insert(id.clone(), p);
         format!("media:{id}")
+    }
+}
+
+/// What an object is called.
+fn kind(e: &Element) -> &'static str {
+    crate::t(match (e.kind.as_str(), e.shape.as_str()) {
+        ("image", _) => "plugin.impress.object.picture",
+        ("table", _) => "plugin.impress.object.table",
+        ("shape", "ellipse") => "plugin.impress.object.ellipse",
+        ("shape", "line") => "plugin.impress.object.line",
+        ("shape", "arrow") => "plugin.impress.object.arrow",
+        ("shape", _) => "plugin.impress.object.rect",
+        _ => "plugin.impress.object.text",
+    })
+}
+
+/// What a step that made `new` of `old` did, and the color of that.
+fn called(old: &State, new: &State) -> Name {
+    use lite_ui::i18n::tn;
+    use lite_ui::loom::{AMBER, BLUE, CORAL, GREEN, PINK, VIOLET};
+    let say = |k: &str, hue: u32| (crate::t(k).to_string(), hue);
+    let (a, b) = (&old.slides, &new.slides);
+    if a.len() != b.len() {
+        return if a.len() < b.len() { say("plugin.impress.ops.addSlide", GREEN) } else { say("plugin.impress.ops.deleteSlide", CORAL) };
+    }
+    if old.theme != new.theme {
+        return (tn("plugin.impress.theme", &new.theme).into(), VIOLET);
+    }
+    let mut other = a.iter().zip(b).filter(|(x, y)| x != y);
+    let (Some((x, y)), more) = (other.next(), other.next().is_some()) else { return say("plugin.impress.inspector.title", PINK) };
+    if more {
+        let same = a.iter().zip(b).all(|(x, y)| x.base.title == y.base.title && x.elements.len() == y.elements.len());
+        return if same { say("plugin.impress.inspector.applyAllLabel", AMBER) } else { say("plugin.impress.ops.moveDown", AMBER) };
+    }
+    let (p, q) = (&x.base, &y.base);
+    let words = |s: &str| {
+        let s: String = s.lines().find(|l| !l.trim().is_empty()).unwrap_or_default().trim().chars().take(28).collect();
+        (if s.is_empty() { crate::t("plugin.impress.object.text").to_string() } else { s }, PINK)
+    };
+    let look = |s: &DeckSlide| s.more.as_ref().map(|m| m.look);
+    if p.layout != q.layout || look(x) != look(y) {
+        return say("plugin.impress.inspector.layout", BLUE);
+    }
+    if p.transition != q.transition {
+        return (tn("plugin.impress.transition", &q.transition).into(), AMBER);
+    }
+    if p.reveal != q.reveal {
+        return (tn("plugin.impress.reveal", &q.reveal).into(), AMBER);
+    }
+    if p.notes != q.notes {
+        return say("plugin.impress.inspector.speakerNotes", GREEN);
+    }
+    if x.elements.len() != y.elements.len() {
+        return if x.elements.len() > y.elements.len() { say("plugin.impress.object.delete", CORAL) } else { (y.elements.last().map_or("", kind).into(), BLUE) };
+    }
+    for (o, n) in [(&p.title, &q.title), (&p.subtitle, &q.subtitle), (&p.body, &q.body), (&p.attribution, &q.attribution)] {
+        if o != n {
+            return words(n);
+        }
+    }
+    let lines = |s: &DeckSlide| s.base.bullets.iter().chain(s.base.columns.iter().flatten()).cloned().collect::<Vec<_>>();
+    let (o, n) = (lines(x), lines(y));
+    if o != n {
+        let new = n.iter().enumerate().find(|(i, l)| o.get(*i) != Some(l)).map_or("", |l| l.1);
+        return words(new);
+    }
+    match x.elements.iter().zip(&y.elements).find(|(o, n)| o != n) {
+        Some((o, n)) if o.text != n.text => words(&n.text),
+        Some((_, n)) => (kind(n).into(), BLUE),
+        None => say("plugin.impress.inspector.title", PINK),
     }
 }
 
