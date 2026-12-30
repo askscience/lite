@@ -30,6 +30,7 @@
 mod actions;
 mod history;
 mod curves;
+mod face;
 mod input;
 mod jobs;
 mod mcp;
@@ -445,6 +446,14 @@ pub struct Studio {
     pub spectrum_at: Instant,
     /// What moves with playback as last painted.
     pub shown: Shown,
+    /// The other face, of the experimental session.
+    pub face: Option<face::Face>,
+    /// It is there, also while it is being painted.
+    pub on_board: bool,
+    /// The arranger is on it.
+    pub song_seen: bool,
+    /// The last place pressed or pointed at on it: what has no other opens there.
+    pub anchor: R,
 }
 
 /// What a preview is of.
@@ -597,6 +606,9 @@ impl Studio {
     }
 
     pub fn shows_arranger(&self) -> bool {
+        if self.on_board {
+            return self.song_seen;
+        }
         matches!(self.body, Body::Arranger | Body::Split)
     }
 
@@ -611,7 +623,7 @@ impl Studio {
     /// View `v` scrolled, or is on its way. The browser is a list: its pixels move.
     pub fn mark_view(&self, cx: &mut Cx<Self>, v: V) {
         let view = self.view(v);
-        if v == V::Browser && !view.sx.running() {
+        if v == V::Browser && !view.sx.running() && !self.on_board {
             if view.is_shown() {
                 cx.mark_scroll(self.win, view.zone_rect(Zone::Main), &view.sy);
             }
@@ -661,7 +673,7 @@ impl Studio {
 
 impl App for Studio {
     fn paint(&mut self, _id: Id, cv: &mut Canvas) {
-        self.paint_all(cv);
+        if self.on_board { self.paint_board(cv) } else { self.paint_all(cv) }
     }
 
     fn configured(&mut self, cx: &mut Cx<Self>, id: Id, w: u32, h: u32) {
@@ -700,7 +712,7 @@ impl App for Studio {
     }
 
     fn key_repeat(&self) -> bool {
-        self.editing.is_some() || self.prompt.is_some() || self.search.focused || self.songs.focus.is_some()
+        self.editing.is_some() || self.prompt.is_some() || self.search.focused || self.songs.focus.is_some() || self.board_writes()
     }
 
     fn takes_drops(&self) -> bool {
@@ -739,10 +751,11 @@ impl App for Studio {
             cx.mark(self.win);
         }
         for v in VIEWS {
-            if self.view(v).running() || v == V::Browser {
+            if self.view(v).running() || v == V::Browser && !self.on_board {
                 self.mark_view(cx, v);
             }
         }
+        self.face_tick(cx);
         self.marquee_tick(cx);
         if self.toast.expire(now) {
             cx.mark(self.win);
@@ -772,7 +785,7 @@ impl App for Studio {
     }
 
     fn animating(&self, _id: Id) -> bool {
-        self.fx_running || self.panes.running() || self.marquee_runs() || VIEWS.iter().any(|v| self.view(*v).running())
+        self.fx_running || self.face.as_ref().is_some_and(|f| f.loom.moving()) || self.panes.running() || self.marquee_runs() || VIEWS.iter().any(|v| self.view(*v).running())
     }
 
     fn wake_in(&self) -> Option<Duration> {
@@ -845,8 +858,11 @@ fn main() {
     lite_studio_core::rt::give_way(2);
     app::run(APP, move |cx: &mut Cx<Studio>| {
         let win = cx.open_window(WindowSpec { app_id: APP, title: "Studio".into(), size: (1120, 720), min_size: (320, 420) });
-        cx.set_window_controls(win, Some(top::CY));
-        cx.set_tint(win, Some(OWN));
+        let board = face::Face::wanted();
+        if board.is_none() {
+            cx.set_window_controls(win, Some(top::CY));
+            cx.set_tint(win, Some(OWN));
+        }
         let mut s = Studio {
             win,
             w: 0.0,
@@ -945,9 +961,15 @@ fn main() {
             spectrum: Default::default(),
             spectrum_at: Instant::now(),
             shown: Shown::default(),
+            on_board: board.is_some(),
+            song_seen: false,
+            anchor: (0.0, 0.0, 1.0, 1.0),
+            face: board,
         };
+        s.detail_open &= !s.on_board;
         s.arr.bpm = s.lch.bpm;
         s.history.reset(&s.arr, &s.lch);
+        s.face_begun();
         s.read_lists();
         s.command(cx, &msg);
         s

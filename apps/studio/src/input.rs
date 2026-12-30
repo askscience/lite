@@ -110,6 +110,9 @@ impl Studio {
         if self.top.bar.menu_open() {
             return self.top.bar.menu_rows().find(|(r, _)| inside(*r, x, y)).map(|(_, i)| Hit::MoreRow(i as u8));
         }
+        if self.on_board {
+            return self.item_at(x, y).map(|(_, h)| h);
+        }
         if let Some((_, h)) = self.top.hits().find(|(r, _)| inside(*r, x, y)) {
             return Some(h.unwrap_or(Hit::More));
         }
@@ -152,15 +155,17 @@ impl Studio {
         }
     }
 
-    fn set_readout(&mut self, cx: &mut Cx<Self>, s: String) {
+    pub fn set_readout(&mut self, cx: &mut Cx<Self>, s: String) {
         self.readout = s;
-        if !self.compact() {
+        if let Some(r) = self.say_rect() {
+            cx.mark_area(self.win, r);
+        } else if !self.compact() {
             let x = self.words_x();
             self.mark(cx, (x, self.h - crate::FOOTER, self.w - x, crate::FOOTER));
         }
     }
 
-    fn say_value(&self, p: P) -> String {
+    pub fn say_value(&self, p: P) -> String {
         let v = self.value(p);
         let value = match p {
             P::Level(_) | P::LaunchLevel(_) | P::Master | P::ReverbLevel | P::DelayLevel => format!("{} dB", fader::label(v as f32)),
@@ -198,6 +203,9 @@ impl Studio {
     }
 
     pub fn on_pointer(&mut self, cx: &mut Cx<Self>, id: Id, ev: Pointer) {
+        if self.face_pointer(cx, &ev) {
+            return;
+        }
         match ev {
             Pointer::Enter { x, y } | Pointer::Motion { x, y } => {
                 if self.drag.is_some() {
@@ -387,12 +395,12 @@ impl Studio {
             self.song_focus(cx, None);
         }
         // The browser floats while wide: a press beside it closes it.
-        if self.browser_open && !self.panes.is_stacked() && !inside(self.view(V::Browser).area, x, y) && y > BAR {
+        if self.browser_open && !self.on_board && !self.panes.is_stacked() && !inside(self.view(V::Browser).area, x, y) && y > BAR {
             self.close_browser(cx);
             self.fresh();
         }
         let Some(h) = hit else {
-            if y < BAR || y >= self.h - crate::FOOTER {
+            if !self.on_board && (y < BAR || y >= self.h - crate::FOOTER) {
                 cx.begin_move(id);
             } else if let Some(v) = self.view_at(x, y) {
                 if v == V::Arr && !self.panes.is_stacked() && inside(self.view(v).zone_rect(Zone::Main), x, y) {
@@ -413,10 +421,16 @@ impl Studio {
             Some(V::Arr | V::Lch | V::Head | V::Sounds | V::Build | V::Foot) => (self.in_editor, self.note) = (false, None),
             _ => {}
         }
+        let double = self.twice(h);
+        self.grab(cx, h, x, y, double);
+    }
+
+    /// Whether this press on `h` is the second of two.
+    pub fn twice(&mut self, h: Hit) -> bool {
         let now = Instant::now();
         let double = self.last_press.is_some_and(|(t, l)| l == h && now.duration_since(t) < DOUBLE);
         self.last_press = if double { None } else { Some((now, h)) };
-        self.grab(cx, h, x, y, double);
+        double
     }
 
     /// In the piano roll's page, where there is no step.
@@ -429,7 +443,7 @@ impl Studio {
     }
 
     /// A press on `h`: a drag begins, or it acts.
-    fn grab(&mut self, cx: &mut Cx<Self>, h: Hit, x: f32, y: f32, double: bool) {
+    pub fn grab(&mut self, cx: &mut Cx<Self>, h: Hit, x: f32, y: f32, double: bool) {
         let (ctrl, shift) = cx.modifiers();
         // A line is waiting: the knob pressed gets it, and does not turn.
         if let Hit::Knob(p) | Hit::Fader(p) = h {
@@ -1628,6 +1642,12 @@ impl Studio {
     fn menu_item(&mut self, cx: &mut Cx<Self>, id: u32) {
         let (beat, i) = self.menu_at;
         self.set_cut(cx, None);
+        if let Some(n) = id.checked_sub(crate::face::MENU) {
+            if let Some(a) = self.board_actions().get(n as usize) {
+                self.press(cx, a.0, 0.0, 0.0);
+            }
+            return;
+        }
         match id {
             ADD_CLIP => self.add_clip_at(cx, i, beat),
             PLAY => self.toggle_play(cx),
@@ -1734,6 +1754,9 @@ impl Studio {
 
     pub fn on_key(&mut self, cx: &mut Cx<Self>, k: Key) {
         self.fresh();
+        if self.face_key(cx, k) {
+            return;
+        }
         if let Some(p) = &mut self.prompt {
             let e = p.key(k);
             return self.prompt_event(cx, e);

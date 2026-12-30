@@ -24,6 +24,12 @@ use crate::ui::*;
 use crate::work::{Done, Work};
 use crate::{data_dir, Ask, Body, Browse, Entry, Page, Pane, Preview, Sel, Studio, Tab, APP, AUTOSAVE, BODIES, PAGES, TABS, USER, V, VIEWS};
 
+/// Bar, beat and sixteenth, and the clock.
+pub fn write_time(out: &mut String, sixteenth: u64, secs: f64) {
+    use std::fmt::Write;
+    let _ = write!(out, "{}.{}.{} {}", sixteenth / 16 + 1, sixteenth / 4 % 4 + 1, sixteenth % 4 + 1, clock(secs));
+}
+
 /// "1:23.4".
 pub fn clock(secs: f64) -> String {
     let t = (secs.max(0.0) * 10.0).floor() as u64;
@@ -68,12 +74,25 @@ impl Studio {
     }
 
     pub fn remember(&mut self) {
-        self.history.commit(&self.arr, &self.lch);
+        let at = self.history.at();
+        if self.history.commit(&self.arr, &self.lch) {
+            self.face_edited(at);
+        }
     }
 
     /// One step back, or forth.
     pub fn undo(&mut self, cx: &mut Cx<Self>, back: bool) {
-        let Some((arr, lch)) = self.history.step(back) else { return };
+        self.steps(cx, back, 1);
+    }
+
+    /// To the `i`-th of the states the history has.
+    pub fn go_to(&mut self, cx: &mut Cx<Self>, i: usize) {
+        let at = self.history.at();
+        self.steps(cx, i < at, i.abs_diff(at));
+    }
+
+    fn steps(&mut self, cx: &mut Cx<Self>, back: bool, n: usize) {
+        let Some((arr, lch)) = (0..n).map_while(|_| self.history.step(back)).last() else { return };
         // Loops that are gone stop.
         for t in lch.tracks.len()..self.lch.tracks.len() {
             self.stop_track(t, true);
@@ -85,6 +104,7 @@ impl Studio {
         self.picks.clips.clear();
         self.sketches.borrow_mut().clear();
         self.note = None;
+        self.face_moved();
         self.scenes.resize(self.lch.tracks.len(), None);
         self.check_selection();
         self.version += 1;
@@ -309,8 +329,10 @@ impl Studio {
     /// change can be undone like one's own.
     fn reload(&mut self, cx: &mut Cx<Self>, id: &str) {
         let history = std::mem::take(&mut self.history);
+        let points = self.face_points();
         self.load(cx, id);
         self.history = history;
+        self.face_kept(points);
         self.remember();
     }
 
@@ -349,6 +371,7 @@ impl Studio {
         self.check_selection();
         self.edited();
         self.history.reset(&self.arr, &self.lch);
+        self.face_begun();
         (self.connect, self.cut_at) = (None, None);
         (self.dirty, self.save_at) = (false, None);
         self.layout();
@@ -617,6 +640,7 @@ impl Studio {
     }
 
     pub fn stop_all(&mut self) {
+        self.face_hears(None);
         self.settle();
         self.player.stop();
         self.player.launch_stop_all();
@@ -784,9 +808,8 @@ impl Studio {
         let on = beat.filter(|b| b.fract() * 60.0 / self.arr.bpm < 0.13).map(|b| b as u64 % 4 == 0);
         if at != self.shown.at || on != self.shown.beat || self.shown.time.is_empty() {
             if at != self.shown.at || self.shown.time.is_empty() {
-                use std::fmt::Write;
                 self.shown.time.clear();
-                let _ = write!(self.shown.time, "{}.{}.{} {}", at.0 / 16 + 1, at.0 / 4 % 4 + 1, at.0 % 4 + 1, clock(secs));
+                write_time(&mut self.shown.time, at.0, secs);
             }
             (self.shown.at, self.shown.beat) = (at, on);
             if let Some(r) = self.time_rect() {
@@ -910,6 +933,9 @@ impl Studio {
             *was = is;
         }
         if changed {
+            if let Some(r) = self.widget_area("loops") {
+                self.mark(cx, r);
+            }
             self.mark(cx, self.view(V::Lch).area);
         }
     }
@@ -945,6 +971,7 @@ impl Studio {
             feed(M::Launch(t as u8), shared.take_peak(Deck::Launcher, t));
         }
         self.moved = moved;
+        self.face_hears(if quiet { None } else { Some(main[2].max(main[3])) });
         let moved = &self.moved;
         if moved.is_empty() {
             return;
@@ -1515,7 +1542,7 @@ impl Studio {
         self.changed(cx);
     }
 
-    fn set_bpm(&mut self, bpm: f64) {
+    pub fn set_bpm(&mut self, bpm: f64) {
         self.arr.bpm = bpm.clamp(40.0, 240.0);
     }
 
@@ -1660,6 +1687,11 @@ impl Studio {
                     self.leave_maker(cx);
                 }
                 self.body = b;
+                if self.on_board {
+                    // What is over it goes: a page is one widget that has grown.
+                    self.browser_open = false;
+                    self.detail_open &= self.is_maker() || self.page == Page::Dj;
+                }
                 if self.is_maker() {
                     self.enter_maker(cx);
                 }
@@ -2289,6 +2321,8 @@ impl Studio {
             let v = self.view(*v);
             v.find(h).and_then(|i| v.on_screen(i))
         })
+        // On the board: where it was asked for.
+        .or(self.on_board.then_some(self.anchor))
     }
 
     pub fn ruler_h() -> f32 {

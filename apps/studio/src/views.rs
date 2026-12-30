@@ -98,6 +98,9 @@ impl Studio {
         if self.w <= 0.0 {
             return;
         }
+        if self.on_board {
+            return self.lay_out_board();
+        }
         self.panes.resize(self.w);
         self.follow_arm();
         let stacked = self.panes.is_stacked();
@@ -298,6 +301,9 @@ impl Studio {
 
     /// Where the time shows in the bar.
     pub fn time_rect(&self) -> Option<R> {
+        if self.on_board {
+            return self.widget_area("play");
+        }
         self.bar_items.iter().find(|i| matches!(&i.kind, Kind::Text { weight: Weight::Mono, .. })).map(|i| i.r)
     }
 
@@ -344,7 +350,7 @@ impl Studio {
         }
     }
 
-    fn build_arranger(&mut self, area: R) {
+    pub fn build_arranger(&mut self, area: R) {
         let hw = self.head_w();
         let n = self.arr.tracks.len();
         let main_w = (area.2 - hw).max(0.0);
@@ -435,7 +441,7 @@ impl Studio {
 
     /* ── launcher ── */
 
-    fn build_launcher(&mut self, area: R) {
+    pub fn build_launcher(&mut self, area: R) {
         let hw = self.head_w();
         let (n, scenes) = (self.lch.tracks.len(), self.lch.scenes);
         let mut b = Build::default();
@@ -613,6 +619,17 @@ impl Studio {
         let w = b.items.iter().fold(0.0f32, |w, i| w.max(i.r.0 + i.r.2));
         self.views[V::Strip as usize].set(area, (0.0, 0.0), (w + 8.0, h), b.items);
         h
+    }
+
+    /// Only the page's tools, on the board: the pages are widgets there.
+    pub fn build_tools(&mut self, area: R) -> f32 {
+        let tools = self.page_tools(0.0);
+        if tools.is_empty() {
+            return 0.0;
+        }
+        let w = tools.iter().filter(|i| i.hit.is_some()).fold(0.0f32, |w, i| w.max(i.r.0 + i.r.2));
+        self.views[V::Strip as usize].set(area, (0.0, 0.0), (w + 8.0, area.3), tools);
+        area.3
     }
 
     /// The open page's tools for the strip, from `x`.
@@ -794,7 +811,7 @@ impl Studio {
         self.voice().is_some_and(|v| !edit::is_melodic(&v.kind))
     }
 
-    fn build_editor(&mut self, area: R) {
+    pub fn build_editor(&mut self, area: R) {
         if self.audio_clip().is_some() {
             return self.build_audio(area);
         }
@@ -1109,7 +1126,7 @@ impl Studio {
         x
     }
 
-    fn build_devices(&mut self, area: R) {
+    pub fn build_devices(&mut self, area: R) {
         // A track that plays files, or has nothing selected to edit, shows
         // its own devices.
         let lone = self.audio_clip().and_then(|c| edit::track_of(&self.arr, c)).or(self.connect.filter(|_| self.voice().is_none()));
@@ -1243,7 +1260,7 @@ impl Studio {
 
     /* ── the launcher's live effects ── */
 
-    fn build_dj(&mut self, area: R) {
+    pub fn build_dj(&mut self, area: R) {
         let mut b = Build::default();
         let h = area.3.clamp(232.0, 270.0);
         let (mut x, gap) = (8.0, 8.0);
@@ -1327,7 +1344,7 @@ impl Studio {
         }
     }
 
-    fn build_mixer(&mut self, area: R) {
+    pub fn build_mixer(&mut self, area: R) {
         // The open insert's knobs take the right side, or the top when narrow.
         let open = self.insert.filter(|(o, i)| self.insert_list(*o).is_some_and(|l| (*i as usize) < l.len()));
         self.insert = open;
@@ -1435,7 +1452,7 @@ impl Studio {
         }
         b.add((x + w - 56.0, fy, 52.0, fh), Some(Hit::Fader(P::Master)), Kind::Fader { p: P::Master, meter: M::Master });
         x += w + gap;
-        if self.shows_launcher() {
+        if self.shows_launcher() || self.on_board {
             for (i, tr) in self.lch.tracks.iter().enumerate() {
                 let (n, w) = (i as u8, 118.0);
                 strip(&mut b, x, w, Some(tr.color), tr.mute);
@@ -1479,7 +1496,7 @@ impl Studio {
         }
     }
 
-    fn build_browser(&mut self, area: R) {
+    pub fn build_browser(&mut self, area: R) {
         let mut b = Build::default();
         b.zone(Zone::Top);
         let w = area.2;

@@ -8,7 +8,7 @@ use lite_studio_core::edit::Launcher;
 use lite_studio_core::engine::Arrangement;
 
 /// Steps that can be taken back.
-const DEEP: usize = 100;
+pub const DEEP: usize = 100;
 
 #[derive(Default)]
 pub struct History {
@@ -27,14 +27,20 @@ impl History {
         *self = History { now: state(a, l).unwrap_or_default(), ..History::default() };
     }
 
-    /// The project as it now is.
-    pub fn commit(&mut self, a: &Arrangement, l: &Launcher) {
-        let Some(s) = state(a, l).filter(|s| *s != self.now) else { return };
+    /// The project as it now is; whether that is a step more.
+    pub fn commit(&mut self, a: &Arrangement, l: &Launcher) -> bool {
+        let Some(s) = state(a, l).filter(|s| *s != self.now) else { return false };
         if self.undo.len() == DEEP {
             self.undo.pop_front();
         }
         self.undo.push_back(std::mem::replace(&mut self.now, s));
         self.redo.clear();
+        true
+    }
+
+    /// How many steps can be taken back from here.
+    pub fn at(&self) -> usize {
+        self.undo.len()
     }
 
     pub fn can(&self, back: bool) -> bool {

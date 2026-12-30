@@ -104,7 +104,7 @@ pub struct Maker {
     /// The levels of the oscillators that were switched off.
     was: [f64; 2],
     /// The keys were opened by the page: they close with it.
-    keys: bool,
+    pub keys: bool,
     pub zoom: usize,
     /// The module that is selected.
     pub module: Option<usize>,
@@ -316,7 +316,7 @@ impl Studio {
     /// The page opens on the selected instrument, else on the first one it is for.
     pub fn enter_maker(&mut self, cx: &mut Cx<Self>) {
         self.aim_maker();
-        if !self.piano.open && self.h >= 560.0 {
+        if !self.piano.open && self.h >= if self.on_board { 700.0 } else { 560.0 } {
             self.toggle_piano(cx);
             self.maker.keys = true;
         }

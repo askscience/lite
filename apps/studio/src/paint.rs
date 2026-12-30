@@ -35,6 +35,9 @@ pub fn track_color(i: u32) -> Color {
 /// and each part of an instrument, the same wherever its knobs are.
 pub const DEVICE: u32 = 1000;
 
+/// What is written on a color, on the board.
+const DARK: u32 = 0x15161a;
+
 /// A device's color by the name of its effect or group of knobs.
 pub fn device(name: &str) -> u32 {
     DEVICE + match name {
@@ -224,8 +227,6 @@ impl Studio {
     }
 
     fn paint_pane(&self, cv: &mut Canvas, p: Pane) {
-        let th = theme::current();
-        let line = th.color("control.separator");
         for v in VIEWS {
             let view = self.view(v);
             // The piano is under every pane.
@@ -236,10 +237,21 @@ impl Studio {
             if v == V::Browser {
                 view.sy.pane(cv, view.zone_rect(Zone::Main));
             }
-            if !cv.visible(a.0, a.1, a.2, a.3) {
-                continue;
+            if cv.visible(a.0, a.1, a.2, a.3) {
+                self.paint_view(cv, v);
             }
+        }
+    }
+
+    /// A view as it stands.
+    pub fn paint_view(&self, cv: &mut Canvas, v: V) {
+        let th = theme::current();
+        let line = th.color("control.separator");
+        let view = self.view(v);
+        let a = view.area;
+        if cv.visible(a.0, a.1, a.2, a.3) {
             match v {
+                _ if self.on_board => {}
                 V::Strip => parts::side_ground(cv, a),
                 // The names of the tracks stand on the side's ground.
                 V::Arr | V::Lch if a.0 == 0.0 && a.1 <= BAR => parts::side_ground(cv, (a.0, a.1, self.head_w(), a.3)),
@@ -286,7 +298,7 @@ impl Studio {
         (sx >= m.0 && sx < m.0 + m.2).then(|| timeline::playhead_rect(sx, t.1, t.3 + m.3))
     }
 
-    fn paint_over(&self, cv: &mut Canvas) {
+    pub fn paint_over(&self, cv: &mut Canvas) {
         if let Some(Drag::Source(s, (x, y))) = self.drag {
             let c = dot_color(Studio::source(s).1);
             fill_circle(cv, x, y, 9.0, fade(c, 0.3));
@@ -709,17 +721,59 @@ impl Studio {
         let (fg, tr) = (th.color("palette.text"), &self.arr.tracks[t]);
         let open = lite_studio_core::live::is_open(&self.arr, tr);
         let color = track_color(tr.color);
+        let name = match &c.audio {
+            Some(a) if !a.name.is_empty() => &a.name,
+            Some(a) => &a.src,
+            None => &c.pattern.title,
+        };
         let sel = self.framed_clips().contains(&c.uid);
-        if sel {
-            fill_rrect(cv, r.0 - 1.0, r.1 - 1.0, r.2 + 2.0, r.3 + 2.0, 7.0, fg);
+        if self.on_board {
+            // Filled with its color, what it holds dark on it.
+            let look = timeline::ClipLook { label: if r.2 > 24.0 { name } else { "" }, color, selected: sel, ghost: false, dim: !open, hover, left: self.view(V::Arr).sx.offset() };
+            timeline::solid_clip(cv, text, r, &look, |cv, inner| self.clip_body(cv, i, r, inner, fade(lite_ui::loom::hex(DARK), if open { 0.8 } else { 0.5 })));
+        } else {
+            if sel {
+                fill_rrect(cv, r.0 - 1.0, r.1 - 1.0, r.2 + 2.0, r.3 + 2.0, 7.0, fg);
+            }
+            fill_rrect(cv, r.0, r.1, r.2, r.3, 6.0, mix(th.color("palette.panel"), color, if open { 0.30 + 0.08 * hover } else { 0.10 }));
+            self.clip_body(cv, i, r, (r.0 + 1.0, r.1 + 15.0, r.2 - 2.0, r.3 - 18.0), fade(mix(color, fg, 0.55), if open { 0.9 } else { 0.4 }));
         }
-        let ground = mix(th.color("palette.panel"), color, if open { 0.30 + 0.08 * hover } else { 0.10 });
-        fill_rrect(cv, r.0, r.1, r.2, r.3, 6.0, ground);
-        let ink = fade(mix(color, fg, 0.55), if open { 0.9 } else { 0.4 });
+        let (fg, ppb) = (if self.on_board { lite_ui::loom::hex(DARK) } else { fg }, self.scale.ppb);
+        let own = c.audio.is_none() && c.pattern.own_sound && r.2 > 30.0;
+        if own {
+            icon::draw(cv, crate::views::OWN, r.0 + r.2 - 10.0, r.1 + 8.0, 11.0, fg);
+        }
+        if self.on_board {
+            if c.gain_db.abs() > 0.05 && r.2 > 110.0 {
+                text.draw_right(cv, &format!("{:+.1} dB", c.gain_db), r.0 + r.2 - if own { 20.0 } else { 6.0 }, r.1 + 11.5, 9.5, Weight::Regular, fg);
+            }
+        } else if r.2 > 24.0 {
+            // The name stays in sight while a long clip scrolls under.
+            let left = self.view(V::Arr).sx.offset() + 6.0;
+            let x = if left + 60.0 < r.0 + r.2 { left.max(r.0 + 6.0) } else { r.0 + 6.0 };
+            let end = text.draw_fit(cv, name, x, r.1 + 11.0, 10.5, Weight::Medium, fade(fg, if open { 1.0 } else { 0.5 }), r.0 + r.2 - x - if own { 20.0 } else { 6.0 });
+            if c.gain_db.abs() > 0.05 && end + 50.0 < r.0 + r.2 {
+                text.draw(cv, &format!("{:+.1} dB", c.gain_db), end + 6.0, r.1 + 11.0, 9.5, Weight::Regular, th.color("palette.muted"));
+            }
+        }
+        // Where the scissors would cut, with the bar and the beat.
+        if let Some((_, beat)) = self.cut_at.filter(|(at, _)| *at == i) {
+            let x = (r.0 + (beat - c.start) as f32 * ppb).round();
+            if x > r.0 && x < r.0 + r.2 {
+                fill_rect(cv, x, r.1, 1.0, r.3, fg);
+                let label = format!("{}.{}", (beat / 4.0).floor() as u64 + 1, number(beat % 4.0 + 1.0));
+                fill_rrect(cv, x + 3.0, r.1 + r.3 - 16.0, 34.0, 14.0, 3.0, fg);
+                text.draw_fit(cv, &label, x + 6.0, r.1 + r.3 - 5.5, 9.5, Weight::Medium, th.color("palette.panel"), 30.0);
+            }
+        }
+    }
+
+    /// What a clip holds, its notes or its waveform in `ink`, in `inner` of its card `r`.
+    fn clip_body(&self, cv: &mut Canvas, i: usize, r: R, inner: R, ink: Color) {
+        let c = &self.arr.clips[i];
         let beats = self.clip_beats(c) as f32;
-        let ppb = self.scale.ppb;
+        let (fg, ppb) = (theme::current().color("palette.text"), self.scale.ppb);
         let clip = cv.clip();
-        let inner = (r.0 + 1.0, r.1 + 15.0, r.2 - 2.0, r.3 - 18.0);
         if let Some(a) = &c.audio {
             if let Some(info) = self.infos.get(&a.src).and_then(|i| i.as_ref().ok()) {
                 let d = info.duration.max(0.01);
@@ -768,34 +822,6 @@ impl Studio {
                         }
                     }
                 }
-            }
-        }
-        let name = match &c.audio {
-            Some(a) if !a.name.is_empty() => &a.name,
-            Some(a) => &a.src,
-            None => &c.pattern.title,
-        };
-        let own = c.audio.is_none() && c.pattern.own_sound && r.2 > 30.0;
-        if own {
-            icon::draw(cv, crate::views::OWN, r.0 + r.2 - 10.0, r.1 + 8.0, 11.0, fg);
-        }
-        if r.2 > 24.0 {
-            // The name stays in sight while a long clip scrolls under.
-            let left = self.view(V::Arr).sx.offset() + 6.0;
-            let x = if left + 60.0 < r.0 + r.2 { left.max(r.0 + 6.0) } else { r.0 + 6.0 };
-            let end = text.draw_fit(cv, name, x, r.1 + 11.0, 10.5, Weight::Medium, fade(fg, if open { 1.0 } else { 0.5 }), r.0 + r.2 - x - if own { 20.0 } else { 6.0 });
-            if c.gain_db.abs() > 0.05 && end + 50.0 < r.0 + r.2 {
-                text.draw(cv, &format!("{:+.1} dB", c.gain_db), end + 6.0, r.1 + 11.0, 9.5, Weight::Regular, th.color("palette.muted"));
-            }
-        }
-        // Where the scissors would cut, with the bar and the beat.
-        if let Some((_, beat)) = self.cut_at.filter(|(at, _)| *at == i) {
-            let x = (r.0 + (beat - c.start) as f32 * ppb).round();
-            if x > r.0 && x < r.0 + r.2 {
-                fill_rect(cv, x, r.1, 1.0, r.3, fg);
-                let label = format!("{}.{}", (beat / 4.0).floor() as u64 + 1, number(beat % 4.0 + 1.0));
-                fill_rrect(cv, x + 3.0, r.1 + r.3 - 16.0, 34.0, 14.0, 3.0, fg);
-                text.draw_fit(cv, &label, x + 6.0, r.1 + r.3 - 5.5, 9.5, Weight::Medium, th.color("palette.panel"), 30.0);
             }
         }
     }
@@ -849,13 +875,16 @@ impl Studio {
         }
         let color = track_color(self.lch.tracks[t].color);
         let k = if playing { 0.45 } else if queued { 0.32 } else { 0.18 };
-        fill_rrect(cv, r.0, r.1, r.2, r.3, 7.0, mix(th.color("palette.panel"), color, k + 0.06 * hover));
+        // On the board as the clips of the song; what plays is the brightest.
+        let k = if self.on_board { if playing { 1.0 } else { 0.72 } } else { k };
+        let fg = if self.on_board { lite_ui::loom::hex(DARK) } else { fg };
+        fill_rrect(cv, r.0, r.1, r.2, r.3, 7.0, mix(th.color("palette.panel"), color, (k + 0.06 * hover).min(1.0)));
         text.draw_fit(cv, &p.title, r.0 + 34.0, r.1 + r.3 / 2.0 + 4.5, 12.5, Weight::Medium, fg, r.2 - if p.own_sound { 58.0 } else { 42.0 });
         if p.own_sound {
             icon::draw(cv, crate::views::OWN, r.0 + r.2 - 13.0, r.1 + r.3 / 2.0, 13.0, fg);
         }
         if queued || st.stopping && playing {
-            fill_rrect(cv, r.0 + 8.0, r.1 + r.3 - 4.0, r.2 - 16.0, 2.0, 1.0, th.color("palette.accent"));
+            fill_rrect(cv, r.0 + 8.0, r.1 + r.3 - 4.0, r.2 - 16.0, 2.0, 1.0, if self.on_board { fg } else { th.color("palette.accent") });
         }
     }
 

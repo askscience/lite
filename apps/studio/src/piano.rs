@@ -242,7 +242,7 @@ impl Studio {
 
     /// Someone is writing, or a list or a question is open: the keys are theirs.
     fn keys_are_taken(&self) -> bool {
-        self.editing.is_some() || self.prompt.is_some() || self.ask.is_some() || self.search.focused || self.songs.focus.is_some() || self.select.is_some() || self.menu.is_some() || self.top.bar.menu_open()
+        self.editing.is_some() || self.prompt.is_some() || self.ask.is_some() || self.search.focused || self.songs.focus.is_some() || self.select.is_some() || self.menu.is_some() || self.top.bar.menu_open() || self.board_writes()
     }
 
     pub fn on_place(&mut self, cx: &mut Cx<Self>, place: u32, down: bool) -> bool {
