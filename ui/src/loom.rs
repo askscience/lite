@@ -566,12 +566,14 @@ pub struct Loom<H> {
     dirty: Vec<R>,
     /// When it last asked which look is chosen.
     looked: Instant,
+    /// How many quiet peaks in a row.
+    quiet: u8,
 }
 
 impl<H: Clone + PartialEq> Loom<H> {
     pub fn new(look: Look) -> Loom<H> {
         crate::chrome::load_strings();
-        Loom { look, still: false, sound: Sound::default(), w: 0.0, h: 0.0, k: 1.0, tall: false, cards: Vec::new(), grown: None, since: None, knots: Vec::new(), cur: 0, pos: 0.0, waves: 2.0, held: None, pointer: (-1.0, -1.0), wheel: 0.0, typed: String::new(), dirty: Vec::new(), looked: Instant::now() }
+        Loom { look, still: false, sound: Sound::default(), w: 0.0, h: 0.0, k: 1.0, tall: false, cards: Vec::new(), grown: None, since: None, knots: Vec::new(), cur: 0, pos: 0.0, waves: 2.0, held: None, pointer: (-1.0, -1.0), wheel: 0.0, typed: String::new(), dirty: Vec::new(), looked: Instant::now(), quiet: 0 }
     }
 
     /// The widgets there are now. Those that stay go to their new place.
@@ -723,6 +725,19 @@ impl<H: Clone + PartialEq> Loom<H> {
     }
 
     // Time.
+
+    /// The peak of what sounds (0 to 1), some thirty times a second: the thread moves with
+    /// it, and rests when it is quiet for a while.
+    pub fn hear(&mut self, peak: f32) {
+        let p = (peak.clamp(0.0, 1.0).sqrt() * 110.0) as i8;
+        self.quiet = if p < 12 { self.quiet.saturating_add(1) } else { 0 };
+        if self.quiet > 15 {
+            return self.sound.end();
+        }
+        // As many points as the thread shows in the time between two peaks.
+        let wave: Vec<i8> = (0..18).map(|i| if i % 2 == 0 { p } else { -p }).collect();
+        self.sound.hear(&wave, true);
+    }
 
     /// It moves by itself: frames follow the display.
     pub fn moving(&self) -> bool {

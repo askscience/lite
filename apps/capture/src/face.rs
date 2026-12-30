@@ -67,15 +67,12 @@ impl Face {
             let late = v.len().saturating_sub(HEARD);
             v.drain(..late);
         }
-        self.sway(peaks[0].max(peaks[1]));
+        self.loom.hear(peaks[0].max(peaks[1]));
     }
 
-    /// The thread moves with a sound this loud.
-    fn sway(&mut self, peak: f32) {
-        let p = (peak.clamp(0.0, 1.0).sqrt() * 110.0) as i8;
-        // As many points as the thread shows in the time between two peaks.
-        let wave: Vec<i8> = (0..18).map(|i| if i % 2 == 0 { p } else { -p }).collect();
-        self.loom.sound.hear(&wave, true);
+    /// The same silence all along: its bars look the same as before.
+    fn level(&self) -> bool {
+        self.heard.iter().all(|v| v.len() == HEARD && v.iter().all(|p| (p - v[0]).abs() < 0.004))
     }
 
     fn points(&mut self) {
@@ -274,7 +271,11 @@ impl Capturer {
     pub(crate) fn face_hears(&mut self, cx: &mut Cx<Self>) {
         let l = [meters::MIC, meters::DESKTOP].map(|i| self.meters.levels[i].peak());
         let (id, Some(f)) = (self.win, &mut self.face) else { return };
+        let was = f.level();
         f.hear(l);
+        if was && f.level() {
+            return;
+        }
         if let (Some(id), Some(r)) = (id, f.loom.area("sound")) {
             cx.mark_area(id, r);
         }
@@ -285,7 +286,7 @@ impl Capturer {
         let loud = self.editor.as_ref().filter(|e| self.view == View::Edit && e.player.playing()).map(Editor::loud_now);
         let listens = self.meters.on() || loud.is_some();
         if let (Some(p), Some(f)) = (loud, &mut self.face) {
-            f.sway(p);
+            f.loom.hear(p);
         }
         let caption = self.editor.as_ref().filter(|_| self.cutting()).and_then(|e| e.caption_now()).unwrap_or_default().to_string();
         let (id, Some(f)) = (self.win, &mut self.face) else { return };
