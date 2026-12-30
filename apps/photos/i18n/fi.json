@@ -268,5 +268,8 @@
   "plugin.photos.widget.yearsAgo.other": "{n} vuotta sitten",
   "lite.background.set": "Aseta taustakuvaksi",
   "settings.appearance.background.updated": "Taustakuva päivitetty",
-  "lite.photos.filters": "Suodattimet"
+  "lite.photos.filters": "Suodattimet",
+  "lite.photos.look.vivid": "Eloisa",
+  "lite.photos.look.soft": "Pehmeä",
+  "lite.photos.look.dramatic": "Dramaattinen"
 }

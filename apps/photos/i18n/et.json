@@ -268,5 +268,8 @@
   "plugin.photos.widget.yearsAgo.other": "{n} aastat tagasi",
   "lite.background.set": "Määra taustaks",
   "settings.appearance.background.updated": "Taustapilt uuendatud",
-  "lite.photos.filters": "Filtrid"
+  "lite.photos.filters": "Filtrid",
+  "lite.photos.look.vivid": "Erk",
+  "lite.photos.look.soft": "Pehme",
+  "lite.photos.look.dramatic": "Dramaatiline"
 }

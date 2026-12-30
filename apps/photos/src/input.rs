@@ -88,6 +88,9 @@ impl Photos {
         if let Pointer::Enter { x, y } | Pointer::Motion { x, y } = ev {
             self.pointer = (x, y);
         }
+        if self.face_pointer(cx, &ev) {
+            return;
+        }
         if self.menu.is_none() && self.dialog.is_none() {
             if self.editor.is_some() && self.editor_pointer(cx, &ev) {
                 return;
@@ -242,7 +245,7 @@ impl Photos {
         }
     }
 
-    fn press(&mut self, cx: &mut Cx<Self>, h: Hit, x: f32, y: f32, button: u32) {
+    pub fn press(&mut self, cx: &mut Cx<Self>, h: Hit, x: f32, y: f32, button: u32) {
         if !matches!(h, Hit::Search | Hit::SearchClear) {
             self.blur_search(cx);
         }
@@ -340,6 +343,9 @@ impl Photos {
 
     /// A tool of a bar (or its More menu).
     pub fn act(&mut self, cx: &mut Cx<Self>, a: Act, x: f32, y: f32) {
+        if self.face.is_some() && self.viewer.is_some() {
+            return self.face_act(cx, a);
+        }
         if self.editor.is_some() {
             return self.editor_act(cx, a);
         }
@@ -601,6 +607,9 @@ impl Photos {
             }
             return;
         }
+        if self.face_key(cx, k) {
+            return;
+        }
         if self.editor.is_some() {
             self.editor_key(cx, k);
             return;
@@ -744,6 +753,9 @@ impl Photos {
                     }
                     let (w, h) = (self.w, self.h);
                     e.layout(&self.text, w, h);
+                    if self.face.is_some() {
+                        return self.edited(cx);
+                    }
                     cx.mark(self.id);
                 }
             }

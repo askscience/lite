@@ -268,5 +268,8 @@
   "plugin.photos.widget.yearsAgo.other": "Prieš {n} m.",
   "lite.background.set": "Nustatyti kaip foną",
   "settings.appearance.background.updated": "Fono vaizdas atnaujintas",
-  "lite.photos.filters": "Filtrai"
+  "lite.photos.filters": "Filtrai",
+  "lite.photos.look.vivid": "Ryškus",
+  "lite.photos.look.soft": "Švelnus",
+  "lite.photos.look.dramatic": "Dramatiškas"
 }

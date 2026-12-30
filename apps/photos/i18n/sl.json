@@ -268,5 +268,8 @@
   "plugin.photos.widget.yearsAgo.other": "Pred {n} leti",
   "lite.background.set": "Nastavi kot ozadje",
   "settings.appearance.background.updated": "Slika ozadja posodobljena",
-  "lite.photos.filters": "Filtri"
+  "lite.photos.filters": "Filtri",
+  "lite.photos.look.vivid": "Živahno",
+  "lite.photos.look.soft": "Mehko",
+  "lite.photos.look.dramatic": "Dramatično"
 }

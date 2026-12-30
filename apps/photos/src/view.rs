@@ -91,7 +91,7 @@ fn page_of(k: Kind) -> usize {
 }
 
 /// What a section is called in the side column, where the page is called the library already.
-fn side_label(i: usize) -> &'static str {
+pub fn side_label(i: usize) -> &'static str {
     if SECTIONS[i].0 == Kind::All { t("plugin.photos.widget.sourceAll") } else { t(SECTIONS[i].2) }
 }
 
@@ -176,7 +176,12 @@ pub fn fill<'a>(p: &Photos, pages: &'a Pages) -> Fill<'a, Hit> {
 
 /// Whether the top is a bar: the page is scrolled, or photos are being chosen.
 pub fn barred(p: &Photos) -> bool {
-    p.selecting || top::scrolled(p.scroll.offset())
+    !p.on_board && (p.selecting || top::scrolled(p.scroll.offset()))
+}
+
+/// What stands over the start of the page: the top; nothing on a board.
+pub fn over(p: &Photos) -> f32 {
+    if p.on_board { 0.0 } else { top::H }
 }
 
 fn paint_top(p: &mut Photos, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
@@ -236,7 +241,7 @@ pub fn tint(p: &Photos) -> Option<Tint> {
     Some(p.head_id.and_then(|_| p.backs.as_ref().and_then(|b| b.tint(0))).unwrap_or(OWN))
 }
 
-fn items(n: usize) -> String {
+pub fn items(n: usize) -> String {
     i18n::tp("plugin.photos.count.items", n as i64, &[("count", &n.to_string())])
 }
 
@@ -305,7 +310,7 @@ fn paint_head(p: &mut Photos, cv: &mut Canvas) {
 /// Whether the photos' sections are shown: on the page of the photos, not in an album, a
 /// place or a search.
 fn sections_shown(p: &Photos) -> bool {
-    !p.view.is_content() && page_of(p.view.kind) == 0
+    !p.on_board && !p.view.is_content() && page_of(p.view.kind) == 0
 }
 
 /// Whether the sections are a line of chips (a narrow window).
@@ -315,6 +320,10 @@ pub fn chips_line(p: &Photos) -> bool {
 
 /// The left edge and the width of a page's content.
 pub fn column(p: &Photos) -> (f32, f32) {
+    if p.on_board {
+        // The widget has edges of its own; the bar of the scroll stands at the right.
+        return (p.lay.body.0, (p.lay.body.2 - crate::face::BAR).max(1.0));
+    }
     let pad = parts::page_pad(p.lay.body.2);
     (p.lay.body.0 + pad, (p.lay.body.2 - 2.0 * pad).max(1.0))
 }
@@ -323,6 +332,9 @@ pub fn layout(p: &mut Photos) {
     let (w, h) = (p.w, p.h);
     if w < 1.0 {
         return;
+    }
+    if p.on_board {
+        return crate::face::layout(p);
     }
     let compact = w <= chrome::NARROW;
     p.lay.compact = compact;
@@ -382,7 +394,7 @@ pub fn layout(p: &mut Photos) {
 }
 
 /// The cards of the albums or the places, from the page's top.
-fn layout_cards(p: &mut Photos) {
+pub fn layout_cards(p: &mut Photos) {
     p.lay.cards.clear();
     let n = match p.view.kind {
         Kind::Albums => p.albums.len(),
@@ -421,7 +433,9 @@ pub fn paint(p: &mut Photos, cv: &mut Canvas) {
     hits.clear();
     std::mem::swap(&mut p.prev_hits, &mut p.hits);
     let mut want = Vec::new();
-    if p.editor.is_some() {
+    if p.on_board {
+        crate::face::paint(p, cv, &mut hits, &mut want);
+    } else if p.editor.is_some() {
         crate::editor::paint(p, cv, &mut hits);
     } else if p.viewer.is_some() {
         crate::viewer::paint(p, cv, &mut hits);
@@ -518,23 +532,27 @@ fn paint_rail(p: &mut Photos, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
     paint_status(p, cv, r);
 }
 
+/// How far the scan is, in words.
+pub fn status_words(p: &Photos) -> Option<String> {
+    let s = &p.scan;
+    if s.running {
+        Some(if s.total > 0 && s.phase == "reading" {
+            i18n::tf("plugin.photos.scan.progress", &[("done", &s.done.to_string()), ("total", &s.total.to_string())])
+        } else {
+            t("plugin.photos.scan.listing").to_string()
+        })
+    } else {
+        p.naming.then(|| t("plugin.photos.scan.places").to_string())
+    }
+}
+
 /// The scan's progress: a spinner and how far it is.
 fn paint_status(p: &mut Photos, cv: &mut Canvas, r: R) {
     if !cv.visible(r.0, r.1, r.2, r.3) {
         return;
     }
+    let Some(text) = status_words(p) else { return };
     let s = &p.scan;
-    let text = if s.running {
-        if s.total > 0 && s.phase == "reading" {
-            i18n::tf("plugin.photos.scan.progress", &[("done", &s.done.to_string()), ("total", &s.total.to_string())])
-        } else {
-            t("plugin.photos.scan.listing").to_string()
-        }
-    } else if p.naming {
-        t("plugin.photos.scan.places").to_string()
-    } else {
-        return;
-    };
     let muted = theme::current().color("palette.muted");
     feedback::spinner(cv, r.0 + 20.0, r.1 + r.3 / 2.0, 14.0, s.done as f32 * 0.6, muted);
     p.text.draw_fit(cv, &text, r.0 + 36.0, baseline(r, 12.5), 12.5, Weight::Regular, muted, r.2 - 40.0);
@@ -542,6 +560,9 @@ fn paint_status(p: &mut Photos, cv: &mut Canvas, r: R) {
 
 /// Where the scan's progress stands on screen.
 pub fn status_area(p: &Photos) -> R {
+    if let Some(f) = &p.face {
+        return f.loom.say_area();
+    }
     let r = p.lay.status;
     if chips_line(p) { (r.0, r.1 - p.scroll.offset(), r.2, r.3) } else { r }
 }
@@ -560,7 +581,7 @@ fn intersect(r: R, clip: R) -> Option<R> {
 }
 
 /// What can be pressed on the page, where it shows: under a bar there is nothing.
-fn body_hits(p: &Photos, hits: &mut Vec<(R, Hit)>) {
+pub fn body_hits(p: &Photos, hits: &mut Vec<(R, Hit)>) {
     let b = p.lay.body;
     let open = if barred(p) { (b.0, b.1 + top::H, b.2, (b.3 - top::H).max(0.0)) } else { b };
     let dy = b.1 - p.scroll.offset();
@@ -603,7 +624,7 @@ fn body_hits(p: &Photos, hits: &mut Vec<(R, Hit)>) {
     }
 }
 
-fn paint_body(p: &mut Photos, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>, want: &mut Vec<(i64, u32)>) {
+pub fn paint_body(p: &mut Photos, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>, want: &mut Vec<(i64, u32)>) {
     let body = p.lay.body;
     if body.2 < 1.0 || body.3 < 1.0 {
         return;
@@ -623,7 +644,8 @@ fn paint_body(p: &mut Photos, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>, want: &
     p.tags.shift_to(p.lay.tags_y + dy);
     p.scroll.pane(cv, body);
     clipped(cv, body, |cv| {
-        if p.view.is_grid() {
+        if p.on_board {
+        } else if p.view.is_grid() {
             paint_head(p, cv);
         } else {
             head::tone_down(cv, (body.0, dy, body.2, 280.0));
@@ -641,7 +663,8 @@ fn paint_body(p: &mut Photos, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>, want: &
         }
     });
     if p.scroll.scrolls() {
-        p.scroll.paint_bar(cv, (body.0, body.1 + top::H, body.2, (body.3 - top::H).max(0.0)));
+        let over = over(p);
+        p.scroll.paint_bar(cv, (body.0, body.1 + over, body.2, (body.3 - over).max(0.0)));
     }
 }
 
@@ -659,7 +682,7 @@ fn paint_chips(p: &mut Photos, cv: &mut Canvas) {
 }
 
 /// The empty page of a view: icon, title, text, and whether it offers a folder.
-fn empty_state(p: &Photos) -> (&'static str, &'static str, &'static str, Option<&'static str>) {
+pub fn empty_state(p: &Photos) -> (&'static str, &'static str, &'static str, Option<&'static str>) {
     let folder = Some(t("plugin.photos.settings.addFolder"));
     match p.view.kind {
         Kind::Results | Kind::Search => ("ui/search", t("plugin.photos.empty.noMatch"), "", None),
@@ -675,12 +698,12 @@ fn empty_state(p: &Photos) -> (&'static str, &'static str, &'static str, Option<
 }
 
 /// Whether the page has nothing to show.
-fn is_empty(p: &Photos) -> bool {
+pub fn is_empty(p: &Photos) -> bool {
     p.loaded && if p.view.is_grid() { p.rows.is_empty() } else { p.lay.cards.is_empty() }
 }
 
 /// Where the empty page's texts stand on screen.
-fn empty_rect(p: &Photos) -> R {
+pub fn empty_rect(p: &Photos) -> R {
     let body = p.lay.body;
     let w = body.2.min(420.0);
     ((body.0 + (body.2 - w) / 2.0).round(), (body.1 + p.lay.grid_y - p.scroll.offset() + 26.0).round(), w, 0.0)

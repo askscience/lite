@@ -268,5 +268,8 @@
   "plugin.photos.widget.yearsAgo.other": "{n} éve",
   "lite.background.set": "Beállítás háttérként",
   "settings.appearance.background.updated": "A háttérkép frissítve",
-  "lite.photos.filters": "Szűrők"
+  "lite.photos.filters": "Szűrők",
+  "lite.photos.look.vivid": "Élénk",
+  "lite.photos.look.soft": "Lágy",
+  "lite.photos.look.dramatic": "Drámai"
 }

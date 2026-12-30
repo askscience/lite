@@ -180,7 +180,7 @@ impl Editor {
     }
 
     /// The recipe the preview shows: in Crop mode the whole picture (the frame is drawn over it).
-    fn shown_recipe(&self) -> Recipe {
+    pub fn shown_recipe(&self) -> Recipe {
         let mut r = self.recipe.clone();
         if self.mode == Mode::Crop {
             r.crop = Crop::FULL;
@@ -252,7 +252,7 @@ impl Editor {
     }
 
     /// Moves the dragged handle to the pointer at (`x`, `y`).
-    fn drag_crop(&mut self, x: f32, y: f32) -> bool {
+    pub fn drag_crop(&mut self, x: f32, y: f32) -> bool {
         let Some(dr) = self.drag else { return false };
         let d = self.iv.dest();
         if d.2 < 1.0 || d.3 < 1.0 {
@@ -316,7 +316,7 @@ impl Editor {
     }
 }
 
-fn ratio_label(i: usize) -> String {
+pub fn ratio_label(i: usize) -> String {
     match RATIOS[i].0 {
         "free" => t("plugin.image.crop.free").to_string(),
         "original" => t("plugin.image.crop.original").to_string(),
@@ -325,7 +325,7 @@ fn ratio_label(i: usize) -> String {
     }
 }
 
-fn dial_label(i: usize) -> &'static str {
+pub fn dial_label(i: usize) -> &'static str {
     t(match DIAL_ORDER[i] {
         "brightness" => "plugin.image.dial.brightness",
         "contrast" => "plugin.image.dial.contrast",
@@ -338,7 +338,7 @@ fn dial_label(i: usize) -> &'static str {
     })
 }
 
-fn dial_value(i: usize, v: f32) -> String {
+pub fn dial_value(i: usize, v: f32) -> String {
     if DIAL_RANGE[i].2 < 1.0 {
         format!("{v:+.2}")
     } else if DIAL_RANGE[i].0 < 0.0 {
@@ -352,10 +352,13 @@ const TOOLS: [Act; 4] = [Act::RotateLeft, Act::RotateRight, Act::FlipH, Act::Fli
 
 impl Photos {
     /// The recipe changed: a new preview.
-    fn edited(&mut self, cx: &mut Cx<Self>) {
+    pub fn edited(&mut self, cx: &mut Cx<Self>) {
         let Some(e) = &mut self.editor else { return };
         if let Some(th) = &mut self.thumbs {
             e.request_render(th);
+        }
+        if self.face.is_some() {
+            return self.face_edited(cx);
         }
         let (w, h) = (self.w, self.h);
         e.layout(&self.text, w, h);
@@ -541,6 +544,40 @@ impl Photos {
 
 // ---------- painting ----------
 
+/// The crop's frame over the picture, its thirds and its corners.
+pub fn paint_frame(e: &Editor, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
+    let d = e.iv.dest();
+    // On whole pixels: the lines stay one pixel wide and sharp.
+    let snap = |r: R| {
+        let (x, y) = (r.0.round(), r.1.round());
+        (x, y, (r.0 + r.2).round() - x, (r.1 + r.3).round() - y)
+    };
+    let (d, c) = (snap(d), snap(e.crop_rect()));
+    let shade = rgba(0, 0, 0, 0.55);
+    fill_rect(cv, d.0, d.1, d.2, c.1 - d.1, shade);
+    fill_rect(cv, d.0, c.1 + c.3, d.2, d.1 + d.3 - c.1 - c.3, shade);
+    fill_rect(cv, d.0, c.1, c.0 - d.0, c.3, shade);
+    fill_rect(cv, c.0 + c.2, c.1, d.0 + d.2 - c.0 - c.2, c.3, shade);
+    let line = rgba(255, 255, 255, 0.9);
+    for (x, y, ww, hh) in [(c.0, c.1, c.2, 1.0), (c.0, c.1 + c.3 - 1.0, c.2, 1.0), (c.0, c.1, 1.0, c.3), (c.0 + c.2 - 1.0, c.1, 1.0, c.3)] {
+        fill_rect(cv, x, y, ww, hh, line);
+    }
+    // The thirds.
+    let thin = rgba(255, 255, 255, 0.35);
+    for k in 1..3 {
+        let f = k as f32 / 3.0;
+        fill_rect(cv, (c.0 + c.2 * f).round(), c.1, 1.0, c.3, thin);
+        fill_rect(cv, c.0, (c.1 + c.3 * f).round(), c.2, 1.0, thin);
+    }
+    hits.push((c, Hit::EHandle(4)));
+    let corners = [(c.0, c.1), (c.0 + c.2, c.1), (c.0 + c.2, c.1 + c.3), (c.0, c.1 + c.3)];
+    for (k, (x, y)) in corners.iter().enumerate() {
+        let r = (x - 12.0, y - 12.0, 24.0, 24.0);
+        hits.push((r, Hit::EHandle(k as u8)));
+        fill_rrect(cv, x - 6.0, y - 6.0, 12.0, 12.0, 3.0, rgba(255, 255, 255, 1.0));
+    }
+}
+
 pub fn paint(p: &mut Photos, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
     let Some(e) = &p.editor else { return };
     let th = theme::current();
@@ -598,36 +635,7 @@ pub fn paint(p: &mut Photos, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
             }
         }
         if e.mode == Mode::Crop && e.preview.is_some() {
-            let d = e.iv.dest();
-            // On whole pixels: the lines stay one pixel wide and sharp.
-            let snap = |r: R| {
-                let (x, y) = (r.0.round(), r.1.round());
-                (x, y, (r.0 + r.2).round() - x, (r.1 + r.3).round() - y)
-            };
-            let (d, c) = (snap(d), snap(e.crop_rect()));
-            let shade = rgba(0, 0, 0, 0.55);
-            fill_rect(cv, d.0, d.1, d.2, c.1 - d.1, shade);
-            fill_rect(cv, d.0, c.1 + c.3, d.2, d.1 + d.3 - c.1 - c.3, shade);
-            fill_rect(cv, d.0, c.1, c.0 - d.0, c.3, shade);
-            fill_rect(cv, c.0 + c.2, c.1, d.0 + d.2 - c.0 - c.2, c.3, shade);
-            let line = rgba(255, 255, 255, 0.9);
-            for (x, y, ww, hh) in [(c.0, c.1, c.2, 1.0), (c.0, c.1 + c.3 - 1.0, c.2, 1.0), (c.0, c.1, 1.0, c.3), (c.0 + c.2 - 1.0, c.1, 1.0, c.3)] {
-                fill_rect(cv, x, y, ww, hh, line);
-            }
-            // The thirds.
-            let thin = rgba(255, 255, 255, 0.35);
-            for k in 1..3 {
-                let f = k as f32 / 3.0;
-                fill_rect(cv, (c.0 + c.2 * f).round(), c.1, 1.0, c.3, thin);
-                fill_rect(cv, c.0, (c.1 + c.3 * f).round(), c.2, 1.0, thin);
-            }
-            hits.push((c, Hit::EHandle(4)));
-            let corners = [(c.0, c.1), (c.0 + c.2, c.1), (c.0 + c.2, c.1 + c.3), (c.0, c.1 + c.3)];
-            for (k, (x, y)) in corners.iter().enumerate() {
-                let r = (x - 12.0, y - 12.0, 24.0, 24.0);
-                hits.push((r, Hit::EHandle(k as u8)));
-                fill_rrect(cv, x - 6.0, y - 6.0, 12.0, 12.0, 3.0, rgba(255, 255, 255, 1.0));
-            }
+            paint_frame(e, cv, hits);
         }
     } else {
         lite_ui::geom::keep_hits(hits, &p.prev_hits, st);

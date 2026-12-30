@@ -268,5 +268,8 @@
   "plugin.photos.widget.yearsAgo.other": "Hace {n} años",
   "lite.background.set": "Usar como fondo",
   "settings.appearance.background.updated": "Imagen de fondo actualizada",
-  "lite.photos.filters": "Filtros"
+  "lite.photos.filters": "Filtros",
+  "lite.photos.look.vivid": "Vivo",
+  "lite.photos.look.soft": "Suave",
+  "lite.photos.look.dramatic": "Dramático"
 }

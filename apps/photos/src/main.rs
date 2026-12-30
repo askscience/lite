@@ -23,7 +23,9 @@
 //! paints only the rows in view, found by binary search in a layout made
 //! once per listing and width.
 
+mod board;
 mod editor;
+mod face;
 mod indexer;
 mod input;
 mod mcp;
@@ -341,6 +343,8 @@ pub enum Hit {
     ERatio,
     EHandle(u8),
     ECanvas,
+    /// What only the board has.
+    Board(face::Bd),
     Dlg(DHit),
     /// A card that takes the clicks hitting nothing in it.
     Modal,
@@ -544,6 +548,12 @@ pub struct Photos {
     pub editor: Option<editor::Editor>,
     /// A `view <json>` given at start, shown once the window has a size.
     pub pending: Option<Value>,
+    /// The other face, of the experimental session.
+    pub face: Option<face::Face>,
+    /// It is there, also while it is being painted.
+    pub on_board: bool,
+    /// The last number of a picture asked for the editor of the board.
+    pub wanted_base: u64,
     /// Time of the last listing, for `LITE_UI_TRACE`.
     pub list_ms: f32,
 }
@@ -611,6 +621,7 @@ impl Photos {
             .and_then(|s| serde_json::from_str::<Value>(&s).ok())
             .and_then(|v| v["level"].as_str().and_then(Level::parse))
             .unwrap_or(Level::Day);
+        let face = face::Face::wanted();
         Photos {
             id,
             w: 0.0,
@@ -672,6 +683,9 @@ impl Photos {
             viewer: None,
             editor: None,
             pending: None,
+            on_board: face.is_some(),
+            wanted_base: 0,
+            face,
             list_ms: 0.0,
         }
     }
@@ -765,6 +779,7 @@ impl Photos {
         self.grid_key = (u64::MAX, 0);
         self.loaded = true;
         self.last_reload = Instant::now();
+        self.face_loaded();
         self.list_ms = t0.elapsed().as_secs_f32() * 1000.0;
         if std::env::var_os("LITE_UI_TRACE").is_some() {
             eprintln!("{APP}: listed {} items in {:.1} ms", self.rows.len(), self.list_ms);
@@ -811,7 +826,9 @@ impl Photos {
         view::layout(self);
         self.layout_grid();
         self.barred = view::barred(self);
-        cx.set_tint(self.id, view::tint(self));
+        if self.face.is_none() {
+            cx.set_tint(self.id, view::tint(self));
+        }
         cx.mark(self.id);
     }
 
@@ -873,6 +890,7 @@ impl Photos {
             self.search.set("");
         }
         self.view = next;
+        self.face_seen();
         self.fx.reset();
         self.menu = None;
         self.load(false);
@@ -893,7 +911,7 @@ impl Photos {
         }
         // Keep the first visible item at the top.
         let off = self.scroll.offset();
-        let under = self.lay.grid_y - top::H;
+        let under = self.lay.grid_y - view::over(self);
         let first = self.grid.rows.get(model::first_row_at(&self.grid.rows, off - under)).map(|r| r.start);
         self.level = next;
         self.save_settings();
@@ -980,6 +998,7 @@ impl Photos {
         }
         if self.view.kind == Kind::Search {
             self.view.title = q;
+            self.face_seen();
             self.load(false);
             self.relayout(cx);
         } else {
@@ -1548,8 +1567,8 @@ impl Photos {
     pub fn thumbs_ready(&mut self, cx: &mut Cx<Self>) {
         let Some(th) = &mut self.thumbs else { return };
         let made = th.take();
-        let mut grid = false;
-        let mut whole = false;
+        let (mut grid, mut drawn) = (false, false);
+        let (mut whole, mut based) = (false, false);
         for m in made {
             match m {
                 thumbs::Made::Thumb(_) => grid = true,
@@ -1564,6 +1583,7 @@ impl Photos {
                             e.set_base(img);
                             e.request_render(th);
                             whole = true;
+                            based = true;
                         }
                     }
                 }
@@ -1575,10 +1595,14 @@ impl Photos {
                                 e.set_preview(pm);
                             }
                             cx.mark_area(self.id, e.lay.stage);
+                            drawn = true;
                         }
                     }
                 }
             }
+        }
+        if self.face.is_some() && (based || drawn) {
+            self.face_rendered(cx);
         }
         if whole || (grid && (self.viewer.is_some() || self.editor.is_some())) {
             cx.mark(self.id);
@@ -1698,9 +1722,14 @@ fn main() {
     let home = home_dir();
     app::run(APP, |cx: &mut Cx<Photos>| {
         let id = cx.open_window(WindowSpec { app_id: APP, title: t("plugin.photos.title").to_string(), size: (980, 620), min_size: (320, 360) });
-        cx.set_window_controls(id, Some(top::CY));
-        cx.set_tint(id, Some(view::OWN));
         let mut me = Photos::new(id, home.clone(), db, db_path());
+        if me.face.is_none() {
+            cx.set_window_controls(id, Some(top::CY));
+            cx.set_tint(id, Some(view::OWN));
+        } else {
+            // The board has no picture behind it.
+            me.backs = None;
+        }
         me.thumbs = thumbs::Thumbs::start();
         me.indexer = indexer::Indexer::start(me.db_path.clone(), home.clone());
         me.load_albums();
@@ -1925,6 +1954,7 @@ impl App for Photos {
         }
         self.viewer_tick(cx, now);
         self.editor_tick(cx);
+        self.face_tick(cx);
         if let Some((fc, _)) = &mut self.chooser {
             let ev = fc.tick();
             self.chooser_event(cx, ev);
@@ -1933,6 +1963,7 @@ impl App for Photos {
 
     fn animating(&self, _id: Id) -> bool {
         self.fx_running
+            || self.face.as_ref().is_some_and(|f| f.loom.moving())
             || self.tags.animating()
             || self.scroll.running()
             || self.side.running()

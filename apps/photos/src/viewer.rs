@@ -37,9 +37,9 @@ const BAR_H: f32 = lite_ui::top::H;
 const INFO_W: f32 = 300.0;
 const INFO_PAD: f32 = 20.0;
 /// A zoom settles this long before the finer decode is asked for.
-const SETTLE: Duration = Duration::from_millis(250);
+pub const SETTLE: Duration = Duration::from_millis(250);
 /// The finest decode asked for (pixels): about 36 MB of pixmap.
-const MAX_DECODE: f32 = 9_000_000.0;
+pub const MAX_DECODE: f32 = 9_000_000.0;
 
 #[derive(Default, Debug, Clone, Copy)]
 pub struct VLay {
@@ -250,7 +250,7 @@ impl Viewer {
     }
 
     /// The decode box for the stage at the current zoom.
-    fn want_box(&self) -> (u32, u32) {
+    pub fn want_box(&self) -> (u32, u32) {
         let st = self.lay.stage;
         let (sw, sh) = self.iv.source();
         if self.iv.is_fit() {
@@ -317,6 +317,10 @@ impl Photos {
     }
 
     pub fn layout_viewer(&mut self) {
+        if self.face.is_some() {
+            self.face_edits();
+            return crate::view::layout(self);
+        }
         let (w, h) = (self.w, self.h);
         if let Some(v) = &mut self.viewer {
             v.layout(&self.text, w, h);
@@ -327,14 +331,16 @@ impl Photos {
     }
 
     pub fn close_viewer(&mut self, cx: &mut Cx<Self>) {
+        self.face_left();
         let Some(v) = self.viewer.take() else { return };
         if let Some(th) = &mut self.thumbs {
             th.drop_full();
         }
         // Back in the grid, on the photo the viewer ended at.
         if let Some(i) = self.rows.iter().position(|r| r.id == v.id) {
+            let over = crate::view::over(self);
             if let Some(r) = model::row_of_item(&self.grid.rows, i) {
-                let (top, bottom) = (self.lay.grid_y + r.top - lite_ui::top::H, self.lay.grid_y + r.top + r.height);
+                let (top, bottom) = (self.lay.grid_y + r.top - over, self.lay.grid_y + r.top + r.height);
                 let off = self.scroll.offset();
                 if top < off || bottom > off + self.lay.body.3 {
                     self.scroll.jump((top - 60.0).max(0.0));
@@ -344,6 +350,9 @@ impl Photos {
         drop(v);
         crate::trim_heap();
         self.fx.reset();
+        if self.face.is_some() {
+            self.relayout(cx);
+        }
         cx.mark(self.id);
     }
 
@@ -427,10 +436,11 @@ impl Photos {
         if v.settle_at.is_some_and(|t| now >= t) {
             v.settle_at = None;
             self.want_viewer();
+            self.face_finer();
             cx.mark_area(self.id, self.viewer.as_ref().map(|v| v.lay.stage).unwrap_or_default());
             return;
         }
-        if self.editor.is_none() && v.slideshow && v.next_at.is_some_and(|t| now >= t) {
+        if (self.editor.is_none() || self.face.is_some()) && v.slideshow && v.next_at.is_some_and(|t| now >= t) {
             v.next_at = None;
             self.viewer_step(cx, 1);
         }
@@ -445,6 +455,8 @@ impl Photos {
         }
         match a {
             Act::Favorite | Act::Unfavorite => self.set_favorite(cx, vec![id], a == Act::Favorite),
+            Act::Info if self.face.is_some() => self.face_grow(cx, "place"),
+            Act::Edit if self.face.is_some() => self.face_grow(cx, "light"),
             Act::Info => {
                 v.info = !v.info;
                 self.layout_viewer();

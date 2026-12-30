@@ -268,5 +268,8 @@
   "plugin.photos.widget.yearsAgo.other": "Acum {n} ani",
   "lite.background.set": "Setează ca fundal",
   "settings.appearance.background.updated": "Imaginea de fundal a fost actualizată",
-  "lite.photos.filters": "Filtre"
+  "lite.photos.filters": "Filtre",
+  "lite.photos.look.vivid": "Viu",
+  "lite.photos.look.soft": "Delicat",
+  "lite.photos.look.dramatic": "Dramatic"
 }

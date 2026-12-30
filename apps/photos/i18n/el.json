@@ -268,5 +268,8 @@
   "plugin.photos.widget.yearsAgo.other": "Πριν από {n} χρόνια",
   "lite.background.set": "Ορισμός ως φόντο",
   "settings.appearance.background.updated": "Η εικόνα φόντου ενημερώθηκε",
-  "lite.photos.filters": "Φίλτρα"
+  "lite.photos.filters": "Φίλτρα",
+  "lite.photos.look.vivid": "Ζωηρό",
+  "lite.photos.look.soft": "Απαλό",
+  "lite.photos.look.dramatic": "Δραματικό"
 }

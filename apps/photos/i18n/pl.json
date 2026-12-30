@@ -268,5 +268,8 @@
   "plugin.photos.widget.yearsAgo.other": "{n} lata temu",
   "lite.background.set": "Ustaw jako tło",
   "settings.appearance.background.updated": "Zaktualizowano obraz tła",
-  "lite.photos.filters": "Filtry"
+  "lite.photos.filters": "Filtry",
+  "lite.photos.look.vivid": "Żywy",
+  "lite.photos.look.soft": "Miękki",
+  "lite.photos.look.dramatic": "Dramatyczny"
 }

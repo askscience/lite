@@ -268,5 +268,8 @@
   "plugin.photos.widget.yearsAgo.other": "Преди {n} години",
   "lite.background.set": "Задаване като фон",
   "settings.appearance.background.updated": "Фоновото изображение е обновено",
-  "lite.photos.filters": "Филтри"
+  "lite.photos.filters": "Филтри",
+  "lite.photos.look.vivid": "Наситено",
+  "lite.photos.look.soft": "Меко",
+  "lite.photos.look.dramatic": "Драматично"
 }

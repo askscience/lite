@@ -268,5 +268,8 @@
   "plugin.photos.widget.yearsAgo.other": "{n} snin ilu",
   "lite.background.set": "Issettja bħala sfond",
   "settings.appearance.background.updated": "L-immaġni tal-isfond ġiet aġġornata",
-  "lite.photos.filters": "Filtri"
+  "lite.photos.filters": "Filtri",
+  "lite.photos.look.vivid": "Ħaj",
+  "lite.photos.look.soft": "Artab",
+  "lite.photos.look.dramatic": "Drammatiku"
 }

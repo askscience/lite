@@ -268,5 +268,8 @@
   "plugin.photos.widget.yearsAgo.other": "Pirms {n} gadiem",
   "lite.background.set": "Iestatīt kā fonu",
   "settings.appearance.background.updated": "Fona attēls atjaunināts",
-  "lite.photos.filters": "Filtri"
+  "lite.photos.filters": "Filtri",
+  "lite.photos.look.vivid": "Spilgts",
+  "lite.photos.look.soft": "Maigs",
+  "lite.photos.look.dramatic": "Dramatisks"
 }

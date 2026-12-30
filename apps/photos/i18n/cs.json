@@ -268,5 +268,8 @@
   "plugin.photos.widget.yearsAgo.other": "Před {n} lety",
   "lite.background.set": "Nastavit jako pozadí",
   "settings.appearance.background.updated": "Obrázek pozadí aktualizován",
-  "lite.photos.filters": "Filtry"
+  "lite.photos.filters": "Filtry",
+  "lite.photos.look.vivid": "Živý",
+  "lite.photos.look.soft": "Jemný",
+  "lite.photos.look.dramatic": "Dramatický"
 }

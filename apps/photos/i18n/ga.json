@@ -268,5 +268,8 @@
   "plugin.photos.widget.yearsAgo.other": "{n} bliain ó shin",
   "lite.background.set": "Socraigh mar chúlra",
   "settings.appearance.background.updated": "Nuashonraíodh an íomhá chúlra",
-  "lite.photos.filters": "Scagairí"
+  "lite.photos.filters": "Scagairí",
+  "lite.photos.look.vivid": "Beoga",
+  "lite.photos.look.soft": "Bog",
+  "lite.photos.look.dramatic": "Drámata"
 }

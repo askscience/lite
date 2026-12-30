@@ -268,5 +268,8 @@
   "plugin.photos.widget.yearsAgo.other": "{n} р. тому",
   "lite.background.set": "Встановити як фон",
   "settings.appearance.background.updated": "Фонове зображення оновлено",
-  "lite.photos.filters": "Фільтри"
+  "lite.photos.filters": "Фільтри",
+  "lite.photos.look.vivid": "Яскравий",
+  "lite.photos.look.soft": "М’який",
+  "lite.photos.look.dramatic": "Драматичний"
 }

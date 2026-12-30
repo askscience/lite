@@ -268,5 +268,8 @@
   "plugin.photos.widget.yearsAgo.other": "{n} anni fa",
   "lite.background.set": "Imposta come sfondo",
   "settings.appearance.background.updated": "Immagine di sfondo aggiornata",
-  "lite.photos.filters": "Filtri"
+  "lite.photos.filters": "Filtri",
+  "lite.photos.look.vivid": "Vivace",
+  "lite.photos.look.soft": "Morbido",
+  "lite.photos.look.dramatic": "Drammatico"
 }
