@@ -140,7 +140,7 @@ files_check() {
 experimental_check() { # experimental_check <install command...>
     "$@" lite-experimental >"$T/exp.log" 2>&1 || { cat "$T/exp.log" >&2; fail "lite-experimental does not install"; }
     for f in /usr/bin/lite-experimental /usr/bin/lite-thread /usr/bin/lite-phone /etc/lite/sway-config-experimental \
-        /usr/share/wayland-sessions/lite-experimental.desktop /usr/lib/lite/experimental/lite-chat /usr/lib/lite/experimental/lite-clipboard; do
+        /usr/share/wayland-sessions/lite-experimental.desktop /usr/lib/lite/experimental/bin/lite-chat /usr/lib/lite/experimental/bin/lite-mail /usr/lib/lite/experimental/share/lite/i18n/lite-photos/it.json; do
         [ -e "$f" ] || fail "$f not installed"
     done
     ! grep -q lite-thread /etc/lite/sway-config || fail "Lite's own session names the thread"

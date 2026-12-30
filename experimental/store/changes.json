@@ -6,11 +6,13 @@
       "changes": {
         "en": [
           "Capture, Word, Calc, Impress, Photos, Mail and Studio open as boards: the work is the large widget, its tools are small ones around it, and a touch makes a tool grow.",
-          "Every change is a point on the thread: touch the sides of the screen to go back and on."
+          "Every change is a point on the thread: touch the sides of the screen to go back and on.",
+          "Fix: the Chat and the Settings of this session speak your language, they were in English."
         ],
         "it": [
           "Capture, Word, Calc, Impress, Foto, Mail e Studio si aprono a widget: il lavoro è quello grande, gli strumenti sono piccoli intorno, e un tocco ne fa crescere uno.",
-          "Ogni modifica è un punto sul filo: tocca i lati dello schermo per tornare indietro e avanti."
+          "Ogni modifica è un punto sul filo: tocca i lati dello schermo per tornare indietro e avanti.",
+          "Corretto: la Chat e le Impostazioni di questa sessione parlano la tua lingua, erano in inglese."
         ]
       }
     },

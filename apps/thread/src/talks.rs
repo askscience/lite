@@ -99,7 +99,7 @@ fn path() -> PathBuf {
 
 /// The experimental session has some programs of its own, lite-chat and lite-settings.
 pub fn program(name: &str) -> String {
-    let own = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.parent()?.join("lib/lite/experimental").join(name)));
+    let own = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.parent()?.join("lib/lite/experimental/bin").join(name)));
     own.filter(|p| p.is_file()).map_or_else(|| name.into(), |p| p.to_string_lossy().into_owned())
 }
 

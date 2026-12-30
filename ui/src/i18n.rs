@@ -112,8 +112,10 @@ pub fn catalog_dir(app: &str) -> Option<PathBuf> {
         return Some(PathBuf::from(d).join(app));
     }
     let exe = std::env::current_exe().ok()?;
-    let prefix = exe.parent()?.parent()?;
-    Some(prefix.join("share/lite/i18n").join(app))
+    let own = exe.parent()?.parent()?.join("share/lite/i18n").join(app);
+    // A program outside of bin/ (the experimental session's) may use another package's.
+    let shared = ["/usr/share", "/usr/local/share"].map(|d| PathBuf::from(d).join("lite/i18n").join(app));
+    Some(shared.into_iter().find(|d| !own.is_dir() && d.is_dir()).unwrap_or(own))
 }
 
 /// Loads the catalogs of `app`: the active language's file from [`catalog_dir`],

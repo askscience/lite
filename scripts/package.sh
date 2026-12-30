@@ -57,6 +57,8 @@ case " $PACKAGES " in *" lite-session "*) NEED_BG=1 ;; *) NEED_BG=0 ;; esac
 EXPERIMENTAL="lite-thread lite-phone lite-experimental"
 # The applications that open as boards in the experimental session (docs/boards.md): it carries its own.
 BOARDS="lite-capture lite-word lite-mail lite-calc lite-impress lite-photos lite-studio"
+# The one with C++ inside (scripts/static-build.sh).
+BOARDS_CXX=lite-mail
 uses_ui() { case " $EXPERIMENTAL " in *" $1 "*) return 1 ;; esac; grep -Eq '^lite-ui *=' "$ROOT/apps/${1#lite-}/Cargo.toml"; }
 SHARE=0
 [ "$TARGET" = x86_64-unknown-linux-musl ] && SHARE=${LITE_SHARED:-1}
@@ -91,7 +93,7 @@ for p in $PACKAGES; do
 done
 [ "$NEED_BG" = 1 ] && [ "$SHARE" != 1 ] && case "$crates" in *"-p lite-background"*) ;; *) crates="$crates -p lite-background" ;; esac
 # The experimental session has its own Chat, clipboard and Settings, whole programs like the thread.
-case " $PACKAGES " in *" lite-experimental "*) crates="$crates -p lite-chat -p lite-clipboard -p lite-settings"; for b in $BOARDS; do crates="$crates -p $b"; done ;; esac
+case " $PACKAGES " in *" lite-experimental "*) crates="$crates -p lite-chat -p lite-clipboard -p lite-settings"; for b in $BOARDS; do [ "$b" = "$BOARDS_CXX" ] || crates="$crates -p $b"; done ;; esac
 # ... and its own voice, which waits for the assistant's name.
 features=""
 case " $PACKAGES " in *" lite-voice "*|*" lite-experimental "*)
@@ -144,6 +146,7 @@ if [ -n "$crates" ]; then
         cargo build --release --locked --target "$TARGET" $crates $features)
 fi
 BIN="$TARGET_DIR/$TARGET/release"
+case " $PACKAGES " in *" lite-experimental "*) "$ROOT/scripts/static-build.sh" ${CPU:+-c "$CPU"} -o "$BIN" "$BOARDS_CXX" ;; esac
 SHARED="$TARGET_DIR/shared"
 if [ -n "$shared" ] && [ -n "${LITE_SHARED_PREBUILT:-}" ]; then
     # What scripts/shared-build.sh made of these sources before (the check of the branch).
@@ -245,7 +248,17 @@ for p in $PACKAGES; do
             put_text 755 "$S/lite-experimental" "$PREFIX/bin/lite-experimental"
             put_text 644 "$S/sway-config" /etc/lite/sway-config-experimental
             put_text 644 "$S/lite-experimental.desktop" /usr/share/wayland-sessions/lite-experimental.desktop
-            for b in lite-chat lite-clipboard lite-settings lite-voice $BOARDS; do put 755 "$BIN/$b" "$PREFIX/lib/lite/experimental/$b"; done
+            # A prefix of its own: a program finds its translations beside its bin/.
+            for b in lite-chat lite-clipboard lite-settings lite-voice $BOARDS; do
+                put 755 "$BIN/$b" "$PREFIX/lib/lite/experimental/bin/$b"
+                dir="$ROOT/apps/${b#lite-}"
+                for f in "$dir"/i18n/*.json; do
+                    [ -e "$f" ] && [ "${f##*/}" != en.json ] && put 644 "$f" "$PREFIX/lib/lite/experimental/share/lite/i18n/$b/${f##*/}"
+                done
+                for f in "$dir"/licenses/*; do
+                    [ -e "$f" ] && put 644 "$f" "$PREFIX/share/licenses/lite-experimental/${b#lite-}-${f##*/}"
+                done
+            done
             for b in $BOARDS; do crate_licenses "$ROOT/apps/${b#lite-}/Cargo.toml" "LICENSES.${b#lite-}-crates.txt"; done
             crate_licenses "$ROOT/apps/chat/Cargo.toml"
             crate_licenses "$ROOT/apps/settings/Cargo.toml" LICENSES.settings-crates.txt
