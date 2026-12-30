@@ -19,6 +19,8 @@ use crate::{t, Hit, Mail};
 
 pub const ROW_H: f32 = 78.0;
 const AVATAR: f32 = 40.0;
+/// Under this width a row of a board has no picture of the sender.
+const SLIM: f32 = 340.0;
 /// The lines of a row, from its top: their middles.
 const LINES: [f32; 3] = [20.0, 40.0, 59.0];
 
@@ -31,6 +33,14 @@ pub struct ListLay {
 impl Mail {
     pub fn layout_list(&mut self) {
         let a = self.lay.list;
+        if self.board {
+            // The widget has the name and the number.
+            let height = self.rows.len() as f32 * ROW_H;
+            self.lay.list_body = a;
+            self.list_scroll.layout(height, a.3);
+            self.list = ListLay { height, ..ListLay::default() };
+            return;
+        }
         let pad = parts::page_pad(a.2);
         let mut l = ListLay { height: self.rows.len() as f32 * ROW_H, ..ListLay::default() };
         // The folder, or the search.
@@ -65,7 +75,7 @@ impl Mail {
         let b = self.lay.list_body;
         let off = self.list_scroll.offset();
         let first = (off / ROW_H).floor().max(0.0) as usize;
-        let inset = parts::page_pad(b.2) - ROW_PAD;
+        let inset = if self.board { 0.0 } else { parts::page_pad(b.2) - ROW_PAD };
         let mut out = Vec::new();
         for i in first..self.rows.len() {
             let y = b.1 + i as f32 * ROW_H - off;
@@ -111,10 +121,12 @@ impl Mail {
         }
         let th = theme::current();
         let (fg, muted, accent) = (th.color("palette.text"), th.color("palette.muted"), th.accent_ink());
-        if self.lay.stacked || self.open.is_none() {
-            head::still_tone(cv, (l.0, l.1, l.2, 280.0));
+        if !self.board {
+            if self.lay.stacked || self.open.is_none() {
+                head::still_tone(cv, (l.0, l.1, l.2, 280.0));
+            }
+            self.list.title.paint(cv, &mut self.text, 0.0);
         }
-        self.list.title.paint(cv, &mut self.text, 0.0);
         if self.rows.is_empty() {
             let (title, body) = self.empty_texts();
             let icon = if !self.query.is_empty() {
@@ -130,6 +142,7 @@ impl Mail {
         let now = Utc::now();
         let selected = self.selected.clone();
         let threads = self.threads;
+        let faces = !self.board || b.2 >= SLIM;
         let Mail { rows, text, fx, list_scroll, .. } = self;
         clipped(cv, b, |cv| {
             for &(i, r) in &vis {
@@ -144,8 +157,11 @@ impl Mail {
                 let right = r.0 + r.2 - ROW_PAD;
                 let [y1, y2, y3] = LINES.map(|y| r.1 + y);
                 let at = |mid: f32, size: f32| baseline(mid - 10.0, 20.0, size);
-                data::avatar(cv, text, r.0 + ROW_PAD + AVATAR / 2.0, r.1 + r.3 / 2.0, AVATAR, from, &data::initials(from), None);
-                let x = r.0 + ROW_PAD + AVATAR + 14.0;
+                let mut x = r.0 + ROW_PAD;
+                if faces {
+                    data::avatar(cv, text, x + AVATAR / 2.0, r.1 + r.3 / 2.0, AVATAR, from, &data::initials(from), None);
+                    x += AVATAR + 14.0;
+                }
                 // Line 1: the sender (and the conversation's size), the time, the dot.
                 let mut end = right;
                 if unread {

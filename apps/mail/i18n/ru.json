@@ -215,5 +215,12 @@
   "plugin.mail.date.short": "{day} {month}",
   "plugin.mail.date.year": "{day} {month} {year}",
   "plugin.mail.date.full": "{day} {month} {year}, {time}",
-  "mail.back": "Назад"
+  "mail.back": "Назад",
+  "lite.mail.writer": "Кто пишет",
+  "lite.mail.next": "Что дальше",
+  "lite.mail.calendar": "В календарь",
+  "lite.mail.propose": "Предложить ответ",
+  "lite.mail.calendarPrompt": "Прочитай это письмо и через calendar_create внеси в календарь то, о чём в нём договариваются; если даты нет, скажи об этом.",
+  "lite.mail.replyPrompt": "Прочитай это письмо и через mail_reply подготовь короткий ответ на его языке; не отправляй его.",
+  "lite.mail.show": "Показать"
 }

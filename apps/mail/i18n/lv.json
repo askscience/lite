@@ -213,5 +213,12 @@
   "plugin.mail.date.short": "{day}. {month}",
   "plugin.mail.date.year": "{year}. gada {day}. {month}",
   "plugin.mail.date.full": "{year}. gada {day}. {month}, {time}",
-  "mail.back": "Atpakaļ"
+  "mail.back": "Atpakaļ",
+  "lite.mail.writer": "Kas raksta",
+  "lite.mail.next": "Kas tālāk",
+  "lite.mail.calendar": "Kalendārā",
+  "lite.mail.propose": "Ierosini atbildi",
+  "lite.mail.calendarPrompt": "Izlasi šo vēstuli un ar calendar_create ieraksti kalendārā to, kas tajā norunāts; ja datuma nav, pasaki to.",
+  "lite.mail.replyPrompt": "Izlasi šo vēstuli un ar mail_reply sagatavo īsu atbildi tās valodā; nesūti to.",
+  "lite.mail.show": "Rādīt"
 }

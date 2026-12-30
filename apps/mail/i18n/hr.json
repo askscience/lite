@@ -213,5 +213,12 @@
   "plugin.mail.date.short": "{day}. {month}",
   "plugin.mail.date.year": "{day}. {month} {year}.",
   "plugin.mail.date.full": "{day}. {month} {year}. u {time}",
-  "mail.back": "Natrag"
+  "mail.back": "Natrag",
+  "lite.mail.writer": "Tko piše",
+  "lite.mail.next": "Što dalje",
+  "lite.mail.calendar": "U kalendar",
+  "lite.mail.propose": "Predloži odgovor",
+  "lite.mail.calendarPrompt": "Pročitaj ovu poruku i s calendar_create upiši u kalendar ono što dogovara; ako nema datuma, reci to.",
+  "lite.mail.replyPrompt": "Pročitaj ovu poruku i s mail_reply pripremi kratak odgovor na njezinu jeziku; nemoj ga poslati.",
+  "lite.mail.show": "Prikaži"
 }

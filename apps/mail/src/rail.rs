@@ -42,9 +42,11 @@ impl Mail {
     pub fn layout_rail(&mut self) {
         let mut rows = Vec::new();
         let a = self.lay.rail;
-        self.lay.account = (a.0 + SIDE_PAD, parts::SIDE_TOP, (a.2 - 2.0 * SIDE_PAD).max(1.0), ACCOUNT_H);
+        // On a board the widget's name is over it, not the window's top.
+        let from = if self.board { a.1 } else { parts::SIDE_TOP };
+        self.lay.account = (a.0 + SIDE_PAD, from, (a.2 - 2.0 * SIDE_PAD).max(1.0), ACCOUNT_H);
         self.lay.status = (a.0, a.1 + a.3 - STATUS_H, a.2, STATUS_H);
-        let top = parts::SIDE_TOP + ACCOUNT_H + 8.0;
+        let top = from + ACCOUNT_H + 8.0;
         self.lay.folders = (a.0, top, a.2, (self.lay.status.1 - top).max(0.0));
         let mut y = 0.0;
         let has = self.account.is_some();

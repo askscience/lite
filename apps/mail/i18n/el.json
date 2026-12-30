@@ -211,5 +211,12 @@
   "plugin.mail.date.short": "{day} {month}",
   "plugin.mail.date.year": "{day} {month} {year}",
   "plugin.mail.date.full": "{day} {month} {year}, {time}",
-  "mail.back": "Πίσω"
+  "mail.back": "Πίσω",
+  "lite.mail.writer": "Ποιος γράφει",
+  "lite.mail.next": "Και μετά",
+  "lite.mail.calendar": "Στο ημερολόγιο",
+  "lite.mail.propose": "Πρότεινε απάντηση",
+  "lite.mail.calendarPrompt": "Διάβασε αυτό το μήνυμα και βάλε στο ημερολόγιο ό,τι ορίζει, με calendar_create· αν δεν έχει ημερομηνία, πες το.",
+  "lite.mail.replyPrompt": "Διάβασε αυτό το μήνυμα και ετοίμασε με mail_reply μια σύντομη απάντηση στη γλώσσα του· μην τη στείλεις.",
+  "lite.mail.show": "Εμφάνιση"
 }

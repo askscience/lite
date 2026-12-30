@@ -211,5 +211,12 @@
   "plugin.mail.date.short": "{day} {month}",
   "plugin.mail.date.year": "{day} {month} {year}",
   "plugin.mail.date.full": "{day} {month} {year} {time}",
-  "mail.back": "Tillbaka"
+  "mail.back": "Tillbaka",
+  "lite.mail.writer": "Vem skriver",
+  "lite.mail.next": "Vad händer sen",
+  "lite.mail.calendar": "Till kalendern",
+  "lite.mail.propose": "Föreslå ett svar",
+  "lite.mail.calendarPrompt": "Läs det här mejlet och lägg in det som bestäms i kalendern med calendar_create; säg till om det saknar datum.",
+  "lite.mail.replyPrompt": "Läs det här mejlet och förbered ett kort svar på dess språk med mail_reply; skicka det inte.",
+  "lite.mail.show": "Visa"
 }

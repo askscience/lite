@@ -211,5 +211,12 @@
   "plugin.mail.date.short": "{day}. {month}",
   "plugin.mail.date.year": "{day}. {month} {year}",
   "plugin.mail.date.full": "{day}. {month} {year}, {time}",
-  "mail.back": "Tagasi"
+  "mail.back": "Tagasi",
+  "lite.mail.writer": "Kes kirjutab",
+  "lite.mail.next": "Mis edasi",
+  "lite.mail.calendar": "Kalendrisse",
+  "lite.mail.propose": "Paku vastus",
+  "lite.mail.calendarPrompt": "Loe see kiri läbi ja lisa kokkulepitu calendar_create abil kalendrisse; kui kuupäeva pole, ütle seda.",
+  "lite.mail.replyPrompt": "Loe see kiri läbi ja koosta mail_reply abil lühike vastus selle keeles; ära saada seda.",
+  "lite.mail.show": "Näita"
 }

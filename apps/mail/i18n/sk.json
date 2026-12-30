@@ -215,5 +215,12 @@
   "plugin.mail.date.short": "{day}. {month}",
   "plugin.mail.date.year": "{day}. {month} {year}",
   "plugin.mail.date.full": "{day}. {month} {year}, {time}",
-  "mail.back": "Späť"
+  "mail.back": "Späť",
+  "lite.mail.writer": "Kto píše",
+  "lite.mail.next": "Čo ďalej",
+  "lite.mail.calendar": "Do kalendára",
+  "lite.mail.propose": "Navrhnúť odpoveď",
+  "lite.mail.calendarPrompt": "Prečítaj tento e-mail a pomocou calendar_create zapíš do kalendára, čo sa v ňom dohaduje; ak nemá dátum, povedz to.",
+  "lite.mail.replyPrompt": "Prečítaj tento e-mail a pomocou mail_reply priprav krátku odpoveď v jeho jazyku; neposielaj ju.",
+  "lite.mail.show": "Zobraziť"
 }

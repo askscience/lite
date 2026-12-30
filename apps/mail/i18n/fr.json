@@ -213,5 +213,12 @@
   "plugin.mail.date.short": "{day} {month}",
   "plugin.mail.date.year": "{day} {month} {year}",
   "plugin.mail.date.full": "{day} {month} {year}, {time}",
-  "mail.back": "Retour"
+  "mail.back": "Retour",
+  "lite.mail.writer": "Qui écrit",
+  "lite.mail.next": "Et ensuite",
+  "lite.mail.calendar": "Dans l’agenda",
+  "lite.mail.propose": "Proposer une réponse",
+  "lite.mail.calendarPrompt": "Lis ce mail et mets dans l'agenda ce qu'il fixe, avec calendar_create ; s'il n'a pas de date, dis-le.",
+  "lite.mail.replyPrompt": "Lis ce mail et prépare une réponse avec mail_reply, courte et dans sa langue ; ne l'envoie pas.",
+  "lite.mail.show": "Afficher"
 }

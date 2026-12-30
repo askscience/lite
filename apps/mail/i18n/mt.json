@@ -217,5 +217,12 @@
   "plugin.mail.date.short": "{day} {month}",
   "plugin.mail.date.year": "{day} {month} {year}",
   "plugin.mail.date.full": "{day} {month} {year}, {time}",
-  "mail.back": "Lura"
+  "mail.back": "Lura",
+  "lite.mail.writer": "Min qed jikteb",
+  "lite.mail.next": "U wara",
+  "lite.mail.calendar": "Fil-kalendarju",
+  "lite.mail.propose": "Ipproponi risposta",
+  "lite.mail.calendarPrompt": "Aqra din l-email u daħħal fil-kalendarju dak li tiffissa, b'calendar_create; jekk ma fihiex data, għid dan.",
+  "lite.mail.replyPrompt": "Aqra din l-email u ħejji risposta qasira bil-lingwa tagħha b'mail_reply; tibgħathiex.",
+  "lite.mail.show": "Uri"
 }

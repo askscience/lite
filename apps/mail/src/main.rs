@@ -28,6 +28,7 @@ mod accounts;
 mod body;
 mod compose;
 mod contacts;
+mod face;
 mod icons;
 mod images;
 mod list;
@@ -287,6 +288,9 @@ pub struct Mail {
     pub empty: Empty,
     /// A sync the user asked for runs: the Sync button spins.
     pub syncing: Option<Instant>,
+    /// The other face, of the experimental session; `board` also while it is being painted.
+    pub face: Option<Box<face::Face>>,
+    pub board: bool,
 }
 
 pub fn t(key: &'static str) -> &'static str {
@@ -491,6 +495,7 @@ impl Mail {
     }
 
     pub fn select_folder(&mut self, cx: &mut Cx<Self>, folder: &str) {
+        face::leave(self, cx);
         if self.folder != folder || !self.query.is_empty() {
             self.folder = folder.to_string();
             self.clear_search();
@@ -507,6 +512,7 @@ impl Mail {
         if self.account.as_deref() == Some(id) {
             return;
         }
+        face::leave(self, cx);
         self.account = Some(id.to_string());
         self.prefs.account = id.to_string();
         self.save_prefs();
@@ -544,6 +550,7 @@ impl Mail {
     /// compose (LiteAura's `openDraft`).
     pub fn open_message(&mut self, cx: &mut Cx<Self>, folder: &str, id: &str) {
         let Some(acct) = self.account.clone() else { return };
+        face::leave(self, cx);
         if self.roles.is_drafts(folder) {
             let (f, i) = (folder.to_string(), id.to_string());
             self.svc.run(Tag::DraftOpen, async move { api::draft_open(service::db(), USER, Some(&acct), Some(&f), &i).await });
@@ -570,6 +577,7 @@ impl Mail {
         }
         self.panes.show(Pane::Reader);
         self.relayout(cx);
+        face::opened(self, cx);
     }
 
     /// A full message arrived (cache or worker): the reader shows it, and it
@@ -660,6 +668,7 @@ impl Mail {
         if self.selected.as_ref().is_some_and(|s| s.0 == folder && s.1 == id) {
             self.close_message();
         }
+        face::gone(self, folder, id);
     }
 
     fn mark_unread(&mut self, cx: &mut Cx<Self>, folder: &str, id: &str) {
@@ -768,6 +777,7 @@ impl Mail {
         self.close_menus();
         self.fx.reset();
         cx.mark(self.id);
+        face::writes(self, cx);
         true
     }
 
@@ -914,17 +924,19 @@ impl Mail {
     /// Closes the compose; unless sent or discarded, what was typed stays a draft.
     pub fn close_compose(&mut self, cx: &mut Cx<Self>, discard: bool) {
         let Some(c) = &self.compose else { return };
+        let gen = c.gen;
         if discard {
             if let Some(id) = c.origin.draft_id.clone() {
                 self.svc.run(Tag::Quiet, async move { api::draft_delete(service::db(), USER, &id).await });
             }
-        } else if !c.done && c.needs_save(true) {
+        } else if !c.done && c.needs_save(true) && !(self.board && c.unchanged()) {
             self.save_draft(true);
             self.info(t("plugin.mail.toast.draftSaved").to_string());
         }
         self.compose = None;
         self.fx.reset();
         cx.mark(self.id);
+        face::written(self, cx, gen, discard, false);
     }
 
     fn ask_discard(&mut self, cx: &mut Cx<Self>) {
@@ -1235,6 +1247,7 @@ impl Mail {
         self.load_rows(true);
         self.refresh_open();
         self.relayout(cx);
+        face::ready(self, cx);
         notify_widgets();
     }
 
@@ -1270,6 +1283,7 @@ impl Mail {
                 Ok(m) => {
                     self.show_message(m, gen);
                     self.relayout(cx);
+                    face::ready(self, cx);
                 }
                 Err(e) => {
                     if gen == self.open_gen {
@@ -1298,6 +1312,9 @@ impl Mail {
                 Err(e) => self.fail("plugin.mail.toast.draftFailed", &e),
             },
             Tag::DraftSaved(gen) => {
+                if let Ok(d) = &res {
+                    face::saved(self, gen, d["id"].as_str().unwrap_or(""));
+                }
                 if let (Ok(d), Some(c)) = (res, &mut self.compose) {
                     if c.gen == gen && c.origin.draft_id.is_none() {
                         c.origin.draft_id = d["id"].as_str().map(str::to_string);
@@ -1306,13 +1323,14 @@ impl Mail {
             }
             Tag::Sent => match res {
                 Ok(_) => {
-                    self.compose = None;
+                    let gen = self.compose.take().map_or(0, |c| c.gen);
                     self.info(t("plugin.mail.toast.sent").to_string());
                     if let Some(o) = &mut self.open {
                         o.answered = true;
                     }
                     self.fx.reset();
                     cx.mark(self.id);
+                    face::written(self, cx, gen, false, true);
                 }
                 Err(e) => {
                     if let Some(c) = &mut self.compose {
@@ -1498,6 +1516,9 @@ impl Mail {
         if w < 1.0 {
             return;
         }
+        if self.board {
+            return face::place(self);
+        }
         let fill = self.fill();
         self.top.layout(&self.text, w, &fill);
         let mut l = Lay { stacked: self.panes.is_stacked(), ..Lay::default() };
@@ -1527,6 +1548,10 @@ impl Mail {
         self.layout_list();
         self.layout_reader();
         self.barred = self.is_barred();
+        self.layout_setup();
+    }
+
+    fn layout_setup(&mut self) {
         if let Some(f) = &mut self.setup {
             let s = self.lay.setup;
             let fw = (s.2 - 48.0).clamp(240.0, 640.0);
@@ -1537,7 +1562,7 @@ impl Mail {
 
     /// Whether the message that shows is scrolled under the top.
     fn is_barred(&self) -> bool {
-        self.setup.is_none() && self.open.is_some() && self.pane_live(Pane::Reader) && top::scrolled(self.reader_scroll.offset())
+        !self.board && self.setup.is_none() && self.open.is_some() && self.pane_live(Pane::Reader) && top::scrolled(self.reader_scroll.offset())
     }
 
     /// Paints the message again after a scroll, and the top when its bar comes or goes.
@@ -1662,7 +1687,9 @@ impl Mail {
         lite_ui::glass::fill_window(cv, bg);
         let mut hits = std::mem::take(&mut self.hits);
         hits.clear();
-        if self.setup.is_some() {
+        if self.board {
+            face::paint(self, cv, &mut hits);
+        } else if self.setup.is_some() {
             self.paint_setup(cv, &mut hits);
         } else if self.lay.stacked {
             let area = (0.0, 0.0, self.w, self.h);
@@ -1691,11 +1718,13 @@ impl Mail {
             }
             self.paint_pane(cv, &mut hits, Pane::Rail);
         }
-        self.paint_top(cv, &mut hits);
+        if !self.board {
+            self.paint_top(cv, &mut hits);
+        }
         self.modal_from = hits.len();
         self.paint_menus(cv, &mut hits);
         if let Some(c) = &mut self.compose {
-            c.paint(cv, &mut self.text);
+            if self.board { c.paint_offers(cv, &mut self.text) } else { c.paint(cv, &mut self.text) }
         }
         if let Some(m) = &self.manager {
             m.paint(cv, &mut self.text);
@@ -1741,12 +1770,16 @@ impl Mail {
         let fx = &self.fx;
         self.top.paint(cv, &mut self.text, &fill, mini, self.barred, |h| fx.get(h), fx.get(Hit::More));
         if let Some(s) = self.top.field {
-            hits.push((s, Hit::Search));
-            let hint = if s.2 < 90.0 { "" } else { t("plugin.mail.search.placeholder") };
-            let parts = field::search_bar(cv, &mut self.text, s, &self.search, hint, self.fx.get(Hit::Search), self.fx.get(Hit::SearchClear));
-            if let Some(c) = parts.clear {
-                hits.push((c, Hit::SearchClear));
-            }
+            self.paint_search(cv, hits, s);
+        }
+    }
+
+    fn paint_search(&mut self, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>, s: R) {
+        hits.push((s, Hit::Search));
+        let hint = if s.2 < 90.0 { "" } else { t("plugin.mail.search.placeholder") };
+        let parts = field::search_bar(cv, &mut self.text, s, &self.search, hint, self.fx.get(Hit::Search), self.fx.get(Hit::SearchClear));
+        if let Some(c) = parts.clear {
+            hits.push((c, Hit::SearchClear));
         }
     }
 
@@ -1773,7 +1806,9 @@ impl Mail {
         if !cv.visible(s.0, s.1, s.2, s.3) {
             return;
         }
-        lite_ui::head::tone_down(cv, (0.0, 0.0, self.w, 280.0));
+        if !self.board {
+            lite_ui::head::tone_down(cv, (0.0, 0.0, self.w, 280.0));
+        }
         let o = self.setup_origin();
         let verify = !self.accounts.is_empty();
         let th = theme::current();
@@ -1823,6 +1858,9 @@ impl Mail {
         }
         self.search.focused = f == Focus::Search;
         self.focus = f;
+        if self.board {
+            return self.relayout(cx);
+        }
         // The field takes the button's place, or gives it back.
         let fill = self.fill();
         self.top.layout(&self.text, self.w, &fill);
@@ -1863,7 +1901,7 @@ impl Mail {
                 }
             }
             Act::More => {
-                let r = self.rect_of(Hit::Act(Act::More)).unwrap_or((self.w - 40.0, top::H, 32.0, 32.0));
+                let r = face::anchor(self).or_else(|| self.rect_of(Hit::Act(Act::More))).unwrap_or((self.w - 40.0, top::H, 32.0, 32.0));
                 let entries = self.message_menu();
                 self.close_menus();
                 let m = ContextMenu::open(&self.text, entries, r, (self.w, self.h));
@@ -2251,6 +2289,7 @@ impl Mail {
                     self.error(lite_mail_core::attach::too_large().to_string());
                 }
                 self.touch_compose();
+                face::attached(self);
                 if let Some(c) = &mut self.compose {
                     c.layout(&self.text, self.w, self.h);
                 }
@@ -2424,7 +2463,7 @@ impl Mail {
     /// they never draw over it (a narrow window's card covers the header).
     fn sync_controls(&mut self, cx: &mut Cx<Self>) {
         let card = self.compose.is_some() || self.manager.is_some() || self.signature.is_some() || self.confirm.is_some() || self.prompt.is_some() || self.chooser.is_some();
-        cx.set_window_controls(self.id, if card { None } else { Some(top::CY) });
+        cx.set_window_controls(self.id, if card || self.board { None } else { Some(top::CY) });
     }
 
     fn pointer_in(&mut self, cx: &mut Cx<Self>, id: Id, ev: Pointer) {
@@ -2450,7 +2489,10 @@ impl Mail {
             let e = m.pointer(&self.text, ev);
             return self.manager_event(cx, e);
         }
-        if let Some(c) = &mut self.compose {
+        if face::pointer(self, cx, ev) {
+            return;
+        }
+        if let Some(c) = self.compose.as_mut().filter(|c| c.board.is_none() || c.dragging() || inside(c.card(), self.pointer.0, self.pointer.1) || c.ac.is_open()) {
             let e = c.pointer(&self.text, ev, mods.1);
             return self.compose_event(cx, e);
         }
@@ -2589,7 +2631,10 @@ impl Mail {
             let e = m.key(&self.text, k);
             return self.manager_event(cx, e);
         }
-        if let Some(c) = &mut self.compose {
+        if face::key(self, cx, &k) {
+            return;
+        }
+        if let Some(c) = self.compose.as_mut().filter(|c| c.board.is_none() || c.focus.is_some()) {
             let e = c.key(&self.text, k);
             return self.compose_event(cx, e);
         }
@@ -2645,7 +2690,8 @@ impl App for Mail {
         self.w = w as f32;
         self.h = h as f32;
         self.close_menus();
-        self.panes.resize(self.w);
+        // On a board the panes are widgets, never one over the other.
+        self.panes.resize(if self.board { f32::MAX } else { self.w });
         self.layout();
         let (text, w, h) = (&self.text, self.w, self.h);
         if let Some(c) = &mut self.compose {
@@ -2728,6 +2774,7 @@ impl App for Mail {
 
     fn tick(&mut self, cx: &mut Cx<Self>) {
         let now = Instant::now();
+        face::tick(self, cx);
         if self.panes.tick() {
             cx.mark(self.id);
         }
@@ -2789,6 +2836,7 @@ impl App for Mail {
 
     fn animating(&self, _id: Id) -> bool {
         self.panes.running()
+            || self.face.as_ref().is_some_and(|f| f.loom.moving())
             || self.fx_running
             || self.syncing.is_some()
             || self.rail_scroll.running()
@@ -2939,8 +2987,12 @@ fn main() {
     let timing = std::env::var_os("LITE_MAIL_TIMING").is_some();
     app::run(APP, |cx: &mut Cx<Mail>| {
         let id = cx.open_window(WindowSpec { app_id: APP, title: t("plugin.mail.app").to_string(), size: (1040, 640), min_size: (320, 400) });
-        cx.set_window_controls(id, Some(top::CY));
-        cx.set_tint(id, Some(OWN));
+        let face = face::Face::wanted().map(Box::new);
+        let board = face.is_some();
+        cx.set_window_controls(id, if board { None } else { Some(top::CY) });
+        if !board {
+            cx.set_tint(id, Some(OWN));
+        }
         let mut search = TextField::new("");
         search.max_len = 200;
         let threads = prefs.threads;
@@ -3005,6 +3057,8 @@ fn main() {
             open_later: (cmd != "show").then(|| cmd.clone()),
             empty: Empty::default(),
             syncing: None,
+            face,
+            board,
         };
         me.load_accounts();
         me.load_folders();

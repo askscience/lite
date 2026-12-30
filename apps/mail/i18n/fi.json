@@ -211,5 +211,12 @@
   "plugin.mail.date.short": "{day}. {month}",
   "plugin.mail.date.year": "{day}. {month} {year}",
   "plugin.mail.date.full": "{day}. {month} {year} klo {time}",
-  "mail.back": "Takaisin"
+  "mail.back": "Takaisin",
+  "lite.mail.writer": "Kuka kirjoittaa",
+  "lite.mail.next": "Mitä seuraavaksi",
+  "lite.mail.calendar": "Kalenteriin",
+  "lite.mail.propose": "Ehdota vastausta",
+  "lite.mail.calendarPrompt": "Lue tämä viesti ja lisää siinä sovittu kalenteriin calendar_creatella; jos siinä ei ole päivää, sano se.",
+  "lite.mail.replyPrompt": "Lue tämä viesti ja valmistele siihen mail_replylla lyhyt vastaus sen kielellä; älä lähetä sitä.",
+  "lite.mail.show": "Näytä"
 }

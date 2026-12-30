@@ -213,5 +213,12 @@
   "plugin.mail.date.short": "{day} {month}",
   "plugin.mail.date.year": "{day} {month} {year}",
   "plugin.mail.date.full": "{day} {month} {year}, {time}",
-  "mail.back": "Înapoi"
+  "mail.back": "Înapoi",
+  "lite.mail.writer": "Cine scrie",
+  "lite.mail.next": "Ce urmează",
+  "lite.mail.calendar": "În calendar",
+  "lite.mail.propose": "Propune un răspuns",
+  "lite.mail.calendarPrompt": "Citește acest e-mail și pune în calendar ce stabilește, cu calendar_create; dacă nu are dată, spune asta.",
+  "lite.mail.replyPrompt": "Citește acest e-mail și pregătește cu mail_reply un răspuns scurt, în limba lui; nu îl trimite.",
+  "lite.mail.show": "Afișează"
 }

@@ -211,5 +211,12 @@
   "plugin.mail.date.short": "{day} {month}",
   "plugin.mail.date.year": "{day} {month} {year}",
   "plugin.mail.date.full": "{day} {month} {year}, {time}",
-  "mail.back": "Назад"
+  "mail.back": "Назад",
+  "lite.mail.writer": "Кой пише",
+  "lite.mail.next": "А после",
+  "lite.mail.calendar": "В календара",
+  "lite.mail.propose": "Предложи отговор",
+  "lite.mail.calendarPrompt": "Прочети това писмо и с calendar_create впиши в календара уговореното в него; ако няма дата, кажи го.",
+  "lite.mail.replyPrompt": "Прочети това писмо и с mail_reply подготви кратък отговор на неговия език; не го изпращай.",
+  "lite.mail.show": "Показване"
 }

@@ -207,6 +207,8 @@ pub struct Compose {
     from_y: f32,
     fx: Fades<CHit>,
     win: (f32, f32),
+    /// Its place on a board, and whether there is room for the words only.
+    pub board: Option<(R, bool)>,
 }
 
 impl Compose {
@@ -254,6 +256,7 @@ impl Compose {
             from_y: 0.0,
             fx: Fades::default(),
             win: (0.0, 0.0),
+            board: None,
         };
         c.baseline = c.snapshot();
         if c.origin.draft_id.is_some() {
@@ -288,6 +291,32 @@ impl Compose {
             return false;
         }
         flush || snap != self.saved
+    }
+
+    /// As it was saved last.
+    pub fn unchanged(&self) -> bool {
+        self.snapshot() == self.saved
+    }
+
+    /// Nothing is being written: the keys are not for it.
+    pub fn rest(&mut self) {
+        for f in [Field::To, Field::Cc, Field::Bcc, Field::Subject] {
+            if let Some(tf) = self.field_mut(f) {
+                tf.focused = false;
+            }
+        }
+        self.body.focused = false;
+        self.focus = None;
+        self.ac.close();
+    }
+
+    pub fn dragging(&self) -> bool {
+        self.body.dragging()
+    }
+
+    /// The addresses that are offered, over everything.
+    pub fn paint_offers(&self, cv: &mut Canvas, text: &mut Text) {
+        self.ac.paint(cv, text);
     }
 
     pub fn mark_saved(&mut self) {
@@ -378,6 +407,9 @@ impl Compose {
 
     pub fn layout(&mut self, text: &Text, w: f32, h: f32) {
         self.win = (w, h);
+        if let Some((r, small)) = self.board {
+            return self.lay_board(text, r, small);
+        }
         let bw = Modal::body_width(w, true);
         let max_h = (h - 24.0).clamp(0.0, 720.0);
         let (_, py) = Modal::padding(w);
@@ -421,6 +453,77 @@ impl Compose {
         rects.push(((b.0, ay, 36.0, 36.0), CHit::Discard));
         rects.push(((b.0 + 40.0, ay, 36.0, 36.0), CHit::Attach));
         rects.push((self.modal.close, CHit::Close));
+        self.rects = rects;
+        self.place_ac(text);
+    }
+
+    /// The same controls without the card, in `b`; the words and Send only when `small`.
+    fn lay_board(&mut self, text: &Text, b: R, small: bool) {
+        if b.2 <= 0.0 {
+            // Not on the board now: nothing of it to touch.
+            (self.modal.card, self.modal.body, self.modal.close) = Default::default();
+            self.files_r.clear();
+            self.rects.clear();
+            return;
+        }
+        (self.modal.card, self.modal.body, self.modal.close) = (lite_ui::geom::inflate(b, 4.0), b, (0.0, 0.0, 0.0, 0.0));
+        let send_w = Button::new(t("plugin.mail.compose.send"), ButtonKind::Primary).icon(icons::send).width(text);
+        let bottom = b.1 + b.3;
+        let mut rects = Vec::new();
+        self.files_r.clear();
+        if small {
+            // Two rows of buttons beside the words where there is height, one where there is not.
+            let two = b.3 >= 78.0;
+            let side = if two { send_w.max(76.0) } else { send_w + 84.0 };
+            let (right, y) = (b.0 + b.2, if two { b.1 } else { bottom - 36.0 });
+            let body = (b.0, b.1, (b.2 - side - 12.0).max(80.0), b.3);
+            self.body.set_rect(body, text);
+            rects.push((body, CHit::Field(Field::Body)));
+            rects.push(((right - send_w, bottom - 36.0, send_w, 36.0), CHit::Send));
+            let x = if two { right } else { right - send_w - 8.0 };
+            rects.push(((x - 76.0, y, 36.0, 36.0), CHit::Discard));
+            rects.push(((x - 36.0, y, 36.0, 36.0), CHit::Attach));
+            if self.focus.is_some_and(|f| f != Field::Body) {
+                self.set_focus(Field::Body, text);
+            }
+            self.rects = rects;
+            return;
+        }
+        let mut y = b.1;
+        let line = |x: f32, y: f32, w: f32| (x + LABEL_W, y, w - LABEL_W, ROW_H);
+        rects.push((line(b.0, y, b.2), CHit::Field(Field::To)));
+        y += ROW_H + GAP;
+        if b.2 >= 420.0 {
+            let half = (b.2 - 12.0) / 2.0;
+            rects.push((line(b.0, y, half), CHit::Field(Field::Cc)));
+            rects.push((line(b.0 + half + 12.0, y, half), CHit::Field(Field::Bcc)));
+        } else {
+            rects.push((line(b.0, y, b.2), CHit::Field(Field::Cc)));
+            y += ROW_H + GAP;
+            rects.push((line(b.0, y, b.2), CHit::Field(Field::Bcc)));
+        }
+        y += ROW_H + GAP;
+        rects.push(((b.0, y, b.2, ROW_H), CHit::Field(Field::Subject)));
+        y += ROW_H + GAP;
+        let step = (TOOL + 2.0).min(b.2 / FORMATS.len() as f32);
+        for (i, (f, _)) in FORMATS.iter().enumerate() {
+            rects.push(((b.0 + i as f32 * step, y, TOOL, TOOL), CHit::Format(*f)));
+        }
+        y += TOOL + GAP;
+        let files_h = self.files_height(text, b.2);
+        let foot = if files_h > 0.0 { files_h + GAP } else { 0.0 } + 36.0 + GAP;
+        let body = (b.0, y, b.2, (bottom - y - foot).max(48.0));
+        self.body.set_rect(body, text);
+        rects.push((body, CHit::Field(Field::Body)));
+        if !self.files.is_empty() {
+            let widths: Vec<f32> = self.files.iter().map(|f| data::chip_width(text, &file_label(f), true, true).min(b.2)).collect();
+            data::flow(widths, b.0, body.1 + body.3 + GAP, b.2, CHIP_H, 6.0, &mut self.files_r);
+            rects.extend(self.files_r.iter().enumerate().map(|(i, r)| (data::chip_close_rect(*r), CHit::RemoveFile(i as u16))));
+        }
+        let ay = bottom - 36.0;
+        rects.push(((b.0 + b.2 - send_w, ay, send_w, 36.0), CHit::Send));
+        rects.push(((b.0, ay, 36.0, 36.0), CHit::Discard));
+        rects.push(((b.0 + 40.0, ay, 36.0, 36.0), CHit::Attach));
         self.rects = rects;
         self.place_ac(text);
     }
@@ -753,12 +856,16 @@ impl Compose {
     pub fn paint(&mut self, cv: &mut Canvas, text: &mut Text) {
         let th = theme::current();
         let (fg, muted) = (th.color("palette.text"), th.color("palette.muted"));
-        self.modal.paint(cv, text, self.win, &self.title, self.fx.get(CHit::Close));
+        if self.board.is_none() {
+            self.modal.paint(cv, text, self.win, &self.title, self.fx.get(CHit::Close));
+        }
         let b = self.modal.body;
         let fx = &self.fx;
         clipped(cv, self.modal.card, |cv| {
             let from = lite_ui::i18n::tf("plugin.mail.compose.from", &[("email", &self.from)]);
-            text.draw_fit(cv, &from, b.0, self.from_y, 12.5, Weight::Regular, muted, b.2);
+            if self.board.is_none() {
+                text.draw_fit(cv, &from, b.0, self.from_y, 12.5, Weight::Regular, muted, b.2);
+            }
             for (r, h) in &self.rects {
                 match h {
                     CHit::Field(f @ (Field::To | Field::Cc | Field::Bcc)) => {
@@ -767,7 +874,7 @@ impl Compose {
                             Field::Cc => ("plugin.mail.compose.cc", "plugin.mail.compose.ccPlaceholder", &self.cc),
                             _ => ("plugin.mail.compose.bcc", "plugin.mail.compose.bccPlaceholder", &self.bcc),
                         };
-                        text.draw_fit(cv, t(label), b.0, (r.1 + r.3 / 2.0 + 13.0 * 0.36).round(), 13.0, Weight::Medium, fg, LABEL_W - 8.0);
+                        text.draw_fit(cv, t(label), r.0 - LABEL_W, (r.1 + r.3 / 2.0 + 13.0 * 0.36).round(), 13.0, Weight::Medium, fg, LABEL_W - 8.0);
                         tf.paint(cv, text, *r, FIELD_TEXT, t(ph));
                     }
                     CHit::Field(Field::Subject) => self.subject.paint(cv, text, *r, FIELD_TEXT, t("plugin.mail.compose.subject")),
@@ -787,7 +894,9 @@ impl Compose {
                 data::chip(cv, text, *r, &file_label(f), Some(icons::file), false, 0.0, Some(fx.get(CHit::RemoveFile(i as u16))));
             }
         });
-        self.ac.paint(cv, text);
+        if self.board.is_none() {
+            self.ac.paint(cv, text);
+        }
     }
 
     /// The tooltip-free names of the formatting tools (the window menu and tests).

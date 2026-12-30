@@ -315,6 +315,7 @@ impl Open {
 impl Mail {
     pub fn layout_reader(&mut self) {
         let b = self.lay.reader;
+        let board = self.board;
         let actions = self.message_actions();
         let Some(o) = &mut self.open else {
             self.reader_scroll.layout(0.0, b.3);
@@ -327,12 +328,22 @@ impl Mail {
         top.x = b.0;
         let faces = actions.iter().enumerate().map(|(i, a)| if i == 0 { HeadAction::Key(a.1, a.2.to_string()) } else { HeadAction::Round(a.1, a.2.to_string(), a.3) }).collect();
         let title_size = if b.2 < 700.0 { 26.0 } else { 32.0 };
-        top.layout(&self.text, b.2, &Content { kind: Kind::Plain, eyebrow: &eyebrow, title: subject, title_size, sub: &from, actions: faces, min_height: HEAD_H, ..Content::default() });
-        let pad = parts::page_pad(b.2);
-        let col = (b.2 - 2.0 * pad).clamp(120.0, MAX_COL).floor();
+        // On a board the subject, the sender and what can be done are widgets.
+        let pad = if board {
+            top.h = 0.0;
+            0.0
+        } else {
+            top.layout(&self.text, b.2, &Content { kind: Kind::Plain, eyebrow: &eyebrow, title: subject, title_size, sub: &from, actions: faces, min_height: HEAD_H, ..Content::default() });
+            parts::page_pad(b.2)
+        };
+        // The scroll bar stands beside the paper, which is white like it.
+        let bar = if board { 9.0 } else { 0.0 };
+        let col = (b.2 - 2.0 * pad - bar).clamp(120.0, MAX_COL).floor();
         let mut y = top.h + 4.0;
         let mut h = Head { x: pad, col, details_y: y, acts: actions.iter().map(|a| Hit::Act(a.0)).collect(), top, ..Head::default() };
-        y += o.details.len() as f32 * theme::line(parts::PAIR_ROW) + 10.0;
+        if !board {
+            y += o.details.len() as f32 * theme::line(parts::PAIR_ROW) + 10.0;
+        }
         if o.blocked() > 0 && !o.remote {
             let msg = self.text.width(t("plugin.mail.reader.remoteBlocked"), 12.5, Weight::Regular);
             let show = Button::new(t("plugin.mail.reader.loadRemote"), ButtonKind::Secondary).size(12.5).width(&self.text);
@@ -368,7 +379,7 @@ impl Mail {
         };
         y += body_h + 20.0;
         h.atts_y = y;
-        if !o.attachments.is_empty() {
+        if !board && !o.attachments.is_empty() {
             y += o.attachments.len() as f32 * (ATT_H + GAP) + 14.0;
         }
         h.thread_y = y;
@@ -491,7 +502,7 @@ impl Mail {
                 }
                 banner = Some((r, s, tr));
             }
-            for k in 0..o.attachments.len() {
+            for k in 0..if self.board { 0 } else { o.attachments.len() } {
                 let r = (ox, oy + o.head.atts_y + k as f32 * (ATT_H + GAP), o.head.col, ATT_H);
                 let (op, sv) = self.att_buttons(r);
                 for (rr, h) in [(op, Hit::Attachment(k as u16, true)), (sv, Hit::Attachment(k as u16, false))] {
@@ -517,6 +528,7 @@ impl Mail {
         let th = theme::current();
         let (fg, muted) = (th.color("palette.text"), th.color("palette.muted"));
         let remote = self.open.as_ref().is_some_and(|o| o.remote);
+        let board = self.board;
         let Mail { open, text, images, fx, empty, reader_scroll, .. } = self;
         let Some(o) = open else {
             clipped(cv, b, |cv| {
@@ -527,9 +539,11 @@ impl Mail {
         let h = &o.head;
         let (ox, oy) = (b.0 + h.x, b.1 - off);
         clipped(cv, b, |cv| {
-            h.top.paint(cv, text, b.1 - off, None, |i| h.acts.get(i).map_or(0.0, |a| fx.get(*a)));
-            let pairs: Vec<(&str, &str)> = o.details.iter().map(|(k, v)| (t(k), v.as_str())).collect();
-            parts::pairs(cv, text, ox, oy + h.details_y, h.col, parts::PAIR_ROW, &pairs);
+            if !board {
+                h.top.paint(cv, text, b.1 - off, None, |i| h.acts.get(i).map_or(0.0, |a| fx.get(*a)));
+                let pairs: Vec<(&str, &str)> = o.details.iter().map(|(k, v)| (t(k), v.as_str())).collect();
+                parts::pairs(cv, text, ox, oy + h.details_y, h.col, parts::PAIR_ROW, &pairs);
+            }
             if let Some((r, s, tr)) = banner {
                 parts::tile(cv, r);
                 let two = r.3 > BANNER_H;

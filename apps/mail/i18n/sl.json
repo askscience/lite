@@ -215,5 +215,12 @@
   "plugin.mail.date.short": "{day}. {month}",
   "plugin.mail.date.year": "{day}. {month} {year}",
   "plugin.mail.date.full": "{day}. {month} {year}, {time}",
-  "mail.back": "Nazaj"
+  "mail.back": "Nazaj",
+  "lite.mail.writer": "Kdo piše",
+  "lite.mail.next": "Kaj zdaj",
+  "lite.mail.calendar": "V koledar",
+  "lite.mail.propose": "Predlagaj odgovor",
+  "lite.mail.calendarPrompt": "Preberi to sporočilo in s calendar_create vpiši v koledar, kar določa; če nima datuma, to povej.",
+  "lite.mail.replyPrompt": "Preberi to sporočilo in z mail_reply pripravi kratek odgovor v njegovem jeziku; ne pošlji ga.",
+  "lite.mail.show": "Pokaži"
 }

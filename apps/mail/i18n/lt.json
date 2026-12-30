@@ -215,5 +215,12 @@
   "plugin.mail.date.short": "{month} {day} d.",
   "plugin.mail.date.year": "{year} m. {month} {day} d.",
   "plugin.mail.date.full": "{year} m. {month} {day} d. {time}",
-  "mail.back": "Atgal"
+  "mail.back": "Atgal",
+  "lite.mail.writer": "Kas rašo",
+  "lite.mail.next": "Kas toliau",
+  "lite.mail.calendar": "Į kalendorių",
+  "lite.mail.propose": "Pasiūlyti atsakymą",
+  "lite.mail.calendarPrompt": "Perskaityk šį laišką ir su calendar_create įrašyk į kalendorių tai, kas jame sutarta; jei datos nėra, pasakyk.",
+  "lite.mail.replyPrompt": "Perskaityk šį laišką ir su mail_reply parenk trumpą atsakymą jo kalba; nesiųsk jo.",
+  "lite.mail.show": "Rodyti"
 }

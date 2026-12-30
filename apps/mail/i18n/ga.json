@@ -217,5 +217,12 @@
   "plugin.mail.date.short": "{day} {month}",
   "plugin.mail.date.year": "{day} {month} {year}",
   "plugin.mail.date.full": "{day} {month} {year}, {time}",
-  "mail.back": "Ar ais"
+  "mail.back": "Ar ais",
+  "lite.mail.writer": "Cé a scríobhann",
+  "lite.mail.next": "Cad eile",
+  "lite.mail.calendar": "Sa fhéilire",
+  "lite.mail.propose": "Mol freagra",
+  "lite.mail.calendarPrompt": "Léigh an ríomhphost seo agus cuir a bhfuil socraithe ann san fhéilire le calendar_create; mura bhfuil dáta ann, abair é.",
+  "lite.mail.replyPrompt": "Léigh an ríomhphost seo agus ullmhaigh freagra gearr air le mail_reply, ina theanga féin; ná seol é.",
+  "lite.mail.show": "Taispeáin"
 }
