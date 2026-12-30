@@ -12,6 +12,7 @@ pub mod ask;
 pub mod board;
 pub mod files;
 pub mod group;
+pub mod lay;
 pub mod level;
 pub mod moment;
 pub mod place;

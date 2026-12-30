@@ -1,6 +1,24 @@
 {
   "releases": [
     {
+      "version": "0.1.1",
+      "date": "2026-12-30",
+      "changes": {
+        "en": [
+          "A first screen: the hour made of dots on dark water, then what matters now as a scene of light, with a sentence under it.",
+          "The clumps of the line are the parts of your day. Under the pointer each shows its scene; a click makes it big, another opens it.",
+          "Ask from the first screen: the line follows your voice, gathers while the assistant thinks and takes the shape of the answer.",
+          "Volume, brightness, headphones, USB disks and recordings are shown by the line itself."
+        ],
+        "it": [
+          "Una prima schermata: l'ora fatta di punti sull'acqua scura, poi quello che conta adesso come una scena di luce, con una frase sotto.",
+          "I grumi della linea sono le parti della tua giornata. Sotto il puntatore ognuno mostra la sua scena; un clic la ingrandisce, un altro la apre.",
+          "Chiedi dalla prima schermata: la linea segue la tua voce, si raccoglie mentre l'assistente pensa e prende la forma della risposta.",
+          "Volume, luminosità, cuffie, dischi USB e registrazioni li mostra la linea stessa."
+        ]
+      }
+    },
+    {
       "version": "0.1.0",
       "date": "2026-12-30",
       "changes": {

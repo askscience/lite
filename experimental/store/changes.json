@@ -1,6 +1,20 @@
 {
   "releases": [
     {
+      "version": "0.1.1",
+      "date": "2026-12-30",
+      "changes": {
+        "en": [
+          "The session opens on the thread's new first screen, drawn with light.",
+          "Ctrl + Print starts a recording after three, two, one, and stops it."
+        ],
+        "it": [
+          "La sessione si apre sulla nuova prima schermata del filo, disegnata con la luce.",
+          "Ctrl + Stamp avvia una registrazione dopo tre, due, uno, e la ferma."
+        ]
+      }
+    },
+    {
       "version": "0.1.0",
       "date": "2026-12-30",
       "changes": {

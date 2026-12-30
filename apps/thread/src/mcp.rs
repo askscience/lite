@@ -29,6 +29,18 @@ pub fn note(board: &Board) -> String {
     format!("On the screen now:\n{}\nIf the request changes it, call board_show with the whole board as it becomes, keeping word for word what stays the same.", board.json())
 }
 
+/// With a question from the first screen: a fact becomes light there.
+pub fn first_screen(now: &str) -> String {
+    format!(
+        "The user asks from the first screen, which shows an answer as light: one picture of dots, a figure, a title, a line. Unless you call board_show, \
+call light_show once right before your reply (no use_app before it), in the user's language: \"scene\", the nearest of: {}; \"number\", the one figure that answers, 6 characters at most \
+(\"9:35\", \"13°\", \"3/8\"), or \"\"; \"title\", the answer in 40 characters at most; \"line\", in 90 at most, what else matters; \"found\": false when you looked for it and it is not there. \
+Then reply with the same in one or two plain sentences.\n\
+On that screen now (use it when it is enough, without asking the user what it says):\n{now}",
+        crate::signs::SCENES.join(", ")
+    )
+}
+
 fn how() -> String {
     format!("board_show takes \"title\" (three to six words for the whole; what there is to say goes in your answer), \"point\" (one to three words that name this step) and \"show\": 4 to 7 widgets ({MOST} at most), the most important first, each {{\"<kind>\": <data>, \"title\": \"<two to four words>\"}}, everything in the user's language. The kinds:\n{FORMAT}")
 }
@@ -36,7 +48,7 @@ fn how() -> String {
 /// Serves until stdin closes; the process exit code.
 pub fn run() -> i32 {
     let info = ServerInfo::new(NAME, env!("CARGO_PKG_VERSION")).title("Screen");
-    match lite_mcp::serve_stdio(&info, &format!("A board is what the user sees instead of a window. Lite draws it: say what to show, never how.\n{}", how()), vec![show(), web()]) {
+    match lite_mcp::serve_stdio(&info, &format!("A board is what the user sees instead of a window. Lite draws it: say what to show, never how.\n{}", how()), vec![show(), light(), web()]) {
         Ok(()) => 0,
         Err(e) => {
             eprintln!("{NAME}: mcp: {e}");
@@ -72,6 +84,34 @@ fn show() -> Tool {
     }))
 }
 
+fn light() -> Tool {
+    Tool::new("light_show", |a| {
+        let s = |k: &str, most: usize| a.param_str(k).unwrap_or_default().trim().chars().take(most).collect::<String>();
+        let title = s("title", 80);
+        if title.is_empty() {
+            return Err(ToolError::new("title required"));
+        }
+        let msg = json!({ "scene": s("scene", 20), "number": s("number", 7), "title": title, "line": s("line", 180), "found": a.get("found").and_then(Value::as_bool) != Some(false) });
+        if !lite_core::bus::send(NAME, &format!("light {msg}")) {
+            return Err(ToolError::new("The first screen is not there: answer in words."));
+        }
+        Ok(json!({ "shown": true }))
+    })
+    .title("Show an answer as light")
+    .description("Shows a short answer on the first screen: a scene of dots, a figure, a title and a line. Only for questions asked from there.")
+    .schema(json!({
+        "type": "object",
+        "properties": {
+            "scene": { "type": "string", "enum": crate::signs::SCENES },
+            "number": { "type": "string" },
+            "title": { "type": "string" },
+            "line": { "type": "string" },
+            "found": { "type": "boolean" }
+        },
+        "required": ["scene", "title"]
+    }))
+}
+
 fn web() -> Tool {
     Tool::new("web_search", |a| {
         let query = a.param_str("query").map(|q| q.trim().chars().take(300).collect::<String>()).filter(|q| !q.is_empty()).ok_or_else(|| ToolError::new("query required"))?;
@@ -93,5 +133,7 @@ mod tests {
         let b = Board::parse(r#"{"title": "Three days", "show": [{"note": "a"}]}"#).unwrap();
         assert!(rules().contains("\"weather\"") && rules().len() < 3500, "{}", rules().len());
         assert!(note(&b).contains("Three days"));
+        let first = first_screen("Rain | 11°");
+        assert!(first.contains("rain, moon") && first.ends_with("11°") && first.len() < 1100, "{}", first.len());
     }
 }

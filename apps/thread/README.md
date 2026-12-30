@@ -12,8 +12,13 @@ it is used; this page is about the program.
 | `core/` | the moments: reading the apps' own files (`sources.rs`), groups, days and months, places for later, requests, the thread's own small database |
 | `src/data.rs` | a worker thread that asks `core` and keeps the index of files |
 | `src/talks.rs` | the assistant's chats: a client of lite-chat's private socket (`apps/chat/src/far.rs`), one more screen of it like the phone |
+| `core/src/lay.rs` | the first screen: which things stand on the line, and where |
+| `src/day.rs` | the four parts of the day and what is in them, from the apps' data |
+| `src/light.rs` | the first screen: opening, clumps, sentence, writing, answers, signals |
+| `src/signs.rs` | what becomes a signal: sound and light keys, headphones, USB disks |
+| `../../ui/src/scene.rs` | the scenes of light, in lite-ui: for a point and a time, how much light |
 | `core/src/board.rs` | a screen of widgets: the short JSON it is made of, the grid, the points and strands |
-| `src/mcp.rs` | `lite-thread --mcp`: the tool `board_show`, with which the assistant builds a screen |
+| `src/mcp.rs` | `lite-thread --mcp`: `board_show`, with which the assistant builds a screen, and `light_show`, with which it shows an answer on the first one |
 | `src/search.rs` | `web_search`, from LiteAura: DuckDuckGo, or Brave Search with the user's key |
 | `src/stage.rs` | the screen: widgets, thread below, sides, corners, keys |
 | `src/cards.rs` | the drawing of each kind of widget, in the three looks |
@@ -27,7 +32,8 @@ it is used; this page is about the program.
 
 Messages (`lite-thread MESSAGE`): `show`, `hide`, `toggle`, `search WORDS`, `go`, `step N`,
 `ask` (write to the assistant), `chats`, `chat ID`, `listen`, `board` (the last screen), `board JSON`,
-`look color|dark|light`, `far`, `near`, `wake` (read again whether to wait for the name), `home` (this network is home; `home off`).
+`look color|dark|light`, `far`, `near`, `light JSON` (a scene on the first screen), `key volume up` (a key of the keyboard: `volume up\|down\|mute`, `brightness up\|down`, `record`),
+`capture JSON` (a recording began or ended, from lite-capture), `wake` (read again whether to wait for the name), `home` (this network is home; `home off`).
 
 lite-chat runs with `LITE_CHAT_ON=lite-thread` in this session: it keeps its engine and opens
 no window, and what would show one (Super+C, a notification) comes here as a message.

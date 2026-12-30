@@ -258,6 +258,11 @@ impl Stage {
         self.freshen(|_| true);
     }
 
+    /// When the timer that runs on a board is over.
+    pub fn timer_ends(&self, now: i64) -> Option<i64> {
+        self.timer.filter(|t| t.since.is_some()).map(|t| now + t.left() as i64)
+    }
+
     /// There is a thread of boards to go back to.
     pub fn any(&self) -> bool {
         !self.points.is_empty()

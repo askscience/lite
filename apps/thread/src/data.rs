@@ -29,6 +29,8 @@ pub enum Job {
     Chats(u64),
     /// The things an answer speaks of.
     Named(u64, String),
+    /// All that the first screen shows.
+    Day(bool),
     /// The thread of boards a point is on (0: the last one), and whether to go there.
     Points(i64, bool),
 }
@@ -36,6 +38,7 @@ pub enum Job {
 pub enum News {
     View { ask: u64, rows: Vec<Moment>, later: Vec<Later>, pocket: Vec<Moment>, subjects: Vec<Subject>, home: Option<String> },
     Found { ask: u64, rows: Vec<Moment> },
+    Day(Box<crate::day::Raw>),
     /// Files came or went.
     Files,
     Named { ask: u64, rows: Vec<Moment> },
@@ -97,6 +100,7 @@ fn work(sources: &Sources, own: &std::path::Path, todo: &Receiver<Job>, tell: &S
             Job::View(..) => wait.iter().any(|j| matches!(j, Job::View(..))),
             Job::Find(..) => wait.iter().any(|j| matches!(j, Job::Find(..))),
             Job::Chats(_) => wait.iter().any(|j| matches!(j, Job::Chats(_))),
+            Job::Day(_) => wait.iter().any(|j| matches!(j, Job::Day(_))),
             Job::Index => wait.iter().any(|j| matches!(j, Job::Index)),
             _ => false,
         };
@@ -131,6 +135,15 @@ fn work(sources: &Sources, own: &std::path::Path, todo: &Receiver<Job>, tell: &S
                 let hidden = store.as_ref().and_then(|s| s.hidden().ok()).unwrap_or_default();
                 Some(News::Found { ask, rows: apply(sources.all_chats(), &hidden, &[], now, false) })
             }
+            Job::Day(home) => {
+                let from = bounds(day_of(now - 86_400)).0;
+                let hidden = store.as_ref().and_then(|s| s.hidden().ok()).unwrap_or_default();
+                let later = store.as_ref().and_then(|s| s.later().ok()).unwrap_or_default();
+                let rows = apply(between(sources, store.as_ref(), from, from + 16 * 86_400, now), &hidden, &later, now, home);
+                let raw = crate::day::Raw::read(sources, rows, now);
+                forecast(raw.weather.as_ref());
+                Some(News::Day(Box::new(raw)))
+            }
             Job::Points(at, go) => Some(News::Points { points: store.as_ref().and_then(|s| s.points(at).ok()).unwrap_or_default(), at, go, look: store.as_ref().and_then(|s| s.get("board-look")).unwrap_or_default() }),
             Job::Named(ask, text) => {
                 const DAYS: i64 = 60 * 86_400;
@@ -145,6 +158,24 @@ fn work(sources: &Sources, own: &std::path::Path, todo: &Receiver<Job>, tell: &S
             let _ = ring.write(&[1]);
         }
     }
+}
+
+/// A fresh forecast when the one there is old; not again and again without a network.
+fn forecast(w: Option<&lite_sys::weather::Weather>) {
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+    static TRIED: Mutex<Option<Instant>> = Mutex::new(None);
+    let Ok(mut tried) = TRIED.lock() else { return };
+    if !lite_sys::weather::stale(w) || tried.is_some_and(|t| t.elapsed() < Duration::from_secs(600)) {
+        return;
+    }
+    *tried = Some(Instant::now());
+    let _ = std::thread::Builder::new().name("forecast".into()).spawn(|| match lite_sys::weather::fetch() {
+        Ok(_) => {
+            lite_core::bus::send(crate::NAME, "look");
+        }
+        Err(e) => eprintln!("lite-thread: weather: {e}"),
+    });
 }
 
 /// The threads of boards, each as one thing at the time of its last point.

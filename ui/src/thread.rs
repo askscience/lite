@@ -658,6 +658,10 @@ impl Thread {
 
     /// Goes on by `dt` seconds. `Some(area)` when that has to be painted.
     pub fn tick(&mut self, dt: f32) -> Option<R> {
+        if self.size.1 < 1.0 {
+            // Its window has no size yet.
+            return None;
+        }
         let dt = dt.min(0.1);
         let (w, h) = self.size;
         if !self.moving() {
@@ -1329,7 +1333,7 @@ fn lay(cv: &mut Canvas, pm: &Pixmap, at: (i32, i32), h: i32, from: i32, cut: (i3
 }
 
 /// One dot, straight on the pixels: there are hundreds in a frame.
-pub(crate) fn dot(cv: &mut Canvas, x: f32, y: f32, r: f32, color: Color, alpha: f32) {
+pub fn dot(cv: &mut Canvas, x: f32, y: f32, r: f32, color: Color, alpha: f32) {
     let s = cv.scale();
     let (ox, oy) = cv.origin();
     let (rw, rh) = (cv.raw_width() as i32, cv.raw_height() as i32);
@@ -1539,6 +1543,13 @@ mod tests {
         t.set(rows(&[("now", Side::Now)]), None, None);
         settle(&mut t);
         assert!((t.card_area("now").unwrap().1 + 57.0 - t.eye).abs() < 1.0);
+    }
+
+    #[test]
+    fn a_thread_without_a_size_waits() {
+        let mut t = Thread::new();
+        t.talking = true;
+        assert!(t.tick(0.016).is_none());
     }
 
     #[test]

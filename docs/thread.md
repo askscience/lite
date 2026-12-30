@@ -20,7 +20,20 @@ Removing it takes the session away and leaves everything else as it was.
 ## What it does
 
 - **Come and go.** Bring the mouse to the left edge, tap Super, or swipe right with three
-  fingers. Click a window or press Escape and it goes. With no window open it is the home.
+  fingers. Click a window or press Escape and it goes. With no window open it comes over the first screen.
+- **The first screen.** With no window open the screen is dark water with one line of dots on
+  it. The hour stands on the line for a moment, made of dots, and is mirrored below; then the
+  dots become what matters now, with a sentence under it: rain on its way, a train, a call,
+  things to do, mail, a film left halfway. Each is a small scene made only of light. Only what
+  happens now moves; the rest is still.
+  - The clumps of the line are the parts of the day and what is in them. Under the pointer a
+    clump shows its scene and its name; a click makes it big, another opens it.
+  - Write or speak and the assistant answers there: the line follows the voice, gathers while
+    it thinks, and takes the shape of the answer. What is found on the computer comes first.
+  - Volume, brightness, headphones, a USB disk, a notification: the line says it for a moment
+    and goes back. A recording started with Ctrl + Print counts three, two, one, and its clump
+    stays red until it stops.
+  - The left edge or Super bring the day's thread over it. Any window covers it.
 - **Now, before, later.** The wheel goes from one thing to the next, and the window behind
   follows. Enter or a click opens the thing in its app. A day has no fixed hours: what is
   past is there because it happened, and only what has a time stands in the future.
@@ -91,7 +104,8 @@ and the weather its service for the town, as Traveler and the weather widget do.
 assistant searches the web, its words go to DuckDuckGo, or to Brave Search with your key.
 Searches on the thread stay on the computer. A question you send goes to the assistant
 chosen in Settings, exactly as from Lite's Chat ([chat.md](chat.md)): the chats, the
-permissions and the tools are the same. With no assistant chosen, nothing is asked.
+permissions and the tools are the same. From the first screen it can also read what is
+written there, so that "will it rain?" needs no town. With no assistant chosen, nothing is asked.
 
 ## Keys
 
@@ -103,6 +117,7 @@ permissions and the tools are the same. With no assistant chosen, nothing is ask
 | Enter | open what is selected; send, when a chat or the question is |
 | Ctrl + Enter | ask the assistant, whatever else is selected |
 | Ctrl + C, Ctrl + V | copy the answer in focus, paste |
+| Ctrl + Print | record the screen; again to stop |
 | Super + C | write to the assistant |
 | Left, Right | on a screen of the assistant: one point back or on |
 | Escape | one step back, then away |

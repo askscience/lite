@@ -21,6 +21,17 @@ pub struct Sources {
     pub data: PathBuf,
 }
 
+/// A film that was not seen to its end.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Film {
+    pub id: String,
+    pub title: String,
+    pub at: i64,
+    /// Seconds.
+    pub seen: i64,
+    pub long: i64,
+}
+
 /// Which moments are wanted.
 #[derive(Clone, Copy)]
 enum Ask<'a> {
@@ -130,6 +141,45 @@ impl Sources {
             m.when = if m.at > now { When::Next } else if m.end > now { When::Now } else { m.when };
         }
         v.sort_by(|a, b| a.at.cmp(&b.at).then_with(|| a.id.cmp(&b.id)));
+        v
+    }
+
+    // What only the first screen asks for.
+
+    /// The film left half way last, when that was in these two weeks.
+    pub fn film(&self, now: i64) -> Option<Film> {
+        let rows = self.db("videos")?.query("SELECT id, title, position_ms, duration_ms, last_played FROM videos_items WHERE watched = 0 AND position_ms > 60000 AND duration_ms > position_ms ORDER BY last_played DESC LIMIT 1", &[]).ok()?;
+        let r = rows.first()?;
+        let at = time(&r[4]);
+        (now - at < 14 * 86_400).then(|| Film { id: text(&r[0]), title: text(&r[1]), at, seen: int(&r[2]) / 1000, long: int(&r[3]) / 1000 })
+    }
+
+    /// The next alarm and its name.
+    pub fn alarm(&self, now: i64) -> Option<(i64, String)> {
+        let rows = self.db("clock")?.query("SELECT COALESCE(snoozed_until, next_at), label FROM clock_alarms WHERE enabled = 1 AND next_at IS NOT NULL ORDER BY 1 LIMIT 4", &[]).ok()?;
+        rows.iter().map(|r| (time(&r[0]), text(&r[1]))).find(|a| a.0 > now)
+    }
+
+    /// The timer that ends first: when, how long it is, its name.
+    pub fn timer(&self, now: i64) -> Option<(i64, i64, String)> {
+        let rows = self.db("clock")?.query("SELECT ends_at, duration_ms, label FROM clock_timers WHERE state = 'running' ORDER BY ends_at LIMIT 4", &[]).ok()?;
+        rows.iter().map(|r| (time(&r[0]), int(&r[1]) / 1000, text(&r[2]))).find(|t| t.0 > now)
+    }
+
+    /// All that a note says.
+    pub fn note(&self, id: &str) -> Option<String> {
+        let rows = self.db("notes")?.query("SELECT body FROM notes WHERE id = ?1", &[Value::text(id)]).ok()?;
+        rows.first().map(|r| text(&r[0]))
+    }
+
+    /// The hours that each day of a week has in Calendar, from its Monday.
+    pub fn week(&self, monday: NaiveDate, now: i64) -> [f32; 7] {
+        let mut v = [0.0; 7];
+        for (i, h) in v.iter_mut().enumerate() {
+            let (a, b) = bounds(monday + Duration::days(i as i64));
+            let all = self.calendar(Ask::Span(a, b), now).unwrap_or_default();
+            *h = all.iter().filter(|m| !m.all_day && m.at < b && m.end > a).map(|m| (m.end.min(b) - m.at.max(a)) as f32 / 3600.0).sum();
+        }
         v
     }
 

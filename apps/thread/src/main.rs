@@ -20,8 +20,10 @@
 
 mod cards;
 mod data;
+mod day;
 mod desk;
 mod feeds;
+mod light;
 // How Traveler draws its maps, for the one on a board.
 #[allow(dead_code)]
 #[path = "../../traveler/src/map.rs"]
@@ -45,6 +47,7 @@ mod search;
 #[allow(dead_code)]
 #[path = "../../notifications/src/server.rs"]
 mod server;
+mod signs;
 mod stage;
 mod strip;
 mod talks;
@@ -70,6 +73,7 @@ use lite_ui::canvas::{fill_rrect, soft_shadow};
 use lite_ui::clipboard::Clipboard;
 use lite_ui::color::rgba;
 use lite_ui::dnd::Dropped;
+use lite_ui::scene::Scene;
 use lite_ui::i18n::{t, tf, tp};
 use lite_ui::talk::{self, Talk};
 use lite_ui::thread::{Body, Head, Hit, Row, Side, Thread};
@@ -180,6 +184,12 @@ struct Home {
     stage: Stage,
     aft: Option<Id>,
     aft_since: Option<Instant>,
+    /// The first screen, what was read for it and when, and what the assistant shows on it.
+    light: light::Light,
+    raw: day::Raw,
+    read_day: Option<Instant>,
+    shown_light: Option<light::Answer>,
+    song: Option<(f64, i64)>,
     /// The chat whose last answer stands in the day, and whether it was not seen yet.
     asked: Option<String>,
     unseen: bool,
@@ -333,6 +343,11 @@ impl Home {
             stage: Stage::new(own),
             aft: None,
             aft_since: None,
+            light: light::Light::new(),
+            raw: day::Raw::default(),
+            read_day: None,
+            shown_light: None,
+            song: None,
             asked: None,
             unseen: false,
             entering: None,
@@ -386,6 +401,8 @@ impl Home {
             return h;
         }
         h.stage.still = h.thread.still;
+        h.light.still = h.thread.still;
+        signs::follow();
         if let Some(d) = &h.data {
             d.ask(Job::Points(0, false));
         }
@@ -425,6 +442,7 @@ impl Home {
         let home = self.at_home();
         self.view = self.ask(|n| Job::View(n, level, home));
         self.looked = Some(Instant::now());
+        self.look_day();
     }
 
     fn at_home(&self) -> bool {
@@ -445,7 +463,17 @@ impl Home {
     }
 
     fn shown(&self) -> bool {
-        phone::on() || !self.stage.is_open() && (self.out || self.no_window())
+        phone::on() || !self.stage.is_open() && self.out
+    }
+
+    /// With no window open, and no board, the first screen is there.
+    fn first(&self) -> bool {
+        !phone::on() && !self.stage.is_open() && self.no_window()
+    }
+
+    /// It is what one sees and writes on.
+    fn on_light(&self) -> bool {
+        self.light.is_open() && !self.out
     }
 
     /// Makes the surfaces that the state asks for, and takes away the others.
@@ -472,7 +500,20 @@ impl Home {
             }
             _ => {}
         }
-        let back = self.shown() && self.stage.any();
+        match self.light.win {
+            None if self.first() => {
+                self.light.win = Some(cx.create(LayerSpec { layer: Layer::Top, namespace: "lite-thread-light", anchor: Anchor::all(), size: (0, 0), exclusive: -1, margin: (0, 0, 0, 0), keyboard: KeyboardInteractivity::Exclusive }));
+                self.light.show();
+                self.look_day();
+            }
+            Some(id) if !self.first() => {
+                cx.destroy(id);
+                self.light.win = None;
+                self.light.hide();
+            }
+            _ => {}
+        }
+        let back = (self.shown() || self.first()) && self.stage.any();
         match self.aft {
             None if back => self.aft = Some(cx.create(LayerSpec { layer: Layer::Overlay, namespace: "lite-thread-aft", anchor: Anchor::Top | Anchor::Bottom | Anchor::Right, size: (3, 0), exclusive: -1, margin: (0, 0, 0, 0), keyboard: KeyboardInteractivity::None })),
             Some(id) if !back => {
@@ -481,14 +522,14 @@ impl Home {
             }
             _ => {}
         }
-        let (shown, windows) = (self.shown(), !self.no_window());
+        let shown = self.shown();
         let peek = self.peek.is_some() && !shown;
         let width = if self.wide { self.widest(cx) } else { WIDTH };
         let zone = if shown { width as i32 } else { PEEK };
         match self.line {
             None if shown || peek => {
                 // The veil first: the thread stands over it.
-                if shown && windows {
+                if shown {
                     self.make_veil(cx);
                 }
                 let id = cx.create(LayerSpec {
@@ -519,13 +560,13 @@ impl Home {
                     self.line = None;
                     return self.arrange(cx);
                 }
-                if windows && shown && self.veil.is_none() {
+                if shown && self.veil.is_none() {
                     // It has to stand under the thread.
                     cx.destroy(id);
                     self.line = None;
                     return self.arrange(cx);
                 }
-                if !windows {
+                if !shown {
                     if let Some(v) = self.veil.take() {
                         cx.destroy(v);
                     }
@@ -1104,6 +1145,9 @@ impl Home {
         if self.stage.asked.is_some() {
             return self.told_board(cx, all);
         }
+        if self.light.asked {
+            return self.told_light(cx, all);
+        }
         for s in all {
             match s {
                 Said::Who if self.picking => {
@@ -1163,6 +1207,11 @@ impl Home {
             return;
         }
         self.unseen = true;
+        if self.light.is_open() {
+            let (title, line) = light::halves(&self.talks.turns.last().map(|t| t.answer.clone()).unwrap_or_default());
+            let chat = self.talks.view.clone().unwrap_or_default();
+            return self.light.tell(light::Signal { scene: Scene::Call, color: day::BLUE, name: if title.is_empty() { self.talks.called().into() } else { title }, line, open: Open::App { app: NAME.into(), message: format!("chat {chat}") }, ..Default::default() });
+        }
         self.peek = Some((Instant::now(), rows::color("chat")));
         self.arrange(cx);
         self.fill(Some(TALK), None);
@@ -2098,7 +2147,7 @@ impl Home {
         // The window in front cannot stand beside itself.
         let front = self.desk.as_ref().and_then(|d| d.front()).is_some_and(|w| *key == format!("window:{}", w.id));
         let over = if x < self.thread.size.0 || phone::on() { self.thread.slot_at(y).map(|r| r.key.clone()) } else { None };
-        let aside = x > self.thread.size.0 + 20.0 && self.veil.is_some() && !front;
+        let aside = x > self.thread.size.0 + 20.0 && !self.no_window() && !front;
         if aside != self.aside {
             self.aside = aside;
             if let Some(v) = self.veil {
@@ -2266,6 +2315,9 @@ impl Home {
         if self.stage.is_open() {
             return self.stage.hear(Some(0.0), None);
         }
+        if self.on_light() {
+            return self.light.hear(Some(0.0), None);
+        }
         self.show(cx);
         self.forget_question();
         self.thread.voice = Some(0.0);
@@ -2278,7 +2330,7 @@ impl Home {
         if self.thread.still || !self.listening && self.telling.is_none() {
             return;
         }
-        let sound = if self.stage.is_open() { &mut self.stage.sound } else { &mut self.thread.sound };
+        let sound = if self.stage.is_open() { &mut self.stage.sound } else if self.on_light() { &mut self.light.sound } else { &mut self.thread.sound };
         sound.hear(points, !self.listening);
     }
 
@@ -2304,6 +2356,7 @@ impl Home {
 
     fn quiet(&mut self) {
         self.stage.sound.end();
+        self.light.sound.end();
         self.thread.sound.end();
     }
 
@@ -2370,6 +2423,28 @@ impl Home {
                 Reply::Nothing | Reply::Error { .. } => {
                     self.listening = false;
                     self.stage.hear(None, None);
+                }
+                _ => {}
+            }
+            return;
+        }
+        if self.on_light() {
+            match r {
+                Reply::Level(l) => self.light.hear(Some(l.clamp(0.0, 1.0)), None),
+                Reply::Partial(s) => self.light.hear(Some(0.0), Some(s)),
+                Reply::Text(s) => {
+                    self.listening = false;
+                    self.called = false;
+                    let s = s.trim().to_string();
+                    if s.is_empty() {
+                        return self.light.hear(None, None);
+                    }
+                    self.aloud = true;
+                    self.light_act(cx, light::Act::Ask(s));
+                }
+                Reply::Nothing | Reply::Error { .. } => {
+                    self.listening = false;
+                    self.light.hear(None, None);
                 }
                 _ => {}
             }
@@ -2469,7 +2544,11 @@ impl Home {
                 let key = format!("notice:{}", e.id);
                 let full = self.desk.as_ref().and_then(|d| d.front()).is_some_and(|w| w.fullscreen);
                 let quiet = (self.notices.quiet() || full) && e.urgency != notices::Urgency::Critical;
-                if !self.shown() && !quiet {
+                if self.on_light() && !quiet {
+                    let (scene, color) = signs::of_app(&e.app_id);
+                    let line = e.body.lines().next().unwrap_or("").to_string();
+                    self.light.tell(light::Signal { scene, color, name: e.title.clone(), line, open: Open::App { app: NAME.into(), message: format!("notice {}", e.id) }, ..Default::default() });
+                } else if !self.shown() && !quiet {
                     self.peek = Some((Instant::now(), rows::color(&e.app_id)));
                     self.arrange(cx);
                     self.fill(Some(&key), None);
@@ -2523,8 +2602,13 @@ impl Home {
                 }
                 new.iter().for_each(|k| self.thread.ripple(k, true));
             }
+            News::Day(raw) => {
+                self.raw = *raw;
+                self.build_day();
+            }
             News::Points { points, at, go, look } => {
                 self.stage.look = cards::Look::of(&look);
+                self.light.dress(self.stage.look);
                 // What came meanwhile stays.
                 if !points.is_empty() && (go || !self.stage.any()) {
                     self.stage.load(points, at);
@@ -2541,6 +2625,7 @@ impl Home {
                     self.fill(self.thread.focus().filter(|r| r.key == "empty").map(|_| ""), None);
                 }
             }
+            News::Found { ask, rows } if ask == self.find && self.on_light() => self.found_light(rows),
             News::Found { ask, rows } => {
                 if self.query.is_some() {
                     if ask == self.find {
@@ -2698,6 +2783,9 @@ impl App for Home {
         if Some(id) == self.stage.win {
             return self.stage.paint(cv, &mut self.text);
         }
+        if Some(id) == self.light.win {
+            return self.light.paint(cv, &mut self.text, self.stage.feeds.as_mut());
+        }
         if Some(id) == self.edge || Some(id) == self.aft {
             return cv.fill(rgba(0, 0, 0, 0.0));
         }
@@ -2739,10 +2827,13 @@ impl App for Home {
         if Some(id) == self.stage.win {
             return self.stage.resize(w as f32, h as f32);
         }
+        if Some(id) == self.light.win {
+            return self.light.resize(w as f32, h as f32);
+        }
         if Some(id) == self.line {
             let was = self.thread.size.0;
             self.thread.resize(if phone::on() { w } else { w.max(WIDTH) } as f32, h as f32);
-            if was > 0.0 && was != self.thread.size.0 {
+            if was != self.thread.size.0 {
                 // The answers are laid out for their width.
                 self.near_talks(true);
             }
@@ -2753,7 +2844,7 @@ impl App for Home {
         if phone::on() {
             return cx.quit();
         }
-        for s in [&mut self.edge, &mut self.line, &mut self.veil, &mut self.aft, &mut self.stage.win] {
+        for s in [&mut self.edge, &mut self.line, &mut self.veil, &mut self.aft, &mut self.stage.win, &mut self.light.win] {
             if *s == Some(id) {
                 *s = None;
             }
@@ -2823,6 +2914,29 @@ impl App for Home {
             }
             return;
         }
+        if Some(id) == self.light.win {
+            let act = match ev {
+                Pointer::Enter { x, y } | Pointer::Motion { x, y } => {
+                    self.light.moved(x, y);
+                    None
+                }
+                Pointer::Leave => {
+                    self.light.moved(-1.0, -1.0);
+                    None
+                }
+                Pointer::Press { button, x, y } => self.light.press(button, x, y),
+                Pointer::Release { button: BTN_LEFT, .. } => self.light.release(),
+                Pointer::Release { .. } => None,
+                Pointer::Scroll { dy } => {
+                    self.light.scroll(dy);
+                    None
+                }
+            };
+            if let Some(a) = act {
+                self.light_act(cx, a);
+            }
+            return;
+        }
         if Some(id) == self.aft {
             // Its corners go back by themselves, the rest of the side with a touch.
             let h = cx.size(id).map_or(0.0, |s| s.1 as f32);
@@ -2832,6 +2946,8 @@ impl App for Home {
                     self.aft_since = if corner { self.aft_since.or(Some(Instant::now())) } else { None };
                 }
                 Pointer::Leave => self.aft_since = None,
+                // (On the first screen the side goes on, as the rest of it does.)
+                Pointer::Press { y, .. } if self.on_light() && y >= 60.0 && y <= h - 60.0 => self.light.go(1),
                 Pointer::Press { .. } => self.show_board(cx),
                 _ => {}
             }
@@ -2886,7 +3002,7 @@ impl App for Home {
                                         _ => m.picture.as_ref().filter(|_| !m.is_group()).map(PathBuf::from),
                                     });
                                     match file {
-                                        Some(f) if self.pocket.iter().any(|p| p.id == k) || self.veil.is_some() => {
+                                        Some(f) if self.pocket.iter().any(|p| p.id == k) || !self.no_window() => {
                                             self.drag = None;
                                             cx.drag_files(id, vec![f]);
                                             // The windows below have to see it.
@@ -3013,6 +3129,24 @@ impl App for Home {
             }
             return;
         }
+        if self.on_light() {
+            if k.ctrl && k.letter == Some('v') {
+                if let Some(a) = self.clip.as_mut().and_then(Clipboard::request).and_then(|s| self.light.paste(&s)) {
+                    self.light_act(cx, a);
+                }
+                return;
+            }
+            if k.code == keys::code::ESC && (self.listening || self.telling.is_some()) {
+                self.hush();
+                self.stop_listening();
+                self.light.land();
+                return;
+            }
+            if let Some(a) = self.light.key(&k) {
+                self.light_act(cx, a);
+            }
+            return;
+        }
         self.touched = true;
         use keys::code;
         match k.code {
@@ -3103,6 +3237,26 @@ impl App for Home {
             // The assistant's own hand (lite-thread --mcp); the last board.
             "board" if !rest.is_empty() => self.board(cx, rest),
             "board" => self.show_board(cx),
+            "light" => {
+                self.shown_light = serde_json::from_str(rest).ok().filter(|_| self.light.asked).map(|v: serde_json::Value| {
+                    let s = |k: &str| v[k].as_str().unwrap_or("").to_string();
+                    let (scene, color) = signs::scene(&s("scene"), &s("number"), now());
+                    light::Answer { scene, color, number: s("number"), title: s("title"), line: s("line"), none: v["found"] == false, open: Open::Nothing }
+                });
+            }
+            // The keys of the session, a device, the recorder, a notification of the first screen.
+            "key" => self.pressed(rest),
+            "sign" => {
+                if let Some(s) = signs::device(rest).filter(|_| self.on_light()) {
+                    self.light.tell(s);
+                }
+            }
+            "capture" => self.light.recording(rest == "recording" || rest == "paused"),
+            "notice" => {
+                if let Some(e) = self.notice(&format!("notice:{rest}")) {
+                    self.notices.press(&e, None);
+                }
+            }
             "look" if !rest.is_empty() => self.stage_act(cx, Act::Look(cards::Look::of(rest))),
             // lite-chat, which has no window here: to write to it, its chats, one of them.
             "ask" => {
@@ -3121,6 +3275,17 @@ impl App for Home {
             }
             // Settings changed whether it waits for its name.
             "wake" => self.await_name(),
+            "listen" if self.on_light() && voice::installed() => {
+                if self.listening {
+                    self.stop_listening();
+                    self.light.hear(None, None);
+                } else {
+                    self.hush();
+                    self.listening = true;
+                    self.light.hear(Some(0.0), None);
+                    voice::hear(NAME);
+                }
+            }
             "listen" => {
                 self.show(cx);
                 self.listen();
@@ -3164,12 +3329,15 @@ impl App for Home {
             }
             "player" => {
                 self.lite_track = media::lite(rest);
+                self.song = serde_json::from_str::<serde_json::Value>(rest).ok().and_then(|v| Some((v["position"].as_f64()?, v["at"].as_i64()? / 1000)));
                 self.stage.plays(self.track().map(|t| (t.title, t.playing)));
                 self.refresh_live();
+                self.build_day();
             }
             "media" => {
                 self.stage.plays(self.track().map(|t| (t.title, t.playing)));
                 self.refresh_live();
+                self.build_day();
             }
             "voice" => {
                 if let Some(r) = Reply::parse(msg) {
@@ -3206,6 +3374,17 @@ impl App for Home {
         }
         if let Some(a) = act {
             self.stage_act(cx, a);
+        }
+        if let Some(id) = self.light.win {
+            for r in self.light.tick(dt, &mut self.text) {
+                cx.mark_area(id, r);
+            }
+            if let Some(a) = self.light.act.take() {
+                self.light_act(cx, a);
+            }
+            if self.read_day.is_none_or(|l| l.elapsed() >= AGAIN) {
+                self.look_day();
+            }
         }
         if self.aft_since.is_some_and(|s| s.elapsed() >= Duration::from_millis(180)) {
             self.aft_since = None;
@@ -3254,7 +3433,7 @@ impl App for Home {
     }
 
     fn animating(&self, id: Id) -> bool {
-        Some(id) == self.line && (self.thread.moving() || self.came_in.is_some()) || Some(id) == self.stage.win && self.stage.moving()
+        Some(id) == self.line && (self.thread.moving() || self.came_in.is_some()) || Some(id) == self.stage.win && self.stage.moving() || Some(id) == self.light.win && self.light.moving()
     }
 
     fn wake_in(&self) -> Option<Duration> {
@@ -3268,6 +3447,10 @@ impl App for Home {
         v.extend(self.peek.map(|p| left(p.0 + PEEK_FOR)));
         v.extend(self.follow.map(left));
         v.extend(self.stage.wake_in());
+        if self.light.win.is_some() {
+            v.extend(self.light.wake_in());
+            v.extend(self.read_day.map(|l| left(l + AGAIN)));
+        }
         v.extend(self.aft_since.map(|s| left(s + Duration::from_millis(180))));
         v.extend(self.talks.due().map(left));
         v.extend(self.doomed.as_ref().map(|d| left(d.1 + REGRET)));
@@ -3316,10 +3499,19 @@ impl App for Home {
                     if self.stage.is_open() {
                         return self.stage.paste(&s);
                     }
+                    if self.on_light() {
+                        if let Some(a) = self.light.paste(&s) {
+                            self.light_act(cx, a);
+                        }
+                        return;
+                    }
                     self.paste(&s);
                 }
             }
-            None => self.stage.fed(),
+            None => {
+                self.stage.fed();
+                self.light.fed();
+            }
             Some(_) => {
                 let v = self.notices.take();
                 v.into_iter().for_each(|c| self.came(cx, c));
@@ -3333,6 +3525,7 @@ impl App for Home {
     fn theme_changed(&mut self, cx: &mut Cx<Home>) {
         self.thread.still = theme::current().flag("style.reduced_motion");
         self.stage.still = self.thread.still;
+        self.light.still = self.thread.still;
         self.programs.forget();
         self.cards.clear();
         self.thread.redraw();
@@ -3348,7 +3541,7 @@ impl Home {
         let Ok(v) = serde_json::from_str::<serde_json::Value>(msg) else { return };
         let Ok(board) = Board::read(&v["board"]) else { return };
         let name = v["point"].as_str().unwrap_or("");
-        let mine = self.stage.asked.is_some() || self.asked.is_some() && self.talks.busy();
+        let mine = self.stage.asked.is_some() || self.light.asked || self.asked.is_some() && self.talks.busy();
         if !mine {
             // Asked elsewhere (the phone, another program): it waits on the day.
             let at = chrono::Local::now();
@@ -3395,6 +3588,9 @@ impl Home {
         self.stage.hear(None, None);
         self.stage.hide();
         self.look();
+        if self.no_window() {
+            return self.arrange(cx);
+        }
         self.show(cx);
     }
 
@@ -3494,6 +3690,7 @@ impl Home {
             }),
             Act::Look(l) => {
                 self.stage.dress(l);
+                self.light.dress(l);
                 // The applications wear it too (docs/boards.md).
                 lite_ui::loom::Look::save(l.id());
                 self.write(move |s| {
@@ -3505,6 +3702,158 @@ impl Home {
                 let _ = std::thread::Builder::new().name("over".into()).spawn(move || {
                     let _ = std::process::Command::new("notify-send").args(["-a", "Lite", "-u", "critical", &title]).status();
                 });
+            }
+        }
+    }
+
+    // The first screen.
+
+    fn look_day(&mut self) {
+        if !self.first() {
+            return;
+        }
+        let home = self.at_home();
+        if let Some(d) = &self.data {
+            d.ask(Job::Day(home));
+        }
+        self.read_day = Some(Instant::now());
+        // The hour is right even while the files are read.
+        self.build_day();
+    }
+
+    fn build_day(&mut self) {
+        if self.light.is_open() || self.first() {
+            let track = self.track();
+            let song = self.song.filter(|_| track.as_ref().is_some_and(|t| t.source == media::Source::Lite));
+            let live = day::Live { track, song, battery: lite_sys::power::battery(), timer: self.stage.timer_ends(now()) };
+            self.light.set(day::build(&self.raw, &live, now()));
+        }
+    }
+
+    /// What was typed on the first screen found these.
+    fn found_light(&mut self, mut rows: Vec<Moment>) {
+        let typed = words::plain(self.light.typed().trim());
+        let mut v: Vec<Moment> = self.strip.programs().iter().filter(|a| typed.chars().count() > 1 && phone::called(&a.name, &a.id, &typed)).take(3).map(|a| Moment { id: format!("app:{}", a.id), app: a.id.clone(), title: a.name.clone(), sub: t("lite.thread.light.program").into(), when: When::Now, open: Open::Program(a.id.clone()), ..Default::default() }).collect();
+        let sure = v.first().is_some_and(|m| words::plain(&m.title).starts_with(&typed));
+        // The nearest in time first.
+        let at = now();
+        rows.sort_by_key(|m| (m.at.min(i64::MAX / 16) - at).abs());
+        let whole = rows.iter().any(|m| words::plain(&m.title).starts_with(&typed)) && typed.chars().count() > 3 && !ask::question(&typed, &self.words);
+        rows.sort_by_key(|m| !words::plain(&m.title).starts_with(&typed));
+        v.extend(rows.into_iter().take(6));
+        self.light.found(v, sure || whole);
+    }
+
+    fn light_act(&mut self, cx: &mut Cx<Home>, a: light::Act) {
+        use light::Act;
+        match a {
+            Act::Find(s) => {
+                let w = words::split(&s);
+                self.find = if w.is_empty() { 0 } else { self.ask(|n| Job::Find(n, w)) };
+            }
+            Act::Ask(s) => {
+                let plain = s.trim_end_matches(['.', '?', '!']).to_string();
+                if self.request(&plain).is_some() {
+                    // Words that change the thread are for the thread.
+                    self.light.land();
+                    self.aloud = false;
+                    self.show(cx);
+                    self.write_query(Some(plain));
+                    return self.go(cx);
+                }
+                if self.talks.here() && !self.talks.ready {
+                    self.light.land();
+                    self.show(cx);
+                    return self.refused("setup");
+                }
+                self.talks.wake();
+                let mut c = s.trim().chars();
+                let text: String = c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default();
+                let chat = self.light.chat.clone();
+                (self.asked, self.stage.asked, self.shown_light) = (None, None, None);
+                self.hush();
+                self.spoken = std::mem::take(&mut self.aloud);
+                self.light.asking(&text);
+                self.talks.ask(&chat, &text, &[], &mcp::first_screen(&self.light.says()));
+            }
+            Act::Go(m) => {
+                self.light.land();
+                if m.open == Open::Inside || ["chat:", "turn:"].iter().any(|p| m.id.starts_with(p)) {
+                    self.show(cx);
+                }
+                self.open(cx, &m);
+            }
+            Act::Open(Open::App { app, message }) if app == NAME => self.message(cx, &message),
+            Act::Open(open) => self.open(cx, &Moment { id: "light:".into(), open, ..Default::default() }),
+            Act::Tick(id, done) => {
+                if let Some(m) = self.raw.rows.iter_mut().find(|m| m.id.strip_prefix("tasks:") == Some(&id)) {
+                    (m.when, m.at) = (if done { When::Past } else { When::Next }, now());
+                }
+                if let Some(f) = &mut self.stage.feeds {
+                    f.tick("", &id, done);
+                }
+                self.build_day();
+            }
+            Act::Look(l) => self.stage_act(cx, stage::Act::Look(l)),
+            Act::Day => self.show(cx),
+            Act::Stop => self.talks.stop(),
+            Act::Record => record(),
+        }
+    }
+
+    /// A key of the session: on the first screen it is told in light.
+    fn pressed(&mut self, what: &str) {
+        let here = self.on_light() && !self.light.talking();
+        if what == "record" {
+            if here && !self.light.is_recording() {
+                return self.light.tell(light::Signal { scene: Scene::Recording, number: "3".into(), color: day::ORANGE, name: t("lite.thread.light.rec").into(), line: t("lite.thread.light.rec-soon").into(), count: true, ..Default::default() });
+            }
+            return record();
+        }
+        match here.then(|| signs::key(what)).flatten() {
+            Some(s) => self.light.tell(s),
+            None => {
+                bus::send("lite-quick", what);
+            }
+        }
+    }
+
+    /// What the assistant says to a question of the first screen.
+    fn told_light(&mut self, cx: &mut Cx<Home>, all: Vec<Said>) {
+        for s in all {
+            match s {
+                Said::Who => self.await_name(),
+                Said::Text => {}
+                Said::Rows if self.talks.now().is_none_or(|t| t.wait.is_none()) => {}
+                Said::Rows => {
+                    // What needs the user's word is read whole, in its chat.
+                    let chat = self.talks.view.clone().unwrap_or_default();
+                    self.light.asked = false;
+                    self.asked = Some(chat.clone());
+                    self.light.land();
+                    bus::send(NAME, &format!("chat {chat}"));
+                }
+                Said::Ended => {
+                    let last = self.talks.turns.last().cloned().unwrap_or_default();
+                    self.tell(&last.answer);
+                    self.light.chat = self.talks.view.clone().unwrap_or_default();
+                    let open = Open::App { app: NAME.into(), message: format!("chat {}", self.light.chat) };
+                    let a = self.shown_light.take().map(|a| light::Answer { open: open.clone(), ..a });
+                    self.light.answer(a.unwrap_or_else(|| {
+                        let (title, line) = light::halves(&last.answer);
+                        let number = light::figure(&last.answer);
+                        let (scene, color) = signs::scene(signs::guess(&last.ask), &number, now());
+                        let none = title.is_empty();
+                        light::Answer { scene, number, color, title: if none { t("lite.thread.none").into() } else { title }, line, none, open }
+                    }));
+                    self.look();
+                }
+                Said::No(why) => {
+                    self.light.asked = false;
+                    self.light.land();
+                    self.show(cx);
+                    self.refused(&why);
+                }
             }
         }
     }
@@ -3552,6 +3901,13 @@ fn ghost(cv: &mut Canvas, text: &mut Text, m: Option<&Moment>, x: f32, y: f32) {
     fill_rrect(cv, x, y, w, h, 20.0, lite_ui::color::mix_ok(rgba(16, 18, 25, 1.0), color, 0.22));
     let base = lite_ui::text::baseline(y, h, 17.0);
     text.draw_fit(cv, &rows::name(m), x + 18.0, base, 17.0, Weight::Medium, rgba(245, 246, 250, 1.0), w - 36.0);
+}
+
+/// Starts a recording, or stops the one that is on.
+fn record() {
+    let _ = std::thread::Builder::new().name("record".into()).spawn(|| {
+        let _ = std::process::Command::new(talks::program("lite-capture")).arg("toggle").env("LITE_LOOM", "1").status();
+    });
 }
 
 fn main() {

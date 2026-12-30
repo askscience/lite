@@ -937,6 +937,8 @@ impl Capturer {
             _ => "off",
         };
         lite_core::bus::send(lite_core::bus::BAR, &format!("capture {state}"));
+        // The experimental session has no bar: the thread shows it.
+        lite_core::bus::send("lite-thread", &format!("capture {state}"));
         // Notifications wait while the screen is recorded.
         let hold = if state == "off" { "hold off".to_string() } else { format!("hold {}", std::process::id()) };
         lite_core::bus::send(lite_core::bus::NOTIFICATIONS, &hold);
