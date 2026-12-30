@@ -633,5 +633,8 @@
   "store.upToDate": "Viss ir atjaunināts",
   "store.notify.update": "Atjaunināt",
   "lite.theme.section.icons": "Ikonas",
-  "plugin.capture.insp.effects": "Efekti"
+  "plugin.capture.insp.effects": "Efekti",
+  "lite.settings.search.title": "Meklēšana tīmeklī",
+  "lite.settings.search.hint": "Bez atslēgas asistents meklē ar DuckDuckGo.",
+  "lite.settings.search.away": "Brave Search neatbildēja: atslēga netika saglabāta."
 }

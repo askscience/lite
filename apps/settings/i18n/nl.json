@@ -631,5 +631,8 @@
   "store.upToDate": "Alles is bijgewerkt",
   "store.notify.update": "Bijwerken",
   "lite.theme.section.icons": "Pictogrammen",
-  "plugin.capture.insp.effects": "Effecten"
+  "plugin.capture.insp.effects": "Effecten",
+  "lite.settings.search.title": "Zoeken op het web",
+  "lite.settings.search.hint": "Zonder sleutel zoekt de assistent met DuckDuckGo.",
+  "lite.settings.search.away": "Brave Search gaf geen antwoord: de sleutel is niet opgeslagen."
 }

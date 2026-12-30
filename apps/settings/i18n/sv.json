@@ -631,5 +631,8 @@
   "store.upToDate": "Allt är uppdaterat",
   "store.notify.update": "Uppdatera",
   "lite.theme.section.icons": "Ikoner",
-  "plugin.capture.insp.effects": "Effekter"
+  "plugin.capture.insp.effects": "Effekter",
+  "lite.settings.search.title": "Webbsökning",
+  "lite.settings.search.hint": "Utan nyckel söker assistenten med DuckDuckGo.",
+  "lite.settings.search.away": "Brave Search svarade inte: nyckeln sparades inte."
 }

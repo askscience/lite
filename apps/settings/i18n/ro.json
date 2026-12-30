@@ -634,5 +634,8 @@
   "store.upToDate": "Totul este la zi",
   "store.notify.update": "Actualizează",
   "lite.theme.section.icons": "Pictograme",
-  "plugin.capture.insp.effects": "Efecte"
+  "plugin.capture.insp.effects": "Efecte",
+  "lite.settings.search.title": "Căutare pe web",
+  "lite.settings.search.hint": "Fără cheie, asistentul caută cu DuckDuckGo.",
+  "lite.settings.search.away": "Brave Search nu a răspuns: cheia nu a fost salvată."
 }

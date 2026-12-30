@@ -1,6 +1,18 @@
 {
   "releases": [
     {
+      "version": "0.0.8",
+      "date": "2026-12-30",
+      "changes": {
+        "en": [
+          "The key of Brave Search has its field in Settings, and a search on the thread finds it."
+        ],
+        "it": [
+          "La chiave di Brave Search ha il suo campo nelle Impostazioni, e cercandola sul filo la trovi."
+        ]
+      }
+    },
+    {
       "version": "0.0.7",
       "date": "2026-12-30",
       "changes": {

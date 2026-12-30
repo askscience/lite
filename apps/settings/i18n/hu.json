@@ -631,5 +631,8 @@
   "store.upToDate": "Minden naprakész",
   "store.notify.update": "Frissítés",
   "lite.theme.section.icons": "Ikonok",
-  "plugin.capture.insp.effects": "Effektek"
+  "plugin.capture.insp.effects": "Effektek",
+  "lite.settings.search.title": "Webes keresés",
+  "lite.settings.search.hint": "Kulcs nélkül az asszisztens a DuckDuckGóval keres.",
+  "lite.settings.search.away": "A Brave Search nem válaszolt: a kulcs nem lett elmentve."
 }

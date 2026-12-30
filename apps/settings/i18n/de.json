@@ -631,5 +631,8 @@
   "store.upToDate": "Alles ist auf dem neuesten Stand",
   "store.notify.update": "Aktualisieren",
   "lite.theme.section.icons": "Symbole",
-  "plugin.capture.insp.effects": "Effekte"
+  "plugin.capture.insp.effects": "Effekte",
+  "lite.settings.search.title": "Websuche",
+  "lite.settings.search.hint": "Ohne Schlüssel sucht der Assistent mit DuckDuckGo.",
+  "lite.settings.search.away": "Brave Search hat nicht geantwortet: Der Schlüssel wurde nicht gespeichert."
 }

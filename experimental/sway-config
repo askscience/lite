@@ -91,12 +91,13 @@ include $XDG_CONFIG_HOME/lite/displays.conf
 # The parts of the session, one process each; any of them can be left out by removing its
 # word (docs/session.md says what each does). lite-thread takes the place of lite-bar,
 # lite-dock, lite-launcher, lite-notifications and lite-widgets.
-# Chat and the clipboard come from this package's own folder: they know the phone. Once
+# Chat, the clipboard and Settings come from this package's own folder: they know the phone
+# and the web search. Once
 # they run, every message for them finds them by name.
 exec sh -c '[ ! -e "${XDG_CONFIG_HOME:-$HOME/.config}/lite/first-ai.json" ] || exec lite-settings first-ai'
 exec sh -c 'export LITE_UI_RESERVE_TOP=0 LITE_CHAT_ON=lite-thread; own=/usr/local/lib/lite/experimental; lite-background fix-outputs; \
     lite-background & lite-thread & lite-quick & \
-    lite-power & lite-settings & $own/lite-chat & lite-theme & \
+    lite-power & $own/lite-settings & $own/lite-chat & lite-theme & \
     lite-files --share-daemon & lite-settings --tailscale-daemon & \
     lite-polkit-agent & lite-keyboard --daemon & lite-lock --daemon & \
     $own/lite-clipboard & lite-sync --daemon & \

@@ -631,5 +631,8 @@
   "store.upToDate": "Όλα είναι ενημερωμένα",
   "store.notify.update": "Ενημέρωση",
   "lite.theme.section.icons": "Εικονίδια",
-  "plugin.capture.insp.effects": "Εφέ"
+  "plugin.capture.insp.effects": "Εφέ",
+  "lite.settings.search.title": "Αναζήτηση στον ιστό",
+  "lite.settings.search.hint": "Χωρίς κλειδί ο βοηθός αναζητά με το DuckDuckGo.",
+  "lite.settings.search.away": "Το Brave Search δεν απάντησε: το κλειδί δεν αποθηκεύτηκε."
 }

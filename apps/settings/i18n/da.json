@@ -631,5 +631,8 @@
   "store.upToDate": "Alt er opdateret",
   "store.notify.update": "Opdatér",
   "lite.theme.section.icons": "Ikoner",
-  "plugin.capture.insp.effects": "Effekter"
+  "plugin.capture.insp.effects": "Effekter",
+  "lite.settings.search.title": "Websøgning",
+  "lite.settings.search.hint": "Uden nøgle søger assistenten med DuckDuckGo.",
+  "lite.settings.search.away": "Brave Search svarede ikke: nøglen blev ikke gemt."
 }

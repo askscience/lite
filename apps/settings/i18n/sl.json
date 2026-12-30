@@ -637,5 +637,8 @@
   "store.upToDate": "Vse je posodobljeno",
   "store.notify.update": "Posodobi",
   "lite.theme.section.icons": "Ikone",
-  "plugin.capture.insp.effects": "Učinki"
+  "plugin.capture.insp.effects": "Učinki",
+  "lite.settings.search.title": "Iskanje po spletu",
+  "lite.settings.search.hint": "Brez ključa pomočnik išče z DuckDuckGo.",
+  "lite.settings.search.away": "Brave Search ni odgovoril: ključ ni bil shranjen."
 }

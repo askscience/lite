@@ -631,5 +631,8 @@
   "store.upToDate": "Everything is up to date",
   "store.notify.update": "Update",
   "lite.theme.section.icons": "Icons",
-  "plugin.capture.insp.effects": "Effects"
+  "plugin.capture.insp.effects": "Effects",
+  "lite.settings.search.title": "Web search",
+  "lite.settings.search.hint": "The assistant searches with DuckDuckGo until there is a key.",
+  "lite.settings.search.away": "Brave Search could not be asked: the key was not saved."
 }

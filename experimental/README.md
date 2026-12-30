@@ -9,7 +9,7 @@ A second session on the login screen, "Lite (experimental)", where
 | `sway-config` | `/etc/lite/sway-config-experimental` | keys, windows without frames, and the parts of the session |
 | `lite-experimental.desktop` | `/usr/share/wayland-sessions/` | the entry on the login screen |
 
-The package also holds a Chat (its chats are on the thread, it opens no window) and a clipboard that know the phone
+The package also holds a Chat (its chats are on the thread, it opens no window), a clipboard and a Settings that know the web search and the phone
 ([docs/phone.md](../docs/phone.md)), in `<prefix>/lib/lite/experimental/`: this session
 starts those, Lite's own keeps the installed ones. To go back, choose "Lite" on the login
 screen, or remove the package.

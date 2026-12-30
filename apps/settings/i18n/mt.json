@@ -637,5 +637,8 @@
   "store.upToDate": "Kollox aġġornat",
   "store.notify.update": "Aġġorna",
   "lite.theme.section.icons": "Ikoni",
-  "plugin.capture.insp.effects": "Effetti"
+  "plugin.capture.insp.effects": "Effetti",
+  "lite.settings.search.title": "Tiftix fil-web",
+  "lite.settings.search.hint": "Mingħajr ċavetta l-assistent ifittex b'DuckDuckGo.",
+  "lite.settings.search.away": "Brave Search ma wieġebx: iċ-ċavetta ma ġietx issejvjata."
 }

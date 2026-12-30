@@ -637,5 +637,8 @@
   "store.upToDate": "Всё обновлено",
   "store.notify.update": "Обновить",
   "lite.theme.section.icons": "Значки",
-  "plugin.capture.insp.effects": "Эффекты"
+  "plugin.capture.insp.effects": "Эффекты",
+  "lite.settings.search.title": "Поиск в интернете",
+  "lite.settings.search.hint": "Без ключа ассистент ищет через DuckDuckGo.",
+  "lite.settings.search.away": "Brave Search не ответил: ключ не сохранён."
 }

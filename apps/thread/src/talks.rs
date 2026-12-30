@@ -97,10 +97,10 @@ fn path() -> PathBuf {
     run.join("lite/lite-chat-far.sock")
 }
 
-/// The experimental session has a lite-chat of its own beside it.
-fn program() -> String {
-    let own = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.parent()?.join("lib/lite/experimental/lite-chat")));
-    own.filter(|p| p.is_file()).map_or_else(|| "lite-chat".into(), |p| p.to_string_lossy().into_owned())
+/// The experimental session has some programs of its own, lite-chat and lite-settings.
+pub fn program(name: &str) -> String {
+    let own = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.parent()?.join("lib/lite/experimental").join(name)));
+    own.filter(|p| p.is_file()).map_or_else(|| name.into(), |p| p.to_string_lossy().into_owned())
 }
 
 impl Talks {
@@ -124,7 +124,7 @@ impl Talks {
         let Ok(s) = UnixStream::connect(path()) else {
             // (At the start of the session both come up together.)
             if self.tries == 3 {
-                let _ = std::process::Command::new(program()).env("LITE_CHAT_ON", crate::NAME).stdin(std::process::Stdio::null()).spawn().map(|mut c| std::thread::spawn(move || c.wait()));
+                let _ = std::process::Command::new(program("lite-chat")).env("LITE_CHAT_ON", crate::NAME).stdin(std::process::Stdio::null()).spawn().map(|mut c| std::thread::spawn(move || c.wait()));
             }
             return;
         };

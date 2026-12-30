@@ -637,5 +637,8 @@
   "store.upToDate": "Wszystko jest aktualne",
   "store.notify.update": "Aktualizuj",
   "lite.theme.section.icons": "Ikony",
-  "plugin.capture.insp.effects": "Efekty"
+  "plugin.capture.insp.effects": "Efekty",
+  "lite.settings.search.title": "Wyszukiwanie w sieci",
+  "lite.settings.search.hint": "Bez klucza asystent szuka w DuckDuckGo.",
+  "lite.settings.search.away": "Brave Search nie odpowiada: klucz nie został zapisany."
 }

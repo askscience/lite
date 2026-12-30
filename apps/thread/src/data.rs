@@ -228,7 +228,7 @@ pub fn inside(m: &Moment) -> Vec<Moment> {
 
 /// The settings by name (`category TAB key TAB title TAB category's name TAB words`).
 fn settings_index() -> Vec<Moment> {
-    let out = Command::new("lite-settings").arg("index").stdin(Stdio::null()).stderr(Stdio::null()).output();
+    let out = Command::new(crate::talks::program("lite-settings")).arg("index").stdin(Stdio::null()).stderr(Stdio::null()).output();
     parse_settings(&out.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default())
 }
 

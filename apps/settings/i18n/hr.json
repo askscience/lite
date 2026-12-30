@@ -634,5 +634,8 @@
   "store.upToDate": "Sve je ažurno",
   "store.notify.update": "Ažuriraj",
   "lite.theme.section.icons": "Ikone",
-  "plugin.capture.insp.effects": "Efekti"
+  "plugin.capture.insp.effects": "Efekti",
+  "lite.settings.search.title": "Pretraživanje weba",
+  "lite.settings.search.hint": "Bez ključa asistent pretražuje putem DuckDuckGo.",
+  "lite.settings.search.away": "Brave Search nije odgovorio: ključ nije spremljen."
 }

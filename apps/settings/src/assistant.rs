@@ -20,6 +20,7 @@
 
 mod images;
 mod music;
+pub mod web;
 
 use std::io::Read;
 use std::os::fd::{AsFd, BorrowedFd};
@@ -78,9 +79,11 @@ pub enum F {
     /// The images part: a server's address, the key.
     ImageUrl,
     ImageKey,
+    /// The key of Brave Search.
+    WebKey,
 }
 
-const FIELDS: [F; 13] = [F::Name, F::Base, F::Key, F::Model, F::Ctx, F::Start, F::Stop, F::MusicUrl, F::MusicKey, F::MusicPath, F::MusicModels, F::ImageUrl, F::ImageKey];
+const FIELDS: [F; 14] = [F::Name, F::Base, F::Key, F::Model, F::Ctx, F::Start, F::Stop, F::MusicUrl, F::MusicKey, F::MusicPath, F::MusicModels, F::ImageUrl, F::ImageKey, F::WebKey];
 
 impl F {
     fn index(self) -> usize {
@@ -221,6 +224,7 @@ enum Action {
     Images(images::Change),
     ImageGet,
     ImageDelete(String, String),
+    WebKey(String),
     Download(jobs::Ask),
 }
 
@@ -250,6 +254,7 @@ pub struct Snap {
     pub neutrino: Option<neutrino::Status>,
     pub music: music::Seen,
     pub images: images::Seen,
+    pub web_key: String,
     /// What is being downloaded.
     pub jobs: Vec<jobs::Job>,
 }
@@ -340,7 +345,7 @@ fn snapshot(lists: Option<bool>, installer: &Installer, unfit: Option<Unfit>) ->
     let neutrino = cfg.enabled.then(|| neutrino::status(&neutrino::Ctx::from_env()));
     let music = music::Seen::of(&cfg);
     let images = images::Seen::of(&cfg);
-    Snap { cfg, profiles, suggested, models, choices, ollama, job: installer.job(), strata, neutrino, music, images, jobs: jobs::list() }
+    Snap { cfg, profiles, suggested, models, choices, ollama, job: installer.job(), strata, neutrino, music, images, web_key: web::key(), jobs: jobs::list() }
 }
 
 fn save(f: impl FnOnce(&mut Config)) -> Option<(String, bool)> {
@@ -460,6 +465,7 @@ fn act(a: Action, installer: &Installer) -> (bool, Option<(String, bool)>) {
         Action::SongGet(m) => (false, music::download(&m)),
         Action::SongDelete(m) => (false, music::delete(&m)),
         Action::Images(ch) => (false, save(|c| ch.apply(&mut c.images))),
+        Action::WebKey(k) => (false, web::keep(&k)),
         Action::ImageGet => (false, images::download()),
         Action::ImageDelete(m, q) => (false, images::delete(&m, &q)),
         Action::Download(a) => (false, download::ask(&a).err().map(|e| (e, true))),
@@ -554,6 +560,7 @@ impl Default for Page {
         fields[F::Key.index()].secret = true;
         fields[F::MusicKey.index()].secret = true;
         fields[F::ImageKey.index()].secret = true;
+        fields[F::WebKey.index()].secret = true;
         fields[F::Ctx.index()].allow = Some(|c| c.is_ascii_digit());
         fields[F::Ctx.index()].max_len = 8;
         for f in [F::Start, F::Stop] {
@@ -761,6 +768,7 @@ impl Page {
             m.models,
             i.url,
             i.api_key,
+            s.web_key.clone(),
         ];
         for (f, v) in FIELDS.iter().zip(values) {
             if self.focus != Some(*f) && self.fields[f.index()].text() != v {
@@ -811,6 +819,12 @@ impl Page {
                 }
             }
             F::ImageUrl | F::ImageKey => self.commit_images(&s.cfg),
+            F::WebKey => {
+                let key = self.text_of(F::WebKey);
+                if key != s.web_key {
+                    self.act(Action::WebKey(key));
+                }
+            }
             F::MusicUrl | F::MusicKey | F::MusicPath | F::MusicModels => self.commit_music(&s.cfg),
             F::Ctx | F::Start | F::Stop => {
                 let Some(p) = s.profiles.iter().find(|p| p.active) else { return };
@@ -1384,6 +1398,17 @@ impl Page {
         y = self.paint_images(cv, text, x, w, y, &s, hover, hits);
         y = self.tiles.close(y);
         cols.next(1, y);
+        if web::here() {
+            let (ox, ow, mut y) = cols.at(0);
+            let (x, w) = (ox + PAD_X, ow - 2.0 * PAD_X);
+            marks.push((web::TITLE, y, 110.0));
+            y = self.tiles.open(cv, text, ox, y, ow, i18n::t(web::TITLE));
+            y = self.text_field(cv, text, (x, y, w), w, F::WebKey, &format!("Brave Search · {}", tr("apiKey")), "", hits);
+            y += hint(cv, text, x, y, w, i18n::t("lite.settings.search.hint"), false, &mut self.lines);
+            y += hint(cv, text, x, y, w, &i18n::tf("lite.settings.ai.keyAt", &[("site", "brave.com/search/api")]), false, &mut self.lines);
+            y = self.tiles.close(y);
+            cols.next(0, y);
+        }
     }
 
     /// Who can answer, one tile each; returns where they end.
@@ -1859,6 +1884,7 @@ mod tests {
             "settings.models.deleteFailed", "chat.thinking", "common.downloadFailed", "settings.section.assistant", "settings.section.assistant.desc",
             "lite.settings.images.who", "lite.settings.images.hint", "lite.settings.images.sent", "lite.settings.images.time", "lite.settings.images.change",
             "lite.images.local", "lite.images.server", "lite.images.need.engine", "lite.images.need.model", "lite.images.price", "lite.images.note.openai", "lite.images.note.google",
+            web::TITLE, "lite.settings.search.hint", "lite.settings.search.away",
             "settings.section.images", "settings.images.model", "settings.images.model.qwenImage.hint", "settings.images.modelReady",
             "settings.images.quality.fast", "settings.images.quality.balanced", "settings.images.quality.high", "settings.images.quality.max",
             "lite.settings.music.title", "lite.settings.music.hint", "lite.settings.music.who", "lite.settings.music.none", "lite.settings.music.address", "lite.settings.music.keyOptional",

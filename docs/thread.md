@@ -55,8 +55,8 @@ Removing it takes the session away and leaves everything else as it was.
   - For prices, opening hours, news and whatever changes with time the assistant searches the
     web. A widget says which site its facts come from, or that they are an estimate.
     The search is DuckDuckGo's, which refuses many searches in a short time. With a key of
-    your own it is Brave Search: `lite-thread brave-key` in a terminal asks for it, tries it
-    and keeps it in `~/.config/lite/brave-key`, readable by you alone; an empty line goes back.
+    your own it is Brave Search: write it in Settings, Assistant, Web search. It is tried and
+    kept in `~/.config/lite/brave-key`, readable by you alone; an empty field goes back.
   - What needs your permission is shown in full, in place of the widgets, before you answer.
 - **Farther away.** Ctrl and the wheel: days, then months. Many files of one place are one
   point that opens.

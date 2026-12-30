@@ -631,5 +631,8 @@
   "store.upToDate": "Kaikki on ajan tasalla",
   "store.notify.update": "Päivitä",
   "lite.theme.section.icons": "Kuvakkeet",
-  "plugin.capture.insp.effects": "Tehosteet"
+  "plugin.capture.insp.effects": "Tehosteet",
+  "lite.settings.search.title": "Verkkohaku",
+  "lite.settings.search.hint": "Ilman avainta avustaja hakee DuckDuckGolla.",
+  "lite.settings.search.away": "Brave Search ei vastannut: avainta ei tallennettu."
 }

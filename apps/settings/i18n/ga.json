@@ -637,5 +637,8 @@
   "store.upToDate": "Tá gach rud cothrom le dáta",
   "store.notify.update": "Nuashonraigh",
   "lite.theme.section.icons": "Deilbhíní",
-  "plugin.capture.insp.effects": "Maisíochtaí"
+  "plugin.capture.insp.effects": "Maisíochtaí",
+  "lite.settings.search.title": "Cuardach gréasáin",
+  "lite.settings.search.hint": "Gan eochair, cuardaíonn an cúntóir le DuckDuckGo.",
+  "lite.settings.search.away": "Níor fhreagair Brave Search: níor sábháladh an eochair."
 }

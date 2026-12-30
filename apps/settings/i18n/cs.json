@@ -635,5 +635,8 @@
   "store.upToDate": "Vše je aktuální",
   "store.notify.update": "Aktualizovat",
   "lite.theme.section.icons": "Ikony",
-  "plugin.capture.insp.effects": "Efekty"
+  "plugin.capture.insp.effects": "Efekty",
+  "lite.settings.search.title": "Hledání na webu",
+  "lite.settings.search.hint": "Bez klíče asistent hledá přes DuckDuckGo.",
+  "lite.settings.search.away": "Brave Search neodpověděl: klíč nebyl uložen."
 }

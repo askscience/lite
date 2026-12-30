@@ -8,6 +8,8 @@
 use lite_core::text::fold;
 use lite_ui::i18n;
 
+use crate::assistant::web;
+
 /// A category: a part of a page, or a page.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Cat {
@@ -123,6 +125,7 @@ impl Group {
             s("settings.section.images", Cat::Assistant, "settings.section.images"),
             s("lite.settings.music.title", Cat::Assistant, "lite.settings.music.title"),
             s("lite.settings.section.tools", Cat::Tools, "lite.settings.tools.add"),
+            s(web::TITLE, Cat::Assistant, web::TITLE),
         ];
         const SYSTEM: &[Section] = &[
             s("plugins.tabUpdates", Cat::Updates, "lite.settings.updates_check"),
@@ -135,7 +138,8 @@ impl Group {
             Group::Look => LOOK,
             Group::Devices => DEVICES,
             Group::Network => NETWORK,
-            Group::Assistant => ASSISTANT,
+            // The last one only where the assistant searches the web.
+            Group::Assistant => &ASSISTANT[..ASSISTANT.len() - usize::from(!web::here())],
             Group::System => SYSTEM,
         }
     }
@@ -356,6 +360,7 @@ pub const INDEX: &[Entry] = &[
     e(Cat::Assistant, "lite.settings.music.who"),
     e(Cat::Assistant, "settings.section.images"),
     e(Cat::Assistant, "lite.settings.images.who"),
+    e(Cat::Assistant, web::TITLE),
     ea(Cat::Assistant, "lite.settings.section.tools", "lite.settings.tools.words"),
     ea(Cat::Tools, "lite.settings.tools.add", "lite.settings.tools.words"),
     ea(Cat::Tools, "lite.settings.tools.apps", "lite.settings.tools.words"),
@@ -398,7 +403,7 @@ pub fn index() -> String {
     for c in CATS {
         out += &format!("{}\t\t{}\t{}\t\n", c.id(), c.title(), c.desc());
     }
-    for en in INDEX {
+    for en in INDEX.iter().filter(|e| e.key != web::TITLE || web::here()) {
         let also = if en.also.is_empty() { "" } else { i18n::t(en.also) };
         out += &format!("{}\t{}\t{}\t{}\t{also}\n", en.cat.id(), en.key, i18n::t(en.key), en.cat.title());
     }
@@ -429,7 +434,7 @@ pub fn search(query: &str, out: &mut Vec<Found>) {
             out.push(Found::Cat(c));
         }
     }
-    for (i, en) in INDEX.iter().enumerate() {
+    for (i, en) in INDEX.iter().enumerate().filter(|e| e.1.key != web::TITLE || web::here()) {
         let also = if en.also.is_empty() { "" } else { i18n::t(en.also) };
         if all(&format!("{} {} {also}", i18n::t(en.key), en.cat.title())) {
             out.push(Found::Setting(i));
@@ -525,7 +530,7 @@ mod tests {
     fn the_index_has_a_line_for_every_setting() {
         load();
         let text = index();
-        assert_eq!(text.lines().count(), CATS.len() + INDEX.len());
+        assert_eq!(text.lines().count(), CATS.len() + INDEX.len() - usize::from(!web::here()));
         assert!(text.lines().all(|l| l.split('\t').count() == 5), "{text}");
         assert!(text.contains("desktop\tlite.settings.show_dock\t"));
     }

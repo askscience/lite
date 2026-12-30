@@ -631,5 +631,8 @@
   "store.upToDate": "Kõik on ajakohane",
   "store.notify.update": "Uuenda",
   "lite.theme.section.icons": "Ikoonid",
-  "plugin.capture.insp.effects": "Efektid"
+  "plugin.capture.insp.effects": "Efektid",
+  "lite.settings.search.title": "Veebiotsing",
+  "lite.settings.search.hint": "Ilma võtmeta otsib assistent DuckDuckGoga.",
+  "lite.settings.search.away": "Brave Search ei vastanud: võtit ei salvestatud."
 }

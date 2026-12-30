@@ -632,5 +632,8 @@
   "store.upToDate": "Todo está actualizado",
   "store.notify.update": "Actualizar",
   "lite.theme.section.icons": "Iconos",
-  "plugin.capture.insp.effects": "Efectos"
+  "plugin.capture.insp.effects": "Efectos",
+  "lite.settings.search.title": "Búsqueda web",
+  "lite.settings.search.hint": "Sin clave, el asistente busca con DuckDuckGo.",
+  "lite.settings.search.away": "Brave Search no ha respondido: la clave no se ha guardado."
 }

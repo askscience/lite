@@ -631,5 +631,8 @@
   "store.upToDate": "Всичко е актуално",
   "store.notify.update": "Актуализирай",
   "lite.theme.section.icons": "Икони",
-  "plugin.capture.insp.effects": "Ефекти"
+  "plugin.capture.insp.effects": "Ефекти",
+  "lite.settings.search.title": "Търсене в мрежата",
+  "lite.settings.search.hint": "Без ключ асистентът търси с DuckDuckGo.",
+  "lite.settings.search.away": "Brave Search не отговори: ключът не е запазен."
 }

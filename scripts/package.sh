@@ -88,8 +88,8 @@ for p in $PACKAGES; do
     esac
 done
 [ "$NEED_BG" = 1 ] && [ "$SHARE" != 1 ] && case "$crates" in *"-p lite-background"*) ;; *) crates="$crates -p lite-background" ;; esac
-# The experimental session has its own Chat and clipboard, whole programs like the thread.
-case " $PACKAGES " in *" lite-experimental "*) crates="$crates -p lite-chat -p lite-clipboard" ;; esac
+# The experimental session has its own Chat, clipboard and Settings, whole programs like the thread.
+case " $PACKAGES " in *" lite-experimental "*) crates="$crates -p lite-chat -p lite-clipboard -p lite-settings" ;; esac
 features=""
 case " $PACKAGES " in *" lite-voice "*)
     crates="$crates -p lite-voice"
@@ -188,12 +188,12 @@ put_text() {
 }
 
 # The licences of the crates inside a program, which are linked statically.
-crate_licenses() { # crate_licenses <Cargo.toml>
+crate_licenses() { # crate_licenses <Cargo.toml> [file name]
     L="$STAGE$PREFIX/share/licenses/$PKG"
     mkdir -p "$L"
-    python3 "$ROOT/scripts/release/crate-licenses.py" "$1" --target "$TARGET" > "$L/LICENSES.crates.txt"
-    gzip -9nf "$L/LICENSES.crates.txt"
-    chmod 644 "$L/LICENSES.crates.txt.gz"
+    python3 "$ROOT/scripts/release/crate-licenses.py" "$1" --target "$TARGET" > "$L/${2:-LICENSES.crates.txt}"
+    gzip -9nf "$L/${2:-LICENSES.crates.txt}"
+    chmod 644 "$L/${2:-LICENSES.crates.txt}.gz"
 }
 
 finish() {
@@ -242,8 +242,9 @@ for p in $PACKAGES; do
             put_text 755 "$S/lite-experimental" "$PREFIX/bin/lite-experimental"
             put_text 644 "$S/sway-config" /etc/lite/sway-config-experimental
             put_text 644 "$S/lite-experimental.desktop" /usr/share/wayland-sessions/lite-experimental.desktop
-            for b in lite-chat lite-clipboard; do put 755 "$BIN/$b" "$PREFIX/lib/lite/experimental/$b"; done
+            for b in lite-chat lite-clipboard lite-settings; do put 755 "$BIN/$b" "$PREFIX/lib/lite/experimental/$b"; done
             crate_licenses "$ROOT/apps/chat/Cargo.toml"
+            crate_licenses "$ROOT/apps/settings/Cargo.toml" LICENSES.settings-crates.txt
             put 644 "$S/README.md" "$PREFIX/share/doc/lite-experimental/README.md"
             finish
             ;;

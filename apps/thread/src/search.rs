@@ -49,7 +49,7 @@ fn get(by: &str, r: RequestBuilder) -> Result<String, String> {
         200 => r.text().map_err(|_| format!("{by} did not finish its answer")),
         // DuckDuckGo's question to robots: no results in it.
         202 | 429 => Err(format!("{by} takes no more searches for now. Do not search again; say it, and that a figure you know by yourself is an estimate")),
-        401 | 403 | 422 if by.starts_with("Brave") => Err(format!("{by} refuses the key: the user can set it again with `lite-thread brave-key`")),
+        401 | 403 | 422 if by.starts_with("Brave") => Err(format!("{by} refuses the key: the user can write it again in Settings, Assistant")),
         n => Err(format!("{by} answered {n}")),
     }
 }
@@ -186,7 +186,8 @@ fn clean(s: &str) -> String {
 }
 
 /// `lite-thread brave-key`: reads the key from the terminal (or a pipe), never from the
-/// command line, tries it and keeps it. An empty line goes back to DuckDuckGo.
+/// command line, tries it and keeps it. An empty line goes back to DuckDuckGo. Settings
+/// does the same through it: 0 kept, 2 the key is wrong, 3 it could not be tried.
 pub fn set_key() -> i32 {
     let input = std::io::stdin();
     let quiet = input.is_terminal();
@@ -214,7 +215,7 @@ pub fn set_key() -> i32 {
     }
     if let Err(e) = brave("weather", key) {
         eprintln!("Not kept: {e}.");
-        return 1;
+        return if e.contains("key") { 2 } else { 3 };
     }
     match keep(&file, key) {
         Ok(()) => {
