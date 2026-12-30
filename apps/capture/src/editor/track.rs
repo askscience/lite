@@ -60,6 +60,8 @@ const SHORTEST: f64 = 0.05;
 pub struct Lay {
     /// The panel and the timeline share one place.
     pub narrow: bool,
+    /// On a widget with room for the tracks alone.
+    pub bare: bool,
     /// The tools stand beside the transport.
     pub tools: bool,
     /// The room of the picture, and the picture in it.
@@ -205,22 +207,29 @@ impl Editor {
         l.tools = above.2 >= TOOLS_FROM;
         self.place_transport(text);
 
+        self.place_tracks(if w >= WIDE { HEAD_W } else { HEAD_NARROW }, RULER_H);
+    }
+
+    /// The timeline in its area: the names of the tracks `head` wide, a ruler.
+    pub(super) fn place_tracks(&mut self, head: f32, ruler: f32) {
         let l = &mut self.lay;
-        let head = if w >= WIDE { HEAD_W } else { HEAD_NARROW };
-        l.ruler = (l.tl.0 + head, l.tl.1, (l.tl.2 - head).max(0.0), RULER_H.min(l.tl.3));
+        l.ruler = (l.tl.0 + head, l.tl.1, (l.tl.2 - head).max(0.0), ruler.min(l.tl.3));
         let ly = l.tl.1 + l.ruler.3;
         l.heads = (l.tl.0, ly, head.min(l.tl.2), (l.tl.3 - l.ruler.3).max(0.0));
         l.lanes = (l.ruler.0, ly, l.ruler.2, l.heads.3);
         let mut top = 0.0;
         l.tops.push(top);
+        // Without a ruler every track shows: they share the room.
+        let all: f32 = self.p.tracks.iter().map(|tr| track_h(&tr.kind)).sum();
+        let k = if l.bare { (l.lanes.3 / all.max(1.0)).clamp(0.5, 1.1) } else { 1.0 };
         for tr in &self.p.tracks {
-            top += track_h(&tr.kind);
+            top += (track_h(&tr.kind) * k).round();
             l.tops.push(top);
         }
-        self.sy.layout(top + NEW_H, l.lanes.3);
-        if self.fit && l.lanes.2 > 1.0 {
+        self.sy.layout(if l.bare { top - 2.0 } else { top + NEW_H }, l.lanes.3);
+        if (self.fit || l.bare) && l.lanes.2 > 1.0 {
             (self.fit, self.sx) = (false, 0.0);
-            self.scale = Seconds::fit(self.p.duration(), l.lanes.2 - 24.0);
+            self.scale = Seconds::fit(self.p.duration(), l.lanes.2 - if l.bare { 2.0 } else { 24.0 });
         }
         self.sx = self.sx.min(self.furthest());
     }
@@ -356,6 +365,9 @@ impl Editor {
 
     fn head_tools(&self, i: usize) -> Vec<(R, Ed)> {
         let l = &self.lay;
+        if l.bare {
+            return Vec::new();
+        }
         let k = i as u8;
         let tr = &self.p.tracks[i];
         let list: &[Ed] = match tr.kind.as_str() {
@@ -391,7 +403,7 @@ impl Editor {
             return Some(*k);
         }
         let n = self.sides().len();
-        if let Some(i) = (0..n).find(|&i| inside(tabs::rect(l.tabs, n, i), x, y)) {
+        if let Some(i) = (0..n).filter(|_| l.tabs.2 > 0.0).find(|&i| inside(tabs::rect(l.tabs, n, i), x, y)) {
             return Some(self.sides()[i].0);
         }
         if inside(l.side, x, y) {
@@ -752,7 +764,7 @@ impl Editor {
         }
     }
 
-    fn paint_stage(&self, cv: &mut Canvas, text: &mut Text) {
+    pub(crate) fn paint_stage(&self, cv: &mut Canvas, text: &mut Text) {
         let s = self.lay.stage;
         if s.2 < 1.0 || !cv.visible(s.0, s.1, s.2, s.3) {
             return;
@@ -841,7 +853,7 @@ impl Editor {
         }
     }
 
-    fn paint_timeline(&self, cv: &mut Canvas, text: &mut Text, fx: &impl Fn(Ed) -> f32) {
+    pub(crate) fn paint_timeline(&self, cv: &mut Canvas, text: &mut Text, fx: &impl Fn(Ed) -> f32) {
         let l = &self.lay;
         if !cv.visible(l.tl.0, l.tl.1, l.tl.2, l.tl.3) {
             return;
@@ -849,15 +861,22 @@ impl Editor {
         let th = theme::current();
         let (line, accent) = (th.color("control.separator"), th.color("palette.accent"));
         self.paint_heads(cv, text, fx);
+        let on_board = self.board.is_some();
         let origin = (l.ruler.0 - self.sx, l.ruler.1, l.ruler.2 + self.sx, l.ruler.3);
         timeline::lanes(cv, l.ruler, |cv| {
             timeline::seconds_ruler(cv, text, origin, &self.scale);
             self.paint_band(cv);
         });
         timeline::lanes(cv, l.lanes, |cv| {
-            timeline::seconds_grid(cv, (origin.0, l.lanes.1, origin.2, l.lanes.3), &self.scale);
+            if !on_board {
+                timeline::seconds_grid(cv, (origin.0, l.lanes.1, origin.2, l.lanes.3), &self.scale);
+            }
             for i in 0..self.p.tracks.len() {
                 let r = self.head_row(i);
+                if on_board {
+                    fill_rrect(cv, l.lanes.0, r.1 + 2.0, l.lanes.2, r.3 - 4.0, 8.0, th.color("palette.soft"));
+                    continue;
+                }
                 fill_rect(cv, l.lanes.0, r.1 + r.3 - 1.0, l.lanes.2, 1.0, line);
             }
             self.paint_items(cv, text, fx);
@@ -929,7 +948,9 @@ impl Editor {
                 }
                 let x = r.0 + 8.0 + s;
                 text.draw_fit(cv, track_name(tr), x, cy + 4.0, 12.0, Weight::Medium, fg, end - x - 4.0);
-                fill_rect(cv, r.0, r.1 + r.3 - 1.0, r.2, 1.0, line);
+                if self.board.is_none() {
+                    fill_rect(cv, r.0, r.1 + r.3 - 1.0, r.2, 1.0, line);
+                }
             }
         });
     }
@@ -954,6 +975,7 @@ impl Editor {
         let th = theme::current();
         let (accent, fg) = (th.color("palette.accent"), th.color("palette.text"));
         let solo = self.p.tracks.iter().any(|t| t.solo);
+        let first = |kind: &str| self.p.tracks.iter().position(|t| t.kind == kind);
         for (n, i) in self.items.iter().enumerate() {
             let (track, a, b, slip) = self.shown(i);
             let r = self.lane_rect(track, a, b);
@@ -962,6 +984,7 @@ impl Editor {
             }
             let tr = &self.p.tracks[track];
             let color = match tr.kind.as_str() {
+                kind if self.board.is_some() => lite_ui::loom::hex(super::board::hue(kind, track, first(kind) == Some(track))),
                 "audio" => fade(accent, 0.55),
                 "captions" => fade(fg, 0.5),
                 _ => accent,
@@ -974,6 +997,7 @@ impl Editor {
                 dim: tr.muted || tr.hidden || tr.locked || (solo && tr.kind == "audio" && !tr.solo),
                 hover: fx(Ed::Clip(n as u16)),
                 left: self.lay.lanes.0,
+                solid: self.board.is_some(),
             };
             timeline::clip(cv, text, r, &look, |cv, inner| {
                 if let Kind::Clip(c) = i.kind {
@@ -994,6 +1018,19 @@ impl Editor {
         }
     }
 
+    /// How loud the timeline is at the playhead, 0 to 1.
+    pub fn loud_now(&self) -> f32 {
+        let now = self.player.time();
+        let on = self.p.clips.iter().filter(|c| !c.ghost && now >= c.at && now < c.end());
+        on.filter(|c| self.p.track(&c.track).is_some_and(|t| t.kind == "audio" && !t.muted))
+            .filter_map(|c| {
+                let Some(Made::Peaks(p)) = self.loader.get(&Want::Peaks(self.p.media(&c.media)?.path.clone(), c.audio_track)) else { return None };
+                let i = (c.src_at(now - c.at) * p.rate as f64) as usize;
+                Some((*p.max.get(i)? as f32 / 127.0) * c.volume as f32)
+            })
+            .fold(0.0, f32::max)
+    }
+
     /// The film or the sound of a clip. `moved`: how far a drag took its ends,
     /// and slipped what it shows, in seconds of the timeline.
     fn paint_media(&self, cv: &mut Canvas, r: R, c: &Clip, moved: (f64, f64, f64)) {
@@ -1006,9 +1043,9 @@ impl Editor {
             if let Some(Made::Peaks(p)) = self.loader.get(&Want::Peaks(m.path.clone(), c.audio_track)) {
                 let k = p.rate as f64;
                 let gain = c.volume as f32 * 10f32.powf(c.fx.gain_db as f32 / 20.0);
-                timeline::sound(cv, r, &p.min, &p.max, from.min(to) * k, from.max(to) * k, gain, fade(theme::current().color("palette.text"), 0.6));
+                timeline::sound(cv, r, &p.min, &p.max, from.min(to) * k, from.max(to) * k, gain, if self.board.is_some() { fade(lite_ui::loom::hex(0x15161a), if r.3 < 20.0 { 0.3 } else { 0.6 }) } else { fade(theme::current().color("palette.text"), 0.6) });
             }
-        } else if visual(m) {
+        } else if visual(m) && r.3 >= 20.0 {
             if let Some(Made::Strip(s)) = self.loader.get(&Want::Strip(m.path.clone())) {
                 let d = if m.info.duration > 0.0 { m.info.duration } else { c.len().max(0.1) };
                 timeline::film(cv, r, s.as_ref(), STRIP, from / d, to / d);

@@ -16,7 +16,7 @@ use crate::editor::{At, Ed, EdChoose, Editor, Mods, Out};
 use crate::{announce_file, home, Capturer, FormFor, Hit, MenuFor, View};
 
 /// A question for the assistant, as from the other apps.
-fn ask_chat(q: &str) {
+pub(crate) fn ask_chat(q: &str) {
     let msg = format!("ask {q}");
     if !lite_ui::app::send("lite-chat", &msg) {
         crate::quiet(std::process::Command::new("lite-chat").arg(&msg));

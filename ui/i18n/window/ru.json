@@ -20,5 +20,6 @@
   "lite.window.menu.insert": "Вставка",
   "lite.window.menu.format": "Формат",
   "lite.window.menu.tools": "Инструменты",
-  "lite.window.menu.go": "Переход"
+  "lite.window.menu.go": "Переход",
+  "lite.loom.hint": "Говорите или пишите"
 }

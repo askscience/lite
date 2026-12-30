@@ -20,5 +20,6 @@
   "lite.window.menu.insert": "Umetni",
   "lite.window.menu.format": "Format",
   "lite.window.menu.tools": "Alati",
-  "lite.window.menu.go": "Idi"
+  "lite.window.menu.go": "Idi",
+  "lite.loom.hint": "Govorite ili pišite"
 }

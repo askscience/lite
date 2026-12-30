@@ -364,6 +364,8 @@ thread_local! {
     static SCHEMA: RefCell<Vec<&'static Entry>> = RefCell::new(BASE.iter().chain(crate::glass::ENTRIES).collect());
     static BUILTIN: RefCell<Vec<(&'static str, &'static str)>> = const { RefCell::new(Vec::new()) };
     static CURRENT: RefCell<Option<Rc<Theme>>> = const { RefCell::new(None) };
+    /// Colors over the files' own ([`dress`]).
+    static DRESS: RefCell<Vec<(&'static str, Color)>> = const { RefCell::new(Vec::new()) };
     /// The files changed since the theme was read: read them on the next use.
     static STALE: Cell<bool> = const { Cell::new(false) };
     static GENERATION: Cell<u64> = const { Cell::new(0) };
@@ -581,6 +583,13 @@ pub(crate) fn start() {
     if CURRENT.with(|c| c.borrow().is_none()) {
         STALE.with(|s| s.set(true));
     }
+}
+
+/// These colors come before those of the files from now on: the board of an application
+/// ([`crate::loom`]) has looks of its own, which every control on it follows.
+pub fn dress(colors: Vec<(&'static str, Color)>) {
+    DRESS.with(|d| *d.borrow_mut() = colors);
+    STALE.with(|s| s.set(true));
 }
 
 /// Marks the theme files as changed: they are read again the next time the theme is
@@ -871,6 +880,7 @@ fn load() -> Result<Theme, String> {
     };
     let mut user = FxMap::default();
     flatten(&user_map, "", &mut user);
+    DRESS.with(|d| user.extend(d.borrow().iter().map(|(k, c)| (k.to_string(), Value::String(to_hex(*c))))));
     Ok(Theme { own, ..resolve(name, base, specs, user) })
 }
 

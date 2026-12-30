@@ -20,5 +20,6 @@
   "lite.window.menu.insert": "Lisa",
   "lite.window.menu.format": "Vorming",
   "lite.window.menu.tools": "Tööriistad",
-  "lite.window.menu.go": "Mine"
+  "lite.window.menu.go": "Mine",
+  "lite.loom.hint": "Räägi või kirjuta"
 }

@@ -20,5 +20,6 @@
   "lite.window.menu.insert": "Invoegen",
   "lite.window.menu.format": "Indeling",
   "lite.window.menu.tools": "Gereedschap",
-  "lite.window.menu.go": "Ga"
+  "lite.window.menu.go": "Ga",
+  "lite.loom.hint": "Spreek of schrijf"
 }

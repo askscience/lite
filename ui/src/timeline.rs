@@ -329,6 +329,8 @@ pub struct ClipLook<'a> {
     /// Where the tracks start to show: the name of a clip that began before
     /// stays there.
     pub left: f32,
+    /// Filled with its color, its name dark on it: on a board ([`crate::loom`]).
+    pub solid: bool,
 }
 
 /// Room for the name of a clip.
@@ -342,7 +344,8 @@ pub fn clip(cv: &mut Canvas, text: &mut Text, r: R, look: &ClipLook, body: impl 
     }
     let th = theme::current();
     let k = if look.dim { 0.45 } else { 1.0 };
-    let rad = 5.0f32.min(r.2 / 2.0);
+    let solid = look.solid && !look.ghost;
+    let rad = if look.solid { 8.0f32.min(r.3 / 3.0) } else { 5.0 }.min(r.2 / 2.0);
     if look.selected {
         fill_rrect(cv, r.0 - 1.5, r.1 - 1.5, r.2 + 3.0, r.3 + 3.0, rad + 1.5, th.color("palette.text"));
         fill_rrect(cv, r.0, r.1, r.2, r.3, rad, th.color("palette.panel"));
@@ -350,10 +353,13 @@ pub fn clip(cv: &mut Canvas, text: &mut Text, r: R, look: &ClipLook, body: impl 
         fill_rrect(cv, r.0, r.1, r.2, r.3, rad, fade(look.color, 0.8));
         fill_rrect(cv, r.0 + 1.0, r.1 + 1.0, r.2 - 2.0, r.3 - 2.0, (rad - 1.0).max(0.0), th.color("palette.panel"));
     }
-    fill_rrect(cv, r.0, r.1, r.2, r.3, rad, fade(look.color, if look.ghost { 0.14 } else { 0.34 * k }));
+    fill_rrect(cv, r.0, r.1, r.2, r.3, rad, fade(look.color, if look.ghost { 0.14 } else if solid { k } else { 0.34 * k }));
     let inner = (r.0 + 2.0, r.1 + CLIP_LABEL, r.2 - 4.0, r.3 - CLIP_LABEL - 2.0);
     if inner.2 > 3.0 && r.3 >= 36.0 {
         body(cv, inner);
+    } else if solid && inner.2 > 3.0 && r.3 >= 16.0 {
+        // Too low for a line of its own: behind the name.
+        body(cv, (r.0 + 2.0, r.1 + 2.0, r.2 - 4.0, r.3 - 4.0));
     }
     crate::widgets::highlight(cv, r, rad, 0.08, look.hover);
     if look.hover > 0.0 && r.2 > 14.0 {
@@ -368,7 +374,12 @@ pub fn clip(cv: &mut Canvas, text: &mut Text, r: R, look: &ClipLook, body: impl 
     if room > 14.0 && !look.label.is_empty() {
         // Alone on a low track it stands in the middle.
         let y = if r.3 < 36.0 { r.1 + r.3 / 2.0 + 3.5 } else { r.1 + 11.5 };
-        text.draw_fit(cv, look.label, from + 5.0, y, 10.5, Weight::Medium, fade(th.color("palette.text"), k), room);
+        if solid && r.3 < 36.0 {
+            // Over the pictures or the waves it keeps a ground of its own.
+            let w = text.width(look.label, 10.5, Weight::Medium).min(room) + 9.0;
+            fill_rrect(cv, from, r.1, w, r.3, rad, look.color);
+        }
+        text.draw_fit(cv, look.label, from + 5.0, y, 10.5, Weight::Medium, if solid { crate::loom::hex(0x15161a) } else { fade(th.color("palette.text"), k) }, room);
     }
 }
 

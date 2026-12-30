@@ -20,5 +20,6 @@
   "lite.window.menu.insert": "Infoga",
   "lite.window.menu.format": "Format",
   "lite.window.menu.tools": "Verktyg",
-  "lite.window.menu.go": "Gå"
+  "lite.window.menu.go": "Gå",
+  "lite.loom.hint": "Tala eller skriv"
 }

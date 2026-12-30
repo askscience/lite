@@ -51,7 +51,7 @@ mod choice {
 use choice as m;
 
 /// What can be exported, with the names of the presets.
-const EXPORTS: [(&str, &str); 6] = [
+pub(super) const EXPORTS: [(&str, &str); 6] = [
     ("source", "plugin.capture.export.source"),
     ("1080p", "1080p"),
     ("720p", "720p"),
@@ -243,6 +243,8 @@ impl Editor {
             }
             Ed::KeepStyle => Some(json!({"op": "set_style_user", "locked": !self.p.style.locked})),
             Ed::NewStyle => return self.chat(i18n::tf("plugin.capture.ai.newStyleMsg", &[("project", &self.p.id)])),
+            Ed::SpeedAt => None,
+            Ed::Preset(i) => return self.export_as(i),
             Ed::Ruler | Ed::Lanes | Ed::Clip(_) => return self.grab(k, x, y),
             Ed::Head(i) => {
                 if let Some(id) = self.p.tracks.get(i as usize).filter(|_| double).map(|t| t.id.clone()) {

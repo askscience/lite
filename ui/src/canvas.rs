@@ -26,6 +26,8 @@ pub struct Canvas<'a> {
     asks: bool,
     /// How far what is painted is moved from its place ([`Canvas::shifted`]), logical.
     moved: (f32, f32),
+    /// How many of the surface's pixels one of its units is ([`zoomed`]).
+    zoom: f32,
     /// What an opaque card painted later will hide ([`Canvas::cover`]).
     cover: Option<R>,
 }
@@ -69,7 +71,7 @@ impl<'a> Canvas<'a> {
     /// A canvas whose pixels are the area at (`ox`, `oy`) of a `w`×`h` surface,
     /// one pixel per logical pixel.
     pub fn new(pm: PixmapMut<'a>, ox: u32, oy: u32, w: u32, h: u32) -> Canvas<'a> {
-        Canvas { pm, ox: ox as f32, oy: oy as f32, w, h, s: 1.0, asks: false, moved: (0.0, 0.0), cover: None }
+        Canvas { pm, ox: ox as f32, oy: oy as f32, w, h, s: 1.0, asks: false, moved: (0.0, 0.0), zoom: 1.0, cover: None }
     }
 
     /// A canvas for a surface of `w`×`h` logical pixels drawn at `scale` device
@@ -77,7 +79,7 @@ impl<'a> Canvas<'a> {
     /// (`ox`, `oy`), in device pixels. Painting code keeps logical coordinates;
     /// shapes, text and icons are drawn at the device resolution.
     pub fn scaled(pm: PixmapMut<'a>, ox: u32, oy: u32, w: u32, h: u32, scale: f32) -> Canvas<'a> {
-        Canvas { pm, ox: ox as f32, oy: oy as f32, w, h, s: if scale > 0.0 { scale } else { 1.0 }, asks: false, moved: (0.0, 0.0), cover: None }
+        Canvas { pm, ox: ox as f32, oy: oy as f32, w, h, s: if scale > 0.0 { scale } else { 1.0 }, asks: false, moved: (0.0, 0.0), zoom: 1.0, cover: None }
     }
 
     /// Whether the controls painted here should say what they are ([`crate::access`]).
@@ -94,16 +96,17 @@ impl<'a> Canvas<'a> {
     /// `from`) tell of its controls where `from` does.
     pub fn part_of(mut self, from: &Canvas, x: f32, y: f32) -> Canvas<'a> {
         self.asks = from.asks;
-        self.moved = (from.moved.0 + x, from.moved.1 + y);
+        self.moved = (from.moved.0 + x * from.zoom, from.moved.1 + y * from.zoom);
+        self.zoom = from.zoom;
         self.cover = from.cover.filter(|_| (x, y) == (0.0, 0.0));
         self
     }
 
     /// `r` and what shows of the canvas, where they are on the surface.
     pub(crate) fn on_surface(&self, r: R) -> (R, R) {
-        let (dx, dy) = self.moved;
-        let c = self.clip();
-        ((r.0 + dx, r.1 + dy, r.2, r.3), (c.0 + dx, c.1 + dy, c.2, c.3))
+        let ((dx, dy), z) = (self.moved, self.zoom);
+        let on = |r: R| (r.0 * z + dx, r.1 * z + dy, r.2 * z, r.3 * z);
+        (on(r), on(self.clip()))
     }
 
     /// Surface width in logical pixels (not the clip's).
@@ -352,7 +355,7 @@ impl<'a> Canvas<'a> {
     pub fn shifted(&mut self, dx: f32, dy: f32, draw: impl FnOnce(&mut Canvas)) {
         let (dx, dy) = ((dx.round() * self.s).round(), (dy.round() * self.s).round());
         let moved = self.moved;
-        self.moved = (moved.0 + dx / self.s, moved.1 + dy / self.s);
+        self.moved = (moved.0 + dx / self.s * self.zoom, moved.1 + dy / self.s * self.zoom);
         self.ox -= dx;
         self.oy -= dy;
         let cover = self.cover.take();
@@ -1282,12 +1285,12 @@ pub fn clipped(cv: &mut Canvas, r: R, draw: impl FnOnce(&mut Canvas)) {
         return;
     }
     let (w, h) = ((x1 - x0) as u32, (y1 - y0) as u32);
-    let (cv_w, cv_h, asks, moved, cover) = (cv.w, cv.h, cv.asks, cv.moved, cv.cover);
+    let (cv_w, cv_h, asks, moved, zoom, cover) = (cv.w, cv.h, cv.asks, cv.moved, cv.zoom, cv.cover);
     // Drawn over the very pixels it goes on, so a part painted alone is the same as in a
     // whole paint: whole rows in place, else on a copy that goes back.
     let (from, stride) = ((y0 - oy) as usize, cw as usize * 4);
     let (lead, row) = ((x0 - ox) as usize * 4, w as usize * 4);
-    let sub = |pm| Canvas { pm, ox: x0, oy: y0, w: cv_w, h: cv_h, s, asks, moved, cover };
+    let sub = |pm| Canvas { pm, ox: x0, oy: y0, w: cv_w, h: cv_h, s, asks, moved, zoom, cover };
     let rows = &mut cv.pm.data_mut()[from * stride..(from + h as usize) * stride];
     if row == stride {
         if let Some(pm) = PixmapMut::from_bytes(rows, w, h) {
@@ -1303,6 +1306,49 @@ pub fn clipped(cv: &mut Canvas, r: R, draw: impl FnOnce(&mut Canvas)) {
     draw(&mut sub(pm));
     for (line, new) in rows.chunks_exact_mut(stride).zip(part.chunks_exact(row)) {
         line[lead..lead + row].copy_from_slice(new);
+    }
+}
+
+/// Runs `draw` with units of `z` logical pixels, from (`x`, `y`) on: a widget drawn once
+/// in its own measures stands larger or smaller, its words as sharp as the others.
+pub fn zoomed(cv: &mut Canvas, (x, y): (f32, f32), z: f32, draw: impl FnOnce(&mut Canvas)) {
+    if z <= 0.0 {
+        return;
+    }
+    let was = (cv.ox, cv.oy, cv.s, cv.moved, cv.zoom, cv.cover.take());
+    (cv.ox, cv.oy) = (cv.ox - (x * cv.s).round(), cv.oy - (y * cv.s).round());
+    cv.moved = (cv.moved.0 + x * cv.zoom, cv.moved.1 + y * cv.zoom);
+    cv.zoom *= z;
+    cv.s *= z;
+    draw(cv);
+    (cv.ox, cv.oy, cv.s, cv.moved, cv.zoom, cv.cover) = was;
+}
+
+/// Paints `ground` outside the rounded corners of `r`: what was drawn up to its edges
+/// gets them round.
+pub fn corners(cv: &mut Canvas, (x, y, w, h): R, radius: f32, ground: Color) {
+    let r = radius.min(w / 2.0).min(h / 2.0);
+    if r < 0.5 {
+        return;
+    }
+    // The way a quarter of a circle is bent.
+    let c = r * 0.447_715_2;
+    for (cx, cy, dx, dy) in [(x, y, 1.0, 1.0), (x + w, y, -1.0, 1.0), (x, y + h, 1.0, -1.0), (x + w, y + h, -1.0, -1.0)] {
+        if !cv.visible(cx.min(cx + dx * r), cy.min(cy + dy * r), r, r) {
+            continue;
+        }
+        // From a hair outside, so that no line of the edge is left.
+        let o = 0.6;
+        let mut b = PathBuilder::new();
+        b.move_to(cx - dx * o, cy - dy * o);
+        b.line_to(cx + dx * r, cy - dy * o);
+        b.line_to(cx + dx * r, cy);
+        b.cubic_to(cx + dx * c, cy, cx, cy + dy * c, cx, cy + dy * r);
+        b.line_to(cx - dx * o, cy + dy * r);
+        b.close();
+        if let Some(p) = b.finish() {
+            cv.fill_path(&p, &paint(ground), FillRule::Winding, Transform::identity(), None);
+        }
     }
 }
 

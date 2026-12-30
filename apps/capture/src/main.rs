@@ -33,8 +33,10 @@
 //! `--mcp` serves the agent tools (`mcp.rs`), `--widgets` the desktop widget.
 
 mod bubble;
+mod cut;
 mod edit;
 mod editor;
+mod face;
 mod job;
 mod live;
 mod look;
@@ -199,6 +201,8 @@ pub enum Hit {
     HudPause,
     HudStop,
     HudOpen,
+    /// This one of a list of devices.
+    Input(MenuFor, u8),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -255,8 +259,8 @@ const MENU_EDIT: u32 = 4;
 /// The first choice of a list of devices.
 const MENU_DEVICE: u32 = 100;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum MenuFor {
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+pub enum MenuFor {
     Row(usize),
     Film(usize),
     Ed(EdMenu),
@@ -525,6 +529,8 @@ struct Capturer {
     /// The window was open when recording started: it comes back after.
     reopen: bool,
     next_poll: Instant,
+    /// The other face, of the experimental session.
+    face: Option<face::Face>,
 }
 
 /// The icons the window uses, from the catalog.
@@ -613,8 +619,10 @@ impl Capturer {
         }
         let (w, h) = if self.w > 0.0 { (self.w as u32, self.h as u32) } else { (920, 600) };
         let id = cx.open_window(WindowSpec { app_id: APP, title: i18n::t("plugin.capture.title").to_string(), size: (w, h), min_size: (320, 360) });
-        cx.set_window_controls(id, Some(top::CY));
-        cx.set_tint(id, Some(self.tint()));
+        if self.face.is_none() {
+            cx.set_window_controls(id, Some(top::CY));
+            cx.set_tint(id, Some(self.tint()));
+        }
         self.win = Some(id);
         (self.reopen, self.unseen) = (false, None);
         self.show_bubble(cx);
@@ -743,6 +751,10 @@ impl Capturer {
         if self.w <= 0.0 {
             return;
         }
+        if self.faced() {
+            self.lay_out_face();
+            return self.lay_out_over();
+        }
         let pages = self.pages();
         let fill = self.fill(&pages);
         self.top.layout(&self.text, self.w, &fill);
@@ -774,6 +786,11 @@ impl Capturer {
         if let (View::Edit, Some(e)) = (self.view, &mut self.editor) {
             e.layout(&self.text, (0.0, top::H, self.w, (self.h - top::H).max(0.0)));
         }
+        self.lay_out_over();
+    }
+
+    /// What stands over the page.
+    fn lay_out_over(&mut self) {
         if let Some((fc, _)) = &mut self.chooser {
             fc.layout(&self.text, self.w, self.h);
         }
@@ -797,6 +814,9 @@ impl Capturer {
         }
         if self.form.is_some() {
             return self.form_hit(x, y).map(Hit::Form);
+        }
+        if self.faced() {
+            return self.editor.as_ref().filter(|_| self.on_live(x, y)).and_then(|e| e.hit(x, y)).map(Hit::Ed);
         }
         for (r, k) in self.top.hits() {
             if inside(r, x, y) {
@@ -853,7 +873,9 @@ impl Capturer {
         self.layout();
         self.barred = self.is_barred();
         if let Some(id) = self.win {
-            cx.set_tint(id, Some(self.tint()));
+            if self.face.is_none() {
+                cx.set_tint(id, Some(self.tint()));
+            }
             cx.mark(id);
         }
     }
@@ -1382,6 +1404,7 @@ impl Capturer {
                 self.relayout(cx);
             }
             Hit::Form(_) | Hit::MoreRow(_) | Hit::HudMarker | Hit::HudPause | Hit::HudStop | Hit::HudOpen => {}
+            Hit::Input(of, i) => self.choose_device(cx, of, i as usize),
         }
     }
 
@@ -1576,7 +1599,7 @@ impl Capturer {
         }
     }
 
-    fn paint_window(&mut self, cv: &mut Canvas) {
+    fn paint_pages(&mut self, cv: &mut Canvas) {
         let th = theme::current();
         lite_ui::glass::fill_window(cv, th.color("palette.panel"));
         match self.view {
@@ -1604,6 +1627,14 @@ impl Capturer {
         if self.top.bar.menu_open() {
             let fx = &self.fx;
             self.top.paint_menu(cv, &mut self.text, &fill, |i| fx.get(Hit::MoreRow(i as u8)));
+        }
+    }
+
+    fn paint_window(&mut self, cv: &mut Canvas) {
+        if self.faced() {
+            self.paint_face(cv);
+        } else {
+            self.paint_pages(cv);
         }
         if let Some((m, _)) = &self.menu {
             m.paint(cv, &mut self.text);
@@ -1723,7 +1754,8 @@ impl App for Capturer {
             let e = fc.pointer(&self.text, ev, cx.modifiers());
             return self.chooser_event(cx, e);
         }
-        if self.editor_drag(cx, &ev) {
+        let held = self.face.as_ref().is_some_and(|f| f.loom.holding());
+        if (!held && self.editor_drag(cx, &ev)) || self.face_pointer(cx, &ev) {
             return;
         }
         if let Some(h) = self.drag {
@@ -1877,6 +1909,9 @@ impl App for Capturer {
             }
             return;
         }
+        if self.face_key(cx, &key) {
+            return;
+        }
         if self.dialog.is_none() && !self.top.bar.menu_open() {
             if let Some(e) = self.editor.as_mut().filter(|_| self.view == View::Edit) {
                 if e.key(key, &self.text) {
@@ -1952,6 +1987,7 @@ impl App for Capturer {
             self.poll_status(cx);
         }
         self.tick_record(cx, now);
+        self.face_tick(cx);
     }
 
     fn fds(&self) -> Vec<BorrowedFd<'_>> {
@@ -1982,7 +2018,7 @@ impl App for Capturer {
     }
 
     fn animating(&self, _id: Id) -> bool {
-        self.fx_running || self.gliding.contains(&true) || self.glides().contains(&true) || self.chooser.as_ref().is_some_and(|(fc, _)| fc.animating())
+        self.face.as_ref().is_some_and(|f| f.loom.moving()) || self.fx_running || self.gliding.contains(&true) || self.glides().contains(&true) || self.chooser.as_ref().is_some_and(|(fc, _)| fc.animating())
     }
 
     fn repeats(&self, k: &Key) -> bool {
@@ -2162,6 +2198,7 @@ fn main() {
             sound_server: devices::has_sound_server(),
             reopen: false,
             next_poll: Instant::now(),
+            face: face::Face::wanted(),
         };
         c.load();
         c.command(cx, &msg);

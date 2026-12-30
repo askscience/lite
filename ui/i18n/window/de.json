@@ -20,5 +20,6 @@
   "lite.window.menu.insert": "Einfügen",
   "lite.window.menu.format": "Format",
   "lite.window.menu.tools": "Werkzeuge",
-  "lite.window.menu.go": "Gehe zu"
+  "lite.window.menu.go": "Gehe zu",
+  "lite.loom.hint": "Sprich oder schreib"
 }

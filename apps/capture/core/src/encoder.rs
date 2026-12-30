@@ -548,6 +548,11 @@ fn splice_all(stdin: &ChildStdin, mut data: &[u8]) -> std::io::Result<()> {
             if e.kind() == std::io::ErrorKind::Interrupted {
                 continue;
             }
+            // Sandboxes refuse this call: the bytes are copied, as by any program.
+            if matches!(e.raw_os_error(), Some(libc::EPERM | libc::ENOSYS)) {
+                let mut pipe = stdin;
+                return std::io::Write::write_all(&mut pipe, data);
+            }
             return Err(e);
         }
         data = &data[n as usize..];

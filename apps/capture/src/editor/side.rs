@@ -98,6 +98,12 @@ impl Unit {
 type Spec = (&'static str, f64, f64, f64, Unit);
 
 impl N {
+    /// Its name, `v` as it is written, and 0 to 1 of its way.
+    pub fn shown(self, v: f64) -> (&'static str, String, f32) {
+        let (label, lo, hi, _, unit) = self.spec();
+        (t(label), unit.write(v), ((v - lo) / (hi - lo)).clamp(0.0, 1.0) as f32)
+    }
+
     fn spec(self) -> Spec {
         use Unit::*;
         match self {
@@ -490,6 +496,13 @@ impl Editor {
     }
 
     fn section(&self, c: &mut Column<Ed>, s: Sec, name: &'static str) -> bool {
+        if let Some(only) = self.only {
+            // On a widget only its own groups, always open.
+            if only.contains(&s) {
+                c.heading(t(name));
+            }
+            return only.contains(&s);
+        }
         let open = self.open.contains(&s);
         c.section(t(name), open, Ed::Section(s));
         open
@@ -727,7 +740,7 @@ impl Editor {
         (v.0 + r.0, v.1 + r.1 - self.col.scroll.offset(), r.2, r.3)
     }
 
-    pub(super) fn paint_side(&self, cv: &mut Canvas, text: &mut Text, fx: &impl Fn(Ed) -> f32) {
+    pub(crate) fn paint_side(&self, cv: &mut Canvas, text: &mut Text, fx: &impl Fn(Ed) -> f32) {
         self.col.paint(cv, text, fx, |cv, text, k, r| match k {
             Ed::Write(f) => {
                 if let Some(a) = self.fields.get(f) {

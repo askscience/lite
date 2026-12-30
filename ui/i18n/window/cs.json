@@ -20,5 +20,6 @@
   "lite.window.menu.insert": "Vložit",
   "lite.window.menu.format": "Formát",
   "lite.window.menu.tools": "Nástroje",
-  "lite.window.menu.go": "Přejít"
+  "lite.window.menu.go": "Přejít",
+  "lite.loom.hint": "Mluvte, nebo pište"
 }

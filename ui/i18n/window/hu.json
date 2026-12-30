@@ -20,5 +20,6 @@
   "lite.window.menu.insert": "Beszúrás",
   "lite.window.menu.format": "Formátum",
   "lite.window.menu.tools": "Eszközök",
-  "lite.window.menu.go": "Ugrás"
+  "lite.window.menu.go": "Ugrás",
+  "lite.loom.hint": "Beszéljen vagy írjon"
 }

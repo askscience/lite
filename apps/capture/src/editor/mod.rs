@@ -8,6 +8,7 @@
 //! the window gives it; what only the window can do (a menu, a dialog, a
 //! repaint) it leaves in [`Editor::out`].
 
+mod board;
 mod input;
 mod load;
 pub mod player;
@@ -34,6 +35,7 @@ use serde_json::{json, Value};
 
 use crate::wake::Waker;
 use load::Loader;
+use board::Board;
 use player::Player;
 use side::Fields;
 pub use side::{Fld, Sec, Side, N};
@@ -137,10 +139,15 @@ pub enum Ed {
     Solo(u8),
     Hide(u8),
     Lock(u8),
+    // On a board.
+    /// The speed, along its way.
+    SpeedAt,
+    /// Export like this one.
+    Preset(u8),
 }
 
 /// The editor's menus.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum EdMenu {
     Clip,
     Track(u8),
@@ -267,6 +274,10 @@ pub struct Editor {
     export: Option<Export>,
     export_told: i32,
     preview_error: String,
+    /// On a board ([`board`]): its steps.
+    pub board: Option<Board>,
+    /// Only these groups of the clip panel show.
+    only: Option<&'static [Sec]>,
 }
 
 /// Where the choice of services is kept, for the window and the tools.
@@ -343,6 +354,8 @@ impl Editor {
             export: None,
             export_told: -1,
             preview_error: String::new(),
+            board: None,
+            only: None,
         };
         e.adopt(None);
         Ok(e)
@@ -358,7 +371,11 @@ impl Editor {
     fn adopt(&mut self, p: Option<Project>) {
         if let Some(p) = p {
             self.fit |= self.p.clips.is_empty() && !p.clips.is_empty();
+            let new = p.revision != self.p.revision;
             self.p = Arc::new(p);
+            if new {
+                self.stepped();
+            }
         }
         self.items = track::items(&self.p);
         let there = |id: &String| self.items.iter().any(|i| i.id == *id);
@@ -394,6 +411,7 @@ impl Editor {
     pub fn refresh(&mut self) {
         match ops::load(&self.home, &self.p.id) {
             Ok(p) if p.revision != self.p.revision => {
+                self.named("plugin.capture.editor.ai", lite_ui::loom::VIOLET);
                 self.adopt(Some(p));
                 self.say(t("plugin.capture.editor.reloaded"), false);
             }
@@ -415,6 +433,7 @@ impl Editor {
         if list.is_empty() {
             return Vec::new();
         }
+        self.doing(&list);
         if list.iter().any(|o| matches!(o["op"].as_str(), Some("normalize" | "duck"))) {
             self.off_loop(After::Nothing, move |p| project::apply_all(p, &list));
             return Vec::new();
@@ -451,6 +470,9 @@ impl Editor {
     }
 
     pub fn undo(&mut self) {
+        if self.step_back() {
+            return;
+        }
         match ops::undo(&self.home, &self.p.id, None) {
             Ok((p, _)) => self.adopt(Some(p)),
             Err(e) => self.say(&e, true),
@@ -470,6 +492,7 @@ impl Editor {
         if files.is_empty() {
             return;
         }
+        self.named("plugin.capture.editor.import", lite_ui::loom::BLUE);
         let home = self.home.clone();
         self.off_loop(after, move |p| ops::import(&home, p, &files, place));
         self.out.push(Out::All);
@@ -613,7 +636,7 @@ impl Editor {
     }
 
     /// The tools of the timeline and the snap: key, icon, name, whether it is on.
-    fn tools(&self) -> Vec<(Ed, &'static str, &'static str, bool)> {
+    pub fn tools(&self) -> Vec<(Ed, &'static str, &'static str, bool)> {
         const ICONS: [&str; 6] = ["ui/cursor", "ui/scissors", "ui/ripple", "ui/roll", "ui/slip", "ui/slide"];
         let mut v: Vec<_> = TOOLS.into_iter().zip(ICONS).map(|((tool, _, name), icon)| (Ed::Tool(tool), icon, i18n::t(name), self.tool == tool)).collect();
         v.push((Ed::Snap, "ui/magnet", i18n::t("plugin.capture.tool.snap"), self.snap));

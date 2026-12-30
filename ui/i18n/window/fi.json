@@ -20,5 +20,6 @@
   "lite.window.menu.insert": "Lisää",
   "lite.window.menu.format": "Muoto",
   "lite.window.menu.tools": "Työkalut",
-  "lite.window.menu.go": "Siirry"
+  "lite.window.menu.go": "Siirry",
+  "lite.loom.hint": "Puhu tai kirjoita"
 }

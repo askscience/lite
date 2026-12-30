@@ -122,6 +122,11 @@ impl Meter {
         self.clip |= peak >= 0.999;
     }
 
+    /// How loud it is now (1 is full).
+    pub fn peak(&self) -> f32 {
+        self.peak
+    }
+
     fn steps(&self) -> (u8, u8, bool) {
         ((meter_place(self.peak) * 200.0) as u8, (meter_place(self.hold) * 200.0) as u8, self.clip)
     }

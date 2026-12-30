@@ -20,5 +20,6 @@
   "lite.window.menu.insert": "Εισαγωγή",
   "lite.window.menu.format": "Μορφή",
   "lite.window.menu.tools": "Εργαλεία",
-  "lite.window.menu.go": "Μετάβαση"
+  "lite.window.menu.go": "Μετάβαση",
+  "lite.loom.hint": "Μιλήστε ή γράψτε"
 }

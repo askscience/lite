@@ -229,7 +229,7 @@ impl Capturer {
     }
 
     /// The names to choose from and their devices, the current one's place.
-    fn device_list(&self, of: MenuFor) -> (Vec<(String, String)>, usize) {
+    pub(crate) fn device_list(&self, of: MenuFor) -> (Vec<(String, String)>, usize) {
         let p = &self.prefs;
         let mut v = Vec::new();
         let now = match of {
@@ -319,7 +319,14 @@ impl Capturer {
 
     /// A slider follows the pointer; saved when it is let go.
     pub(crate) fn slide(&mut self, cx: &mut Cx<Self>, h: Hit, x: f32) {
-        let Some(at) = self.side.slider_at(h, x) else { return };
+        if let Some(at) = self.side.slider_at(h, x) {
+            self.slide_to(cx, h, at);
+        }
+    }
+
+    /// The slider `h` stands at `at` of its length.
+    pub(crate) fn slide_to(&mut self, cx: &mut Cx<Self>, h: Hit, at: f32) {
+        let at = at.clamp(0.0, 1.0);
         let p = &mut self.prefs;
         match h {
             Hit::Round => p.roundness = (at * 100.0).round() / 100.0,
@@ -363,7 +370,9 @@ impl Capturer {
     fn show_picture(&mut self, cx: &mut Cx<Self>, w: u32, h: u32, px: Vec<u8>) {
         let Some(mut p) = IntSize::from_wh(w, h).and_then(|s| Pixmap::from_vec(px, s)) else { return };
         let r = video::fit(self.stage, w, h);
-        round_corners(&mut p, CORNER * w as f32 / r.2.max(1.0));
+        if self.face.is_none() {
+            round_corners(&mut p, CORNER * w as f32 / r.2.max(1.0));
+        }
         let same = self.pic.as_ref().is_some_and(|o| (o.width(), o.height()) == (w, h));
         self.pic = Some(p);
         self.mark(cx, if same { r } else { self.stage });
@@ -475,6 +484,7 @@ impl Capturer {
         if (self.meters_ring || self.meters.moving()) && now >= self.meters_due {
             (self.meters_ring, self.meters_due) = (false, now + METERS_EVERY);
             let moved = self.meters.update(now);
+            self.face_hears(cx);
             for (m, h) in moved.into_iter().zip([Hit::MicMeter, Hit::DesktopMeter]) {
                 if let Some(r) = self.side.rect_of(h).filter(|_| m) {
                     self.mark(cx, r);
@@ -516,7 +526,7 @@ impl Capturer {
     }
 
     /// The two lines under the picture: what will be recorded and how, or how it goes.
-    fn stats(&self) -> (String, String) {
+    pub(crate) fn stats(&self) -> (String, String) {
         if self.session.is_none() {
             let quality = QUALITIES.iter().find(|(n, _)| *n == self.prefs.quality).map_or("", |(n, _)| i18n::tn("plugin.capture.quality", n));
             return (self.describe(), format!("{} fps \u{00b7} {quality}", self.fps()));

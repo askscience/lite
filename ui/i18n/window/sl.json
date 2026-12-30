@@ -20,5 +20,6 @@
   "lite.window.menu.insert": "Vstavi",
   "lite.window.menu.format": "Oblika",
   "lite.window.menu.tools": "Orodja",
-  "lite.window.menu.go": "Pojdi"
+  "lite.window.menu.go": "Pojdi",
+  "lite.loom.hint": "Govorite ali pišite"
 }

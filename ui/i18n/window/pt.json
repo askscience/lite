@@ -20,5 +20,6 @@
   "lite.window.menu.insert": "Inserir",
   "lite.window.menu.format": "Formato",
   "lite.window.menu.tools": "Ferramentas",
-  "lite.window.menu.go": "Ir"
+  "lite.window.menu.go": "Ir",
+  "lite.loom.hint": "Fale ou escreva"
 }

@@ -20,5 +20,6 @@
   "lite.window.menu.insert": "Indsæt",
   "lite.window.menu.format": "Format",
   "lite.window.menu.tools": "Værktøjer",
-  "lite.window.menu.go": "Gå til"
+  "lite.window.menu.go": "Gå til",
+  "lite.loom.hint": "Tal eller skriv"
 }
