@@ -145,5 +145,8 @@
   "plugin.calc.widget.label": "Tabulky",
   "plugin.calc.widget.new": "Nová tabulka",
   "plugin.calc.widget.empty": "Zatím žádné tabulky",
-  "plugin.calc.widget.unavailable": "Teď není k dispozici"
+  "plugin.calc.widget.unavailable": "Teď není k dispozici",
+  "lite.calc.only": "Zobrazit jen",
+  "lite.calc.whatIf": "Co když…",
+  "lite.calc.against": "{change} oproti: {name}"
 }

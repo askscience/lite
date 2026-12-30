@@ -145,5 +145,8 @@
   "plugin.calc.widget.label": "Arkusze",
   "plugin.calc.widget.new": "Nowy arkusz",
   "plugin.calc.widget.empty": "Brak arkuszy",
-  "plugin.calc.widget.unavailable": "Teraz niedostępne"
+  "plugin.calc.widget.unavailable": "Teraz niedostępne",
+  "lite.calc.only": "Pokaż tylko",
+  "lite.calc.whatIf": "A gdyby…",
+  "lite.calc.against": "{change} względem: {name}"
 }

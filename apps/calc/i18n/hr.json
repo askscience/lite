@@ -144,5 +144,8 @@
   "plugin.calc.widget.label": "Proračunske tablice",
   "plugin.calc.widget.new": "Nova proračunska tablica",
   "plugin.calc.widget.empty": "Još nema proračunskih tablica",
-  "plugin.calc.widget.unavailable": "Trenutačno nije dostupno"
+  "plugin.calc.widget.unavailable": "Trenutačno nije dostupno",
+  "lite.calc.only": "Prikaži samo",
+  "lite.calc.whatIf": "Što ako…",
+  "lite.calc.against": "{change} u odnosu na: {name}"
 }

@@ -145,13 +145,28 @@ pub fn status(me: &Calc) -> (String, String) {
     (left, if save.is_empty() { zoom } else { format!("{save}   {zoom}") })
 }
 
+/// The formula bar, the grid and the sheet tabs one under the other in `b`.
+pub fn rooms(b: R, bar: bool, tabs: bool) -> [R; 3] {
+    let (bar, tabs) = (if bar { bar_h() } else { 0.0 }, if tabs { tabs_h() } else { 0.0 });
+    [(b.0, b.1, b.2, bar), (b.0, b.1 + bar, b.2, (b.3 - bar - tabs).max(0.0)), (b.0, b.1 + b.3 - tabs, b.2, tabs)]
+}
+
 pub fn place(me: &mut Calc) {
-    let b = me.sh.lay.body;
-    let (bar, tabs) = (bar_h(), tabs_h());
+    // On a board they have their places already ([`crate::face::lay_out`]).
+    if me.face.is_none() {
+        [me.lay_bar, me.lay_grid, me.lay_tabs] = rooms(me.sh.lay.body, true, true);
+    }
     me.parts.clear();
-    me.lay_bar = (b.0, b.1, b.2, bar);
-    me.lay_tabs = (b.0, b.1 + b.3 - tabs, b.2, tabs);
-    me.lay_grid = (b.0, b.1 + bar, b.2, (b.3 - bar - tabs).max(0.0));
+    if me.lay_bar.3 > 0.0 {
+        place_bar(me);
+    }
+    if me.lay_tabs.3 > 0.0 {
+        place_tabs(me);
+    }
+}
+
+fn place_bar(me: &mut Calc) {
+    let (b, bar) = (me.lay_bar, me.lay_bar.3);
     let name_w = name_w(me);
     let editing = me.edit.is_some();
     let mut right = b.0 + b.2 - 8.0;
@@ -162,6 +177,10 @@ pub fn place(me: &mut Calc) {
         }
     }
     me.parts.push(((b.0 + name_w, b.1 + 3.0, right - b.0 - name_w - 4.0, bar - 6.0), Hit::Formula));
+}
+
+fn place_tabs(me: &mut Calc) {
+    let (b, tabs) = (me.lay_tabs, me.lay_tabs.3);
     // The tabs, from the first shown; arrows when they do not all fit.
     let y = me.lay_tabs.1 + 3.0;
     let h = tabs - 6.0;
@@ -219,6 +238,9 @@ pub fn filter_head(me: &Calc) -> Option<(usize, usize, usize)> {
 }
 
 pub fn paint(me: &mut Calc, cv: &mut Canvas) {
+    if me.face.is_some() {
+        return crate::face::paint(me, cv);
+    }
     let th = theme::current();
     lite_ui::glass::fill_window(cv, th.color("palette.panel"));
     if me.sh.home {
@@ -247,7 +269,7 @@ fn opaque() -> Color {
     Color::from_rgba(p.red(), p.green(), p.blue(), 1.0).unwrap_or(p)
 }
 
-fn paint_grid(me: &mut Calc, cv: &mut Canvas) {
+pub fn paint_grid(me: &mut Calc, cv: &mut Canvas) {
     if !cv.visible(me.lay_grid.0, me.lay_grid.1, me.lay_grid.2, me.lay_grid.3) {
         return;
     }
@@ -256,7 +278,7 @@ fn paint_grid(me: &mut Calc, cv: &mut Canvas) {
     let size = CELL_TEXT * z;
     let head = filter_head(me);
     let filtered: Vec<usize> = me.d.sheet().filter.as_ref().map(|f| f.columns.keys().filter_map(|c| lite_calc_core::engine::parse_col(c)).map(|c| c as usize).collect()).unwrap_or_default();
-    let charts: Vec<(R, lite_calc_core::workbook::Chart, crate::doc::Drawing, bool)> = (0..me.d.sheet().charts.len())
+    let charts: Vec<(R, lite_calc_core::workbook::Chart, crate::doc::Drawing, bool)> = (0..if me.small { 0 } else { me.d.sheet().charts.len() })
         .filter_map(|i| {
             let r = chart_rect(me, i)?;
             if !cv.visible(r.0, r.1, r.2, r.3) {
@@ -271,6 +293,8 @@ fn paint_grid(me: &mut Calc, cv: &mut Canvas) {
     let cols = me.grid.cols.len();
     let sel = me.sel();
     let loc = me.d.loc;
+    // The table alone has its lines across only.
+    let lines = me.small && !me.d.sheet().setup.no_grid;
     let (grid, d, text) = (&me.grid, &mut me.d, &mut me.sh.text);
     let (floats, stage, drawn) = (&me.floats, &mut me.stage, d.floats.clone());
     grid.paint(
@@ -280,6 +304,9 @@ fn paint_grid(me: &mut Calc, cv: &mut Canvas) {
         sel,
         me.active,
         |cv, text, r, c, q| {
+            if lines {
+                fill_rect(cv, q.0, q.1 + q.3 - 1.0, q.2, 1.0, k.line);
+            }
             // Text of a cell left of the view that runs on into it.
             if c == first && c > grid.frozen.1 && !grid.leftward && d.shown(r, c).text.is_empty() {
                 for b in (c.saturating_sub(12)..c).rev() {
@@ -737,7 +764,7 @@ pub fn edit_rect(me: &Calc) -> Option<R> {
     Some((q.0 - 1.0, q.1 - 1.0, w + 1.0, q.3 + 1.0))
 }
 
-fn paint_edit(me: &mut Calc, cv: &mut Canvas) {
+pub fn paint_edit(me: &mut Calc, cv: &mut Canvas) {
     let Some(r) = edit_rect(me) else { return };
     let v = me.lay_grid;
     let heads = me.grid.heads();
@@ -753,7 +780,7 @@ fn paint_edit(me: &mut Calc, cv: &mut Canvas) {
     e.field.paint_bare(cv, &mut me.sh.text, r, CELL_TEXT * me.zoom, "");
 }
 
-fn paint_bar(me: &mut Calc, cv: &mut Canvas) {
+pub fn paint_bar(me: &mut Calc, cv: &mut Canvas) {
     let r = me.lay_bar;
     if !cv.visible(r.0, r.1, r.2, r.3) {
         return;
@@ -787,7 +814,7 @@ fn paint_bar(me: &mut Calc, cv: &mut Canvas) {
     }
 }
 
-fn paint_tabs(me: &mut Calc, cv: &mut Canvas) {
+pub fn paint_tabs(me: &mut Calc, cv: &mut Canvas) {
     let r = me.lay_tabs;
     if !cv.visible(r.0, r.1, r.2, r.3) {
         return;

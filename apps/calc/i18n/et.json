@@ -143,5 +143,8 @@
   "plugin.calc.widget.label": "Arvutustabelid",
   "plugin.calc.widget.new": "Uus arvutustabel",
   "plugin.calc.widget.empty": "Arvutustabeleid veel pole",
-  "plugin.calc.widget.unavailable": "Praegu pole saadaval"
+  "plugin.calc.widget.unavailable": "Praegu pole saadaval",
+  "lite.calc.only": "Näita ainult",
+  "lite.calc.whatIf": "Mis siis, kui…",
+  "lite.calc.against": "{change} võrreldes: {name}"
 }

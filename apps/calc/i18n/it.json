@@ -144,5 +144,8 @@
   "plugin.calc.widget.label": "Fogli di calcolo",
   "plugin.calc.widget.new": "Nuovo foglio di calcolo",
   "plugin.calc.widget.empty": "Ancora nessun foglio di calcolo",
-  "plugin.calc.widget.unavailable": "Non disponibile al momento"
+  "plugin.calc.widget.unavailable": "Non disponibile al momento",
+  "lite.calc.only": "Mostra solo",
+  "lite.calc.whatIf": "E se…",
+  "lite.calc.against": "{change} rispetto a {name}"
 }

@@ -117,7 +117,7 @@ pub fn act(me: &mut Calc, cx: &mut Cx<Calc>, a: Act) {
     let l = me.look.clone();
     let flag = |on: bool| Some(!on);
     let mut patch = FormatPatch::default();
-    let at = me.sh.anchor(a);
+    let at = crate::face::anchor(me).unwrap_or_else(|| me.sh.anchor(a));
     let same = |x: &str| Some(if l.align.as_deref() == Some(x) { None } else { Some(x.to_string()) });
     match a {
         Act::Undo | Act::Redo => return step(me, cx, a == Act::Undo),
@@ -231,9 +231,9 @@ fn sort_block(me: &Calc) -> Block {
     if sel.is_cell() { me.d.table_around(me.active.0, me.active.1) } else { clip(me, sel) }
 }
 
-const KINDS: [&str; 8] = ["general", "number", "percent", "currency", "date", "time", "datetime", "text"];
+pub(crate) const KINDS: [&str; 8] = ["general", "number", "percent", "currency", "date", "time", "datetime", "text"];
 /// LiteAura's Calc has no points and webs.
-fn chart_name(k: &str) -> &'static str {
+pub(crate) fn chart_name(k: &str) -> &'static str {
     match k {
         "scatter" => t("lite.office.chart.scatter"),
         "radar" => t("lite.office.chart.radar"),
@@ -241,7 +241,7 @@ fn chart_name(k: &str) -> &'static str {
     }
 }
 
-const KINDS_OF_CHART: [&str; 7] = ["column", "bar", "line", "area", "pie", "scatter", "radar"];
+pub(crate) const KINDS_OF_CHART: [&str; 7] = ["column", "bar", "line", "area", "pie", "scatter", "radar"];
 
 fn step(me: &mut Calc, cx: &mut Cx<Calc>, back: bool) {
     me.edit = None;
@@ -255,9 +255,12 @@ fn step(me: &mut Calc, cx: &mut Cx<Calc>, back: bool) {
 }
 
 /// The menu of the open document, under its tab.
-fn documents(me: &mut Calc, cx: &mut Cx<Calc>) {
+pub(crate) fn documents(me: &mut Calc, cx: &mut Cx<Calc>) {
     commit(me, cx);
     let file = me.d.path.is_some();
+    if me.face.is_some() {
+        return crate::face::documents(me, cx);
+    }
     let rows = vec![
         Entry::Item(Item::new(3, t("lite.office.save"), "ui/save").disabled(!me.d.dirty())),
         Entry::Item(Item::new(4, t("lite.office.saveAs"), "ui/save")),
@@ -270,13 +273,14 @@ fn documents(me: &mut Calc, cx: &mut Cx<Calc>) {
 }
 
 /// Shows the start page, or the open document.
-fn go(me: &mut Calc, cx: &mut Cx<Calc>, home: bool) {
+pub(crate) fn go(me: &mut Calc, cx: &mut Cx<Calc>, home: bool) {
     commit(me, cx);
     me.sh.go(cx, home);
+    crate::face::plain(me, cx);
     me.relayout(cx);
 }
 
-fn context_menu(me: &mut Calc, cx: &mut Cx<Calc>, at: (f32, f32)) {
+pub(crate) fn context_menu(me: &mut Calc, cx: &mut Cx<Calc>, at: (f32, f32)) {
     if me.chart.is_some() {
         return chart_menu(me, cx, at);
     }
@@ -358,10 +362,14 @@ fn tab_menu(me: &mut Calc, cx: &mut Cx<Calc>, i: usize, at: (f32, f32)) {
 
 /// The values of a filtered column, sorted: each with the text it shows and whether its rows
 /// do.
-fn filter_values(me: &Calc, c: usize) -> Vec<(String, String, bool)> {
-    let Some(f) = me.d.sheet().filter.as_ref() else { return Vec::new() };
-    let Some((a, b)) = parse_range(&f.range, me.d.sheet().rows) else { return Vec::new() };
-    let chosen = f.columns.get(&col_name(c as u32)).and_then(|x| x.values.clone());
+pub(crate) fn filter_values(me: &Calc, c: usize) -> Vec<(String, String, bool)> {
+    let Some((a, b)) = me.d.sheet().filter.as_ref().and_then(|f| parse_range(&f.range, me.d.sheet().rows)) else { return Vec::new() };
+    values_of(me, (a, b), c)
+}
+
+/// The same for column `c` of a table that may have no filter.
+pub(crate) fn values_of(me: &Calc, (a, b): (Pos, Pos), c: usize) -> Vec<(String, String, bool)> {
+    let chosen = me.d.sheet().filter.as_ref().and_then(|f| f.columns.get(&col_name(c as u32))).and_then(|x| x.values.clone());
     let mut v: Vec<(Option<f64>, String, String)> = (a.row as usize..b.row as usize)
         .map(|r| {
             let v = me.d.value(r, c);
@@ -378,7 +386,7 @@ fn filter_values(me: &Calc, c: usize) -> Vec<(String, String, bool)> {
     v.into_iter().map(|(_, text, s)| { let on = chosen.as_ref().is_none_or(|x| x.contains(&s)); (s, text, on) }).collect()
 }
 
-fn filter_menu(me: &mut Calc, cx: &mut Cx<Calc>, c: usize) {
+pub(crate) fn filter_menu(me: &mut Calc, cx: &mut Cx<Calc>, c: usize) {
     me.about = c;
     let col = me.d.sheet().filter.as_ref().and_then(|f| f.columns.get(&col_name(c as u32))).cloned().unwrap_or_default();
     let mut rows = vec![
@@ -394,10 +402,11 @@ fn filter_menu(me: &mut Calc, cx: &mut Cx<Calc>, c: usize) {
         rows.push(Entry::Item(Item::new(100 + i as u32, label, "ui/check").checked(on)));
     }
     let r = view::filter_head(me).map(|(r, ..)| view::filter_button(me.grid.cell(r, c))).unwrap_or_default();
+    let r = crate::face::anchor(me).unwrap_or(r);
     me.sh.menu(cx, rows, r, tag::FILTER);
 }
 
-fn filter_change(me: &mut Calc, cx: &mut Cx<Calc>, f: impl FnOnce(&mut FilterCol)) {
+pub(crate) fn filter_change(me: &mut Calc, cx: &mut Cx<Calc>, f: impl FnOnce(&mut FilterCol)) {
     let (k, sel) = (col_name(me.about as u32), me.sel());
     me.d.change(sel, |s| {
         s.unhide_filtered();
@@ -414,7 +423,7 @@ fn filter_change(me: &mut Calc, cx: &mut Cx<Calc>, f: impl FnOnce(&mut FilterCol
 
 /// Sorts the selection, or the table around the cell, by column `c`, then by those in
 /// `then` (and whether down).
-fn sort(me: &mut Calc, cx: &mut Cx<Calc>, c: usize, up: bool, then: &[(usize, bool)], header: bool) {
+pub(crate) fn sort(me: &mut Calc, cx: &mut Cx<Calc>, c: usize, up: bool, then: &[(usize, bool)], header: bool) {
     let sel = me.sel();
     let b = sort_block(me);
     let keys: Vec<(u32, bool)> = std::iter::once((c as u32, !up)).chain(then.iter().map(|(c, down)| (*c as u32, *down))).collect();
@@ -427,7 +436,7 @@ fn sort(me: &mut Calc, cx: &mut Cx<Calc>, c: usize, up: bool, then: &[(usize, bo
     me.changed(cx, true);
 }
 
-fn menu(me: &mut Calc, cx: &mut Cx<Calc>, what: u32, id: u32) {
+pub(crate) fn menu(me: &mut Calc, cx: &mut Cx<Calc>, what: u32, id: u32) {
     match what {
         tag::DOCUMENTS => match id {
             1 => me.leave(cx, Next::New),
@@ -447,6 +456,15 @@ fn menu(me: &mut Calc, cx: &mut Cx<Calc>, what: u32, id: u32) {
             6 => {
                 let title = me.title();
                 me.sh.prompt(cx, t("plugin.calc.chart.title"), &title, t("lite.office.ok"), t("lite.office.cancel"), tag::TITLE);
+            }
+            // The rest is in the menu of a board only.
+            7 => go(me, cx, true),
+            8 => act(me, cx, Act::Print),
+            20..=22 => me.save_as(cx, [Format::Ods, Format::Xlsx, Format::Csv][id as usize - 20]),
+            n if n >= 100 => {
+                if let Some(r) = STORE.recent().get(n as usize - 100) {
+                    event(me, cx, Ev::Open(r.path.clone()));
+                }
             }
             _ => {}
         },
@@ -584,7 +602,7 @@ fn menu(me: &mut Calc, cx: &mut Cx<Calc>, what: u32, id: u32) {
     }
 }
 
-fn chart_change(me: &mut Calc, cx: &mut Cx<Calc>, f: impl FnOnce(&mut Chart)) {
+pub(crate) fn chart_change(me: &mut Calc, cx: &mut Cx<Calc>, f: impl FnOnce(&mut Chart)) {
     let Some(i) = me.chart else { return };
     let sel = me.sel();
     me.d.change(sel, |s| {
@@ -596,7 +614,7 @@ fn chart_change(me: &mut Calc, cx: &mut Cx<Calc>, f: impl FnOnce(&mut Chart)) {
     me.changed(cx, false);
 }
 
-fn delete_chart(me: &mut Calc, cx: &mut Cx<Calc>) {
+pub(crate) fn delete_chart(me: &mut Calc, cx: &mut Cx<Calc>) {
     if let Some(i) = me.chart.take() {
         let sel = me.sel();
         me.d.change(sel, |s| drop((i < s.charts.len()).then(|| s.charts.remove(i))));
@@ -604,7 +622,7 @@ fn delete_chart(me: &mut Calc, cx: &mut Cx<Calc>) {
     }
 }
 
-fn add_chart(me: &mut Calc, cx: &mut Cx<Calc>, kind: &str) {
+pub(crate) fn add_chart(me: &mut Calc, cx: &mut Cx<Calc>, kind: &str) {
     let sel = me.sel();
     let b = if sel.is_cell() { me.d.table_around(me.active.0, me.active.1) } else { clip(me, sel) };
     // Beside the numbers, or under them when there is no room.
@@ -1158,7 +1176,7 @@ fn press(me: &mut Calc, cx: &mut Cx<Calc>, button: u32, x: f32, y: f32) {
     }
     let Some(at) = me.grid.at(x, y) else { return };
     // Charts lie over the cells.
-    if matches!(at, At::Cell(..)) {
+    if matches!(at, At::Cell(..)) && !me.small {
         for i in (0..me.d.sheet().charts.len()).rev() {
             let Some(r) = view::chart_rect(me, i) else { continue };
             if inside((r.0 - 2.0, r.1 - 2.0, r.2 + 6.0, r.3 + 6.0), x, y) {

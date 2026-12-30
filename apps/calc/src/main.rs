@@ -12,6 +12,8 @@
 
 mod args;
 mod doc;
+mod face;
+mod facts;
 mod floats;
 mod icons;
 mod input;
@@ -240,6 +242,10 @@ pub struct Calc {
     pub loading: bool,
     pub started: Instant,
     pub traced: bool,
+    /// The other face, of the experimental session.
+    pub face: Option<Box<face::Face>>,
+    /// The grid is a widget that has not grown: the table alone, as wide as there is room.
+    pub small: bool,
 }
 
 pub fn notify_widgets() {
@@ -305,6 +311,8 @@ impl Calc {
             loading: false,
             started,
             traced: false,
+            face: face::Face::wanted().map(Box::new),
+            small: false,
         }
     }
 
@@ -325,7 +333,10 @@ impl Calc {
 
     fn show(&mut self, cx: &mut Cx<Self>, d: Doc) {
         self.sh.go(cx, false);
+        face::plain(self, cx);
         self.d = d;
+        self.d.named = self.face.is_some();
+        face::fresh(self);
         self.zooms.clear();
         self.zoomed.0 = usize::MAX;
         self.stage.clear();
@@ -547,7 +558,7 @@ impl Calc {
         self.grid.frozen = ((s.freeze.rows).min(s.rows) as usize, (s.freeze.cols).min(s.cols) as usize);
         self.grid.merged = s.merged.iter().map(|(a, b)| Block { r0: a.row as usize - 1, c0: a.col as usize, r1: b.row as usize - 1, c1: b.col as usize }).collect();
         self.grid.zoom = self.zoom;
-        (self.grid.leftward, self.grid.plain, self.grid.bare) = (s.setup.leftward, s.setup.no_grid, s.setup.no_heads);
+        (self.grid.leftward, self.grid.plain, self.grid.bare) = (s.setup.leftward, s.setup.no_grid || self.small, s.setup.no_heads || self.small);
         self.grid.layout(self.lay_grid);
     }
 
@@ -555,6 +566,7 @@ impl Calc {
         let acts = view::actions(self);
         let tools = view::tools(self);
         self.sh.layout(&acts, &tools);
+        face::lay_out(self);
     }
 
     pub fn relayout(&mut self, cx: &mut Cx<Self>) {
@@ -570,6 +582,7 @@ impl Calc {
         self.own_zoom();
         self.place_shell();
         view::place(self);
+        face::fit(self);
         self.axes();
         self.status = view::status(self);
         cx.mark(self.sh.id);
@@ -611,6 +624,7 @@ impl Calc {
             self.status = st;
             cx.mark_area(self.sh.id, self.sh.lay.status);
         }
+        face::sync(self, cx);
     }
 
     /// Moves the selection: only what it leaves and enters is painted again.
@@ -757,6 +771,9 @@ impl App for Calc {
     }
 
     fn pointer(&mut self, cx: &mut Cx<Self>, _id: Id, ev: Pointer) {
+        if face::pointer(self, cx, &ev) {
+            return;
+        }
         let (acts, tools) = (view::actions(self), view::tools(self));
         let e = self.sh.pointer(cx, ev, &acts, &tools);
         if !input::event(self, cx, e) {
@@ -765,6 +782,9 @@ impl App for Calc {
     }
 
     fn key(&mut self, cx: &mut Cx<Self>, k: Key) {
+        if face::key(self, cx, &k) {
+            return;
+        }
         let e = self.sh.key(cx, k);
         if !input::event(self, cx, e) {
             input::key(self, cx, k);
@@ -813,13 +833,14 @@ impl App for Calc {
             input::event(self, cx, e);
         }
         self.grid.mark_scrolled(cx, self.sh.id, false);
+        face::tick(self, cx);
         if self.recover_due.is_some_and(|d| Instant::now() >= d) && self.jobs.running == 0 {
             self.write_recovery();
         }
     }
 
     fn animating(&self, _id: Id) -> bool {
-        self.sh.animating() || self.grid.running()
+        self.sh.animating() || self.grid.running() || self.face.as_ref().is_some_and(|f| f.loom.moving())
     }
 
     fn wake_in(&self) -> Option<Duration> {
@@ -882,11 +903,15 @@ fn main() {
     }
     app::run(APP, |cx: &mut Cx<Calc>| {
         let id = cx.open_window(WindowSpec { app_id: APP, title: "Calc".to_string(), size: (980, 640), min_size: (320, 320) });
-        cx.set_window_controls(id, Some(lite_ui::top::CY));
         let mut me = Calc::new(id, started);
+        if me.face.is_none() {
+            cx.set_window_controls(id, Some(lite_ui::top::CY));
+        }
         // With a file or a new document asked for, its page; else the start page.
         let home = cmds.iter().all(|c| !c.starts_with("open ") && c != "new");
         me.sh.go(cx, home);
+        face::plain(&me, cx);
+        me.d.named = me.face.is_some();
         for c in &cmds {
             me.command(cx, c);
         }

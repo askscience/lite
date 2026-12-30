@@ -143,5 +143,8 @@
   "plugin.calc.widget.label": "Tabellen",
   "plugin.calc.widget.new": "Neue Tabelle",
   "plugin.calc.widget.empty": "Noch keine Tabellen",
-  "plugin.calc.widget.unavailable": "Gerade nicht verfügbar"
+  "plugin.calc.widget.unavailable": "Gerade nicht verfügbar",
+  "lite.calc.only": "Nur zeigen",
+  "lite.calc.whatIf": "Was wäre, wenn…",
+  "lite.calc.against": "{change} gegenüber {name}"
 }

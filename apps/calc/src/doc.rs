@@ -86,6 +86,8 @@ enum Part {
 }
 
 struct Step {
+    /// What it did and the color of that, where steps have names ([`Doc::named`]).
+    name: (String, u32),
     parts: Vec<Part>,
     rev: u64,
     at: Block,
@@ -163,6 +165,10 @@ pub struct Doc {
     rev: u64,
     next_rev: u64,
     saved_rev: u64,
+    /// Every step gets a name: they are the points of a board ([`crate::face`]).
+    pub named: bool,
+    /// What the change under way is called, when it says so.
+    pub doing: Option<(String, u32)>,
     shown: HashMap<(usize, usize), Rc<Shown>>,
     /// What the conditional formats of the active sheet say, by parts of it.
     judged: Judged,
@@ -486,6 +492,8 @@ impl Doc {
             rev: 0,
             next_rev: 0,
             saved_rev: 0,
+            named: false,
+            doing: None,
             shown: HashMap::new(),
             judged: HashMap::new(),
         };
@@ -782,12 +790,55 @@ impl Doc {
     // ---------- Changes ----------
 
     fn push(&mut self, parts: Vec<Part>, at: Block) {
-        self.undo.push(Step { parts, rev: self.rev, at, sheet: self.wb.active });
+        let doing = self.doing.take();
+        let name = if self.named { doing.unwrap_or_else(|| self.called(&parts, at)) } else { Default::default() };
+        self.undo.push(Step { name, parts, rev: self.rev, at, sheet: self.wb.active });
         if self.undo.len() > UNDO_MAX {
             self.undo.remove(0);
         }
         self.redo.clear();
         self.set_dirty();
+    }
+
+    /// What a step that puts `parts` back did.
+    fn called(&self, parts: &[Part], at: Block) -> (String, u32) {
+        use lite_ui::loom::{AMBER, BLUE, GREEN, PINK, VIOLET};
+        let say = |k: &str, hue: u32| (crate::t(k).to_string(), hue);
+        match parts {
+            [Part::Cell(i, k, _)] => match self.wb.sheets[*i].cells.get(k) {
+                Some(raw) => (format!("{k}  {}", self.loc.editable(raw, Some(&engine::parse_value(raw)), self.wb.sheets[*i].look(k).and_then(|l| l.num.as_ref())).replace('\n', " ")), GREEN),
+                None => (k.clone(), GREEN),
+            },
+            [Part::Look(..), ..] => (block_name(at), PINK),
+            [Part::Meta(i, old), ..] => {
+                let new = self.meta(*i);
+                if new.charts != old.charts {
+                    say(if new.charts.len() < old.charts.len() { "plugin.calc.chart.delete" } else if new.charts.len() > old.charts.len() { "plugin.calc.chart.add" } else { "plugin.calc.chart.edit" }, BLUE)
+                } else if new.filter != old.filter {
+                    say("plugin.calc.filter.button", PINK)
+                } else if new.freeze != old.freeze {
+                    say("plugin.calc.freeze.button", AMBER)
+                } else {
+                    (block_name(at), AMBER)
+                }
+            }
+            [Part::Book(old), ..] => {
+                let names = |w: &Workbook| w.sheets.iter().map(|s| s.name.clone()).collect::<Vec<_>>();
+                let (a, b) = (names(old), names(&self.wb));
+                match a.len().cmp(&b.len()) {
+                    std::cmp::Ordering::Less => say("plugin.calc.tabs.add", VIOLET),
+                    std::cmp::Ordering::Greater => say("plugin.calc.tabs.delete", VIOLET),
+                    std::cmp::Ordering::Equal if a != b => say("plugin.calc.tabs.label", VIOLET),
+                    std::cmp::Ordering::Equal => say("plugin.calc.sort.button", AMBER),
+                }
+            }
+            _ => (block_name(at), GREEN),
+        }
+    }
+
+    /// The steps, those undone after the others, and how many are done.
+    pub fn points(&self) -> (Vec<(String, u32)>, usize) {
+        (self.undo.iter().chain(self.redo.iter().rev()).map(|s| s.name.clone()).collect(), self.undo.len())
     }
 
     /// Puts texts in cells of the active sheet (`None` empties one), as one step.
@@ -1047,7 +1098,7 @@ impl Doc {
         }
         self.wb.active = s.sheet.min(self.wb.sheets.len() - 1);
         self.compute();
-        Step { parts, rev, at: s.at, sheet }
+        Step { name: s.name, parts, rev, at: s.at, sheet }
     }
 
     /// Undoes (or redoes) a step: where it was.

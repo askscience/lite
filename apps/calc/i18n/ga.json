@@ -146,5 +146,8 @@
   "plugin.calc.widget.label": "Scarbhileoga",
   "plugin.calc.widget.new": "Scarbhileog nua",
   "plugin.calc.widget.empty": "Níl aon scarbhileog ann fós",
-  "plugin.calc.widget.unavailable": "Níl sé ar fáil faoi láthair"
+  "plugin.calc.widget.unavailable": "Níl sé ar fáil faoi láthair",
+  "lite.calc.only": "Taispeáin amháin",
+  "lite.calc.whatIf": "Cad é más…",
+  "lite.calc.against": "{change} i gcomparáid le {name}"
 }

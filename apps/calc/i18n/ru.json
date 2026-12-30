@@ -145,5 +145,8 @@
   "plugin.calc.widget.label": "Таблицы",
   "plugin.calc.widget.new": "Новая таблица",
   "plugin.calc.widget.empty": "Таблиц пока нет",
-  "plugin.calc.widget.unavailable": "Сейчас недоступно"
+  "plugin.calc.widget.unavailable": "Сейчас недоступно",
+  "lite.calc.only": "Показать только",
+  "lite.calc.whatIf": "А если…",
+  "lite.calc.against": "{change} к: {name}"
 }

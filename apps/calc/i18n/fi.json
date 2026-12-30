@@ -143,5 +143,8 @@
   "plugin.calc.widget.label": "Taulukot",
   "plugin.calc.widget.new": "Uusi taulukko",
   "plugin.calc.widget.empty": "Ei vielä taulukoita",
-  "plugin.calc.widget.unavailable": "Ei juuri nyt saatavilla"
+  "plugin.calc.widget.unavailable": "Ei juuri nyt saatavilla",
+  "lite.calc.only": "Näytä vain",
+  "lite.calc.whatIf": "Entä jos…",
+  "lite.calc.against": "{change} verrattuna: {name}"
 }
