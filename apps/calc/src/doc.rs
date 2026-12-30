@@ -172,7 +172,14 @@ pub struct Doc {
     shown: HashMap<(usize, usize), Rc<Shown>>,
     /// What the conditional formats of the active sheet say, by parts of it.
     judged: Judged,
+    /// The last totals asked for: they are drawn again far more often than they change.
+    counted: std::cell::Cell<Option<Counted>>,
+    /// How far the active sheet goes, by the revision and the sheet.
+    extent: std::cell::Cell<Option<((u64, usize), (u32, u32))>>,
 }
+
+/// The document as it was (its revision, the sheet), the cells, and their totals.
+type Counted = ((u64, usize, Block), (f64, usize, usize));
 
 pub struct Loaded {
     pub wb: Workbook,
@@ -495,6 +502,8 @@ impl Doc {
             named: false,
             doing: None,
             shown: HashMap::new(),
+            counted: Default::default(),
+            extent: Default::default(),
             judged: HashMap::new(),
         };
         d.wb.active = d.wb.active.min(d.wb.sheets.len().saturating_sub(1));
@@ -633,6 +642,8 @@ impl Doc {
     pub fn compute(&mut self) {
         self.formulas = self.wb.sheets.iter().any(|s| s.cells.values().any(|v| v.trim_start().starts_with('=')));
         self.values = self.wb.settle();
+        self.counted.take();
+        self.extent.take();
         self.forget();
     }
 
@@ -1160,8 +1171,23 @@ impl Doc {
         if down { (at as usize, c) } else { (r, at as usize) }
     }
 
+    /// [`Sheet::used_extent`] of the active sheet, counted once: it goes through every cell.
+    pub fn extent(&self) -> (u32, u32) {
+        let now = (self.rev, self.wb.active);
+        if let Some((_, e)) = self.extent.get().filter(|e| e.0 == now) {
+            return e;
+        }
+        let e = self.sheet().used_extent();
+        self.extent.set(Some((now, e)));
+        e
+    }
+
     /// Sum, average and count of the numbers in `b`, and how many cells hold something.
     pub fn totals(&self, b: Block) -> (f64, usize, usize) {
+        let now = (self.rev, self.wb.active, b);
+        if let Some((_, t)) = self.counted.get().filter(|c| c.0 == now) {
+            return t;
+        }
         let (mut sum, mut n, mut all) = (0.0, 0, 0);
         for (k, v) in &self.values[self.wb.active] {
             let Some(p) = parse_ref(k) else { continue };
@@ -1173,6 +1199,7 @@ impl Doc {
                 }
             }
         }
+        self.counted.set(Some((now, (sum, n, all))));
         (sum, n, all)
     }
 

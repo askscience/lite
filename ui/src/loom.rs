@@ -1063,6 +1063,8 @@ impl<H: Clone + PartialEq> Loom<H> {
             fill_rrect(cv, self.w / 2.0 + half + 2.0 * k, base - size * 0.78, 1.5 * k, size * 0.95, 0.75 * k, self.look.tone(light()));
         } else {
             let (s, color) = if say.is_empty() { (crate::i18n::t("lite.loom.hint"), self.look.quiet()) } else { (say, self.look.ink()) };
+            // A long sentence is smaller rather than cut.
+            let size = size * (self.w * 0.8 / text.width(s, size, Weight::Light).max(1.0)).clamp(0.65, 1.0);
             let s = text.fit(s, size, Weight::Light, self.w * 0.8);
             text.draw_center(cv, &s, self.w / 2.0, base, size, Weight::Light, color);
         }

@@ -2,7 +2,7 @@
 //! its columns of numbers and what they come to, and what it would come to with other
 //! numbers.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use lite_calc_core::engine::{parse_ref, Pos, Value};
 use lite_calc_core::xlsx;
@@ -38,6 +38,8 @@ pub struct Facts {
     /// The names of the columns, or those of the rows, are moments one after the other.
     pub across: bool,
     pub down: bool,
+    /// What the whole table comes to: read at every drawing, worked out once.
+    pub all: f64,
 }
 
 fn is_sum(raw: &str) -> bool {
@@ -117,8 +119,10 @@ impl Facts {
         while t.r0 < t.r1 && !(t.c0..=t.c1).any(|c| full.contains(&(t.r1, c))) {
             t.r1 -= 1;
         }
-        let number = |r: usize, c: usize| if let Some(Value::Number(n)) = d.value(r, c) { Some(*n) } else { None };
-        let words = |r: usize, c: usize| matches!(d.value(r, c), Some(Value::Text(s)) if !s.is_empty());
+        // Read once: a table of thousands of rows is asked for its cells many times over.
+        let value: HashMap<(usize, usize), &Value> = d.values[d.wb.active].iter().filter_map(|(k, v)| parse_ref(k).map(|p| ((p.row as usize - 1, p.col as usize), v))).filter(|v| t.contains(v.0 .0, v.0 .1)).collect();
+        let number = |r: usize, c: usize| if let Some(Value::Number(n)) = value.get(&(r, c)) { Some(*n) } else { None };
+        let words = |r: usize, c: usize| matches!(value.get(&(r, c)), Some(Value::Text(s)) if !s.is_empty());
         let rows = || (t.r0 + 1..=t.r1).filter(|r| !hidden.contains(&(*r as u32 + 1)));
         let nums: Vec<usize> = (t.c0..=t.c1).filter(|c| (t.r0 + 1..=t.r1).any(|r| number(r, *c).is_some()) && (t.r0 + 1..=t.r1).filter(|r| words(*r, *c)).count() * 2 < t.r1 - t.r0 + 1).collect();
         let year = |r: usize, c: usize| number(r, c).is_some_and(|n| (1900.0..2100.0).contains(&n) && n.fract() == 0.0);
@@ -153,7 +157,9 @@ impl Facts {
             .collect();
         let across = in_time(columns.iter().map(|c| c.name.as_str()));
         let names: Vec<String> = label.map(|c| (first..=last).take(24).map(|r| d.text(d.wb.active, &key(r, c))).collect()).unwrap_or_default();
-        Facts { key: key_now, table: t, head, foot, side, label, columns, across, down: in_time(names.iter().map(String::as_str)) }
+        let mut f = Facts { key: key_now, table: t, head, foot, side, label, columns, across, down: in_time(names.iter().map(String::as_str)), all: 0.0 };
+        f.all = f.whole(&d.values[d.wb.active]);
+        f
     }
 
     pub fn first(&self) -> usize {
@@ -206,6 +212,10 @@ impl Facts {
 
     /// What the table would come to with those numbers.
     pub fn outcome(&self, d: &Doc, what: &BTreeMap<usize, i32>) -> f64 {
+        if !d.wb.sheets.iter().any(|s| s.cells.values().any(|c| c.starts_with('='))) {
+            // Nothing is worked out from these numbers: the difference is all there is to know.
+            return self.all + self.changed(d, what).iter().map(|(r, c, n)| n - if let Some(Value::Number(was)) = d.value(*r, *c) { *was } else { 0.0 }).sum::<f64>();
+        }
         let mut wb = d.wb.clone();
         let i = wb.active;
         for (r, c, n) in self.changed(d, what) {

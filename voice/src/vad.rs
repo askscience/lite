@@ -36,8 +36,58 @@ pub enum Event {
     Max,
 }
 
+/// The room as [`Endpointer::waiting`] knows it from one utterance to the next.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Room {
+    floor: f32,
+    /// How long it was listened to before anything counts as speech.
+    known: f64,
+}
+
+/// A microphone that has just opened crackles, and one frame is no room: this long it is
+/// only listened to.
+const KNOWN_MS: f64 = 300.0;
+
+/// Leaves out what is under a voice: fans, disks and mains hum are most of what the
+/// microphone of a laptop hears, and they come and go.
+struct Hum {
+    /// The filter of the second order at [`HUM_HZ`]: what goes in, what comes back.
+    k: [f32; 5],
+    was: [f32; 4],
+}
+
+const HUM_HZ: f32 = 200.0;
+
+impl Hum {
+    fn new(rate: u32) -> Hum {
+        let w = std::f32::consts::TAU * HUM_HZ / rate as f32;
+        let (sin, cos) = w.sin_cos();
+        let a = sin * std::f32::consts::FRAC_1_SQRT_2;
+        let b = (1.0 + cos) / 2.0;
+        Hum { k: [b, -2.0 * b, b, -2.0 * cos, 1.0 - a].map(|v| v / (1.0 + a)), was: [0.0; 4] }
+    }
+
+    /// The RMS of a frame without it.
+    fn rms(&mut self, frame: &[i16]) -> f32 {
+        let ([b0, b1, b2, a1, a2], [mut x1, mut x2, mut y1, mut y2]) = (self.k, self.was);
+        let mut sum = 0.0;
+        for &s in frame {
+            let x = f32::from(s) / 32768.0;
+            let y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+            (x2, x1, y2, y1) = (x1, x, y1, y);
+            sum += y * y;
+        }
+        self.was = [x1, x2, y1, y2];
+        (sum / frame.len().max(1) as f32).sqrt()
+    }
+}
+
 pub struct Endpointer {
     rate: u32,
+    hum: Option<Hum>,
+    /// How long the room is known already, and the loudness of the utterance, all of it.
+    known: f64,
+    heard: f64,
     wait_ms: u32,
     floor: f32,
     /// Milliseconds since listening began, of speech in a row, of silence in a row.
@@ -70,7 +120,20 @@ pub fn level_of(rms: f32) -> f32 {
 impl Endpointer {
     /// `wait_ms`: how long to wait for speech to start.
     pub fn new(rate: u32, wait_ms: u32) -> Endpointer {
-        Endpointer { rate, wait_ms, floor: 0.0, elapsed: 0.0, run: 0.0, silence: 0.0, speaking: false, spoke_ms: 0.0, level: 0.0, done: false }
+        Endpointer { rate, hum: None, known: f64::MAX, heard: 0.0, wait_ms, floor: 0.0, elapsed: 0.0, run: 0.0, silence: 0.0, speaking: false, spoke_ms: 0.0, level: 0.0, done: false }
+    }
+
+    /// For a microphone that is on all day: it knows the room it was in, and hears voices
+    /// rather than the machine it is part of.
+    pub fn waiting(rate: u32, wait_ms: u32, room: Room) -> Endpointer {
+        Endpointer { hum: Some(Hum::new(rate)), known: room.known, floor: room.floor, ..Endpointer::new(rate, wait_ms) }
+    }
+
+    /// The room for the next one. What went on for all of [`MAX_MS`] was the room itself: a
+    /// fan that started, not somebody who spoke.
+    pub fn room(&self) -> Room {
+        let long = self.spoke_ms >= MAX_MS as f64;
+        Room { floor: if long { (self.heard / self.spoke_ms) as f32 } else { self.floor }, known: self.known }
     }
 
     pub fn speaking(&self) -> bool {
@@ -93,16 +156,18 @@ impl Endpointer {
             return Event::None;
         }
         let ms = frame.len() as f64 * 1000.0 / self.rate as f64;
-        let r = rms(frame);
-        self.level = level_of(r);
+        let all = rms(frame);
+        self.level = level_of(all);
+        let r = self.hum.as_mut().map_or(all, |h| h.rms(frame));
         self.elapsed += ms;
-        let loud = r > self.threshold();
+        let loud = r > self.threshold() && self.known >= KNOWN_MS;
+        self.known += ms;
         if !self.speaking {
             // The floor follows the room while nobody speaks.
             if self.floor == 0.0 {
                 self.floor = r;
             } else {
-                let k = if r > self.floor { FLOOR_UP } else { FLOOR_DOWN };
+                let k = if r > self.floor && self.known > KNOWN_MS { FLOOR_UP } else { FLOOR_DOWN };
                 self.floor += (r - self.floor) * k;
             }
             if loud {
@@ -111,6 +176,7 @@ impl Endpointer {
                     self.speaking = true;
                     self.silence = 0.0;
                     self.spoke_ms = self.run;
+                    self.heard = f64::from(r) * self.run;
                     return Event::Start;
                 }
             } else {
@@ -123,6 +189,7 @@ impl Endpointer {
             return Event::None;
         }
         self.spoke_ms += ms;
+        self.heard += f64::from(r) * ms;
         // A little hysteresis: a word's quiet tail is still speech.
         if r > self.threshold() * 0.7 {
             self.silence = 0.0;
@@ -230,6 +297,47 @@ mod tests {
             assert_eq!(e.push(&noise(480, 0.08, &mut seed)), Event::None);
         }
         assert!(e.threshold() > SPEECH_RMS * 2.0);
+    }
+
+    /// A fan: a hum under the voices that comes and goes, and some hiss.
+    fn fan(n: usize, at: usize, amp: f32, seed: &mut u32) -> Vec<i16> {
+        let hiss = noise(n, amp * 0.1, seed);
+        (0..n).map(|i| ((at * n + i) as f32 / 16_000.0, hiss[i])).map(|(t, h)| h.saturating_add(((t * 440.0).sin() * (0.6 + 0.4 * (t * 9.0).sin()) * amp * 32767.0) as i16)).collect()
+    }
+
+    #[test]
+    fn waiting_all_day_beside_a_fan_wakes_nobody() {
+        let (mut seed, mut plain, mut waits) = (5, Endpointer::new(16_000, u32::MAX), Endpointer::waiting(16_000, u32::MAX, Room::default()));
+        // The microphone opens on silence, and then there is the room.
+        let _ = (plain.push(&[0; 480]), waits.push(&[0; 480]));
+        let mut woke = [false; 2];
+        for i in 0..2000 {
+            let f = fan(480, i, 0.15, &mut seed);
+            woke[0] |= plain.push(&f) == Event::Start;
+            woke[1] |= waits.push(&f) == Event::Start;
+        }
+        assert_eq!(woke, [true, false]);
+        // A voice over it does.
+        let voice: Vec<i16> = tone(480, 0.12).iter().zip(fan(480, 2000, 0.15, &mut seed)).map(|(a, b)| a.saturating_add(b)).collect();
+        assert!((0..4).any(|_| waits.push(&voice) == Event::Start));
+    }
+
+    #[test]
+    fn what_never_ends_is_the_room() {
+        let (mut seed, mut room, mut starts) = (9, Room::default(), 0);
+        for round in 0..3 {
+            let mut e = Endpointer::waiting(16_000, u32::MAX, room);
+            for i in 0..1200 {
+                // Quiet at first, then something loud that stays.
+                let ev = e.push(&noise(480, if round == 0 && i < 50 { 0.002 } else { 0.2 }, &mut seed));
+                starts += usize::from(ev == Event::Start);
+                if matches!(ev, Event::End | Event::Max) {
+                    break;
+                }
+            }
+            room = e.room();
+        }
+        assert_eq!(starts, 1);
     }
 
     #[test]

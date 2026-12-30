@@ -243,13 +243,13 @@ pub fn fit(me: &mut Calc) {
         return me.zoom = s.setup.zoom.map_or(1.0, |z| (z as f32 / 100.0).clamp(0.5, 2.0));
     }
     let own = me.d.widths();
-    let cols = s.used_extent().1.min(64) as usize;
+    let cols = me.d.extent().1.min(64) as usize;
     let wide: f32 = (0..cols).map(|c| own.get(&c).copied().unwrap_or(crate::COL_W)).sum();
     if wide <= 0.0 {
         return me.zoom = 1.15;
     }
     let (heights, _) = me.d.heights();
-    let high: f32 = (0..s.used_extent().0.min(200) as usize).map(|r| heights.get(&r).copied().unwrap_or(crate::ROW_H)).sum();
+    let high: f32 = (0..me.d.extent().0.min(200) as usize).map(|r| heights.get(&r).copied().unwrap_or(crate::ROW_H)).sum();
     let z = ((me.lay_grid.2 - BARS) / wide).clamp(0.9, 1.5);
     // Whole rows too, when that takes little.
     let whole = (me.lay_grid.3 - BARS) / high.max(1.0);
@@ -836,7 +836,7 @@ fn draw_grid(me: &mut Calc, f: &Shows, p: &mut Pen<Tap>) {
 /// Where in the cells that hold something the table alone is, at its edges.
 fn paint_bars(me: &Calc, cv: &mut Canvas) {
     let (g, v, z) = (&me.grid, me.lay_grid, f64::from(me.zoom));
-    let (rows, cols) = me.d.sheet().used_extent();
+    let (rows, cols) = me.d.extent();
     let (w, h) = (v.2 - BARS, v.3 - BARS);
     let (all_w, all_h) = ((g.cols.start(cols as usize) * z) as f32, (g.rows.start(rows as usize) * z) as f32);
     let (x, y) = g.offset();
@@ -1178,7 +1178,7 @@ fn draw_what(me: &mut Calc, f: &Shows, p: &mut Pen<Tap>) {
         return p.number("0");
     };
     let last = facts.columns.last().map_or(c.at, |l| l.at);
-    let was = facts.whole(&me.d.values[me.d.wb.active]);
+    let was = facts.all;
     let now = f.outcome.unwrap_or(was);
     p.number(&written(me, facts, last, now));
     let percent = |c: usize| { let n = f.part(c); signed(format!("{n}%"), f64::from(n)) };

@@ -97,7 +97,9 @@ impl Locale {
             let (m, e) = s.split_once('e').unwrap_or((&s, "0"));
             return format!("{}E{e}", trim(m).replace('.', &self.decimal.to_string()));
         }
-        let s = format!("{a:.10}");
+        // A number has fifteen digits to trust: what comes after is how it is stored.
+        let whole = if a < 1.0 { 1 } else { a.log10() as usize + 1 };
+        let s = format!("{a:.*}", 10.min(15usize.saturating_sub(whole)));
         let body = self.grouped(trim(&s));
         if n < 0.0 && body != "0" {
             format!("-{body}")

@@ -260,7 +260,10 @@ In the experimental session ([thread.md](thread.md)) the microphone waits for
 "hey" and the assistant's name, the one the user gave it. It is on until
 Settings › Voice, Wake word turns it off (`wake_word`).
 
-1. A quiet room costs the RMS of each frame: 0.6% of a core on an i3-4130.
+1. A quiet room costs the loudness of each frame: 0.6% of a core on an i3-4130.
+   Only what is above 200 Hz counts, since most of what a laptop's own microphone
+   hears is its fan and its disk. The room's noise is remembered from one utterance
+   to the next, and what goes on for 30 seconds is taken for the room.
 2. When somebody speaks, the language's small Vosk model listens, whatever
    engine is chosen. It loads on the first word (about 170 MB) and leaves
    memory with the tier's rule. The first time it is downloaded (about 40 MB).

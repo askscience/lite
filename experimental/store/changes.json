@@ -1,6 +1,24 @@
 {
   "releases": [
     {
+      "version": "0.1.0",
+      "date": "2026-12-30",
+      "changes": {
+        "en": [
+          "Calc moves over very long sheets without a pause: a board of 32,000 rows is drawn many times faster, and it opens sooner.",
+          "Waiting for \"Hey\" and the assistant's name costs less: the fan and the disk of a laptop are no longer taken for somebody who speaks.",
+          "Calc no longer shows digits that a large number does not have.",
+          "A long sentence over the thread is written smaller instead of being cut."
+        ],
+        "it": [
+          "Calc scorre fogli lunghissimi senza pause: una tabella di 32.000 righe si disegna molte volte più in fretta, e si apre prima.",
+          "Aspettare «Ehi» e il nome dell'assistente costa meno: la ventola e il disco di un portatile non passano più per qualcuno che parla.",
+          "Calc non mostra più cifre che un numero grande non ha.",
+          "Una frase lunga sopra il filo si scrive più piccola invece di essere tagliata."
+        ]
+      }
+    },
+    {
       "version": "0.0.9",
       "date": "2026-12-30",
       "changes": {

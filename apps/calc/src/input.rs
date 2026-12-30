@@ -370,20 +370,21 @@ pub(crate) fn filter_values(me: &Calc, c: usize) -> Vec<(String, String, bool)> 
 /// The same for column `c` of a table that may have no filter.
 pub(crate) fn values_of(me: &Calc, (a, b): (Pos, Pos), c: usize) -> Vec<(String, String, bool)> {
     let chosen = me.d.sheet().filter.as_ref().and_then(|f| f.columns.get(&col_name(c as u32))).and_then(|x| x.values.clone());
-    let mut v: Vec<(Option<f64>, String, String)> = (a.row as usize..b.row as usize)
+    let mut v: Vec<(Option<f64>, String, String, String)> = (a.row as usize..b.row as usize)
         .map(|r| {
             let v = me.d.value(r, c);
             let number = if let Some(Value::Number(n)) = v { Some(*n) } else { None };
-            (number, me.d.text(me.d.wb.active, &key_of(r, c)), workbook::filter_text(v))
+            let text = me.d.text(me.d.wb.active, &key_of(r, c));
+            (number, if number.is_none() { text.to_lowercase() } else { String::new() }, workbook::filter_text(v), text)
         })
         .collect();
     // Numbers and dates by what they are, then the texts.
     v.sort_by(|x, y| match (x.0, y.0) {
         (Some(a), Some(b)) => a.total_cmp(&b),
-        (a, b) => b.is_some().cmp(&a.is_some()).then_with(|| x.1.to_lowercase().cmp(&y.1.to_lowercase())),
+        (a, b) => b.is_some().cmp(&a.is_some()).then_with(|| x.1.cmp(&y.1)),
     });
     v.dedup_by(|x, y| x.2 == y.2);
-    v.into_iter().map(|(_, text, s)| { let on = chosen.as_ref().is_none_or(|x| x.contains(&s)); (s, text, on) }).collect()
+    v.into_iter().map(|(_, _, s, text)| { let on = chosen.as_ref().is_none_or(|x| x.contains(&s)); (s, text, on) }).collect()
 }
 
 pub(crate) fn filter_menu(me: &mut Calc, cx: &mut Cx<Calc>, c: usize) {

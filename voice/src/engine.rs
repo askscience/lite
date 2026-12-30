@@ -639,10 +639,11 @@ impl Voice {
         let mic = Mic::open(&beside_bluetooth(src), FRAME * 2)?;
         let mut scope = Scope::new(RATE);
         let mut woken = false;
+        let mut room = vad::Room::default();
         loop {
             // After the wake words alone, a while for the request.
             let alone = woken;
-            let mut ep = Endpointer::new(RATE, if alone { self.cfg.silence_seconds * 1000 } else { u32::MAX });
+            let mut ep = Endpointer::waiting(RATE, if alone { self.cfg.silence_seconds * 1000 } else { u32::MAX }, room);
             let mut pre = Preroll::new(RATE);
             let (mut utterance, mut pending): (Vec<i16>, Vec<i16>) = Default::default();
             let mut rec: Option<Recognizer> = None;
@@ -687,7 +688,7 @@ impl Voice {
                 if e == Vad::Start {
                     if !woken && locked() {
                         // Nobody is heard from the other side of the lock.
-                        ep = Endpointer::new(RATE, u32::MAX);
+                        ep = Endpointer::waiting(RATE, u32::MAX, ep.room());
                         continue;
                     }
                     pending = pre.take();
@@ -734,6 +735,7 @@ impl Voice {
                     break;
                 }
             }
+            room = ep.room();
             self.touch();
             if std::env::var_os("LITE_VOICE_DEBUG").is_some() {
                 eprintln!("lite-voice: heard \"{}\"", join(&words));
