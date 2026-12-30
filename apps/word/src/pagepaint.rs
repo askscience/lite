@@ -343,6 +343,20 @@ impl Painter {
     }
 
     /// Bytes held: glyphs and pictures.
+    /// "Aa" in the face `family`, `at` its middle and its line.
+    pub fn sample(&mut self, cv: &mut Canvas, family: &str, at: (f32, f32), size: f32, ink: Color) {
+        let face = wordcraft_fonts::word::resolve(family, false, false).face;
+        let em = face.units_per_em().max(1.0) as f32;
+        let v = wordcraft_fonts::shape(&face, "Aa", &[], |c| c);
+        let wide: f32 = v.iter().map(|g| g.x_advance as f32 / em * size).sum();
+        let mut x = at.0 - wide / 2.0;
+        let c = ink.to_color_u8();
+        for g in v {
+            self.glyphs.draw(cv, face.id(), g.gid, 0, size, x, at.1, [c.red(), c.green(), c.blue(), c.alpha()], || outline(&face, g.gid, false));
+            x += g.x_advance as f32 / em * size;
+        }
+    }
+
     pub fn held(&self) -> (usize, usize) {
         (self.glyphs.bytes(), self.picture_bytes)
     }

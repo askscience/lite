@@ -19,7 +19,7 @@ use lite_word_core::templates;
 use serde_json::{json, Value};
 
 use crate::view::{self, Hit};
-use crate::{doc, rule, t, tag, Act, Answer, Next, Pane, Word, APP, FULL, STORE};
+use crate::{doc, face, rule, t, tag, Act, Answer, Next, Pane, Word, APP, FULL, STORE};
 
 const SIZES: [&str; 14] = ["8", "9", "10", "11", "12", "14", "16", "18", "20", "24", "28", "36", "48", "72"];
 /// The highlighters documents know (Word's list), without black and white.
@@ -119,6 +119,30 @@ pub fn event(me: &mut Word, cx: &mut Cx<Word>, e: Ev<Act>) -> bool {
     true
 }
 
+/// Where what command `a` opens hangs from.
+fn anchor(me: &Word, a: Act) -> lite_ui::R {
+    face::anchor(me).unwrap_or_else(|| me.sh.anchor(a))
+}
+
+/// The templates of a new document: icon and name, by the number [`menu`] knows.
+pub fn templates() -> impl Iterator<Item = (&'static str, &'static str)> {
+    TEMPLATES.iter().map(|(_, icon, key)| (*icon, t(key)))
+}
+
+/// The first styles of the menu of styles.
+pub fn styles() -> [&'static str; 5] {
+    ["Normal", "Heading1", "Heading2", "Heading3", "Quote"].map(|id| view::style_label(id).unwrap_or(id))
+}
+
+/// What the assistant can be asked: its name, and whether it needs a selection.
+pub fn asks() -> impl Iterator<Item = (&'static str, bool)> {
+    AI.iter().map(|(k, ..)| (i18n::tn("plugin.word.ai", k), matches!(*k, "improve" | "shorten")))
+}
+
+pub fn ask_mark(i: usize) -> &'static str {
+    AI[i % AI.len()].3
+}
+
 pub fn act(me: &mut Word, cx: &mut Cx<Word>, a: Act) {
     let on = |me: &Word, i: usize| me.look.on[i];
     // Closing the panel of folded tools leaves the page free for the next click.
@@ -150,7 +174,7 @@ pub fn act(me: &mut Word, cx: &mut Cx<Word>, a: Act) {
         }
         Act::Export => {
             let rows = EXPORTS.iter().enumerate().map(|(i, (_, n))| Entry::Item(Item::new(i as u32, *n, if i == 0 { "ui/file" } else { "ui/doc" }))).collect();
-            let at = me.sh.anchor(a);
+            let at = anchor(me, a);
             me.sh.menu(cx, rows, at, tag::EXPORT);
         }
         Act::Save => me.save(cx),
@@ -159,7 +183,7 @@ pub fn act(me: &mut Word, cx: &mut Cx<Word>, a: Act) {
         Act::Delete => menu(me, cx, tag::DOCUMENTS, 5),
         Act::New => {
             let rows = TEMPLATES.iter().enumerate().map(|(i, (_, icon, key))| Entry::Item(Item::new(i as u32, t(key), icon))).collect();
-            let at = me.sh.anchor(a);
+            let at = anchor(me, a);
             me.sh.menu(cx, rows, at, tag::NEW);
         }
         Act::Style => {
@@ -180,20 +204,20 @@ pub fn act(me: &mut Word, cx: &mut Cx<Word>, a: Act) {
             for (i, (_, name)) in own.iter().enumerate() {
                 rows.push(Entry::Item(Item::new(100 + i as u32, name.clone(), "ui/type").checked(me.look.style == *name)));
             }
-            let at = me.sh.anchor(a);
+            let at = anchor(me, a);
             me.sh.menu(cx, rows, at, tag::STYLE);
         }
         Act::Font => {
             let mut rows: Vec<Entry> = fonts().iter().enumerate().map(|(i, n)| Entry::Item(Item::new(i as u32, n.clone(), "ui/type").checked(me.look.font == *n))).collect();
             rows.push(Entry::Separator);
             rows.push(Entry::Item(Item::new(1000, t("lite.office.other"), "ui/more")));
-            let at = me.sh.anchor(a);
+            let at = anchor(me, a);
             me.sh.menu(cx, rows, at, tag::FONT);
         }
         Act::Size => {
             let mut rows: Vec<Entry> = SIZES.iter().enumerate().map(|(i, n)| Entry::Item(Item::new(i as u32, *n, "ui/type").checked(me.look.size == *n))).collect();
             rows.push(Entry::Item(Item::new(1000, t("lite.office.other"), "ui/more")));
-            let at = me.sh.anchor(a);
+            let at = anchor(me, a);
             me.sh.menu(cx, rows, at, tag::SIZE);
         }
         Act::Bold => drop(me.run(cx, "format.bold", json!({"on": !on(me, 0)}))),
@@ -201,12 +225,12 @@ pub fn act(me: &mut Word, cx: &mut Cx<Word>, a: Act) {
         Act::Underline => drop(me.run(cx, "format.underline", json!({"on": !on(me, 2)}))),
         Act::Strike => drop(me.run(cx, "format.strikethrough", json!({"on": !on(me, 3)}))),
         Act::Ink => {
-            let at = me.sh.anchor(a);
+            let at = anchor(me, a);
             let now = me.look.ink;
             me.sh.colors(cx, at, t("plugin.word.color.auto"), t("lite.office.customColor"), now, tag::INK);
         }
         Act::Highlight => {
-            let at = me.sh.anchor(a);
+            let at = anchor(me, a);
             let s = lite_ui::swatches::Swatches::with(&PEN_COLORS, at, (me.sh.w, me.sh.h), t("lite.office.none"), "", me.look.highlight);
             me.sh.popup = Some(lite_office::shell::Popup::Colors(s, tag::HIGHLIGHT));
             cx.mark(me.sh.id);
@@ -306,7 +330,7 @@ fn design_menu(me: &mut Word, cx: &mut Cx<Word>) {
         Entry::Item(Item::new(31, t("plugin.word.design.accent"), "ui/droplet")),
         Entry::Item(Item::new(32, format!("{}, {}, {}…", t("plugin.word.design.subtitle"), t("plugin.word.design.author"), t("plugin.word.design.date")), "ui/pencil")),
     ];
-    let at = me.sh.anchor(Act::Design);
+    let at = anchor(me, Act::Design);
     me.sh.menu(cx, rows, at, tag::DESIGN);
 }
 
@@ -327,21 +351,41 @@ fn ai_menu(me: &mut Word, cx: &mut Cx<Word>) {
         .enumerate()
         .map(|(i, (k, ..))| Entry::Item(Item::new(i as u32, i18n::t(&format!("plugin.word.ai.{k}")), AI[i].3).disabled(!sel && matches!(*k, "improve" | "shorten"))))
         .collect();
-    let at = me.sh.anchor(Act::Ai);
+    let at = anchor(me, Act::Ai);
     me.sh.menu(cx, rows, at, tag::AI);
 }
 
 /// Asks the assistant about this document (saved first: its tools read the file).
 fn ask_ai(me: &mut Word, cx: &mut Cx<Word>, i: usize, lang: &str) {
-    let Some(path) = me.d.path.clone().filter(|_| !me.d.dirty()) else { return me.save(cx) };
+    let saved = me.d.path.is_some() && !me.d.dirty();
+    if !saved && !me.board {
+        return me.save(cx);
+    }
     let (_, sel, whole, _) = AI[i];
     let chosen = me.d.s.selected_text();
     let key = if chosen.is_empty() { whole } else { sel };
-    let mut q = format!("{} {}", i18n::tf("plugin.word.ai.prefix", &[("title", &me.title())]), i18n::tf(&format!("plugin.word.ai.{key}"), &[("lang", lang)]));
-    q.push_str(&format!(" (doc_id: {})", path.display()));
-    if !chosen.is_empty() {
-        q.push_str(&format!(" {}: {}", t("plugin.word.ai.selection"), chosen.replace('\n', " ").chars().take(4000).collect::<String>()));
+    let q = i18n::tf(&format!("plugin.word.ai.{key}"), &[("lang", lang)]);
+    let on = if chosen.is_empty() { String::new() } else { format!(" {}: {}", t("plugin.word.ai.selection"), chosen.replace('\n', " ").chars().take(4000).collect::<String>()) };
+    ask_about(me, cx, &q, &on);
+}
+
+/// Asks `what` about this document, `on` the text it is about. Its tools read the file: work that is not saved is
+/// saved first, and the question goes after it.
+pub fn ask_about(me: &mut Word, cx: &mut Cx<Word>, what: &str, on: &str) {
+    let title = me.title();
+    let ask = |path: &Path| format!("{} {what} (doc_id: {}){on}", i18n::tf("plugin.word.ai.prefix", &[("title", &title)]), path.display());
+    match me.d.path.clone() {
+        Some(p) if !me.d.dirty() => ask_chat(&ask(&p)),
+        Some(p) => {
+            me.to_ask = Some(ask(&p));
+            me.save(cx);
+        }
+        // Without a file there is nothing to read: first it gets a name.
+        None => me.save_as(cx),
     }
+}
+
+pub fn ask_chat(q: &str) {
     let msg = format!("ask {q}");
     if !lite_ui::app::send("lite-chat", &msg) {
         let _ = std::process::Command::new("lite-chat").arg(&msg).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
@@ -350,11 +394,11 @@ fn ask_ai(me: &mut Word, cx: &mut Cx<Word>, i: usize, lang: &str) {
 
 fn table_menu(me: &mut Word, cx: &mut Cx<Word>) {
     let rows = ["addRow", "deleteRow", "addColumn", "deleteColumn"].iter().zip(["ui/plus", "ui/minus", "ui/plus", "ui/minus"]).enumerate().map(|(i, (k, icon))| Entry::Item(Item::new(i as u32, i18n::t(&format!("plugin.word.table.{k}")), icon))).collect();
-    let at = me.sh.anchor(Act::Table);
+    let at = anchor(me, Act::Table);
     me.sh.menu(cx, rows, at, tag::TABLE);
 }
 
-fn zoom_menu(me: &mut Word, cx: &mut Cx<Word>) {
+pub fn zoom_menu(me: &mut Word, cx: &mut Cx<Word>) {
     let mut rows = vec![Entry::Item(Item::new(0, t("plugin.word.toolbar.fitWidth"), "ui/expand").checked(me.zoom.is_none()))];
     for z in [50u32, 75, 100, 125, 150, 200] {
         rows.push(Entry::Item(Item::new(z, format!("{z}%"), "ui/zoom-in").checked(me.zoom.is_some_and(|x| (x * 100.0).round() as u32 == z))));
@@ -364,7 +408,8 @@ fn zoom_menu(me: &mut Word, cx: &mut Cx<Word>) {
         rows.push(Entry::Item(Item::new(1000, t("lite.office.ruler"), "ui/indent").checked(me.ruler_on)));
     }
     let r = me.sh.lay.status;
-    me.sh.menu(cx, rows, (r.0 + r.2 - 60.0, r.1, 50.0, r.3), tag::ZOOM);
+    let at = face::anchor(me).unwrap_or((r.0 + r.2 - 60.0, r.1, 50.0, r.3));
+    me.sh.menu(cx, rows, at, tag::ZOOM);
 }
 
 fn context_menu(me: &mut Word, cx: &mut Cx<Word>, at: (f32, f32)) {
@@ -399,7 +444,7 @@ fn table_act(me: &mut Word, cx: &mut Cx<Word>, i: u32) {
     act(me, cx, [Act::RowAdd, Act::RowDel, Act::ColAdd, Act::ColDel][i as usize % 4]);
 }
 
-fn menu(me: &mut Word, cx: &mut Cx<Word>, what: u32, id: u32) {
+pub fn menu(me: &mut Word, cx: &mut Cx<Word>, what: u32, id: u32) {
     match what {
         tag::DOCUMENTS => match id {
             1 => me.leave(cx, Next::New("blank")),
@@ -474,7 +519,7 @@ fn menu(me: &mut Word, cx: &mut Cx<Word>, what: u32, id: u32) {
         tag::TABLE => table_act(me, cx, id),
         tag::ZOOM if id == 1000 => {
             me.ruler_on = !me.ruler_on;
-            STORE.set_flag("ruler", me.ruler_on);
+            STORE.set_flag(face::ruler_flag(me.board).0, me.ruler_on);
             me.relayout(cx);
         }
         tag::ZOOM => me.set_zoom(cx, (id > 0).then_some(id as f32 / 100.0), None),
@@ -519,7 +564,7 @@ fn design(me: &mut Word, cx: &mut Cx<Word>, id: u32) {
             return me.sh.form(cx, f, tag::MARGINS);
         }
         31 => {
-            let at = me.sh.anchor(Act::Design);
+            let at = anchor(me, Act::Design);
             return me.sh.colors(cx, at, t("plugin.word.design.accentTheme"), t("lite.office.customColor"), hex(&d.accent), tag::ACCENT);
         }
         32 => {
@@ -630,7 +675,7 @@ fn answer(me: &mut Word, cx: &mut Cx<Word>, what: u32, n: usize) {
         }
         (tag::CHANGED, _) => me.next = None,
         (tag::LOST, 0) | (tag::DISK, 0) => {
-            me.pending = None;
+            (me.pending, me.to_ask) = (None, None);
             me.save_as(cx)
         }
         (tag::LOST, 1) => {
@@ -641,7 +686,7 @@ fn answer(me: &mut Word, cx: &mut Cx<Word>, what: u32, n: usize) {
             me.d.mtime = None;
             me.save(cx);
         }
-        (tag::LOST | tag::DISK, _) => (me.next, me.pending) = (None, None),
+        (tag::LOST | tag::DISK, _) => (me.next, me.pending, me.to_ask) = (None, None, None),
         (tag::RECOVER, n) => {
             if me.recover.is_empty() {
                 return;
@@ -1073,6 +1118,20 @@ fn link_at(me: &Word, page: usize, x: f32, y: f32) -> Option<String> {
     (url.starts_with("http://") || url.starts_with("https://") || url.starts_with("mailto:")).then_some(url)
 }
 
+/// To heading `i` of the outline.
+pub fn go_heading(me: &mut Word, cx: &mut Cx<Word>, i: usize) {
+    let Some((block, ..)) = me.outline.get(i).cloned() else { return };
+    if me.nav.is_stacked() {
+        me.nav.back();
+        me.relayout(cx);
+    }
+    me.run_quiet(cx, "caret.set", json!({"pos": wordcraft_doc::Pos::body(block, 0)}));
+    if let Some(c) = me.lay.caret_on(&me.d.s.sel.focus, 0) {
+        me.view.go_to(c.page, (c.top - 24.0).max(0.0));
+        cx.mark_area(me.sh.id, me.lay_page);
+    }
+}
+
 fn panel_press(me: &mut Word, cx: &mut Cx<Word>, h: Hit, x: f32) {
     let field = |me: &Word, h: Hit| me.parts.iter().find(|p| p.1 == h).map(|p| p.0).unwrap_or_default();
     match h {
@@ -1080,24 +1139,9 @@ fn panel_press(me: &mut Word, cx: &mut Cx<Word>, h: Hit, x: f32) {
             me.nav.back();
             me.relayout(cx);
         }
-        Hit::Heading(i) => {
-            let Some((block, ..)) = me.outline.get(i).cloned() else { return };
-            if me.nav.is_stacked() {
-                me.nav.back();
-                me.relayout(cx);
-            }
-            me.run_quiet(cx, "caret.set", json!({"pos": wordcraft_doc::Pos::body(block, 0)}));
-            if let Some(c) = me.lay.caret_on(&me.d.s.sel.focus, 0) {
-                me.view.go_to(c.page, (c.top - 24.0).max(0.0));
-                cx.mark_area(me.sh.id, me.lay_page);
-            }
-        }
+        Hit::Heading(i) => go_heading(me, cx, i),
         Hit::AddComment => new_comment(me, cx),
-        Hit::Card(id) => {
-            me.comment = Some(id);
-            select_comment(me, cx, id);
-            cx.mark_area(me.sh.id, me.lay_comments);
-        }
+        Hit::Card(id) => show_comment(me, cx, id),
         Hit::Reply(id) => {
             me.about = id;
             me.sh.prompt(cx, t("plugin.word.comments.reply"), "", t("lite.office.ok"), t("lite.office.cancel"), tag::COMMENT_REPLY);
@@ -1146,6 +1190,13 @@ fn panel_press(me: &mut Word, cx: &mut Cx<Word>, h: Hit, x: f32) {
         Hit::All => replace(me, cx, true),
         Hit::Close => close_find(me, cx),
     }
+}
+
+/// Comment `id` is the one looked at: its text is selected.
+pub fn show_comment(me: &mut Word, cx: &mut Cx<Word>, id: u32) {
+    me.comment = Some(id);
+    select_comment(me, cx, id);
+    cx.mark_area(me.sh.id, me.lay_comments);
 }
 
 /// Selects the text comment `id` is about and shows it.

@@ -253,5 +253,15 @@
   "plugin.word.widget.label": "Doiciméid",
   "plugin.word.widget.new": "Doiciméad nua",
   "plugin.word.widget.empty": "Níl aon doiciméad ann fós",
-  "plugin.word.widget.unavailable": "Níl sé ar fáil faoi láthair"
+  "plugin.word.widget.unavailable": "Níl sé ar fáil faoi láthair",
+  "lite.word.look": "Cuma",
+  "lite.word.insert": "Ionsáigh",
+  "lite.word.picture": "Pictiúr",
+  "lite.word.table": "Tábla",
+  "lite.word.assistant": "Cúntóir",
+  "lite.word.proposals": "Moltaí",
+  "lite.word.apply": "Cuir i bhfeidhm",
+  "lite.word.text": "Téacs",
+  "lite.word.proposePrompt": "léigh é agus mol suas le trí fheabhsú le doc_comment, gach ceann ar an sliocht cruinn agus leis an bhfoclaíocht nua; ná hathraigh aon rud sa téacs.",
+  "lite.word.applyPrompt": "cuir moltaí na nótaí tráchta {ids} i bhfeidhm le doc_edit, ansin marcáil gach ceann mar réitithe le doc_comment."
 }

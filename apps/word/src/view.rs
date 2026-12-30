@@ -211,8 +211,32 @@ pub fn status(me: &Word) -> (String, String) {
 
 /// Places the panels and the find bar in the shell's body.
 pub fn place(me: &mut Word) {
+    if me.board {
+        // The board gave them their places ([`crate::face::place`]).
+        return;
+    }
     let b = me.sh.lay.body;
     me.parts.clear();
+    let fh = place_find(me, b);
+    let area = (b.0, b.1 + fh, b.2, (b.3 - fh).max(0.0));
+    let stacked = me.nav.is_stacked();
+    if stacked {
+        (me.lay_outline, me.lay_page, me.lay_comments) = (area, area, area);
+        return;
+    }
+    let ow = if me.outline_on { OUTLINE_W.min(area.2 * 0.3) } else { 0.0 };
+    let cw = if me.comments_on { COMMENTS_W.min(area.2 * 0.35) } else { 0.0 };
+    me.lay_outline = (area.0, area.1, ow, area.3);
+    me.lay_comments = (area.0 + area.2 - cw, area.1, cw, area.3);
+    me.lay_page = (area.0 + ow, area.1, area.2 - ow - cw, area.3);
+    if crate::rule::shows(me) {
+        let (r, k) = (me.lay_page, lite_ui::ruler::SIZE);
+        me.lay_page = (r.0 + k, r.1 + k, r.2 - k, r.3 - k);
+    }
+}
+
+/// Places the find bar at the top of `b`; how high it is.
+pub fn place_find(me: &mut Word, b: R) -> f32 {
     let fh = if me.find.open && me.preview.is_none() { FIND_H * if me.find.replace { 2.0 } else { 1.0 } } else { 0.0 };
     me.lay_find = (b.0, b.1, b.2, fh);
     if fh > 0.0 {
@@ -240,21 +264,7 @@ pub fn place(me: &mut Word) {
             me.parts.push(((b.0 + 8.0, by(1.0), w.min(x - b.0 - 8.0), BTN), Hit::With));
         }
     }
-    let area = (b.0, b.1 + fh, b.2, (b.3 - fh).max(0.0));
-    let stacked = me.nav.is_stacked();
-    if stacked {
-        (me.lay_outline, me.lay_page, me.lay_comments) = (area, area, area);
-        return;
-    }
-    let ow = if me.outline_on { OUTLINE_W.min(area.2 * 0.3) } else { 0.0 };
-    let cw = if me.comments_on { COMMENTS_W.min(area.2 * 0.35) } else { 0.0 };
-    me.lay_outline = (area.0, area.1, ow, area.3);
-    me.lay_comments = (area.0 + area.2 - cw, area.1, cw, area.3);
-    me.lay_page = (area.0 + ow, area.1, area.2 - ow - cw, area.3);
-    if crate::rule::shows(me) {
-        let (r, k) = (me.lay_page, lite_ui::ruler::SIZE);
-        me.lay_page = (r.0 + k, r.1 + k, r.2 - k, r.3 - k);
-    }
+    fh
 }
 
 /// The comment cards: rectangle in the panel's content, thread, wrapped lines.
@@ -410,6 +420,15 @@ fn pane(me: &mut Word, cv: &mut Canvas, p: Pane) {
     }
 }
 
+/// The paper on its widget of the board: the pages, the rulers, the find bar.
+pub fn paint_paper(me: &mut Word, cv: &mut Canvas) {
+    paint_pages(me, cv);
+    crate::rule::paint(me, cv);
+    if me.lay_find.3 > 0.0 {
+        paint_find(me, cv);
+    }
+}
+
 fn paint_pages(me: &mut Word, cv: &mut Canvas) {
     let v = me.lay_page;
     if !me.view.shows(cv) {
@@ -429,7 +448,17 @@ fn paint_pages(me: &mut Word, cv: &mut Canvas) {
         fill_rect(cv, v.0, v.1, v.2, v.3, lite_ui::tiny_skia::Color::WHITE);
         for i in me.view.visible() {
             if let Some(r) = me.view.page_rect(i) {
-                painter.paint(cv, doc, &lay, i, r, v);
+                clipped(cv, v, |cv| painter.paint(cv, doc, &lay, i, r, v));
+            }
+        }
+    } else if me.board {
+        // The widget is the paper: only a line between a page and the next one.
+        fill_rect(cv, v.0, v.1, v.2, v.3, lite_ui::tiny_skia::Color::WHITE);
+        for i in me.view.visible() {
+            let Some(r) = me.view.page_rect(i) else { continue };
+            clipped(cv, v, |cv| painter.paint(cv, doc, &lay, i, r, v));
+            if i + 1 < me.view.len() {
+                lite_ui::pages::fill_cut(cv, (v.0, r.1 + r.3 + me.view.gap / 2.0, v.2, 1.0), v, rgb([222, 221, 216]));
             }
         }
     } else {
@@ -489,6 +518,9 @@ fn find_rects(me: &mut Word) -> Vec<(R, bool)> {
 }
 
 fn head(me: &mut Word, cv: &mut Canvas, r: R, title: &str) {
+    if me.board {
+        return;
+    }
     let th = theme::current();
     let mut x = r.0 + 14.0;
     if me.nav.is_stacked() {
@@ -508,14 +540,14 @@ fn hint(me: &mut Word, cv: &mut Canvas, list: R, s: &str) {
     }
 }
 
-fn paint_outline(me: &mut Word, cv: &mut Canvas) {
+pub fn paint_outline(me: &mut Word, cv: &mut Canvas) {
     let r = me.lay_outline;
     if !cv.visible(r.0, r.1, r.2, r.3) {
         return;
     }
     let th = theme::current();
     let (fg, muted) = (th.color("palette.text"), th.color("palette.muted"));
-    if !me.nav.is_stacked() {
+    if !me.nav.is_stacked() && !me.board {
         lite_ui::parts::side_ground(cv, r);
     }
     head(me, cv, r, t("plugin.word.toolbar.outline"));
@@ -539,19 +571,21 @@ fn paint_outline(me: &mut Word, cv: &mut Canvas) {
     me.outline_scroll.paint_bar(cv, list);
 }
 
-fn paint_comments(me: &mut Word, cv: &mut Canvas) {
+pub fn paint_comments(me: &mut Word, cv: &mut Canvas) {
     let r = me.lay_comments;
     if !cv.visible(r.0, r.1, r.2, r.3) {
         return;
     }
     let th = theme::current();
     let (fg, muted, accent) = (th.color("palette.text"), th.color("palette.muted"), th.color("palette.accent"));
-    if !me.nav.is_stacked() {
+    if !me.nav.is_stacked() && !me.board {
         lite_ui::parts::side_ground(cv, r);
     }
     head(me, cv, r, t("plugin.word.comments.title"));
     let can = !me.d.s.sel.is_collapsed();
-    tool_button(cv, r.0 + r.2 - 24.0, r.1 + PANE_HEAD / 2.0, 30.0, icons::plus, if can { fg } else { fade(fg, 0.35) }, if can && me.hover == Some(Hit::AddComment) { 1.0 } else { 0.0 });
+    if !me.board {
+        tool_button(cv, r.0 + r.2 - 24.0, r.1 + PANE_HEAD / 2.0, 30.0, icons::plus, if can { fg } else { fade(fg, 0.35) }, if can && me.hover == Some(Hit::AddComment) { 1.0 } else { 0.0 });
+    }
     let list = (r.0 + 1.0, r.1 + PANE_HEAD, r.2 - 1.0, r.3 - PANE_HEAD);
     let cards = cards(me);
     if cards.is_empty() {
@@ -600,7 +634,12 @@ fn paint_find(me: &mut Word, cv: &mut Canvas) {
     }
     let th = theme::current();
     let (fg, muted) = (th.color("palette.text"), th.color("palette.muted"));
-    fill_rect(cv, r.0, r.1, r.2, r.3, lite_ui::tiny_skia::Color::from_rgba(th.color("palette.panel").red(), th.color("palette.panel").green(), th.color("palette.panel").blue(), 1.0).unwrap_or(th.color("palette.panel")));
+    let ground = lite_ui::tiny_skia::Color::from_rgba(th.color("palette.panel").red(), th.color("palette.panel").green(), th.color("palette.panel").blue(), 1.0).unwrap_or(th.color("palette.panel"));
+    if me.board {
+        fill_rrect(cv, r.0, r.1, r.2, r.3, 16.0, ground);
+    } else {
+        fill_rect(cv, r.0, r.1, r.2, r.3, ground);
+    }
     let parts = me.parts.clone();
     for (b, h) in parts {
         let hv = if me.hover == Some(h) { 1.0 } else { 0.0 };

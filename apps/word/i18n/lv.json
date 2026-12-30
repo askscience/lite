@@ -247,5 +247,15 @@
   "plugin.word.widget.label": "Dokumenti",
   "plugin.word.widget.new": "Jauns dokuments",
   "plugin.word.widget.empty": "Vēl nav dokumentu",
-  "plugin.word.widget.unavailable": "Pašlaik nav pieejams"
+  "plugin.word.widget.unavailable": "Pašlaik nav pieejams",
+  "lite.word.look": "Stils",
+  "lite.word.insert": "Ievietot",
+  "lite.word.picture": "Attēls",
+  "lite.word.table": "Tabula",
+  "lite.word.assistant": "Asistents",
+  "lite.word.proposals": "Priekšlikumi",
+  "lite.word.apply": "Lietot",
+  "lite.word.text": "Teksts",
+  "lite.word.proposePrompt": "izlasi to un ar doc_comment ierosini līdz trim uzlabojumiem, katru pie precīzās vietas un ar jauno formulējumu; tekstā neko nemaini.",
+  "lite.word.applyPrompt": "ar doc_edit īsteno komentāru {ids} ierosinājumus, tad ar doc_comment atzīmē katru kā atrisinātu."
 }

@@ -250,5 +250,15 @@
   "plugin.word.widget.label": "Dokumentai",
   "plugin.word.widget.new": "Naujas dokumentas",
   "plugin.word.widget.empty": "Dar nėra dokumentų",
-  "plugin.word.widget.unavailable": "Šiuo metu nepasiekiama"
+  "plugin.word.widget.unavailable": "Šiuo metu nepasiekiama",
+  "lite.word.look": "Stilius",
+  "lite.word.insert": "Įterpti",
+  "lite.word.picture": "Paveikslėlis",
+  "lite.word.table": "Lentelė",
+  "lite.word.assistant": "Asistentas",
+  "lite.word.proposals": "Pasiūlymai",
+  "lite.word.apply": "Taikyti",
+  "lite.word.text": "Tekstas",
+  "lite.word.proposePrompt": "perskaityk jį ir su doc_comment pasiūlyk iki trijų patobulinimų, kiekvieną prie tikslios vietos ir su nauja formuluote; tekste nieko nekeisk.",
+  "lite.word.applyPrompt": "su doc_edit pritaikyk komentarų {ids} pasiūlymus, tada su doc_comment pažymėk kiekvieną kaip išspręstą."
 }

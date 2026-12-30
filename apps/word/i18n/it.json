@@ -247,5 +247,15 @@
   "plugin.word.widget.label": "Documenti",
   "plugin.word.widget.new": "Nuovo documento",
   "plugin.word.widget.empty": "Ancora nessun documento",
-  "plugin.word.widget.unavailable": "Non disponibile al momento"
+  "plugin.word.widget.unavailable": "Non disponibile al momento",
+  "lite.word.look": "Aspetto",
+  "lite.word.insert": "Inserisci",
+  "lite.word.picture": "Immagine",
+  "lite.word.table": "Tabella",
+  "lite.word.assistant": "Assistente",
+  "lite.word.proposals": "Proposte",
+  "lite.word.apply": "Applica",
+  "lite.word.text": "Testo",
+  "lite.word.proposePrompt": "leggilo e proponi fino a tre miglioramenti con doc_comment, ognuno sul passaggio esatto e con le nuove parole; non cambiare nulla nel testo.",
+  "lite.word.applyPrompt": "applica le proposte dei commenti {ids} con doc_edit, poi segna ognuno come risolto con doc_comment."
 }

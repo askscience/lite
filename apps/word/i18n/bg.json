@@ -244,5 +244,15 @@
   "plugin.word.widget.label": "Документи",
   "plugin.word.widget.new": "Нов документ",
   "plugin.word.widget.empty": "Още няма документи",
-  "plugin.word.widget.unavailable": "В момента не е налично"
+  "plugin.word.widget.unavailable": "В момента не е налично",
+  "lite.word.look": "Стил",
+  "lite.word.insert": "Вмъкване",
+  "lite.word.picture": "Изображение",
+  "lite.word.table": "Таблица",
+  "lite.word.assistant": "Асистент",
+  "lite.word.proposals": "Предложения",
+  "lite.word.apply": "Прилагане",
+  "lite.word.text": "Текст",
+  "lite.word.proposePrompt": "прочети го и предложи до три подобрения с doc_comment, всяко при точния пасаж и с новата формулировка; не променяй нищо в текста.",
+  "lite.word.applyPrompt": "приложи предложенията от коментари {ids} с doc_edit, след това отбележи всеки като решен с doc_comment."
 }

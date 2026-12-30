@@ -250,5 +250,15 @@
   "plugin.word.widget.label": "Документи",
   "plugin.word.widget.new": "Новий документ",
   "plugin.word.widget.empty": "Ще немає документів",
-  "plugin.word.widget.unavailable": "Зараз недоступно"
+  "plugin.word.widget.unavailable": "Зараз недоступно",
+  "lite.word.look": "Оформлення",
+  "lite.word.insert": "Вставити",
+  "lite.word.picture": "Зображення",
+  "lite.word.table": "Таблиця",
+  "lite.word.assistant": "Асистент",
+  "lite.word.proposals": "Пропозиції",
+  "lite.word.apply": "Застосувати",
+  "lite.word.text": "Текст",
+  "lite.word.proposePrompt": "прочитай його й запропонуй до трьох поліпшень через doc_comment, кожне біля точного місця та з новим формулюванням; нічого не змінюй у тексті.",
+  "lite.word.applyPrompt": "застосуй пропозиції з коментарів {ids} через doc_edit, потім познач кожен як вирішений через doc_comment."
 }

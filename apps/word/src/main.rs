@@ -10,10 +10,12 @@
 //!
 //! - [`doc`]: the open document, reading and writing it, what a save would drop;
 //! - [`pagepaint`]: pages on the canvas, what a change must repaint;
+//! - [`face`]: the same as widgets on a board, in the experimental session;
 //! - [`view`]: the panels, the find bar, painting; [`input`]: pointer, keys, menus;
 //! - [`mcp`]: the assistant's tools; [`widget`]: Recent documents.
 
 mod doc;
+mod face;
 mod icons;
 mod input;
 mod marks;
@@ -205,6 +207,13 @@ pub struct FindBar {
 }
 
 pub struct Word {
+    /// The other face, of the experimental session; `board` also while it is being painted.
+    pub face: Option<face::Face>,
+    pub board: bool,
+    /// The assistant said that it wrote the file.
+    by_ai: bool,
+    /// What to ask the assistant once the document is saved.
+    pub to_ask: Option<String>,
     pub sh: Shell<Act>,
     pub d: Doc,
     pub painter: Painter,
@@ -299,7 +308,13 @@ impl Word {
         let mut d = Doc::new("", Document::new(), Design::default());
         d.s.view.mode = ViewMode::Print;
         let lay = d.s.layout();
+        let face = face::Face::wanted();
+        let board = face.is_some();
         Word {
+            face,
+            board,
+            by_ai: false,
+            to_ask: None,
             sh: Shell::new(id, widget::KIND, Act::New, Some(Act::Find), Act::Open),
             d,
             painter: Painter::default(),
@@ -326,7 +341,7 @@ impl Word {
             marks: Vec::new(),
             drag: None,
             locked: None,
-            ruler_on: STORE.flag("ruler", true),
+            ruler_on: face::ruler_on(board),
             rule: None,
             rule_drag: None,
             in_head: false,
@@ -378,6 +393,8 @@ impl Word {
         self.d.run("caret.docStart", json!({}));
         self.words = self.d.s.word_count();
         self.relayout(cx);
+        face::begin(self);
+        self.scrolled(cx);
         cx.set_title(self.sh.id, &format!("{} – Word", self.title()));
         files::trim_heap();
     }
@@ -559,6 +576,12 @@ impl Word {
                                 self.show(cx, *d);
                                 self.sh.say(cx, t("lite.office.damaged"), true);
                             }
+                            // On a board what others wrote is a point one can go back from.
+                            None if self.board && !self.sh.home && !self.d.dirty() && self.d.path.as_ref() == Some(&path) => {
+                                self.d.follow(*d, std::mem::take(&mut self.by_ai));
+                                self.after(cx, false);
+                                cx.mark(self.sh.id);
+                            }
                             None => {
                                 self.show(cx, *d);
                                 STORE.touch(&path);
@@ -585,12 +608,15 @@ impl Word {
                         notify_widgets();
                         cx.set_title(self.sh.id, &format!("{} – Word", self.title()));
                         self.sync(cx);
+                        if let Some(q) = self.to_ask.take() {
+                            input::ask_chat(&q);
+                        }
                         if let Some(n) = self.next.take() {
                             self.go(cx, n);
                         }
                     }
                     Err(e) => {
-                        self.next = None;
+                        (self.next, self.to_ask) = (None, None);
                         self.sh.say(cx, format!("{}: {e}", t("lite.office.saveFailed")), true);
                     }
                 },
@@ -668,17 +694,19 @@ impl Word {
             if self.d.dirty() && self.recover_due.is_none() {
                 self.recover_due = Some(now + lite_office::files::recovery_after(self.recovery_took));
             }
-            if self.outline_on || self.nav.is_open(Pane::Outline) {
+            if self.board || self.outline_on || self.nav.is_open(Pane::Outline) {
                 let o = self.d.outline();
                 if o != self.outline {
                     self.outline = o;
                     cx.mark_area(self.sh.id, self.lay_outline);
+                    face::mark(self, cx, "outl");
                 }
             }
             let th = self.d.comments();
             if th != self.threads {
                 self.threads = th;
                 self.place_comments();
+                face::mark(self, cx, "ai");
                 cx.mark_area(self.sh.id, self.lay_comments);
             }
         }
@@ -735,7 +763,11 @@ impl Word {
             self.place_shell();
         }
         let acts = view::actions(self);
-        self.sh.sync(cx, &acts, named);
+        if self.board {
+            face::sync(self, cx);
+        } else {
+            self.sh.sync(cx, &acts, named);
+        }
         self.tell_status(cx);
     }
 
@@ -773,6 +805,9 @@ impl Word {
     }
 
     fn place_shell(&mut self) {
+        if self.board {
+            return face::place(self);
+        }
         let acts = view::actions(self);
         let look = self.look.clone();
         let tools = view::tools(&look, self);
@@ -788,6 +823,8 @@ impl Word {
         self.sh.title = self.title();
         self.sh.dirty = self.d.dirty();
         self.sh.format_on = self.preview.is_none();
+        self.outline = self.d.outline();
+        self.threads = self.d.comments();
         self.place_shell();
         view::place(self);
         // Narrow: the text flows in one column as wide as the window, at full size.
@@ -804,8 +841,6 @@ impl Word {
         self.view.set_pages(shown.pages.iter().map(|p| (p.w, p.h)).collect());
         self.view.set_view(self.lay_page);
         self.view.set_zoom(self.zoom_value(narrow && self.preview.is_none()), None);
-        self.outline = self.d.outline();
-        self.threads = self.d.comments();
         self.place_comments();
         self.marks = view::marks(self);
         self.status = view::status(self);
@@ -818,7 +853,7 @@ impl Word {
         match self.zoom {
             Some(z) => z * FULL,
             None if narrow => FULL,
-            None => self.view.fit_width().min(FULL),
+            None => self.view.fit_width().min(face::full(self)),
         }
     }
 
@@ -842,6 +877,9 @@ impl Word {
     }
 
     pub fn toggle_pane(&mut self, cx: &mut Cx<Self>, p: Pane) {
+        if face::toggle(self, cx, p) {
+            return;
+        }
         if self.nav.is_stacked() {
             if self.nav.top() == p {
                 self.nav.back();
@@ -885,6 +923,7 @@ impl Word {
         } else if let Some(p) = msg.strip_prefix("changed ") {
             // The assistant wrote the file: a clean copy reloads.
             if self.d.path.as_deref() == Some(Path::new(p.trim())) && !self.d.dirty() {
+                self.by_ai = true;
                 self.open_path(cx, PathBuf::from(p.trim()));
             }
         } else if msg == "new" {
@@ -906,7 +945,11 @@ impl App for Word {
     }
 
     fn paint(&mut self, _id: Id, cv: &mut Canvas) {
-        view::paint(self, cv);
+        if self.board {
+            face::paint(self, cv);
+        } else {
+            view::paint(self, cv);
+        }
         if !self.traced {
             self.traced = true;
             if std::env::var_os("LITE_WORD_TRACE").is_some() {
@@ -917,7 +960,8 @@ impl App for Word {
 
     fn configured(&mut self, cx: &mut Cx<Self>, _id: Id, w: u32, h: u32) {
         self.sh.resized(w, h);
-        self.nav.resize(self.sh.w);
+        // On a board the panels are widgets, never one over the other.
+        self.nav.resize(if self.board { f32::MAX } else { self.sh.w });
         self.relayout(cx);
     }
 
@@ -926,9 +970,12 @@ impl App for Word {
     }
 
     fn pointer(&mut self, cx: &mut Cx<Self>, _id: Id, ev: Pointer) {
-        let acts = view::actions(self);
+        if face::pointer(self, cx, ev) {
+            return;
+        }
+        // On a board the shell has its popups only.
         let look = self.look.clone();
-        let tools = view::tools(&look, self);
+        let (acts, tools) = if self.board { Default::default() } else { (view::actions(self), view::tools(&look, self)) };
         let e = self.sh.pointer(cx, ev, &acts, &tools);
         if !self.event(cx, e) {
             input::pointer(self, cx, ev);
@@ -936,6 +983,9 @@ impl App for Word {
     }
 
     fn key(&mut self, cx: &mut Cx<Self>, k: Key) {
+        if face::key(self, cx, &k) {
+            return;
+        }
         let e = self.sh.key(cx, k);
         if !self.event(cx, e) {
             input::key(self, cx, k);
@@ -984,6 +1034,7 @@ impl App for Word {
         while let Some(e) = self.sh.tick(cx) {
             self.event(cx, e);
         }
+        face::tick(self, cx);
         if self.view.running() {
             self.scrolled(cx);
         }
@@ -1008,7 +1059,7 @@ impl App for Word {
     }
 
     fn animating(&self, _id: Id) -> bool {
-        self.sh.animating() || self.view.running() || self.nav.running() || self.outline_scroll.running() || self.comments_scroll.running()
+        self.face.as_ref().is_some_and(|f| f.loom.moving()) || self.sh.animating() || self.view.running() || self.nav.running() || self.outline_scroll.running() || self.comments_scroll.running()
     }
 
     fn wake_in(&self) -> Option<Duration> {
@@ -1072,8 +1123,10 @@ fn main() {
     }
     app::run(APP, |cx: &mut Cx<Word>| {
         let id = cx.open_window(WindowSpec { app_id: APP, title: "Word".to_string(), size: (980, 660), min_size: (320, 320) });
-        cx.set_window_controls(id, Some(lite_ui::top::CY));
         let mut me = Word::new(id, started);
+        if !me.board {
+            cx.set_window_controls(id, Some(lite_ui::top::CY));
+        }
         // With a file or a new document asked for, its page; else the start page.
         let home = cmds.iter().all(|c| !c.starts_with("open ") && c != "new");
         me.sh.go(cx, home);

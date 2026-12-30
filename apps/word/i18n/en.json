@@ -244,5 +244,15 @@
   "plugin.word.widget.label": "Documents",
   "plugin.word.widget.new": "New document",
   "plugin.word.widget.empty": "No documents yet",
-  "plugin.word.widget.unavailable": "Not available right now"
+  "plugin.word.widget.unavailable": "Not available right now",
+  "lite.word.look": "Look",
+  "lite.word.insert": "Insert",
+  "lite.word.picture": "Picture",
+  "lite.word.table": "Table",
+  "lite.word.assistant": "Assistant",
+  "lite.word.proposals": "Proposals",
+  "lite.word.apply": "Apply",
+  "lite.word.text": "Text",
+  "lite.word.proposePrompt": "read it and propose up to three improvements with doc_comment, each on the exact passage and with the new wording; change nothing in the text.",
+  "lite.word.applyPrompt": "apply the proposals of comments {ids} with doc_edit, then mark each one as resolved with doc_comment."
 }

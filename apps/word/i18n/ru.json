@@ -250,5 +250,15 @@
   "plugin.word.widget.label": "Документы",
   "plugin.word.widget.new": "Новый документ",
   "plugin.word.widget.empty": "Документов пока нет",
-  "plugin.word.widget.unavailable": "Сейчас недоступно"
+  "plugin.word.widget.unavailable": "Сейчас недоступно",
+  "lite.word.look": "Оформление",
+  "lite.word.insert": "Вставка",
+  "lite.word.picture": "Изображение",
+  "lite.word.table": "Таблица",
+  "lite.word.assistant": "Ассистент",
+  "lite.word.proposals": "Предложения",
+  "lite.word.apply": "Применить",
+  "lite.word.text": "Текст",
+  "lite.word.proposePrompt": "прочитай его и предложи до трёх улучшений через doc_comment, каждое у точного места и с новой формулировкой; ничего не меняй в тексте.",
+  "lite.word.applyPrompt": "примени предложения из комментариев {ids} через doc_edit, затем отметь каждый как решённый через doc_comment."
 }

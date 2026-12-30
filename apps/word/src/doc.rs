@@ -28,6 +28,9 @@ fn trace(s: &str) {
     }
 }
 
+/// The step of what the assistant wrote ([`Doc::follow`]).
+pub const FOLLOWED: &str = "Assistant";
+
 /// Where an .odt keeps its design (theme, cover, contents, header).
 const DESIGN_PART: &str = "lite/design.json";
 
@@ -454,6 +457,21 @@ impl Doc {
         self.s.touch();
         self.design = d;
         self.design_dirty = true;
+    }
+
+    /// The file was written by another program (the assistant, `by_ai`) while this window
+    /// had it as it was: its new content is one more step of this document's history.
+    pub fn follow(&mut self, d: Doc, by_ai: bool) {
+        let was = std::mem::replace(&mut self.s.doc, d.s.doc);
+        self.s.push_undo(if by_ai { FOLLOWED } else { "Document" }, was, self.s.sel.clone());
+        // The caret stays where it was, if there is still text.
+        let at = self.s.sel.focus.clone();
+        let there = self.s.doc.para_at(&at).is_some_and(|p| at.off <= p.text.len() && p.text.is_char_boundary(at.off));
+        self.s.sel.focus = if there { at } else { self.s.doc.start_of(StoryRef::Body) };
+        self.s.sel.anchor = self.s.sel.focus.clone();
+        self.s.touch();
+        (self.format, self.design, self.file, self.base, self.mtime, self.lock) = (d.format, d.design, d.file, d.base, d.mtime, d.lock);
+        (self.saved_rev, self.design_dirty, self.accepted) = (self.s.rev(), d.design_dirty, false);
     }
 
     /// The design with the page as the document has it.

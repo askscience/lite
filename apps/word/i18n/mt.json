@@ -253,5 +253,15 @@
   "plugin.word.widget.label": "Dokumenti",
   "plugin.word.widget.new": "Dokument ġdid",
   "plugin.word.widget.empty": "Għad m'hemmx dokumenti",
-  "plugin.word.widget.unavailable": "Mhux disponibbli bħalissa"
+  "plugin.word.widget.unavailable": "Mhux disponibbli bħalissa",
+  "lite.word.look": "Stil",
+  "lite.word.insert": "Daħħal",
+  "lite.word.picture": "Stampa",
+  "lite.word.table": "Tabella",
+  "lite.word.assistant": "Assistent",
+  "lite.word.proposals": "Proposti",
+  "lite.word.apply": "Applika",
+  "lite.word.text": "Test",
+  "lite.word.proposePrompt": "aqrah u pproponi sa tliet titjib b'doc_comment, kull wieħed fuq il-passaġġ eżatt u bil-kliem il-ġdid; tibdel xejn fit-test.",
+  "lite.word.applyPrompt": "applika l-proposti tal-kummenti {ids} b'doc_edit, imbagħad immarka kull wieħed bħala solvut b'doc_comment."
 }

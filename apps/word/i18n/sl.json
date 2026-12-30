@@ -250,5 +250,15 @@
   "plugin.word.widget.label": "Dokumenti",
   "plugin.word.widget.new": "Nov dokument",
   "plugin.word.widget.empty": "Ni še dokumentov",
-  "plugin.word.widget.unavailable": "Trenutno ni na voljo"
+  "plugin.word.widget.unavailable": "Trenutno ni na voljo",
+  "lite.word.look": "Videz",
+  "lite.word.insert": "Vstavi",
+  "lite.word.picture": "Slika",
+  "lite.word.table": "Tabela",
+  "lite.word.assistant": "Pomočnik",
+  "lite.word.proposals": "Predlogi",
+  "lite.word.apply": "Uporabi",
+  "lite.word.text": "Besedilo",
+  "lite.word.proposePrompt": "preberi ga in z doc_comment predlagaj do tri izboljšave, vsako pri točnem odlomku in z novim besedilom; v besedilu ne spreminjaj ničesar.",
+  "lite.word.applyPrompt": "uporabi predloge iz komentarjev {ids} z doc_edit, nato vsakega z doc_comment označi kot rešenega."
 }

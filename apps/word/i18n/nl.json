@@ -244,5 +244,15 @@
   "plugin.word.widget.label": "Documenten",
   "plugin.word.widget.new": "Nieuw document",
   "plugin.word.widget.empty": "Nog geen documenten",
-  "plugin.word.widget.unavailable": "Nu niet beschikbaar"
+  "plugin.word.widget.unavailable": "Nu niet beschikbaar",
+  "lite.word.look": "Stijl",
+  "lite.word.insert": "Invoegen",
+  "lite.word.picture": "Afbeelding",
+  "lite.word.table": "Tabel",
+  "lite.word.assistant": "Assistent",
+  "lite.word.proposals": "Voorstellen",
+  "lite.word.apply": "Toepassen",
+  "lite.word.text": "Tekst",
+  "lite.word.proposePrompt": "lees het en stel met doc_comment tot drie verbeteringen voor, elk bij de exacte passage en met de nieuwe tekst; verander niets in de tekst.",
+  "lite.word.applyPrompt": "pas de voorstellen van de opmerkingen {ids} toe met doc_edit en markeer daarna elke als opgelost met doc_comment."
 }

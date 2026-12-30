@@ -244,5 +244,15 @@
   "plugin.word.widget.label": "Asiakirjat",
   "plugin.word.widget.new": "Uusi asiakirja",
   "plugin.word.widget.empty": "Ei vielä asiakirjoja",
-  "plugin.word.widget.unavailable": "Ei juuri nyt saatavilla"
+  "plugin.word.widget.unavailable": "Ei juuri nyt saatavilla",
+  "lite.word.look": "Tyyli",
+  "lite.word.insert": "Lisää",
+  "lite.word.picture": "Kuva",
+  "lite.word.table": "Taulukko",
+  "lite.word.assistant": "Avustaja",
+  "lite.word.proposals": "Ehdotukset",
+  "lite.word.apply": "Käytä",
+  "lite.word.text": "Teksti",
+  "lite.word.proposePrompt": "lue se ja ehdota doc_commentilla enintään kolmea parannusta, kukin tarkassa kohdassa ja uuden sanamuodon kanssa; älä muuta tekstiä.",
+  "lite.word.applyPrompt": "toteuta kommenttien {ids} ehdotukset doc_editillä ja merkitse sitten jokainen ratkaistuksi doc_commentilla."
 }

@@ -244,5 +244,15 @@
   "plugin.word.widget.label": "Dokumendid",
   "plugin.word.widget.new": "Uus dokument",
   "plugin.word.widget.empty": "Dokumente veel pole",
-  "plugin.word.widget.unavailable": "Praegu pole saadaval"
+  "plugin.word.widget.unavailable": "Praegu pole saadaval",
+  "lite.word.look": "Stiil",
+  "lite.word.insert": "Lisa",
+  "lite.word.picture": "Pilt",
+  "lite.word.table": "Tabel",
+  "lite.word.assistant": "Assistent",
+  "lite.word.proposals": "Ettepanekud",
+  "lite.word.apply": "Rakenda",
+  "lite.word.text": "Tekst",
+  "lite.word.proposePrompt": "loe see läbi ja paku doc_commentiga kuni kolm parandust, igaüks täpse lõigu juures ja uue sõnastusega; ära muuda tekstis midagi.",
+  "lite.word.applyPrompt": "rakenda kommentaaride {ids} ettepanekud doc_editiga ja märgi seejärel igaüks doc_commentiga lahendatuks."
 }

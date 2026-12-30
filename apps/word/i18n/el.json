@@ -244,5 +244,15 @@
   "plugin.word.widget.label": "Έγγραφα",
   "plugin.word.widget.new": "Νέο έγγραφο",
   "plugin.word.widget.empty": "Δεν υπάρχουν έγγραφα ακόμη",
-  "plugin.word.widget.unavailable": "Μη διαθέσιμο αυτή τη στιγμή"
+  "plugin.word.widget.unavailable": "Μη διαθέσιμο αυτή τη στιγμή",
+  "lite.word.look": "Εμφάνιση",
+  "lite.word.insert": "Εισαγωγή",
+  "lite.word.picture": "Εικόνα",
+  "lite.word.table": "Πίνακας",
+  "lite.word.assistant": "Βοηθός",
+  "lite.word.proposals": "Προτάσεις",
+  "lite.word.apply": "Εφαρμογή",
+  "lite.word.text": "Κείμενο",
+  "lite.word.proposePrompt": "διάβασέ το και πρότεινε έως τρεις βελτιώσεις με doc_comment, καθεμία στο ακριβές απόσπασμα και με τη νέα διατύπωση· μην αλλάξεις τίποτα στο κείμενο.",
+  "lite.word.applyPrompt": "εφάρμοσε τις προτάσεις των σχολίων {ids} με doc_edit και μετά σημείωσε καθένα ως επιλυμένο με doc_comment."
 }

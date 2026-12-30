@@ -250,5 +250,15 @@
   "plugin.word.widget.label": "Dokumenty",
   "plugin.word.widget.new": "Nový dokument",
   "plugin.word.widget.empty": "Zatím žádné dokumenty",
-  "plugin.word.widget.unavailable": "Teď není k dispozici"
+  "plugin.word.widget.unavailable": "Teď není k dispozici",
+  "lite.word.look": "Vzhled",
+  "lite.word.insert": "Vložit",
+  "lite.word.picture": "Obrázek",
+  "lite.word.table": "Tabulka",
+  "lite.word.assistant": "Asistent",
+  "lite.word.proposals": "Návrhy",
+  "lite.word.apply": "Použít",
+  "lite.word.text": "Text",
+  "lite.word.proposePrompt": "přečti ho a navrhni pomocí doc_comment nejvýš tři zlepšení, každé u přesného místa a s novým zněním; v textu nic neměň.",
+  "lite.word.applyPrompt": "použij návrhy z komentářů {ids} pomocí doc_edit a potom každý označ jako vyřešený pomocí doc_comment."
 }

@@ -20,7 +20,7 @@ use crate::doc::{self, Doc};
 use crate::{APP, STORE};
 
 const INSTRUCTIONS: &str = include_str!("../mcp/instructions.md");
-const AI_AUTHOR: &str = "Assistant";
+pub const AI_AUTHOR: &str = "Assistant";
 const IMAGE_MAX: u64 = 25 * 1024 * 1024;
 
 /// Serves until stdin closes; the process exit code.

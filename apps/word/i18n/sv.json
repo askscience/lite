@@ -244,5 +244,15 @@
   "plugin.word.widget.label": "Dokument",
   "plugin.word.widget.new": "Nytt dokument",
   "plugin.word.widget.empty": "Inga dokument än",
-  "plugin.word.widget.unavailable": "Inte tillgänglig just nu"
+  "plugin.word.widget.unavailable": "Inte tillgänglig just nu",
+  "lite.word.look": "Utseende",
+  "lite.word.insert": "Infoga",
+  "lite.word.picture": "Bild",
+  "lite.word.table": "Tabell",
+  "lite.word.assistant": "Assistent",
+  "lite.word.proposals": "Förslag",
+  "lite.word.apply": "Använd",
+  "lite.word.text": "Text",
+  "lite.word.proposePrompt": "läs det och föreslå upp till tre förbättringar med doc_comment, var och en på det exakta stället och med den nya formuleringen; ändra inget i texten.",
+  "lite.word.applyPrompt": "tillämpa förslagen i kommentarerna {ids} med doc_edit och markera sedan var och en som löst med doc_comment."
 }

@@ -247,5 +247,15 @@
   "plugin.word.widget.label": "Documente",
   "plugin.word.widget.new": "Document nou",
   "plugin.word.widget.empty": "Încă niciun document",
-  "plugin.word.widget.unavailable": "Indisponibil acum"
+  "plugin.word.widget.unavailable": "Indisponibil acum",
+  "lite.word.look": "Aspect",
+  "lite.word.insert": "Inserează",
+  "lite.word.picture": "Imagine",
+  "lite.word.table": "Tabel",
+  "lite.word.assistant": "Asistent",
+  "lite.word.proposals": "Propuneri",
+  "lite.word.apply": "Aplică",
+  "lite.word.text": "Text",
+  "lite.word.proposePrompt": "citește-l și propune cel mult trei îmbunătățiri cu doc_comment, fiecare la pasajul exact și cu noua formulare; nu schimba nimic în text.",
+  "lite.word.applyPrompt": "aplică propunerile din comentariile {ids} cu doc_edit, apoi marchează fiecare ca rezolvat cu doc_comment."
 }

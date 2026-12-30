@@ -250,5 +250,15 @@
   "plugin.word.widget.label": "Dokumenty",
   "plugin.word.widget.new": "Nowy dokument",
   "plugin.word.widget.empty": "Brak dokumentów",
-  "plugin.word.widget.unavailable": "Teraz niedostępne"
+  "plugin.word.widget.unavailable": "Teraz niedostępne",
+  "lite.word.look": "Wygląd",
+  "lite.word.insert": "Wstaw",
+  "lite.word.picture": "Obraz",
+  "lite.word.table": "Tabela",
+  "lite.word.assistant": "Asystent",
+  "lite.word.proposals": "Propozycje",
+  "lite.word.apply": "Zastosuj",
+  "lite.word.text": "Tekst",
+  "lite.word.proposePrompt": "przeczytaj go i zaproponuj za pomocą doc_comment do trzech ulepszeń, każde przy dokładnym fragmencie i z nowym brzmieniem; nie zmieniaj niczego w tekście.",
+  "lite.word.applyPrompt": "zastosuj propozycje z komentarzy {ids} za pomocą doc_edit, a potem oznacz każdy jako rozwiązany za pomocą doc_comment."
 }
