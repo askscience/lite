@@ -632,15 +632,22 @@ fn edges(me: &mut Impress, f: &mut Shows, sides: bool) -> [Color; 2] {
     me.stage.paint(&mut c, &mut me.sh.text, &me.d.st, me.at, &me.d.pictures, (0.0, 0.0, w as f32, h as f32), &Show::default());
     let mean = |xs: std::ops::Range<u32>, ys: std::ops::Range<u32>| {
         let (mut sum, mut n) = ([0.0f32; 3], 0.0f32);
+        let (mut low, mut high) = ([255u8; 3], [0u8; 3]);
         for p in ys.flat_map(|y| xs.clone().map(move |x| (x, y))).filter_map(|(x, y)| pm.pixel(x, y)) {
-            for (s, v) in sum.iter_mut().zip([p.red(), p.green(), p.blue()]) {
-                *s += f32::from(v);
+            for (i, v) in [p.red(), p.green(), p.blue()].into_iter().enumerate() {
+                sum[i] += f32::from(v);
+                (low[i], high[i]) = (low[i].min(v), high[i].max(v));
             }
             n += 255.0;
         }
-        Color::from_rgba(sum[0] / n, sum[1] / n, sum[2] / n, 1.0).unwrap_or(ground)
+        // Shades or a picture there: one color would show where the slide ends.
+        if low.iter().zip(high).any(|(l, h)| h.saturating_sub(*l) > 3) {
+            return None;
+        }
+        Color::from_rgba(sum[0] / n, sum[1] / n, sum[2] / n, 1.0)
     };
     let c = if sides { [mean(0..1, 0..h), mean(w - 1..w, 0..h)] } else { [mean(0..w, 0..1), mean(0..w, h - 1..h)] };
+    let c = if let [Some(a), Some(b)] = c { [a, b] } else { [ground; 2] };
     // Again when its pictures are there.
     f.edges = Some((if me.stage.missed { !key } else { key }, c));
     c
