@@ -108,8 +108,6 @@
   "plugin.mail.folder.junk": "Nepageidaujami",
   "plugin.mail.folder.spam": "Šlamštas",
   "plugin.mail.folder.messages.one": "{count} laiškas",
-  "plugin.mail.folder.messages.few": "{count} laiškai",
-  "plugin.mail.folder.messages.many": "{count} laiško",
   "plugin.mail.folder.messages.other": "{count} laiškų",
   "plugin.mail.folder.noMessages": "Nėra laiškų",
   "plugin.mail.folder.none": "Nėra aplankų",
@@ -127,8 +125,6 @@
   "plugin.mail.settings.subtitle": "Pridėkite, išbandykite arba pašalinkite šiame lange naudojamas pašto dėžutes.",
   "plugin.mail.notify.title": "Naujas paštas",
   "plugin.mail.notify.newMail.one": "{count} naujas laiškas aplanke {where}",
-  "plugin.mail.notify.newMail.few": "{count} nauji laiškai aplanke {where}",
-  "plugin.mail.notify.newMail.many": "{count} naujo laiško aplanke {where}",
   "plugin.mail.notify.newMail.other": "{count} naujų laiškų aplanke {where}",
   "plugin.mail.provider.gmail.text": "Gmail reikia programos slaptažodžio, o ne įprasto Google slaptažodžio. Savo Google paskyroje įjunkite patvirtinimą dviem veiksmais, sukurkite programos slaptažodį ir įklijuokite jo 16 raidžių į slaptažodžio lauką. Mokyklos ar įmonės valdomos paskyros veikia tik tada, kai administratorius leidžia programų slaptažodžius.",
   "plugin.mail.provider.gmail.imapLabel": "Gmail IMAP / SMTP nustatymai",
@@ -222,5 +218,10 @@
   "lite.mail.propose": "Pasiūlyti atsakymą",
   "lite.mail.calendarPrompt": "Perskaityk šį laišką ir su calendar_create įrašyk į kalendorių tai, kas jame sutarta; jei datos nėra, pasakyk.",
   "lite.mail.replyPrompt": "Perskaityk šį laišką ir su mail_reply parenk trumpą atsakymą jo kalba; nesiųsk jo.",
-  "lite.mail.show": "Rodyti"
+  "lite.mail.show": "Rodyti",
+  "lite.mail.unsent": "Atsakymas, kurio neišsiuntėte.",
+  "plugin.mail.folder.messages.few": "{count} laiškai",
+  "plugin.mail.folder.messages.many": "{count} laiško",
+  "plugin.mail.notify.newMail.few": "{count} nauji laiškai aplanke {where}",
+  "plugin.mail.notify.newMail.many": "{count} naujo laiško aplanke {where}"
 }

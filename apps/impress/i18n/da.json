@@ -81,6 +81,8 @@
   "plugin.impress.meta.description": "Præsentationsværktøj: oplæg gemt som dias og eksporteret som åbne .odp-filer",
   "plugin.impress.meta.summary": "Impress: byg, redigér og præsentér OpenDocument-oplæg (.odp)",
   "plugin.impress.meta.category": "Kontor",
+  "plugin.impress.toolbar.inspector": "Diasindstillinger",
+  "plugin.impress.inspector.title": "Dias",
   "plugin.impress.toast.tooManyObjects": "Dette dias har for mange objekter",
   "plugin.impress.toast.pictureFailed": "Billedet kunne ikke tilføjes",
   "plugin.impress.insert.generated": "AI-billeder",
@@ -151,8 +153,6 @@
   "plugin.impress.color.light": "Hvid",
   "plugin.impress.color.dark": "Mørk",
   "plugin.impress.color.none": "Ingen",
-  "plugin.impress.toolbar.inspector": "Diasindstillinger",
-  "plugin.impress.inspector.title": "Dias",
   "plugin.impress.widget.recent.name": "Seneste præsentationer",
   "plugin.impress.widget.recent.description": "Dine nyeste præsentationer med forsider: tryk på en for at åbne den, eller start en ny",
   "plugin.impress.widget.label": "Præsentationer",
@@ -162,5 +162,6 @@
   "lite.impress.rehearsal": "Prøve",
   "lite.impress.about": "ca. {count} min.",
   "lite.impress.fromHere": "Fra dette dias",
-  "lite.impress.again": "Start forfra"
+  "lite.impress.again": "Start forfra",
+  "lite.impress.fillPrompt": "Udfyld dias {number} i denne præsentation (deck_id: {id}) med slide_edit: en titel og nogle få punkter, ud fra hvad de andre dias siger og på deres sprog. Lad de andre dias være, som de er."
 }

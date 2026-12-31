@@ -1,9 +1,11 @@
 # Applications on a board
 
-In the experimental session ([the thread](thread.md)) an application has no window with bars
-and panels: the thing worked on is the large widget, its tools are small widgets around it,
-and every change is a point of the thread underneath. The application is the same program: its
-state, its actions, its settings and its MCP tools do not change, it only wears another face.
+In the experimental session ([the thread](thread.md)) the thing worked on has the whole
+window, with no bars, panels or title. Its tools are small widgets that come beside what is
+touched and go when it is left, and every change is a point of the thread underneath. What
+waits for a decision stands in the work itself, in fog, with a question beside it. The
+application is the same program: its state, its actions, its settings and its MCP tools do not
+change, it only wears another face.
 Nothing of this shows in normal Lite: the face is on when the session sets `LITE_LOOM=1`.
 
 The common part is `ui/src/loom.rs`. `apps/capture/src/face.rs` (recording) and
@@ -16,14 +18,19 @@ The common part is `ui/src/loom.rs`. `apps/capture/src/face.rs` (recording) and
 - `Look::load().dress(HUE)`, once at the start: every control of lite-ui (menus, dialogs,
   fields, panels) follows the look, color, dark or light.
   The look is chosen on the thread; an open application takes a new one by itself.
-- `Tile`: a widget and its place on a grid of 5 by 4. `Tile::main` is the thing worked on,
-  `Tile::tool` a tool; `.filled()` with its color, `.calm()` not once it has grown, `.grows(..)`
-  what a touch makes of it. A place without a width: only there beside one that has grown.
-  On a phone the main one takes the width and the tools stand two by two, by themselves.
+- `Tile`: `Tile::main` is the thing worked on and has the window, `Tile::tool` a tool;
+  `.filled()` with its color, `.calm()` not once it has grown, `.grows(..)` what a touch makes
+  of it. On a phone the tools stand two by two at the foot, by themselves.
+- `loom.touched(area, &[names])` brings these tools beside what was touched in the work, where
+  there is room; `loom.untouched()` sends them away.
+- `loom.fogs(vec![Fog { .. }])`: what waits for a decision, where it stands in the work and what
+  is asked. The application paints it as if it were decided, the board lays the fog over it, and
+  the fog opens when the pointer is near. `loom.decided(id, kept)` after an answer,
+  `loom.undecided(id)` when it is taken back, `loom.settled()` those that can be forgotten.
 - `loom.set(&TILES); loom.resize(w, h); loom.knots(points, current)` in the layout.
 - `loom.paint(cv, text, title, say, |id, pen| ..)`: `Pen` has the drawings of the tools
   (`title`, `number`, `foot`, `words`, `choice`, `chips`, `button`, `slider`, `knob`, `bars`,
-  `round_at`, `column`), each with the action a touch gives.
+  `round_at`, `column`, `tools`), each with the action a touch gives.
 - `loom.pointer(&ev)` and `loom.key(&key)` give `Out`: `Press` and `Drag` of an action, `Go` to
   a point, `Say` words for the assistant (`lite-chat`, `ask …`). Then paint `loom.dirty()`.
 - `loom.tick(dt)`, `loom.moving()`: the runtime's `tick` and `animating`.
@@ -38,9 +45,14 @@ Capture) unless `loom.holding()`. Dialogs, menus and the file chooser stay over 
 
 ## Rules
 
-- The main widget has 60 to 75% of the board, a tool shows two to four things. The rest is
-  there once it has grown.
-- No bars, no close buttons: a touch on a title or Esc puts a widget back.
+- The work has the whole window and no title. A tool shows two to four things, beside what it
+  changes; the rest is there once it has grown.
+- Full of color is certain, fog is not decided, plain and dark is a list. Nothing is put in the
+  document, moved or thrown away by itself: it is shown in fog and asked, and what was answered
+  can be undone for five seconds.
+- What the program computes shows by itself. What needs the assistant starts with a touch and is
+  never sent before.
+- No bars, no close buttons: Esc puts a tool away, then goes back to the day.
 - Every change of the document is a point: the application's own history, named with the words
   it has. Undo is a point back, not a new one.
 - Arrows go along the thread only where the application does not need them; letters typed where

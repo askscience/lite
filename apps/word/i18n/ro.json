@@ -17,14 +17,12 @@
   "plugin.word.status.saving": "Se salvează…",
   "plugin.word.status.unsaved": "Modificări nesalvate",
   "plugin.word.status.saved.one": "Salvat {time} · {count} cuvânt",
-  "plugin.word.status.saved.few": "Salvat {time} · {count} cuvinte",
   "plugin.word.status.saved.other": "Salvat {time} · {count} de cuvinte",
   "plugin.word.state.saving": "Se salvează",
   "plugin.word.state.unsaved": "Nesalvat",
   "plugin.word.state.saved": "Salvat {time}",
   "plugin.word.hero.edited": "Editat {time}",
   "plugin.word.hero.words.one": "{count} cuvânt",
-  "plugin.word.hero.words.few": "{count} cuvinte",
   "plugin.word.hero.words.other": "{count} de cuvinte",
   "plugin.word.editor.placeholder": "Scrie ceva…",
   "plugin.word.menu.empty": "Încă niciun document",
@@ -210,7 +208,6 @@
   "plugin.word.toolbar.footnote": "Notă de subsol (Ctrl+Alt+F)",
   "plugin.word.toolbar.newFromTemplate": "Document nou dintr-un șablon",
   "plugin.word.find.replaced.one": "Înlocuiri: {count}",
-  "plugin.word.find.replaced.few": "Înlocuiri: {count}",
   "plugin.word.find.replaced.other": "Înlocuiri: {count}",
   "plugin.word.new.blank": "Gol",
   "plugin.word.new.letter": "Scrisoare",
@@ -257,5 +254,9 @@
   "lite.word.apply": "Aplică",
   "lite.word.text": "Text",
   "lite.word.proposePrompt": "citește-l și propune cel mult trei îmbunătățiri cu doc_comment, fiecare la pasajul exact și cu noua formulare; nu schimba nimic în text.",
-  "lite.word.applyPrompt": "aplică propunerile din comentariile {ids} cu doc_edit, apoi marchează fiecare ca rezolvat cu doc_comment."
+  "lite.word.applyPrompt": "aplică propunerile din comentariile {ids} cu doc_edit, apoi marchează fiecare ca rezolvat cu doc_comment.",
+  "lite.word.fillPrompt": "scrie cu doc_append textul de sub titlul „{name}”, pornind de la ce spune restul documentului și în limba lui, câteva paragrafe, fără a repeta titlul.",
+  "plugin.word.status.saved.few": "Salvat {time} · {count} cuvinte",
+  "plugin.word.hero.words.few": "{count} cuvinte",
+  "plugin.word.find.replaced.few": "Înlocuiri: {count}"
 }

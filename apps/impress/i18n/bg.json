@@ -81,6 +81,8 @@
   "plugin.impress.meta.description": "Създател на презентации: презентациите се съхраняват като слайдове и се експортират като отворени .odp файлове",
   "plugin.impress.meta.summary": "Impress: създавайте, редактирайте и представяйте слайд презентации OpenDocument (.odp)",
   "plugin.impress.meta.category": "Офис",
+  "plugin.impress.toolbar.inspector": "Настройки на слайда",
+  "plugin.impress.inspector.title": "Слайд",
   "plugin.impress.toast.tooManyObjects": "Този слайд има твърде много обекти",
   "plugin.impress.toast.pictureFailed": "Изображението не може да бъде добавено",
   "plugin.impress.insert.generated": "Изображения от ИИ",
@@ -151,8 +153,6 @@
   "plugin.impress.color.light": "Бяло",
   "plugin.impress.color.dark": "Тъмно",
   "plugin.impress.color.none": "Без",
-  "plugin.impress.toolbar.inspector": "Настройки на слайда",
-  "plugin.impress.inspector.title": "Слайд",
   "plugin.impress.widget.recent.name": "Последни презентации",
   "plugin.impress.widget.recent.description": "Най-новите ви презентации с корици: докоснете някоя, за да я отворите, или започнете нова",
   "plugin.impress.widget.label": "Презентации",
@@ -162,5 +162,6 @@
   "lite.impress.rehearsal": "Репетиция",
   "lite.impress.about": "около {count} мин",
   "lite.impress.fromHere": "От този слайд",
-  "lite.impress.again": "Започване отначало"
+  "lite.impress.again": "Започване отначало",
+  "lite.impress.fillPrompt": "Попълни слайд {number} от тази презентация (deck_id: {id}) със slide_edit: заглавие и няколко точки според това, което казват другите слайдове, и на техния език. Остави другите слайдове както са."
 }

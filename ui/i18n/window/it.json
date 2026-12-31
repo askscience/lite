@@ -21,5 +21,15 @@
   "lite.window.menu.format": "Formato",
   "lite.window.menu.tools": "Strumenti",
   "lite.window.menu.go": "Vai",
-  "lite.loom.hint": "Parla, o scrivi"
+  "lite.loom.hint": "Parla, o scrivi",
+  "lite.fog.use": "Usalo",
+  "lite.fog.mine": "Lo scrivo io",
+  "lite.fog.keep": "Tienilo",
+  "lite.fog.undo": "Annulla",
+  "lite.fog.average": "{name} è solo una stima: la media dei tre prima.",
+  "lite.fog.counts": "{name} ora conta.",
+  "lite.fog.unwritten": "«{name}» è ancora vuoto.",
+  "lite.fog.writes": "Lo scrive {name}",
+  "lite.fog.slide": "In questa diapositiva non c’è ancora niente.",
+  "lite.fog.remove": "Toglilo"
 }

@@ -258,12 +258,12 @@
   "plugin.photos.date.date": "{weekday} {day} {month}",
   "plugin.photos.action.import": "Importovať",
   "plugin.photos.action.play": "Prehrať",
-  "plugin.photos.ok": "OK",
-  "plugin.photos.cancel": "Zrušiť",
   "plugin.photos.importFolder": "Importované",
   "plugin.photos.toast.imported.one": "Importovaná {count} fotka",
   "plugin.photos.toast.imported.other": "Importovaných {count} fotiek",
   "plugin.photos.toast.savedCopy": "Uložené: {path}",
+  "plugin.photos.ok": "OK",
+  "plugin.photos.cancel": "Zrušiť",
   "plugin.photos.widget.yearsAgo.one": "Vlani",
   "plugin.photos.widget.yearsAgo.other": "Pred {n} rokmi",
   "lite.background.set": "Nastaviť ako pozadie",
@@ -271,5 +271,8 @@
   "lite.photos.filters": "Filtre",
   "lite.photos.look.vivid": "Živý",
   "lite.photos.look.soft": "Jemný",
-  "lite.photos.look.dramatic": "Dramatický"
+  "lite.photos.look.dramatic": "Dramatický",
+  "lite.photos.doubt.same": "Takmer rovnaká ako predchádzajúca.",
+  "lite.photos.doubt.blurred": "Rozmazaná.",
+  "lite.photos.doubt.dark": "Veľmi tmavá."
 }

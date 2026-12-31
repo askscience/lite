@@ -52,7 +52,7 @@ mod stage;
 mod strip;
 mod talks;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::os::fd::BorrowedFd;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -194,6 +194,9 @@ struct Home {
     no_card: bool,
     raw: day::Raw,
     read_day: Option<Instant>,
+    /// What waits for an answer and needs none, as the user said, and the last one with the time.
+    sure: Option<HashSet<String>>,
+    just: Option<(String, i64)>,
     shown_light: Option<light::Answer>,
     song: Option<(f64, i64)>,
     /// The chat whose last answer stands in the day, and whether it was not seen yet.
@@ -355,6 +358,8 @@ impl Home {
             no_card: false,
             raw: day::Raw::default(),
             read_day: None,
+            sure: None,
+            just: None,
             shown_light: None,
             song: None,
             asked: None,
@@ -2658,6 +2663,8 @@ impl Home {
             }
             News::Day(raw) => {
                 self.raw = *raw;
+                // (What was set aside meanwhile is only here.)
+                self.sure.get_or_insert_with(|| self.raw.sure.iter().cloned().collect());
                 self.build_day();
             }
             News::Points { points, at, go, look } => {
@@ -3437,6 +3444,10 @@ impl App for Home {
             if let Some(a) = self.light.act.take() {
                 self.light_act(cx, a);
             }
+            if self.just.as_ref().is_some_and(|j| now() - j.1 > day::BACK) {
+                self.just = None;
+                self.build_day();
+            }
             if self.read_day.is_none_or(|l| l.elapsed() >= AGAIN) {
                 self.look_day();
             }
@@ -3505,6 +3516,7 @@ impl App for Home {
         if self.light.win.is_some() {
             v.extend(self.light.wake_in());
             v.extend(self.read_day.map(|l| left(l + AGAIN)));
+            v.extend(self.just.as_ref().map(|j| Duration::from_secs((j.1 + day::BACK + 1 - now()).clamp(0, 9) as u64)));
         }
         v.extend(self.aft_since.map(|s| left(s + Duration::from_millis(180))));
         v.extend(self.talks.due().map(left));
@@ -3723,10 +3735,7 @@ impl Home {
                     voice::hear(NAME);
                 }
             }
-            Act::Play(song) => match self.track().filter(|t| cards::same_song(&t.title, &song)) {
-                Some(t) => media::act(&t.source, Do::Toggle, bus::send),
-                None => feeds::call("lite-music", "music_play", serde_json::json!({ "query": song.replace(',', " ") })),
-            },
+            Act::Play(song) => self.play(&song),
             Act::Open(app, message) => {
                 self.stage.hide();
                 self.arrange(cx);
@@ -3780,7 +3789,7 @@ impl Home {
         if self.light.is_open() || self.first() {
             let track = self.track();
             let song = self.song.filter(|_| track.as_ref().is_some_and(|t| t.source == media::Source::Lite));
-            let live = day::Live { track, song, battery: lite_sys::power::battery(), timer: self.stage.timer_ends(now()) };
+            let live = day::Live { track, song, battery: lite_sys::power::battery(), timer: self.stage.timer_ends(now()), sure: self.sure.clone().unwrap_or_default(), just: self.just.clone() };
             self.light.set(day::build(&self.raw, &live, now()));
         }
     }
@@ -3797,6 +3806,14 @@ impl Home {
         rows.sort_by_key(|m| !words::plain(&m.title).starts_with(&typed));
         v.extend(rows.into_iter().take(6));
         self.light.found(v, sure || whole);
+    }
+
+    /// Plays a song, or stops it when it plays.
+    fn play(&mut self, song: &str) {
+        match self.track().filter(|t| cards::same_song(&t.title, song)) {
+            Some(t) => media::act(&t.source, Do::Toggle, bus::send),
+            None => feeds::call("lite-music", "music_play", serde_json::json!({ "query": song.replace(',', " ") })),
+        }
     }
 
     fn light_act(&mut self, cx: &mut Cx<Home>, a: light::Act) {
@@ -3849,6 +3866,25 @@ impl Home {
                 }
                 self.build_day();
             }
+            Act::Sure(id, on) => {
+                let mut sure = self.sure.take().unwrap_or_default();
+                if on {
+                    sure.insert(id.clone());
+                } else {
+                    sure.remove(&id);
+                }
+                // Those that are no longer asked are forgotten, when they are many.
+                if sure.len() > 200 {
+                    sure.retain(|s| self.raw.waits.iter().any(|w| w.id == *s));
+                }
+                let all = serde_json::to_string(&sure).unwrap_or_default();
+                self.write(move |s| {
+                    let _ = s.set("sure", &all);
+                });
+                (self.sure, self.just) = (Some(sure), on.then(|| (id, now())));
+                self.build_day();
+            }
+            Act::Play(song) => self.play(&song),
             Act::Look(l) => self.stage_act(cx, stage::Act::Look(l)),
             Act::Day => self.show(cx),
             Act::Stop => self.talks.stop(),

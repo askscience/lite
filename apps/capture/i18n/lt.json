@@ -309,5 +309,9 @@
   "lite.capture.service.url": "Adresas",
   "lite.capture.service.urlHint": "Jūsų pačių serveriui",
   "lite.capture.service.model": "Modelis",
-  "lite.capture.service.voice": "Balsas"
+  "lite.capture.service.voice": "Balsas",
+  "lite.capture.onlyWindow": "Įrašomas tik šis langas. Kitko nesimatys.",
+  "lite.capture.onlyRegion": "Įrašoma tik ši dalis. Kitko nesimatys.",
+  "lite.capture.fine": "Gerai",
+  "lite.capture.whole": "Visas ekranas"
 }

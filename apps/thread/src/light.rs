@@ -10,8 +10,6 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use lite_thread_core::board::Place;
-use lite_thread_core::lay::{lay, Wish};
 use lite_thread_core::{Moment, Open};
 use lite_ui::app::{Id, BTN_LEFT, BTN_RIGHT};
 use lite_ui::canvas::{fill_circle, fill_rect, fill_ring, round_corners, shade_down};
@@ -26,11 +24,19 @@ use lite_ui::tiny_skia::{Color, Pixmap};
 use lite_ui::{access, theme, Canvas, Key, Text, Weight, R};
 
 use crate::cards::{hex, Look, RADIUS};
-use crate::day::{self, Day, Face, Part, Thing};
+use crate::day::{self, Day, Do, Face, Part, Thing};
 use crate::feeds::Feeds;
 
 /// A card under the pointer.
 const BRIGHT: f32 = 1.06;
+/// How far the board goes up when the thread rises, from half hidden under it.
+const UP: f32 = 100.0;
+/// How far from its shape the light of a thing is that waits to be decided.
+const FOG: f32 = 0.8;
+/// How long the thread stays up after going to another part of the day, in seconds.
+const WAY: f64 = 2.2;
+/// How high a row of widgets is at the most.
+const HIGH: f32 = 290.0;
 /// Between two parts of the day on the thread.
 const GAP: f32 = 190.0;
 /// How large a scene is that has the whole screen.
@@ -55,6 +61,9 @@ pub enum Act {
     /// One of the things that were found.
     Go(Box<Moment>),
     Tick(String, bool),
+    /// It needs no answer, or it does after all.
+    Sure(String, bool),
+    Play(String),
     Look(Look),
     /// The thread of the day.
     Day,
@@ -132,13 +141,24 @@ enum Step {
     Count(u8),
 }
 
+/// What a touch does on a card.
+#[derive(Clone, Debug, PartialEq)]
+enum Tap {
+    Tick(String, bool),
+    Act(usize),
+    Back,
+}
+
 struct Card {
     part: usize,
     key: String,
     area: R,
-    cells: Place,
+    /// The thing from near, on the whole board; where its small card is.
+    near: Option<R>,
+    /// It comes and goes where it is, not from the thread.
+    stays: bool,
     pm: Option<Rc<Pixmap>>,
-    taps: Vec<(R, String, bool)>,
+    taps: Vec<(R, String, Tap)>,
     stale: bool,
     on: bool,
     since: f64,
@@ -183,16 +203,16 @@ struct Frame {
     w: f32,
     h: f32,
     k: f32,
-    cols: usize,
-    rows: usize,
+    /// Higher than wide.
+    tall: bool,
 }
 
 impl Frame {
     fn new(w: f32, h: f32) -> Frame {
         if w < h * 0.9 {
-            Frame { w, h, k: (w / 600.0).min(h / 1100.0).clamp(0.55, 1.6), cols: 2, rows: 5 }
+            Frame { w, h, k: (w / 600.0).min(h / 1100.0).clamp(0.55, 1.6), tall: true }
         } else {
-            Frame { w, h, k: (w / 1140.0).min(h / 790.0).clamp(0.55, 1.6), cols: 4, rows: 3 }
+            Frame { w, h, k: (w / 1140.0).min(h / 790.0).clamp(0.55, 1.6), tall: false }
         }
     }
 
@@ -206,14 +226,55 @@ impl Frame {
     }
 
     fn side(&self) -> f32 {
-        if self.cols == 2 { 28.0 * self.k } else { 50.0 * self.k }
+        if self.tall { 28.0 * self.k } else { 50.0 * self.k }
     }
 
-    fn cell(&self, (x, y, w, h): Place) -> R {
-        let (k, side, g) = (self.k, self.side(), 12.0 * self.k);
-        let cw = (self.w - 2.0 * side - g * (self.cols - 1) as f32) / self.cols as f32;
-        let rh = (self.h - (92.0 + 142.0) * k - g * (self.rows - 1) as f32) / self.rows as f32;
-        (side + x as f32 * (cw + g), 92.0 * k + y as f32 * (rh + g), w as f32 * (cw + g) - g, h as f32 * (rh + g) - g)
+    /// All there is over the thread at rest.
+    fn board(&self) -> R {
+        let g = 12.0 * self.k;
+        (g, g, self.w - 2.0 * g, self.h - 52.0 * self.k)
+    }
+
+    /// The widgets in rows without holes, each as wide as it is beside the others.
+    fn rows(&self, wide: &[f32]) -> Vec<R> {
+        let rows: &[usize] = match (self.tall, wide.len()) {
+            (_, 0) => return Vec::new(),
+            (_, 1) => &[1],
+            (true, 2) => &[1, 1],
+            (true, 3) => &[1, 2],
+            (true, 4) => &[1, 2, 1],
+            (true, 5) => &[1, 2, 2],
+            (true, 6) => &[1, 2, 1, 2],
+            (true, 7) => &[1, 2, 1, 2, 1],
+            (true, _) => &[1, 2, 1, 2, 2],
+            (_, 2) => &[2],
+            (_, 3) => &[2, 1],
+            (_, 4) => &[2, 2],
+            (_, 5) => &[3, 2],
+            (_, 6) => &[2, 2, 2],
+            (_, 7) => &[3, 2, 2],
+            _ => &[3, 3, 2],
+        };
+        let (b, g) = (self.board(), 12.0 * self.k);
+        let share = |i: usize| if i == 0 && rows.len() > 2 && !self.tall { 1.22 } else { 1.0 };
+        let all: f32 = (0..rows.len()).map(share).sum();
+        let gaps = g * (rows.len() - 1) as f32;
+        // A few things do not swell to fill a day: they stay in the middle.
+        let room = (b.3 - gaps).min(all * HIGH * self.k);
+        let (mut y, mut n, mut out) = (b.1 + (b.3 - gaps - room) / 2.0, 0, Vec::new());
+        for (i, in_row) in rows.iter().enumerate() {
+            let h = room * share(i) / all;
+            let own = &wide[n..(n + in_row).min(wide.len())];
+            let (sum, free) = (own.iter().sum::<f32>(), b.2 - g * (own.len() - 1) as f32);
+            let mut x = b.0;
+            for w in own {
+                let w = free * w / sum;
+                out.push((x, y, w, h));
+                x += w + g;
+            }
+            (y, n) = (y + h + g, n + in_row);
+        }
+        out
     }
 
     /// A scene as large as the screen.
@@ -264,6 +325,7 @@ struct Still {
     words: f32,
     cam: f32,
     hush: f32,
+    rise: f32,
     peek: (f32, f32, f32),
     caret: bool,
     /// The time, while cards are on their way.
@@ -286,6 +348,16 @@ pub struct Light {
     home: bool,
     big: Who,
     up: bool,
+    /// The thing that is near, and whether that is new.
+    close: Option<(usize, String)>,
+    moved_near: bool,
+    /// The pointer is at the thread; how far it has risen.
+    risen: bool,
+    /// When another part of the day came.
+    moved_on: f64,
+    rise: f32,
+    /// How much each thing waits to be decided: it takes shape slowly.
+    fog: HashMap<String, f32>,
     words: f32,
     clock: f64,
     went: Option<f64>,
@@ -368,6 +440,12 @@ impl Light {
             home: true,
             big: Who::Hour,
             up: false,
+            close: None,
+            moved_near: false,
+            risen: false,
+            moved_on: f64::MIN,
+            rise: 0.0,
+            fog: HashMap::new(),
             words: 0.0,
             clock: 0.0,
             went: None,
@@ -485,6 +563,8 @@ impl Light {
             self.away();
             self.fields.clear();
             self.cards.iter_mut().for_each(|c| (c.pm, c.sprite) = (None, None));
+            (self.risen, self.rise) = (false, 0.0);
+            self.nearer(None);
             (self.sig, self.next, self.near, self.over, self.press) = (None, None, None, None, None);
         }
     }
@@ -579,49 +659,74 @@ impl Light {
         self.all = true;
     }
 
-    /// The widgets of every part take their places.
+    /// The widgets of every part take their places, and the one that is near all of them.
     fn lay(&mut self, old: Option<&Day>) {
         self.all = true;
         if self.f.w < 1.0 {
             return;
         }
-        let mut was = std::mem::take(&mut self.cards);
+        if self.close.as_ref().is_some_and(|(p, k)| self.thing(*p, k).is_none()) {
+            self.close = None;
+        }
+        let (mut was, mut on_top) = (std::mem::take(&mut self.cards), Vec::new());
         for (i, p) in self.day.parts.iter().enumerate() {
-            // Few things may be taller: no hole is left under the small ones.
-            let few = p.things.len() <= 4;
-            let wishes: Vec<Wish> = p.things.iter().map(|t| if few { Wish { most: (t.wish.most.0, t.wish.most.1.max(2)), ..t.wish } } else { t.wish }).collect();
-            for (o, at) in p.things.iter().zip(lay(&wishes, self.f.cols, self.f.rows)) {
-                let Some(cells) = at else { continue };
-                let area = self.f.cell(cells);
-                let card = match was.iter().position(|c| c.part == i && c.key == o.key) {
-                    Some(j) => {
-                        let c = was.remove(j);
-                        let same = c.area == area && old.is_some_and(|d| d.parts.get(i).is_some_and(|p| p.things.contains(o)));
-                        Card { area, cells, stale: c.stale || !same, ..c }
-                    }
-                    None => Card { part: i, key: o.key.clone(), area, cells, pm: None, taps: Vec::new(), stale: true, on: false, since: f64::MIN, wait: 0.0, from: (0.0, 0.0), sprite: None },
-                };
-                self.cards.push(card);
+            let areas = self.f.rows(&p.things.iter().map(Thing::wide).collect::<Vec<_>>());
+            for (o, small) in p.things.iter().zip(areas) {
+                let near = self.close.as_ref().is_some_and(|c| c.0 == i && c.1 == o.key);
+                for (area, near) in std::iter::once((small, None)).chain(near.then(|| (self.f.board(), Some(small)))) {
+                    let card = match was.iter().position(|c| c.part == i && c.key == o.key && c.near.is_some() == near.is_some()) {
+                        Some(j) => {
+                            let c = was.remove(j);
+                            let same = c.area == area && old.is_none_or(|d| d.parts.get(i).is_some_and(|p| p.things.contains(o)));
+                            Card { area, near, stale: c.stale || !same, ..c }
+                        }
+                        None => Card { part: i, key: o.key.clone(), area, near, stays: false, pm: None, taps: Vec::new(), stale: true, on: false, since: f64::MIN, wait: 0.0, from: (0.0, 0.0), sprite: None },
+                    };
+                    if card.near.is_some() { on_top.push(card) } else { self.cards.push(card) }
+                }
             }
         }
+        // The one that was near goes back to its place.
+        let gone = |c: &Card| c.near.is_some() && self.day.parts.get(c.part).is_some_and(|p| p.things.iter().any(|t| t.key == c.key)) && self.spread(c).1 > 0.004;
+        let back: Vec<Card> = was.into_iter().filter(gone).collect();
+        self.cards.extend(back);
+        self.cards.extend(on_top);
         self.over = None;
         self.deal();
     }
 
-    /// The widgets of the part one is at come out of the thread, the others go back.
+    /// The widgets of the part one is at come out of the thread, the others go back. One that
+    /// is near has the board alone.
     fn deal(&mut self) {
         let mut n = 0;
         for i in 0..self.cards.len() {
-            let on = self.open && !self.home && self.up && self.cards[i].part == self.m;
-            if on != self.cards[i].on {
-                let from = self.spread(&self.cards[i]);
+            let c = &self.cards[i];
+            let alone = self.close.as_ref().is_none_or(|k| k.0 == c.part && k.1 == c.key) && c.near.is_some() == self.close.is_some();
+            let here = self.open && !self.home && self.up && c.part == self.m;
+            let on = here && alone;
+            if on != c.on {
+                let from = self.spread(c);
+                let was_here = c.near.is_some() || c.stays;
                 let c = &mut self.cards[i];
+                // Something came near or went back: the rest only fades.
+                c.stays = here && (!on || self.moved_near) || was_here && c.near.is_none() && here;
                 (c.on, c.from, c.since) = (on, from, self.clock);
-                c.wait = if on { f64::from(n) * 0.055 } else { 0.0 };
+                c.wait = if on && !c.stays && c.near.is_none() { f64::from(n) * 0.055 } else { 0.0 };
             }
             n += i32::from(on);
         }
+        self.moved_near = false;
         self.all = true;
+    }
+
+    /// One thing has the board, or all of them again.
+    fn nearer(&mut self, k: Option<(usize, String)>) {
+        if k != self.close {
+            self.close = k;
+            self.moved_near = true;
+            self.over = None;
+            self.lay(None);
+        }
     }
 
     /// How far a card is out of the thread, and how much of it is seen.
@@ -635,8 +740,15 @@ impl Light {
     }
 
     fn row(&self) -> Vec<Who> {
-        let own = self.part().into_iter().flat_map(|p| p.things.iter()).filter(|t| t.dots() && self.cards.iter().any(|c| c.part == self.m && c.key == t.key));
+        let own = self.part().into_iter().flat_map(|p| p.things.iter()).filter(|t| self.close.as_ref().map_or(t.dots(), |c| c.1 == t.key));
         std::iter::once(Who::Hour).chain(own.map(|t| Who::Thing(self.m, t.key.clone()))).collect()
+    }
+
+    /// How much a thing waits to be decided, and how much its widget is there.
+    fn fog_of(&self, w: &Who) -> (f32, f32) {
+        let Who::Thing(p, k) = w else { return (0.0, 1.0) };
+        let there = self.cards.iter().filter(|c| c.part == *p && c.key == *k).map(|c| self.spread(c).1).fold(0.0, f32::max);
+        (self.fog.get(k).copied().unwrap_or(0.0), there)
     }
 
     fn tone(&self, c: u32) -> Color {
@@ -646,14 +758,14 @@ impl Light {
 
     fn seen(&self, w: &Who) -> Option<Seen> {
         let now = chrono::Local::now().timestamp();
-        let of = |t: &Thing, flat: bool| Seen { scene: t.scene, number: t.number.text(now), flat: flat && t.number != day::Number::None, live: t.live, color: self.tone(t.color), big: t.big.clone(), line: t.line.clone(), open: t.open.clone() };
+        let of = |t: &Thing, flat: bool| Seen { scene: t.scene, number: t.number.text(now), flat: flat && t.number != day::Number::None && !matches!(t.face, Face::Card(_)), live: t.live, color: self.tone(t.color), big: t.big.clone(), line: t.line.clone(), open: t.open.clone() };
         Some(match w {
             Who::Hour => {
                 let p = self.part()?;
                 Seen { scene: Scene::Empty, number: p.hour.clone(), flat: true, live: true, color: if self.look == Look::Light { mix_ok(self.tone(p.color), hex(0x17181c), if self.home { 0.0 } else { 0.9 }) } else { hex(p.color) }, big: p.hello.clone(), line: p.line.clone(), open: Open::Nothing }
             }
             Who::Thing(p, k) => {
-                let over = !self.home && self.over.and_then(|i| self.cards.get(i)).is_some_and(|c| c.part == *p && c.key == *k);
+                let over = !self.home && self.close.is_none() && self.over.and_then(|i| self.cards.get(i)).is_some_and(|c| c.part == *p && c.key == *k);
                 of(self.thing(*p, k)?, over)
             }
             Who::Clump(k) => of(&self.day.clumps.iter().find(|c| c.thing.key == *k)?.thing, false),
@@ -668,16 +780,29 @@ impl Light {
     fn place(&self, w: &Who, seen: &Seen) -> (f32, f32, f32, Color, Option<(R, bool)>) {
         let (f, k) = (self.f, self.f.k);
         match w {
-            Who::Hour => {
-                let wide = self.written.get(&(seen.number.clone(), true)).map_or(160.0, |w| w.wide);
-                (f.w - f.side() - wide / 2.0 * 0.72 * k, 21.0 * k, 0.72 * k, if self.look == Look::Light { hex(0x17181c) } else { seen.color }, None)
-            }
             Who::Thing(p, key) => {
-                let Some((c, t)) = self.cards.iter().find(|c| c.part == *p && c.key == *key).zip(self.thing(*p, key)) else { return (f.w / 2.0, f.low(732.0), 0.18 * k, seen.color, None) };
+                let find = |near: bool| self.cards.iter().find(|c| c.part == *p && c.key == *key && c.near.is_some() == near);
+                let Some((c, t)) = find(false).zip(self.thing(*p, key)) else { return (f.w / 2.0, f.low(732.0), 0.18 * k, seen.color, None) };
+                let color = if self.look != Look::Dark && t.filled { hex(0x15161a) } else { seen.color };
                 let (x, y, w, h) = c.area;
-                let (wide, tall) = (w / h > 2.0, c.cells.3 > 1);
-                let color = if self.look == Look::Color && t.filled { hex(0x15161a) } else { seen.color };
-                (x + w * if wide { 0.68 } else if tall { 0.5 } else { 0.57 }, y + if tall { 52.0 * k } else { 0.0 }, h / 100.0 * if tall { 0.74 } else { 1.0 }, color, Some((c.area, wide)))
+                let up = self.shift();
+                let card = matches!(t.face, Face::Card(_) | Face::List { .. });
+                // Beside three days, or in a narrow one, there is less room.
+                let part = if matches!(&t.face, Face::Card(c) if !c.days.is_empty()) || w < 250.0 * k { 0.35 } else { 0.46 };
+                let (wide, high) = (!card && w / h > 2.0, h > w);
+                // The light of a card with words is at its foot, on the right.
+                let small = if card {
+                    let z = (w * part / 200.0).min(h * 0.74 / 100.0);
+                    (x + w - z * 104.0, y + h - 100.0 * z - 6.0 * k, z)
+                } else {
+                    (x + w * if wide { 0.68 } else if high { 0.5 } else { 0.57 }, y + if high { 52.0 * k } else { 0.0 }, h / 100.0 * if high { 0.74 } else { 1.0 })
+                };
+                let Some(n) = find(true) else { return (small.0, small.1 - up, small.2, color, Some(((x, y - up, w, h), wide))) };
+                let (e, b) = (self.spread(n).0, n.area);
+                let large = if f.tall { (b.2 * 0.42 / 100.0).min(b.3 * 0.4 / 100.0) } else { b.2 * 0.42 / 200.0 };
+                let large = if f.tall { (b.0 + b.2 / 2.0, b.1 + 10.0 * k, large) } else { (b.0 + b.2 * 0.225, b.1 + b.3 * 0.5 - 50.0 * large, large) };
+                let area = (mix(x, b.0, e), mix(y, b.1, e) - up, mix(w, b.2, e), mix(h, b.3, e));
+                (mix(small.0, large.0, e), mix(small.1, large.1, e) - up, mix(small.2, large.2, e), color, Some((area, false)))
             }
             _ => (self.x_of(self.at(w)), f.low(732.0), 0.18 * k, seen.color, None),
         }
@@ -764,6 +889,8 @@ impl Light {
         }
         self.steps.clear();
         (self.home, self.near, self.sig, self.over) = (true, None, None, None);
+        self.risen = false;
+        self.nearer(None);
         self.her.say = false;
         self.big = w;
         self.went = Some(self.clock);
@@ -781,6 +908,11 @@ impl Light {
             let r = self.row();
             let i = r.iter().position(|w| *w == self.big).unwrap_or(0) as i32;
             self.pick(r[(i + d).clamp(0, r.len() as i32 - 1) as usize].clone());
+        } else if let Some((p, k)) = self.close.clone() {
+            let all = self.part().map_or(&[][..], |p| &p.things);
+            let i = all.iter().position(|t| t.key == k).unwrap_or(0) as i32 + d;
+            let next = all.get(i.rem_euclid(all.len().max(1) as i32) as usize).map(|t| (p, t.key.clone()));
+            self.nearer(next);
         } else {
             self.to((self.m as i32 + d).clamp(0, self.day.parts.len() as i32 - 1) as usize);
         }
@@ -790,8 +922,9 @@ impl Light {
         if i != self.m && i < self.day.parts.len() {
             self.m = i;
             self.big = Who::Hour;
-            self.moved = self.clock;
+            (self.moved, self.moved_on) = (self.clock, self.clock);
             self.over = None;
+            self.nearer(None);
             self.deal();
         }
     }
@@ -810,7 +943,12 @@ impl Light {
             }
             return;
         }
-        let over = self.cards.iter().position(|c| c.on && inside(c.area, x, y));
+        if y >= self.f.low(764.0) {
+            self.risen = true;
+        } else if y < self.f.low(650.0) {
+            self.risen = false;
+        }
+        let over = self.cards.iter().position(|c| c.on && inside(c.area, x, y + self.shift())).filter(|_| !self.risen || y < self.f.low(650.0));
         if over != self.over {
             for i in [over, self.over].into_iter().flatten() {
                 if let Some(f) = self.cards.get(i).and_then(|c| self.fields.get_mut(&Who::Thing(c.part, c.key.clone()))) {
@@ -820,7 +958,7 @@ impl Light {
             self.over = over;
             self.all = true;
         }
-        let near = if y < self.f.low(712.0) || x < 0.0 { None } else { self.marks().into_iter().map(|m| ((self.x_of(m.0) - x).abs(), m)).filter(|m| m.0 < 26.0 * k).min_by(|a, b| a.0.total_cmp(&b.0)).map(|m| m.1.2.map_or(m.1 .3.clone(), |i| Who::Thing(i, String::new()))) };
+        let near = if y < self.f.low(712.0) || x < 0.0 || self.rises() == 0.0 { None } else { self.marks().into_iter().map(|m| ((self.x_of(m.0) - x).abs(), m)).filter(|m| m.0 < 26.0 * k).min_by(|a, b| a.0.total_cmp(&b.0)).map(|m| m.1.2.map_or(m.1 .3.clone(), |i| Who::Thing(i, String::new()))) };
         if near != self.near {
             self.near = near;
             self.all = true;
@@ -848,14 +986,16 @@ impl Light {
             return None;
         }
         // The corners at the left are the way to the day, as on a board.
-        if x < 50.0 * k && (y < 50.0 * k || y > self.f.h - 50.0 * k) {
+        if self.home && x < 50.0 * k && (y < 50.0 * k || y > self.f.h - 50.0 * k) {
             return Some(Act::Day);
         }
         if let Some(i) = self.picks.iter().position(|r| self.talk.is_some_and(|t| t.typing) && inside(*r, x, y)) {
             return self.found.get(i).map(|m| Act::Go(Box::new(m.clone())));
         }
-        if x < self.f.side() || x > self.f.w - self.f.side() {
-            self.go(if x < self.f.side() { -1 } else { 1 });
+        // The sides of the screen, where there is nothing else.
+        let side = if self.home { self.f.side() } else { 12.0 * k };
+        if x < side || x > self.f.w - side {
+            self.go(if x < side { -1 } else { 1 });
             return None;
         }
         if self.home {
@@ -872,28 +1012,36 @@ impl Light {
         }
         if let Some(w) = self.near.clone() {
             match w {
+                Who::Thing(i, k) if k.is_empty() && i == self.m => self.out(Who::Hour),
                 Who::Thing(i, k) if k.is_empty() => self.to(i),
                 w => self.out(w),
             }
             return None;
         }
+        let y = y + self.shift();
         if let Some(i) = self.cards.iter().position(|c| c.on && inside(c.area, x, y)) {
             let c = &self.cards[i];
             let (ux, uy) = ((x - c.area.0) / k, (y - c.area.1) / k);
-            if let Some((_, id, done)) = c.taps.iter().find(|t| inside(t.0, ux, uy)) {
-                return Some(Act::Tick(id.clone(), *done));
-            }
-            let o = self.thing(c.part, &c.key)?;
-            if o.dots() {
-                let w = Who::Thing(c.part, c.key.clone());
-                self.out(w);
-                return None;
-            }
-            return Some(Act::Open(o.open.clone())).filter(|_| o.open != Open::Nothing);
+            let tap = c.taps.iter().find(|t| inside(t.0, ux, uy)).map(|t| t.2.clone());
+            let (part, key, near) = (c.part, c.key.clone(), c.near.is_some());
+            return match tap {
+                Some(Tap::Tick(id, done)) => Some(Act::Tick(id, done)),
+                Some(Tap::Act(n)) => Some(match self.thing(part, &key)?.near.acts.get(n)?.1.clone() {
+                    Do::Open(o) => Act::Open(o),
+                    Do::Play(s) => Act::Play(s),
+                    Do::Sure(id, on) => Act::Sure(id, on),
+                }),
+                _ => {
+                    let o = self.thing(part, &key)?;
+                    if !near && matches!(o.face, Face::Picture { .. } | Face::Paper(_) | Face::Words(_)) {
+                        return Some(Act::Open(o.open.clone()));
+                    }
+                    self.nearer((!near).then_some((part, key)));
+                    None
+                }
+            };
         }
-        if y < 86.0 * k && x > self.f.w - 340.0 * k {
-            self.out(Who::Hour);
-        }
+        self.nearer(None);
         None
     }
 
@@ -940,6 +1088,7 @@ impl Light {
         let typing = self.talk.is_some_and(|t| t.typing);
         match k.code {
             code::ESC if self.talk.is_some() => return self.land(),
+            code::ESC if self.close.is_some() => self.nearer(None),
             code::ESC => self.out(Who::Hour),
             code::ENTER if typing => {
                 if let Some(m) = self.pick.and_then(|i| self.found.get(i)) {
@@ -955,10 +1104,8 @@ impl Light {
             code::ENTER if self.home => return self.land(),
             code::ENTER => {
                 if let Some(c) = self.over.and_then(|i| self.cards.get(i)) {
-                    let w = Who::Thing(c.part, c.key.clone());
-                    if self.thing(c.part, &c.key).is_some_and(Thing::dots) {
-                        self.out(w);
-                    }
+                    let k = (c.part, c.key.clone());
+                    self.nearer(Some(k));
                 }
             }
             code::BACKSPACE if typing => {
@@ -1013,6 +1160,8 @@ impl Light {
             self.went = Some(self.clock);
         }
         self.m = self.now();
+        self.risen = false;
+        self.nearer(None);
         self.home = true;
         self.talk = Some(Talk { typing, ..Default::default() });
         (self.sig, self.near, self.over, self.ready) = (None, None, None, None);
@@ -1168,11 +1317,13 @@ impl Light {
             || self.near.is_some()
             || self.peek.a > 0.01
             || self.lit > 0.01
+            || (self.rise - self.rises()).abs() > 0.001
             || self.sound.moving()
             || (self.cam - self.m as f32).abs() > 0.001
             || (self.words - f32::from(u8::from(self.up))).abs() > 0.001
             || (self.scene - f32::from(u8::from(self.big != Who::Hour))).abs() > 0.01
             || self.cards.iter().any(|k| c - k.since < 0.75 + k.wait)
+            || self.up && self.part().is_some_and(|p| p.things.iter().any(|o| !o.waits && self.fog.get(&o.key).is_some_and(|f| *f > 0.01)))
     }
 
     pub fn moving(&self) -> bool {
@@ -1188,6 +1339,7 @@ impl Light {
         }
         let mut v: Vec<f64> = self.steps.iter().map(|s| (s.0 - self.clock).max(0.0)).collect();
         v.extend(self.sig.as_ref().map(|s| (s.end - self.clock).max(0.0)));
+        v.extend(self.shows_way().then(|| (self.moved_on + WAY - self.clock).max(0.0)));
         let quiet = self.clock - self.idle;
         if !self.home && quiet < IDLE {
             v.push(IDLE - quiet);
@@ -1265,6 +1417,17 @@ impl Light {
         self.hear = ease(self.hear, f32::from(u8::from(self.talk.is_some_and(|t| t.typing || !t.busy || t.gone))), 0.12);
         self.scene = ease(self.scene, f32::from(u8::from(self.big != Who::Hour)), 0.12);
         self.cam = ease(self.cam, self.m as f32, 0.1);
+        self.rise = ease(self.rise, self.rises(), 0.16);
+        // What is decided takes its shape.
+        let Light { day, fog, m, .. } = self;
+        for o in day.parts.get(*m).map_or(&[][..], |p| &p.things).iter() {
+            let to = if o.waits { FOG } else { 0.0 };
+            if o.waits && !fog.contains_key(&o.key) {
+                fog.insert(o.key.clone(), to);
+            } else if let Some(at) = fog.get_mut(&o.key) {
+                *at = if still { to } else { ease(*at, to, 0.045) };
+            }
+        }
         self.words = if still { f32::from(u8::from(self.up)) } else { unit(self.words + if self.up { dt } else { -dt } / 0.5) };
         let u = self.turned();
         if u <= 0.0 || u >= 1.0 {
@@ -1356,8 +1519,6 @@ impl Light {
             f.1 = most < 0.002;
             if let Some((a, _)) = card {
                 areas.push(a);
-            } else if w == Who::Hour && !full && most >= 0.002 {
-                areas.push((self.f.w - 420.0 * self.f.k, 0.0, 420.0 * self.f.k, 92.0 * self.f.k));
             }
         }
         let all = std::mem::take(&mut self.all);
@@ -1367,7 +1528,7 @@ impl Light {
         let was = std::mem::replace(&mut self.was, now);
         let whole = vec![(0.0, 0.0, self.f.w, self.f.h)];
         // The small light reaches above its words.
-        let low = self.f.low(if self.split { 655.0 } else { 644.0 });
+        let low = self.f.low(if now.rise == 0.0 && was.rise == 0.0 { 748.0 } else if self.split { 655.0 } else { 644.0 }) - 2.0;
         let bottom = (0.0, low, self.f.w, self.f.h - low);
         if all {
             return whole;
@@ -1378,10 +1539,11 @@ impl Light {
             } else if now == (Still { caret: now.caret, ..was }) {
                 vec![(0.0, self.f.mid(462.0), self.f.w, 64.0 * self.f.k)]
             } else if now == (Still { words: now.words, hush: now.hush, ..was }) && u >= 1.0 {
-                vec![(0.0, 0.0, self.f.w, 92.0 * self.f.k), bottom]
+                vec![bottom]
             } else if now == (Still { words: now.words, caret: now.caret, ..was }) && u <= 0.0 {
                 vec![(0.0, self.f.mid(462.0), self.f.w, self.f.h - self.f.mid(462.0))]
-            } else if !self.home && now == (Still { cam: now.cam, hush: now.hush, peek: now.peek, ..was }) {
+            } else if !self.home && u >= 1.0 && now == (Still { cam: now.cam, hush: now.hush, peek: now.peek, words: now.words, rise: if self.lifted { now.rise } else { was.rise }, ..was }) {
+                // (Cards on surfaces of their own go up without the picture.)
                 vec![bottom]
             } else {
                 whole
@@ -1395,7 +1557,7 @@ impl Light {
             let end = self.f.mid(if now.caret == was.caret { 462.0 } else { 526.0 });
             return vec![(0.0, top, self.f.w, end - top)];
         }
-        if full || self.busy_board() {
+        if full || self.busy_board() || now.rise != was.rise {
             return whole;
         }
         areas.push(bottom);
@@ -1410,7 +1572,7 @@ impl Light {
         let shade = |v: f32| (v * 256.0).round();
         let peek = if self.peek.a > 0.01 { (shade(self.peek.a), self.peek.x.round(), (self.peek.wide * 3.5 * self.f.k).round()) } else { (0.0, 0.0, 0.0) };
         let cards = if !self.lifted && self.cards.iter().any(|k| self.clock - k.since < 0.8 + k.wait) { self.clock } else { 0.0 };
-        Still { u, tint: [c.red(), c.green(), c.blue()], words: shade(self.words), cam: if self.home { 0.0 } else { (self.cam * 4.0 * GAP).round() }, hush: shade(self.hush), peek, caret, cards }
+        Still { u, tint: [c.red(), c.green(), c.blue()], words: shade(self.words), cam: if self.home { 0.0 } else { (self.cam * 4.0 * GAP).round() }, hush: shade(self.hush), rise: (self.rise * 8192.0).round(), peek, caret, cards }
     }
 
     /// The thread moves with a sound, higher than by itself.
@@ -1429,6 +1591,22 @@ impl Light {
 
     pub fn is_split(&self) -> bool {
         self.split
+    }
+
+    /// Where the thread is going: up for a signal, the pointer, another part of the day.
+    fn rises(&self) -> f32 {
+        let up = !self.home && (self.risen || self.sig.is_some() || self.shows_way());
+        f32::from(u8::from(up))
+    }
+
+    /// It has just gone to another part of the day: the thread shows which.
+    fn shows_way(&self) -> bool {
+        self.up && self.clock - self.moved < WAY && self.clock - self.moved_on < WAY
+    }
+
+    /// How far the board is up with it.
+    fn shift(&self) -> f32 {
+        self.rise * UP * self.f.k
     }
 
     /// Something moves on the board that is not on the thread or in a widget.
@@ -1537,12 +1715,12 @@ impl Light {
         let at = self.place(&self.big, &big);
         let (x, y, k, color, card) = at;
         let fall = self.her.fell.filter(|_| self.big == Who::Her).map_or(0.0, |t| unit(((self.clock - t) / 1.25) as f32).max(0.001));
-        let to_thread = matches!(self.big, Who::Clump(_) | Who::Her);
+        let to_thread = !matches!(self.big, Who::Thing(..));
         let gone = if to_thread && u > 0.9 { unit((1.0 - u) * 10.0) } else { 1.0 };
         let beat = 1.0 + if self.talk.is_some_and(|t| t.done) { self.loud * 0.22 } else { 0.0 };
         let hour = self.big == Who::Hour;
         let screen = (0.0, 0.0, f.w, f.h);
-        let spot = |s: (f32, f32, f32, Color, Option<(R, bool)>), alpha: f32, z: f32| Spot { x: s.0, y: s.1, k: s.2, color: s.3, alpha, swell: 0.44, melt: true, card: s.4.map(|(area, wide)| scene::Card { area, radius: RADIUS * f.k, k: f.k, wide, inside: z, screen }), fall: 0.0 };
+        let spot = |s: (f32, f32, f32, Color, Option<(R, bool)>), alpha: f32, z: f32| Spot { x: s.0, y: s.1, k: s.2, color: s.3, alpha, swell: 0.44, melt: true, card: s.4.map(|(area, wide)| scene::Card { area, radius: RADIUS * f.k, k: f.k, wide, inside: z, screen }), fall: 0.0, mist: 0.0 };
         if let Some((d, _)) = self.fields.get(&self.big).filter(|_| u < 1.0 || !to_thread) {
             let mut s = spot((mix(f.w / 2.0, x, u), mix(f.mid(8.0), y, u) - (u * std::f32::consts::PI).sin() * 26.0 * f.k, mix(f.big(), k, u), between(self.tint, color, u), card), 0.97 * gone * (1.0 - fall), u);
             (s.fall, s.melt) = (fall, !hour);
@@ -1556,7 +1734,9 @@ impl Light {
                     continue;
                 }
                 let (Some(s), Some((d, _))) = (self.seen(&w), self.fields.get(&w)) else { continue };
-                let mut s = spot(self.place(&w, &s), 0.97 * a, 1.0);
+                let (fog, seen) = self.fog_of(&w);
+                let mut s = spot(self.place(&w, &s), 0.97 * a * seen * (1.0 - fog * 0.25), 1.0);
+                s.mist = fog;
                 (s.melt, s.swell) = (w != Who::Hour, if w == Who::Hour { 0.56 } else { 0.44 });
                 d.paint(cv, &s);
             }
@@ -1647,15 +1827,25 @@ impl Light {
             return false;
         }
         let Some(o) = self.thing(c.part, &c.key) else { return false };
-        let Some((pm, taps)) = draw(o, (c.area.2 / k, c.area.3 / k), scale * k, self.look, feeds, text) else { return false };
+        let Some((pm, taps)) = (if c.near.is_some() { draw_near(o, (c.area.2 / k, c.area.3 / k), scale * k, self.look, text) } else { draw(o, (c.area.2 / k, c.area.3 / k), scale * k, self.look, feeds, text) }) else { return false };
         let c = &mut self.cards[i];
         (c.pm, c.taps, c.stale) = (Some(Rc::new(pm)), taps, false);
         true
     }
 
-    /// The middle of a card and its size, `p` of the way: born from the thread, under the middle.
+    /// The middle of a card and its size, `p` of the way: born from the thread, under the
+    /// middle, or from its small one.
     fn flown(&self, c: &Card, p: f32) -> ((f32, f32), f32) {
-        let (mx, my) = (c.area.0 + c.area.2 / 2.0, c.area.1 + c.area.3 / 2.0);
+        let up = self.shift();
+        let mid = |r: R| (r.0 + r.2 / 2.0, r.1 + r.3 / 2.0 - up);
+        let (mx, my) = mid(c.area);
+        if let Some(s) = c.near {
+            let (sx, sy) = mid(s);
+            return ((mix(sx, mx, p), mix(sy, my, p)), mix((s.2 / c.area.2).max(s.3 / c.area.3), 1.0, p));
+        }
+        if c.stays {
+            return ((mx, my), 1.0);
+        }
         ((mix(self.f.w / 2.0, mx, p), mix(self.f.low(730.0), my, p)), mix(0.12, 1.0, p))
     }
 
@@ -1729,6 +1919,7 @@ impl Light {
                 continue;
             }
             let area = self.cards[i].area;
+            let area = (area.0, area.1 - self.shift(), area.2, area.3);
             if !self.lifted {
                 self.draw_card(i, cv.scale(), text, feeds.as_deref_mut());
                 let c = &self.cards[i];
@@ -1741,24 +1932,29 @@ impl Light {
             if c.on {
                 if let Some(o) = self.thing(c.part, &c.key) {
                     access::add(cv, area, || access::Info::button(&format!("{}, {}", o.name, o.value)));
-                    for (r, id, done) in &c.taps {
-                        access::add(cv, (area.0 + r.0 * k, area.1 + r.1 * k, r.2 * k, r.3 * k), || access::Info { name: id.clone(), on: !done, ..Default::default() });
+                    for (r, name, tap) in &c.taps {
+                        access::add(cv, (area.0 + r.0 * k, area.1 + r.1 * k, r.2 * k, r.3 * k), || if let Tap::Tick(_, to) = tap { access::Info { name: name.clone(), on: !to, ..Default::default() } } else { access::Info::button(name) });
                     }
                 }
             }
         }
     }
 
-    /// The words of the board: what time it is for one, the day, and one sentence.
+    /// The words of the board: the hour on the thread; when it has risen, the parts of the
+    /// day under it and one sentence.
     fn paint_board(&self, cv: &mut Canvas, text: &mut Text) {
         let (f, k) = (self.f, self.f.k);
         let Some(p) = self.part().filter(|_| !self.home) else { return };
-        let a = self.words;
         let ink = self.look.ink();
-        let hour = self.written.get(&(p.hour.clone(), true)).map_or(160.0, |w| w.wide) * 0.72 * k;
-        spaced(cv, text, &p.hello, f.side() + k, baseline(22.0 * k + (1.0 - a) * 12.0 * k, 47.5 * k, 38.0 * k), 38.0 * k, Weight::Regular, -0.04, fade(ink, a));
-        if f.w > 700.0 * k {
-            text.draw_right(cv, &p.date, f.w - f.side() - hour - 36.0 * k, baseline(42.0 * k + (1.0 - a) * 12.0 * k, 25.5 * k, 17.0 * k), 17.0 * k, Weight::Regular, fade(self.look.muted(), a));
+        let size = 15.0 * k;
+        let rest = self.words * unit(1.0 - self.rise * 2.0);
+        if let Some(now) = self.day.parts.iter().find(|p| p.now).filter(|_| rest > 0.0) {
+            text.draw_center(cv, &now.hour, f.w / 2.0, baseline(f.low(766.5), 20.0 * k, size), size, Weight::Regular, fade(ink, rest * 0.86));
+            access::add(cv, (f.w / 2.0 - 40.0 * k, f.low(764.0), 80.0 * k, 26.0 * k), || access::Info::button(&now.hour));
+        }
+        let a = self.words * unit(self.rise * 2.0 - 1.0);
+        if a <= 0.0 {
+            return;
         }
         let (size, wide) = (23.0 * k, f.w - 2.0 * f.side() - 40.0 * k);
         let s = text.fit(&p.line, size, Weight::Light, wide);
@@ -1852,7 +2048,7 @@ impl Light {
 
     /// The height of the thread.
     fn line(&self, u: f32) -> f32 {
-        mix(self.f.mid(292.0), self.f.low(741.0), u)
+        mix(self.f.mid(292.0), self.f.low(777.0 - 36.0 * self.rise), u)
     }
 
     fn lay_thread(&self, on: &mut impl Paper, u: f32) {
@@ -1905,6 +2101,8 @@ impl Light {
             }
             // Under the hour it is only a breath.
             let gap = mix(1.0, 0.03 + 0.97 * unit((dx.abs() - 430.0) / 120.0), big * (1.0 - hear) * self.scene);
+            // At rest the hour stands on it.
+            let gap = gap * (1.0 - (1.0 - self.rise) * u * (1.0 - unit((dx.abs() - 28.0) / 16.0)));
             let lvl = lit * if on { 0.55 } else { -0.12 } + 0.24 + 0.18 * (-dx * dx / 5200.0).exp() + hot * 0.5 + 0.22 * big;
             let heard = if self.sound.moving() {
                 // The sound itself, from the middle outwards.
@@ -1950,7 +2148,7 @@ impl Light {
             self.glow = Some((key, side, pm));
         }
         if let Some((_, _, pm)) = &self.glow {
-            laid(cv, pm, (self.f.w / 2.0, self.line(u)), 1.0, unit(u * 2.0 - 1.0), 1.0);
+            laid(cv, pm, (self.f.w / 2.0, self.line(u)), 1.0, unit(u * 2.0 - 1.0) * self.rise, 1.0);
         }
     }
 
@@ -2090,6 +2288,7 @@ struct Skin {
 fn skin(o: &Thing, look: Look) -> Skin {
     let hue = hex(o.color);
     match look {
+        Look::Light if o.filled => Skin { ground: mix_ok(hue, Color::WHITE, 0.15), ink: hex(0x15161a), muted: fade(hex(0x15161a), 0.77), accent: hex(0x15161a) },
         Look::Color if o.filled => Skin { ground: hue, ink: hex(0x15161a), muted: fade(hex(0x15161a), 0.77), accent: hex(0x15161a) },
         Look::Light => Skin { ground: Color::WHITE, ink: hex(0x17181c), muted: hex(0x5f6068), accent: oklch(0.6, 0.17, to_oklch(hue).2) },
         _ => Skin { ground: hex(if look == Look::Color { 0x1a1b20 } else { 0x16171b }), ink: hex(0xf5f4f2), muted: hex(0xa7a6a9), accent: hue },
@@ -2099,7 +2298,7 @@ fn skin(o: &Thing, look: Look) -> Skin {
 /// A widget without its dots, `w` by `h` of the drawing's units, `scale` pixels each, and
 /// what a touch ticks on it.
 #[allow(clippy::type_complexity)]
-fn draw(o: &Thing, (w, h): (f32, f32), scale: f32, look: Look, feeds: Option<&mut Feeds>, text: &mut Text) -> Option<(Pixmap, Vec<(R, String, bool)>)> {
+fn draw(o: &Thing, (w, h): (f32, f32), scale: f32, look: Look, feeds: Option<&mut Feeds>, text: &mut Text) -> Option<(Pixmap, Vec<(R, String, Tap)>)> {
     let mut pm = Pixmap::new((w * scale).round().max(1.0) as u32, (h * scale).round().max(1.0) as u32)?;
     let s = skin(o, look);
     let paper = matches!(o.face, Face::Paper(_));
@@ -2137,6 +2336,7 @@ fn draw(o: &Thing, (w, h): (f32, f32), scale: f32, look: Look, feeds: Option<&mu
             }
             low(cv, text, foot, if wide { 200.0 } else { w - 40.0 });
         }
+        Face::Card(c) => small(cv, text, o, c, &s, (w, h), &mut taps),
         Face::List { rows, count } => {
             title(cv, text, count);
             for (i, (id, done, says)) in rows.iter().enumerate() {
@@ -2148,7 +2348,7 @@ fn draw(o: &Thing, (w, h): (f32, f32), scale: f32, look: Look, feeds: Option<&mu
                 if *done { fill_circle(cv, 29.0, mid, 9.0, s.accent) } else { fill_ring(cv, (20.0, mid - 9.0, 18.0, 18.0, 9.0), (22.0, mid - 7.0, 14.0, 14.0, 7.0), s.accent) }
                 text.draw_fit(cv, says, 49.0, baseline(y, 33.5, 17.0), 17.0, Weight::Regular, if *done { s.muted } else { s.ink }, w - 69.0);
                 if !id.is_empty() {
-                    taps.push(((8.0, y, w - 16.0, 33.5), id.clone(), !done));
+                    taps.push(((8.0, y, w - 16.0, 33.5), says.clone(), Tap::Tick(id.clone(), !done)));
                 }
             }
         }
@@ -2203,6 +2403,164 @@ fn draw(o: &Thing, (w, h): (f32, f32), scale: f32, look: Look, feeds: Option<&mu
                 y += 4.0;
             }
         }
+    }
+    round_corners(&mut pm, RADIUS * scale);
+    Some((pm, taps))
+}
+
+/// Words over as many lines as they need, `most` at the most; where they end.
+#[allow(clippy::too_many_arguments)]
+fn lines(cv: &mut Canvas, text: &mut Text, says: &str, (x, mut y): (f32, f32), wide: f32, (size, high): (f32, f32), w: Weight, em: f32, most: usize, c: Color) -> f32 {
+    let mut v = Vec::new();
+    wrap(text, says, size, w, wide, &mut v);
+    let n = v.len().min(most);
+    for (i, (a, b)) in v.iter().take(n).enumerate() {
+        let part = if i + 1 == n { text.fit(says[*a..].trim(), size, w, wide) } else { says[*a..*b].trim().to_string() };
+        spaced(cv, text, &part, x, baseline(y, high, size), size, w, em, c);
+        y += high;
+    }
+    y
+}
+
+/// How many lines words take.
+fn count(text: &Text, says: &str, wide: f32, size: f32, w: Weight) -> usize {
+    let mut v = Vec::new();
+    if !says.is_empty() {
+        wrap(text, says, size, w, wide, &mut v);
+    }
+    v.len()
+}
+
+/// What can be done, as underlined words, over as many rows as they need; `cv` none: only
+/// how high they are.
+fn deeds(mut cv: Option<&mut Canvas>, text: &mut Text, acts: &[(String, Do)], (x, y): (f32, f32), wide: f32, size: f32, c: Color, taps: &mut Vec<(R, String, Tap)>) -> f32 {
+    let (high, mut at, mut top) = (size * 1.4, 0.0, y);
+    for (i, (name, _)) in acts.iter().enumerate() {
+        let name = text.fit(name, size, Weight::Regular, wide);
+        let w = text.width(&name, size, Weight::Regular);
+        if at > 0.0 && at + w > wide {
+            (at, top) = (0.0, top + high + 8.0);
+        }
+        if let Some(cv) = &mut cv {
+            text.draw(cv, &name, x + at, baseline(top, high, size), size, Weight::Regular, c);
+            fill_rect(cv, x + at, top + high - 0.5, w, 1.5, fade(c, 0.45));
+            taps.push(((x + at - 8.0, top - 5.0, w + 16.0, high + 11.0), name, Tap::Act(i)));
+        }
+        at += w + 20.0;
+    }
+    if acts.is_empty() { 0.0 } else { top + high - y }
+}
+
+/// A widget in words: a figure, its name, a few words, and at the foot what to do or to
+/// know. The light has the foot on the right.
+fn small(cv: &mut Canvas, text: &mut Text, o: &Thing, c: &day::Says, s: &Skin, (w, h): (f32, f32), taps: &mut Vec<(R, String, Tap)>) {
+    let (x, wide) = (20.0, w - 40.0);
+    let left = wide * 0.64;
+    let mut y = 18.0;
+    if !c.head.is_empty() {
+        spaced(cv, text, &c.head, x - 3.0, baseline(y - 3.0, 58.0, 58.0), 58.0, Weight::Light, -0.055, s.ink);
+        y += 65.0;
+    }
+    y = lines(cv, text, &o.name, (x, y), wide, (19.0, 24.7), Weight::Medium, -0.012, if h > 240.0 && c.head.is_empty() { 2 } else { 1 }, s.ink);
+    // From the foot up.
+    let acts = &o.near.acts[..o.near.quick.min(o.near.acts.len())];
+    let mut foot = h - 18.0;
+    if !acts.is_empty() {
+        let high = deeds(None, text, acts, (x, 0.0), left, 17.0, s.accent, taps);
+        foot -= high;
+        deeds(Some(cv), text, acts, (x, foot), left, 17.0, s.accent, taps);
+        foot -= 8.0;
+    }
+    if !c.note.is_empty() {
+        let n = count(text, &c.note, left, 16.0, Weight::Regular).min(2);
+        foot -= n as f32 * 21.6;
+        lines(cv, text, &c.note, (x, foot), left, (16.0, 21.6), Weight::Regular, 0.0, 2, s.ink);
+        foot -= 4.0;
+    }
+    if !c.days.is_empty() {
+        foot -= 46.0;
+        for (i, (name, says)) in c.days.iter().enumerate() {
+            let x = x + i as f32 * 46.0;
+            text.draw(cv, name, x, baseline(foot, 20.0, 15.0), 15.0, Weight::Regular, s.muted);
+            text.draw(cv, says, x, baseline(foot + 20.0, 25.0, 19.0), 19.0, Weight::Regular, s.ink);
+        }
+        foot -= 4.0;
+    }
+    if !c.sub.is_empty() {
+        let (size, high, weight, ink, most) = if c.quote { (21.0, 28.0, Weight::Light, s.ink, 5) } else { (16.0, 22.4, Weight::Regular, s.muted, 4) };
+        y += if c.quote { 4.0 } else { 0.0 };
+        let room = ((foot - y) / high).floor().max(0.0) as usize;
+        if room > 0 {
+            let far = if c.quote && w / h > 2.2 { wide * 0.62 } else { left };
+            y = lines(cv, text, &c.sub, (x, y), far, (size, high), weight, if c.quote { -0.015 } else { 0.0 }, room.min(most), ink);
+        }
+    }
+    y += 6.0;
+    let hours = c.lines.iter().map(|l| text.width(&l.0, 17.0, Weight::Regular)).fold(0.0, f32::max) + 14.0;
+    for (at, says) in &c.lines {
+        if y + 30.0 > foot {
+            break;
+        }
+        text.draw(cv, at, x, baseline(y, 30.0, 17.0), 17.0, Weight::Regular, s.muted);
+        text.draw_fit(cv, says, x + hours, baseline(y, 30.0, 17.0), 17.0, Weight::Regular, s.ink, wide - hours);
+        y += 30.0;
+    }
+}
+
+/// A thing from near, on the whole board: its light on the left, what there is to know and
+/// to do on the right.
+fn draw_near(o: &Thing, (w, h): (f32, f32), scale: f32, look: Look, text: &mut Text) -> Option<(Pixmap, Vec<(R, String, Tap)>)> {
+    let mut pm = Pixmap::new((w * scale).round().max(1.0) as u32, (h * scale).round().max(1.0) as u32)?;
+    let s = skin(o, look);
+    pm.fill(s.ground);
+    let mut taps = Vec::new();
+    {
+        let cv = &mut Canvas::scaled(pm.as_mut(), 0, 0, w.ceil() as u32, h.ceil() as u32, scale);
+        let tall = h > w;
+        let x = if tall { 40.0 } else { w * 0.448 };
+        let (wide, names) = (w - x - if tall { 40.0 } else { 64.0 }, if tall { 130.0 } else { 190.0 });
+        let foot = h - 34.0 - 24.0;
+        let mut y = if tall { h * 0.44 } else { (h * 0.13).min(96.0) };
+        let over = if o.value == o.big { "" } else { &o.value };
+        if !over.is_empty() {
+            text.draw_fit(cv, over, x, baseline(y, 25.0, 18.0), 18.0, Weight::Regular, s.accent, wide);
+        }
+        y += 29.0;
+        let title = if o.big.is_empty() { &o.name } else { &o.big };
+        y = lines(cv, text, title, (x, y), wide, (40.0, 46.0), Weight::Light, -0.04, 3, s.ink) + 24.0;
+        let acts = &o.near.acts;
+        let deed = deeds(None, text, acts, (x, 0.0), wide, 20.0, s.accent, &mut taps);
+        // What to do has always its place.
+        let end = foot - 18.0 - if deed > 0.0 { deed + 26.0 } else { 0.0 };
+        if let Face::List { rows, .. } = &o.face {
+            for (id, done, says) in rows {
+                if y + 46.0 > end {
+                    break;
+                }
+                let mid = y + 23.0;
+                if *done { fill_circle(cv, x + 11.0, mid, 11.0, s.accent) } else { fill_ring(cv, (x, mid - 11.0, 22.0, 22.0, 11.0), (x + 2.0, mid - 9.0, 18.0, 18.0, 9.0), s.accent) }
+                text.draw_fit(cv, says, x + 36.0, baseline(y, 46.0, 22.0), 22.0, Weight::Regular, if *done { s.muted } else { s.ink }, wide - 36.0);
+                if !id.is_empty() {
+                    taps.push(((x - 10.0, y, wide + 20.0, 46.0), says.clone(), Tap::Tick(id.clone(), !done)));
+                }
+                y += 46.0;
+            }
+        } else if o.near.rows.is_empty() && !o.line.is_empty() {
+            let most = ((end - y) / 26.6).max(0.0) as usize;
+            y = lines(cv, text, &o.line, (x, y), wide, (19.0, 26.6), Weight::Regular, 0.0, most.min(6), s.ink);
+        }
+        for (name, says) in &o.near.rows {
+            let room = ((end - y - 14.0) / 26.6).floor().max(0.0) as usize;
+            if room == 0 {
+                break;
+            }
+            text.draw_fit(cv, name, x, baseline(y + 7.0, 26.6, 19.0), 19.0, Weight::Regular, s.muted, names - 12.0);
+            y = lines(cv, text, says, (x + names, y + 7.0), wide - names, (19.0, 26.6), Weight::Regular, 0.0, room.min(6), s.ink) + 7.0;
+        }
+        deeds(Some(cv), text, acts, (x, y + 26.0), wide, 20.0, s.accent, &mut taps);
+        let back = t("lite.thread.light.back");
+        let long = text.draw(cv, back, x, baseline(foot, 24.0, 17.0), 17.0, Weight::Regular, s.muted);
+        taps.push(((x - 10.0, foot - 8.0, long.max(120.0) + 20.0, 40.0), back.into(), Tap::Back));
     }
     round_corners(&mut pm, RADIUS * scale);
     Some((pm, taps))
@@ -2283,12 +2641,17 @@ mod tests {
         run(&mut l, &mut tx, 2.0);
         assert!(!l.home && l.up && l.cards.iter().filter(|c| c.on).count() >= 6);
         assert!(l.turned() == 1.0 && !l.busy(), "it comes to rest");
-        // A thing in dots is a place, and Esc the hour.
+        // A thing that is touched has the board; Esc the others again, then the hour.
         let c = l.cards.iter().find(|c| c.key == "weather" && c.part == 1).unwrap().area;
         click(&mut l, c.0 + 60.0, c.1 + 80.0);
-        assert_eq!((l.home, &l.big), (true, &Who::Thing(1, "weather".into())));
         run(&mut l, &mut tx, 1.5);
-        assert_eq!(l.key(&key(code::ENTER, None)), None);
+        picture(&mut l, &mut tx);
+        let on: Vec<_> = l.cards.iter().filter(|c| c.on).map(|c| (c.key.as_str(), c.near.is_some())).collect();
+        assert_eq!((l.home, on), (false, vec![("weather", true)]));
+        l.key(&key(code::RIGHT, None));
+        assert!(l.close.as_ref().is_some_and(|c| c.1 != "weather"));
+        l.key(&key(code::ESC, None));
+        assert!(!l.home && l.close.is_none() && l.cards.iter().filter(|c| c.on).count() >= 6);
         run(&mut l, &mut tx, 1.5);
         l.key(&key(code::ESC, None));
         assert_eq!((l.home, &l.big), (true, &Who::Hour));
@@ -2352,6 +2715,41 @@ mod tests {
         }
     }
 
+    /// The day in every look and on every screen, as pictures: SHOTS=folder cargo test
+    /// -p lite-thread the_day_in_pictures -- --ignored
+    #[test]
+    #[ignore]
+    fn the_day_in_pictures() {
+        let Ok(dir) = std::env::var("SHOTS") else { return };
+        let (raw, live) = crate::day::tests::busy();
+        for (n, look, w, h) in [("color", Look::Color, 1366.0, 768.0), ("dark", Look::Dark, 1366.0, 768.0), ("light", Look::Light, 1366.0, 768.0), ("small", Look::Color, 1024.0, 600.0), ("phone", Look::Color, 412.0, 890.0), ("wide", Look::Color, 1920.0, 1080.0)] {
+            let (mut l, mut tx) = (Light::new(), Text::new());
+            l.set(day::build(&raw, &live, at("09:12")));
+            l.dress(look);
+            l.resize(w, h);
+            l.show();
+            run(&mut l, &mut tx, 2.0);
+            l.land();
+            run(&mut l, &mut tx, 3.0);
+            let shot = |l: &mut Light, tx: &mut Text, name: &str| {
+                let mut pm = Pixmap::new(w as u32, h as u32).unwrap();
+                l.paint(&mut Canvas::new(pm.as_mut(), 0, 0, w as u32, h as u32), tx, None);
+                pm.save_png(format!("{dir}/{n}-{name}.png")).unwrap();
+            };
+            shot(&mut l, &mut tx, "day");
+            let keys: Vec<String> = l.part().unwrap().things.iter().map(|t| t.key.clone()).collect();
+            for (i, k) in keys.into_iter().enumerate().filter(|(i, _)| look == Look::Color || *i < 3) {
+                l.nearer(Some((l.m, k)));
+                run(&mut l, &mut tx, 1.5);
+                shot(&mut l, &mut tx, &format!("near{i}"));
+            }
+            l.nearer(None);
+            l.moved(w / 2.0, h - 4.0);
+            run(&mut l, &mut tx, 1.5);
+            shot(&mut l, &mut tx, "risen");
+        }
+    }
+
     /// How long a picture takes: cargo test -p lite-thread speed -- --ignored --nocapture
     #[test]
     #[ignore]
@@ -2396,9 +2794,13 @@ mod tests {
         l.scroll(15.0);
         run(&mut l, &mut tx, 1.0);
         assert_eq!(l.m, 3);
-        click(&mut l, 20.0, 400.0);
+        click(&mut l, 5.0, 400.0);
         assert_eq!(l.m, 2);
         run(&mut l, &mut tx, 1.5);
+        assert!(l.rise > 0.9, "the thread shows where one is");
+        run(&mut l, &mut tx, 3.0);
+        assert_eq!(l.rise, 0.0);
+        l.moved(570.0, 780.0);
         // A thing on the thread is seen small, and a touch makes it a place.
         let (at, k) = l.day.clumps.iter().map(|c| (c.at, c.thing.key.clone())).find(|c| (c.0 - 2.0).abs() < 2.5).unwrap();
         let x = l.x_of(at);
@@ -2479,7 +2881,7 @@ mod tests {
             run(&mut l, &mut tx, 2.0);
             for c in l.cards.iter().filter(|c| c.on) {
                 let (x, y, cw, ch) = c.area;
-                assert!(x >= 0.0 && y > 60.0 * l.f.k && x + cw <= w && y + ch < l.f.low(660.0) && cw > 90.0 && ch > 70.0, "{w}x{h} {:?}", c.area);
+                assert!(x >= 0.0 && y >= 0.0 && x + cw <= w && y + ch < l.f.low(752.0) && cw > 90.0 && ch > 70.0, "{w}x{h} {:?}", c.area);
             }
             let mut pm = Pixmap::new(w as u32, h as u32).unwrap();
             l.paint(&mut Canvas::new(pm.as_mut(), 0, 0, w as u32, h as u32), &mut tx, None);

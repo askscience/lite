@@ -17,14 +17,12 @@
   "plugin.word.status.saving": "Salvando…",
   "plugin.word.status.unsaved": "Alterações não salvas",
   "plugin.word.status.saved.one": "Salvo {time} · {count} palavra",
-  "plugin.word.status.saved.many": "Salvo {time} · {count} palavras",
   "plugin.word.status.saved.other": "Salvo {time} · {count} palavras",
   "plugin.word.state.saving": "Salvando",
   "plugin.word.state.unsaved": "Não salvo",
   "plugin.word.state.saved": "Salvo {time}",
   "plugin.word.hero.edited": "Editado {time}",
   "plugin.word.hero.words.one": "{count} palavra",
-  "plugin.word.hero.words.many": "{count} palavras",
   "plugin.word.hero.words.other": "{count} palavras",
   "plugin.word.editor.placeholder": "Escreva algo…",
   "plugin.word.menu.empty": "Nenhum documento ainda",
@@ -210,7 +208,6 @@
   "plugin.word.toolbar.footnote": "Nota de rodapé (Ctrl+Alt+F)",
   "plugin.word.toolbar.newFromTemplate": "Novo documento a partir de um modelo",
   "plugin.word.find.replaced.one": "Substituições: {count}",
-  "plugin.word.find.replaced.many": "Substituições: {count}",
   "plugin.word.find.replaced.other": "Substituições: {count}",
   "plugin.word.new.blank": "Em branco",
   "plugin.word.new.letter": "Carta",
@@ -257,5 +254,9 @@
   "lite.word.apply": "Aplicar",
   "lite.word.text": "Texto",
   "lite.word.proposePrompt": "lê-o e propõe até três melhorias com doc_comment, cada uma na passagem exata e com a nova redação; não alteres nada no texto.",
-  "lite.word.applyPrompt": "aplica as propostas dos comentários {ids} com doc_edit e depois marca cada um como resolvido com doc_comment."
+  "lite.word.applyPrompt": "aplica as propostas dos comentários {ids} com doc_edit e depois marca cada um como resolvido com doc_comment.",
+  "lite.word.fillPrompt": "escreve com doc_append o texto sob o título “{name}”, a partir do que diz o resto do documento e na língua dele, poucos parágrafos, sem repetir o título.",
+  "plugin.word.status.saved.many": "Salvo {time} · {count} palavras",
+  "plugin.word.hero.words.many": "{count} palavras",
+  "plugin.word.find.replaced.many": "Substituições: {count}"
 }

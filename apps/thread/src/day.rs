@@ -2,13 +2,15 @@
 //! things with a scene of light for what each one is, and the things that stand on the
 //! thread between them. Only sentences and places are made here; [`crate::light`] draws.
 
+use std::collections::HashSet;
+
 use chrono::{Datelike, Duration, Local, NaiveDate, TimeZone, Timelike};
 use lite_sys::media::Track;
 use lite_sys::power::Battery;
 use lite_sys::weather::{self, Weather};
 use lite_thread_core::lay::Wish;
 use lite_thread_core::moment::{bounds, day_of, local};
-use lite_thread_core::sources::{Film, Sources};
+use lite_thread_core::sources::{Film, Sources, Waiting};
 use lite_thread_core::{Moment, Open, When};
 use lite_ui::i18n::{t, tf, tp};
 use lite_ui::scene::Scene;
@@ -26,7 +28,9 @@ pub const VIOLET: u32 = 0xc99bff;
 /// A part of the day begins at these hours, the night at the last one.
 const PARTS: [u32; 4] = [5, 12, 18, 22];
 /// The most widgets of a board.
-const MOST: usize = 9;
+const MOST: usize = 8;
+/// How long a thing that was set aside can be taken back, in seconds.
+pub const BACK: i64 = 5;
 
 /// What was read from the apps' files, away from the window.
 #[derive(Clone, Debug, Default)]
@@ -42,6 +46,10 @@ pub struct Raw {
     /// Photos of this day in the years before.
     pub ago: Vec<Moment>,
     pub weather: Option<Weather>,
+    /// What waits for an answer.
+    pub waits: Vec<Waiting>,
+    /// Those that need none, as they were kept.
+    pub sure: Vec<String>,
 }
 
 impl Raw {
@@ -50,7 +58,7 @@ impl Raw {
         // The last one with something written on it.
         let note = rows.iter().rev().filter(|m| m.app == "notes" && m.at >= start(now)).take(8).find_map(|m| Some((m.clone(), s.note(m.id.strip_prefix("notes:")?)?)).filter(|n| n.1.trim().len() > 60));
         let ago = (1..=6).filter_map(|y| today.with_year(today.year() - y)).map(|d| (local(d, ""), local(d + Duration::days(1), ""))).map(|(a, b)| s.between(None, a, b, now).into_iter().filter(|m| m.app == "photos").collect::<Vec<_>>()).find(|v| !v.is_empty());
-        Raw { film: s.film(now), alarm: s.alarm(now), timer: s.timer(now), note, week: s.week(today - Duration::days(i64::from(today.weekday().num_days_from_monday())), now), ago: ago.unwrap_or_default(), weather: weather::load(), rows }
+        Raw { film: s.film(now), alarm: s.alarm(now), timer: s.timer(now), note, week: s.week(today - Duration::days(i64::from(today.weekday().num_days_from_monday())), now), ago: ago.unwrap_or_default(), weather: weather::load(), waits: s.waiting(now), sure: Vec::new(), rows }
     }
 }
 
@@ -63,6 +71,9 @@ pub struct Live {
     pub battery: Option<Battery>,
     /// The timer of a board: when it ends.
     pub timer: Option<i64>,
+    /// What needs no answer, and what was set aside just now, with the time.
+    pub sure: HashSet<String>,
+    pub just: Option<(String, i64)>,
 }
 
 /// The number a scene turns into under the pointer.
@@ -92,12 +103,48 @@ impl Number {
 pub enum Face {
     /// In dots; words at its foot, and beside it where it is wide.
     Dots { foot: String, side: String },
+    /// Words, with its light at the foot on the right.
+    Card(Says),
     /// Things in a list: what a touch ticks, whether it is done, what it says.
     List { rows: Vec<(String, bool, String)>, count: String },
     Picture { file: String, sub: String },
     /// A sheet: what is written on it.
     Paper(String),
     Words(String),
+}
+
+/// What a widget says before it is touched.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Says {
+    /// A figure over its name.
+    pub head: String,
+    pub sub: String,
+    /// It is somebody's own words.
+    pub quote: bool,
+    /// At its foot.
+    pub note: String,
+    /// Hours and what is at them.
+    pub lines: Vec<(String, String)>,
+    /// Days, one beside the other.
+    pub days: Vec<(String, String)>,
+}
+
+/// What can be done with a thing on its widget.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Do {
+    Open(Open),
+    Play(String),
+    /// It is fine as it is: it asks no more, or again.
+    Sure(String, bool),
+}
+
+/// What is said and done of a thing from near, when it has the board.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Near {
+    pub rows: Vec<(String, String)>,
+    /// The first ones, so many, are on the small widget too.
+    pub acts: Vec<(String, Do)>,
+    pub quick: usize,
 }
 
 /// One thing of the day.
@@ -119,12 +166,47 @@ pub struct Thing {
     pub face: Face,
     pub open: Open,
     pub wish: Wish,
+    pub near: Near,
+    /// It waits for a decision: its light has no shape yet.
+    pub waits: bool,
 }
 
 impl Thing {
     /// It has a scene of its own.
     pub fn dots(&self) -> bool {
-        matches!(self.face, Face::Dots { .. })
+        matches!(self.face, Face::Dots { .. } | Face::Card(_))
+    }
+
+    /// How wide it is among those of its row.
+    pub fn wide(&self) -> f32 {
+        match self.wish.want.0 {
+            0 | 1 => 1.0,
+            _ => 1.5,
+        }
+    }
+
+    fn says(mut self, s: Says) -> Thing {
+        self.face = Face::Card(s);
+        self
+    }
+
+    fn act(mut self, name: &'static str, what: Do) -> Thing {
+        self.near.acts.push((t(name).into(), what));
+        self
+    }
+
+    fn row(mut self, name: &'static str, says: impl Into<String>) -> Thing {
+        let says = says.into();
+        if !says.is_empty() {
+            self.near.rows.push((t(name).into(), says));
+        }
+        self
+    }
+
+    /// What it opens is one of the things to do.
+    fn opens(self, name: &'static str) -> Thing {
+        let what = Do::Open(self.open.clone());
+        if self.open == Open::Nothing { self } else { self.act(name, what) }
     }
 }
 
@@ -190,7 +272,7 @@ fn wish(want: (usize, usize), most: (usize, usize)) -> Wish {
 const ONE: Wish = Wish { want: (1, 1), most: (2, 1) };
 
 fn dots(key: &str, scene: Scene, number: Number, name: &str, value: &str, foot: &str, (big, line): (String, String), color: u32) -> Thing {
-    Thing { key: key.into(), scene, number, live: false, name: name.into(), value: value.into(), big, line, color, filled: false, face: Face::Dots { foot: foot.into(), side: String::new() }, open: Open::Nothing, wish: ONE }
+    Thing { key: key.into(), scene, number, live: false, name: name.into(), value: value.into(), big, line, color, filled: false, face: Face::Dots { foot: foot.into(), side: String::new() }, open: Open::Nothing, wish: ONE, near: Near::default(), waits: false }
 }
 
 fn lite(app: &str, message: &str) -> Open {
@@ -450,6 +532,175 @@ fn files(all: &[&Moment]) -> Option<Thing> {
     Some(o)
 }
 
+// The board of now: what is certain is full of colour, what waits for a decision has no shape.
+
+fn now_event(m: &Moment, raw: &Raw, now: i64) -> Thing {
+    let far = if m.when == When::Now { tf("lite.thread.light.until", &[("time", &hour(m.end))]) } else { rows::far(m, now) };
+    let mut o = event(m, now, true);
+    // "Ann, Bob" are in the place's stead when there is none.
+    let ends = if m.end > m.at { format!("{} – {}", hour(m.at), hour(m.end)) } else { hour(m.at) };
+    o.big = m.title.clone();
+    let then = raw.rows.iter().find(|x| x.app == "calendar" && !x.all_day && x.id != m.id && x.at >= m.at.max(m.end) && x.at < m.at + 12 * 3600);
+    let says = Says { head: hour(m.at), sub: m.sub.clone(), note: capital(&far), ..Default::default() };
+    o.says(says).row("lite.thread.light.row.time", ends).row("lite.thread.light.row.where", &m.sub).row("lite.thread.light.row.left", capital(&far)).row("lite.thread.light.row.then", then.map_or(String::new(), |x| format!("{} {}", hour(x.at), x.title))).opens("lite.thread.open")
+}
+
+fn now_weather(w: &Weather, now: i64) -> Option<Thing> {
+    let o = weather_at(w, now, now)?;
+    let today = day_of(now);
+    let next = w.daily.iter().filter_map(|d| Some((d.date.parse::<NaiveDate>().ok()?, d))).filter(|d| d.0 > today);
+    let name = |d: NaiveDate| t(rows::DAYS[d.weekday().num_days_from_monday() as usize]);
+    let says = Says {
+        head: o.value.clone(),
+        sub: if let Face::Dots { foot, .. } = &o.face { foot.clone() } else { String::new() },
+        days: next.clone().take(3).map(|(d, f)| (name(d).chars().take(3).collect(), weather::temp_text(f.max))).collect(),
+        ..Default::default()
+    };
+    let mut o = o.says(says).row("lite.thread.light.row.where", &w.place);
+    o.big = format!("{}, {}", o.name, o.value);
+    o.near.rows.extend(next.take(5).map(|(d, f)| (capital(name(d)), format!("{}, {}", sky_word(f.code), tf("lite.thread.light.from-to", &[("min", &weather::temp_text(f.min)), ("max", &weather::temp_text(f.max))]).to_lowercase()))));
+    Some(o)
+}
+
+/// What comes after the first appointment, today and until tomorrow at noon.
+fn later(all: &[&Moment], now: i64) -> Option<Thing> {
+    let first = all.first()?;
+    let at = |m: &Moment| if day_of(m.at) == day_of(now) { hour(m.at) } else { format!("{} {}", t(rows::DAYS[day_of(m.at).weekday().num_days_from_monday() as usize]).chars().take(3).collect::<String>(), hour(m.at)) };
+    let lines: Vec<(String, String)> = all.iter().map(|m| (at(m), m.title.clone())).collect();
+    let name = t("lite.thread.light.later");
+    let mut o = dots("later", if first.at - now > 6 * 3600 { Scene::Dawn } else { Scene::Steps }, Number::None, name, &lines[0].0, "", (all.iter().take(2).map(|m| m.title.as_str()).collect::<Vec<_>>().join(", "), String::new()), VIOLET);
+    o.open = lite("calendar", "show");
+    o.near.rows = all.iter().zip(&lines).map(|(m, l)| (l.0.clone(), if m.sub.is_empty() { l.1.clone() } else { format!("{}, {}", l.1, m.sub) })).take(6).collect();
+    Some(o.says(Says { lines: lines.into_iter().take(3).collect(), ..Default::default() }).opens("lite.thread.light.act.calendar"))
+}
+
+/// The first hours of today with nothing in them, among the appointments there still are.
+fn gap(events: &[&Moment], now: i64) -> Option<(i64, i64)> {
+    let end = local(day_of(now), "21:00");
+    // From a quarter of an hour.
+    let mut from = (now + 899) / 900 * 900;
+    let mut busy: Vec<(i64, i64)> = events.iter().map(|m| (m.at, if m.end > m.at { m.end } else { m.at + 3600 })).filter(|b| b.1 > now && b.0 < end).collect();
+    busy.sort_unstable();
+    if busy.is_empty() {
+        return None;
+    }
+    for (a, b) in busy.into_iter().chain([(end, end)]) {
+        if a - from >= 3600 {
+            return Some((from, a));
+        }
+        from = from.max(b);
+    }
+    None
+}
+
+fn free(events: &[&Moment], open: &[&Moment], raw: &Raw, now: i64) -> Option<Thing> {
+    let (a, b) = gap(events, now)?;
+    let long = tp("lite.thread.light.hours", ((b - a) / 3600).max(1), &[]);
+    let name = tf("lite.thread.light.free-for", &[("time", &long)]);
+    let from = tf("lite.thread.light.free-from", &[("time", &hour(a))]);
+    let sky = raw.weather.as_ref().and_then(|w| weather_at(w, a, now)).filter(|_| a - now > 3600);
+    let sub = sky.as_ref().map_or(from.clone(), |s| format!("{from}. {}, {}", s.name, s.value));
+    let mut o = dots("free", Scene::Sun, Number::None, &name, &hour(a), "", (name.clone(), sub.clone()), AMBER);
+    (o.filled, o.open) = (true, lite("calendar", "show"));
+    let mut o = o.says(Says { sub, ..Default::default() }).row("lite.thread.light.row.time", format!("{} – {}", hour(a), hour(b)));
+    if let Some(s) = sky {
+        o = o.row("lite.thread.light.row.sky", format!("{}, {}", s.name, s.value));
+    }
+    for m in open.iter().take(3) {
+        o = o.row("lite.thread.light.todo", &m.title);
+    }
+    Some(o.opens("lite.thread.light.act.calendar"))
+}
+
+/// Something that waits: a question of somebody, an answer that was not sent.
+fn waits(w: &Waiting, aside: bool, now: i64) -> Thing {
+    let m = Moment { at: w.at, ..Default::default() };
+    let when = rows::when(&m, now);
+    let name = if w.draft { t("lite.thread.light.unsent").to_string() } else { w.who.clone() };
+    let mut o = dots(&w.id, Scene::Door, Number::None, &name, &when, "", (if w.draft { name.clone() } else { format!("“{}”", w.says) }, w.who.clone()), if w.draft { ORANGE } else { GREEN });
+    (o.wish, o.open, o.live) = (wish((2, 1), (2, 1)), w.open.clone(), true);
+    o.near.quick = 2;
+    if aside {
+        o.filled = true;
+        o = o.says(Says { sub: t(if w.draft { "lite.thread.light.left-there" } else { "lite.thread.light.no-answer" }).into(), ..Default::default() });
+        return o.act("lite.thread.undo", Do::Sure(w.id.clone(), false));
+    }
+    o.waits = true;
+    let o = o.says(Says { sub: if w.draft { w.says.clone() } else { format!("“{}”", w.says) }, quote: !w.draft, note: if w.draft { w.who.clone() } else { String::new() }, ..Default::default() });
+    let o = o.row("lite.thread.light.row.who", &w.who).row("lite.thread.light.row.about", &w.subject).row("lite.thread.light.row.when", capital(&when)).row("lite.thread.light.row.says", if w.draft { &w.says } else { "" });
+    let what = Do::Sure(w.id.clone(), true);
+    if w.draft { o.opens("lite.thread.light.act.read").act("lite.thread.light.act.leave", what) } else { o.opens("lite.thread.light.act.answer").act("lite.thread.light.act.no-need", what) }
+}
+
+fn now_music(l: &Live) -> Option<Thing> {
+    let tr = l.track.as_ref()?;
+    let mut o = music(l)?;
+    (o.filled, o.name, o.wish) = (true, tr.title.clone(), wish((2, 1), (2, 1)));
+    o.near.quick = 1;
+    let says = Says { sub: tr.artist.clone(), ..Default::default() };
+    Some(o.says(says).act(if tr.playing { "lite.thread.light.act.pause" } else { "lite.thread.light.act.play" }, Do::Play(tr.title.clone())).opens("lite.thread.open"))
+}
+
+/// One of the older widgets, with its words where those of now have them.
+fn plainly(o: Thing) -> Thing {
+    let (head, sub, note) = match (&o.face, &o.number) {
+        (Face::Dots { foot, side }, Number::Word(n)) => (n.clone(), side.clone(), foot.clone()),
+        (Face::Dots { foot, side }, _) => (String::new(), side.clone(), foot.clone()),
+        _ => return o,
+    };
+    let head = if head.chars().count() > 5 { String::new() } else { head };
+    let line = o.line.clone();
+    let note = if note == head { String::new() } else { note };
+    let mut o = o.says(Says { head, sub, note, ..Default::default() });
+    if !line.is_empty() {
+        o.near.rows.push((o.value.clone(), line));
+    }
+    o.opens("lite.thread.open")
+}
+
+/// What is going on: the next appointment, the sky, what waits, what comes later, the free
+/// hours, what there is to do, and the music; then, while there is room, the rest.
+#[allow(clippy::too_many_arguments)]
+fn now_things(raw: &Raw, live: &Live, now: i64, events: &[&Moment], open: &[&Moment], done: usize, shots: &[&Moment], post: &[&Moment], docs: &[&Moment], i: usize) -> Vec<Thing> {
+    let coming: Vec<&Moment> = raw.rows.iter().filter(|m| m.app == "calendar" && !m.all_day && m.at.max(m.end) >= now && m.at < bounds(day_of(now)).1 + 12 * 3600).collect();
+    let near = coming.first().copied().filter(|m| events.iter().any(|e| e.id == m.id) || m.at < now + 4 * 3600);
+    let after: Vec<&Moment> = coming.iter().copied().filter(|m| near.is_none_or(|n| n.id != m.id)).collect();
+    let today: Vec<&Moment> = coming.iter().copied().filter(|m| day_of(m.at) == day_of(now)).collect();
+    let aside = |w: &Waiting| live.just.as_ref().is_some_and(|j| j.0 == w.id && now - j.1 <= BACK);
+    let mut asks = raw.waits.iter().filter(|w| !live.sure.contains(&w.id) || aside(w)).map(|w| waits(w, aside(w), now));
+    let list = if open.is_empty() { todo(open, done).map(plainly) } else { Some(Thing { near: Near { acts: vec![(t("lite.thread.open").into(), Do::Open(lite("tasks", "show")))], ..Default::default() }, ..todo_list(open, 12) }) };
+    let tall = wish((1, 2), (2, 2));
+    let first = asks.next();
+    let second = asks.next();
+    let mut v = vec![near.map(|m| now_event(m, raw, now)), raw.weather.as_ref().and_then(|w| now_weather(w, now)), first, later(&after, now), free(&today, open, raw, now), list, second, now_music(live)];
+    let mut rest = vec![timer(live, raw, now).map(plainly)];
+    rest.push(live.battery.as_ref().filter(|b| b.charging || b.percent < 30).and_then(|_| battery(live)).map(plainly));
+    if i == 3 {
+        rest.push(raw.alarm.as_ref().map(|a| plainly(alarm(a, now))));
+    }
+    rest.push(raw.note.as_ref().map(|(m, s)| Thing { wish: wish((2, 1), (2, 1)), ..paper(m, s) }));
+    rest.push(raw.film.as_ref().map(|f| plainly(film(f))).filter(|_| i >= 2));
+    rest.push(mail(post).map(plainly));
+    rest.push(photos("photos", "", shots, tall));
+    rest.push(photos("ago", t("lite.thread.light.ago"), &raw.ago.iter().collect::<Vec<_>>(), tall));
+    rest.push(week(raw, day_of(start(now))).map(plainly));
+    rest.push(files(docs).map(plainly));
+    rest.push(battery(live).map(plainly));
+    let mut rest = rest.into_iter().flatten();
+    // Those that come only now and then take the places that are free, the others stay where they are.
+    for p in v.iter_mut().filter(|p| p.is_none()) {
+        let had = rest.next();
+        *p = had;
+    }
+    let mut out: Vec<Thing> = Vec::new();
+    for o in v.into_iter().flatten() {
+        if out.iter().all(|x| x.key != o.key) {
+            out.push(o);
+        }
+    }
+    out
+}
+
 /// The day as it is now.
 pub fn build(raw: &Raw, live: &Live, now: i64) -> Day {
     let edge = starts(now);
@@ -470,29 +721,9 @@ pub fn build(raw: &Raw, live: &Live, now: i64) -> Day {
         let tall = wish((1, 2), (2, 2));
         let clear = |at: i64| raw.weather.as_ref().and_then(|w| weather_at(w, at, now));
         if is_now {
-            v.push(raw.note.as_ref().map(|(m, s)| paper(m, s)));
-            v.push(clear(now));
-            v.push(timer(live, raw, now));
-            v.extend(events.iter().copied().chain(next).take(2).enumerate().map(|(n, m)| Some(event(m, now, n == 0 && (m.at - now < 7200 || raw.note.is_none())))));
-            v.push(if open.is_empty() || open.len() > 4 { todo(&open, done(edge[0], b)) } else { Some(todo_list(&open, 3)) });
-            v.push(music(live));
-            let post = of("mail", edge[0].max(now - 8 * 3600), b);
-            v.push(if post.len() >= 4 && raw.note.is_none() { mail_list(&post) } else { mail(&post) });
-            v.push(live.battery.as_ref().filter(|b| b.charging || b.percent < 30).and_then(|_| battery(live)));
-            v.push(photos("photos", "", &shots, tall));
-            if i >= 2 {
-                v.push(raw.film.as_ref().map(film));
-            }
-            if i == 3 {
-                v.push(raw.alarm.as_ref().map(|a| alarm(a, now)));
-                v.push(week(raw, today));
-            }
-            v.push(tomorrow(raw, now).filter(|_| i >= 2));
-            v.push(photos("ago", t("lite.thread.light.ago"), &raw.ago.iter().collect::<Vec<_>>(), tall));
-            v.push(raw.film.as_ref().map(film).filter(|_| i < 2));
-            v.push(battery(live).filter(|_| live.battery.as_ref().is_some_and(|b| !b.charging && b.percent >= 30)));
-            v.push(week(raw, today).filter(|_| i != 3));
-            v.push(files(&of("files", edge[0], b)));
+            // (What waits for an answer has its own widget.)
+            let post: Vec<&Moment> = of("mail", edge[0].max(now - 8 * 3600), b).into_iter().filter(|m| !raw.waits.iter().any(|w| w.id == m.id)).collect();
+            v.extend(now_things(raw, live, now, &events, &open, done(edge[0], b), &shots, &post, &of("files", edge[0], b), i).into_iter().map(Some));
         } else if past {
             v.push(photos("photos", "", &shots, wish((2, 2), (2, 3))));
             v.extend(events.iter().take(2).map(|m| Some(event(m, now, false))));
@@ -517,7 +748,7 @@ pub fn build(raw: &Raw, live: &Live, now: i64) -> Day {
             }
             v.push((!open.is_empty()).then(|| todo_list(&open, 3)));
         }
-        let mut things: Vec<Thing> = v.into_iter().flatten().collect();
+        let mut things: Vec<Thing> = v.into_iter().flatten().map(|o| if o.near.acts.is_empty() { o.opens("lite.thread.open") } else { o }).collect();
         things.truncate(MOST);
         let first = events.iter().find(|m| m.at >= now.max(a)).copied().or(next);
         let line = says(i, is_now, past, first, &open, things.len(), clear(if is_now { now } else { a + 2 * 3600 }).as_ref());
@@ -652,6 +883,20 @@ pub mod tests {
         (raw, live)
     }
 
+    /// A day with something in every place, at twelve past nine.
+    pub fn busy() -> (Raw, Live) {
+        let (mut raw, live) = full();
+        let ends = |a: &str, b: &str, title: &str, sub: &str| Moment { end: at(b), sub: sub.into(), when: When::Next, ..m("calendar", title, a) };
+        raw.rows = vec![ends("09:30", "10:30", "Design review", "Room 2, with Ann and Jonas"), ends("13:00", "14:30", "Lunch at Carla's", "Harbour street"), ends("20:30", "22:00", "Dinner with Julia", "")];
+        raw.rows.extend(["Call the plumber", "Buy bread", "Renew the loan"].map(|s| Moment { when: When::Now, at: at("09:12"), ..m("tasks", s, "09:12") }));
+        let hour = |h: usize| weather::Hour { time: format!("2026-12-30T{h:02}:00"), code: if h < 12 { 61 } else { 0 }, temp: Some(11.0), day: (7..17).contains(&h) };
+        let days = [("2026-12-30", 61, 13.0), ("2026-12-31", 0, 13.0), ("2027-01-01", 0, 12.0), ("2027-01-02", 3, 10.0), ("2027-01-03", 3, 9.0)];
+        raw.weather = raw.weather.map(|w| Weather { code: 61, temp: Some(11.0), hourly: (8..24).map(hour).collect(), daily: days.map(|(d, code, max)| weather::Day { date: d.into(), code, min: Some(6.0), max: Some(max) }).into(), ..w });
+        let ask = |id: &str, who: &str, subject: &str, says: &str, draft| Waiting { id: id.into(), who: who.into(), subject: subject.into(), says: says.into(), at: at("09:04"), draft, open: lite("mail", "open") };
+        raw.waits = vec![ask("a", "Ann Rivers", "Plants for the terrace", "Is Saturday at ten at the nursery fine for you?", false), ask("b", "The neighbours", "Work on the terrace", "Dear neighbours, on the 11th we start the work on the terrace. It takes about a week.", true)];
+        (raw, live)
+    }
+
     #[test]
     fn the_board_of_now_is_what_is_going_on() {
         let (raw, live) = full();
@@ -661,13 +906,42 @@ pub mod tests {
         let now = &d.parts[1];
         assert_eq!(now.hour, "16:20");
         let keys: Vec<&str> = now.things.iter().map(|t| t.key.as_str()).collect();
-        assert_eq!(&keys[..6], ["notes:The library", "weather", "calendar:Marta", "tasks", "music", "mail"]);
-        assert_eq!(now.things[1].scene, Scene::Rain);
-        assert!(now.things[1].live && now.things[4].live && !now.things[2].live);
-        assert_eq!(now.things[2].scene, Scene::Road);
+        assert_eq!(keys, ["calendar:Marta", "weather", "notes:The library", "mail", "free", "tasks", "week", "music"]);
+        assert_eq!((now.things[0].scene, now.things[1].scene), (Scene::Road, Scene::Rain));
+        assert!(now.things[0].filled && now.things[1].live && now.things[7].live);
+        // Nothing until the appointment at six.
+        assert_eq!(now.things[4].near.rows[0].1, "16:30 – 18:00");
+        assert!(now.things.iter().filter(|t| t.dots()).all(|t| t.open == Open::Nothing || !t.near.acts.is_empty()));
         assert_eq!(d.parts[0].hour, "8:05");
         assert!(matches!(d.parts[0].things[0].face, Face::Picture { .. }));
         assert!(d.parts[3].things.iter().any(|t| t.scene == Scene::Dawn) && d.parts[3].things.iter().any(|t| matches!(t.scene, Scene::Week { .. })));
+    }
+
+    #[test]
+    fn what_waits_has_no_shape_until_it_is_decided() {
+        let (mut raw, mut live) = full();
+        let ask = |id: &str, draft| Waiting { id: id.into(), who: "Ann".into(), subject: "Saturday".into(), says: "Is ten fine?".into(), at: at("15:00"), draft, open: lite("mail", "open") };
+        raw.waits = vec![ask("a", false), ask("b", true)];
+        let of = |raw: &Raw, live: &Live, s: i64, k: &str| build(raw, live, at("16:20") + s).parts[1].things.iter().find(|t| t.key == k).cloned();
+        let a = of(&raw, &live, 0, "a").unwrap();
+        assert!(a.waits && !a.filled && a.near.acts[1].1 == Do::Sure("a".into(), true));
+        assert!(of(&raw, &live, 0, "b").unwrap().waits);
+        // It needs no answer: for a moment that can be taken back, then it is gone.
+        live.sure.insert("a".into());
+        live.just = Some(("a".into(), at("16:20")));
+        let a = of(&raw, &live, 2, "a").unwrap();
+        assert!(!a.waits && a.filled && a.near.acts[0].1 == Do::Sure("a".into(), false));
+        assert_eq!(of(&raw, &live, BACK + 1, "a"), None);
+    }
+
+    #[test]
+    fn free_hours_are_between_appointments() {
+        let e = |a: &str, b: &str| Moment { end: at(b), ..m("calendar", a, a) };
+        let gap = |v: &[Moment]| super::gap(&v.iter().collect::<Vec<_>>(), at("16:20"));
+        assert_eq!(gap(&[]), None);
+        assert_eq!(gap(&[e("18:00", "19:00")]), Some((at("16:30"), at("18:00"))));
+        assert_eq!(gap(&[e("16:00", "17:30"), e("18:00", "18:30")]), Some((at("18:30"), at("21:00"))));
+        assert_eq!(gap(&[e("16:00", "20:30")]), None);
     }
 
     #[test]

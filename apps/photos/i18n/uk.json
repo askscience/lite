@@ -258,12 +258,12 @@
   "plugin.photos.date.date": "{weekday} {day} {month}",
   "plugin.photos.action.import": "Імпортувати",
   "plugin.photos.action.play": "Відтворити",
-  "plugin.photos.ok": "OK",
-  "plugin.photos.cancel": "Скасувати",
   "plugin.photos.importFolder": "Імпортовані",
   "plugin.photos.toast.imported.one": "Імпортовано фото: {count}",
   "plugin.photos.toast.imported.other": "Імпортовано фото: {count}",
   "plugin.photos.toast.savedCopy": "Збережено: {path}",
+  "plugin.photos.ok": "OK",
+  "plugin.photos.cancel": "Скасувати",
   "plugin.photos.widget.yearsAgo.one": "Торік",
   "plugin.photos.widget.yearsAgo.other": "{n} р. тому",
   "lite.background.set": "Встановити як фон",
@@ -271,5 +271,8 @@
   "lite.photos.filters": "Фільтри",
   "lite.photos.look.vivid": "Яскравий",
   "lite.photos.look.soft": "М’який",
-  "lite.photos.look.dramatic": "Драматичний"
+  "lite.photos.look.dramatic": "Драматичний",
+  "lite.photos.doubt.same": "Майже така сама, як попередня.",
+  "lite.photos.doubt.blurred": "Не у фокусі.",
+  "lite.photos.doubt.dark": "Дуже темна."
 }

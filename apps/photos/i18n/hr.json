@@ -258,12 +258,12 @@
   "plugin.photos.date.date": "{weekday} {day} {month}",
   "plugin.photos.action.import": "Uvezi",
   "plugin.photos.action.play": "Reproduciraj",
-  "plugin.photos.ok": "U redu",
-  "plugin.photos.cancel": "Odustani",
   "plugin.photos.importFolder": "Uvezeno",
   "plugin.photos.toast.imported.one": "Uvezena je {count} fotografija",
   "plugin.photos.toast.imported.other": "Uvezeno je {count} fotografija",
   "plugin.photos.toast.savedCopy": "Spremljeno: {path}",
+  "plugin.photos.ok": "U redu",
+  "plugin.photos.cancel": "Odustani",
   "plugin.photos.widget.yearsAgo.one": "Prošle godine",
   "plugin.photos.widget.yearsAgo.other": "Prije {n} godina",
   "lite.background.set": "Postavi kao pozadinu",
@@ -271,5 +271,8 @@
   "lite.photos.filters": "Filtri",
   "lite.photos.look.vivid": "Živo",
   "lite.photos.look.soft": "Meko",
-  "lite.photos.look.dramatic": "Dramatično"
+  "lite.photos.look.dramatic": "Dramatično",
+  "lite.photos.doubt.same": "Gotovo ista kao prethodna.",
+  "lite.photos.doubt.blurred": "Mutna.",
+  "lite.photos.doubt.dark": "Vrlo tamna."
 }

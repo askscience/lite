@@ -258,12 +258,12 @@
   "plugin.photos.date.date": "{weekday} {day} {month}",
   "plugin.photos.action.import": "Importovat",
   "plugin.photos.action.play": "Přehrát",
-  "plugin.photos.ok": "OK",
-  "plugin.photos.cancel": "Zrušit",
   "plugin.photos.importFolder": "Importované",
   "plugin.photos.toast.imported.one": "Importována {count} fotka",
   "plugin.photos.toast.imported.other": "Importováno {count} fotek",
   "plugin.photos.toast.savedCopy": "Uloženo: {path}",
+  "plugin.photos.ok": "OK",
+  "plugin.photos.cancel": "Zrušit",
   "plugin.photos.widget.yearsAgo.one": "Loni",
   "plugin.photos.widget.yearsAgo.other": "Před {n} lety",
   "lite.background.set": "Nastavit jako pozadí",
@@ -271,5 +271,8 @@
   "lite.photos.filters": "Filtry",
   "lite.photos.look.vivid": "Živý",
   "lite.photos.look.soft": "Jemný",
-  "lite.photos.look.dramatic": "Dramatický"
+  "lite.photos.look.dramatic": "Dramatický",
+  "lite.photos.doubt.same": "Téměř stejná jako předchozí.",
+  "lite.photos.doubt.blurred": "Rozostřená.",
+  "lite.photos.doubt.dark": "Velmi tmavá."
 }

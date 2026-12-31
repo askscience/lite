@@ -140,7 +140,8 @@ fn work(sources: &Sources, own: &std::path::Path, todo: &Receiver<Job>, tell: &S
                 let hidden = store.as_ref().and_then(|s| s.hidden().ok()).unwrap_or_default();
                 let later = store.as_ref().and_then(|s| s.later().ok()).unwrap_or_default();
                 let rows = apply(between(sources, store.as_ref(), from, from + 16 * 86_400, now), &hidden, &later, now, home);
-                let raw = crate::day::Raw::read(sources, rows, now);
+                let mut raw = crate::day::Raw::read(sources, rows, now);
+                raw.sure = store.as_ref().and_then(|s| serde_json::from_str(&s.get("sure")?).ok()).unwrap_or_default();
                 forecast(raw.weather.as_ref());
                 Some(News::Day(Box::new(raw)))
             }

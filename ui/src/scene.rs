@@ -646,7 +646,12 @@ pub struct Spot {
     pub card: Option<Card>,
     /// It falls apart, 0 to 1.
     pub fall: f32,
+    /// It has no shape yet, 0 to 1: its dots are strewn about.
+    pub mist: f32,
 }
+
+/// How far mist takes a dot, in the scene's units.
+const MIST: f32 = 34.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Card {
@@ -716,7 +721,7 @@ impl Field {
 
     pub fn paint(&self, on: &mut impl Paper, s: &Spot) {
         let step = STEP * s.k;
-        let reach = step + s.fall * 700.0 * s.k;
+        let reach = step + (s.fall * 700.0 + s.mist * MIST) * s.k;
         if s.alpha <= 0.004 || !on.sees(s.x - 50.0 * step - reach, s.y - step, 100.0 * step + 2.0 * reach, 42.0 * step + reach) {
             return;
         }
@@ -761,7 +766,7 @@ impl Field {
         for r in 0..ROWS {
             let y = (r as f32 + 0.5) * STEP;
             let py = s.y + y * s.k;
-            if s.fall == 0.0 && !pen.row(py, step) {
+            if s.fall == 0.0 && !pen.row(py, step + s.mist * MIST * s.k) {
                 continue;
             }
             let ends = if s.melt { mix(sm(-2.0, 9.0, y) * sm(102.0, 86.0, y), 1.0, z) } else { 1.0 };
@@ -784,6 +789,12 @@ impl Field {
                 }
                 let radius = step * (0.05 + s.swell * swell(v));
                 let (mut px, mut py) = (*px, py);
+                if s.mist > 0.0 {
+                    // Most stay close, a few go far.
+                    let (n, far) = (H1[i] * 97.0, (H1[i] * 57.0).fract());
+                    let away = s.mist * MIST * (0.15 + 0.85 * far * far) * s.k;
+                    (px, py) = (px + n.cos() * away, py + n.sin() * away);
+                }
                 if s.fall > 0.0 {
                     let n = H1[i];
                     px += (n * 40.0).sin() * s.fall * 70.0 * s.k / 4.3;
@@ -956,7 +967,7 @@ mod tests {
         let mut pm = Pixmap::new(300, 200).unwrap();
         let f = Field { g: vec![1.0; COLS * ROWS], ..Default::default() };
         let card = Card { area: (20.0, 10.0, 251.0, 177.0), radius: 28.0, k: 1.0, wide: false, inside: 1.0, screen: (0.0, 0.0, 300.0, 200.0) };
-        f.paint(&mut Canvas::new(pm.as_mut(), 0, 0, 300, 200), &Spot { x: 163.0, y: 10.0, k: 1.77, color: Color::WHITE, alpha: 1.0, swell: 0.44, melt: true, card: Some(card), fall: 0.0 });
+        f.paint(&mut Canvas::new(pm.as_mut(), 0, 0, 300, 200), &Spot { x: 163.0, y: 10.0, k: 1.77, color: Color::WHITE, alpha: 1.0, swell: 0.44, melt: true, card: Some(card), fall: 0.0, mist: 0.0 });
         let lit = |x0: u32, y0: u32, x1: u32, y1: u32| (y0..y1).flat_map(|y| (x0..x1).map(move |x| (x, y))).filter(|(x, y)| pm.pixel(*x, *y).unwrap().red() > 20).count();
         assert_eq!(lit(0, 0, 19, 200) + lit(272, 0, 300, 200) + lit(0, 0, 300, 9) + lit(0, 188, 300, 200), 0);
         assert_eq!(lit(20, 10, 24, 14), 0, "its corners are round");

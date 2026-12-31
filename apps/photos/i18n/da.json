@@ -258,12 +258,12 @@
   "plugin.photos.date.date": "{weekday} {day} {month}",
   "plugin.photos.action.import": "Importér",
   "plugin.photos.action.play": "Afspil",
-  "plugin.photos.ok": "OK",
-  "plugin.photos.cancel": "Annuller",
   "plugin.photos.importFolder": "Importeret",
   "plugin.photos.toast.imported.one": "Importerede {count} foto",
   "plugin.photos.toast.imported.other": "Importerede {count} fotos",
   "plugin.photos.toast.savedCopy": "Gemt: {path}",
+  "plugin.photos.ok": "OK",
+  "plugin.photos.cancel": "Annuller",
   "plugin.photos.widget.yearsAgo.one": "Sidste år",
   "plugin.photos.widget.yearsAgo.other": "For {n} år siden",
   "lite.background.set": "Brug som baggrund",
@@ -271,5 +271,8 @@
   "lite.photos.filters": "Filtre",
   "lite.photos.look.vivid": "Livlig",
   "lite.photos.look.soft": "Blød",
-  "lite.photos.look.dramatic": "Dramatisk"
+  "lite.photos.look.dramatic": "Dramatisk",
+  "lite.photos.doubt.same": "Næsten som den forrige.",
+  "lite.photos.doubt.blurred": "Uskarpt.",
+  "lite.photos.doubt.dark": "Meget mørkt."
 }

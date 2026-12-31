@@ -254,5 +254,6 @@
   "lite.word.apply": "Anwenden",
   "lite.word.text": "Text",
   "lite.word.proposePrompt": "lies es und schlage mit doc_comment bis zu drei Verbesserungen vor, jede an der genauen Stelle und mit dem neuen Wortlaut; ändere nichts am Text.",
-  "lite.word.applyPrompt": "wende die Vorschläge der Kommentare {ids} mit doc_edit an und markiere dann jeden mit doc_comment als erledigt."
+  "lite.word.applyPrompt": "wende die Vorschläge der Kommentare {ids} mit doc_edit an und markiere dann jeden mit doc_comment als erledigt.",
+  "lite.word.fillPrompt": "schreibe mit doc_append den Text unter der Überschrift „{name}“, ausgehend vom Rest des Dokuments und in seiner Sprache, einige Absätze, ohne die Überschrift zu wiederholen."
 }

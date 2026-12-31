@@ -108,7 +108,6 @@
   "plugin.mail.folder.junk": "Indésirables",
   "plugin.mail.folder.spam": "Spam",
   "plugin.mail.folder.messages.one": "{count} message",
-  "plugin.mail.folder.messages.many": "{count} messages",
   "plugin.mail.folder.messages.other": "{count} messages",
   "plugin.mail.folder.noMessages": "Aucun message",
   "plugin.mail.folder.none": "Aucun dossier",
@@ -126,7 +125,6 @@
   "plugin.mail.settings.subtitle": "Ajoutez, testez ou supprimez les boîtes aux lettres utilisées par cette fenêtre.",
   "plugin.mail.notify.title": "Nouveau courrier",
   "plugin.mail.notify.newMail.one": "{count} nouveau message dans {where}",
-  "plugin.mail.notify.newMail.many": "{count} nouveaux messages dans {where}",
   "plugin.mail.notify.newMail.other": "{count} nouveaux messages dans {where}",
   "plugin.mail.provider.gmail.text": "Gmail demande un mot de passe d'application, pas votre mot de passe Google habituel. Activez la validation en deux étapes dans votre compte Google, créez un mot de passe d'application et collez ses 16 lettres dans le champ mot de passe. Les comptes gérés par une école ou une entreprise ne fonctionnent que si l'administrateur autorise les mots de passe d'application.",
   "plugin.mail.provider.gmail.imapLabel": "Paramètres IMAP/SMTP de Gmail",
@@ -220,5 +218,8 @@
   "lite.mail.propose": "Proposer une réponse",
   "lite.mail.calendarPrompt": "Lis ce mail et mets dans l'agenda ce qu'il fixe, avec calendar_create ; s'il n'a pas de date, dis-le.",
   "lite.mail.replyPrompt": "Lis ce mail et prépare une réponse avec mail_reply, courte et dans sa langue ; ne l'envoie pas.",
-  "lite.mail.show": "Afficher"
+  "lite.mail.show": "Afficher",
+  "lite.mail.unsent": "Une réponse que vous n’avez pas envoyée.",
+  "plugin.mail.folder.messages.many": "{count} messages",
+  "plugin.mail.notify.newMail.many": "{count} nouveaux messages dans {where}"
 }

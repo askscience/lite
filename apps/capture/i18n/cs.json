@@ -309,5 +309,9 @@
   "lite.capture.service.url": "Adresa",
   "lite.capture.service.urlHint": "Pro vlastní server",
   "lite.capture.service.model": "Model",
-  "lite.capture.service.voice": "Hlas"
+  "lite.capture.service.voice": "Hlas",
+  "lite.capture.onlyWindow": "Nahrává se jen toto okno. Zbytek nebude vidět.",
+  "lite.capture.onlyRegion": "Nahrává se jen tato část. Zbytek nebude vidět.",
+  "lite.capture.fine": "V pořádku",
+  "lite.capture.whole": "Celá obrazovka"
 }

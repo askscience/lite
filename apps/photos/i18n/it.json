@@ -258,12 +258,12 @@
   "plugin.photos.date.date": "{weekday} {day} {month}",
   "plugin.photos.action.import": "Importa",
   "plugin.photos.action.play": "Riproduci",
-  "plugin.photos.ok": "OK",
-  "plugin.photos.cancel": "Annulla",
   "plugin.photos.importFolder": "Importate",
   "plugin.photos.toast.imported.one": "Importata {count} foto",
   "plugin.photos.toast.imported.other": "Importate {count} foto",
   "plugin.photos.toast.savedCopy": "Salvato {path}",
+  "plugin.photos.ok": "OK",
+  "plugin.photos.cancel": "Annulla",
   "plugin.photos.widget.yearsAgo.one": "L'anno scorso",
   "plugin.photos.widget.yearsAgo.other": "{n} anni fa",
   "lite.background.set": "Imposta come sfondo",
@@ -271,5 +271,8 @@
   "lite.photos.filters": "Filtri",
   "lite.photos.look.vivid": "Vivace",
   "lite.photos.look.soft": "Morbido",
-  "lite.photos.look.dramatic": "Drammatico"
+  "lite.photos.look.dramatic": "Drammatico",
+  "lite.photos.doubt.same": "Quasi uguale a quella prima.",
+  "lite.photos.doubt.blurred": "Sfocata.",
+  "lite.photos.doubt.dark": "Molto scura."
 }

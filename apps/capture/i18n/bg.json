@@ -309,5 +309,9 @@
   "lite.capture.service.url": "Адрес",
   "lite.capture.service.urlHint": "За ваш собствен сървър",
   "lite.capture.service.model": "Модел",
-  "lite.capture.service.voice": "Глас"
+  "lite.capture.service.voice": "Глас",
+  "lite.capture.onlyWindow": "Записва се само този прозорец. Останалото няма да се вижда.",
+  "lite.capture.onlyRegion": "Записва се само тази част. Останалото няма да се вижда.",
+  "lite.capture.fine": "Добре",
+  "lite.capture.whole": "Целият екран"
 }

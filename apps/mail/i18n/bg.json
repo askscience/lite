@@ -218,5 +218,6 @@
   "lite.mail.propose": "Предложи отговор",
   "lite.mail.calendarPrompt": "Прочети това писмо и с calendar_create впиши в календара уговореното в него; ако няма дата, кажи го.",
   "lite.mail.replyPrompt": "Прочети това писмо и с mail_reply подготви кратък отговор на неговия език; не го изпращай.",
-  "lite.mail.show": "Показване"
+  "lite.mail.show": "Показване",
+  "lite.mail.unsent": "Отговор, който не сте изпратили."
 }

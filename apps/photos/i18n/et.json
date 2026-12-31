@@ -258,12 +258,12 @@
   "plugin.photos.date.date": "{weekday} {day} {month}",
   "plugin.photos.action.import": "Impordi",
   "plugin.photos.action.play": "Esita",
-  "plugin.photos.ok": "OK",
-  "plugin.photos.cancel": "Loobu",
   "plugin.photos.importFolder": "Imporditud",
   "plugin.photos.toast.imported.one": "Imporditi {count} foto",
   "plugin.photos.toast.imported.other": "Imporditi {count} fotot",
   "plugin.photos.toast.savedCopy": "Salvestatud: {path}",
+  "plugin.photos.ok": "OK",
+  "plugin.photos.cancel": "Loobu",
   "plugin.photos.widget.yearsAgo.one": "Eelmisel aastal",
   "plugin.photos.widget.yearsAgo.other": "{n} aastat tagasi",
   "lite.background.set": "Määra taustaks",
@@ -271,5 +271,8 @@
   "lite.photos.filters": "Filtrid",
   "lite.photos.look.vivid": "Erk",
   "lite.photos.look.soft": "Pehme",
-  "lite.photos.look.dramatic": "Dramaatiline"
+  "lite.photos.look.dramatic": "Dramaatiline",
+  "lite.photos.doubt.same": "Peaaegu sama mis eelmine.",
+  "lite.photos.doubt.blurred": "Udune.",
+  "lite.photos.doubt.dark": "Väga tume."
 }

@@ -81,6 +81,8 @@
   "plugin.impress.meta.description": "Esitluste koostaja: esitlused salvestatakse slaididena ja eksporditakse avatud .odp-failidena",
   "plugin.impress.meta.summary": "Impress: OpenDocument (.odp) slaidiesitluste loomine, muutmine ja esitlemine",
   "plugin.impress.meta.category": "Kontor",
+  "plugin.impress.toolbar.inspector": "Slaidi seaded",
+  "plugin.impress.inspector.title": "Slaid",
   "plugin.impress.toast.tooManyObjects": "Sellel slaidil on liiga palju objekte",
   "plugin.impress.toast.pictureFailed": "Pilti ei saanud lisada",
   "plugin.impress.insert.generated": "Tehisintellekti pildid",
@@ -151,8 +153,6 @@
   "plugin.impress.color.light": "Valge",
   "plugin.impress.color.dark": "Tume",
   "plugin.impress.color.none": "Puudub",
-  "plugin.impress.toolbar.inspector": "Slaidi seaded",
-  "plugin.impress.inspector.title": "Slaid",
   "plugin.impress.widget.recent.name": "Viimased esitlused",
   "plugin.impress.widget.recent.description": "Sinu uusimad esitlused koos kaanega: puuduta ühte, et see avada, või alusta uut",
   "plugin.impress.widget.label": "Esitlused",
@@ -162,5 +162,6 @@
   "lite.impress.rehearsal": "Proov",
   "lite.impress.about": "umbes {count} min",
   "lite.impress.fromHere": "Sellest slaidist",
-  "lite.impress.again": "Alusta uuesti"
+  "lite.impress.again": "Alusta uuesti",
+  "lite.impress.fillPrompt": "Täida selle esitluse (deck_id: {id}) slaid {number} slide_editiga: pealkiri ja mõni punkt teiste slaidide põhjal ja nende keeles. Jäta teised slaidid nii, nagu need on."
 }

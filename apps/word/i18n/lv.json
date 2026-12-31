@@ -16,14 +16,12 @@
   "plugin.word.toolbar.fontHint": "Fonts: attiecas uz atlasi vai kursora rindkopu",
   "plugin.word.status.saving": "Saglabā…",
   "plugin.word.status.unsaved": "Nesaglabātas izmaiņas",
-  "plugin.word.status.saved.zero": "Saglabāts {time} · {count} vārdu",
   "plugin.word.status.saved.one": "Saglabāts {time} · {count} vārds",
   "plugin.word.status.saved.other": "Saglabāts {time} · {count} vārdi",
   "plugin.word.state.saving": "Saglabā",
   "plugin.word.state.unsaved": "Nesaglabāts",
   "plugin.word.state.saved": "Saglabāts {time}",
   "plugin.word.hero.edited": "Rediģēts {time}",
-  "plugin.word.hero.words.zero": "{count} vārdu",
   "plugin.word.hero.words.one": "{count} vārds",
   "plugin.word.hero.words.other": "{count} vārdi",
   "plugin.word.editor.placeholder": "Rakstiet kaut ko…",
@@ -209,7 +207,6 @@
   "plugin.word.toolbar.find": "Atrast un aizstāt (Ctrl+F)",
   "plugin.word.toolbar.footnote": "Vēre (Ctrl+Alt+F)",
   "plugin.word.toolbar.newFromTemplate": "Jauns dokuments no veidnes",
-  "plugin.word.find.replaced.zero": "Aizstājumi: {count}",
   "plugin.word.find.replaced.one": "Aizstājumi: {count}",
   "plugin.word.find.replaced.other": "Aizstājumi: {count}",
   "plugin.word.new.blank": "Tukšs",
@@ -257,5 +254,9 @@
   "lite.word.apply": "Lietot",
   "lite.word.text": "Teksts",
   "lite.word.proposePrompt": "izlasi to un ar doc_comment ierosini līdz trim uzlabojumiem, katru pie precīzās vietas un ar jauno formulējumu; tekstā neko nemaini.",
-  "lite.word.applyPrompt": "ar doc_edit īsteno komentāru {ids} ierosinājumus, tad ar doc_comment atzīmē katru kā atrisinātu."
+  "lite.word.applyPrompt": "ar doc_edit īsteno komentāru {ids} ierosinājumus, tad ar doc_comment atzīmē katru kā atrisinātu.",
+  "lite.word.fillPrompt": "uzraksti ar doc_append tekstu zem virsraksta “{name}”, balstoties uz pārējo dokumentu un tā valodā, dažas rindkopas, neatkārtojot virsrakstu.",
+  "plugin.word.status.saved.zero": "Saglabāts {time} · {count} vārdu",
+  "plugin.word.hero.words.zero": "{count} vārdu",
+  "plugin.word.find.replaced.zero": "Aizstājumi: {count}"
 }

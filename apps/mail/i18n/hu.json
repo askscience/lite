@@ -218,5 +218,6 @@
   "lite.mail.propose": "Válasz javaslata",
   "lite.mail.calendarPrompt": "Olvasd el ezt a levelet, és a calendar_create eszközzel írd be a naptárba, amit rögzít; ha nincs benne dátum, mondd meg.",
   "lite.mail.replyPrompt": "Olvasd el ezt a levelet, és a mail_reply eszközzel készíts rá rövid választ a saját nyelvén; ne küldd el.",
-  "lite.mail.show": "Megjelenítés"
+  "lite.mail.show": "Megjelenítés",
+  "lite.mail.unsent": "Egy válasz, amelyet nem küldött el."
 }

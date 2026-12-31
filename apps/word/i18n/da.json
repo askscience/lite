@@ -254,5 +254,6 @@
   "lite.word.apply": "Anvend",
   "lite.word.text": "Tekst",
   "lite.word.proposePrompt": "læs det og foreslå op til tre forbedringer med doc_comment, hver ved det nøjagtige sted og med den nye ordlyd; ændr intet i teksten.",
-  "lite.word.applyPrompt": "anvend forslagene i kommentarerne {ids} med doc_edit, og markér derefter hver som løst med doc_comment."
+  "lite.word.applyPrompt": "anvend forslagene i kommentarerne {ids} med doc_edit, og markér derefter hver som løst med doc_comment.",
+  "lite.word.fillPrompt": "skriv med doc_append teksten under overskriften “{name}”, ud fra hvad resten af dokumentet siger og på dets sprog, nogle få afsnit, uden at gentage overskriften."
 }

@@ -254,5 +254,6 @@
   "lite.word.apply": "Toepassen",
   "lite.word.text": "Tekst",
   "lite.word.proposePrompt": "lees het en stel met doc_comment tot drie verbeteringen voor, elk bij de exacte passage en met de nieuwe tekst; verander niets in de tekst.",
-  "lite.word.applyPrompt": "pas de voorstellen van de opmerkingen {ids} toe met doc_edit en markeer daarna elke als opgelost met doc_comment."
+  "lite.word.applyPrompt": "pas de voorstellen van de opmerkingen {ids} toe met doc_edit en markeer daarna elke als opgelost met doc_comment.",
+  "lite.word.fillPrompt": "schrijf met doc_append de tekst onder de kop “{name}”, op basis van de rest van het document en in dezelfde taal, een paar alinea’s, zonder de kop te herhalen."
 }

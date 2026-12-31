@@ -108,8 +108,6 @@
   "plugin.mail.folder.junk": "Небажані",
   "plugin.mail.folder.spam": "Спам",
   "plugin.mail.folder.messages.one": "{count} лист",
-  "plugin.mail.folder.messages.few": "{count} листи",
-  "plugin.mail.folder.messages.many": "{count} листів",
   "plugin.mail.folder.messages.other": "{count} листа",
   "plugin.mail.folder.noMessages": "Немає листів",
   "plugin.mail.folder.none": "Немає тек",
@@ -127,8 +125,6 @@
   "plugin.mail.settings.subtitle": "Додавайте, перевіряйте або видаляйте поштові скриньки, якими користується це вікно.",
   "plugin.mail.notify.title": "Нова пошта",
   "plugin.mail.notify.newMail.one": "{count} новий лист у {where}",
-  "plugin.mail.notify.newMail.few": "{count} нові листи у {where}",
-  "plugin.mail.notify.newMail.many": "{count} нових листів у {where}",
   "plugin.mail.notify.newMail.other": "{count} нового листа у {where}",
   "plugin.mail.provider.gmail.text": "Gmail потребує пароль застосунку, а не звичайний пароль Google. Увімкніть двоетапну перевірку в акаунті Google, створіть пароль застосунку та вставте його 16 літер у поле пароля. Акаунти, якими керує школа чи компанія, працюють, лише якщо адміністратор дозволяє паролі застосунків.",
   "plugin.mail.provider.gmail.imapLabel": "Налаштування Gmail IMAP/SMTP",
@@ -222,5 +218,10 @@
   "lite.mail.propose": "Запропонувати відповідь",
   "lite.mail.calendarPrompt": "Прочитай цей лист і через calendar_create внеси до календаря те, про що в ньому домовляються; якщо дати немає, скажи про це.",
   "lite.mail.replyPrompt": "Прочитай цей лист і через mail_reply підготуй коротку відповідь його мовою; не надсилай її.",
-  "lite.mail.show": "Показати"
+  "lite.mail.show": "Показати",
+  "lite.mail.unsent": "Відповідь, яку ви не надіслали.",
+  "plugin.mail.folder.messages.few": "{count} листи",
+  "plugin.mail.folder.messages.many": "{count} листів",
+  "plugin.mail.notify.newMail.few": "{count} нові листи у {where}",
+  "plugin.mail.notify.newMail.many": "{count} нових листів у {where}"
 }

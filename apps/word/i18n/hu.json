@@ -254,5 +254,6 @@
   "lite.word.apply": "Alkalmaz",
   "lite.word.text": "Szöveg",
   "lite.word.proposePrompt": "olvasd el, és javasolj legfeljebb három javítást a doc_comment eszközzel, mindegyiket a pontos résznél és az új megfogalmazással; a szövegen ne változtass.",
-  "lite.word.applyPrompt": "alkalmazd a(z) {ids} megjegyzések javaslatait a doc_edit eszközzel, majd jelöld mindegyiket megoldottnak a doc_comment eszközzel."
+  "lite.word.applyPrompt": "alkalmazd a(z) {ids} megjegyzések javaslatait a doc_edit eszközzel, majd jelöld mindegyiket megoldottnak a doc_comment eszközzel.",
+  "lite.word.fillPrompt": "írd meg a doc_append segítségével a „{name}” cím alatti szöveget a dokumentum többi része alapján, annak nyelvén, néhány bekezdésben, a cím megismétlése nélkül."
 }

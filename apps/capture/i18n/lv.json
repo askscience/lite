@@ -309,5 +309,9 @@
   "lite.capture.service.url": "Adrese",
   "lite.capture.service.urlHint": "Savam serverim",
   "lite.capture.service.model": "Modelis",
-  "lite.capture.service.voice": "Balss"
+  "lite.capture.service.voice": "Balss",
+  "lite.capture.onlyWindow": "Tiek ierakstīts tikai šis logs. Pārējais nebūs redzams.",
+  "lite.capture.onlyRegion": "Tiek ierakstīta tikai šī daļa. Pārējais nebūs redzams.",
+  "lite.capture.fine": "Labi",
+  "lite.capture.whole": "Viss ekrāns"
 }

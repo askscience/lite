@@ -258,12 +258,12 @@
   "plugin.photos.date.date": "{weekday} {day} {month}",
   "plugin.photos.action.import": "Импортировать",
   "plugin.photos.action.play": "Воспроизвести",
-  "plugin.photos.ok": "OK",
-  "plugin.photos.cancel": "Отмена",
   "plugin.photos.importFolder": "Импортированные",
   "plugin.photos.toast.imported.one": "Импортировано фото: {count}",
   "plugin.photos.toast.imported.other": "Импортировано фото: {count}",
   "plugin.photos.toast.savedCopy": "Сохранено: {path}",
+  "plugin.photos.ok": "OK",
+  "plugin.photos.cancel": "Отмена",
   "plugin.photos.widget.yearsAgo.one": "В прошлом году",
   "plugin.photos.widget.yearsAgo.other": "{n} г. назад",
   "lite.background.set": "Сделать фоном",
@@ -271,5 +271,8 @@
   "lite.photos.filters": "Фильтры",
   "lite.photos.look.vivid": "Яркий",
   "lite.photos.look.soft": "Мягкий",
-  "lite.photos.look.dramatic": "Драматичный"
+  "lite.photos.look.dramatic": "Драматичный",
+  "lite.photos.doubt.same": "Почти такая же, как предыдущая.",
+  "lite.photos.doubt.blurred": "Не в фокусе.",
+  "lite.photos.doubt.dark": "Очень тёмная."
 }

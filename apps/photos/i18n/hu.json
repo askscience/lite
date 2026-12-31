@@ -258,12 +258,12 @@
   "plugin.photos.date.date": "{month} {day}., {weekday}",
   "plugin.photos.action.import": "Importálás",
   "plugin.photos.action.play": "Lejátszás",
-  "plugin.photos.ok": "OK",
-  "plugin.photos.cancel": "Mégse",
   "plugin.photos.importFolder": "Importált",
   "plugin.photos.toast.imported.one": "{count} fotó importálva",
   "plugin.photos.toast.imported.other": "{count} fotó importálva",
   "plugin.photos.toast.savedCopy": "Mentve: {path}",
+  "plugin.photos.ok": "OK",
+  "plugin.photos.cancel": "Mégse",
   "plugin.photos.widget.yearsAgo.one": "Tavaly",
   "plugin.photos.widget.yearsAgo.other": "{n} éve",
   "lite.background.set": "Beállítás háttérként",
@@ -271,5 +271,8 @@
   "lite.photos.filters": "Szűrők",
   "lite.photos.look.vivid": "Élénk",
   "lite.photos.look.soft": "Lágy",
-  "lite.photos.look.dramatic": "Drámai"
+  "lite.photos.look.dramatic": "Drámai",
+  "lite.photos.doubt.same": "Majdnem ugyanaz, mint az előző.",
+  "lite.photos.doubt.blurred": "Életlen.",
+  "lite.photos.doubt.dark": "Nagyon sötét."
 }

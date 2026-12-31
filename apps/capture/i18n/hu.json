@@ -309,5 +309,9 @@
   "lite.capture.service.url": "Cím",
   "lite.capture.service.urlHint": "Saját kiszolgálóhoz",
   "lite.capture.service.model": "Modell",
-  "lite.capture.service.voice": "Beszéd"
+  "lite.capture.service.voice": "Beszéd",
+  "lite.capture.onlyWindow": "Csak ez az ablak kerül a felvételre. A többi nem látszik.",
+  "lite.capture.onlyRegion": "Csak ez a rész kerül a felvételre. A többi nem látszik.",
+  "lite.capture.fine": "Rendben",
+  "lite.capture.whole": "Teljes képernyő"
 }

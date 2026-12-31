@@ -1,6 +1,24 @@
 {
   "releases": [
     {
+      "version": "0.1.3",
+      "date": "2026-12-31",
+      "changes": {
+        "en": [
+          "The day is new: up to eight widgets say what is going on, with nothing above them. Full of color is certain; dark, with its dots strewn about, waits for your decision.",
+          "Questions in the mail that have no answer and answers you never sent show by themselves, and so do the hours that are free. All of it is found on the computer: nothing is sent.",
+          "A click brings a widget near, with all there is to know and to do. The underlined words work on the small one too.",
+          "The thread is half hidden with the hour on it, and rises when the pointer goes there."
+        ],
+        "it": [
+          "La giornata è nuova: fino a otto riquadri dicono cosa succede, senza niente sopra. Pieno di colore è deciso; scuro, con i puntini sparsi, aspetta una tua decisione.",
+          "Le domande nella posta senza risposta e le risposte mai inviate compaiono da sole, e così le ore libere. Tutto si trova sul computer: non viene inviato niente.",
+          "Un clic avvicina un riquadro, con tutto quello che c'è da sapere e da fare. Le parole sottolineate funzionano anche in quello piccolo.",
+          "Il filo sta mezzo nascosto con l'ora sopra, e sale quando il puntatore ci va."
+        ]
+      }
+    },
+    {
       "version": "0.1.2",
       "date": "2026-12-31",
       "changes": {

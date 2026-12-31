@@ -309,5 +309,9 @@
   "lite.capture.service.url": "Adresă",
   "lite.capture.service.urlHint": "Pentru un server propriu",
   "lite.capture.service.model": "Model",
-  "lite.capture.service.voice": "Voce"
+  "lite.capture.service.voice": "Voce",
+  "lite.capture.onlyWindow": "Se înregistrează doar această fereastră. Restul nu se va vedea.",
+  "lite.capture.onlyRegion": "Se înregistrează doar această parte. Restul nu se va vedea.",
+  "lite.capture.fine": "Este bine",
+  "lite.capture.whole": "Tot ecranul"
 }

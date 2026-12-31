@@ -218,5 +218,6 @@
   "lite.mail.propose": "Antwoord voorstellen",
   "lite.mail.calendarPrompt": "Lees deze mail en zet met calendar_create in de agenda wat erin wordt afgesproken; zeg het als er geen datum in staat.",
   "lite.mail.replyPrompt": "Lees deze mail en bereid met mail_reply een kort antwoord voor in dezelfde taal; verstuur het niet.",
-  "lite.mail.show": "Tonen"
+  "lite.mail.show": "Tonen",
+  "lite.mail.unsent": "Een antwoord dat je niet hebt verzonden."
 }

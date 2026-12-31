@@ -309,5 +309,9 @@
   "lite.capture.service.url": "Indirizz",
   "lite.capture.service.urlHint": "Għal server tiegħek",
   "lite.capture.service.model": "Mudell",
-  "lite.capture.service.voice": "Vuċi"
+  "lite.capture.service.voice": "Vuċi",
+  "lite.capture.onlyWindow": "Qed tiġi rrekordjata din it-tieqa biss. Il-bqija ma jidhirx.",
+  "lite.capture.onlyRegion": "Qed tiġi rrekordjata din il-parti biss. Il-bqija ma jidhirx.",
+  "lite.capture.fine": "Tajjeb",
+  "lite.capture.whole": "L-iskrin kollu"
 }

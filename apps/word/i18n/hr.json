@@ -17,14 +17,12 @@
   "plugin.word.status.saving": "Spremanje…",
   "plugin.word.status.unsaved": "Nespremljene promjene",
   "plugin.word.status.saved.one": "Spremljeno {time} · {count} riječ",
-  "plugin.word.status.saved.few": "Spremljeno {time} · {count} riječi",
   "plugin.word.status.saved.other": "Spremljeno {time} · {count} riječi",
   "plugin.word.state.saving": "Spremanje",
   "plugin.word.state.unsaved": "Nespremljeno",
   "plugin.word.state.saved": "Spremljeno {time}",
   "plugin.word.hero.edited": "Uređeno {time}",
   "plugin.word.hero.words.one": "{count} riječ",
-  "plugin.word.hero.words.few": "{count} riječi",
   "plugin.word.hero.words.other": "{count} riječi",
   "plugin.word.editor.placeholder": "Napišite nešto…",
   "plugin.word.menu.empty": "Još nema dokumenata",
@@ -210,7 +208,6 @@
   "plugin.word.toolbar.footnote": "Fusnota (Ctrl+Alt+F)",
   "plugin.word.toolbar.newFromTemplate": "Novi dokument iz predloška",
   "plugin.word.find.replaced.one": "Zamjene: {count}",
-  "plugin.word.find.replaced.few": "Zamjene: {count}",
   "plugin.word.find.replaced.other": "Zamjene: {count}",
   "plugin.word.new.blank": "Prazno",
   "plugin.word.new.letter": "Pismo",
@@ -257,5 +254,9 @@
   "lite.word.apply": "Primijeni",
   "lite.word.text": "Tekst",
   "lite.word.proposePrompt": "pročitaj ga i s doc_comment predloži do tri poboljšanja, svako uz točan odlomak i s novim tekstom; u tekstu ništa ne mijenjaj.",
-  "lite.word.applyPrompt": "primijeni prijedloge iz komentara {ids} s doc_edit, zatim svaki označi kao riješen s doc_comment."
+  "lite.word.applyPrompt": "primijeni prijedloge iz komentara {ids} s doc_edit, zatim svaki označi kao riješen s doc_comment.",
+  "lite.word.fillPrompt": "napiši pomoću doc_append tekst ispod naslova „{name}”, prema onome što kaže ostatak dokumenta i na njegovu jeziku, nekoliko odlomaka, bez ponavljanja naslova.",
+  "plugin.word.status.saved.few": "Spremljeno {time} · {count} riječi",
+  "plugin.word.hero.words.few": "{count} riječi",
+  "plugin.word.find.replaced.few": "Zamjene: {count}"
 }

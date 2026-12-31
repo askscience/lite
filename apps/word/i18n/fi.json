@@ -254,5 +254,6 @@
   "lite.word.apply": "Käytä",
   "lite.word.text": "Teksti",
   "lite.word.proposePrompt": "lue se ja ehdota doc_commentilla enintään kolmea parannusta, kukin tarkassa kohdassa ja uuden sanamuodon kanssa; älä muuta tekstiä.",
-  "lite.word.applyPrompt": "toteuta kommenttien {ids} ehdotukset doc_editillä ja merkitse sitten jokainen ratkaistuksi doc_commentilla."
+  "lite.word.applyPrompt": "toteuta kommenttien {ids} ehdotukset doc_editillä ja merkitse sitten jokainen ratkaistuksi doc_commentilla.",
+  "lite.word.fillPrompt": "kirjoita doc_appendilla teksti otsikon ”{name}” alle muun asiakirjan pohjalta ja sen kielellä, muutama kappale, toistamatta otsikkoa."
 }

@@ -108,8 +108,6 @@
   "plugin.mail.folder.junk": "Nevyžádaná pošta",
   "plugin.mail.folder.spam": "Spam",
   "plugin.mail.folder.messages.one": "{count} zpráva",
-  "plugin.mail.folder.messages.few": "{count} zprávy",
-  "plugin.mail.folder.messages.many": "{count} zprávy",
   "plugin.mail.folder.messages.other": "{count} zpráv",
   "plugin.mail.folder.noMessages": "Žádné zprávy",
   "plugin.mail.folder.none": "Žádné složky",
@@ -127,8 +125,6 @@
   "plugin.mail.settings.subtitle": "Přidejte, otestujte nebo odeberte schránky, které toto okno používá.",
   "plugin.mail.notify.title": "Nová pošta",
   "plugin.mail.notify.newMail.one": "{count} nová zpráva v {where}",
-  "plugin.mail.notify.newMail.few": "{count} nové zprávy v {where}",
-  "plugin.mail.notify.newMail.many": "{count} nové zprávy v {where}",
   "plugin.mail.notify.newMail.other": "{count} nových zpráv v {where}",
   "plugin.mail.provider.gmail.text": "Gmail vyžaduje heslo aplikace, ne vaše běžné heslo Google. Zapněte v účtu Google dvoufázové ověření, vytvořte heslo aplikace a vložte jeho 16 písmen do pole hesla. Účty spravované školou nebo firmou fungují, jen pokud správce hesla aplikací povoluje.",
   "plugin.mail.provider.gmail.imapLabel": "Nastavení Gmail IMAP/SMTP",
@@ -222,5 +218,10 @@
   "lite.mail.propose": "Navrhnout odpověď",
   "lite.mail.calendarPrompt": "Přečti tento e-mail a pomocí calendar_create zapiš do kalendáře, co se v něm domlouvá; pokud nemá datum, řekni to.",
   "lite.mail.replyPrompt": "Přečti tento e-mail a pomocí mail_reply připrav krátkou odpověď v jeho jazyce; neposílej ji.",
-  "lite.mail.show": "Zobrazit"
+  "lite.mail.show": "Zobrazit",
+  "lite.mail.unsent": "Odpověď, kterou jste neodeslali.",
+  "plugin.mail.folder.messages.few": "{count} zprávy",
+  "plugin.mail.folder.messages.many": "{count} zprávy",
+  "plugin.mail.notify.newMail.few": "{count} nové zprávy v {where}",
+  "plugin.mail.notify.newMail.many": "{count} nové zprávy v {where}"
 }

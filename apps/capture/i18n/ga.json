@@ -309,5 +309,9 @@
   "lite.capture.service.url": "Seoladh",
   "lite.capture.service.urlHint": "Do fhreastalaí de do chuid féin",
   "lite.capture.service.model": "Múnla",
-  "lite.capture.service.voice": "Guth"
+  "lite.capture.service.voice": "Guth",
+  "lite.capture.onlyWindow": "Ní thaifeadtar ach an fhuinneog seo. Ní bheidh an chuid eile le feiceáil.",
+  "lite.capture.onlyRegion": "Ní thaifeadtar ach an chuid seo. Ní bheidh an chuid eile le feiceáil.",
+  "lite.capture.fine": "Ceart go leor",
+  "lite.capture.whole": "An scáileán iomlán"
 }

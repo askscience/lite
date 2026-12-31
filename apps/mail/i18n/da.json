@@ -218,5 +218,6 @@
   "lite.mail.propose": "Foreslå et svar",
   "lite.mail.calendarPrompt": "Læs denne mail, og læg det, den aftaler, i kalenderen med calendar_create; sig til, hvis den ikke har en dato.",
   "lite.mail.replyPrompt": "Læs denne mail, og forbered et kort svar på dens sprog med mail_reply; send det ikke.",
-  "lite.mail.show": "Vis"
+  "lite.mail.show": "Vis",
+  "lite.mail.unsent": "Et svar, du ikke har sendt."
 }

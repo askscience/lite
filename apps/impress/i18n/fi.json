@@ -81,6 +81,8 @@
   "plugin.impress.meta.description": "Esitysten rakentaja: esitykset tallennetaan dioina ja viedään avoimina .odp-tiedostoina",
   "plugin.impress.meta.summary": "Impress: rakenna, muokkaa ja esitä OpenDocument (.odp) -dioja",
   "plugin.impress.meta.category": "Toimisto",
+  "plugin.impress.toolbar.inspector": "Dian asetukset",
+  "plugin.impress.inspector.title": "Dia",
   "plugin.impress.toast.tooManyObjects": "Tässä diassa on liikaa objekteja",
   "plugin.impress.toast.pictureFailed": "Kuvaa ei voitu lisätä",
   "plugin.impress.insert.generated": "Tekoälykuvat",
@@ -151,8 +153,6 @@
   "plugin.impress.color.light": "Valkoinen",
   "plugin.impress.color.dark": "Tumma",
   "plugin.impress.color.none": "Ei mitään",
-  "plugin.impress.toolbar.inspector": "Dian asetukset",
-  "plugin.impress.inspector.title": "Dia",
   "plugin.impress.widget.recent.name": "Viimeisimmät esitykset",
   "plugin.impress.widget.recent.description": "Uusimmat esityksesi kansikuvineen: avaa napauttamalla tai aloita uusi",
   "plugin.impress.widget.label": "Esitykset",
@@ -162,5 +162,6 @@
   "lite.impress.rehearsal": "Harjoitus",
   "lite.impress.about": "noin {count} min",
   "lite.impress.fromHere": "Tästä diasta",
-  "lite.impress.again": "Aloita alusta"
+  "lite.impress.again": "Aloita alusta",
+  "lite.impress.fillPrompt": "Täytä tämän esityksen (deck_id: {id}) dia {number} slide_editillä: otsikko ja muutama kohta muiden diojen sisällön pohjalta ja niiden kielellä. Jätä muut diat ennalleen."
 }

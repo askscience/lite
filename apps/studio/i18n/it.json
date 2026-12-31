@@ -80,7 +80,6 @@
   "plugin.studio.editor.savePattern": "Salva pattern",
   "plugin.studio.editor.savePatternHint": "Salva la clip nella libreria dei pattern",
   "plugin.studio.editor.steps.one": "{count} step",
-  "plugin.studio.editor.steps.many": "{count} step",
   "plugin.studio.editor.steps.other": "{count} step",
   "plugin.studio.editor.voiceHint": "{name}: clicca per modificare",
   "plugin.studio.empty.noPatterns": "Ancora nessun pattern salvato. Salvalo dalla barra dell'Editor.",
@@ -453,7 +452,6 @@
   "lite.studio.song.put": "Aggiungi al progetto",
   "lite.studio.song.ask": "{name} fa pagare questo brano. Vuoi chiederlo?",
   "lite.studio.song.made": "Brano IA di {name}",
-  "lite.studio.dj.page": "DJ",
   "lite.studio.hint.audio": "Gira le manopole per volume, inizio e dissolvenze · trascina i bordi della clip nell'arranger per accorciarla",
   "lite.studio.undo": "Annulla",
   "lite.studio.redo": "Ripeti",
@@ -463,6 +461,7 @@
   "lite.studio.noLine": "Questa manopola non può avere una linea su questa traccia",
   "lite.studio.lines": "Mostra o nascondi le linee",
   "lite.studio.cut": "Strumento di taglio",
+  "lite.studio.dj.page": "DJ",
   "lite.studio.dj.filter": "Filtro",
   "lite.studio.dj.echo": "Eco",
   "lite.studio.dj.reverb": "Riverbero",
@@ -489,6 +488,9 @@
   "plugin.browser.pageMenu.paste": "Incolla",
   "plugin.browser.pageMenu.selectAll": "Seleziona tutto",
   "lite.studio.rec.record": "Registra",
+  "lite.studio.ending.say": "La canzone finisce di colpo. Questo finale sfuma.",
+  "lite.studio.ending.listen": "Ascolta",
+  "lite.studio.ending.another": "Un altro",
   "lite.studio.rec.countIn": "Una battuta prima di iniziare",
   "lite.studio.rec.off": "Non registrare",
   "lite.studio.rec.keyboard": "Tastiera",
@@ -556,5 +558,6 @@
   "lite.studio.maker.vary": "Una variazione di questo suono",
   "lite.studio.maker.compare": "Confronta due versioni",
   "lite.studio.maker.tidy": "Metti in ordine i moduli",
-  "lite.studio.maker.patch": "Trascina da una porta a un'altra, o in un posto vuoto per un nuovo modulo · doppio clic: aggiungi · Canc: togli"
+  "lite.studio.maker.patch": "Trascina da una porta a un'altra, o in un posto vuoto per un nuovo modulo · doppio clic: aggiungi · Canc: togli",
+  "plugin.studio.editor.steps.many": "{count} step"
 }

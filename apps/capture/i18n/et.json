@@ -309,5 +309,9 @@
   "lite.capture.service.url": "Aadress",
   "lite.capture.service.urlHint": "Sinu enda serveri jaoks",
   "lite.capture.service.model": "Mudel",
-  "lite.capture.service.voice": "Hääl"
+  "lite.capture.service.voice": "Hääl",
+  "lite.capture.onlyWindow": "Salvestatakse ainult see aken. Muu ei paista.",
+  "lite.capture.onlyRegion": "Salvestatakse ainult see osa. Muu ei paista.",
+  "lite.capture.fine": "Hästi",
+  "lite.capture.whole": "Kogu ekraan"
 }

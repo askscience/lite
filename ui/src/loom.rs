@@ -722,12 +722,18 @@ fn around(r: R, tools: &[(usize, (f32, f32))], room: R, g: f32) -> Vec<(usize, R
     } else if fits {
         column(right - wide)
     } else {
-        // Two by two at the foot.
-        let n = tools.len().div_ceil(2);
+        // In columns from the right, each as high as there is room for.
+        let (mut x, mut y, mut of) = (right, room.1 + g, 0.0f32);
         tools
             .iter()
-            .enumerate()
-            .map(|(n_, (i, s))| (*i, ((right - (1 + n_ % 2) as f32 * (wide + g) + g).max(room.0 + g), (low - (n - n_ / 2) as f32 * (high + g) + g).max(room.1 + g), s.0, s.1)))
+            .map(|(i, s)| {
+                if y > room.1 + g && y + s.1 > low {
+                    (x, y, of) = (x - of - g, room.1 + g, 0.0);
+                }
+                let at = ((x - s.0).max(room.0 + g), y, s.0, s.1);
+                (y, of) = (y + s.1 + g, of.max(s.0));
+                (*i, at)
+            })
             .collect()
     }
 }
@@ -1779,6 +1785,19 @@ mod tests {
 
     fn apart(a: R, b: R) -> bool {
         a.0 + a.2 <= b.0 + 0.5 || b.0 + b.2 <= a.0 + 0.5 || a.1 + a.3 <= b.1 + 0.5 || b.1 + b.3 <= a.1 + 0.5
+    }
+
+    #[test]
+    fn many_tools_never_cover_each_other() {
+        let tools: Vec<(usize, (f32, f32))> = [(160.0, 300.0), (160.0, 105.0), (230.0, 110.0), (160.0, 100.0), (160.0, 110.0)].into_iter().enumerate().collect();
+        let v = around((40.0, 0.0, 900.0, 560.0), &tools, (0.0, 0.0, 1024.0, 580.0), 8.0);
+        assert_eq!(v.len(), 5);
+        for (n, (_, a)) in v.iter().enumerate() {
+            assert!(a.0 >= 0.0 && a.1 >= 0.0 && a.0 + a.2 <= 1024.0 && a.1 + a.3 <= 580.0, "{a:?}");
+            for (_, b) in &v[..n] {
+                assert!(a.0 >= b.0 + b.2 || b.0 >= a.0 + a.2 || a.1 >= b.1 + b.3 || b.1 >= a.1 + a.3, "{a:?} {b:?}");
+            }
+        }
     }
 
     #[test]

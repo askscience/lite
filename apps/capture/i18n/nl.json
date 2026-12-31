@@ -309,5 +309,9 @@
   "lite.capture.service.url": "Adres",
   "lite.capture.service.urlHint": "Voor een eigen server",
   "lite.capture.service.model": "Model",
-  "lite.capture.service.voice": "Stem"
+  "lite.capture.service.voice": "Stem",
+  "lite.capture.onlyWindow": "Alleen dit venster wordt opgenomen. De rest is niet te zien.",
+  "lite.capture.onlyRegion": "Alleen dit deel wordt opgenomen. De rest is niet te zien.",
+  "lite.capture.fine": "Goed",
+  "lite.capture.whole": "Hele scherm"
 }

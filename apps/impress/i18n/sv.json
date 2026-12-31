@@ -81,6 +81,8 @@
   "plugin.impress.meta.description": "Presentationsbyggare: bildspel sparas som bilder och exporteras som öppna .odp-filer",
   "plugin.impress.meta.summary": "Impress: bygg, redigera och presentera bildspel i OpenDocument (.odp)",
   "plugin.impress.meta.category": "Kontor",
+  "plugin.impress.toolbar.inspector": "Bildinställningar",
+  "plugin.impress.inspector.title": "Bild",
   "plugin.impress.toast.tooManyObjects": "Den här bilden har för många objekt",
   "plugin.impress.toast.pictureFailed": "Det gick inte att lägga till bilden",
   "plugin.impress.insert.generated": "AI-bilder",
@@ -151,8 +153,6 @@
   "plugin.impress.color.light": "Vit",
   "plugin.impress.color.dark": "Mörk",
   "plugin.impress.color.none": "Ingen",
-  "plugin.impress.toolbar.inspector": "Bildinställningar",
-  "plugin.impress.inspector.title": "Bild",
   "plugin.impress.widget.recent.name": "Senaste presentationer",
   "plugin.impress.widget.recent.description": "Dina senaste presentationer med omslag: tryck på en för att öppna den eller börja på en ny",
   "plugin.impress.widget.label": "Presentationer",
@@ -162,5 +162,6 @@
   "lite.impress.rehearsal": "Repetition",
   "lite.impress.about": "cirka {count} min",
   "lite.impress.fromHere": "Från den här bilden",
-  "lite.impress.again": "Börja om"
+  "lite.impress.again": "Börja om",
+  "lite.impress.fillPrompt": "Fyll bild {number} i den här presentationen (deck_id: {id}) med slide_edit: en rubrik och några punkter, utifrån vad de andra bilderna säger och på deras språk. Lämna de andra bilderna som de är."
 }

@@ -309,5 +309,9 @@
   "lite.capture.service.url": "Adresa",
   "lite.capture.service.urlHint": "Za vlastiti poslužitelj",
   "lite.capture.service.model": "Model",
-  "lite.capture.service.voice": "Glas"
+  "lite.capture.service.voice": "Glas",
+  "lite.capture.onlyWindow": "Snima se samo ovaj prozor. Ostalo se neće vidjeti.",
+  "lite.capture.onlyRegion": "Snima se samo ovaj dio. Ostalo se neće vidjeti.",
+  "lite.capture.fine": "U redu",
+  "lite.capture.whole": "Cijeli zaslon"
 }

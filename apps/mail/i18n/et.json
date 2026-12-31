@@ -218,5 +218,6 @@
   "lite.mail.propose": "Paku vastus",
   "lite.mail.calendarPrompt": "Loe see kiri läbi ja lisa kokkulepitu calendar_create abil kalendrisse; kui kuupäeva pole, ütle seda.",
   "lite.mail.replyPrompt": "Loe see kiri läbi ja koosta mail_reply abil lühike vastus selle keeles; ära saada seda.",
-  "lite.mail.show": "Näita"
+  "lite.mail.show": "Näita",
+  "lite.mail.unsent": "Vastus, mida sa pole saatnud."
 }

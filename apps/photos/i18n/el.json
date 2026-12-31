@@ -258,12 +258,12 @@
   "plugin.photos.date.date": "{weekday} {day} {month}",
   "plugin.photos.action.import": "Εισαγωγή",
   "plugin.photos.action.play": "Αναπαραγωγή",
-  "plugin.photos.ok": "OK",
-  "plugin.photos.cancel": "Άκυρο",
   "plugin.photos.importFolder": "Εισαγόμενα",
   "plugin.photos.toast.imported.one": "Εισήχθη {count} φωτογραφία",
   "plugin.photos.toast.imported.other": "Εισήχθησαν {count} φωτογραφίες",
   "plugin.photos.toast.savedCopy": "Αποθηκεύτηκε: {path}",
+  "plugin.photos.ok": "OK",
+  "plugin.photos.cancel": "Άκυρο",
   "plugin.photos.widget.yearsAgo.one": "Πέρυσι",
   "plugin.photos.widget.yearsAgo.other": "Πριν από {n} χρόνια",
   "lite.background.set": "Ορισμός ως φόντο",
@@ -271,5 +271,8 @@
   "lite.photos.filters": "Φίλτρα",
   "lite.photos.look.vivid": "Ζωηρό",
   "lite.photos.look.soft": "Απαλό",
-  "lite.photos.look.dramatic": "Δραματικό"
+  "lite.photos.look.dramatic": "Δραματικό",
+  "lite.photos.doubt.same": "Σχεδόν ίδια με την προηγούμενη.",
+  "lite.photos.doubt.blurred": "Θολή.",
+  "lite.photos.doubt.dark": "Πολύ σκοτεινή."
 }

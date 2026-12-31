@@ -258,12 +258,12 @@
   "plugin.photos.date.date": "{weekday} {day} {month}",
   "plugin.photos.action.import": "Importuoti",
   "plugin.photos.action.play": "Leisti",
-  "plugin.photos.ok": "Gerai",
-  "plugin.photos.cancel": "Atšaukti",
   "plugin.photos.importFolder": "Importuota",
   "plugin.photos.toast.imported.one": "Importuota {count} nuotrauka",
   "plugin.photos.toast.imported.other": "Importuota nuotraukų: {count}",
   "plugin.photos.toast.savedCopy": "Išsaugota: {path}",
+  "plugin.photos.ok": "Gerai",
+  "plugin.photos.cancel": "Atšaukti",
   "plugin.photos.widget.yearsAgo.one": "Pernai",
   "plugin.photos.widget.yearsAgo.other": "Prieš {n} m.",
   "lite.background.set": "Nustatyti kaip foną",
@@ -271,5 +271,8 @@
   "lite.photos.filters": "Filtrai",
   "lite.photos.look.vivid": "Ryškus",
   "lite.photos.look.soft": "Švelnus",
-  "lite.photos.look.dramatic": "Dramatiškas"
+  "lite.photos.look.dramatic": "Dramatiškas",
+  "lite.photos.doubt.same": "Beveik tokia pati kaip ankstesnė.",
+  "lite.photos.doubt.blurred": "Neryški.",
+  "lite.photos.doubt.dark": "Labai tamsi."
 }

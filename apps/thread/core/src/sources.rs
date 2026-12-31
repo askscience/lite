@@ -32,6 +32,33 @@ pub struct Film {
     pub long: i64,
 }
 
+/// Something of the mail that waits for the user: a question nobody answered, or an answer
+/// that was written and not sent.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Waiting {
+    pub id: String,
+    pub who: String,
+    pub subject: String,
+    /// The question, or how what was written begins.
+    pub says: String,
+    pub at: i64,
+    pub draft: bool,
+    pub open: Open,
+}
+
+/// Who only ever writes by machine.
+const MACHINES: [&str; 14] = ["noreply", "no-reply", "donotreply", "do-not-reply", "notification", "newsletter", "news", "mailer", "marketing", "billing", "alerts", "updates", "support", "info"];
+
+/// The last question of a message in its writer's own words.
+fn question(body: &str) -> Option<String> {
+    let own: Vec<&str> = body.lines().map(str::trim).take_while(|l| *l != "--").filter(|l| !l.starts_with('>')).collect();
+    let own = own.join(" ");
+    let end = own.rfind('?')?;
+    let from = own[..end].rfind(['.', '!', '?', ':', ';']).map_or(0, |i| i + 1);
+    let q = own[from..=end].split_whitespace().collect::<Vec<_>>().join(" ");
+    (8..=160).contains(&q.chars().count()).then_some(q).filter(|q| !q.contains("://"))
+}
+
 /// Which moments are wanted.
 #[derive(Clone, Copy)]
 enum Ask<'a> {
@@ -145,6 +172,38 @@ impl Sources {
     }
 
     // What only the first screen asks for.
+
+    /// What of the mail waits for the user, the newest first: answers not sent, then questions.
+    pub fn waiting(&self, now: i64) -> Vec<Waiting> {
+        let Some(db) = self.db("mail") else { return Vec::new() };
+        let name = |json: &str, addr: String| {
+            let v: serde_json::Value = serde_json::from_str(json).unwrap_or_default();
+            let v = v.get(0).unwrap_or(&v);
+            let found = [&v["name"], &v["address"]].into_iter().filter_map(|n| n.as_str()).find(|n| !n.is_empty()).map(str::to_string);
+            found.unwrap_or(addr)
+        };
+        let since = |days: i64| Value::text(utc(now - days * 86_400));
+        let drafts = db.query("SELECT id, account_id, to_json, subject, body_text, reply_folder, reply_uid, updated_at FROM mail_drafts WHERE updated_at >= ?1 ORDER BY updated_at DESC LIMIT 5", &[since(14)]).unwrap_or_default();
+        let mut v: Vec<Waiting> = drafts.iter().filter_map(|r| {
+            let (account, folder, uid) = (text(&r[1]), text(&r[5]), text(&r[6]));
+            // Without the words that are only quoted.
+            let says = text(&r[4]).lines().map(str::trim).find(|l| !l.is_empty() && !l.starts_with('>')).unwrap_or("").chars().take(160).collect::<String>();
+            let open = if uid.is_empty() { Open::App { app: "lite-mail".into(), message: "show".into() } } else { lite("mail", format!("{account} {folder} {uid}")) };
+            (!says.is_empty()).then(|| Waiting { id: format!("draft:{}", text(&r[0])), who: name(&text(&r[2]), String::new()), subject: text(&r[3]), says, at: time(&r[7]), draft: true, open })
+        }).collect();
+        let asks = "SELECT account_id, uid, from_addr, from_json, subject, substr(body_text, 1, 3000), sent_at FROM mail_messages m WHERE folder = 'INBOX' AND answered = 0 AND length(body_text) < 3000 AND body_text LIKE '%?%' \
+            AND replace(substr(sent_at,1,19),'T',' ') >= ?1 AND NOT EXISTS (SELECT 1 FROM mail_messages s WHERE s.in_reply_to != '' AND s.in_reply_to = lower(m.message_id)) \
+            AND NOT EXISTS (SELECT 1 FROM mail_drafts d WHERE d.account_id = m.account_id AND d.reply_uid = m.uid AND d.reply_folder = m.folder) ORDER BY sent_at DESC LIMIT 40";
+        v.extend(db.query(asks, &[since(4)]).unwrap_or_default().iter().filter_map(|r| {
+            let (account, uid, addr) = (text(&r[0]), text(&r[1]), text(&r[2]));
+            let own = addr.rsplit('<').next().unwrap_or("").split('@').next().unwrap_or("").to_lowercase();
+            if MACHINES.iter().any(|m| own.contains(m)) {
+                return None;
+            }
+            Some(Waiting { id: format!("mail:{account}:INBOX:{uid}"), who: name(&text(&r[3]), addr), subject: text(&r[4]), says: question(&text(&r[5]))?, at: time(&r[6]), draft: false, open: lite("mail", format!("{account} INBOX {uid}")) })
+        }));
+        v
+    }
 
     /// The film left half way last, when that was in these two weeks.
     pub fn film(&self, now: i64) -> Option<Film> {
@@ -425,7 +484,7 @@ mod tests {
             "INSERT INTO calendar_events(id,user_id,title,date,start_time,end_time) VALUES('e1','u','Dentist','2026-12-30','09:30','10:00')",
             "INSERT INTO calendar_events(id,user_id,title,date,start_time,end_time,rrule) VALUES('e2','u','Swimming','2026-12-01','15:00','16:30','FREQ=WEEKLY')",
         ]);
-        make("contacts", &[("1", include_str!("../../../contacts/core/migrations/001_init.sql"))], &["INSERT INTO contacts_contacts(id,user_id,uid,display_name,birthday) VALUES('c1','u','c1','Ada','1980-12-31')"]);
+        make("contacts", &[("1", include_str!("../../../contacts/core/migrations/001_init.sql"))], &["INSERT INTO contacts_contacts(id,user_id,uid,display_name,birthday,updated_at) VALUES('c1','u','c1','Ada','1980-12-31','2026-12-01 10:00:00')"]);
         make("photos", &[("1", include_str!("../../../photos/core/migrations/001_init.sql"))], &["INSERT INTO photos_items(user_id,path,name,taken_ts) VALUES('u','/p/Site/a.jpg','a.jpg',1)"]);
         make("mail", &[("1", include_str!("../../../mail/core/migrations/001_init.sql")), ("2", include_str!("../../../mail/core/migrations/002_cache.sql"))], &[
             "INSERT INTO mail_messages(id,user_id,account_id,folder,uid,subject,from_addr,from_json,sent_at) VALUES('x','u','a1','INBOX','7','Flight','air@example.org','[{\"name\":\"Air\"}]','2026-12-29T06:00:00Z')",
@@ -501,5 +560,30 @@ mod tests {
     fn no_apps_no_trouble() {
         let s = Sources { data: PathBuf::from("/nonexistent") };
         assert!(s.between(None, 0, i64::MAX / 8, 10).is_empty());
+    }
+
+    #[test]
+    fn the_question_of_a_message() {
+        assert_eq!(question("Hi!\nIt is ready. Is Saturday at ten\nfine for you?\nAnn\n> Did you call?"), Some("Is Saturday at ten fine for you?".into()));
+        assert_eq!(question("All good, see you."), None);
+        assert_eq!(question("See https://a.example/?q=1&b?"), None);
+    }
+
+    #[test]
+    fn what_waits_in_the_mail() {
+        let dir = Home(std::env::temp_dir().join(format!("lite-thread-waits-{}", std::process::id())));
+        let _ = std::fs::remove_dir_all(&dir.0);
+        let db = Db::open_file(&dir.0.join("mail/mail.db")).unwrap();
+        db.migrate(&[("1", include_str!("../../../mail/core/migrations/001_init.sql")), ("2", include_str!("../../../mail/core/migrations/002_cache.sql")), ("3", include_str!("../../../mail/core/migrations/003_threads_flags_drafts_fts.sql"))]).unwrap();
+        let now = stamp("2026-12-30T12:00:00Z").unwrap();
+        let put = |uid: &str, from: &str, body: &str, answered: i64| db.execute("INSERT INTO mail_messages(id,user_id,account_id,folder,uid,message_id,subject,from_addr,body_text,sent_at,answered) VALUES(?1,'u','a','INBOX',?1,'<'||?1||'>','S',?2,?3,'2026-12-30T06:00:00Z',?4)", &[Value::text(uid), Value::text(from), Value::text(body), Value::Int(answered)]).unwrap();
+        put("1", "ann@example.org", "Is Saturday at ten fine?", 0);
+        put("2", "noreply@example.org", "Did you like your order?", 0);
+        put("3", "bob@example.org", "Shall we go there?", 1);
+        put("4", "cleo@example.org", "Did you read the plan?", 0);
+        db.execute("INSERT INTO mail_drafts(id,user_id,account_id,body_text,reply_folder,reply_uid,updated_at) VALUES('d','u','a','Yes, I did','INBOX','4','2026-12-30 10:00:00')", &[]).unwrap();
+        let v = Sources { data: dir.0.clone() }.waiting(now);
+        assert_eq!(v.iter().map(|w| w.id.as_str()).collect::<Vec<_>>(), ["draft:d", "mail:a:INBOX:1"]);
+        assert_eq!((v[1].who.as_str(), v[1].says.as_str()), ("ann@example.org", "Is Saturday at ten fine?"));
     }
 }

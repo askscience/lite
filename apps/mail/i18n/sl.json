@@ -108,8 +108,6 @@
   "plugin.mail.folder.junk": "Neželeno",
   "plugin.mail.folder.spam": "Vsiljena pošta",
   "plugin.mail.folder.messages.one": "{count} sporočilo",
-  "plugin.mail.folder.messages.two": "{count} sporočili",
-  "plugin.mail.folder.messages.few": "{count} sporočila",
   "plugin.mail.folder.messages.other": "{count} sporočil",
   "plugin.mail.folder.noMessages": "Ni sporočil",
   "plugin.mail.folder.none": "Ni map",
@@ -127,8 +125,6 @@
   "plugin.mail.settings.subtitle": "Dodajte, preizkusite ali odstranite poštne predale, ki jih uporablja to okno.",
   "plugin.mail.notify.title": "Nova pošta",
   "plugin.mail.notify.newMail.one": "{count} novo sporočilo v {where}",
-  "plugin.mail.notify.newMail.two": "{count} novi sporočili v {where}",
-  "plugin.mail.notify.newMail.few": "{count} nova sporočila v {where}",
   "plugin.mail.notify.newMail.other": "{count} novih sporočil v {where}",
   "plugin.mail.provider.gmail.text": "Gmail potrebuje geslo za aplikacije, ne običajnega gesla Google. V računu Google vklopite preverjanje v dveh korakih, ustvarite geslo za aplikacije in prilepite njegovih 16 črk v polje za geslo. Računi, ki jih upravlja šola ali podjetje, delujejo le, če skrbnik dovoli gesla za aplikacije.",
   "plugin.mail.provider.gmail.imapLabel": "Nastavitve Gmail IMAP/SMTP",
@@ -222,5 +218,10 @@
   "lite.mail.propose": "Predlagaj odgovor",
   "lite.mail.calendarPrompt": "Preberi to sporočilo in s calendar_create vpiši v koledar, kar določa; če nima datuma, to povej.",
   "lite.mail.replyPrompt": "Preberi to sporočilo in z mail_reply pripravi kratek odgovor v njegovem jeziku; ne pošlji ga.",
-  "lite.mail.show": "Pokaži"
+  "lite.mail.show": "Pokaži",
+  "lite.mail.unsent": "Odgovor, ki ga niste poslali.",
+  "plugin.mail.folder.messages.two": "{count} sporočili",
+  "plugin.mail.folder.messages.few": "{count} sporočila",
+  "plugin.mail.notify.newMail.two": "{count} novi sporočili v {where}",
+  "plugin.mail.notify.newMail.few": "{count} nova sporočila v {where}"
 }

@@ -108,7 +108,6 @@
   "plugin.mail.folder.junk": "Neželjena pošta",
   "plugin.mail.folder.spam": "Spam",
   "plugin.mail.folder.messages.one": "{count} poruka",
-  "plugin.mail.folder.messages.few": "{count} poruke",
   "plugin.mail.folder.messages.other": "{count} poruka",
   "plugin.mail.folder.noMessages": "Nema poruka",
   "plugin.mail.folder.none": "Nema mapa",
@@ -126,7 +125,6 @@
   "plugin.mail.settings.subtitle": "Dodajte, testirajte ili uklonite sandučiće koje ovaj prozor koristi.",
   "plugin.mail.notify.title": "Nova pošta",
   "plugin.mail.notify.newMail.one": "{count} nova poruka u {where}",
-  "plugin.mail.notify.newMail.few": "{count} nove poruke u {where}",
   "plugin.mail.notify.newMail.other": "{count} novih poruka u {where}",
   "plugin.mail.provider.gmail.text": "Gmail traži zaporku aplikacije, a ne vašu uobičajenu Google zaporku. Uključite potvrdu u dva koraka na Google računu, izradite zaporku aplikacije i zalijepite njezinih 16 slova u polje zaporke. Računi kojima upravlja škola ili tvrtka rade samo ako administrator dopušta zaporke aplikacija.",
   "plugin.mail.provider.gmail.imapLabel": "Gmail IMAP/SMTP postavke",
@@ -220,5 +218,8 @@
   "lite.mail.propose": "Predloži odgovor",
   "lite.mail.calendarPrompt": "Pročitaj ovu poruku i s calendar_create upiši u kalendar ono što dogovara; ako nema datuma, reci to.",
   "lite.mail.replyPrompt": "Pročitaj ovu poruku i s mail_reply pripremi kratak odgovor na njezinu jeziku; nemoj ga poslati.",
-  "lite.mail.show": "Prikaži"
+  "lite.mail.show": "Prikaži",
+  "lite.mail.unsent": "Odgovor koji niste poslali.",
+  "plugin.mail.folder.messages.few": "{count} poruke",
+  "plugin.mail.notify.newMail.few": "{count} nove poruke u {where}"
 }

@@ -309,5 +309,9 @@
   "lite.capture.service.url": "Διεύθυνση",
   "lite.capture.service.urlHint": "Για δικό σας διακομιστή",
   "lite.capture.service.model": "Μοντέλο",
-  "lite.capture.service.voice": "Φωνή"
+  "lite.capture.service.voice": "Φωνή",
+  "lite.capture.onlyWindow": "Εγγράφεται μόνο αυτό το παράθυρο. Τα υπόλοιπα δεν θα φαίνονται.",
+  "lite.capture.onlyRegion": "Εγγράφεται μόνο αυτό το μέρος. Τα υπόλοιπα δεν θα φαίνονται.",
+  "lite.capture.fine": "Εντάξει",
+  "lite.capture.whole": "Όλη η οθόνη"
 }

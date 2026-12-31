@@ -107,7 +107,6 @@
   "plugin.mail.folder.archive": "Arhīvs",
   "plugin.mail.folder.junk": "Nevēlamās",
   "plugin.mail.folder.spam": "Mēstules",
-  "plugin.mail.folder.messages.zero": "{count} vēstuļu",
   "plugin.mail.folder.messages.one": "{count} vēstule",
   "plugin.mail.folder.messages.other": "{count} vēstules",
   "plugin.mail.folder.noMessages": "Nav vēstuļu",
@@ -125,7 +124,6 @@
   "plugin.mail.settings.kicker": "Konti",
   "plugin.mail.settings.subtitle": "Pievienojiet, pārbaudiet vai noņemiet pastkastes, ko izmanto šis logs.",
   "plugin.mail.notify.title": "Jauns pasts",
-  "plugin.mail.notify.newMail.zero": "{count} jaunu vēstuļu: {where}",
   "plugin.mail.notify.newMail.one": "{count} jauna vēstule: {where}",
   "plugin.mail.notify.newMail.other": "{count} jaunas vēstules: {where}",
   "plugin.mail.provider.gmail.text": "Gmail prasa lietotnes paroli, nevis parasto Google paroli. Ieslēdz divpakāpju verifikāciju savā Google kontā, izveido lietotnes paroli un ielīmē tās 16 burtus paroles laukā. Skolas vai uzņēmuma pārvaldīti konti darbojas tikai tad, ja administrators atļauj lietotņu paroles.",
@@ -220,5 +218,8 @@
   "lite.mail.propose": "Ierosini atbildi",
   "lite.mail.calendarPrompt": "Izlasi šo vēstuli un ar calendar_create ieraksti kalendārā to, kas tajā norunāts; ja datuma nav, pasaki to.",
   "lite.mail.replyPrompt": "Izlasi šo vēstuli un ar mail_reply sagatavo īsu atbildi tās valodā; nesūti to.",
-  "lite.mail.show": "Rādīt"
+  "lite.mail.show": "Rādīt",
+  "lite.mail.unsent": "Atbilde, kuru neesat nosūtījis.",
+  "plugin.mail.folder.messages.zero": "{count} vēstuļu",
+  "plugin.mail.notify.newMail.zero": "{count} jaunu vēstuļu: {where}"
 }

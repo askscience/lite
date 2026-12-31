@@ -309,5 +309,9 @@
   "lite.capture.service.url": "Osoite",
   "lite.capture.service.urlHint": "Omalle palvelimelle",
   "lite.capture.service.model": "Malli",
-  "lite.capture.service.voice": "Ääni"
+  "lite.capture.service.voice": "Ääni",
+  "lite.capture.onlyWindow": "Vain tämä ikkuna tallennetaan. Muu ei näy.",
+  "lite.capture.onlyRegion": "Vain tämä osa tallennetaan. Muu ei näy.",
+  "lite.capture.fine": "Selvä",
+  "lite.capture.whole": "Koko näyttö"
 }

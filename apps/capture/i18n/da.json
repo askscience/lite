@@ -309,5 +309,9 @@
   "lite.capture.service.url": "Adresse",
   "lite.capture.service.urlHint": "Til din egen server",
   "lite.capture.service.model": "Model",
-  "lite.capture.service.voice": "Stemme"
+  "lite.capture.service.voice": "Stemme",
+  "lite.capture.onlyWindow": "Kun dette vindue optages. Resten ses ikke.",
+  "lite.capture.onlyRegion": "Kun denne del optages. Resten ses ikke.",
+  "lite.capture.fine": "I orden",
+  "lite.capture.whole": "Hele skærmen"
 }

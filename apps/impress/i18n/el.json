@@ -81,6 +81,8 @@
   "plugin.impress.meta.description": "Δημιουργός παρουσιάσεων: οι παρουσιάσεις αποθηκεύονται ως διαφάνειες και εξάγονται ως ανοιχτά αρχεία .odp",
   "plugin.impress.meta.summary": "Impress: δημιουργία, επεξεργασία και προβολή παρουσιάσεων OpenDocument (.odp)",
   "plugin.impress.meta.category": "Γραφείο",
+  "plugin.impress.toolbar.inspector": "Ρυθμίσεις διαφάνειας",
+  "plugin.impress.inspector.title": "Διαφάνεια",
   "plugin.impress.toast.tooManyObjects": "Αυτή η διαφάνεια έχει πάρα πολλά αντικείμενα",
   "plugin.impress.toast.pictureFailed": "Δεν ήταν δυνατή η προσθήκη της εικόνας",
   "plugin.impress.insert.generated": "Εικόνες ΤΝ",
@@ -151,8 +153,6 @@
   "plugin.impress.color.light": "Λευκό",
   "plugin.impress.color.dark": "Σκούρο",
   "plugin.impress.color.none": "Κανένα",
-  "plugin.impress.toolbar.inspector": "Ρυθμίσεις διαφάνειας",
-  "plugin.impress.inspector.title": "Διαφάνεια",
   "plugin.impress.widget.recent.name": "Πρόσφατες παρουσιάσεις",
   "plugin.impress.widget.recent.description": "Οι πιο πρόσφατες παρουσιάσεις σας με τα εξώφυλλά τους: πατήστε μία για να την ανοίξετε ή ξεκινήστε νέα",
   "plugin.impress.widget.label": "Παρουσιάσεις",
@@ -162,5 +162,6 @@
   "lite.impress.rehearsal": "Πρόβα",
   "lite.impress.about": "περίπου {count} λεπτά",
   "lite.impress.fromHere": "Από αυτή τη διαφάνεια",
-  "lite.impress.again": "Από την αρχή"
+  "lite.impress.again": "Από την αρχή",
+  "lite.impress.fillPrompt": "Συμπλήρωσε τη διαφάνεια {number} αυτής της παρουσίασης (deck_id: {id}) με το slide_edit: έναν τίτλο και λίγα σημεία, με βάση όσα λένε οι άλλες και στη γλώσσα τους. Άφησε τις άλλες διαφάνειες όπως είναι."
 }

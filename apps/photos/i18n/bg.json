@@ -258,12 +258,12 @@
   "plugin.photos.date.date": "{weekday} {day} {month}",
   "plugin.photos.action.import": "Импортирай",
   "plugin.photos.action.play": "Пусни",
-  "plugin.photos.ok": "OK",
-  "plugin.photos.cancel": "Отказ",
   "plugin.photos.importFolder": "Импортирани",
   "plugin.photos.toast.imported.one": "Импортирана е {count} снимка",
   "plugin.photos.toast.imported.other": "Импортирани са {count} снимки",
   "plugin.photos.toast.savedCopy": "Запазено: {path}",
+  "plugin.photos.ok": "OK",
+  "plugin.photos.cancel": "Отказ",
   "plugin.photos.widget.yearsAgo.one": "Миналата година",
   "plugin.photos.widget.yearsAgo.other": "Преди {n} години",
   "lite.background.set": "Задаване като фон",
@@ -271,5 +271,8 @@
   "lite.photos.filters": "Филтри",
   "lite.photos.look.vivid": "Наситено",
   "lite.photos.look.soft": "Меко",
-  "lite.photos.look.dramatic": "Драматично"
+  "lite.photos.look.dramatic": "Драматично",
+  "lite.photos.doubt.same": "Почти същата като предишната.",
+  "lite.photos.doubt.blurred": "Не е на фокус.",
+  "lite.photos.doubt.dark": "Много тъмна."
 }

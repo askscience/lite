@@ -258,12 +258,12 @@
   "plugin.photos.date.date": "{weekday} {day} {month}",
   "plugin.photos.action.import": "Importa",
   "plugin.photos.action.play": "Doqq",
-  "plugin.photos.ok": "OK",
-  "plugin.photos.cancel": "Ikkanċella",
   "plugin.photos.importFolder": "Importati",
   "plugin.photos.toast.imported.one": "Ġie importat {count} ritratt",
   "plugin.photos.toast.imported.other": "Ġew importati {count} ritratti",
   "plugin.photos.toast.savedCopy": "Issejvjat: {path}",
+  "plugin.photos.ok": "OK",
+  "plugin.photos.cancel": "Ikkanċella",
   "plugin.photos.widget.yearsAgo.one": "Is-sena l-oħra",
   "plugin.photos.widget.yearsAgo.other": "{n} snin ilu",
   "lite.background.set": "Issettja bħala sfond",
@@ -271,5 +271,8 @@
   "lite.photos.filters": "Filtri",
   "lite.photos.look.vivid": "Ħaj",
   "lite.photos.look.soft": "Artab",
-  "lite.photos.look.dramatic": "Drammatiku"
+  "lite.photos.look.dramatic": "Drammatiku",
+  "lite.photos.doubt.same": "Kważi l-istess bħal ta’ qabilha.",
+  "lite.photos.doubt.blurred": "Mhux ċara.",
+  "lite.photos.doubt.dark": "Skura ħafna."
 }

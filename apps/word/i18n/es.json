@@ -17,14 +17,12 @@
   "plugin.word.status.saving": "Guardando…",
   "plugin.word.status.unsaved": "Cambios sin guardar",
   "plugin.word.status.saved.one": "Guardado {time} · {count} palabra",
-  "plugin.word.status.saved.many": "Guardado {time} · {count} palabras",
   "plugin.word.status.saved.other": "Guardado {time} · {count} palabras",
   "plugin.word.state.saving": "Guardando",
   "plugin.word.state.unsaved": "Sin guardar",
   "plugin.word.state.saved": "Guardado {time}",
   "plugin.word.hero.edited": "Editado {time}",
   "plugin.word.hero.words.one": "{count} palabra",
-  "plugin.word.hero.words.many": "{count} palabras",
   "plugin.word.hero.words.other": "{count} palabras",
   "plugin.word.editor.placeholder": "Escribe algo…",
   "plugin.word.menu.empty": "Aún no hay documentos",
@@ -210,7 +208,6 @@
   "plugin.word.toolbar.footnote": "Nota al pie (Ctrl+Alt+F)",
   "plugin.word.toolbar.newFromTemplate": "Nuevo documento desde una plantilla",
   "plugin.word.find.replaced.one": "Reemplazos: {count}",
-  "plugin.word.find.replaced.many": "Reemplazos: {count}",
   "plugin.word.find.replaced.other": "Reemplazos: {count}",
   "plugin.word.new.blank": "En blanco",
   "plugin.word.new.letter": "Carta",
@@ -257,5 +254,9 @@
   "lite.word.apply": "Aplicar",
   "lite.word.text": "Texto",
   "lite.word.proposePrompt": "léelo y propón hasta tres mejoras con doc_comment, cada una sobre el pasaje exacto y con la nueva redacción; no cambies nada del texto.",
-  "lite.word.applyPrompt": "aplica las propuestas de los comentarios {ids} con doc_edit y luego marca cada uno como resuelto con doc_comment."
+  "lite.word.applyPrompt": "aplica las propuestas de los comentarios {ids} con doc_edit y luego marca cada uno como resuelto con doc_comment.",
+  "lite.word.fillPrompt": "escribe con doc_append el texto bajo el título «{name}», a partir de lo que dice el resto del documento y en su idioma, unos pocos párrafos, sin repetir el título.",
+  "plugin.word.status.saved.many": "Guardado {time} · {count} palabras",
+  "plugin.word.hero.words.many": "{count} palabras",
+  "plugin.word.find.replaced.many": "Reemplazos: {count}"
 }

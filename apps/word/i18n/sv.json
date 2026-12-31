@@ -254,5 +254,6 @@
   "lite.word.apply": "Använd",
   "lite.word.text": "Text",
   "lite.word.proposePrompt": "läs det och föreslå upp till tre förbättringar med doc_comment, var och en på det exakta stället och med den nya formuleringen; ändra inget i texten.",
-  "lite.word.applyPrompt": "tillämpa förslagen i kommentarerna {ids} med doc_edit och markera sedan var och en som löst med doc_comment."
+  "lite.word.applyPrompt": "tillämpa förslagen i kommentarerna {ids} med doc_edit och markera sedan var och en som löst med doc_comment.",
+  "lite.word.fillPrompt": "skriv med doc_append texten under rubriken ”{name}”, utifrån vad resten av dokumentet säger och på dess språk, några stycken, utan att upprepa rubriken."
 }

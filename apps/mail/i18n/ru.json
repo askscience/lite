@@ -108,8 +108,6 @@
   "plugin.mail.folder.junk": "Нежелательные",
   "plugin.mail.folder.spam": "Спам",
   "plugin.mail.folder.messages.one": "{count} письмо",
-  "plugin.mail.folder.messages.few": "{count} письма",
-  "plugin.mail.folder.messages.many": "{count} писем",
   "plugin.mail.folder.messages.other": "{count} письма",
   "plugin.mail.folder.noMessages": "Нет писем",
   "plugin.mail.folder.none": "Нет папок",
@@ -127,8 +125,6 @@
   "plugin.mail.settings.subtitle": "Добавляйте, проверяйте или удаляйте почтовые ящики, которые использует это окно.",
   "plugin.mail.notify.title": "Новая почта",
   "plugin.mail.notify.newMail.one": "{count} новое сообщение в {where}",
-  "plugin.mail.notify.newMail.few": "{count} новых сообщения в {where}",
-  "plugin.mail.notify.newMail.many": "{count} новых сообщений в {where}",
   "plugin.mail.notify.newMail.other": "{count} новых сообщений в {where}",
   "plugin.mail.provider.gmail.text": "Gmail требует пароль приложения, а не обычный пароль Google. Включите двухэтапную аутентификацию в аккаунте Google, создайте пароль приложения и вставьте его 16 букв в поле пароля. Аккаунты, которыми управляет школа или компания, работают, только если администратор разрешает пароли приложений.",
   "plugin.mail.provider.gmail.imapLabel": "Настройки Gmail IMAP/SMTP",
@@ -222,5 +218,10 @@
   "lite.mail.propose": "Предложить ответ",
   "lite.mail.calendarPrompt": "Прочитай это письмо и через calendar_create внеси в календарь то, о чём в нём договариваются; если даты нет, скажи об этом.",
   "lite.mail.replyPrompt": "Прочитай это письмо и через mail_reply подготовь короткий ответ на его языке; не отправляй его.",
-  "lite.mail.show": "Показать"
+  "lite.mail.show": "Показать",
+  "lite.mail.unsent": "Ответ, который вы не отправили.",
+  "plugin.mail.folder.messages.few": "{count} письма",
+  "plugin.mail.folder.messages.many": "{count} писем",
+  "plugin.mail.notify.newMail.few": "{count} новых сообщения в {where}",
+  "plugin.mail.notify.newMail.many": "{count} новых сообщений в {where}"
 }

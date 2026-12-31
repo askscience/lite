@@ -309,5 +309,9 @@
   "lite.capture.service.url": "Adress",
   "lite.capture.service.urlHint": "För en egen server",
   "lite.capture.service.model": "Modell",
-  "lite.capture.service.voice": "Röst"
+  "lite.capture.service.voice": "Röst",
+  "lite.capture.onlyWindow": "Bara det här fönstret spelas in. Resten syns inte.",
+  "lite.capture.onlyRegion": "Bara den här delen spelas in. Resten syns inte.",
+  "lite.capture.fine": "Bra",
+  "lite.capture.whole": "Hela skärmen"
 }

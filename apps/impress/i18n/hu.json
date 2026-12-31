@@ -81,6 +81,8 @@
   "plugin.impress.meta.description": "Bemutatókészítő: a diasorok diák formájában tárolódnak, és nyílt .odp fájlként exportálhatók",
   "plugin.impress.meta.summary": "Impress: OpenDocument (.odp) diasorok készítése, szerkesztése és előadása",
   "plugin.impress.meta.category": "Iroda",
+  "plugin.impress.toolbar.inspector": "Dia beállításai",
+  "plugin.impress.inspector.title": "Dia",
   "plugin.impress.toast.tooManyObjects": "Ezen a dián túl sok objektum van",
   "plugin.impress.toast.pictureFailed": "A kép nem adható hozzá",
   "plugin.impress.insert.generated": "MI-képek",
@@ -151,8 +153,6 @@
   "plugin.impress.color.light": "Fehér",
   "plugin.impress.color.dark": "Sötét",
   "plugin.impress.color.none": "Nincs",
-  "plugin.impress.toolbar.inspector": "Dia beállításai",
-  "plugin.impress.inspector.title": "Dia",
   "plugin.impress.widget.recent.name": "Legutóbbi bemutatók",
   "plugin.impress.widget.recent.description": "A legújabb bemutatói borítóval: koppintson egyre a megnyitásához, vagy kezdjen újat",
   "plugin.impress.widget.label": "Bemutatók",
@@ -162,5 +162,6 @@
   "lite.impress.rehearsal": "Próba",
   "lite.impress.about": "kb. {count} perc",
   "lite.impress.fromHere": "Ettől a diától",
-  "lite.impress.again": "Újrakezdés"
+  "lite.impress.again": "Újrakezdés",
+  "lite.impress.fillPrompt": "Töltsd ki ennek a bemutatónak (deck_id: {id}) a {number}. diáját a slide_edit segítségével: egy cím és néhány pont a többi dia alapján, azok nyelvén. A többi diát hagyd változatlanul."
 }

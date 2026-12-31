@@ -108,7 +108,6 @@
   "plugin.mail.folder.junk": "Lixo eletrônico",
   "plugin.mail.folder.spam": "Spam",
   "plugin.mail.folder.messages.one": "{count} mensagem",
-  "plugin.mail.folder.messages.many": "{count} mensagens",
   "plugin.mail.folder.messages.other": "{count} mensagens",
   "plugin.mail.folder.noMessages": "Nenhuma mensagem",
   "plugin.mail.folder.none": "Nenhuma pasta",
@@ -126,7 +125,6 @@
   "plugin.mail.settings.subtitle": "Adicione, teste ou remova as caixas de correio que esta janela usa.",
   "plugin.mail.notify.title": "Novo e-mail",
   "plugin.mail.notify.newMail.one": "{count} nova mensagem em {where}",
-  "plugin.mail.notify.newMail.many": "{count} novas mensagens em {where}",
   "plugin.mail.notify.newMail.other": "{count} novas mensagens em {where}",
   "plugin.mail.provider.gmail.text": "O Gmail precisa de uma senha de app, não da sua senha normal do Google. Ative a verificação em duas etapas na sua conta Google, crie uma senha de app e cole as 16 letras no campo de senha. Contas gerenciadas por escola ou empresa só funcionam se o administrador permitir senhas de app.",
   "plugin.mail.provider.gmail.imapLabel": "Configurações de IMAP/SMTP do Gmail",
@@ -220,5 +218,8 @@
   "lite.mail.propose": "Propor uma resposta",
   "lite.mail.calendarPrompt": "Lê este e-mail e põe no calendário o que ele marca, com calendar_create; se não tiver data, diz isso.",
   "lite.mail.replyPrompt": "Lê este e-mail e prepara uma resposta com mail_reply, curta e na língua dele; não a envies.",
-  "lite.mail.show": "Mostrar"
+  "lite.mail.show": "Mostrar",
+  "lite.mail.unsent": "Uma resposta que não enviou.",
+  "plugin.mail.folder.messages.many": "{count} mensagens",
+  "plugin.mail.notify.newMail.many": "{count} novas mensagens em {where}"
 }

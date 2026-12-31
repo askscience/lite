@@ -109,7 +109,6 @@
   "plugin.mail.folder.spam": "Spam",
   "plugin.mail.folder.messages.one": "{count} messaggio",
   "plugin.mail.folder.messages.other": "{count} messaggi",
-  "plugin.mail.folder.messages.many": "{count} messaggi",
   "plugin.mail.folder.noMessages": "Nessun messaggio",
   "plugin.mail.folder.none": "Nessuna cartella",
   "plugin.mail.footer.step": "{folder} · {messages}",
@@ -127,7 +126,6 @@
   "plugin.mail.notify.title": "Nuova posta",
   "plugin.mail.notify.newMail.one": "{count} nuovo messaggio in {where}",
   "plugin.mail.notify.newMail.other": "{count} nuovi messaggi in {where}",
-  "plugin.mail.notify.newMail.many": "{count} nuovi messaggi in {where}",
   "plugin.mail.provider.gmail.text": "Gmail richiede una password per le app, non la normale password Google. Attiva la verifica in due passaggi nel tuo account Google, crea una password per le app e incolla le sue 16 lettere nel campo password. Gli account gestiti da una scuola o un'azienda funzionano solo se l'amministratore consente le password per le app.",
   "plugin.mail.provider.gmail.imapLabel": "Impostazioni IMAP/SMTP di Gmail",
   "plugin.mail.provider.gmail.appPasswordLabel": "Crea una password per app",
@@ -220,5 +218,8 @@
   "lite.mail.propose": "Proponi una risposta",
   "lite.mail.calendarPrompt": "Leggi questa mail e metti in agenda quello che fissa, con calendar_create; se non ha date, dillo.",
   "lite.mail.replyPrompt": "Leggi questa mail e prepara una risposta con mail_reply, breve e nella sua lingua; non inviarla.",
-  "lite.mail.show": "Mostra"
+  "lite.mail.show": "Mostra",
+  "lite.mail.unsent": "Una risposta che non hai inviato.",
+  "plugin.mail.folder.messages.many": "{count} messaggi",
+  "plugin.mail.notify.newMail.many": "{count} nuovi messaggi in {where}"
 }

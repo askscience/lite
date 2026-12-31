@@ -309,5 +309,9 @@
   "lite.capture.service.url": "Adresse",
   "lite.capture.service.urlHint": "Für einen eigenen Server",
   "lite.capture.service.model": "Modell",
-  "lite.capture.service.voice": "Sprache"
+  "lite.capture.service.voice": "Sprache",
+  "lite.capture.onlyWindow": "Nur dieses Fenster wird aufgenommen. Der Rest ist nicht zu sehen.",
+  "lite.capture.onlyRegion": "Nur dieser Bereich wird aufgenommen. Der Rest ist nicht zu sehen.",
+  "lite.capture.fine": "In Ordnung",
+  "lite.capture.whole": "Ganzer Bildschirm"
 }

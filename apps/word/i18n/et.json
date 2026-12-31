@@ -254,5 +254,6 @@
   "lite.word.apply": "Rakenda",
   "lite.word.text": "Tekst",
   "lite.word.proposePrompt": "loe see läbi ja paku doc_commentiga kuni kolm parandust, igaüks täpse lõigu juures ja uue sõnastusega; ära muuda tekstis midagi.",
-  "lite.word.applyPrompt": "rakenda kommentaaride {ids} ettepanekud doc_editiga ja märgi seejärel igaüks doc_commentiga lahendatuks."
+  "lite.word.applyPrompt": "rakenda kommentaaride {ids} ettepanekud doc_editiga ja märgi seejärel igaüks doc_commentiga lahendatuks.",
+  "lite.word.fillPrompt": "kirjuta doc_appendiga tekst pealkirja „{name}“ alla ülejäänud dokumendi põhjal ja selle keeles, mõni lõik, pealkirja kordamata."
 }

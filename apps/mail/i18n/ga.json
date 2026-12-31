@@ -108,9 +108,6 @@
   "plugin.mail.folder.junk": "Dramhphost",
   "plugin.mail.folder.spam": "Turscar",
   "plugin.mail.folder.messages.one": "{count} teachtaireacht",
-  "plugin.mail.folder.messages.two": "{count} theachtaireacht",
-  "plugin.mail.folder.messages.few": "{count} theachtaireacht",
-  "plugin.mail.folder.messages.many": "{count} dteachtaireacht",
   "plugin.mail.folder.messages.other": "{count} teachtaireachtaí",
   "plugin.mail.folder.noMessages": "Níl aon teachtaireacht ann",
   "plugin.mail.folder.none": "Níl aon fhillteán ann",
@@ -128,9 +125,6 @@
   "plugin.mail.settings.subtitle": "Cuir leis, tástáil nó bain na boscaí poist a úsáideann an fhuinneog seo.",
   "plugin.mail.notify.title": "Ríomhphost nua",
   "plugin.mail.notify.newMail.one": "{count} teachtaireacht nua in {where}",
-  "plugin.mail.notify.newMail.two": "{count} theachtaireacht nua in {where}",
-  "plugin.mail.notify.newMail.few": "{count} theachtaireacht nua in {where}",
-  "plugin.mail.notify.newMail.many": "{count} dteachtaireacht nua in {where}",
   "plugin.mail.notify.newMail.other": "{count} teachtaireachtaí nua in {where}",
   "plugin.mail.provider.gmail.text": "Teastaíonn pasfhocal aipe ó Gmail, ní do ghnáthphasfhocal Google. Cas air Fíorú Dhá Chéim i do chuntas Google, cruthaigh pasfhocal aipe agus greamaigh a 16 litir i réimse an phasfhocail. Ní oibríonn cuntais a bhainistíonn scoil nó comhlacht ach amháin má cheadaíonn an riarthóir pasfhocail aipe.",
   "plugin.mail.provider.gmail.imapLabel": "Socruithe IMAP/SMTP Gmail",
@@ -224,5 +218,12 @@
   "lite.mail.propose": "Mol freagra",
   "lite.mail.calendarPrompt": "Léigh an ríomhphost seo agus cuir a bhfuil socraithe ann san fhéilire le calendar_create; mura bhfuil dáta ann, abair é.",
   "lite.mail.replyPrompt": "Léigh an ríomhphost seo agus ullmhaigh freagra gearr air le mail_reply, ina theanga féin; ná seol é.",
-  "lite.mail.show": "Taispeáin"
+  "lite.mail.show": "Taispeáin",
+  "lite.mail.unsent": "Freagra nár sheol tú.",
+  "plugin.mail.folder.messages.two": "{count} theachtaireacht",
+  "plugin.mail.folder.messages.few": "{count} theachtaireacht",
+  "plugin.mail.folder.messages.many": "{count} dteachtaireacht",
+  "plugin.mail.notify.newMail.two": "{count} theachtaireacht nua in {where}",
+  "plugin.mail.notify.newMail.few": "{count} theachtaireacht nua in {where}",
+  "plugin.mail.notify.newMail.many": "{count} dteachtaireacht nua in {where}"
 }

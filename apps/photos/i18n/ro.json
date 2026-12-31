@@ -258,12 +258,12 @@
   "plugin.photos.date.date": "{weekday} {day} {month}",
   "plugin.photos.action.import": "Importă",
   "plugin.photos.action.play": "Redă",
-  "plugin.photos.ok": "OK",
-  "plugin.photos.cancel": "Anulează",
   "plugin.photos.importFolder": "Importate",
   "plugin.photos.toast.imported.one": "{count} fotografie importată",
   "plugin.photos.toast.imported.other": "{count} fotografii importate",
   "plugin.photos.toast.savedCopy": "Salvat: {path}",
+  "plugin.photos.ok": "OK",
+  "plugin.photos.cancel": "Anulează",
   "plugin.photos.widget.yearsAgo.one": "Anul trecut",
   "plugin.photos.widget.yearsAgo.other": "Acum {n} ani",
   "lite.background.set": "Setează ca fundal",
@@ -271,5 +271,8 @@
   "lite.photos.filters": "Filtre",
   "lite.photos.look.vivid": "Viu",
   "lite.photos.look.soft": "Delicat",
-  "lite.photos.look.dramatic": "Dramatic"
+  "lite.photos.look.dramatic": "Dramatic",
+  "lite.photos.doubt.same": "Aproape la fel ca precedenta.",
+  "lite.photos.doubt.blurred": "Neclară.",
+  "lite.photos.doubt.dark": "Foarte întunecată."
 }

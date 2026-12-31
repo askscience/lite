@@ -258,12 +258,12 @@
   "plugin.photos.date.date": "{weekday} {day} {month}",
   "plugin.photos.action.import": "Iompórtáil",
   "plugin.photos.action.play": "Seinn",
-  "plugin.photos.ok": "OK",
-  "plugin.photos.cancel": "Cealaigh",
   "plugin.photos.importFolder": "Iompórtáilte",
   "plugin.photos.toast.imported.one": "Iompórtáladh {count} grianghraf",
   "plugin.photos.toast.imported.other": "Iompórtáladh {count} grianghraf",
   "plugin.photos.toast.savedCopy": "Sábháilte: {path}",
+  "plugin.photos.ok": "OK",
+  "plugin.photos.cancel": "Cealaigh",
   "plugin.photos.widget.yearsAgo.one": "Anuraidh",
   "plugin.photos.widget.yearsAgo.other": "{n} bliain ó shin",
   "lite.background.set": "Socraigh mar chúlra",
@@ -271,5 +271,8 @@
   "lite.photos.filters": "Scagairí",
   "lite.photos.look.vivid": "Beoga",
   "lite.photos.look.soft": "Bog",
-  "lite.photos.look.dramatic": "Drámata"
+  "lite.photos.look.dramatic": "Drámata",
+  "lite.photos.doubt.same": "Beagnach mar an gcéanna leis an gceann roimhe.",
+  "lite.photos.doubt.blurred": "As fócas.",
+  "lite.photos.doubt.dark": "An-dorcha."
 }

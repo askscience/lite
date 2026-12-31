@@ -1,6 +1,22 @@
 {
   "releases": [
     {
+      "version": "0.1.3",
+      "date": "2026-12-31",
+      "changes": {
+        "en": [
+          "Capture, Word, Calc, Impress, Photos, Mail and Studio have the whole window, without a title. The tools come beside what you touch and go when you leave it.",
+          "What waits for a decision stands in the work, in fog: an empty chapter in Word, a missing figure in Calc, an unfinished slide, a blurred photo, an unsent answer, a song that stops short. Go near and it clears; keep it, change it or remove it, and undo within five seconds.",
+          "The assistant writes something only when you ask for it there."
+        ],
+        "it": [
+          "Cattura, Word, Calc, Impress, Foto, Posta e Studio hanno tutta la finestra, senza titolo. Gli strumenti arrivano accanto a ciò che tocchi e se ne vanno quando lo lasci.",
+          "Quello che aspetta una decisione sta dentro il lavoro, nella nebbia: un capitolo vuoto in Word, una cifra che manca in Calc, una diapositiva non finita, una foto sfocata, una risposta non inviata, una canzone che finisce di colpo. Avvicinati e si schiarisce; tienilo, cambialo o toglilo, e annulla entro cinque secondi.",
+          "L'assistente scrive qualcosa solo quando glielo chiedi lì."
+        ]
+      }
+    },
+    {
       "version": "0.1.2",
       "date": "2026-12-31",
       "changes": {

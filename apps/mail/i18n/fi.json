@@ -218,5 +218,6 @@
   "lite.mail.propose": "Ehdota vastausta",
   "lite.mail.calendarPrompt": "Lue tämä viesti ja lisää siinä sovittu kalenteriin calendar_creatella; jos siinä ei ole päivää, sano se.",
   "lite.mail.replyPrompt": "Lue tämä viesti ja valmistele siihen mail_replylla lyhyt vastaus sen kielellä; älä lähetä sitä.",
-  "lite.mail.show": "Näytä"
+  "lite.mail.show": "Näytä",
+  "lite.mail.unsent": "Vastaus, jota et ole lähettänyt."
 }

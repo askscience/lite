@@ -108,9 +108,6 @@
   "plugin.mail.folder.junk": "Junk",
   "plugin.mail.folder.spam": "Spam",
   "plugin.mail.folder.messages.one": "{count} messaġġ",
-  "plugin.mail.folder.messages.two": "{count} messaġġi",
-  "plugin.mail.folder.messages.few": "{count} messaġġi",
-  "plugin.mail.folder.messages.many": "{count}-il messaġġ",
   "plugin.mail.folder.messages.other": "{count} messaġġ",
   "plugin.mail.folder.noMessages": "Ebda messaġġ",
   "plugin.mail.folder.none": "Ebda kartella",
@@ -128,9 +125,6 @@
   "plugin.mail.settings.subtitle": "Żid, ittestja jew neħħi l-kaxxi tal-mail li tuża din it-tieqa.",
   "plugin.mail.notify.title": "Mail ġdida",
   "plugin.mail.notify.newMail.one": "{count} messaġġ ġdid fi {where}",
-  "plugin.mail.notify.newMail.two": "{count} messaġġi ġodda fi {where}",
-  "plugin.mail.notify.newMail.few": "{count} messaġġi ġodda fi {where}",
-  "plugin.mail.notify.newMail.many": "{count}-il messaġġ ġdid fi {where}",
   "plugin.mail.notify.newMail.other": "{count} messaġġ ġdid fi {where}",
   "plugin.mail.provider.gmail.text": "Gmail jeħtieġ password tal-app, mhux il-password normali ta' Google. Ixgħel il-Verifika f'Żewġ Passi fil-kont Google tiegħek, oħloq password tal-app u waħħal is-16-il ittra tagħha fil-qasam tal-password. Kontijiet immexxija minn skola jew kumpanija jaħdmu biss jekk l-amministratur iħalli passwords tal-app.",
   "plugin.mail.provider.gmail.imapLabel": "Issettjar IMAP/SMTP ta' Gmail",
@@ -224,5 +218,12 @@
   "lite.mail.propose": "Ipproponi risposta",
   "lite.mail.calendarPrompt": "Aqra din l-email u daħħal fil-kalendarju dak li tiffissa, b'calendar_create; jekk ma fihiex data, għid dan.",
   "lite.mail.replyPrompt": "Aqra din l-email u ħejji risposta qasira bil-lingwa tagħha b'mail_reply; tibgħathiex.",
-  "lite.mail.show": "Uri"
+  "lite.mail.show": "Uri",
+  "lite.mail.unsent": "Risposta li ma bgħattx.",
+  "plugin.mail.folder.messages.two": "{count} messaġġi",
+  "plugin.mail.folder.messages.few": "{count} messaġġi",
+  "plugin.mail.folder.messages.many": "{count}-il messaġġ",
+  "plugin.mail.notify.newMail.two": "{count} messaġġi ġodda fi {where}",
+  "plugin.mail.notify.newMail.few": "{count} messaġġi ġodda fi {where}",
+  "plugin.mail.notify.newMail.many": "{count}-il messaġġ ġdid fi {where}"
 }

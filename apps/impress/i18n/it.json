@@ -25,13 +25,11 @@
   "plugin.impress.status.unsaved": "Modifiche non salvate",
   "plugin.impress.status.saved.one": "Salvato {time} · {count} diapositiva",
   "plugin.impress.status.saved.other": "Salvato {time} · {count} diapositive",
-  "plugin.impress.status.saved.many": "Salvato {time} · {count} diapositive",
   "plugin.impress.state.saving": "Salvataggio",
   "plugin.impress.state.unsaved": "Non salvata",
   "plugin.impress.state.saved": "Salvata {time}",
   "plugin.impress.info.slides.one": "{count} diapositiva",
   "plugin.impress.info.slides.other": "{count} diapositive",
-  "plugin.impress.info.slides.many": "{count} diapositive",
   "plugin.impress.theme.aurora": "Aurora",
   "plugin.impress.theme.slate": "Ardesia",
   "plugin.impress.theme.ocean": "Oceano",
@@ -164,5 +162,8 @@
   "lite.impress.rehearsal": "Prova",
   "lite.impress.about": "circa {count} min",
   "lite.impress.fromHere": "Da questa diapositiva",
-  "lite.impress.again": "Ricomincia"
+  "lite.impress.again": "Ricomincia",
+  "lite.impress.fillPrompt": "Riempi la diapositiva {number} di questa presentazione (deck_id: {id}) con slide_edit: un titolo e pochi punti, a partire da ciò che dicono le altre e nella loro lingua. Lascia le altre diapositive come sono.",
+  "plugin.impress.status.saved.many": "Salvato {time} · {count} diapositive",
+  "plugin.impress.info.slides.many": "{count} diapositive"
 }

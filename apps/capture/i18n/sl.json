@@ -309,5 +309,9 @@
   "lite.capture.service.url": "Naslov",
   "lite.capture.service.urlHint": "Za lasten strežnik",
   "lite.capture.service.model": "Model",
-  "lite.capture.service.voice": "Glas"
+  "lite.capture.service.voice": "Glas",
+  "lite.capture.onlyWindow": "Snema se samo to okno. Ostalo ne bo vidno.",
+  "lite.capture.onlyRegion": "Snema se samo ta del. Ostalo ne bo vidno.",
+  "lite.capture.fine": "V redu",
+  "lite.capture.whole": "Ves zaslon"
 }

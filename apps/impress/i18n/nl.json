@@ -81,6 +81,8 @@
   "plugin.impress.meta.description": "Presentatiebouwer: presentaties worden opgeslagen als dia's en geëxporteerd als open .odp-bestanden",
   "plugin.impress.meta.summary": "Impress: OpenDocument-presentaties (.odp) bouwen, bewerken en tonen",
   "plugin.impress.meta.category": "Kantoor",
+  "plugin.impress.toolbar.inspector": "Dia-instellingen",
+  "plugin.impress.inspector.title": "Dia",
   "plugin.impress.toast.tooManyObjects": "Deze dia bevat te veel objecten",
   "plugin.impress.toast.pictureFailed": "Kan de afbeelding niet toevoegen",
   "plugin.impress.insert.generated": "AI-afbeeldingen",
@@ -151,8 +153,6 @@
   "plugin.impress.color.light": "Wit",
   "plugin.impress.color.dark": "Donker",
   "plugin.impress.color.none": "Geen",
-  "plugin.impress.toolbar.inspector": "Dia-instellingen",
-  "plugin.impress.inspector.title": "Dia",
   "plugin.impress.widget.recent.name": "Recente presentaties",
   "plugin.impress.widget.recent.description": "Je nieuwste presentaties met hun omslag: tik erop om er een te openen of begin een nieuwe",
   "plugin.impress.widget.label": "Presentaties",
@@ -162,5 +162,6 @@
   "lite.impress.rehearsal": "Repetitie",
   "lite.impress.about": "ongeveer {count} min",
   "lite.impress.fromHere": "Vanaf deze dia",
-  "lite.impress.again": "Opnieuw beginnen"
+  "lite.impress.again": "Opnieuw beginnen",
+  "lite.impress.fillPrompt": "Vul dia {number} van deze presentatie (deck_id: {id}) met slide_edit: een titel en een paar punten, op basis van de andere dia’s en in hun taal. Laat de andere dia’s zoals ze zijn."
 }

@@ -309,5 +309,9 @@
   "lite.capture.service.url": "Endereço",
   "lite.capture.service.urlHint": "Para um servidor seu",
   "lite.capture.service.model": "Modelo",
-  "lite.capture.service.voice": "Voz"
+  "lite.capture.service.voice": "Voz",
+  "lite.capture.onlyWindow": "Só esta janela é gravada. O resto não se verá.",
+  "lite.capture.onlyRegion": "Só esta parte é gravada. O resto não se verá.",
+  "lite.capture.fine": "Está bem",
+  "lite.capture.whole": "Ecrã inteiro"
 }

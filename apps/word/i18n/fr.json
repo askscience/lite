@@ -17,14 +17,12 @@
   "plugin.word.status.saving": "Enregistrement…",
   "plugin.word.status.unsaved": "Modifications non enregistrées",
   "plugin.word.status.saved.one": "Enregistré {time} · {count} mot",
-  "plugin.word.status.saved.many": "Enregistré {time} · {count} mots",
   "plugin.word.status.saved.other": "Enregistré {time} · {count} mots",
   "plugin.word.state.saving": "Enregistrement",
   "plugin.word.state.unsaved": "Non enregistré",
   "plugin.word.state.saved": "Enregistré {time}",
   "plugin.word.hero.edited": "Modifié {time}",
   "plugin.word.hero.words.one": "{count} mot",
-  "plugin.word.hero.words.many": "{count} mots",
   "plugin.word.hero.words.other": "{count} mots",
   "plugin.word.editor.placeholder": "Écrivez quelque chose…",
   "plugin.word.menu.empty": "Aucun document pour l'instant",
@@ -210,7 +208,6 @@
   "plugin.word.toolbar.footnote": "Note de bas de page (Ctrl+Alt+F)",
   "plugin.word.toolbar.newFromTemplate": "Nouveau document à partir d'un modèle",
   "plugin.word.find.replaced.one": "Remplacements : {count}",
-  "plugin.word.find.replaced.many": "Remplacements : {count}",
   "plugin.word.find.replaced.other": "Remplacements : {count}",
   "plugin.word.new.blank": "Vierge",
   "plugin.word.new.letter": "Lettre",
@@ -257,5 +254,9 @@
   "lite.word.apply": "Appliquer",
   "lite.word.text": "Texte",
   "lite.word.proposePrompt": "lis-le et propose jusqu'à trois améliorations avec doc_comment, chacune sur le passage exact et avec la nouvelle formulation ; ne change rien au texte.",
-  "lite.word.applyPrompt": "applique les propositions des commentaires {ids} avec doc_edit, puis marque chacun comme résolu avec doc_comment."
+  "lite.word.applyPrompt": "applique les propositions des commentaires {ids} avec doc_edit, puis marque chacun comme résolu avec doc_comment.",
+  "lite.word.fillPrompt": "écris avec doc_append le texte sous le titre « {name} », d’après ce que dit le reste du document et dans sa langue, quelques paragraphes, sans répéter le titre.",
+  "plugin.word.status.saved.many": "Enregistré {time} · {count} mots",
+  "plugin.word.hero.words.many": "{count} mots",
+  "plugin.word.find.replaced.many": "Remplacements : {count}"
 }

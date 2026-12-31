@@ -27,6 +27,17 @@ Removing it takes the session away and leaves everything else as it was.
   things to do, mail, a film left halfway. Each is a small scene made only of light. Only what
   happens now moves; the rest is still. The graphics card draws the dots where there is one
   ([gl/README.md](../gl/README.md)); elsewhere the processor does, and they look the same.
+  - A click, or a key, brings **the day**: up to eight widgets that say what is going on. The
+    next appointment, the weather, what comes later, the hours that are free, what there is to
+    do, the music, and what waits for you. A widget full of color is certain. A dark one with
+    its dots strewn about waits for a decision: somebody asked something in a mail of these
+    days, or an answer was never sent. Say that it needs no answer and it takes its shape and
+    goes; for five seconds that can be undone.
+  - A click on a widget brings it near: it takes the whole board, with all there is to know and
+    to do. Escape, a click beside the words or **Back to the day** puts it back, the arrows go
+    to the next one. The words that are underlined work on the small widget too.
+  - The line is half hidden at the bottom with the hour on it. It rises when the pointer goes
+    there, when something is told, and for a moment when you go to another part of the day.
   - The clumps of the line are the parts of the day and what is in them. Under the pointer a
     clump shows its scene and its name; a click makes it big, another opens it.
   - Write or speak and the assistant answers there: the line follows the voice, gathers while
@@ -91,7 +102,8 @@ Removing it takes the session away and leaves everything else as it was.
   Voice, the wake word can be turned off; then you click the dots to speak.
 - Volume, network, battery and power are small, on top.
 - **Applications as widgets.** In the experimental session Capture, Word, Calc, Impress, Photos,
-  Mail and Studio open as boards in the same look ([docs/boards.md](boards.md)).
+  Mail and Studio have the whole window in the same look, with their tools beside what is
+  touched ([docs/boards.md](boards.md)).
 
 ## Privacy
 
@@ -105,7 +117,9 @@ and the weather its service for the town, as Traveler and the weather widget do.
 assistant searches the web, its words go to DuckDuckGo, or to Brave Search with your key.
 Searches on the thread stay on the computer. A question you send goes to the assistant
 chosen in Settings, exactly as from Lite's Chat ([chat.md](chat.md)): the chats, the
-permissions and the tools are the same. From the first screen it can also read what is
+permissions and the tools are the same. What the day says is computed on this computer: a
+question in a mail is found by its question mark, and nothing is sent anywhere until you ask.
+From the first screen it can also read what is
 written there, so that "will it rain?" needs no town. With no assistant chosen, nothing is asked.
 
 ## Keys

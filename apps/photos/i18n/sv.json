@@ -258,12 +258,12 @@
   "plugin.photos.date.date": "{weekday} {day} {month}",
   "plugin.photos.action.import": "Importera",
   "plugin.photos.action.play": "Spela",
-  "plugin.photos.ok": "OK",
-  "plugin.photos.cancel": "Avbryt",
   "plugin.photos.importFolder": "Importerade",
   "plugin.photos.toast.imported.one": "Importerade {count} foto",
   "plugin.photos.toast.imported.other": "Importerade {count} foton",
   "plugin.photos.toast.savedCopy": "Sparad: {path}",
+  "plugin.photos.ok": "OK",
+  "plugin.photos.cancel": "Avbryt",
   "plugin.photos.widget.yearsAgo.one": "Förra året",
   "plugin.photos.widget.yearsAgo.other": "För {n} år sedan",
   "lite.background.set": "Använd som bakgrund",
@@ -271,5 +271,8 @@
   "lite.photos.filters": "Filter",
   "lite.photos.look.vivid": "Livlig",
   "lite.photos.look.soft": "Mjuk",
-  "lite.photos.look.dramatic": "Dramatisk"
+  "lite.photos.look.dramatic": "Dramatisk",
+  "lite.photos.doubt.same": "Nästan likadan som den förra.",
+  "lite.photos.doubt.blurred": "Oskarp.",
+  "lite.photos.doubt.dark": "Mycket mörk."
 }

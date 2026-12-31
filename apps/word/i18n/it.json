@@ -17,14 +17,12 @@
   "plugin.word.status.saving": "Salvataggio…",
   "plugin.word.status.unsaved": "Modifiche non salvate",
   "plugin.word.status.saved.one": "Salvato {time} · {count} parola",
-  "plugin.word.status.saved.many": "Salvato {time} · {count} parole",
   "plugin.word.status.saved.other": "Salvato {time} · {count} parole",
   "plugin.word.state.saving": "Salvataggio",
   "plugin.word.state.unsaved": "Non salvato",
   "plugin.word.state.saved": "Salvato {time}",
   "plugin.word.hero.edited": "Modificato {time}",
   "plugin.word.hero.words.one": "{count} parola",
-  "plugin.word.hero.words.many": "{count} parole",
   "plugin.word.hero.words.other": "{count} parole",
   "plugin.word.editor.placeholder": "Scrivi qualcosa…",
   "plugin.word.menu.empty": "Ancora nessun documento",
@@ -210,7 +208,6 @@
   "plugin.word.toolbar.footnote": "Nota a piè di pagina (Ctrl+Alt+F)",
   "plugin.word.toolbar.newFromTemplate": "Nuovo documento da un modello",
   "plugin.word.find.replaced.one": "Sostituzioni: {count}",
-  "plugin.word.find.replaced.many": "Sostituzioni: {count}",
   "plugin.word.find.replaced.other": "Sostituzioni: {count}",
   "plugin.word.new.blank": "Vuoto",
   "plugin.word.new.letter": "Lettera",
@@ -257,5 +254,9 @@
   "lite.word.apply": "Applica",
   "lite.word.text": "Testo",
   "lite.word.proposePrompt": "leggilo e proponi fino a tre miglioramenti con doc_comment, ognuno sul passaggio esatto e con le nuove parole; non cambiare nulla nel testo.",
-  "lite.word.applyPrompt": "applica le proposte dei commenti {ids} con doc_edit, poi segna ognuno come risolto con doc_comment."
+  "lite.word.applyPrompt": "applica le proposte dei commenti {ids} con doc_edit, poi segna ognuno come risolto con doc_comment.",
+  "lite.word.fillPrompt": "scrivi con doc_append il testo sotto il titolo “{name}”, a partire da ciò che dice il resto del documento e nella sua lingua, pochi paragrafi, senza ripetere il titolo.",
+  "plugin.word.status.saved.many": "Salvato {time} · {count} parole",
+  "plugin.word.hero.words.many": "{count} parole",
+  "plugin.word.find.replaced.many": "Sostituzioni: {count}"
 }

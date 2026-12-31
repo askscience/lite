@@ -81,6 +81,8 @@
   "plugin.impress.meta.description": "Präsentationsprogramm: Präsentationen werden als Folien gespeichert und als offene .odp-Dateien exportiert",
   "plugin.impress.meta.summary": "Impress: OpenDocument-Folienpräsentationen (.odp) erstellen, bearbeiten und präsentieren",
   "plugin.impress.meta.category": "Office",
+  "plugin.impress.toolbar.inspector": "Folieneinstellungen",
+  "plugin.impress.inspector.title": "Folie",
   "plugin.impress.toast.tooManyObjects": "Diese Folie hat zu viele Objekte",
   "plugin.impress.toast.pictureFailed": "Das Bild konnte nicht hinzugefügt werden",
   "plugin.impress.insert.generated": "KI-Bilder",
@@ -151,8 +153,6 @@
   "plugin.impress.color.light": "Weiß",
   "plugin.impress.color.dark": "Dunkel",
   "plugin.impress.color.none": "Keine",
-  "plugin.impress.toolbar.inspector": "Folieneinstellungen",
-  "plugin.impress.inspector.title": "Folie",
   "plugin.impress.widget.recent.name": "Letzte Präsentationen",
   "plugin.impress.widget.recent.description": "Deine neuesten Präsentationen mit ihren Titelfolien: tippe auf eine, um sie zu öffnen, oder beginne eine neue",
   "plugin.impress.widget.label": "Präsentationen",
@@ -162,5 +162,6 @@
   "lite.impress.rehearsal": "Probe",
   "lite.impress.about": "etwa {count} Min.",
   "lite.impress.fromHere": "Ab dieser Folie",
-  "lite.impress.again": "Neu beginnen"
+  "lite.impress.again": "Neu beginnen",
+  "lite.impress.fillPrompt": "Fülle Folie {number} dieser Präsentation (deck_id: {id}) mit slide_edit: ein Titel und wenige Punkte, ausgehend von den anderen Folien und in ihrer Sprache. Lass die anderen Folien, wie sie sind."
 }

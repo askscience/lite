@@ -108,7 +108,6 @@
   "plugin.mail.folder.junk": "Nedorite",
   "plugin.mail.folder.spam": "Spam",
   "plugin.mail.folder.messages.one": "{count} mesaj",
-  "plugin.mail.folder.messages.few": "{count} mesaje",
   "plugin.mail.folder.messages.other": "{count} de mesaje",
   "plugin.mail.folder.noMessages": "Niciun mesaj",
   "plugin.mail.folder.none": "Niciun dosar",
@@ -126,7 +125,6 @@
   "plugin.mail.settings.subtitle": "Adaugă, testează sau elimină căsuțele poștale folosite de această fereastră.",
   "plugin.mail.notify.title": "Mail nou",
   "plugin.mail.notify.newMail.one": "{count} mesaj nou în {where}",
-  "plugin.mail.notify.newMail.few": "{count} mesaje noi în {where}",
   "plugin.mail.notify.newMail.other": "{count} de mesaje noi în {where}",
   "plugin.mail.provider.gmail.text": "Gmail cere o parolă de aplicație, nu parola ta obișnuită Google. Activează verificarea în doi pași în contul Google, creează o parolă de aplicație și lipește cele 16 litere în câmpul pentru parolă. Conturile gestionate de o școală sau o firmă funcționează doar dacă administratorul permite parolele de aplicație.",
   "plugin.mail.provider.gmail.imapLabel": "Setările IMAP/SMTP Gmail",
@@ -220,5 +218,8 @@
   "lite.mail.propose": "Propune un răspuns",
   "lite.mail.calendarPrompt": "Citește acest e-mail și pune în calendar ce stabilește, cu calendar_create; dacă nu are dată, spune asta.",
   "lite.mail.replyPrompt": "Citește acest e-mail și pregătește cu mail_reply un răspuns scurt, în limba lui; nu îl trimite.",
-  "lite.mail.show": "Afișează"
+  "lite.mail.show": "Afișează",
+  "lite.mail.unsent": "Un răspuns pe care nu l-ați trimis.",
+  "plugin.mail.folder.messages.few": "{count} mesaje",
+  "plugin.mail.notify.newMail.few": "{count} mesaje noi în {where}"
 }
