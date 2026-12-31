@@ -385,7 +385,12 @@ impl Capturer {
             self.relayout(cx);
         }
         match self.look.as_mut().and_then(Look::take) {
-            Some(Ok(p)) => self.show_picture(cx, p.w, p.h, p.px),
+            Some(Ok(p)) => {
+                if let Some(f) = &mut self.face {
+                    f.of = p.of;
+                }
+                self.show_picture(cx, p.w, p.h, p.px)
+            }
             Some(Err(e)) => {
                 eprintln!("{APP}: no preview: {e}");
                 (self.look, self.blind) = (None, true);
@@ -472,7 +477,8 @@ impl Capturer {
                 self.target_due = now + Duration::from_secs(1);
                 self.target_now(kind);
             }
-            let rect = self.target.as_ref().filter(|t| t.kind == kind).map(|t| t.rect);
+            // One that was just chosen shows where it is on the screen.
+            let rect = if self.unsure().is_some() { None } else { self.target.as_ref().filter(|t| t.kind == kind).map(|t| t.rect) };
             let max = ((self.stage.2 * scale) as u32, (self.stage.3 * scale) as u32);
             let waker = self.wake.waker();
             self.look.get_or_insert_with(|| Look::new(waker)).ask(rect, max);

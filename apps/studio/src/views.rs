@@ -429,12 +429,19 @@ impl Studio {
             }
             b.add((r.0 + r.2 - 7.0, r.1, 7.0, r.3), Some(Hit::ClipEnd(k)), Kind::Line);
         }
+        for (i, r) in self.ghosts() {
+            b.add(r, None, Kind::Ghost(i as u16));
+        }
         self.views[V::Arr as usize].set(area, (hw, timeline::RULER_H), (w, end + 50.0), b.items);
     }
 
     /// A clip's place in the arranger's content.
     pub fn clip_rect(&self, i: usize, track: usize) -> R {
-        let c = &self.arr.clips[i];
+        self.clip_place(&self.arr.clips[i], track)
+    }
+
+    /// The same for a clip that may not be in the song.
+    pub fn clip_place(&self, c: &lite_studio_core::engine::ArrangementClip, track: usize) -> R {
         let x = self.scale.x(c.start.max(0.0));
         (x, self.lane_y(track) + 2.0, (self.scale.x(self.clip_beats(c)) - 1.0).max(6.0), LANE_H - 4.0)
     }

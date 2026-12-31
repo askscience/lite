@@ -980,6 +980,7 @@ impl App for Word {
         if !self.event(cx, e) {
             input::pointer(self, cx, ev);
         }
+        face::beside(self, cx, Some(ev));
     }
 
     fn key(&mut self, cx: &mut Cx<Self>, k: Key) {
@@ -990,6 +991,7 @@ impl App for Word {
         if !self.event(cx, e) {
             input::key(self, cx, k);
         }
+        face::beside(self, cx, None);
     }
 
     fn key_repeat(&self) -> bool {
@@ -1065,7 +1067,7 @@ impl App for Word {
     fn wake_in(&self) -> Option<Duration> {
         let now = Instant::now();
         let due = [self.count_due, self.recover_due.filter(|_| self.jobs.running == 0)].into_iter().flatten().map(|d| d.saturating_duration_since(now));
-        due.chain(self.sh.wake_in()).min()
+        due.chain(self.sh.wake_in()).chain(self.face.as_ref().map(|f| f.loom.wake_in())).min()
     }
 
     fn fds(&self) -> Vec<std::os::fd::BorrowedFd<'_>> {

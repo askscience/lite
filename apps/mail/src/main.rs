@@ -2854,6 +2854,9 @@ impl App for Mail {
             .flatten()
             .min()
             .map(|t| t.saturating_duration_since(now) + Duration::from_millis(5))
+            .into_iter()
+            .chain(self.face.as_ref().map(|f| f.loom.wake_in()))
+            .min()
     }
 
     fn fds(&self) -> Vec<BorrowedFd<'_>> {

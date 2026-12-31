@@ -551,15 +551,34 @@ impl Calc {
         let (rows, hidden) = self.d.heights();
         self.floats = self.d.sheet().extras.floats.iter().filter_map(|f| Some((f.id, f.at, f.now(self.d.sheet(), &hidden)?.map(f64::from)))).collect();
         self.hidden = hidden;
-        let cols = self.d.widths();
+        let mut cols = self.d.widths();
+        // On a board a small table has the whole width.
+        let more = self.face.as_ref().map_or(1.0, |f| f.stretch);
+        cols.values_mut().for_each(|w| *w *= more);
         let s = self.d.sheet();
-        self.grid.cols = Axis::new(s.cols as usize, COL_W, cols);
+        self.grid.cols = Axis::new(s.cols as usize, COL_W * more, cols);
         self.grid.rows = Axis::new(s.rows as usize, ROW_H, rows);
         self.grid.frozen = ((s.freeze.rows).min(s.rows) as usize, (s.freeze.cols).min(s.cols) as usize);
         self.grid.merged = s.merged.iter().map(|(a, b)| Block { r0: a.row as usize - 1, c0: a.col as usize, r1: b.row as usize - 1, c1: b.col as usize }).collect();
         self.grid.zoom = self.zoom;
+        self.grid.barless = self.face.is_some();
+        if self.face.is_some() && self.grid.rows.even() {
+            // No row is cut in two at the foot of a board.
+            let row = ROW_H * self.zoom;
+            self.lay_grid.3 = ((self.lay_grid.3 - face::BARS) / row + 0.01).floor().max(1.0) * row + face::BARS;
+        }
         (self.grid.leftward, self.grid.plain, self.grid.bare) = (s.setup.leftward, s.setup.no_grid || self.small, s.setup.no_heads || self.small);
-        self.grid.layout(self.lay_grid);
+        // The bars of a board stand beside the cells: what scrolls is only what shows.
+        let (v, bars) = (self.lay_grid, if self.face.is_some() { face::BARS } else { 0.0 });
+        self.grid.layout((v.0, v.1, v.2 - bars, v.3 - bars));
+    }
+
+    /// The grid went on: its pixels move, unless a row of another height is covered at its foot.
+    pub fn scrolled(&mut self, cx: &mut Cx<Self>, across: bool) {
+        if self.grid.running() && self.face.is_some() && !self.grid.rows.even() {
+            cx.mark_area(self.sh.id, self.lay_grid);
+        }
+        self.grid.mark_scrolled(cx, self.sh.id, across);
     }
 
     fn place_shell(&mut self) {
@@ -779,6 +798,7 @@ impl App for Calc {
         if !input::event(self, cx, e) {
             input::pointer(self, cx, ev);
         }
+        face::beside(self, cx, Some(&ev));
     }
 
     fn key(&mut self, cx: &mut Cx<Self>, k: Key) {
@@ -789,6 +809,7 @@ impl App for Calc {
         if !input::event(self, cx, e) {
             input::key(self, cx, k);
         }
+        face::beside(self, cx, None);
     }
 
     fn key_repeat(&self) -> bool {
@@ -832,7 +853,7 @@ impl App for Calc {
         while let Some(e) = self.sh.tick(cx) {
             input::event(self, cx, e);
         }
-        self.grid.mark_scrolled(cx, self.sh.id, false);
+        self.scrolled(cx, false);
         face::tick(self, cx);
         if self.recover_due.is_some_and(|d| Instant::now() >= d) && self.jobs.running == 0 {
             self.write_recovery();
@@ -845,7 +866,7 @@ impl App for Calc {
 
     fn wake_in(&self) -> Option<Duration> {
         let due = self.recover_due.filter(|_| self.jobs.running == 0).map(|d| d.saturating_duration_since(Instant::now()));
-        due.into_iter().chain(self.sh.wake_in()).min()
+        due.into_iter().chain(self.sh.wake_in()).chain(self.face.as_ref().map(|f| f.loom.wake_in())).min()
     }
 
     fn fds(&self) -> Vec<std::os::fd::BorrowedFd<'_>> {

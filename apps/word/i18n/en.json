@@ -254,5 +254,6 @@
   "lite.word.apply": "Apply",
   "lite.word.text": "Text",
   "lite.word.proposePrompt": "read it and propose up to three improvements with doc_comment, each on the exact passage and with the new wording; change nothing in the text.",
-  "lite.word.applyPrompt": "apply the proposals of comments {ids} with doc_edit, then mark each one as resolved with doc_comment."
+  "lite.word.applyPrompt": "apply the proposals of comments {ids} with doc_edit, then mark each one as resolved with doc_comment.",
+  "lite.word.fillPrompt": "write the text under the heading “{name}” with doc_append, from what the rest of the document says and in its language, a few paragraphs, without repeating the heading."
 }

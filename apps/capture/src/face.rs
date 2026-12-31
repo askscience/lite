@@ -1,14 +1,17 @@
 //! Capture's other face, in the experimental session (docs/thread.md): the same window,
-//! state and actions as widgets over a thread ([`lite_ui::loom`]). What is recorded is
-//! the large widget; the source, the webcam, the sounds, the live destinations and the
-//! recordings are the tools around it. Every choice is a point one can go back to.
+//! state and actions as widgets over a thread ([`lite_ui::loom`]). What is recorded has the
+//! window; the source, the webcam, the sounds and the live destinations come beside what is
+//! touched, the recordings from the name on the thread. A window or a region that was just
+//! chosen shows where it is: the rest of the screen is in fog until one says it is fine.
+//! Every choice is a point one can go back to.
 
 use lite_capture_core::session::{SourceKind, State};
+use lite_capture_core::Rect;
 use lite_ui::app::{Cx, Pointer};
 use lite_ui::canvas::{fill_circle, shade_down};
 use lite_ui::i18n::{self, t, tn};
 use lite_ui::imageview::{self, Quality};
-use lite_ui::loom::{hex, Grow, Knot, Look, Loom, Mark, Out, Pen, Tile, AMBER, BLUE, CORAL, GREEN, PINK, VIOLET};
+use lite_ui::loom::{hex, Fog, Grow, Knot, Look, Loom, Mark, Out, Pen, Tile, AMBER, BLUE, CORAL, GREEN, PINK, VIOLET};
 use lite_ui::text::baseline;
 use lite_ui::tiny_skia::Color;
 use lite_ui::{icon, video, Canvas, Key, Text, Weight, R};
@@ -26,12 +29,12 @@ const HEARD: usize = 160;
 
 const TILES: [Tile; 7] = [
     Tile::main("view", [0.0, 0.0, 4.0, 3.0], BLUE),
-    Tile::tool("rec", [4.0, 0.0, 1.0, 1.0], CORAL).filled(),
+    Tile::tool("rec", [4.0, 0.0, 1.0, 1.0], CORAL).filled().stays(),
     Tile::tool("what", [4.0, 1.0, 1.0, 1.0], AMBER).grows(Grow::Places(&[("what", [3.0, 0.0, 2.0, 3.0]), ("view", [0.0, 0.0, 3.0, 3.0]), ("rec", [0.0, 3.0, 5.0, 1.0])])),
     Tile::tool("cam", [4.0, 2.0, 1.0, 1.0], VIOLET).filled().grows(Grow::Places(&[("cam", [3.0, 0.0, 2.0, 4.0]), ("view", [0.0, 0.0, 3.0, 3.0]), ("rec", [0.0, 3.0, 3.0, 1.0])])),
     Tile::tool("live", [4.0, 3.0, 1.0, 1.0], PINK).grows(Grow::Places(&[("live", [3.0, 0.0, 2.0, 4.0]), ("view", [0.0, 0.0, 3.0, 3.0]), ("rec", [0.0, 3.0, 3.0, 1.0])])),
-    Tile::tool("sound", [0.0, 3.0, 2.4, 1.0], GREEN).grows(Grow::Places(&[("sound", [2.5, 0.0, 2.5, 4.0]), ("view", [0.0, 0.0, 2.5, 3.0]), ("rec", [0.0, 3.0, 2.5, 1.0])])),
-    Tile::tool("shelf", [2.4, 3.0, 1.6, 1.0], BLUE).grows(Grow::Beside(&["view", "rec"])),
+    Tile::tool("sound", [0.0, 3.0, 1.6, 1.0], GREEN).grows(Grow::Places(&[("sound", [2.5, 0.0, 2.5, 4.0]), ("view", [0.0, 0.0, 2.5, 3.0]), ("rec", [0.0, 3.0, 2.5, 1.0])])),
+    Tile::tool("shelf", [2.4, 3.0, 1.6, 1.4], BLUE).grows(Grow::Beside(&["view", "rec"])),
 ];
 
 pub struct Face {
@@ -50,6 +53,12 @@ pub struct Face {
     at: usize,
     heard: [Vec<f32>; 2],
     last: std::time::Instant,
+    /// The size of what the picture shows, in layout pixels.
+    pub of: (u32, u32),
+    /// The part of the screen that was said to be fine.
+    fine: Option<Rect>,
+    /// Where the button went down on the timeline.
+    down: (f32, f32),
 }
 
 impl Face {
@@ -57,7 +66,7 @@ impl Face {
         std::env::var_os(ASKED).filter(|v| v == "1")?;
         let look = Look::load();
         look.dress(BLUE);
-        Some(Face { loom: Loom::new(look), page: Side::Text, live: Default::default(), caption: String::new(), film: None, text: Text::new(), kept: Vec::new(), at: 0, heard: Default::default(), last: std::time::Instant::now() })
+        Some(Face { loom: Loom::new(look), page: Side::Text, live: Default::default(), caption: String::new(), film: None, text: Text::new(), kept: Vec::new(), at: 0, heard: Default::default(), last: std::time::Instant::now(), of: (0, 0), fine: None, down: (0.0, 0.0) })
     }
 
     /// The peaks of the two inputs, for the bars and the thread.
@@ -79,6 +88,11 @@ impl Face {
         self.loom.knots(self.kept.iter().map(|k| k.0.clone()).chain(self.film.clone()).collect(), self.at);
     }
 }
+
+/// The fog over what is not recorded.
+const REST: u32 = 1;
+/// Recordings the thread names.
+const NAMED: usize = 3;
 
 /// What a point is called after `h` was touched.
 fn named(h: Hit) -> Option<(&'static str, u32)> {
@@ -103,6 +117,7 @@ impl Capturer {
         }
         let (w, h) = (self.w, self.h);
         let film = self.editor.as_ref().map(|e| Knot { name: e.p.title.clone(), hue: VIOLET });
+        let recs = self.recs.iter().take(NAMED).map(title_of).collect();
         let Some(f) = &mut self.face else { return };
         f.live = Default::default();
         f.loom.set(&TILES);
@@ -112,6 +127,7 @@ impl Capturer {
         }
         f.film = film;
         f.points();
+        f.loom.others(recs);
         // The picture is asked for at the size it is shown.
         if let Some(r) = f.loom.area("view") {
             self.stage = r;
@@ -139,8 +155,20 @@ impl Capturer {
         };
         self.at = at;
         let live = self.on_live(at.0, at.1);
+        let free = self.editor.as_ref().is_none_or(|e| !e.dragging());
         let Some(f) = &mut self.face else { return false };
+        if !matches!(ev, Pointer::Press { .. }) && free {
+            f.loom.see(ev);
+        }
+        let live = live && !(free && f.loom.covers(at.0, at.1));
         if live && !f.loom.holding() {
+            if let Pointer::Press { x, y, .. } = *ev {
+                f.down = (x, y);
+            }
+            if matches!(ev, Pointer::Press { .. } | Pointer::Scroll { .. }) {
+                f.loom.untouched();
+            }
+            self.face_marks(cx);
             return false;
         }
         let was = f.loom.grown();
@@ -174,7 +202,7 @@ impl Capturer {
             if e.is_some_and(|e| e.writing() || e.dragging()) {
                 return false;
             }
-            let grown = self.face.as_ref().is_some_and(|f| f.loom.grown().is_some());
+            let grown = self.face.as_ref().is_some_and(|f| f.loom.grown().is_some() || f.loom.has_tools());
             if k.code == code::ESC && !grown {
                 self.show(cx, View::Record);
                 self.relayout(cx);
@@ -200,7 +228,85 @@ impl Capturer {
         true
     }
 
+    /// The timeline was let go at `at`: a clip that was pressed and not moved brings what can
+    /// be done with it.
+    pub(crate) fn touched_clip(&mut self, cx: &mut Cx<Self>, at: (f32, f32)) {
+        let chosen = self.cutting() && self.editor.as_ref().is_some_and(|e| e.chosen_clip().is_some());
+        let Some(f) = self.face.as_mut().filter(|f| chosen && f.loom.grown().is_none()) else { return };
+        if (f.down.0 - at.0).hypot(f.down.1 - at.1) < 5.0 {
+            f.loom.touched((at.0 - 4.0, at.1 - 4.0, 8.0, 8.0), &["clip", "look"]);
+        }
+        self.face_marks(cx);
+    }
+
+    /// The tools come beside `r`; those that are there go.
+    fn tools(&mut self, r: Option<R>, which: &[&'static str]) {
+        let Some(f) = &mut self.face else { return };
+        if f.loom.has_tools() || f.loom.grown().is_some() {
+            f.loom.grow(None);
+            f.loom.untouched();
+        } else {
+            let r = r.unwrap_or(f.loom.names_area());
+            f.loom.touched(r, which);
+        }
+        self.read_inputs();
+        self.lay_out_face();
+    }
+
+    /// The part of the screen that will be recorded, not yet said to be fine.
+    pub(crate) fn unsure(&self) -> Option<Rect> {
+        let f = self.face.as_ref()?;
+        let t = self.target.as_ref().filter(|t| t.kind == self.prefs.source && self.prefs.source != SourceKind::Screen)?;
+        (self.session.is_none() && f.fine != Some(t.rect)).then_some(t.rect)
+    }
+
+    /// What is around the part that is recorded waits in fog.
+    fn rest(&self, f: &Face) -> Vec<Fog<Hit>> {
+        let (Some(t), Some(pic), Some(a)) = (self.unsure_of(f), &self.pic, f.loom.area("view")) else { return Vec::new() };
+        if self.cutting() || f.loom.grown().is_some() {
+            return Vec::new();
+        }
+        let v = video::fit(a, pic.width(), pic.height());
+        let k = v.2 / f.of.0.max(1) as f32;
+        let (x0, y0) = (v.0 + (t.x as f32 * k).max(0.0), v.1 + (t.y as f32 * k).max(0.0));
+        let (x1, y1) = ((v.0 + (t.x + t.w as i32) as f32 * k).min(v.0 + v.2), (v.1 + (t.y + t.h as i32) as f32 * k).min(v.1 + v.3));
+        let at = [(v.0, v.1, v.2, y0 - v.1), (v.0, y1, v.2, v.1 + v.3 - y1), (v.0, y0, x0 - v.0, y1 - y0), (x1, y0, v.0 + v.2 - x1, y1 - y0)];
+        let at: Vec<R> = at.into_iter().filter(|r| r.2 > 2.0 && r.3 > 2.0).collect();
+        if at.is_empty() {
+            return Vec::new();
+        }
+        let ways = vec![(t_("lite.capture.fine"), Hit::Fine), (t_("lite.capture.whole"), Hit::Screen)];
+        let say = t_(if self.prefs.source == SourceKind::Window { "lite.capture.onlyWindow" } else { "lite.capture.onlyRegion" });
+        vec![Fog { id: REST, at, ground: f.loom.look.ground(), hue: AMBER, say, ways, inside: true }]
+    }
+
+    /// The same, once the picture shows the whole screen.
+    fn unsure_of(&self, f: &Face) -> Option<Rect> {
+        let t = self.target.as_ref().filter(|t| t.kind == self.prefs.source && self.prefs.source != SourceKind::Screen)?.rect;
+        (self.session.is_none() && f.fine != Some(t) && (f.of.0 > t.w || f.of.1 > t.h)).then_some(t)
+    }
+
     fn face_out(&mut self, cx: &mut Cx<Self>, out: Out<Hit>) {
+        match out {
+            Out::Press(Hit::Stage, _) => {
+                let r = Some((self.at.0 - 4.0, self.at.1 - 4.0, 8.0, 8.0));
+                return self.tools(r, if self.cutting() { &["title", "look", "out"] } else { &["what", "sound", "cam", "live"] });
+            }
+            Out::Drag(Hit::Stage, ..) => return,
+            Out::Press(Hit::Fine, _) => {
+                let r = self.unsure();
+                if let Some(f) = &mut self.face {
+                    f.fine = r;
+                }
+                if let Some(id) = self.win {
+                    cx.mark(id);
+                }
+                return;
+            }
+            Out::Other(0) => return self.tools(None, if self.cutting() { &["title", "out"] } else { &["shelf"] }),
+            Out::Other(i) => return self.press(cx, Hit::Row(i as u16 - 1), 0.0, 0.0),
+            _ => {}
+        }
         if self.cutting() && self.cut_out(cx, &out) {
             return;
         }
@@ -220,6 +326,7 @@ impl Capturer {
             Out::Drag(..) => {}
             Out::Go(i) => self.face_go(cx, i),
             Out::Say(s) => crate::edit::ask_chat(&s),
+            Out::Other(_) => {}
         }
     }
 
@@ -301,11 +408,8 @@ impl Capturer {
                 cx.mark_area(id, r);
             }
         }
-        let grows = f.loom.growing();
         if f.loom.tick(dt) {
-            if let Some(id) = id {
-                if grows { cx.mark(id) } else { cx.mark_area(id, f.loom.thread_area()) }
-            }
+            self.face_marks(cx);
         }
     }
 
@@ -317,14 +421,17 @@ impl Capturer {
         let say = self.session.is_none().then(|| self.note()).flatten().unwrap_or_default();
         let cutting = self.view == View::Edit && self.editor.is_some();
         let say = if cutting { self.editor.as_ref().and_then(|e| e.p.proposals.first()).map(|p| p.summary.clone()).unwrap_or_default() } else { say };
+        let fogs = self.rest(&f);
+        let fog = !fogs.is_empty();
+        f.loom.fogs(fogs);
         let (heard, text, page, live) = (&f.heard, &mut f.text, f.page, f.live);
-        f.loom.paint(cv, text, &title, &say, |id, p| if cutting { self.draw_cut(id, p, page, &live) } else { self.draw_widget(id, p, heard) });
+        f.loom.paint(cv, text, &title, &say, |id, p| if cutting { self.draw_cut(id, p, page, &live) } else { self.draw_widget(id, p, heard, fog) });
         self.face = Some(f);
     }
 
-    fn draw_widget(&self, id: &str, p: &mut Pen<Hit>, heard: &[Vec<f32>; 2]) {
+    fn draw_widget(&self, id: &str, p: &mut Pen<Hit>, heard: &[Vec<f32>; 2], fog: bool) {
         match id {
-            "view" => self.draw_view(p),
+            "view" => self.draw_view(p, fog),
             "rec" => self.draw_rec(p),
             "what" => self.draw_what(p),
             "cam" => self.draw_cam(p),
@@ -334,7 +441,9 @@ impl Capturer {
         }
     }
 
-    fn draw_view(&self, p: &mut Pen<Hit>) {
+    /// `fog`: a question stands where the words are.
+    fn draw_view(&self, p: &mut Pen<Hit>, fog: bool) {
+        p.hit((0.0, 0.0, p.w, p.h), t("plugin.capture.source.label"), false, Hit::Stage);
         match &self.pic {
             Some(pic) => {
                 let r = video::fit((0.0, 0.0, p.w, p.h), pic.width(), pic.height());
@@ -349,13 +458,16 @@ impl Capturer {
                 icon::draw(p.cv, name, p.w / 2.0, p.h / 2.0, 44.0, p.skin.muted);
             }
         }
+        if fog {
+            return;
+        }
         shade_down(p.cv, (0.0, p.h - 90.0, p.w, 90.0), 0.0, 0.0, Color::BLACK, 0.75, 1.0);
         let (title, sub) = self.stats();
         let base = baseline(p.h - 40.0, 24.0, 17.0);
-        let room = (p.w - 40.0) / 2.0;
-        p.text.draw_fit(p.cv, &title, 20.0, base, 17.0, Weight::Medium, Color::WHITE, room);
-        let sub = p.text.fit(&sub, 15.0, Weight::Regular, room - 10.0);
-        p.text.draw_right(p.cv, &sub, p.w - 20.0, base, 15.0, Weight::Regular, hex(0xe2dfd9));
+        // The button that records stands at the other end.
+        let room = p.w * 0.72 - 20.0;
+        let x = p.text.draw_fit(p.cv, &title, 20.0, base, 17.0, Weight::Medium, Color::WHITE, room) + 14.0;
+        p.text.draw_fit(p.cv, &sub, x, base, 15.0, Weight::Regular, hex(0xe2dfd9), (room + 20.0 - x).max(1.0));
     }
 
     fn draw_rec(&self, p: &mut Pen<Hit>) {
@@ -562,6 +674,10 @@ impl Capturer {
         }
         p.button(t("plugin.capture.library.newProject"), false, Hit::NewProject);
     }
+}
+
+fn t_(k: &'static str) -> String {
+    t(k).to_string()
 }
 
 /// The day of a recording, without the year.

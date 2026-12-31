@@ -162,5 +162,6 @@
   "lite.impress.rehearsal": "Rehearsal",
   "lite.impress.about": "about {count} min",
   "lite.impress.fromHere": "From this slide",
-  "lite.impress.again": "Start over"
+  "lite.impress.again": "Start over",
+  "lite.impress.fillPrompt": "Fill slide {number} of this presentation (deck_id: {id}) with slide_edit: a title and a few points, from what the other slides say and in their language. Leave the other slides as they are."
 }

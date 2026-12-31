@@ -1,6 +1,7 @@
-//! The film being cut, as widgets of the board ([`crate::face`]): the picture, the
-//! timeline itself, and the clip, its look, the words and the export around them. A tool
-//! that has grown holds the editor's own panel.
+//! The film being cut, as widgets of the board ([`crate::face`]): the picture and the
+//! timeline have the window; the clip and its look come beside the clip that is touched,
+//! the words and the export beside the picture. A tool that has grown holds the editor's
+//! own panel.
 
 use lite_ui::app::Cx;
 use lite_ui::canvas::shade_down;
@@ -18,7 +19,7 @@ const LINE: Place = [0.0, 2.4, 5.0, 1.6];
 const GROWN: Place = [3.0, 0.0, 2.0, 2.4];
 
 pub const TILES: [Tile; 7] = [
-    Tile::main("view", VIEW, BLUE).grows(Grow::Places(&[("view", [0.0, 0.0, 5.0, 2.8]), ("line", [0.0, 2.8, 5.0, 1.2])])),
+    Tile::main("view", [0.0, 0.0, 5.0, 2.4], BLUE).grows(Grow::Places(&[("view", [0.0, 0.0, 5.0, 2.8]), ("line", [0.0, 2.8, 5.0, 1.2])])),
     Tile::tool("clip", [3.0, 0.0, 1.0, 1.2], AMBER).grows(Grow::Places(&[("clip", GROWN), ("view", VIEW), ("line", LINE)])),
     Tile::tool("look", [4.0, 0.0, 1.0, 1.2], PINK).grows(Grow::Places(&[("look", GROWN), ("view", VIEW), ("line", LINE)])),
     Tile::tool("title", [3.0, 1.2, 1.0, 1.2], VIOLET).filled().calm().grows(Grow::Places(&[("title", GROWN), ("view", VIEW), ("line", LINE)])),
@@ -162,6 +163,7 @@ impl Capturer {
 }
 
 fn draw_view(e: &Editor, p: &mut Pen<Hit>) {
+    p.hit((0.0, if p.big { 46.0 } else { 0.0 }, p.w, p.h), t("lite.capture.timeline"), false, Hit::Stage);
     p.window(|cv, text| e.paint_stage(cv, text));
     if e.p.duration() <= 0.0 {
         p.button(t("plugin.capture.editor.import"), false, Hit::Ed(Ed::Import));

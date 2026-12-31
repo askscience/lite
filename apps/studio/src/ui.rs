@@ -213,6 +213,8 @@ impl Slot {
 /// What a press does.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Hit {
+    /// The ending that is proposed: listened to, kept, another one, taken back.
+    Ending(u8),
     Knob(P),
     Fader(P),
     Select(S),
@@ -432,6 +434,8 @@ pub enum At {
 /// What an item looks like.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Kind {
+    /// A clip of the ending that is proposed.
+    Ghost(u16),
     /// The keys to play.
     Piano,
     Text { s: String, size: f32, weight: Weight, tone: Tone, at: At },

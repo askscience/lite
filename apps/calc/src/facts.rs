@@ -22,6 +22,23 @@ pub struct Column {
     pub typed: bool,
 }
 
+/// A moment that has a name and no numbers yet, after others that have them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Gap {
+    pub name: String,
+    /// Its cells, each with the three before it that say what it may be, and what that is.
+    pub cells: Vec<GapCell>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct GapCell {
+    pub at: (usize, usize),
+    /// The nearest one: it has the look of the number.
+    pub like: (usize, usize),
+    pub formula: String,
+    pub value: f64,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Facts {
     /// The document as it was: its revision, the sheet, how many rows do not show.
@@ -40,6 +57,25 @@ pub struct Facts {
     pub down: bool,
     /// What the whole table comes to: read at every drawing, worked out once.
     pub all: f64,
+}
+
+impl Gap {
+    /// Nothing may be written in these cells; `back` is the way to the ones before.
+    fn of(d: &Doc, name: String, at: impl Iterator<Item = (usize, usize)>, back: (usize, usize)) -> Option<Gap> {
+        let mut cells = Vec::new();
+        for (r, c) in at {
+            if !d.raw(r, c).is_empty() {
+                return None;
+            }
+            let from = |n: usize| (r - back.0 * n, c - back.1 * n);
+            let v: Vec<f64> = (1..=3).map(from).filter_map(|(r, c)| if let Some(Value::Number(n)) = d.value(r, c) { Some(*n) } else { None }).collect();
+            if v.len() == 3 {
+                let (a, b) = (from(3), from(1));
+                cells.push(GapCell { at: (r, c), like: b, formula: format!("=AVERAGE({}:{})", key(a.0, a.1), key(b.0, b.1)), value: v.iter().sum::<f64>() / 3.0 });
+            }
+        }
+        (!cells.is_empty()).then_some(Gap { name, cells })
+    }
 }
 
 fn is_sum(raw: &str) -> bool {
@@ -176,6 +212,29 @@ impl Facts {
         self.columns.iter().find(|x| x.at == c).or(self.columns.last())
     }
 
+    /// The first moment without numbers, when the three before it have theirs: what it may
+    /// come to is their average.
+    pub fn gap(&self, d: &Doc) -> Option<Gap> {
+        let t = self.table;
+        // A year is a number, too: as it was written, without marks between its digits.
+        let named = |r: usize, c: usize| if matches!(d.value(r, c), Some(Value::Number(_))) && is_time(d.raw(r, c)) { d.raw(r, c).to_string() } else { d.text(d.wb.active, &key(r, c)) };
+        let time = |r: usize, c: usize| Some(named(r, c)).filter(|s| is_time(s));
+        let lines = self.first()..=self.last();
+        if self.head && lines.clone().count() > 0 {
+            for c in t.c0 + 3..=t.c1 {
+                let Some(name) = time(t.r0, c).filter(|_| (1..=3).all(|n| time(t.r0, c - n).is_some())) else { continue };
+                if let Some(g) = Gap::of(d, name, lines.clone().map(|r| (r, c)), (0, 1)) {
+                    return Some(g);
+                }
+            }
+        }
+        let l = self.label?;
+        (self.first() + 3..=self.last()).find_map(|r| {
+            let name = time(r, l).filter(|_| (1..=3).all(|n| time(r - n, l).is_some()))?;
+            Gap::of(d, name, (t.c0..=t.c1).filter(|c| *c != l).map(|c| (r, c)), (1, 0))
+        })
+    }
+
     /// The columns whose numbers can be tried.
     pub fn tried(&self) -> impl Iterator<Item = &Column> {
         self.columns.iter().filter(|c| c.typed && !(self.side && Some(c.at) == self.columns.last().map(|l| l.at)))
@@ -238,6 +297,26 @@ mod tests {
             }
         }
         Doc::new(Workbook { sheets: vec![s], ..Default::default() }, "", lite_calc_core::locale::Locale::of("en", "TRUE", "FALSE"))
+    }
+
+    #[test]
+    fn a_month_without_numbers_waits_for_a_decision() {
+        i18n::load("calc", include_str!("../i18n/en.json"));
+        lite_office::load_strings();
+        let d = doc(&[&["", "2021", "2022", "2023", "2024"], &["Rent", "10", "20", "30", ""], &["Food", "1", "1", "4", ""], &["New", "", "", "7", ""]]);
+        let f = Facts::of(&d, (1, 1), &Default::default());
+        let g = f.gap(&d).unwrap();
+        assert_eq!((g.name.as_str(), g.cells.len()), ("2024", 2));
+        assert_eq!((g.cells[1].at, g.cells[1].formula.as_str(), g.cells[1].value), ((2, 4), "=AVERAGE(B3:D3)", 2.0));
+        // The rows are the moments, one is without.
+        let d = doc(&[&["Year", "Rent"], &["2021", "10"], &["2022", "20"], &["2023", "30"], &["2024", ""]]);
+        let f = Facts { label: Some(0), ..Facts::of(&d, (1, 1), &Default::default()) };
+        assert_eq!(f.gap(&d).unwrap().cells[0].formula, "=AVERAGE(B2:B4)");
+        // Something is written, or there are too few before it.
+        let d = doc(&[&["", "2021", "2022", "2023", "2024"], &["Rent", "10", "20", "30", "5"], &["Food", "1", "1", "4", ""]]);
+        assert_eq!(Facts::of(&d, (1, 1), &Default::default()).gap(&d), None);
+        let d = doc(&[&["", "2023", "2024"], &["Rent", "10", ""]]);
+        assert_eq!(Facts::of(&d, (1, 1), &Default::default()).gap(&d), None);
     }
 
     #[test]

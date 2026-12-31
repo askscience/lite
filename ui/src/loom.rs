@@ -1,8 +1,9 @@
-//! An application as widgets over its own thread (experimental session, docs/thread.md):
-//! the thing worked on is the large widget, its tools are small ones around it. A touch
-//! makes a widget grow in its place, with only what it needs beside it; its title or Esc
-//! puts it back. Under them lies the thread of the changes: the sides of the screen, the
-//! arrows and the points themselves go back and on.
+//! An application over its own thread (experimental session, docs/boards.md): the thing
+//! worked on has the whole window. Its tools come beside what is touched, as small widgets,
+//! and go again; one that is touched grows. What waits for a decision stands in its place in
+//! the work itself, in fog ([`Fog`]): near it the proposal shows, kept it becomes part of the
+//! work. The thread of the changes is a thin line with the hour at the bottom, and rises
+//! when the pointer comes to it.
 //!
 //! The application keeps its state and its actions: it says which widgets there are
 //! ([`Tile`]), draws each with a [`Pen`], and gets back its own actions (`H`) when they
@@ -11,7 +12,7 @@
 use std::time::Instant;
 
 use crate::app::{Pointer, BTN_LEFT};
-use crate::canvas::{clipped, corners, fill_circle, fill_rect, fill_rrect, zoomed};
+use crate::canvas::{clipped, corners, fill_circle, fill_rect, fill_rrect, shade_down, soft_shadow, zoomed};
 use crate::color::{fade, oklch, rgba, to_oklch};
 use crate::text::baseline;
 use crate::thread::{light, Sound};
@@ -30,6 +31,14 @@ const STEP: f32 = 190.0;
 const TOOL: f32 = 0.8;
 const READABLE: f32 = 11.0 / 15.0;
 const GROW: f32 = 0.45;
+/// Around the work, and the strip of the thread at rest and risen.
+const EDGE: f32 = 9.0;
+const REST: f32 = 28.0;
+const RISEN: f32 = 134.0;
+/// A place of the grid as a widget beside something.
+const CELL: (f32, f32) = (206.0, 140.0);
+/// How long a decision can be taken back, in seconds.
+const BACK: f32 = 5.0;
 pub const RADIUS: f32 = 26.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -42,6 +51,13 @@ pub enum Look {
 
 /// The accent the controls were last dressed with.
 static HUE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// What the assistant is called: the name the user gave it in Settings (docs/ai.md), or its own.
+pub fn assistant() -> String {
+    let file = crate::theme::config_dir().join("ai.json");
+    let set = std::fs::read(file).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok());
+    set.as_ref().and_then(|v| v["name"].as_str()).map(str::trim).filter(|s| !s.is_empty()).unwrap_or("Laura").to_string()
+}
 
 impl Look {
     pub fn of(id: &str) -> Look {
@@ -159,12 +175,14 @@ pub struct Tile {
     pub calm: bool,
     /// The thing worked on: drawn at full size.
     pub main: bool,
+    /// A tool that is there without being asked for.
+    pub stays: bool,
     pub grow: Grow,
 }
 
 impl Tile {
     pub const fn tool(id: &'static str, at: Place, hue: u32) -> Tile {
-        Tile { id, at, hue, filled: false, calm: false, main: false, grow: Grow::Never }
+        Tile { id, at, hue, filled: false, calm: false, main: false, stays: false, grow: Grow::Never }
     }
 
     pub const fn main(id: &'static str, at: Place, hue: u32) -> Tile {
@@ -179,6 +197,10 @@ impl Tile {
         Tile { calm: true, ..self }
     }
 
+    pub const fn stays(self) -> Tile {
+        Tile { stays: true, ..self }
+    }
+
     pub const fn grows(self, grow: Grow) -> Tile {
         Tile { grow, ..self }
     }
@@ -189,6 +211,35 @@ impl Tile {
 pub struct Knot {
     pub name: String,
     pub hue: u32,
+}
+
+/// Something in the work that waits for a decision.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Fog<H> {
+    /// Names it among the others, and in what comes back.
+    pub id: u32,
+    /// Where it is, in the window: the application paints it there as if it were decided.
+    pub at: Vec<R>,
+    /// The ground it stands on.
+    pub ground: Color,
+    pub hue: u32,
+    /// What there is to decide, and what can be done. Nothing: it has been, for a moment.
+    pub say: String,
+    pub ways: Vec<(String, H)>,
+    /// The question stands on the thing itself, at its foot (a picture).
+    pub inside: bool,
+}
+
+/// What is known of one while it shows.
+struct Cloud<H> {
+    fog: Fog<H>,
+    /// 1 in the fog, 0 clear.
+    x: f32,
+    /// The question and what can be touched on it.
+    card: R,
+    hits: Vec<(R, H)>,
+    /// Decided: when, and whether it was kept.
+    done: Option<(Instant, bool)>,
 }
 
 /// What came of a touch or a key.
@@ -202,6 +253,8 @@ pub enum Out<H> {
     Go(usize),
     /// Words written for the assistant.
     Say(String),
+    /// The name of the document was touched, or another one beside it (from 1).
+    Other(usize),
 }
 
 /// The colours of one widget.
@@ -408,6 +461,26 @@ impl<H: Clone> Pen<'_, '_, '_, H> {
         self.round_at((cx, cy), r, mark, name, h);
     }
 
+    /// Small tools in rows, as many as they need: what each does, its picture, its name,
+    /// whether it is on and whether it can do nothing now.
+    pub fn tools(&mut self, v: Vec<(H, &'static str, impl AsRef<str>, bool, bool)>) {
+        let own = self.skin;
+        let each = 40.0;
+        let cols = ((self.inner() + 8.0) / each).floor().max(1.0) as usize;
+        for (i, (h, name, label, on, off)) in v.into_iter().enumerate() {
+            let at = (self.pad + 16.0 + (i % cols) as f32 * each, self.y + 22.0 + (i / cols) as f32 * each);
+            if off {
+                crate::icon::draw(self.cv, name, at.0, at.1, 18.0, fade(own.ink, 0.3));
+                continue;
+            }
+            if !on {
+                (self.skin.accent, self.skin.on) = (own.line, own.ink);
+            }
+            self.round_at(at, 16.0, Mark::Icon(name), label.as_ref(), h);
+            self.skin = own;
+        }
+    }
+
     pub fn round_at(&mut self, (cx, cy): (f32, f32), r: f32, mark: Mark, name: &str, h: H) {
         fill_circle(self.cv, cx, cy, r, self.skin.accent);
         let (on, u) = (self.skin.on, r / 23.0);
@@ -538,12 +611,132 @@ enum Held<H> {
     Along { x: f32, at: f32, moved: bool },
     /// On a widget where nothing else is.
     Card(&'static str, bool),
-    Side(i32),
+    /// Beside everything.
+    Off,
+    Other(usize),
+}
+
+/// Hours, minutes and seconds here.
+fn clock() -> (i32, i32, i32) {
+    let mut t: libc::tm = unsafe { std::mem::zeroed() };
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as libc::time_t);
+    // SAFETY: both point to values of this frame.
+    unsafe { libc::localtime_r(&now, &mut t) };
+    (t.tm_hour, t.tm_min, t.tm_sec)
+}
+
+/// One grain: its place, where it is drawn to, what it shows.
+struct Grain {
+    x: f32,
+    y: f32,
+    dx: f32,
+    dy: f32,
+    size: f32,
+    alpha: f32,
+    color: Color,
+}
+
+/// A number from 0 to 1 that is always the same for the same place.
+fn chance(a: i32, b: i32, c: u32) -> f32 {
+    let mut h = (a as u32).wrapping_mul(0x9e37_79b1) ^ (b as u32).wrapping_mul(0x85eb_ca77) ^ c.wrapping_mul(0xc2b2_ae3d);
+    h = (h ^ (h >> 15)).wrapping_mul(0x2c1b_3c6d);
+    h = (h ^ (h >> 12)).wrapping_mul(0x297a_2d39);
+    (h ^ (h >> 15)) as f32 / u32::MAX as f32
+}
+
+/// The grains of what is painted in `r` on `ground`: in its own colours where it has some
+/// (a picture, a clip), in `tone` where it is only ink. Of a picture all of it counts.
+fn grains(cv: &mut Canvas, r: R, ground: Color, tone: Color, k: f32, picture: bool) -> Vec<Grain> {
+    let (s, (ox, oy)) = (cv.scale(), cv.origin());
+    let (pw, ph) = (cv.raw_width() as i32, cv.raw_height() as i32);
+    let g = [ground.red(), ground.green(), ground.blue()].map(|v| v * 255.0);
+    let step = if picture { 8.5 } else { 5.5 } * k;
+    // The same grains whatever part is painted: they stand on a grid of the area's own.
+    let (nx, ny) = ((r.2 / step) as i32, (r.3 / step) as i32);
+    let data = cv.data_mut();
+    let mut v = Vec::new();
+    for j in 0..=ny {
+        for i in 0..=nx {
+            let (a, b) = (chance(i, j, 1), chance(i, j, 2));
+            let (x, y) = (r.0 + (i as f32 + a) * step, r.1 + (j as f32 + b) * step);
+            if x >= r.0 + r.2 || y >= r.1 + r.3 {
+                continue;
+            }
+            // The strongest of a few points around: a thin letter is not missed.
+            let mut best = (0.0f32, [0.0f32; 3]);
+            let reach = if picture { 1 } else { 3 };
+            for (dx, dy) in [(0.0, 0.0), (0.35, 0.0), (-0.35, 0.0), (0.0, 0.35), (0.0, -0.35)].into_iter().take(reach * 2 - 1) {
+                let (px, py) = (((x + dx * step) * s) as i32 - ox, ((y + dy * step) * s) as i32 - oy);
+                if px < 0 || py < 0 || px >= pw || py >= ph {
+                    continue;
+                }
+                let at = (py * pw + px) as usize * 4;
+                let c = [0, 1, 2].map(|n| f32::from(data[at + n]));
+                let far = c.iter().zip(g).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+                if far > best.0 {
+                    best = (far, c);
+                }
+            }
+            if best.0 < 26.0 && !picture {
+                continue;
+            }
+            let c = best.1;
+            let plain = c.iter().copied().fold(0.0f32, f32::max) - c.iter().copied().fold(255.0f32, f32::min) < 34.0;
+            // What is as dark as the ground is seen by the color of the question.
+            let own = rgba(c[0] as u8, c[1] as u8, c[2] as u8, 1.0);
+            let color = if !picture { if plain { tone } else { own } } else if best.0 < 60.0 { crate::color::mix(own, tone, 0.45) } else { own };
+            // Most stay close, a few go far.
+            let (turn, far) = (chance(i, j, 3) * std::f32::consts::TAU, chance(i, j, 4).powi(3) * 22.0 + 1.5);
+            let far = if picture { far * 0.25 } else { far };
+            v.push(Grain { x, y, dx: turn.cos() * far, dy: turn.sin() * far, size: 0.75 + chance(i, j, 5) * if picture { 1.9 } else { 1.0 }, alpha: 0.35 + 0.65 * chance(i, j, 6), color });
+        }
+    }
+    v
+}
+
+/// Where widgets of these sizes stand beside `r`, all in `room`: in a column on its right or
+/// its left, else in a row under or over it, else over its far end.
+fn around(r: R, tools: &[(usize, (f32, f32))], room: R, g: f32) -> Vec<(usize, R)> {
+    let wide = tools.iter().fold(0.0f32, |a, t| a.max(t.1 .0));
+    let tall = tools.iter().map(|t| t.1 .1 + g).sum::<f32>() - g;
+    let row = tools.iter().map(|t| t.1 .0 + g).sum::<f32>() - g;
+    let high = tools.iter().fold(0.0f32, |a, t| a.max(t.1 .1));
+    let (right, low) = (room.0 + room.2 - g, room.1 + room.3 - g);
+    let column = |x: f32| {
+        let mut y = (r.1 + r.3 / 2.0 - tall / 2.0).min(low - tall).max(room.1 + g);
+        tools.iter().map(|(i, s)| { let at = (x, y, s.0, s.1); y += s.1 + g; (*i, at) }).collect::<Vec<_>>()
+    };
+    let line = |y: f32| {
+        let mut x = r.0.min(right - row).max(room.0 + g);
+        tools.iter().map(|(i, s)| { let at = (x, y, s.0, s.1); x += s.0 + g; (*i, at) }).collect::<Vec<_>>()
+    };
+    let fits = tall <= room.3 - 2.0 * g;
+    if fits && r.0 + r.2 + g + wide <= right {
+        column(r.0 + r.2 + g)
+    } else if fits && r.0 - g - wide >= room.0 + g {
+        column(r.0 - g - wide)
+    } else if row <= room.2 - 2.0 * g && r.1 + r.3 + g + high <= low {
+        line(r.1 + r.3 + g)
+    } else if row <= room.2 - 2.0 * g && r.1 - g - high >= room.1 + g {
+        line(r.1 - g - high)
+    } else if fits {
+        column(right - wide)
+    } else {
+        // Two by two at the foot.
+        let n = tools.len().div_ceil(2);
+        tools
+            .iter()
+            .enumerate()
+            .map(|(n_, (i, s))| (*i, ((right - (1 + n_ % 2) as f32 * (wide + g) + g).max(room.0 + g), (low - (n - n_ / 2) as f32 * (high + g) + g).max(room.1 + g), s.0, s.1)))
+            .collect()
+    }
 }
 
 /// The board of an application and its thread.
 pub struct Loom<H> {
     pub look: Look,
+    /// The work is on paper, light in every look: what lies on it has a light shadow.
+    pub paper: bool,
     /// Nothing moves by itself.
     pub still: bool,
     /// What sounds, for the dots.
@@ -568,12 +761,23 @@ pub struct Loom<H> {
     looked: Instant,
     /// How many quiet peaks in a row.
     quiet: u8,
+    /// What was touched and the tools that stand beside it.
+    beside: Option<(R, Vec<&'static str>)>,
+    /// How far the thread has risen, and whether it goes up.
+    rise: f32,
+    up: bool,
+    clouds: Vec<Cloud<H>>,
+    /// The document and the others, over the thread when it has risen.
+    others: Vec<String>,
+    named: Vec<R>,
+    /// The minute the thread shows, and how many decisions could still be taken back.
+    shown: (i32, usize),
 }
 
 impl<H: Clone + PartialEq> Loom<H> {
     pub fn new(look: Look) -> Loom<H> {
         crate::chrome::load_strings();
-        Loom { look, still: false, sound: Sound::default(), w: 0.0, h: 0.0, k: 1.0, tall: false, cards: Vec::new(), grown: None, since: None, knots: Vec::new(), cur: 0, pos: 0.0, waves: 2.0, held: None, pointer: (-1.0, -1.0), wheel: 0.0, typed: String::new(), dirty: Vec::new(), looked: Instant::now(), quiet: 0 }
+        Loom { look, paper: false, still: false, sound: Sound::default(), w: 0.0, h: 0.0, k: 1.0, tall: false, cards: Vec::new(), grown: None, since: None, knots: Vec::new(), cur: 0, pos: 0.0, waves: 2.0, held: None, pointer: (-1.0, -1.0), wheel: 0.0, typed: String::new(), dirty: Vec::new(), looked: Instant::now(), quiet: 0, beside: None, rise: 0.0, up: false, clouds: Vec::new(), others: Vec::new(), named: Vec::new(), shown: (-1, 0) }
     }
 
     /// The widgets there are now. Those that stay go to their new place.
@@ -602,6 +806,11 @@ impl<H: Clone + PartialEq> Loom<H> {
             self.k = if self.tall { (w / 600.0).min(h / 1100.0) } else { (w / 1140.0).min(h / 790.0) }.clamp(0.5, 1.8);
             self.lay(false);
         }
+    }
+
+    /// How large one of the board's units is in the window.
+    pub fn unit(&self) -> f32 {
+        self.k
     }
 
     pub fn grown(&self) -> Option<&'static str> {
@@ -637,10 +846,10 @@ impl<H: Clone + PartialEq> Loom<H> {
         self.cards.iter_mut().zip(v).for_each(|(c, r)| c.from = r);
     }
 
-    /// The board's area: under the title, over the words and the thread.
+    /// The board's area: the window, but for the thread at rest.
     fn room(&self) -> R {
-        let side = if self.tall { 24.0 } else { 51.0 } * self.k;
-        (side, 86.0 * self.k, self.w - 2.0 * side, self.h - (86.0 + 132.0) * self.k)
+        let e = EDGE * self.k;
+        (e, e, self.w - 2.0 * e, self.h - e - REST * self.k)
     }
 
     fn cell(&self, p: Place) -> R {
@@ -654,9 +863,8 @@ impl<H: Clone + PartialEq> Loom<H> {
 
     /// The places on a wide screen, as the application says them.
     fn wide(&self) -> Vec<Option<R>> {
+        let Some(g) = self.grown else { return self.plain() };
         let of = |id: &str| -> Option<Place> {
-            // A widget without a width is only there beside one that has grown.
-            let Some(g) = self.grown else { return self.cards.iter().find(|c| c.tile.id == id).map(|c| c.tile.at).filter(|p| p[2] > 0.0) };
             match self.cards.iter().find(|c| c.tile.id == g)?.tile.grow {
                 Grow::Places(v) => v.iter().find(|p| p.0 == id).map(|p| p.1),
                 Grow::Beside(v) => {
@@ -670,18 +878,52 @@ impl<H: Clone + PartialEq> Loom<H> {
         self.cards.iter().map(|c| of(c.tile.id).map(|p| self.cell(p))).collect()
     }
 
-    /// On a phone: the thing worked on over the whole width, the tools two by two.
+    /// Nothing has grown: the thing worked on takes the room, in its own parts when there are
+    /// more, and the tools stand beside what was touched or in the corner.
+    fn plain(&self) -> Vec<Option<R>> {
+        let room = self.room();
+        let mains = || self.cards.iter().map(|c| c.tile).filter(|t| t.main && t.at[2] > 0.0);
+        let (x0, y0) = mains().fold((COLS, ROWS), |a, t| (a.0.min(t.at[0]), a.1.min(t.at[1])));
+        let (x1, y1) = mains().fold((0.0f32, 0.0f32), |a, t| (a.0.max(t.at[0] + t.at[2]), a.1.max(t.at[1] + t.at[3])));
+        let (fx, fy) = (COLS / (x1 - x0).max(0.1), ROWS / (y1 - y0).max(0.1));
+        let small = |t: &Tile| (t.at[2].max(1.0) * CELL.0 * self.small(), t.at[3].max(1.0) * CELL.1 * self.small());
+        let g = GAP * self.k;
+        let mut v: Vec<Option<R>> = self
+            .cards
+            .iter()
+            .map(|c| (c.tile.main && c.tile.at[2] > 0.0).then(|| self.cell([(c.tile.at[0] - x0) * fx, (c.tile.at[1] - y0) * fy, c.tile.at[2] * fx, c.tile.at[3] * fy])))
+            .collect();
+        // Those that stay: from the lower right corner up.
+        let mut low = room.1 + room.3 - g;
+        for (i, c) in self.cards.iter().enumerate().rev().filter(|(_, c)| c.tile.stays && !c.tile.main) {
+            let (w, h) = small(&c.tile);
+            v[i] = Some((room.0 + room.2 - g - w, low - h, w, h));
+            low -= h + g;
+        }
+        let Some((r, ids)) = &self.beside else { return v };
+        let tools: Vec<(usize, (f32, f32))> = ids.iter().filter_map(|id| self.cards.iter().position(|c| c.tile.id == *id && !c.tile.main && !c.tile.stays)).map(|i| (i, small(&self.cards[i].tile))).collect();
+        for (i, p) in around(*r, &tools, room, g) {
+            v[i] = Some(p);
+        }
+        v
+    }
+
+    /// The scale of a small widget.
+    fn small(&self) -> f32 {
+        (self.k * TOOL).max(READABLE.min(self.k.max(READABLE)))
+    }
+
+    /// On a phone what has grown has the width, what it needs stands under it two by two.
     fn narrow(&self) -> Vec<Option<R>> {
+        let Some(grown) = self.grown else { return self.plain() };
         let (x, y, w, h) = self.room();
         let g = GAP * self.k;
         let shown: Vec<bool> = self.wide().iter().map(Option::is_some).collect();
-        let large = |c: &Card<H>| if let Some(g) = self.grown { c.tile.id == g } else { c.tile.main };
-        let mains = self.cards.iter().zip(&shown).filter(|(c, s)| **s && large(c)).count().max(1) as f32;
-        let tools = self.cards.iter().zip(&shown).filter(|(c, s)| **s && !large(c)).count();
+        let tools = self.cards.iter().zip(&shown).filter(|(c, s)| **s && c.tile.id != grown).count();
         let rows = tools.div_ceil(2) as f32;
         let tall = (150.0 * self.k).min((h * 0.55 - g * rows) / rows.max(1.0));
-        let main = (h - rows * (tall + g) - g * (mains - 1.0)) / mains;
-        let (mut m, mut n) = (0.0, 0);
+        let main = h - rows * (tall + g);
+        let mut n = 0;
         self.cards
             .iter()
             .zip(&shown)
@@ -689,15 +931,14 @@ impl<H: Clone + PartialEq> Loom<H> {
                 if !s {
                     return None;
                 }
-                Some(if large(c) {
-                    m += 1.0;
-                    (x, y + (m - 1.0) * (main + g), w, main)
+                Some(if c.tile.id == grown {
+                    (x, y, w, main)
                 } else {
                     n += 1;
                     let (col, row) = ((n - 1) % 2, (n - 1) / 2);
                     let alone = n == tools && col == 0;
                     let half = (w - g) / 2.0;
-                    (x + col as f32 * (half + g), y + mains * (main + g) + row as f32 * (tall + g), if alone { w } else { half }, tall)
+                    (x + col as f32 * (half + g), y + main + g + row as f32 * (tall + g), if alone { w } else { half }, tall)
                 })
             })
             .collect()
@@ -724,6 +965,113 @@ impl<H: Clone + PartialEq> Loom<H> {
         self.since = moves.then(Instant::now);
     }
 
+    // What was touched.
+
+    /// These tools stand beside `r`, what was touched in the work; what stood beside
+    /// something else goes.
+    pub fn touched(&mut self, r: R, tools: &[&'static str]) {
+        let to = Some((r, tools.to_vec()));
+        if to != self.beside {
+            self.freeze();
+            self.beside = to;
+            self.lay(true);
+            self.dirty.push((0.0, 0.0, self.w, self.h));
+        }
+    }
+
+    /// The tools go.
+    pub fn untouched(&mut self) {
+        if self.beside.is_some() {
+            self.freeze();
+            self.beside = None;
+            self.lay(true);
+            self.dirty.push((0.0, 0.0, self.w, self.h));
+        }
+    }
+
+    pub fn has_tools(&self) -> bool {
+        self.beside.is_some()
+    }
+
+    /// The name of the document and of those it can change with.
+    pub fn others(&mut self, v: Vec<String>) {
+        self.others = v;
+    }
+
+    /// Where the names stand, once the thread has risen: a menu opens over it.
+    pub fn names_area(&self) -> R {
+        self.named.first().copied().unwrap_or((self.w / 2.0, self.h - RISEN * self.k, 1.0, 1.0))
+    }
+
+    /// The thread has risen over the foot of the window: the pointer is the board's there.
+    pub fn over_thread(&self, y: f32) -> bool {
+        y > self.h - self.strip()
+    }
+
+    fn strip(&self) -> f32 {
+        (REST + (RISEN - REST) * self.rise) * self.k
+    }
+
+    /// A widget, a question or the thread lies over the work here.
+    pub fn covers(&self, x: f32, y: f32) -> bool {
+        self.over_thread(y) || self.cards.iter().any(|c| c.shown && !c.tile.main && self.grown.is_none() && inside(c.to, x, y)) || self.clouds.iter().any(|c| inside(c.card, x, y))
+    }
+
+    // Fog.
+
+    /// What waits for a decision now. One that is not named any more is forgotten.
+    pub fn fogs(&mut self, v: Vec<Fog<H>>) {
+        let mut old = std::mem::take(&mut self.clouds);
+        self.clouds = v
+            .into_iter()
+            .map(|fog| match old.iter().position(|c| c.fog.id == fog.id) {
+                Some(i) => Cloud { fog, ..old.swap_remove(i) },
+                None => Cloud { fog, x: 1.0, card: R::default(), hits: Vec::new(), done: None },
+            })
+            .collect();
+    }
+
+    /// `id` was decided: kept, its fog goes; else it stays until the application takes it
+    /// away. Both can be taken back for a few seconds ([`Loom::settled`]).
+    pub fn decided(&mut self, id: u32, kept: bool) {
+        if let Some(c) = self.clouds.iter_mut().find(|c| c.fog.id == id) {
+            c.done = Some((Instant::now(), kept));
+            self.dirty.push((0.0, 0.0, self.w, self.h));
+        }
+    }
+
+    /// The decision was taken back.
+    pub fn undecided(&mut self, id: u32) {
+        if let Some(c) = self.clouds.iter_mut().find(|c| c.fog.id == id) {
+            c.done = None;
+            self.dirty.push((0.0, 0.0, self.w, self.h));
+        }
+    }
+
+    /// Those that can not be taken back any more: the application forgets them.
+    pub fn settled(&self) -> Vec<u32> {
+        self.clouds.iter().filter(|c| c.done.is_some_and(|d| d.0.elapsed().as_secs_f32() > BACK)).map(|c| c.fog.id).collect()
+    }
+
+    /// When something changes by itself although nothing moves: the hour, a decision that
+    /// stands.
+    pub fn wake_in(&self) -> std::time::Duration {
+        let left = self.clouds.iter().filter_map(|c| c.done).map(|d| BACK - d.0.elapsed().as_secs_f32()).fold(60.0f32, f32::min);
+        let (_, _, sec) = clock();
+        std::time::Duration::from_secs_f32(left.clamp(0.05, 60.0 - (sec as f32).min(59.0) + 0.1))
+    }
+
+    /// How far cloud `c` is going.
+    fn goal(&self, c: &Cloud<H>) -> f32 {
+        let (x, y) = self.pointer;
+        let near = c.fog.at.iter().any(|r| inside(*r, x, y)) || inside(c.card, x, y);
+        match c.done {
+            Some((_, true)) => 0.0,
+            Some(_) => 1.0,
+            None => f32::from(!near || self.over_thread(y)),
+        }
+    }
+
     // Time.
 
     /// The peak of what sounds (0 to 1), some thirty times a second: the thread moves with
@@ -741,7 +1089,7 @@ impl<H: Clone + PartialEq> Loom<H> {
 
     /// It moves by itself: frames follow the display.
     pub fn moving(&self) -> bool {
-        self.since.is_some() || self.sound.moving() || (self.pos - self.cur as f32).abs() > 0.001 || matches!(self.held, Some(Held::Along { .. }))
+        self.since.is_some() || self.sound.moving() || (self.rise - f32::from(self.up)).abs() > 0.004 || self.clouds.iter().any(|c| (c.x - self.goal(c)).abs() > 0.01) || (self.pos - self.cur as f32).abs() > 0.001 || matches!(self.held, Some(Held::Along { .. }))
     }
 
     /// The widgets are on their way.
@@ -749,9 +1097,18 @@ impl<H: Clone + PartialEq> Loom<H> {
         self.since.is_some()
     }
 
-    /// Goes on by `dt` seconds; whether something changed on the screen.
+    /// Goes on by `dt` seconds; whether something changed on the screen: [`Loom::dirty`].
     pub fn tick(&mut self, dt: f32) -> bool {
-        let was = self.moving();
+        let (was, grows) = (self.moving(), self.growing());
+        let open = self.clouds.iter().filter(|c| c.done.is_some_and(|d| d.0.elapsed().as_secs_f32() <= BACK)).count();
+        let now = (clock().1, open);
+        let turned = now != self.shown && self.shown.0 >= 0;
+        if grows || (turned && open < self.shown.1) {
+            self.dirty.push((0.0, 0.0, self.w, self.h));
+        } else if was || turned {
+            self.dirty.push(self.thread_area());
+        }
+        self.shown = now;
         let dt = dt.min(0.1);
         self.sound.tick(dt);
         if !self.still {
@@ -761,21 +1118,31 @@ impl<H: Clone + PartialEq> Loom<H> {
             let d = self.cur as f32 - self.pos;
             self.pos = if self.still || d.abs() < 0.002 { self.cur as f32 } else { self.pos + d * (1.0 - 0.84f32.powf(dt * 60.0)) };
         }
+        let ease = |to: f32, at: f32, part: f32| if self.still || (to - at).abs() < 0.01 { to } else { at + (to - at) * (1.0 - part.powf(dt * 60.0)) };
+        self.rise = ease(f32::from(self.up), self.rise, 0.8);
+        let goals: Vec<f32> = self.clouds.iter().map(|c| self.goal(c)).collect();
+        for (c, to) in self.clouds.iter_mut().zip(goals) {
+            let x = ease(to, c.x, 0.88);
+            if x != c.x {
+                c.x = x;
+                self.dirty.extend(c.fog.at.iter().map(|r| (r.0 - 40.0, r.1 - 40.0, r.2 + 80.0, r.3 + 80.0)));
+            }
+        }
         if self.since.is_some_and(|s| self.still || s.elapsed().as_secs_f32() >= GROW) {
             self.since = None;
         }
-        was
+        was || turned
     }
 
     /// The part of the screen with the thread, for what moves only there.
     pub fn thread_area(&self) -> R {
-        let y = self.h - 100.0 * self.k;
+        let y = self.h - RISEN * self.k - 1.0;
         (0.0, y, self.w, self.h - y)
     }
 
     /// The part of the screen with the words over the thread.
     pub fn say_area(&self) -> R {
-        (0.0, self.h - 134.0 * self.k, self.w, 46.0 * self.k)
+        self.thread_area()
     }
 
     /// The action at a place of the window: for the wheel and the right button.
@@ -800,11 +1167,7 @@ impl<H: Clone + PartialEq> Loom<H> {
     // Hands.
 
     fn mid(&self) -> f32 {
-        self.h - 48.0 * self.k
-    }
-
-    fn sides(&self) -> f32 {
-        (if self.tall { 16.0 } else { 40.0 }) * self.k
+        self.h - (13.0 + 35.0 * self.rise) * self.k
     }
 
     fn part(r: R, x: f32, y: f32) -> (f32, f32) {
@@ -814,19 +1177,25 @@ impl<H: Clone + PartialEq> Loom<H> {
     /// The scale of a widget's drawing.
     fn scale(&self, t: &Tile) -> f32 {
         let full = if let Some(g) = self.grown { t.id == g } else { t.main };
-        if full { self.k } else { (self.k * TOOL).max(READABLE.min(self.k.max(READABLE))) }
+        if full { self.k } else { self.small() }
     }
 
     fn found(&self, x: f32, y: f32) -> Option<(H, R)> {
-        let c = self.cards.iter().rev().find(|c| c.shown && inside(c.to, x, y))?;
+        let c = self.top(x, y)?;
         let s = self.scale(&c.tile);
         let (px, py) = ((x - c.to.0) / s, (y - c.to.1) / s);
         // What was drawn last lies on top.
         c.hits.iter().rev().find(|h| inside(h.0, px, py)).map(|(r, h)| (h.clone(), (c.to.0 + r.0 * s, c.to.1 + r.1 * s, r.2 * s, r.3 * s)))
     }
 
+    /// The widget that lies on top here: the tools are over the work.
+    fn top(&self, x: f32, y: f32) -> Option<&Card<H>> {
+        let at = |main: bool| self.cards.iter().rev().find(|c| c.shown && c.tile.main == main && inside(c.to, x, y));
+        at(false).or_else(|| at(true))
+    }
+
     fn near(&self, x: f32, y: f32) -> Option<usize> {
-        if y < self.mid() - 30.0 * self.k {
+        if !self.up || y < self.mid() - 30.0 * self.k {
             return None;
         }
         let i = self.pos + (x - self.w / 2.0) / (STEP * self.k);
@@ -849,16 +1218,41 @@ impl<H: Clone + PartialEq> Loom<H> {
         std::mem::take(&mut self.dirty)
     }
 
-    /// The side the pointer lights up.
-    fn lit(&self) -> i32 {
-        let (x, y) = self.pointer;
-        if x < 0.0 || y > self.mid() - 40.0 * self.k { 0 } else if x < self.sides() { -1 } else if x > self.w - self.sides() { 1 } else { 0 }
+    /// Where the pointer is, also when what it does belongs to the application: the thread
+    /// rises and the fog opens where it comes.
+    pub fn see(&mut self, ev: &Pointer) {
+        let was = self.clouds.iter().map(|c| self.goal(c)).collect::<Vec<_>>();
+        let up = self.up;
+        match *ev {
+            Pointer::Enter { x, y } | Pointer::Motion { x, y } | Pointer::Press { x, y, .. } => {
+                self.pointer = (x, y);
+                self.lift(y);
+            }
+            Pointer::Leave => {
+                self.pointer = (-1.0, -1.0);
+                self.up = self.writing();
+            }
+            _ => {}
+        }
+        if up != self.up {
+            self.dirty.push(self.thread_area());
+        }
+        if was != self.clouds.iter().map(|c| self.goal(c)).collect::<Vec<_>>() {
+            // The question may come or go, too.
+            self.dirty.push((0.0, 0.0, self.w, self.h));
+        }
     }
 
     /// What the pointer or a finger did; the caller paints [`Loom::dirty`] again.
     pub fn pointer(&mut self, ev: &Pointer) -> Option<Out<H>> {
-        let (lit, grown) = (self.lit(), self.grown);
+        let (grown, asleep) = (self.grown, !self.up);
+        if !matches!(ev, Pointer::Press { .. }) {
+            self.see(ev);
+        }
         let out = self.touch(ev);
+        if asleep && self.up {
+            self.dirty.push(self.thread_area());
+        }
         // Another look may have been chosen on the thread meanwhile.
         if self.looked.elapsed().as_secs() >= 1 {
             self.looked = Instant::now();
@@ -872,10 +1266,6 @@ impl<H: Clone + PartialEq> Loom<H> {
         let whole = (0.0, 0.0, self.w, self.h);
         if grown != self.grown || matches!(out, Some(Out::Go(_) | Out::Press(..) | Out::Drag(_, _, true))) {
             self.dirty.push(whole);
-        }
-        if lit != self.lit() {
-            let s = self.sides() + 1.0;
-            self.dirty.extend([(0.0, 0.0, s, self.h), (self.w - s, 0.0, s, self.h)]);
         }
         match &self.held {
             Some(Held::Hit(_, r)) => {
@@ -892,6 +1282,7 @@ impl<H: Clone + PartialEq> Loom<H> {
         match *ev {
             Pointer::Enter { x, y } | Pointer::Motion { x, y } => {
                 self.pointer = (x, y);
+                self.lift(y);
                 let (k, most) = (self.k, self.knots.len().saturating_sub(1) as f32);
                 match &mut self.held {
                     Some(Held::Hit(h, r)) => return Some(Out::Drag(h.clone(), Self::part(*r, x, y), false)),
@@ -907,26 +1298,34 @@ impl<H: Clone + PartialEq> Loom<H> {
             }
             Pointer::Leave => {
                 self.pointer = (-1.0, -1.0);
+                self.up = self.writing();
                 None
             }
             Pointer::Press { button, x, y } if button == BTN_LEFT => {
                 self.pointer = (x, y);
+                if self.over_thread(y) {
+                    // A finger has no way to come near first.
+                    let asleep = !self.up;
+                    self.up = true;
+                    let name = self.named.iter().position(|r| inside(*r, x, y)).filter(|_| self.rise > 0.5);
+                    self.held = Some(match name {
+                        Some(i) => Held::Other(i),
+                        None if asleep => Held::Off,
+                        None => Held::Along { x, at: self.pos, moved: false },
+                    });
+                    return None;
+                }
+                if let Some((h, r)) = self.clouds.iter().rev().find_map(|c| c.hits.iter().find(|h| inside(h.0, x, y))).map(|(r, h)| (h.clone(), *r)) {
+                    self.held = Some(Held::Hit(h.clone(), r));
+                    return Some(Out::Press(h, Self::part(r, x, y)));
+                }
                 if let Some((h, r)) = self.found(x, y) {
                     self.held = Some(Held::Hit(h.clone(), r));
                     return Some(Out::Press(h, Self::part(r, x, y)));
                 }
-                let card = self.cards.iter().find(|c| c.shown && inside(c.to, x, y));
-                self.held = Some(if let Some(c) = card {
-                    let head = y < c.to.1 + 46.0 * self.scale(&c.tile);
-                    Held::Card(c.tile.id, head)
-                } else if y > self.mid() - 40.0 * self.k {
-                    Held::Along { x, at: self.pos, moved: false }
-                } else if x < self.sides() {
-                    Held::Side(-1)
-                } else if x > self.w - self.sides() {
-                    Held::Side(1)
-                } else {
-                    Held::Side(0)
+                self.held = Some(match self.top(x, y) {
+                    Some(c) => Held::Card(c.tile.id, y < c.to.1 + 46.0 * self.scale(&c.tile)),
+                    None => Held::Off,
                 });
                 None
             }
@@ -944,13 +1343,13 @@ impl<H: Clone + PartialEq> Loom<H> {
                     }
                     None
                 }
-                Held::Side(0) => {
+                Held::Off => {
                     self.grow(None);
                     None
                 }
-                Held::Side(d) => self.by(d).map(Out::Go),
+                Held::Other(i) => self.named.get(i).is_some_and(|r| inside(*r, x, y)).then_some(Out::Other(i)),
             },
-            Pointer::Scroll { dy } if self.pointer.1 > self.mid() - 60.0 * self.k => {
+            Pointer::Scroll { dy } if self.over_thread(self.pointer.1) => {
                 self.wheel += dy;
                 if self.wheel.abs() < 40.0 {
                     return None;
@@ -960,6 +1359,16 @@ impl<H: Clone + PartialEq> Loom<H> {
                 self.by(d).map(Out::Go)
             }
             _ => None,
+        }
+    }
+
+    /// Near the bottom the thread rises, away from it it goes down.
+    fn lift(&mut self, y: f32) {
+        let foot = self.h - y;
+        if foot < REST * self.k {
+            self.up = true;
+        } else if foot > RISEN * self.k && !matches!(self.held, Some(Held::Along { .. })) {
+            self.up = self.writing();
         }
     }
 
@@ -973,7 +1382,11 @@ impl<H: Clone + PartialEq> Loom<H> {
     /// application with keys of its own takes them first, unless it is [`Loom::writing`].
     pub fn key(&mut self, k: &crate::Key) -> Result<Option<Out<H>>, ()> {
         let grown = self.grown;
+        let was = self.writing();
         let out = self.typing(k);
+        if was != self.writing() {
+            self.up = self.writing();
+        }
         self.dirty.push(if grown != self.grown || matches!(out, Ok(Some(_))) { (0.0, 0.0, self.w, self.h) } else { self.say_area() });
         out
     }
@@ -997,6 +1410,10 @@ impl<H: Clone + PartialEq> Loom<H> {
                 self.grow(None);
                 Ok(None)
             }
+            code::ESC if self.beside.is_some() => {
+                self.untouched();
+                Ok(None)
+            }
             code::LEFT => Ok(self.by(-1).map(Out::Go)),
             code::RIGHT => Ok(self.by(1).map(Out::Go)),
             _ => match k.text().filter(|c| !k.alt && !c.is_whitespace()) {
@@ -1011,86 +1428,251 @@ impl<H: Clone + PartialEq> Loom<H> {
 
     // Drawing.
 
-    /// Paints it all: `title` at the top, `say` over the thread (empty: that one may
-    /// speak or write), the inside of each widget by `draw`.
+    /// Paints it all: the inside of each widget by `draw`, then what waits for a decision and
+    /// the thread. `title` names the document when the thread has risen, `say` stands on the
+    /// thread in place of the hour (empty: the hour).
     pub fn paint(&mut self, cv: &mut Canvas, text: &mut Text, title: &str, say: &str, mut draw: impl FnMut(&str, &mut Pen<H>)) {
         let text_scale = theme::text_scale();
         let _own = theme::unscaled();
-        let k = self.k;
         cv.fill(self.look.ground());
-        let (x, top, wide, _) = self.room();
-        if cv.visible(0.0, 0.0, self.w, top) {
-            text.draw_fit(cv, title, x, baseline(20.0 * k, 47.0 * k, 36.0 * k), 36.0 * k, Weight::Regular, self.look.ink(), wide);
+        // The tools lie over the work.
+        let plain = self.grown.is_none();
+        let order = (0..self.cards.len()).filter(|i| self.cards[*i].tile.main).chain((0..self.cards.len()).filter(|i| !self.cards[*i].tile.main));
+        let mut fogged = false;
+        for i in order.collect::<Vec<_>>() {
+            let over = plain && !self.cards[i].tile.main;
+            if over && !fogged {
+                fogged = true;
+                self.paint_fog(cv);
+            }
+            self.paint_card(cv, text, text_scale, i, over, &mut draw);
         }
-        for i in 0..self.cards.len() {
-            let c = &self.cards[i];
-            if !c.shown {
-                continue;
-            }
-            let (r, to, tile, s) = (self.at(c), c.to, c.tile, self.scale(&c.tile));
-            if !cv.visible(r.0, r.1, r.2, r.3) {
-                continue;
-            }
-            let skin = Skin::of(tile.hue, tile.filled && !(tile.calm && self.grown == Some(tile.id)), self.look);
-            let round = RADIUS * k;
-            fill_rrect(cv, r.0, r.1, r.2, r.3, round, skin.ground);
-            // The inside has its last size from the start: it is uncovered while it grows.
-            let (mut hits, mut drawn) = (Vec::new(), false);
-            let (look, big) = (self.look, self.grown == Some(tile.id));
-            clipped(cv, r, |cv| {
-                drawn = true;
-                zoomed(cv, (r.0, r.1), s, |cv| {
-                    let pad = if s < k { 17.0 } else { 20.0 };
-                    let mut pen = Pen { cv, text: &mut *text, w: to.2 / s, h: to.3 / s, skin, look, big, pad, y: pad * 0.75, from: (to.0, to.1), zoom: s, text_scale, whole: None, hits: &mut hits };
-                    draw(tile.id, &mut pen);
-                });
+        if !fogged {
+            self.paint_fog(cv);
+        }
+        self.paint_questions(cv, text);
+        self.paint_foot(cv, text, title, say);
+    }
+
+    fn paint_card(&mut self, cv: &mut Canvas, text: &mut Text, text_scale: f32, i: usize, over: bool, draw: &mut impl FnMut(&str, &mut Pen<H>)) {
+        let k = self.k;
+        let c = &self.cards[i];
+        if !c.shown {
+            return;
+        }
+        let (r, to, tile, s) = (self.at(c), c.to, c.tile, self.scale(&c.tile));
+        let far = if over { 30.0 * k } else { 0.0 };
+        if !cv.visible(r.0 - far, r.1 - far, r.2 + 2.0 * far, r.3 + 2.0 * far) {
+            return;
+        }
+        let mut skin = Skin::of(tile.hue, tile.filled && !(tile.calm && self.grown == Some(tile.id)), self.look);
+        if over && !tile.filled && self.look != Look::Light {
+            // It stands out from the work it lies on.
+            skin.ground = hex(0x26272d);
+        }
+        let round = if over { 20.0 } else { 24.0 } * k;
+        if over {
+            soft_shadow(cv, (r.0, r.1, r.2, r.3, round), 26.0 * k, 9.0 * k, rgba(0, 0, 0, if self.paper || self.look == Look::Light { 0.16 } else { 0.42 }));
+        }
+        fill_rrect(cv, r.0, r.1, r.2, r.3, round, skin.ground);
+        // The inside has its last size from the start: it is uncovered while it grows.
+        let (mut hits, mut drawn) = (Vec::new(), false);
+        let (look, big) = (self.look, self.grown == Some(tile.id));
+        clipped(cv, r, |cv| {
+            drawn = true;
+            zoomed(cv, (r.0, r.1), s, |cv| {
+                let pad = if s < k { 17.0 } else { 20.0 };
+                let mut pen = Pen { cv, text: &mut *text, w: to.2 / s, h: to.3 / s, skin, look, big, pad, y: pad * 0.75, from: (to.0, to.1), zoom: s, text_scale, whole: None, hits: &mut hits };
+                draw(tile.id, &mut pen);
             });
+        });
+        if tile.main || !over {
             corners(cv, r, round, self.look.ground());
-            if drawn {
-                self.cards[i].hits = hits;
+        }
+        if drawn {
+            self.cards[i].hits = hits;
+        }
+    }
+
+    /// What waits is made of the grains of what it would be: the drawing itself comes apart.
+    fn paint_fog(&mut self, cv: &mut Canvas) {
+        let Some(room) = self.cards.iter().find(|c| c.tile.main && c.shown).map(|_| self.room()) else { return };
+        let (k, look) = (self.k, self.look);
+        for c in &mut self.clouds {
+            if c.x < 0.01 {
+                continue;
+            }
+            let tone = look.tone(hex(c.fog.hue));
+            for r in &c.fog.at {
+                let reach = 26.0 * k;
+                if !cv.visible(r.0 - reach, r.1 - reach, r.2 + 2.0 * reach, r.3 + 2.0 * reach) {
+                    continue;
+                }
+                let grains = grains(cv, *r, c.fog.ground, tone, k, c.fog.inside);
+                fill_rect(cv, r.0, r.1, r.2, r.3, fade(c.fog.ground, c.x * 0.96));
+                clipped(cv, room, |cv| {
+                    for g in &grains {
+                        let away = (0.4 + 0.6 * c.x) * k;
+                        crate::thread::dot(cv, g.x + g.dx * away, g.y + g.dy * away, g.size * k, g.color, unit(g.alpha * c.x));
+                    }
+                });
             }
         }
+    }
+
+    /// The questions, beside what they are about.
+    fn paint_questions(&mut self, cv: &mut Canvas, text: &mut Text) {
+        let (k, room, look, paper) = (self.k, self.room(), self.look, self.paper);
+        let tools: Vec<R> = self.cards.iter().filter(|c| c.shown && !c.tile.main).map(|c| c.to).collect();
+        // Beside tools only the one that is looked at asks, and so it is among several things.
+        let many = self.clouds.len() > 1;
+        let hidden: Vec<bool> = self.clouds.iter().map(|c| self.grown.is_some() || ((self.beside.is_some() || many && c.fog.inside) && c.done.is_none() && self.goal(c) > 0.5)).collect();
+        for (c, hidden) in self.clouds.iter_mut().zip(hidden) {
+            c.hits.clear();
+            let over = c.done.is_some_and(|d| d.0.elapsed().as_secs_f32() > BACK);
+            if hidden || over || c.fog.at.is_empty() || (c.fog.say.is_empty() && c.fog.ways.is_empty()) {
+                c.card = R::default();
+                continue;
+            }
+            let inside_ = c.fog.inside;
+            let (size, pad, gap) = (if inside_ { 15.0 } else { 16.0 } * k, 16.0 * k, 18.0 * k);
+            let of = c.fog.at.iter().skip(1).fold(c.fog.at[0], |a, r| {
+                let (x, y) = (a.0.min(r.0), a.1.min(r.1));
+                (x, y, (a.0 + a.2).max(r.0 + r.2) - x, (a.1 + a.3).max(r.1 + r.3) - y)
+            });
+            let most = if inside_ { (of.2 - 20.0 * k - 2.0 * pad).max(60.0 * k) } else { 236.0 * k };
+            let mut lines = Vec::new();
+            text.wrap(&c.fog.say, size, Weight::Regular, most, &mut lines);
+            let wide = lines.iter().map(|(a, b)| text.width(c.fog.say[*a..*b].trim_end(), size, Weight::Regular)).fold(0.0, f32::max);
+            // The ways in rows under the words.
+            let (step, mut rows, mut x) = (size * 1.38, vec![Vec::new()], 0.0f32);
+            for (i, w) in c.fog.ways.iter().enumerate() {
+                let w = text.width(&w.0, size, Weight::Regular).min(most);
+                if x > 0.0 && x + w > most {
+                    rows.push(Vec::new());
+                    x = 0.0;
+                }
+                rows.last_mut().unwrap().push((i, x, w));
+                x += w + gap;
+            }
+            let each = size + 12.0 * k;
+            let used = rows.iter().filter_map(|r| r.last()).map(|r| r.1 + r.2).fold(wide, f32::max);
+            let ways = if c.fog.ways.is_empty() { 0.0 } else { rows.len() as f32 * each + 3.0 * k };
+            let (w, h) = (used + 2.0 * pad, lines.len() as f32 * step + ways + 22.0 * k);
+            let g = 10.0 * k;
+            c.card = if inside_ {
+                (of.0 + g, of.1 + of.3 - h - g, w, h)
+            } else {
+                // Where it covers the least of what it asks about, and no tool.
+                let meets = |a: R, b: R| ((a.0 + a.2).min(b.0 + b.2) - a.0.max(b.0)).max(0.0) * ((a.1 + a.3).min(b.1 + b.3) - a.1.max(b.1)).max(0.0);
+                let keep = |x: f32, y: f32| (x.min(room.0 + room.2 - w - g).max(room.0 + g), y.min(room.1 + room.3 - h - g).max(room.1 + g), w, h);
+                [keep(of.0, of.1 + of.3 + g), keep(of.0 + of.2 + g, of.1), keep(of.0 - w - g, of.1), keep(of.0 + of.2 - w, of.1 - h - g), keep(of.0, of.1 - h - g)]
+                    .into_iter()
+                    .min_by(|a, b| {
+                        let cost = |r: &R| meets(*r, of) + 3.0 * tools.iter().map(|t| meets(*r, *t)).sum::<f32>();
+                        cost(a).total_cmp(&cost(b))
+                    })
+                    .unwrap()
+            };
+            let r = c.card;
+            let light = look == Look::Light && !inside_;
+            let (ground, ink) = if light { (Color::WHITE, hex(0x17181c)) } else if inside_ { (rgba(17, 18, 23, 0.85), Color::WHITE) } else { (hex(0x24252b), hex(0xf5f4f2)) };
+            if !inside_ {
+                soft_shadow(cv, (r.0, r.1, r.2, r.3, 20.0 * k), 28.0 * k, 9.0 * k, rgba(0, 0, 0, if light || paper { 0.16 } else { 0.4 }));
+            }
+            fill_rrect(cv, r.0, r.1, r.2, r.3, if inside_ { 16.0 } else { 20.0 } * k, ground);
+            let mut y = r.1 + 11.0 * k;
+            for (a, b) in &lines {
+                text.draw(cv, c.fog.say[*a..*b].trim_end(), r.0 + pad, baseline(y, step, size), size, Weight::Regular, ink);
+                y += step;
+            }
+            let tone = if light { look.tone(hex(c.fog.hue)) } else { hex(c.fog.hue) };
+            y += 3.0 * k;
+            for row in rows {
+                for (i, x, w) in row {
+                    let (name, h) = &c.fog.ways[i];
+                    let base = baseline(y, each, size);
+                    text.draw_fit(cv, name, r.0 + pad + x, base, size, Weight::Regular, tone, w + 1.0);
+                    fill_rect(cv, r.0 + pad + x, base + 4.5 * k, w, 1.5 * k, fade(tone, 0.45));
+                    let hit = (r.0 + pad + x - 7.0 * k, y - 2.0 * k, w + 14.0 * k, each + 4.0 * k);
+                    access::add(cv, hit, || access::Info::button(name));
+                    c.hits.push((hit, h.clone()));
+                }
+                y += each;
+            }
+        }
+    }
+
+    /// The thread, at rest with the hour on it; risen, with the names and what is written.
+    fn paint_foot(&mut self, cv: &mut Canvas, text: &mut Text, title: &str, say: &str) {
+        let (k, u) = (self.k, self.rise);
+        let top = self.h - self.strip();
+        if !cv.visible(0.0, top, self.w, self.h - top) {
+            return;
+        }
+        // Risen, it comes out of the work little by little.
+        let soft = 26.0 * k * u;
+        if soft > 1.0 {
+            shade_down(cv, (0.0, top, self.w, soft), 0.0, 0.0, self.look.ground(), 1.0, 1.0);
+        }
+        fill_rect(cv, 0.0, top + soft, self.w, self.h - top - soft, self.look.ground());
         self.paint_thread(cv, text);
-        let (size, base) = (23.0 * k, baseline(self.h - 128.0 * k, 34.0 * k, 23.0 * k));
+        if u < 0.6 {
+            let (h, m, _) = clock();
+            let hour = format!("{h}:{m:02}");
+            let s = text.fit(if say.is_empty() { &hour } else { say }, 14.0 * k, Weight::Regular, self.w * 0.6);
+            let (w, mid, show) = (text.width(&s, 14.0 * k, Weight::Regular) + 20.0 * k, self.mid(), 1.0 - u / 0.6);
+            fill_rrect(cv, (self.w - w) / 2.0, mid - 11.0 * k, w, 22.0 * k, 11.0 * k, fade(self.look.ground(), show));
+            text.draw_center(cv, &s, self.w / 2.0, baseline(mid - 11.0 * k, 22.0 * k, 14.0 * k), 14.0 * k, Weight::Regular, fade(self.look.ink(), 0.85 * show));
+        }
+        self.named.clear();
+        if u < 0.4 {
+            return;
+        }
+        let show = unit((u - 0.4) / 0.6);
+        let (size, base) = (19.0 * k, baseline(top + 32.0 * k, 28.0 * k, 19.0 * k));
         if self.writing() {
             // Long words lose their start while they are written.
             let mut s = self.typed.as_str();
             while text.width(s, size, Weight::Light) > self.w * 0.8 {
                 s = &s[s.chars().next().map_or(s.len(), char::len_utf8)..];
             }
-            text.draw_center(cv, s, self.w / 2.0, base, size, Weight::Light, self.look.ink());
+            text.draw_center(cv, s, self.w / 2.0, base, size, Weight::Light, fade(self.look.ink(), show));
             let half = text.width(s, size, Weight::Light) / 2.0;
             fill_rrect(cv, self.w / 2.0 + half + 2.0 * k, base - size * 0.78, 1.5 * k, size * 0.95, 0.75 * k, self.look.tone(light()));
         } else {
-            let (s, color) = if say.is_empty() { (crate::i18n::t("lite.loom.hint"), self.look.quiet()) } else { (say, self.look.ink()) };
-            // A long sentence is smaller rather than cut.
-            let size = size * (self.w * 0.8 / text.width(s, size, Weight::Light).max(1.0)).clamp(0.65, 1.0);
-            let s = text.fit(s, size, Weight::Light, self.w * 0.8);
-            text.draw_center(cv, &s, self.w / 2.0, base, size, Weight::Light, color);
+            let s = text.fit(if say.is_empty() { crate::i18n::t("lite.loom.hint") } else { say }, size, Weight::Light, self.w * 0.8);
+            text.draw_center(cv, &s, self.w / 2.0, base, size, Weight::Light, fade(self.look.quiet(), show));
         }
-        self.paint_sides(cv);
-    }
-
-    fn paint_sides(&self, cv: &mut Canvas) {
-        let (x, y) = self.pointer;
-        let side = self.sides();
-        if x < 0.0 || y > self.mid() - 40.0 * self.k || (x >= side && x <= self.w - side) {
-            return;
+        // The names: this one in the middle of the row, first.
+        let names: Vec<String> = std::iter::once(title.to_string()).chain(self.others.iter().cloned()).filter(|s| !s.is_empty()).collect();
+        let (size, tall) = (15.0 * k, 28.0 * k);
+        let mut v: Vec<(String, f32)> = Vec::new();
+        for s in names {
+            let s = text.fit(&s, size, Weight::Regular, 190.0 * k);
+            let w = text.width(&s, size, Weight::Regular) + 26.0 * k;
+            if v.iter().map(|n| n.1).sum::<f32>() + w > self.w - 60.0 * k {
+                break;
+            }
+            v.push((s.to_string(), w));
         }
-        let left = x < side;
-        if self.by(if left { -1 } else { 1 }).is_none() {
-            return;
-        }
-        for i in 0..24 {
-            let each = side / 24.0;
-            let at = if left { i as f32 * each } else { self.w - (i + 1) as f32 * each };
-            fill_rect(cv, at, 0.0, each, self.h, fade(light(), 0.25 * (1.0 - i as f32 / 24.0)));
+        let mut x = (self.w - v.iter().map(|n| n.1).sum::<f32>()) / 2.0;
+        for (i, (s, w)) in v.into_iter().enumerate() {
+            let r = (x, top + 5.0 * k, w, tall);
+            if i == 0 {
+                fill_rrect(cv, r.0, r.1, r.2, r.3, tall / 2.0, fade(self.look.ink(), 0.1 * show));
+            }
+            let ink = if i == 0 { self.look.ink() } else { self.look.muted() };
+            text.draw_center(cv, &s, x + w / 2.0, baseline(r.1, tall, size), size, Weight::Regular, fade(ink, show));
+            access::add(cv, r, || access::Info::button(&s).on(i == 0));
+            self.named.push(r);
+            x += w;
         }
     }
 
     fn paint_thread(&self, cv: &mut Canvas, text: &mut Text) {
         let (k, mid, cx) = (self.k, self.mid(), self.w / 2.0);
-        let half = cx / k + 10.0;
+        let (half, risen) = (cx / k + 10.0, self.rise);
         let base = self.look.tone(light());
         let gone = self.pos * STEP;
         let mut z = ((-half + gone) / PITCH).ceil();
@@ -1110,10 +1692,12 @@ impl<H: Clone + PartialEq> Loom<H> {
                 let wave = (z * 0.42 - self.waves).sin() * 0.45 + (z * 0.19 + self.waves * 0.6).sin() * 1.0;
                 let lit = unit(1.0 - (y - wave).abs() / 1.5);
                 let warm = hot * (1.0 - y.abs() / if on { 5.0 } else { 2.6 });
-                let quiet = lit.max(warm).max(0.0) * calm;
-                let heard = Sound::lit(y, 4.4, reach).max(self.sound.rest(y));
+                // At rest a single line, with its points.
+                let thin = if y == 0.0 { 1.0 } else if y.abs() < 2.0 { 0.35 * hot } else { 0.0 };
+                let quiet = lit.max(warm).max(0.0) * calm * (thin + (1.0 - thin) * risen);
+                let heard = Sound::lit(y, 4.4, reach).max(self.sound.rest(y)) * if y.abs() < 2.0 { 1.0 } else { risen };
                 let v = quiet.max(heard);
-                let alpha = unit(0.05 + v * if x < 4.0 { 0.85 } else { 0.6 }) * edge;
+                let alpha = unit(0.05 * risen + v * if x < 4.0 { 0.85 } else { 0.6 } * (0.62 + 0.38 * risen)) * edge;
                 let (px, py) = (cx + x * k, mid + y * PITCH * k);
                 if alpha > 0.02 && cv.visible(px - 4.0, py - 4.0, 8.0, 8.0) {
                     crate::thread::dot(cv, px, py, (0.85 + v * 1.45) * k, color, alpha);
@@ -1121,7 +1705,7 @@ impl<H: Clone + PartialEq> Loom<H> {
             }
             z += 1.0;
         }
-        for (i, n) in self.knots.iter().enumerate() {
+        for (i, n) in self.knots.iter().enumerate().filter(|_| risen > 0.4) {
             let x = cx + (i as f32 - self.pos) * STEP * k;
             if x < 40.0 * k || x > self.w - 40.0 * k {
                 continue;
@@ -1129,7 +1713,7 @@ impl<H: Clone + PartialEq> Loom<H> {
             let on = i == self.cur;
             let (w, c) = if on { (Weight::Medium, self.look.ink()) } else { (Weight::Regular, self.look.muted()) };
             let s = text.fit(&n.name, 14.0 * k, w, 170.0 * k);
-            text.draw_center(cv, &s, x, baseline(mid + 20.0 * k, 24.0 * k, 14.0 * k), 14.0 * k, w, c);
+            text.draw_center(cv, &s, x, baseline(mid + 20.0 * k, 24.0 * k, 14.0 * k), 14.0 * k, w, fade(c, unit((risen - 0.4) / 0.6)));
             access::add(cv, (x - 60.0 * k, mid - 34.0 * k, 120.0 * k, 78.0 * k), || access::Info::button(&n.name).on(on));
         }
     }
@@ -1144,14 +1728,18 @@ mod tests {
     enum Hit {
         Play,
         Level,
+        Keep,
+        Leave,
     }
 
     const TILES: [Tile; 4] = [
         Tile::main("film", [0.0, 0.0, 4.0, 3.0], BLUE).grows(Grow::Beside(&[])),
         Tile::tool("play", [4.0, 0.0, 1.0, 1.0], TEAL).filled(),
-        Tile::tool("mix", [4.0, 1.0, 1.0, 3.0], AMBER).grows(Grow::Beside(&["play", "film"])),
-        Tile::tool("line", [0.0, 3.0, 4.0, 1.0], PINK),
+        Tile::tool("mix", [4.0, 1.0, 1.0, 2.0], AMBER).grows(Grow::Beside(&["play", "film"])),
+        Tile::tool("line", [0.0, 3.0, 2.0, 1.0], PINK),
     ];
+    const TOOLS: [&str; 3] = ["play", "mix", "line"];
+    const SPOT: R = (300.0, 200.0, 120.0, 40.0);
 
     fn loom(w: f32, h: f32) -> Loom<Hit> {
         let mut l = Loom::new(Look::Color);
@@ -1163,50 +1751,64 @@ mod tests {
         l
     }
 
-    fn paint(l: &mut Loom<Hit>) {
+    fn paint(l: &mut Loom<Hit>) -> Pixmap {
+        l.tick(0.016);
         let (w, h) = (l.w as u32, l.h as u32);
         let mut pm = Pixmap::new(w, h).unwrap();
         let mut cv = Canvas::new(pm.as_mut(), 0, 0, w, h);
-        l.paint(&mut cv, &mut Text::new(), "A film", "Say it", |id, p| {
+        l.paint(&mut cv, &mut Text::new(), "A film", "", |id, p| {
             p.title(id, "");
             match id {
                 "play" => p.round(Mark::Play, "Play", Hit::Play),
                 "mix" => p.slider("Level", "50%", 0.5, Hit::Level),
+                "film" => p.window(|cv, _| fill_rect(cv, FOG.0, FOG.1, FOG.2, FOG.3, hex(CORAL))),
                 _ => {}
             }
         });
+        pm
     }
 
     fn press(l: &mut Loom<Hit>, x: f32, y: f32) -> (Option<Out<Hit>>, Option<Out<Hit>>) {
+        l.pointer(&Pointer::Motion { x, y });
+        paint(l);
         let a = l.pointer(&Pointer::Press { button: BTN_LEFT, x, y });
         let b = l.pointer(&Pointer::Release { button: BTN_LEFT, x, y });
         paint(l);
         (a, b)
     }
 
+    fn apart(a: R, b: R) -> bool {
+        a.0 + a.2 <= b.0 + 0.5 || b.0 + b.2 <= a.0 + 0.5 || a.1 + a.3 <= b.1 + 0.5 || b.1 + b.3 <= a.1 + 0.5
+    }
+
     #[test]
-    fn a_touch_is_an_action_or_makes_the_widget_grow() {
+    fn the_work_has_the_window_and_the_tools_come_beside_what_is_touched() {
         let mut l = loom(1140.0, 790.0);
+        let film = l.area("film").unwrap();
+        assert!(film.2 > 1110.0 && film.3 > 740.0, "{film:?}");
+        assert!(TOOLS.iter().all(|t| l.area(t).is_none()));
+        l.touched(SPOT, &["play", "mix"]);
+        paint(&mut l);
         let r = l.area("play").unwrap();
-        let (cx, cy) = (r.0 + r.2 - 30.0, r.1 + r.3 - 30.0);
-        assert!(matches!(press(&mut l, cx, cy).0, Some(Out::Press(Hit::Play, _))));
-        assert_eq!(l.grown(), None);
-        // On its title: it grows, only what it needs stays.
-        let r = l.area("mix").unwrap();
-        press(&mut l, r.0 + 30.0, r.1 + 20.0);
-        assert_eq!(l.grown(), Some("mix"));
-        assert!(l.area("line").is_none() && l.area("film").is_some());
-        assert!(l.area("mix").unwrap().2 > 4.0 * r.2 - 1.0);
-        // Its title again puts it back.
-        let r = l.area("mix").unwrap();
-        press(&mut l, r.0 + 60.0, r.1 + 20.0);
-        assert_eq!(l.grown(), None);
-        assert!(l.area("line").is_some());
+        assert!(l.area("line").is_none() && apart(r, SPOT) && r.0 < SPOT.0 + SPOT.2 + 40.0);
+        assert!(l.covers(r.0 + 5.0, r.1 + 5.0) && !l.covers(SPOT.0, SPOT.1));
+        assert!(matches!(press(&mut l, r.0 + r.2 - 30.0, r.1 + r.3 - 30.0).0, Some(Out::Press(Hit::Play, _))));
+        // On its title: it grows, only what it needs stays. Its title again puts it back.
+        for grown in [Some("mix"), None] {
+            let r = l.area("mix").unwrap();
+            press(&mut l, r.0 + 60.0, r.1 + 20.0);
+            assert_eq!(l.grown(), grown);
+            assert!(l.area("line").is_none() && l.area("film").is_some());
+        }
+        l.untouched();
+        assert!(l.area("mix").is_none());
     }
 
     #[test]
     fn a_slider_follows_the_finger() {
         let mut l = loom(1140.0, 790.0);
+        l.touched(SPOT, &["mix"]);
+        paint(&mut l);
         let r = l.area("mix").unwrap();
         let y = r.1 + 50.0;
         let Some(Out::Press(Hit::Level, a)) = l.pointer(&Pointer::Press { button: BTN_LEFT, x: r.0 + r.2 / 2.0, y }) else { panic!() };
@@ -1217,28 +1819,68 @@ mod tests {
     }
 
     #[test]
-    fn the_sides_and_the_points_go_along_the_thread() {
+    fn the_thread_rises_and_its_points_go_along_it() {
         let mut l = loom(1140.0, 790.0);
-        assert_eq!(press(&mut l, 5.0, 300.0).1, Some(Out::Go(0)));
-        assert_eq!(press(&mut l, 1135.0, 300.0).1, Some(Out::Go(2)));
+        assert!(!l.over_thread(700.0) && l.over_thread(780.0));
+        // Asleep, a touch only wakes it.
+        l.pointer(&Pointer::Press { button: BTN_LEFT, x: 570.0 + STEP, y: 780.0 });
+        assert_eq!(l.pointer(&Pointer::Release { button: BTN_LEFT, x: 570.0 + STEP, y: 780.0 }), None);
+        paint(&mut l);
+        assert!(l.over_thread(700.0));
         assert_eq!(press(&mut l, 570.0 + STEP, 742.0).1, Some(Out::Go(2)));
-        l.knots(l.knots.clone(), 0);
-        assert_eq!(press(&mut l, 5.0, 300.0).1, None);
+        assert_eq!(press(&mut l, 570.0, 676.0).1, Some(Out::Other(0)));
+        press(&mut l, 570.0, 300.0);
+        assert!(!l.over_thread(700.0));
+        assert_eq!(l.key(&crate::Key { code: crate::keys::code::LEFT, ch: None, letter: None, ctrl: false, shift: false, alt: false }), Ok(Some(Out::Go(0))));
+    }
+
+    const FOG: R = (400.0, 300.0, 200.0, 120.0);
+
+    #[test]
+    fn what_waits_is_in_fog_until_one_is_near_or_keeps_it() {
+        let mut l = loom(1140.0, 790.0);
+        let fog = |say: &str| Fog { id: 7, at: vec![FOG], ground: hex(0x1a1b20), hue: CORAL, say: say.into(), ways: vec![("Keep it".into(), Hit::Keep), ("Leave it".into(), Hit::Leave)], inside: false };
+        l.fogs(vec![fog("This is a guess.")]);
+        let full = |pm: &Pixmap| {
+            // Coral, more or less of it.
+            (0..120u32).flat_map(|y| (0..200u32).map(move |x| (400 + x, 300 + y))).filter(|(x, y)| pm.pixel(*x, *y).is_some_and(|p| p.red() > 0x60)).count()
+        };
+        let away = full(&paint(&mut l));
+        assert!(away > 300 && away < 9000, "grains, not the thing: {away}");
+        l.pointer(&Pointer::Motion { x: 450.0, y: 350.0 });
+        assert_eq!(full(&paint(&mut l)), 24000, "near, it shows");
+        // Its question is beside it, and what one answers comes back.
+        let card = l.clouds[0].card;
+        assert!(apart(card, FOG) && card.2 > 80.0);
+        let (r, _) = l.clouds[0].hits[0].clone();
+        assert!(matches!(press(&mut l, r.0 + r.2 / 2.0, r.1 + r.3 / 2.0).0, Some(Out::Press(Hit::Keep, _))));
+        l.decided(7, true);
+        l.pointer(&Pointer::Leave);
+        assert_eq!(full(&paint(&mut l)), 24000, "kept, it is part of the work");
+        assert!(l.settled().is_empty() && l.wake_in().as_secs_f32() <= BACK);
+        l.undecided(7);
+        assert!(full(&paint(&mut l)) < 9000);
+        l.fogs(Vec::new());
+        assert_eq!(full(&paint(&mut l)), 24000);
     }
 
     #[test]
     fn every_widget_has_room_on_every_screen() {
         for (w, h) in [(1140.0, 790.0), (1024.0, 600.0), (1366.0, 768.0), (2560.0, 1440.0), (390.0, 844.0), (800.0, 1280.0)] {
-            let mut l = loom(w, h);
-            for grown in [None, Some("mix"), Some("film")] {
-                l.grow(grown);
-                paint(&mut l);
-                let v: Vec<R> = TILES.iter().filter_map(|t| l.area(t.id)).collect();
-                assert_eq!(v.len(), match grown { None => 4, Some("mix") => 3, _ => 1 });
-                for (i, a) in v.iter().enumerate() {
-                    assert!(a.0 >= 0.0 && a.1 >= 0.0 && a.0 + a.2 <= w + 0.5 && a.1 + a.3 <= h - 100.0 * l.k, "{w}x{h} {grown:?} {a:?}");
-                    assert!(a.2 > 90.0 && a.3 > 50.0, "{w}x{h} {grown:?} {a:?}");
-                    assert!(v[..i].iter().all(|b| a.0 + a.2 <= b.0 + 0.5 || b.0 + b.2 <= a.0 + 0.5 || a.1 + a.3 <= b.1 + 0.5 || b.1 + b.3 <= a.1 + 0.5), "{w}x{h} {grown:?} overlap");
+            for at in [(0.1, 0.1, 0.1, 0.05), (0.8, 0.8, 0.15, 0.05), (0.02, 0.4, 0.96, 0.1), (0.3, 0.5, 0.2, 0.02)] {
+                let mut l = loom(w, h);
+                l.touched((at.0 * w, at.1 * h, at.2 * w, at.3 * h), &TOOLS);
+                for grown in [None, Some("mix"), Some("film")] {
+                    l.grow(grown);
+                    paint(&mut l);
+                    let main = l.area("film");
+                    let v: Vec<R> = TILES.iter().filter_map(|t| l.area(t.id)).collect();
+                    assert_eq!(v.len(), match grown { None => 4, Some("mix") => 3, _ => 1 });
+                    for (i, a) in v.iter().enumerate() {
+                        assert!(a.0 >= 0.0 && a.1 >= 0.0 && a.0 + a.2 <= w + 0.5 && a.1 + a.3 <= h - REST * l.k + 0.5, "{w}x{h} {at:?} {grown:?} {a:?}");
+                        assert!(a.2 > 90.0 && a.3 > 50.0, "{w}x{h} {grown:?} {a:?}");
+                        assert!(v[..i].iter().filter(|b| grown.is_some() || Some(**b) != main).all(|b| apart(*a, *b)), "{w}x{h} {at:?} {grown:?} overlap {v:?}");
+                    }
                 }
             }
         }

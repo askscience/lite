@@ -1113,7 +1113,7 @@ impl Studio {
     pub fn fit(&mut self) {
         let w = self.view(V::Arr).zone_rect(Zone::Main).2;
         if w > 50.0 {
-            self.scale = Scale::fit(edit::content_end(&self.arr, &self.lens).max(16.0), w - 24.0);
+            self.scale = Scale::fit((edit::content_end(&self.arr, &self.lens).max(16.0)).max(self.ending_end()), w - 24.0);
             self.views[V::Arr as usize].sx.jump(0.0);
         }
     }

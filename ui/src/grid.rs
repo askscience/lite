@@ -104,6 +104,10 @@ impl Axis {
     pub fn end(&self) -> f64 {
         self.end
     }
+    /// Every cell is as large as the others.
+    pub fn even(&self) -> bool {
+        self.runs.len() < 2
+    }
     /// The cell at `x` (the last one that is not hidden when several start there).
     pub fn at(&self, x: f64) -> usize {
         let k = self.runs.partition_point(|r| r.at <= x).saturating_sub(1);
@@ -169,9 +173,13 @@ pub struct Grid {
     pub plain: bool,
     /// No headers with the names of the columns and rows.
     pub bare: bool,
+    /// Its bars stand elsewhere.
+    pub barless: bool,
     view: R,
     x: Scroll,
     y: Scroll,
+    /// What of the wheel was less than a row ([`Grid::scroll_rows`]).
+    owed: f32,
 }
 
 /// The colors of the sheet, which follow the theme.
@@ -406,6 +414,28 @@ impl Grid {
         a || b
     }
 
+    /// The wheel over a table without headers: it always stands on a whole row, and what is
+    /// less than a row is kept for the next time.
+    pub fn scroll_rows(&mut self, dx: f32, dy: f32) -> bool {
+        let (z, (_, fy)) = (f64::from(self.zoom), self.frozen_size());
+        let from = self.y.target();
+        let want = (from + self.owed + dy).max(0.0);
+        let top = |r: usize| (self.rows.start(r) * z) as f32 - fy;
+        let r = self.rows.at(f64::from(want + fy) / z);
+        let to = if r + 1 < self.rows.len() && top(r + 1) - want < want - top(r) { top(r + 1) } else { top(r) };
+        self.owed = want - to;
+        let a = dx != 0.0 && self.x.by(dx);
+        let b = to != from && self.y.by(to - from);
+        a || b
+    }
+
+    /// Where the last whole row in view ends, when one is cut after it.
+    pub fn cut(&self) -> Option<f32> {
+        let low = self.view.1 + self.view.3;
+        let rows = self.visible().0;
+        rows.rev().take(3).map(|r| self.cell(r, 0)).filter(|c| c.1 + c.3 > low + 0.5 && c.1 < low && c.1 > self.view.1 + 1.0).map(|c| c.1).reduce(f32::min)
+    }
+
     pub fn offset(&self) -> (f32, f32) {
         (self.x.offset(), self.y.offset())
     }
@@ -630,6 +660,9 @@ impl Grid {
         let v = self.view;
         let pane = self.pane();
         self.y.pane(cv, pane);
+        if self.barless {
+            return;
+        }
         crate::slide::fixed(cv, (pane.0, pane.1, pane.2, 1.0), false);
         self.y.paint_bar(cv, (v.0, self.origin().1, v.2, v.1 + v.3 - self.origin().1));
         let (ox, _) = self.origin();

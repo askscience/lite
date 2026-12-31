@@ -726,6 +726,7 @@ impl App for Impress {
         if !input::event(self, cx, e) {
             input::pointer(self, cx, ev);
         }
+        face::beside(self, cx, Some(&ev));
     }
 
     fn key(&mut self, cx: &mut Cx<Self>, k: Key) {
@@ -739,6 +740,7 @@ impl App for Impress {
         if !input::event(self, cx, e) {
             input::key(self, cx, k);
         }
+        face::beside(self, cx, None);
     }
 
     fn key_repeat(&self) -> bool {
@@ -800,7 +802,7 @@ impl App for Impress {
         let due = self.recover_due.filter(|_| self.jobs.running == 0).map(|d| d.saturating_duration_since(Instant::now()));
         let thumb = self.thumb_due.map(|d| d.saturating_duration_since(Instant::now()));
         let clock = self.face.as_ref().filter(|_| self.show.is_none()).and_then(|f| f.clock.next());
-        due.into_iter().chain(thumb).chain(clock).chain(self.sh.wake_in()).min()
+        due.into_iter().chain(thumb).chain(clock).chain(self.sh.wake_in()).chain(self.face.as_ref().map(|f| f.loom.wake_in())).min()
     }
 
     fn fds(&self) -> Vec<std::os::fd::BorrowedFd<'_>> {

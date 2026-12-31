@@ -151,6 +151,9 @@ pub fn hud_place(rec: Option<R>, screen: (f32, f32), hud: (f32, f32)) -> Option<
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Hit {
+    /// The picture on the board, and what waits on it.
+    Stage,
+    Fine,
     ViewRecord,
     ViewLibrary,
     Record,
@@ -963,6 +966,9 @@ impl Capturer {
         }
         self.menu = None;
         self.dialog = None;
+        if let Some(f) = &mut self.face {
+            f.loom.untouched();
+        }
         let mut settle = Duration::from_millis(30);
         if let Some(id) = self.win.take() {
             if cx.exists(id) {
@@ -1328,6 +1334,7 @@ impl Capturer {
     fn press(&mut self, cx: &mut Cx<Self>, h: Hit, x: f32, y: f32) {
         app::trace_input(format_args!("acted {h:?}"));
         match h {
+            Hit::Stage | Hit::Fine => {}
             Hit::Record => {
                 let p = self.prefs.clone();
                 self.start(cx, p, None, PickFor::Record);
@@ -1757,7 +1764,13 @@ impl App for Capturer {
             return self.chooser_event(cx, e);
         }
         let held = self.face.as_ref().is_some_and(|f| f.loom.holding());
-        if (!held && self.editor_drag(cx, &ev)) || self.face_pointer(cx, &ev) {
+        if !held && self.editor_drag(cx, &ev) {
+            if let Pointer::Release { x, y, .. } = ev {
+                self.touched_clip(cx, (x, y));
+            }
+            return;
+        }
+        if self.face_pointer(cx, &ev) {
             return;
         }
         if let Some(h) = self.drag {
@@ -2075,6 +2088,9 @@ impl App for Capturer {
         }
         if let Some(d) = self.editor.as_ref().and_then(Editor::wait) {
             take(d);
+        }
+        if let Some(f) = &self.face {
+            take(f.loom.wake_in());
         }
         if self.chooser.as_ref().is_some_and(|(fc, _)| fc.animating()) {
             take(Duration::from_millis(16));

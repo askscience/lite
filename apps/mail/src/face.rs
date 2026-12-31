@@ -1,23 +1,23 @@
 //! Mail's other face, in the experimental session (docs/boards.md): the same window, state
-//! and actions as widgets over a thread ([`lite_ui::loom`]). The message is the large
-//! widget, the list stands beside it, and around it are the reply, who writes, what is
-//! attached and what follows. The folders, the messages opened and what was written are
-//! the points of the thread: going back to one opens it again.
+//! and actions as widgets over a thread ([`lite_ui::loom`]). The message has the window,
+//! with the list beside it and the reply under it; who writes, what is attached and what
+//! follows come beside what is touched in it. The folders, the messages opened and what was
+//! written are the points of the thread: going back to one opens it again.
 //!
 //! The list, the message, the folders and the compose are the window's own, placed on
-//! their widgets. A reply the assistant prepared is a draft like any other: it opens in
-//! the widget of the reply, ready to be read, changed and sent.
+//! their widgets. A reply that was prepared and not sent, by the assistant or by hand, is a
+//! draft like any other: it waits in fog under its message, to be sent or gone on with.
 
 use std::time::Instant;
 
 use lite_mail_core::cache::{self, Filter};
 use lite_mail_core::compose::Mode;
 use lite_mail_core::{drafts, markup};
-use lite_ui::app::{Cx, Pointer, BTN_RIGHT};
+use lite_ui::app::{Cx, Pointer, BTN_LEFT, BTN_RIGHT};
 use lite_ui::canvas::fill_rrect;
 use lite_ui::feedback;
 use lite_ui::keys::code;
-use lite_ui::loom::{Grow, Knot, Look, Loom, Mark, Out, Pen, Place, Tile, AMBER, BLUE, GREEN, PINK, TEAL, VIOLET};
+use lite_ui::loom::{Fog, Grow, Knot, Look, Loom, Mark, Out, Pen, Place, Tile, AMBER, BLUE, GREEN, PINK, TEAL, VIOLET};
 use lite_ui::text::baseline;
 use lite_ui::{i18n, icon, inside, theme, Canvas, Key, Text, Weight, R};
 
@@ -47,34 +47,36 @@ const BESIDE: Grow = Grow::Places(&[("who", SIDE), ("msg", WIDE)]);
 /// A folder, and what begins from it.
 const INBOX: [Tile; 4] = [
     Tile::main("list", [0.0, 0.0, 4.0, 4.0], BLUE),
-    Tile::tool("new", [4.0, 0.0, 1.0, 1.2], AMBER).filled(),
+    Tile::tool("new", [4.0, 0.0, 1.0, 1.0], AMBER).filled().stays(),
     Tile::tool("where", [4.0, 1.2, 1.0, 1.5], GREEN).grows(Grow::Places(&[("where", SIDE), ("list", WIDE)])),
     Tile::tool("show", [4.0, 2.7, 1.0, 1.3], VIOLET).grows(Grow::Places(&[("show", [3.0, 0.0, 2.0, 2.0]), ("list", WIDE), ("where", [3.0, 2.0, 1.0, 2.0]), ("new", [4.0, 2.0, 1.0, 2.0])])),
 ];
 
-const MSG: Tile = Tile::main("msg", [1.2, 0.0, 2.8, 3.0], BLUE).grows(Grow::Beside(&["who", "att", "then"]));
-const ALONE: Tile = Tile::main("msg", [1.2, 0.0, 2.8, 3.0], BLUE).grows(Grow::Beside(&["who", "then"]));
-const REPLY: Tile = Tile::tool("re", [1.2, 3.0, 3.8, 1.0], PINK).grows(Grow::Places(&[("re", [2.4, 0.0, 2.6, 4.0]), ("msg", [0.0, 0.0, 2.4, 4.0])]));
-const FILES: Tile = Tile::tool("att", [4.0, 1.0, 1.0, 1.0], GREEN).grows(Grow::Places(&[("att", SIDE), ("msg", WIDE)]));
+const MSG: Tile = Tile::main("msg", [1.2, 0.0, 3.8, 3.0], BLUE).grows(Grow::Beside(&["who", "att", "then"]));
+const ALONE: Tile = Tile::main("msg", [1.2, 0.0, 3.8, 3.0], BLUE).grows(Grow::Beside(&["who", "then"]));
+const REPLY: Tile = Tile::main("re", [1.2, 3.0, 3.8, 1.0], PINK).grows(Grow::Places(&[("re", [2.4, 0.0, 2.6, 4.0]), ("msg", [0.0, 0.0, 2.4, 4.0])]));
+const FILES: Tile = Tile::tool("att", [4.0, 1.0, 1.2, 1.0], GREEN).grows(Grow::Places(&[("att", SIDE), ("msg", WIDE)]));
 
 /// A message with files, and one without.
 const READ: [Tile; 6] = [
-    Tile::tool("list", LIST, BLUE),
+    Tile::main("list", LIST, BLUE),
     MSG,
-    Tile::tool("who", [4.0, 0.0, 1.0, 1.0], PINK).filled().calm().grows(BESIDE),
+    Tile::tool("who", [4.0, 0.0, 1.2, 1.0], PINK).filled().calm().grows(BESIDE),
     FILES,
-    Tile::tool("then", [4.0, 2.0, 1.0, 1.0], AMBER).filled().calm().grows(Grow::Places(&[("then", SIDE), ("msg", WIDE)])),
+    Tile::tool("then", [4.0, 2.0, 1.2, 1.2], AMBER).filled().calm().grows(Grow::Places(&[("then", SIDE), ("msg", WIDE)])),
     REPLY,
 ];
 const PLAIN: [Tile; 5] = [
-    Tile::tool("list", LIST, BLUE),
+    Tile::main("list", LIST, BLUE),
     ALONE,
-    Tile::tool("who", [4.0, 0.0, 1.0, 1.4], PINK).filled().calm().grows(BESIDE),
-    Tile::tool("then", [4.0, 1.4, 1.0, 1.6], AMBER).filled().calm().grows(Grow::Places(&[("then", SIDE), ("msg", WIDE)])),
+    Tile::tool("who", [4.0, 0.0, 1.2, 1.0], PINK).filled().calm().grows(BESIDE),
+    Tile::tool("then", [4.0, 1.4, 1.2, 1.2], AMBER).filled().calm().grows(Grow::Places(&[("then", SIDE), ("msg", WIDE)])),
     REPLY,
 ];
+/// The room for a list beside a message, on a phone: none.
+const NONE: Place = [0.0, 0.0, 0.0, 0.0];
 /// A message that answers none.
-const WRITE: [Tile; 2] = [Tile::tool("list", LIST, BLUE), Tile::main("re", [1.2, 0.0, 3.8, 4.0], PINK)];
+const WRITE: [Tile; 2] = [Tile::main("list", LIST, BLUE), Tile::main("re", [1.2, 0.0, 3.8, 4.0], PINK)];
 /// No account yet.
 const SETUP: [Tile; 1] = [Tile::main("setup", [0.0, 0.0, 5.0, 4.0], AMBER)];
 
@@ -100,6 +102,9 @@ pub enum Touch {
     Trust,
     /// Another message, by folder and id.
     Open(String, String),
+    /// The reply that waits is sent as it is, or gone on with.
+    Send,
+    Mine,
 }
 
 /// A point of the thread.
@@ -166,6 +171,10 @@ pub struct Face {
     sender: (String, Vec<Row>),
     /// Drafts that were put away: they do not open by themselves again.
     shown: Vec<String>,
+    /// Where the button went down in the message.
+    down: Option<(f32, f32)>,
+    /// The folders one can go to, as the thread names them.
+    others: Vec<String>,
 }
 
 impl Face {
@@ -173,7 +182,7 @@ impl Face {
         std::env::var_os(ASKED).filter(|v| v == "1")?;
         let look = Look::load();
         look.dress(BLUE);
-        Some(Face { loom: Loom::new(look), text: Text::new(), last: Instant::now(), trail: Trail::default(), touched: (0.0, 0.0), sender: Default::default(), shown: Vec::new() })
+        Some(Face { loom: Loom::new(look), text: Text::new(), last: Instant::now(), trail: Trail::default(), touched: (0.0, 0.0), sender: Default::default(), shown: Vec::new(), down: None, others: Vec::new() })
     }
 
     /// The scale of a widget's inside.
@@ -237,7 +246,10 @@ pub fn place(me: &mut Mail) {
     } else {
         &INBOX
     };
-    f.loom.set(tiles);
+    // On a phone the list has no room beside a message: going back brings it.
+    let narrow = w < h && tiles.iter().any(|t| t.id == "list") && tiles.len() != INBOX.len();
+    let own: Vec<Tile> = tiles.iter().map(|t| if narrow && t.id == "list" { Tile { at: NONE, ..*t } } else { *t }).collect();
+    f.loom.set(&own);
     f.loom.resize(w, h);
     let k = f.unit(if me.setup.is_some() { "setup" } else if me.open.is_some() { "msg" } else if answers { "re" } else { "list" });
     // Inside a widget, under its name, clear of its corners.
@@ -309,6 +321,7 @@ fn follow(me: &mut Mail) {
         Vec::new()
     };
     let setup = me.setup.is_some();
+    let others = other(me).into_iter().map(|o| o.1).collect();
     let Some(f) = &mut me.face else { return };
     if new {
         f.sender = (from, wrote);
@@ -316,8 +329,23 @@ fn follow(me: &mut Mail) {
     if !setup {
         f.trail.go(p, name, hue);
     }
+    f.others = others;
+    f.loom.others(f.others.clone());
     f.loom.knots(f.trail.v.iter().map(|(_, k)| k.clone()).collect(), f.trail.at);
 }
+
+/// The folders the thread names beside the open one.
+fn other(me: &Mail) -> Vec<(String, String)> {
+    me.rail.rows.iter().filter(|r| r.folder != me.folder).take(4).map(|r| (r.folder.clone(), r.label.clone())).collect()
+}
+
+/// A reply that was prepared waits under its message: nobody is writing in it.
+fn waits(me: &Mail) -> Option<&crate::compose::Compose> {
+    me.compose.as_ref().filter(|c| me.open.is_some() && !c.sending && c.focus.is_none() && c.origin.draft_id.is_some() && c.origin.reply_ref.is_some())
+}
+
+/// The fog over the reply that waits.
+const READY: u32 = 1;
 
 fn written_name(me: &Mail) -> String {
     me.compose.as_ref().map_or(String::new(), |c| if c.origin.reply_ref.is_some() { t("plugin.mail.reader.reply").to_string() } else { c.title.clone() })
@@ -481,6 +509,31 @@ fn on_live(me: &Mail, x: f32, y: f32) -> bool {
     [l.list, l.search, l.reader, rail, setup].into_iter().any(|r| r.2 > 0.0 && inside(r, x, y))
 }
 
+/// A touch in the message brings what can be done with it, another one or the wheel sends
+/// it away.
+fn reach(me: &mut Mail, cx: &mut Cx<Mail>, ev: &Pointer, at: (f32, f32)) {
+    let read = me.open.is_some() && inside(me.lay.reader, at.0, at.1);
+    let files = me.open.as_ref().is_some_and(|o| !o.attachments.is_empty());
+    let Some(f) = me.face.as_mut().filter(|f| f.loom.grown().is_none()) else { return };
+    match *ev {
+        Pointer::Press { button, .. } => {
+            f.down = (read && button == BTN_LEFT && !f.loom.has_tools()).then_some(at);
+            f.loom.untouched();
+        }
+        Pointer::Release { .. } => {
+            // Words that were chosen are not a touch.
+            if f.down.take().is_some_and(|d| (d.0 - at.0).hypot(d.1 - at.1) < 5.0) {
+                f.loom.touched((at.0 - 4.0, at.1 - 4.0, 8.0, 8.0), if files { &["who", "att", "then"] } else { &["who", "then"] });
+            }
+        }
+        Pointer::Scroll { .. } => f.loom.untouched(),
+        _ => {}
+    }
+    for r in f.loom.dirty() {
+        cx.mark_area(me.id, r);
+    }
+}
+
 /// The pointer on the board; false: it is the window's.
 pub fn pointer(me: &mut Mail, cx: &mut Cx<Mail>, ev: Pointer) -> bool {
     let (x, y) = match ev {
@@ -488,9 +541,20 @@ pub fn pointer(me: &mut Mail, cx: &mut Cx<Mail>, ev: Pointer) -> bool {
         Pointer::Scroll { .. } => me.pointer,
         Pointer::Leave => (-1.0, -1.0),
     };
-    let live = on_live(me, x, y);
     let id = me.id;
     let press = matches!(ev, Pointer::Press { .. });
+    // The pointer of what is being dragged, or stands over all, stays where it is.
+    let over = me.compose.as_ref().is_some_and(|c| c.dragging() || c.ac.is_open());
+    if let Some(f) = me.face.as_mut().filter(|_| !press && !over) {
+        f.loom.see(&ev);
+        for r in f.loom.dirty() {
+            cx.mark_area(id, r);
+        }
+    }
+    let live = over || !me.face.as_ref().is_some_and(|f| f.loom.covers(x, y)) && on_live(me, x, y);
+    if live {
+        reach(me, cx, &ev, (x, y));
+    }
     let Some(f) = &mut me.face else { return false };
     if press {
         f.touched = (x, y);
@@ -500,6 +564,10 @@ pub fn pointer(me: &mut Mail, cx: &mut Cx<Mail>, ev: Pointer) -> bool {
     }
     if press && me.focus == Focus::Search {
         me.set_focus(cx, Focus::None);
+    }
+    let rest = press && me.face.as_ref().is_some_and(|f| f.loom.has_tools() && !f.loom.covers(x, y));
+    if let Some(f) = me.face.as_mut().filter(|_| rest) {
+        f.loom.untouched();
     }
     if let Pointer::Press { button: BTN_RIGHT, .. } = ev {
         if me.setup.is_none() {
@@ -550,11 +618,11 @@ pub fn key(me: &mut Mail, cx: &mut Cx<Mail>, k: &Key) -> bool {
     } else if k.ctrl {
         false
     } else if k.code == code::ESC {
-        if grown.is_none() && me.compose.is_some() {
+        if grown.is_none() && !f.loom.has_tools() && me.compose.is_some() {
             leave(me, cx);
             return true;
         }
-        grown.is_some()
+        grown.is_some() || f.loom.has_tools()
     } else {
         along || k.ch != Some('/') && k.text().is_some_and(|c| !c.is_whitespace())
     };
@@ -583,6 +651,25 @@ fn done(me: &mut Mail, cx: &mut Cx<Mail>, out: Out<Touch>) {
         Out::Drag(..) => {}
         Out::Go(i) => travel(me, cx, i),
         Out::Say(s) => ask_chat(&s),
+        // The name of this one: all the folders, and what the list shows.
+        Out::Other(0) => {
+            if let Some(f) = &mut me.face {
+                if me.open.is_none() && me.compose.is_none() {
+                    let r = f.loom.names_area();
+                    if f.loom.has_tools() { f.loom.untouched() } else { f.loom.touched(r, &["where", "show"]) }
+                    return;
+                }
+            }
+            touch(me, cx, Touch::Back);
+        }
+        Out::Other(i) => {
+            if let Some((name, _)) = other(me).into_iter().nth(i - 1) {
+                leave(me, cx);
+                me.close_message();
+                me.select_folder(cx, &name);
+                me.relayout(cx);
+            }
+        }
     }
 }
 
@@ -663,6 +750,14 @@ fn touch(me: &mut Mail, cx: &mut Cx<Mail>, h: Touch) {
             }
         }
         Touch::Open(folder, id) => me.open_message(cx, &folder, &id),
+        Touch::Send => me.send(cx),
+        Touch::Mine => {
+            if let Some(c) = &mut me.compose {
+                c.focus = Some(Field::Body);
+                c.body.focused = true;
+            }
+            writes(me, cx);
+        }
     }
     // The widgets show what is on now.
     cx.mark(me.id);
@@ -688,9 +783,10 @@ pub fn tick(me: &mut Mail, cx: &mut Cx<Mail>) {
     let Some(f) = &mut me.face else { return };
     let dt = f.last.elapsed().as_secs_f32();
     f.last = Instant::now();
-    let grows = f.loom.growing();
     if f.loom.tick(dt) {
-        if grows { cx.mark(id) } else { cx.mark_area(id, f.loom.thread_area()) }
+        for r in f.loom.dirty() {
+            cx.mark_area(id, r);
+        }
     }
 }
 
@@ -708,6 +804,12 @@ pub fn paint(me: &mut Mail, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>) {
         me.current().map_or_else(|| t("plugin.mail.app").to_string(), |a| a.name().to_string())
     };
     let say = me.compose.as_ref().filter(|c| c.focus.is_some()).map_or(String::new(), |c| i18n::tf("plugin.mail.compose.from", &[("email", &c.from)]));
+    let mut fogs = Vec::new();
+    if let (Some(_), Some(r)) = (waits(me).filter(|_| !hidden(me)), f.loom.body("re", 36.0)) {
+        let ways = vec![(t("plugin.mail.compose.send").to_string(), Touch::Send), (t("lite.fog.mine").to_string(), Touch::Mine)];
+        fogs.push(Fog { id: READY, at: vec![r], ground: f.loom.look.ground(), hue: PINK, say: t("lite.mail.unsent").to_string(), ways, inside: false });
+    }
+    f.loom.fogs(fogs);
     let (sender, text) = (&f.sender.1, &mut f.text);
     f.loom.paint(cv, text, &title, &say, |id, p| match id {
         "list" => paint_list(me, p, hits),
@@ -1034,7 +1136,7 @@ mod tests {
     #[test]
     fn every_name_is_in_the_catalog() {
         i18n::load("lite-mail", include_str!("../i18n/en.json"));
-        for k in ["writer", "next", "calendar", "propose", "calendarPrompt", "replyPrompt", "show"] {
+        for k in ["writer", "next", "calendar", "propose", "calendarPrompt", "replyPrompt", "show", "unsent"] {
             let key = format!("lite.mail.{k}");
             assert_ne!(i18n::t(Box::leak(key.clone().into_boxed_str())), key);
         }

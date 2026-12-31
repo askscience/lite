@@ -6,7 +6,7 @@
 use std::rc::Rc;
 
 use lite_studio_core::edit::{self, Sketch};
-use lite_studio_core::engine::{rhythm_hits, NoteOverride, TrackConfig, VoiceConfig};
+use lite_studio_core::engine::{rhythm_hits, ArrangementClip, NoteOverride, TrackConfig, VoiceConfig};
 use lite_ui::button::{Button, ButtonKind, IconButton, KEY_REACH};
 use lite_ui::menu::Select;
 use lite_ui::canvas::{self, fill_circle, fill_rect, fill_rrect, Canvas};
@@ -571,6 +571,7 @@ impl Studio {
                 fill_rect(cv, r.0, r.1 + r.3 - 1.0, r.2, 1.0, th.color("control.separator"));
             }
             Kind::Clip(i) => self.paint_clip(cv, text, *i as usize, r, hover),
+            Kind::Ghost(i) => self.paint_ghost(cv, text, *i as usize, r),
             Kind::Auto { track, lane } => self.paint_lane(cv, *track as usize, *lane as usize, r),
             Kind::Cell(t, s) => self.paint_cell(cv, text, *t as usize, *s as usize, r, hover),
             Kind::StepNumbers => {
@@ -701,8 +702,7 @@ impl Studio {
     /* ── clips ── */
 
     /// A clip's sketch, made again only when its pattern changed.
-    fn sketch(&self, i: usize) -> Rc<Sketch> {
-        let c = &self.arr.clips[i];
+    fn sketch(&self, c: &ArrangementClip) -> Rc<Sketch> {
         let mut cache = self.sketches.borrow_mut();
         match cache.get(&c.uid) {
             Some((v, s)) if *v == self.version => s.clone(),
@@ -730,13 +730,13 @@ impl Studio {
         if self.on_board {
             // Filled with its color, what it holds dark on it.
             let look = timeline::ClipLook { label: if r.2 > 24.0 { name } else { "" }, color, selected: sel, ghost: false, dim: !open, hover, left: self.view(V::Arr).sx.offset() };
-            timeline::solid_clip(cv, text, r, &look, |cv, inner| self.clip_body(cv, i, r, inner, fade(lite_ui::loom::hex(DARK), if open { 0.8 } else { 0.5 })));
+            timeline::solid_clip(cv, text, r, &look, |cv, inner| self.clip_body(cv, c, r, inner, fade(lite_ui::loom::hex(DARK), if open { 0.8 } else { 0.5 })));
         } else {
             if sel {
                 fill_rrect(cv, r.0 - 1.0, r.1 - 1.0, r.2 + 2.0, r.3 + 2.0, 7.0, fg);
             }
             fill_rrect(cv, r.0, r.1, r.2, r.3, 6.0, mix(th.color("palette.panel"), color, if open { 0.30 + 0.08 * hover } else { 0.10 }));
-            self.clip_body(cv, i, r, (r.0 + 1.0, r.1 + 15.0, r.2 - 2.0, r.3 - 18.0), fade(mix(color, fg, 0.55), if open { 0.9 } else { 0.4 }));
+            self.clip_body(cv, c, r, (r.0 + 1.0, r.1 + 15.0, r.2 - 2.0, r.3 - 18.0), fade(mix(color, fg, 0.55), if open { 0.9 } else { 0.4 }));
         }
         let (fg, ppb) = (if self.on_board { lite_ui::loom::hex(DARK) } else { fg }, self.scale.ppb);
         let own = c.audio.is_none() && c.pattern.own_sound && r.2 > 30.0;
@@ -769,8 +769,14 @@ impl Studio {
     }
 
     /// What a clip holds, its notes or its waveform in `ink`, in `inner` of its card `r`.
-    fn clip_body(&self, cv: &mut Canvas, i: usize, r: R, inner: R, ink: Color) {
-        let c = &self.arr.clips[i];
+    /// A clip of the ending that is proposed, as it would be.
+    fn paint_ghost(&self, cv: &mut Canvas, text: &mut Text, i: usize, r: R) {
+        let Some((c, t)) = self.ending.as_ref().and_then(|e| e.arr.clips.get(i)).and_then(|c| Some((c, edit::track_of(&self.arr, c)?))) else { return };
+        let look = timeline::ClipLook { label: "", color: track_color(self.arr.tracks[t].color), selected: false, ghost: false, dim: false, hover: 0.0, left: self.view(V::Arr).sx.offset() };
+        timeline::solid_clip(cv, text, r, &look, |cv, inner| self.clip_body(cv, c, r, inner, fade(lite_ui::loom::hex(DARK), 0.8)));
+    }
+
+    fn clip_body(&self, cv: &mut Canvas, c: &ArrangementClip, r: R, inner: R, ink: Color) {
         let beats = self.clip_beats(c) as f32;
         let (fg, ppb) = (theme::current().color("palette.text"), self.scale.ppb);
         let clip = cv.clip();
@@ -788,7 +794,7 @@ impl Studio {
                 }
             }
         } else {
-            let s = self.sketch(i);
+            let s = self.sketch(c);
             let off = c.offset_beats as f32;
             // Only the passes the damaged area shows.
             let x0 = ((clip.0 - r.0) / ppb).max(0.0);

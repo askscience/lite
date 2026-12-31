@@ -1,6 +1,7 @@
-//! Studio's other face, in the experimental session (docs/boards.md): the song in the
-//! large widget, and around it what one does with it (play, mix, write notes, shape a
-//! sound, launch loops), over the thread of its changes ([`lite_ui::loom`]). A widget
+//! Studio's other face, in the experimental session (docs/boards.md): the song has the
+//! window; what one does with a clip (its notes, its sound, the mix) stands beside the one
+//! touched, the rest comes from the song's name on the thread of its changes
+//! ([`lite_ui::loom`]). A song that stops short has an ending in fog after it. A widget
 //! that grows holds the same pages the bar and the panel open elsewhere: the mixer, the
 //! piano roll, the devices, the launcher, SynthMe and WaveMe, the browser. Which one has
 //! grown always follows from what is open, so everything that opens a page opens it here.
@@ -10,12 +11,12 @@ use std::time::Instant;
 
 use lite_studio_core::edit::{self, kind_label, Launcher};
 use lite_studio_core::engine::{Arrangement, ArrangementClip, TrackConfig};
-use lite_studio_core::{share, voices};
-use lite_ui::app::{Cx, Pointer, BTN_RIGHT};
+use lite_studio_core::{ending, share, voices};
+use lite_ui::app::{Cx, Pointer, BTN_LEFT, BTN_RIGHT};
 use lite_ui::canvas::{fill_rect, fill_rrect};
 use lite_ui::color::{fade, mix};
 use lite_ui::geom::inside;
-use lite_ui::loom::{Grow, Knot, Look, Loom, Mark, Out, Pen, Tile, AMBER, CORAL, GREEN, PINK, TEAL, VIOLET};
+use lite_ui::loom::{Fog, Grow, Knot, Look, Loom, Mark, Out, Pen, Tile, AMBER, BLUE, CORAL, GREEN, PINK, TEAL, VIOLET};
 use lite_ui::menu::{ContextMenu, Entry, Item as MenuItem};
 use lite_ui::{fader, icon, keys::code, Canvas, Key, Text, Weight, R};
 
@@ -36,8 +37,8 @@ const DJ_H: f32 = 244.0;
 /// The rows of the menu, after those of the other menus.
 pub const MENU: u32 = 1000;
 
-const SONG: Tile = Tile::main("song", [0.0, 0.0, 5.0, 3.0], TEAL).grows(Grow::Beside(&["play", "mix", "notes", "sound"]));
-const PLAY: Tile = Tile::tool("play", [0.0, 3.0, 1.0, 1.0], TEAL).filled().calm().grows(Grow::Places(&[("song", [0.0, 0.0, 3.6, 4.0]), ("play", [3.6, 0.0, 1.4, 4.0])]));
+const SONG: Tile = Tile::main("song", [0.0, 0.0, 4.0, 3.0], TEAL).grows(Grow::Beside(&["play", "mix", "notes", "sound"]));
+const PLAY: Tile = Tile::tool("play", [4.0, 3.0, 1.0, 1.0], TEAL).filled().calm().stays().grows(Grow::Places(&[("song", [0.0, 0.0, 3.6, 4.0]), ("play", [3.6, 0.0, 1.4, 4.0])]));
 const MIX: Tile = Tile::tool("mix", [1.0, 3.0, 1.0, 1.0], AMBER).grows(Grow::Places(&[("song", [0.0, 0.0, 4.0, 1.5]), ("play", [4.0, 0.0, 1.0, 1.5]), ("mix", [0.0, 1.5, 5.0, 2.5])]));
 const NOTES: Tile = Tile::tool("notes", [2.0, 3.0, 1.0, 1.0], TEAL).grows(Grow::Places(&[("song", [0.0, 0.0, 4.0, 1.25]), ("play", [4.0, 0.0, 1.0, 1.25]), ("notes", [0.0, 1.25, 5.0, 2.75])]));
 const SOUND: Tile = Tile::tool("sound", [3.0, 3.0, 1.0, 1.0], PINK).grows(Grow::Places(&[("song", [0.0, 0.0, 4.0, 1.25]), ("play", [4.0, 0.0, 1.0, 1.25]), ("sound", [0.0, 1.25, 5.0, 2.75])]));
@@ -47,6 +48,23 @@ const BOTH: Tile = Tile { grow: Grow::Places(&[("song", [0.0, 0.0, 2.5, 4.0]), (
 /// Only there when they are open.
 const FILES: Tile = Tile::tool("files", [0.0; 4], GREEN).grows(Grow::Places(&[("files", [0.0, 0.0, 1.7, 4.0]), ("song", [1.7, 0.0, 3.3, 3.0]), ("play", [1.7, 3.0, 1.1, 1.0]), ("mix", [2.8, 3.0, 1.1, 1.0]), ("sound", [3.9, 3.0, 1.1, 1.0])]));
 const MAKER: Tile = Tile::tool("maker", [0.0; 4], PINK).grows(Grow::Places(&[("maker", [0.0, 0.0, 5.0, 4.0])]));
+
+/// All that can be done with the song.
+const DO: Tile = Tile::tool("do", [4.0, 0.0, 1.5, 1.0], BLUE);
+/// What stands beside a clip, a track, the name of the song.
+const OF_CLIP: [&str; 3] = ["notes", "sound", "mix"];
+const OF_TRACK: [&str; 2] = ["mix", "sound"];
+const OF_SONG: [&str; 3] = ["do", "mix", "loops"];
+
+/// An ending for a song that stops short ([`lite_studio_core::ending`]).
+pub struct Ending {
+    /// The song with it: its clips are those from `first` on.
+    pub arr: Arrangement,
+    first: usize,
+    way: usize,
+    /// It is part of the song, and can still be taken back.
+    kept: bool,
+}
 
 pub struct Face {
     pub loom: Loom<Hit>,
@@ -58,6 +76,8 @@ pub struct Face {
     before: (Arrangement, Launcher),
     /// The widget whose control is being dragged.
     held: Option<&'static str>,
+    /// Where a page was pressed.
+    pressed: Option<(f32, f32)>,
 }
 
 impl Face {
@@ -65,7 +85,7 @@ impl Face {
         std::env::var_os(ASKED).filter(|v| v == "1")?;
         let look = Look::load();
         look.dress(TEAL);
-        Some(Face { loom: Loom::new(look), text: Text::new(), last: Instant::now(), steps: VecDeque::new(), before: (edit::blank(""), Launcher::default()), held: None })
+        Some(Face { loom: Loom::new(look), text: Text::new(), last: Instant::now(), steps: VecDeque::new(), before: (edit::blank(""), Launcher::default()), held: None, pressed: None })
     }
 }
 
@@ -151,19 +171,19 @@ impl Studio {
 
     /// The views where their widgets are.
     pub fn lay_out_board(&mut self) {
+        self.find_ending();
         let grown = self.open_widget();
         let Some(f) = &mut self.face else { return };
         // The panes of a narrow window are widgets here.
         self.panes.resize(1e5);
         let loops = if self.body == Body::Split { BOTH } else { LOOPS };
-        f.loom.set(&[SONG, PLAY, MIX, NOTES, SOUND, loops, FILES, MAKER]);
+        f.loom.set(&[SONG, PLAY, MIX, NOTES, SOUND, loops, DO, FILES, MAKER]);
         f.loom.resize(self.w, self.h);
         if f.loom.grown() != grown {
             f.loom.grow(grown);
         }
         let k = f.loom.area("song").is_some();
-        let large = grown.is_none() || grown == Some("song");
-        let song = f.loom.body("song", if large { HEAD } else { LOW });
+        let song = f.loom.body("song", LOW);
         let body = grown.filter(|g| !matches!(*g, "song" | "play")).and_then(|g| f.loom.body(g, HEAD));
         f.loom.knots(f.steps.iter().cloned().collect(), self.history.at());
         self.song_seen = k;
@@ -278,10 +298,12 @@ impl Studio {
     /// Over one of the pages: the pointer is theirs.
     fn on_live(&self, x: f32, y: f32) -> bool {
         self.face.as_ref().is_some_and(|f| !f.loom.growing()) && VIEWS.iter().any(|v| self.view(*v).is_shown() && inside(self.view(*v).area, x, y))
+            && !self.face.as_ref().is_some_and(|f| f.loom.covers(x, y))
     }
 
     /// The pointer on the board; false: it is for what stands on it, or over it.
     pub fn face_pointer(&mut self, cx: &mut Cx<Self>, ev: &Pointer) -> bool {
+        self.face_touch(cx, ev);
         let Some(f) = &mut self.face else { return false };
         let holding = f.loom.holding();
         if self.drag.is_some() {
@@ -311,6 +333,10 @@ impl Studio {
         self.anchor = (at.0, at.1, 1.0, 1.0);
         self.fresh();
         if !holding && self.on_live(at.0, at.1) {
+            if let Some(f) = &mut self.face {
+                f.loom.see(ev);
+            }
+            self.face_marks(cx);
             return false;
         }
         if let Pointer::Release { button: BTN_RIGHT, x, y } = *ev {
@@ -362,6 +388,59 @@ impl Studio {
         for r in f.loom.dirty() {
             cx.mark_area(self.win, r);
         }
+    }
+
+    /// The tools come beside the clip or the track that was touched, and go with a touch
+    /// elsewhere.
+    fn face_touch(&mut self, cx: &mut Cx<Self>, ev: &Pointer) {
+        let (x, y, down) = match *ev {
+            Pointer::Press { x, y, button: BTN_LEFT, .. } => (x, y, true),
+            Pointer::Release { x, y, button: BTN_LEFT, .. } => (x, y, false),
+            _ => return,
+        };
+        let live = !self.over_face() && self.on_live(x, y);
+        let Some(f) = &mut self.face else { return };
+        if down {
+            f.pressed = live.then_some((x, y));
+            return;
+        }
+        let Some(p) = f.pressed.take().filter(|p| live && (p.0 - x).hypot(p.1 - y) < 5.0) else { return };
+        if f.loom.grown().is_some() {
+            return;
+        }
+        let v = self.view(V::Arr);
+        let m = v.zone_rect(Zone::Main);
+        let over = v.at(p.0, p.1).and_then(|i| match i.hit? {
+            Hit::Clip(k) | Hit::ClipStart(k) | Hit::ClipEnd(k) => {
+                let r = v.items.iter().find(|i| i.hit == Some(Hit::Clip(k))).map(|i| v.placed(i))?;
+                let x = r.0.max(m.0);
+                Some(((x, r.1, (r.0 + r.2).min(m.0 + m.2) - x, r.3), &OF_CLIP[..]))
+            }
+            Hit::Head(_) => Some((v.placed(i), &OF_TRACK[..])),
+            _ => None,
+        });
+        let Some(f) = &mut self.face else { return };
+        match over {
+            Some((r, tools)) => f.loom.touched(r, tools),
+            None => f.loom.untouched(),
+        }
+        self.relayout(cx);
+        self.face_marks(cx);
+    }
+
+    /// The tools of the song come beside its name on the thread; those there go.
+    fn face_tools(&mut self, cx: &mut Cx<Self>) {
+        let Some(f) = &mut self.face else { return };
+        let was = f.loom.grown();
+        if f.loom.has_tools() || was.is_some() {
+            f.loom.grow(None);
+            f.loom.untouched();
+        } else {
+            f.loom.touched(f.loom.names_area(), &OF_SONG);
+        }
+        self.face_grew(cx, was);
+        self.relayout(cx);
+        self.face_marks(cx);
     }
 
     /// Another widget has grown by hand, or none: what it holds opens with it.
@@ -449,6 +528,8 @@ impl Studio {
     fn face_out(&mut self, cx: &mut Cx<Self>, out: Out<Hit>, (x, y): (f32, f32)) {
         match out {
             Out::Say(s) => ask_chat(&s),
+            Out::Other(_) => self.face_tools(cx),
+            Out::Press(Hit::Ending(n), _) => self.decide_ending(cx, n),
             Out::Go(i) => self.go_to(cx, i),
             Out::Press(Hit::Field(F::Bpm), part) => self.slide_bpm(cx, part.0, false),
             Out::Drag(Hit::Field(F::Bpm), part, done) => self.slide_bpm(cx, part.0, done),
@@ -509,6 +590,15 @@ impl Studio {
         self.actions().into_iter().filter(|a| !shown(&a.id)).map(|a| (a.id, a.label, a.glyph)).collect()
     }
 
+    /// The same, each by its picture.
+    fn board_tools(&self) -> Vec<(Hit, &'static str, String, bool, bool)> {
+        let off = |h: Hit| h == Hit::Undo && !self.history.can(true) || h == Hit::Redo && !self.history.can(false);
+        let mut v = vec![(Hit::Browser, "ui/search")];
+        v.extend(self.actions().iter().filter(|a| !a.in_menu && !matches!(a.id, Hit::Play | Hit::Record | Hit::CountIn | Hit::Loop | Hit::Metronome | Hit::Mixer | Hit::View(_))).map(|a| (a.id, a.glyph)));
+        v.push((Hit::More, "ui/more"));
+        v.into_iter().map(|(h, i)| (h, i, self.name(h), h == Hit::PianoOpen && self.piano.open, off(h))).collect()
+    }
+
     fn board_menu(&mut self, cx: &mut Cx<Self>, x: f32, y: f32) {
         self.anchor = (x, y, 1.0, 1.0);
         let e = self.board_actions().into_iter().enumerate().map(|(i, a)| Entry::Item(MenuItem::new(MENU + i as u32, a.1, a.2))).collect();
@@ -531,6 +621,12 @@ impl Studio {
         if f.loom.tick(dt) {
             if grows { cx.mark(self.win) } else { cx.mark_area(self.win, f.loom.thread_area()) }
         }
+        let done = !f.loom.settled().is_empty();
+        self.face_marks(cx);
+        if done && self.ending.as_ref().is_some_and(|e| e.kept) {
+            self.ending = None;
+            self.relayout(cx);
+        }
     }
 
     /// The thread moves with what is heard; `None`: nothing sounds.
@@ -547,19 +643,127 @@ impl Studio {
         self.face.as_ref()?.loom.area(id)
     }
 
+    /* ── the ending ── */
+
+    /// The ending proposed for the song as it is now.
+    fn find_ending(&mut self) {
+        let of = (self.version, self.lens.len());
+        if self.face.is_none() || self.ending_of == of || self.drag.is_some() {
+            return;
+        }
+        self.ending_of = of;
+        let way = self.ending.as_ref().map_or(0, |e| e.way);
+        self.ending = self.make_ending(way);
+        // Not decided, whatever was before.
+        if let Some(f) = &mut self.face {
+            f.loom.undecided(1);
+        }
+    }
+
+    fn make_ending(&self, way: usize) -> Option<Ending> {
+        let mut arr = ending::with_ending(&self.arr, way, &self.lens)?;
+        edit::name_clips(&mut arr, &mut self.next_uid.clone());
+        Some(Ending { arr, first: self.arr.clips.len(), way, kept: false })
+    }
+
+    /// The beat the song would end at.
+    pub fn ending_end(&self) -> f64 {
+        self.ending.as_ref().map_or(0.0, |e| ending::last_beat(&e.arr, &self.lens))
+    }
+
+    /// The clips of the ending that is proposed, in the arranger's content.
+    pub fn ghosts(&self) -> Vec<(usize, R)> {
+        let Some(e) = self.ending.as_ref().filter(|e| !e.kept) else { return Vec::new() };
+        let of = |(i, c): (usize, &ArrangementClip)| Some((i, self.clip_place(c, edit::track_of(&self.arr, c)?)));
+        e.arr.clips.iter().enumerate().skip(e.first).filter_map(of).collect()
+    }
+
+    /// The question of the ending, over its clips.
+    fn fog(&self, f: &Face) -> Vec<Fog<Hit>> {
+        let Some(e) = &self.ending else { return Vec::new() };
+        let v = self.view(V::Arr);
+        let m = v.zone_rect(Zone::Main);
+        let part = |r: R| {
+            let (x, y) = (r.0.max(m.0), r.1.max(m.1));
+            let (w, h) = ((r.0 + r.2).min(m.0 + m.2) - x, (r.1 + r.3).min(m.1 + m.3) - y);
+            (w > 1.0 && h > 1.0).then_some((x, y, w, h))
+        };
+        let own = |k: &Kind| match k {
+            Kind::Ghost(_) => true,
+            Kind::Clip(i) => e.kept && *i as usize >= e.first,
+            _ => false,
+        };
+        let at: Vec<R> = v.items.iter().filter(|i| own(&i.kind)).filter_map(|i| part(v.placed(i))).collect();
+        if !v.is_shown() || at.is_empty() {
+            return Vec::new();
+        }
+        let way = |k: &'static str, n: u8| (t(k).to_string(), Hit::Ending(n));
+        let (say, ways) = if e.kept {
+            (String::new(), vec![way("lite.fog.undo", 3)])
+        } else {
+            (t("lite.studio.ending.say").to_string(), vec![way("lite.studio.ending.listen", 0), way("lite.fog.keep", 1), way("lite.studio.ending.another", 2)])
+        };
+        vec![Fog { id: 1, at, ground: f.loom.look.ground(), hue: VIOLET, say, ways, inside: false }]
+    }
+
+    fn decide_ending(&mut self, cx: &mut Cx<Self>, n: u8) {
+        let Some(e) = &self.ending else { return };
+        match n {
+            0 if self.is_sounding() => self.stop_all(),
+            0 => {
+                // From the bar before it.
+                let from = (ending::last_beat(&self.arr, &self.lens) - 4.0).max(0.0);
+                let arr = e.arr.clone();
+                self.settle();
+                self.stop_preview();
+                self.waiting = Some(Instant::now());
+                self.player.play(&arr, from, false);
+            }
+            1 if !e.kept => {
+                let (way, first) = (e.way, e.first);
+                self.arr = e.arr.clone();
+                self.arr.clips.iter_mut().skip(first).for_each(|c| c.uid = 0);
+                self.edited();
+                self.ending = Some(Ending { arr: self.arr.clone(), first, way, kept: true });
+                self.ending_of = (self.version, self.lens.len());
+                if let Some(f) = &mut self.face {
+                    f.loom.decided(1, true);
+                }
+            }
+            2 => {
+                let way = e.way + 1;
+                self.sketches.borrow_mut().clear();
+                self.ending = self.make_ending(way);
+            }
+            _ => {
+                if let Some(f) = &mut self.face {
+                    f.loom.undecided(1);
+                }
+                self.undo(cx, true);
+            }
+        }
+        self.relayout(cx);
+        cx.mark(self.win);
+    }
+
     /* ── drawing ── */
 
     pub fn paint_board(&mut self, cv: &mut Canvas) {
         let Some(mut f) = self.face.take() else { return };
         let (title, say) = (self.arr.title.clone(), self.readout.clone());
-        let grown = f.loom.grown();
+        let fogs = if f.loom.grown().is_none() { self.fog(&f) } else { Vec::new() };
+        f.loom.fogs(fogs);
         f.loom.paint(cv, &mut f.text, &title, &say, |id, pen| match id {
-            "song" => self.draw_song(pen, grown.is_none() || pen.big),
+            "song" => self.draw_song(pen),
             "play" => self.draw_play(pen),
             "mix" => self.draw_mix(pen),
             "notes" => self.draw_notes(pen),
             "sound" => self.draw_sound(pen),
             "loops" => self.draw_loops(pen),
+            "do" => {
+                pen.title(&self.arr.title, &self.status());
+                pen.tools(self.board_tools());
+            }
             "files" => {
                 heading(pen, t("plugin.studio.toolbar.browser"), "", &[]);
                 self.draw_views(pen, &[V::Browser]);
@@ -582,18 +786,7 @@ impl Studio {
         });
     }
 
-    fn draw_song(&self, pen: &mut Pen<Hit>, large: bool) {
-        if large {
-            let v = [
-                (Hit::Browser, "ui/search", false, false),
-                (Hit::Undo, "ui/undo", false, !self.history.can(true)),
-                (Hit::Redo, "ui/redo", false, !self.history.can(false)),
-                (Hit::Save, "ui/save", false, false),
-                (Hit::PianoOpen, "ui/keyboard", self.piano.open, false),
-                (Hit::More, "ui/more", false, false),
-            ];
-            heading(pen, t("plugin.studio.mixer.arranger"), &self.status(), &v.map(|(h, i, on, off)| (h, i, self.name(h), on, off)));
-        }
+    fn draw_song(&self, pen: &mut Pen<Hit>) {
         let keys = matches!(self.open_widget(), None | Some("song" | "play" | "files"));
         self.draw_views(pen, if keys { &[V::Arr, V::Piano] } else { &[V::Arr] });
     }

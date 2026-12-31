@@ -1086,8 +1086,9 @@ pub fn pointer(me: &mut Calc, cx: &mut Cx<Calc>, ev: Pointer) {
                 let z = me.zoom * if dy < 0.0 { 1.1 } else { 1.0 / 1.1 };
                 return me.set_zoom(cx, z);
             }
-            if me.grid.scroll_by(if shift { dy } else { 0.0 }, if shift { 0.0 } else { dy }) {
-                me.grid.mark_scrolled(cx, me.sh.id, shift);
+            let (dx, dy) = if shift { (dy, 0.0) } else { (0.0, dy) };
+            if if me.small { me.grid.scroll_rows(dx, dy) } else { me.grid.scroll_by(dx, dy) } {
+                me.scrolled(cx, shift);
             }
         }
         Pointer::Press { button, x, y } => press(me, cx, button, x, y),

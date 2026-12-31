@@ -309,5 +309,9 @@
   "lite.capture.service.url": "Address",
   "lite.capture.service.urlHint": "For a server of your own",
   "lite.capture.service.model": "Model",
-  "lite.capture.service.voice": "Voice"
+  "lite.capture.service.voice": "Voice",
+  "lite.capture.onlyWindow": "Only this window is recorded. The rest will not show.",
+  "lite.capture.onlyRegion": "Only this part is recorded. The rest will not show.",
+  "lite.capture.fine": "All right",
+  "lite.capture.whole": "Whole screen"
 }

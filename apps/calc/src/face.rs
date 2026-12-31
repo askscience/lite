@@ -1,7 +1,8 @@
 //! Calc's other face, in the experimental session (docs/boards.md): the same document,
-//! grid, actions and menus as widgets over a thread ([`lite_ui::loom`]). The table is the
-//! large widget; what a column comes to, a chart, the cell, what to show only and a "what
-//! if" are the tools around it. Every step of the document is a point one can go back to.
+//! grid, actions and menus over a thread ([`lite_ui::loom`]). The table has the window; what
+//! a column comes to, a chart, the cell, what to show only and a "what if" come beside the
+//! cell that is touched. A month without numbers waits in fog with what it may come to.
+//! Every step of the document is a point one can go back to.
 
 use std::collections::{BTreeMap, HashMap};
 use std::time::Instant;
@@ -10,20 +11,20 @@ use lite_calc_core::engine::{col_name, parse_range, ref_name, Pos, Value};
 use lite_calc_core::workbook::{Filter, FilterCol};
 use lite_office::shell::Ev;
 use lite_ui::app::{Cx, Pointer};
-use lite_ui::canvas::{clipped, fill_rrect, zoomed, Canvas};
+use lite_ui::canvas::{clipped, fill_rect, fill_rrect, zoomed, Canvas};
 use lite_ui::color::fade;
 use lite_ui::feedback;
 use lite_ui::formatbar;
 use lite_ui::grid::Block;
 use lite_ui::i18n::{self, tf};
 use lite_ui::keys::code;
-use lite_ui::loom::{Grow, Knot, Look, Loom, Mark, Out, Pen, Place, Tile, AMBER, BLUE, GREEN, PINK, VIOLET};
+use lite_ui::loom::{Fog, Grow, Knot, Look, Loom, Mark, Out, Pen, Place, Skin, Tile, AMBER, BLUE, GREEN, PINK, VIOLET};
 use lite_ui::menu::{Entry, Item};
 use lite_ui::text::baseline;
 use lite_ui::{inside, plot, Key, Text, Weight, R};
 
 use crate::doc::{block_name, key as key_of};
-use crate::facts::Facts;
+use crate::facts::{Facts, Gap};
 use crate::{input, t, tag, view, Act, Calc};
 
 /// The session that has this face says so.
@@ -53,17 +54,21 @@ pub enum Tap {
     /// Another chart of the sheet.
     Chart(usize),
     ChartDo(u32),
+    /// What the empty month may come to: it counts, or it is written by hand, or back.
+    Use,
+    Mine,
+    Back,
 }
 
 const SIDE: Place = [3.0, 0.0, 2.0, 4.0];
 const TABLE: Place = [0.0, 0.0, 3.0, 3.0];
 const LOW: [Place; 2] = [[0.0, 3.0, 1.5, 1.0], [1.5, 3.0, 1.5, 1.0]];
 
-const GRID: Tile = Tile::main("grid", [0.0, 0.0, 4.0, 3.0], GREEN).grows(Grow::Beside(&["tot", "chart", "cell"]));
+const GRID: Tile = Tile::main("grid", [0.0, 0.0, 4.0, 3.0], GREEN);
 const TOT: Tile = Tile::tool("tot", [4.0, 0.0, 1.0, 1.0], GREEN).filled().calm();
-const CHART: Tile = Tile::tool("chart", [4.0, 1.0, 1.0, 3.0], BLUE);
+const CHART: Tile = Tile::tool("chart", [4.0, 1.0, 1.0, 1.4], BLUE);
 const CELL: Tile = Tile::tool("cell", [0.0, 3.0, 1.0, 1.0], AMBER);
-const ONLY: Tile = Tile::tool("only", [1.0, 3.0, 2.0, 1.0], PINK);
+const ONLY: Tile = Tile::tool("only", [1.0, 3.0, 1.5, 1.0], PINK);
 const WHAT: Tile = Tile::tool("what", [3.0, 3.0, 1.0, 1.0], VIOLET).filled().calm();
 
 const TILES: [Tile; 6] = [
@@ -77,7 +82,7 @@ const TILES: [Tile; 6] = [
 
 /// On a phone the table has no room beside another that has grown.
 const PHONE: [Tile; 6] = [
-    GRID.grows(Grow::Beside(&["tot", "cell"])),
+    GRID,
     TOT.grows(Grow::Beside(&["chart", "cell"])),
     CHART.grows(Grow::Beside(&["tot", "cell"])),
     CELL.grows(Grow::Beside(&["tot", "chart"])),
@@ -88,11 +93,13 @@ const PHONE: [Tile; 6] = [
 /// Before a document is open: the recent ones.
 const HOME: [Tile; 3] = [
     Tile::main("recent", [0.0, 0.0, 4.0, 4.0], GREEN),
-    Tile::tool("new", [4.0, 0.0, 1.0, 1.0], GREEN).filled(),
-    Tile::tool("open", [4.0, 1.0, 1.0, 1.0], BLUE),
+    Tile::tool("new", [4.0, 0.0, 1.0, 1.0], GREEN).filled().stays(),
+    Tile::tool("open", [4.0, 1.0, 1.0, 1.0], BLUE).stays(),
 ];
 /// Room beside and under the table alone, for its bars.
-const BARS: f32 = 8.0;
+pub const BARS: f32 = 8.0;
+/// The fog of the month without numbers.
+const GAP: u32 = 1;
 
 pub struct Face {
     pub loom: Loom<Tap>,
@@ -102,6 +109,8 @@ pub struct Face {
     on_live: bool,
     /// What the points were made for.
     points: (u64, usize, usize, String),
+    /// How much wider than their own the columns are, to fill the window.
+    pub stretch: f32,
     s: Shows,
 }
 
@@ -119,6 +128,11 @@ struct Shows {
     outcome: Option<f64>,
     /// The chart shown last.
     chart: usize,
+    /// The month that waits; whether it was taken, with the document right after; the names
+    /// of those one writes by hand.
+    gap: Option<Gap>,
+    taken: Option<u64>,
+    mine: Vec<String>,
     /// The row of the tools, the page of the recent documents, the widget of the cell.
     tools: R,
     recent: R,
@@ -139,18 +153,17 @@ impl Face {
         std::env::var_os(ASKED).filter(|v| v == "1")?;
         let look = Look::load();
         look.dress(GREEN);
-        Some(Face { loom: Loom::new(look), text: Text::new(), last: Instant::now(), on_live: false, points: (u64::MAX, 0, 0, String::new()), s: Shows { facts: Facts::none(), ..Shows::default() } })
+        Some(Face { loom: Loom::new(look), text: Text::new(), last: Instant::now(), on_live: false, points: (u64::MAX, 0, 0, String::new()), stretch: 1.0, s: Shows { facts: Facts::none(), ..Shows::default() } })
     }
 
     /// The scale of the board.
     fn k(&self) -> f32 {
-        self.loom.thread_area().3 / 100.0
+        self.loom.unit()
     }
 
-    /// The strip with the title, over the widgets.
+    /// The names of the documents, over the risen thread.
     fn strip(&self) -> R {
-        let a = self.loom.thread_area();
-        (0.0, 0.0, a.2, 80.0 * self.k())
+        self.loom.names_area()
     }
 }
 
@@ -158,6 +171,9 @@ impl Face {
 pub fn fresh(me: &mut Calc) {
     if let Some(f) = &mut me.face {
         f.s.what.clear();
+        (f.s.gap, f.s.taken) = (None, None);
+        f.s.mine.clear();
+        f.loom.untouched();
         (f.s.facts, f.s.by, f.s.outcome, f.s.chart) = (Facts::none(), None, None, 0);
         f.points.0 = u64::MAX;
     }
@@ -202,17 +218,10 @@ pub fn lay_out(me: &mut Calc) {
         return;
     }
     let grown = f.loom.grown();
-    me.small = grown != Some("grid");
-    if let Some(mut b) = f.loom.body("grid", 44.0) {
-        if !me.small {
-            f.s.tools = (b.0 - 8.0, b.1 - 4.0, b.2 + 16.0, formatbar::HEIGHT);
-            b.1 += formatbar::HEIGHT;
-            b.3 -= formatbar::HEIGHT;
-        } else {
-            (b.2, b.3) = (b.2 + BARS, b.3 + BARS);
-        }
-        let tabs = !me.small || me.d.wb.sheets.len() > 1;
-        [me.lay_bar, me.lay_grid, me.lay_tabs] = view::rooms(b, !me.small, tabs);
+    me.small = true;
+    if let Some(mut b) = f.loom.body("grid", 10.0) {
+        (b.2, b.3) = (b.2 + BARS, b.3 + BARS);
+        [me.lay_bar, me.lay_grid, me.lay_tabs] = view::rooms(b, false, me.d.wb.sheets.len() > 1);
     }
     if let (Some("cell"), Some(b)) = (grown, f.loom.body("cell", 96.0)) {
         f.s.cell = f.loom.area("cell").unwrap_or_default();
@@ -230,11 +239,22 @@ pub fn lay_out(me: &mut Calc) {
     me.sh.tools.layout(if r.3 > 0.0 { &tools } else { &[] }, r);
 }
 
-/// The table fills its widget as long as it has not grown, unless the person chose a zoom.
+/// The table fills the window, unless the person chose a zoom.
 pub fn fit(me: &mut Calc) {
     if me.face.is_none() || me.sh.home {
         return;
     }
+    fit_zoom(me);
+    let own = me.d.widths();
+    let cols = me.d.extent().1.min(64) as usize;
+    let wide: f32 = (0..cols).map(|c| own.get(&c).copied().unwrap_or(crate::COL_W)).sum::<f32>() * me.zoom;
+    if let Some(f) = &mut me.face {
+        // A table of one or two columns does not become a wide empty one.
+        f.stretch = if cols < 3 { 1.0 } else { ((me.lay_grid.2 - BARS) / wide.max(1.0)).clamp(1.0, 2.2) };
+    }
+}
+
+fn fit_zoom(me: &mut Calc) {
     let s = me.d.sheet();
     if let Some(z) = me.zooms.get(&s.name) {
         return me.zoom = *z;
@@ -291,6 +311,10 @@ fn learn(me: &mut Calc) {
         let chosen = filter.and_then(|x| x.columns.keys().next()).and_then(|c| lite_calc_core::engine::parse_col(c)).map(|c| c as usize);
         f.s.by = f.s.by.filter(|c| (f.s.facts.table.c0..=f.s.facts.table.c1).contains(c));
         let by = f.s.by.or(chosen).or(f.s.facts.label).unwrap_or(f.s.facts.table.c0);
+        f.s.gap = f.s.facts.gap(&me.d).filter(|g| !f.s.mine.contains(&g.name)).or(f.s.gap.take().filter(|_| f.s.taken == Some(me.d.rev())));
+        if f.s.taken != Some(me.d.rev()) {
+            f.s.taken = None;
+        }
         f.s.values = (by, if f.s.facts.table.is_cell() { Vec::new() } else { in_order(me, range(me, &f.s.facts), by) });
     }
     f.s.chart = me.chart.unwrap_or(f.s.chart).min(me.d.sheet().charts.len().saturating_sub(1));
@@ -300,6 +324,7 @@ fn learn(me: &mut Calc) {
     if !me.sh.home && f.points != was {
         let first = Knot { name: title, hue: BLUE };
         f.loom.knots(std::iter::once(first).chain(points.into_iter().map(|(name, hue)| Knot { name, hue })).collect(), cur);
+        f.loom.others(other(me).into_iter().map(|r| r.1).collect());
         f.points = was;
     }
     me.face = Some(f);
@@ -373,13 +398,12 @@ fn over(me: &Calc) -> bool {
 
 /// Over the grid, the formula, the tabs or the tools: the pointer is theirs.
 fn live(me: &Calc, f: &Face, x: f32, y: f32) -> bool {
-    !me.sh.home && !f.loom.growing() && [me.lay_grid, me.lay_bar, me.lay_tabs, f.s.tools].iter().any(|r| inside(*r, x, y))
+    !me.sh.home && !f.loom.growing() && !f.loom.covers(x, y) && [me.lay_grid, me.lay_bar, me.lay_tabs, f.s.tools].iter().any(|r| inside(*r, x, y))
 }
 
 /// The pointer on the board; false: it is for the document, or for what stands over it.
 pub fn pointer(me: &mut Calc, cx: &mut Cx<Calc>, ev: &Pointer) -> bool {
-    let Some(f) = &me.face else { return false };
-    if over(me) || me.drag.is_some() {
+    if me.face.is_none() || over(me) || me.drag.is_some() {
         return false;
     }
     let at = match *ev {
@@ -387,6 +411,13 @@ pub fn pointer(me: &mut Calc, cx: &mut Cx<Calc>, ev: &Pointer) -> bool {
         Pointer::Scroll { .. } => me.sh.pointer,
         Pointer::Leave => (-1.0, -1.0),
     };
+    if let Some(f) = &mut me.face {
+        if !matches!(ev, Pointer::Press { .. }) {
+            f.loom.see(ev);
+        }
+    }
+    marks(me, cx);
+    let Some(f) = &me.face else { return false };
     if !f.loom.holding() {
         let on = live(me, f, at.0, at.1) || me.sh.tools.panel().is_some() || (me.hints.is_open() && me.hints.contains(at.0, at.1));
         let left = f.on_live && !on;
@@ -410,14 +441,8 @@ pub fn pointer(me: &mut Calc, cx: &mut Cx<Calc>, ev: &Pointer) -> bool {
         if !input::commit(me, cx) || over(me) {
             return true;
         }
-        if me.face.as_ref().is_some_and(|f| inside(f.strip(), at.0, at.1)) {
-            if !me.sh.home {
-                documents(me, cx);
-            }
-            return true;
-        }
     }
-    if me.sh.home && page(me, cx, ev, at) {
+    if me.sh.home && !me.face.as_ref().is_some_and(|f| f.loom.covers(at.0, at.1) || f.loom.holding()) && page(me, cx, ev, at) {
         return true;
     }
     let Some(f) = &mut me.face else { return false };
@@ -461,6 +486,44 @@ fn page(me: &mut Calc, cx: &mut Cx<Calc>, ev: &Pointer, at: (f32, f32)) -> bool 
     true
 }
 
+/// The other documents one can go to from this one.
+fn other(me: &Calc) -> Vec<(std::path::PathBuf, String)> {
+    crate::STORE.recent().into_iter().map(|r| (r.path, r.title)).filter(|r| me.d.path.as_ref() != Some(&r.0)).take(4).collect()
+}
+
+/// After the pointer or a key did something in the document: the tools stand beside the cell
+/// that was pressed, and go when one writes or moves on by the keys.
+pub fn beside(me: &mut Calc, cx: &mut Cx<Calc>, ev: Option<&Pointer>) {
+    if me.face.is_none() || me.sh.home || over(me) {
+        return;
+    }
+    let press = matches!(ev, Some(Pointer::Release { button, .. }) if *button == lite_ui::app::BTN_LEFT);
+    if ev.is_some() && !press {
+        // The wheel takes the cell away from under them.
+        if !matches!(ev, Some(Pointer::Scroll { .. })) {
+            return;
+        }
+    }
+    let (sel, (r, c)) = (me.sel(), me.active);
+    let q = me.grid.shown(me.grid.spread(sel)).filter(|_| press && me.edit.is_none() && me.drag.is_none());
+    let Some(f) = &mut me.face else { return };
+    let facts = &f.s.facts;
+    let tools: &[&str] = if !sel.is_cell() {
+        &["tot", "chart"]
+    } else if facts.columns.iter().any(|x| x.at == c) && facts.table.contains(r, c) {
+        if r < facts.first() { &["tot", "chart", "what"] } else { &["cell", "tot", "chart"] }
+    } else if facts.table.contains(r, c) && !me.d.raw(r, c).is_empty() {
+        &["cell", "only"]
+    } else {
+        &["cell"]
+    };
+    match q {
+        Some(q) => f.loom.touched(q, tools),
+        None => f.loom.untouched(),
+    }
+    marks(me, cx);
+}
+
 fn marks(me: &mut Calc, cx: &mut Cx<Calc>) {
     let Some(f) = &mut me.face else { return };
     for r in f.loom.dirty() {
@@ -484,7 +547,7 @@ pub fn key(me: &mut Calc, cx: &mut Cx<Calc>, k: &Key) -> bool {
         } else if k.alt && calm {
             letter || matches!(k.code, code::LEFT | code::RIGHT)
         } else {
-            k.code == code::ESC && calm && f.loom.grown().is_some() && me.sel().is_cell() && me.chart.is_none()
+            k.code == code::ESC && calm && (f.loom.grown().is_some() || f.loom.has_tools()) && me.sel().is_cell() && me.chart.is_none()
         };
         if !ours {
             return false;
@@ -512,6 +575,12 @@ fn told_of(me: &mut Calc, cx: &mut Cx<Calc>, out: Out<Tap>) {
         Out::Drag(..) => {}
         Out::Go(i) => go(me, cx, i),
         Out::Say(s) => ask(&s),
+        Out::Other(0) => documents(me, cx),
+        Out::Other(i) => {
+            if let Some(r) = other(me).into_iter().nth(i - 1) {
+                input::event(me, cx, Ev::Open(r.0));
+            }
+        }
     }
 }
 
@@ -624,6 +693,42 @@ fn tap(me: &mut Calc, cx: &mut Cx<Calc>, h: Tap) {
             sync(me, cx);
         }
         Tap::What(_) => {}
+        Tap::Use => {
+            let Some(g) = f.s.gap.clone() else { return };
+            let (Some(a), Some(b)) = (g.cells.first(), g.cells.last()) else { return };
+            let at = Block::of(a.at, b.at);
+            let cells = g.cells.iter().map(|x| (x.at.0, x.at.1, Some(x.formula.clone()))).collect();
+            let looks = g.cells.iter().map(|x| (x.at.0, x.at.1, Some(me.d.look(x.like.0, x.like.1)))).collect();
+            me.d.doing = Some((g.name, GREEN));
+            me.d.set_all(cells, looks, at);
+            me.d.doing = None;
+            if let Some(f) = &mut me.face {
+                f.s.taken = Some(me.d.rev());
+                f.loom.decided(GAP, true);
+            }
+            me.changed(cx, false);
+        }
+        Tap::Back => {
+            let whole = f.s.taken == Some(me.d.rev());
+            if let Some(f) = &mut me.face {
+                (f.s.taken, f.s.gap, f.s.facts.key.0) = (None, None, u64::MAX);
+                f.loom.undecided(GAP);
+            }
+            if whole {
+                me.d.step(true);
+                me.changed(cx, true);
+            }
+        }
+        Tap::Mine => {
+            let Some(g) = f.s.gap.clone() else { return };
+            if let Some(f) = &mut me.face {
+                f.s.mine.push(g.name);
+                (f.s.gap, f.s.facts.key.0) = (None, u64::MAX);
+            }
+            let at = g.cells[0].at;
+            me.select(cx, at, at, true);
+            cx.mark_area(me.sh.id, me.lay_grid);
+        }
         Tap::Reset => {
             if let Some(f) = &mut me.face {
                 (f.s.outcome, _) = (None, f.s.what.clear());
@@ -719,10 +824,26 @@ pub fn tick(me: &mut Calc, cx: &mut Cx<Calc>) {
     let Some(f) = &mut me.face else { return };
     let dt = f.last.elapsed().as_secs_f32();
     f.last = Instant::now();
-    let grows = f.loom.growing();
-    if f.loom.tick(dt) {
-        if grows { cx.mark(me.sh.id) } else { cx.mark_area(me.sh.id, f.loom.thread_area()) }
+    if f.loom.settled().contains(&GAP) {
+        (f.s.taken, f.s.gap) = (None, None);
     }
+    if f.loom.tick(dt) {
+        marks(me, cx);
+    }
+}
+
+/// The month that waits, where its cells show.
+fn fogs(me: &Calc, f: &Shows, loom: &Loom<Tap>) -> Vec<Fog<Tap>> {
+    let Some(g) = f.gap.as_ref().filter(|_| !me.sh.home) else { return Vec::new() };
+    let v = me.lay_grid;
+    let low = me.grid.cut().unwrap_or(v.1 + v.3);
+    let at: Vec<R> = g.cells.iter().filter(|x| me.on_view(x.at.0, x.at.1)).map(|x| me.grid.whole(x.at.0, x.at.1)).filter(|r| r.1 + r.3 <= low + 0.5 && r.0 + r.2 <= v.0 + v.2 && r.1 >= v.1).map(|r| (r.0 + 2.0, r.1 + 2.0, r.2 - 4.0, r.3 - 4.0)).collect();
+    let (say, ways) = if f.taken.is_some() {
+        (tf("lite.fog.counts", &[("name", &g.name)]), vec![(t("plugin.calc.cell.undo").to_string(), Tap::Back)])
+    } else {
+        (tf("lite.fog.average", &[("name", &g.name)]), vec![(t("lite.fog.use").to_string(), Tap::Use), (t("lite.fog.mine").to_string(), Tap::Mine)])
+    };
+    vec![Fog { id: GAP, at, ground: Skin::of(GREEN, false, loom.look).ground, hue: GREEN, say, ways, inside: false }]
 }
 
 /// What is said over the thread: what is wrong with the cell, the numbers of the selection,
@@ -750,11 +871,14 @@ pub fn paint(me: &mut Calc, cv: &mut Canvas) {
     let title = if me.sh.home { t(me.sh.kind.title).to_string() } else { format!("{}{}", me.title(), if me.d.dirty() { " \u{2022}" } else { "" }) };
     let say = say(me);
     let still = !f.loom.growing();
+    let fogs = fogs(me, &f.s, &f.loom);
+    f.loom.fogs(fogs);
+
     let Face { loom, text, s, .. } = &mut *f;
     loom.paint(cv, text, &title, &say, |id, p| draw(me, s, id, p));
     if let Some(since) = me.sh.busy {
-        let r = f.strip();
-        feedback::spinner(cv, r.2 - 40.0 * f.k(), r.1 + r.3 * 0.55, 18.0, feedback::spinner_angle(since.elapsed()), f.loom.look.ink());
+        let k = f.k();
+        feedback::spinner(cv, me.sh.w - 44.0 * k, 44.0 * k, 18.0, feedback::spinner_angle(since.elapsed()), f.loom.look.ink());
     }
     me.face = Some(f);
     if still && !me.sh.home {
@@ -806,31 +930,47 @@ fn paint_tools(me: &mut Calc, f: &Shows, p: &mut Pen<Tap>) {
 }
 
 fn draw_grid(me: &mut Calc, f: &Shows, p: &mut Pen<Tap>) {
-    let name = me.d.sheet().name.clone();
-    p.title(&name, "");
-    if p.big {
-        paint_tools(me, f, p);
-    }
+    let ground = p.skin.ground;
     p.window(|cv, _| {
         let mut r = me.lay_grid;
-        if me.small {
-            paint_bars(me, cv);
-            (r.2, r.3) = (r.2 - BARS, r.3 - BARS);
-        }
+        paint_bars(me, cv);
+        (r.2, r.3) = (r.2 - BARS, r.3 - BARS);
         clipped(cv, r, |cv| {
             view::paint_grid(me, cv);
+            if f.taken.is_none() {
+                paint_gap(me, f, cv);
+            }
+            // No row is cut in two, where they are not all as high.
+            if let Some(y) = me.grid.cut().filter(|_| !me.grid.rows.even()) {
+                fill_rect(cv, r.0, y, r.2, r.1 + r.3 - y, ground);
+            }
             for tip in &me.tips {
                 tip.paint(cv, &mut me.sh.text);
             }
             view::paint_edit(me, cv);
         });
-        if !me.small {
-            view::paint_bar(me, cv);
-        }
         if me.lay_tabs.3 > 0.0 {
             view::paint_tabs(me, cv);
         }
     });
+}
+
+/// What the month may come to, as it would be written.
+fn paint_gap(me: &mut Calc, f: &Shows, cv: &mut Canvas) {
+    let Some(g) = &f.gap else { return };
+    let _cell = lite_ui::theme::unscaled();
+    let (size, ink) = (crate::view::CELL_TEXT * me.zoom, lite_ui::theme::current().color("palette.text"));
+    for x in &g.cells {
+        if !me.on_view(x.at.0, x.at.1) {
+            continue;
+        }
+        let r = me.grid.whole(x.at.0, x.at.1);
+        let s = match me.d.look(x.like.0, x.like.1).num {
+            Some(n) => me.d.loc.seen("0", Some(&Value::Number(x.value)), Some(&n)).text,
+            None => me.d.loc.number((x.value * 100.0).round() / 100.0),
+        };
+        me.sh.text.draw_right(cv, &s, r.0 + r.2 - 6.0 * me.zoom, baseline(r.1, r.3, size), size, Weight::Regular, ink);
+    }
 }
 
 /// Where in the cells that hold something the table alone is, at its edges.

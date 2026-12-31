@@ -1,18 +1,21 @@
 //! Photos' other face, in the experimental session (docs/boards.md): the same library,
 //! viewer and editor as widgets over a thread ([`lite_ui::loom`]). There are two boards.
-//! The library is where one starts: the pictures in the large widget, the search, the
-//! sections, the places and the albums around it, and what was looked at along the
-//! thread. A picture opens on a board of its own ([`crate::board`]).
+//! The library is where one starts: the pictures have the window, the search, the sections,
+//! the places and the albums come from their name on the thread, with what was looked at
+//! along it. A photo one may not want ([`lite_photos_core::doubt`]) waits in fog until it is
+//! kept or thrown away. A picture opens on a board of its own ([`crate::board`]).
 
+use std::collections::HashSet;
 use std::rc::Rc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
+use lite_photos_core::doubt::{self, Doubt};
 use lite_photos_core::edit::Recipe;
 use lite_photos_core::store;
 use lite_ui::app::{Cx, Pointer, BTN_LEFT};
 use lite_ui::field;
 use lite_ui::geom::inside;
-use lite_ui::loom::{Grow, Knot, Look, Loom, Mark, Out, Pen, Place, Skin, Tile, AMBER, BLUE, CORAL, GREEN, PINK, TEAL, VIOLET};
+use lite_ui::loom::{Fog, Grow, Knot, Look, Loom, Mark, Out, Pen, Place, Skin, Tile, AMBER, BLUE, CORAL, GREEN, PINK, TEAL, VIOLET};
 use lite_ui::tiny_skia::Pixmap;
 use lite_ui::{chrome, i18n, icon, keys::code, Canvas, Key, Text, R};
 
@@ -38,14 +41,19 @@ pub enum Bd {
     NewAlbum,
     /// The other photos of the place.
     Here,
+    /// A doubtful photo is kept, thrown away, or it was not meant.
+    Keep(u32),
+    Drop(u32),
+    Undo(u32),
 }
 
 const WIDE: Place = [0.0, 0.0, 4.0, 4.0];
-const LIBRARY: [Tile; 5] = [
+const LIBRARY: [Tile; 6] = [
     Tile::main("shelf", WIDE, BLUE),
-    Tile::tool("find", [4.0, 0.0, 1.0, 0.75], VIOLET),
+    Tile::tool("find", [4.0, 0.0, 1.0, 0.8], VIOLET),
+    Tile::tool("do", [4.0, 0.0, 1.0, 1.0], BLUE),
     Tile::tool("kinds", [4.0, 0.75, 1.0, 1.45], AMBER).grows(Grow::Places(&[("shelf", [0.0, 0.0, 3.5, 4.0]), ("kinds", [3.5, 0.0, 1.5, 3.25]), ("find", [3.5, 3.25, 1.5, 0.75])])),
-    Tile::tool("places", [4.0, 2.2, 1.0, 0.8], GREEN).filled().calm().grows(Grow::Beside(&["find", "kinds", "albums"])),
+    Tile::tool("places", [4.0, 2.2, 1.0, 1.0], GREEN).filled().calm().grows(Grow::Beside(&["find", "kinds", "albums"])),
     Tile::tool("albums", [4.0, 3.0, 1.0, 1.0], PINK).grows(Grow::Beside(&["find", "kinds", "places"])),
 ];
 
@@ -62,7 +70,15 @@ pub struct Face {
     last: Instant,
     /// The photo that is open.
     pub(crate) open: Open,
+    /// Photos kept for good; those just decided on, kept or not, that can be taken back.
+    sure: HashSet<i64>,
+    just: Vec<(i64, bool, Instant)>,
 }
+
+/// A decision can be taken back this long.
+const BACK: Duration = Duration::from_secs(5);
+/// What comes from the name of the library, and from the picture.
+const AROUND: [&str; 5] = ["find", "do", "kinds", "places", "albums"];
 
 /// The board of one photo.
 #[derive(Default)]
@@ -86,6 +102,8 @@ pub struct Open {
     /// Where the pointer took hold of the picture, and whether it moved since.
     pub held: Option<(f32, f32)>,
     pub moved: bool,
+    /// The tools stand beside it.
+    pub tools: bool,
     pub pressed: Option<(Instant, u8)>,
 }
 
@@ -94,7 +112,7 @@ impl Face {
         std::env::var_os(ASKED).filter(|v| v == "1")?;
         let look = Look::load();
         look.dress(AMBER);
-        Some(Face { loom: Loom::new(look), text: Text::new(), kept: Vec::new(), at: 0, was: None, counts: [0; 5], last: Instant::now(), open: Open::default() })
+        Some(Face { loom: Loom::new(look), text: Text::new(), kept: Vec::new(), at: 0, was: None, counts: [0; 5], last: Instant::now(), open: Open::default(), sure: HashSet::new(), just: Vec::new() })
     }
 }
 
@@ -164,13 +182,14 @@ pub fn layout(p: &mut Photos) {
         f.kept.push(p.view.clone());
     }
     let on = page.unwrap_or("shelf");
-    if let Some(r) = f.loom.body(on, HEAD) {
+    if let Some(r) = f.loom.body(on, if on == "shelf" && !p.selecting { 12.0 } else { HEAD }) {
         p.lay.body = (r.0.round(), r.1.round(), (r.2 + BAR).round(), r.3.round());
     }
     p.lay.search = f.loom.body("find", 44.0).map_or((0.0, 0.0, 0.0, 0.0), |r| (r.0, r.1.round(), r.2, 34.0));
     let mut v: Vec<Knot> = f.kept.iter().map(|v| Knot { name: name_of(p, v), hue: hue(v.kind) }).collect();
     v.extend(f.was.iter().map(|w| Knot { name: w.1.clone(), hue: AMBER }));
     f.loom.knots(v, f.at);
+    f.loom.others(sections(p).into_iter().map(view::side_label).map(str::to_string).collect());
     p.face = Some(f);
     p.head_id = None;
     // The pinned tags, then the pictures or the cards.
@@ -185,6 +204,11 @@ pub fn layout(p: &mut Photos) {
         let (r, text) = (view::empty_rect(p), view::empty_state(p).2);
         p.empty_h = p.empty.layout(&p.text, text, r.2);
     }
+}
+
+/// The sections one can go to from this one.
+fn sections(p: &Photos) -> Vec<usize> {
+    view::SIDE.into_iter().filter(|i| SECTIONS[*i].0 != p.view.kind).collect()
 }
 
 /// What a view is called.
@@ -205,7 +229,9 @@ pub(crate) fn stem(name: &str) -> String {
 impl Photos {
     /// The listing was read again.
     pub fn face_loaded(&mut self) {
+        let sure = doubt::kept(&self.db, USER);
         let Some(f) = &mut self.face else { return };
+        f.sure = sure;
         for (n, i) in f.counts.iter_mut().zip(view::SIDE) {
             *n = store::count(&self.db, USER, &View::section(SECTIONS[i].0).params()).unwrap_or(0);
         }
@@ -245,7 +271,7 @@ impl Photos {
 
     /// Over the page or the search field: the pointer is theirs.
     fn on_live(&self, x: f32, y: f32) -> bool {
-        self.viewer.is_none() && self.face.as_ref().is_some_and(|f| !f.loom.growing()) && (inside(self.lay.body, x, y) || inside(self.lay.search, x, y))
+        self.viewer.is_none() && self.face.as_ref().is_some_and(|f| !f.loom.growing() && (!f.loom.covers(x, y) && inside(self.lay.body, x, y) || !f.loom.over_thread(y) && inside(self.lay.search, x, y)))
     }
 
     /// The pointer on the board; false: it is for what stands over it.
@@ -263,8 +289,17 @@ impl Photos {
             Pointer::Leave => (-1.0, -1.0),
         };
         self.pointer = at;
+        if let Some(f) = self.face.as_mut().filter(|_| !matches!(ev, Pointer::Press { .. })) {
+            f.loom.see(ev);
+        }
+        self.face_marks(cx);
         let held = self.face.as_ref().is_some_and(|f| f.loom.holding());
         if !held && (self.press != Press::None || self.on_live(at.0, at.1)) {
+            let away = matches!(ev, Pointer::Press { .. } | Pointer::Scroll { .. }) && !inside(self.lay.search, at.0, at.1);
+            if let Some(f) = self.face.as_mut().filter(|_| away) {
+                f.loom.untouched();
+            }
+            self.face_marks(cx);
             return false;
         }
         for h in self.fx.hover(None) {
@@ -349,7 +384,7 @@ impl Photos {
                 }
             } else {
                 let own = match k.code {
-                    code::ESC => grown.is_none(),
+                    code::ESC => grown.is_none() && !f.loom.has_tools(),
                     code::DELETE | code::PAGE_DOWN | code::PAGE_UP | code::HOME | code::END => true,
                     _ => k.ctrl || matches!(k.ch, Some('+' | '=' | '-')),
                 };
@@ -371,6 +406,13 @@ impl Photos {
     fn face_out(&mut self, cx: &mut Cx<Self>, out: Out<Hit>, at: (f32, f32)) {
         match out {
             Out::Say(s) => ask_chat(&s),
+            Out::Other(0) => self.face_tools(cx, None),
+            Out::Other(i) => {
+                if let Some(s) = sections(self).get(i - 1) {
+                    self.set_view(cx, View::section(SECTIONS[*s].0), false);
+                }
+            }
+            Out::Press(Hit::Board(b @ (Bd::Keep(_) | Bd::Drop(_) | Bd::Undo(_))), _) => self.decide(cx, b),
             out if self.viewer.is_some() => self.photo_out(cx, out, at),
             Out::Press(h, _) => self.press(cx, h, at.0, at.1, BTN_LEFT),
             Out::Drag(..) => {}
@@ -388,14 +430,110 @@ impl Photos {
         }
     }
 
+    /// The tools come beside `at`, or beside the name on the thread; those there go.
+    pub(crate) fn face_tools(&mut self, cx: &mut Cx<Self>, at: Option<(f32, f32)>) {
+        let (photo, edits) = (self.viewer.is_some(), self.editor.is_some());
+        let Some(f) = &mut self.face else { return };
+        if f.loom.has_tools() || f.loom.grown().is_some() {
+            f.loom.grow(None);
+            f.loom.untouched();
+        } else {
+            let r = at.map_or(f.loom.names_area(), |(x, y)| (x - 4.0, y - 4.0, 8.0, 8.0));
+            f.loom.touched(r, if edits { &["light", "crop", "looks", "place", "within"] } else if photo { &["place", "within"] } else { &AROUND });
+        }
+        self.relayout(cx);
+        self.face_marks(cx);
+    }
+
+    /// What was decided about a doubtful photo.
+    fn decide(&mut self, cx: &mut Cx<Self>, b: Bd) {
+        let (id, kept) = match b {
+            Bd::Keep(i) => (i64::from(i), true),
+            Bd::Drop(i) => (i64::from(i), false),
+            Bd::Undo(i) => {
+                let id = i64::from(i);
+                if let Err(e) = doubt::keep(&self.db, USER, id, false) {
+                    self.fail("plugin.photos.toast.saveFailed", e);
+                }
+                if let Some(f) = &mut self.face {
+                    f.just.retain(|j| j.0 != id);
+                    f.sure.remove(&id);
+                    f.loom.undecided(i);
+                }
+                return cx.mark(self.id);
+            }
+            _ => return,
+        };
+        if kept {
+            if let Err(e) = doubt::keep(&self.db, USER, id, true) {
+                self.fail("plugin.photos.toast.saveFailed", e);
+            }
+        }
+        if let Some(f) = &mut self.face {
+            f.just.retain(|j| j.0 != id);
+            f.just.push((id, kept, Instant::now()));
+            f.loom.decided(id as u32, kept);
+        }
+        cx.mark(self.id);
+    }
+
+    /// The doubtful photos that show whole now.
+    fn doubts(&self, f: &Face) -> Vec<Fog<Hit>> {
+        let (Some(th), b) = (&self.thumbs, self.lay.body) else { return Vec::new() };
+        if self.viewer.is_some() || self.selecting || !self.view.is_grid() || self.view.kind == Kind::Trash || self.grid.cell < 90.0 {
+            return Vec::new();
+        }
+        let mut v = Vec::new();
+        for (r, i) in view::cells(self).into_iter().filter(|(r, _)| r.1 >= b.1 && r.1 + r.3 <= b.1 + b.3) {
+            let row = &self.rows[i];
+            let id = row.id;
+            let Ok(n) = u32::try_from(id) else { continue };
+            let just = f.just.iter().find(|j| j.0 == id).map(|j| j.1);
+            if row.video || row.favorite || just.is_none() && f.sure.contains(&id) {
+                continue;
+            }
+            let before = doubt::before(&self.rows, i).and_then(|b| Some((th.signs.get(&b.id)?, b.taken_ts)));
+            let Some(d) = th.signs.get(&id).and_then(|s| doubt::doubt(s, row.taken_ts, before)) else { continue };
+            let undo = (t("lite.fog.undo").to_string(), Hit::Board(Bd::Undo(n)));
+            let (say, ways) = match (just, d) {
+                (Some(true), _) => (String::new(), vec![undo]),
+                (Some(false), _) => (i18n::tp("plugin.photos.toast.trashed", 1, &[("count", "1")]), vec![undo]),
+                (None, d) => {
+                    let say = match d {
+                        Doubt::Same => t("lite.photos.doubt.same"),
+                        Doubt::Blurred => t("lite.photos.doubt.blurred"),
+                        Doubt::Dark => t("lite.photos.doubt.dark"),
+                    };
+                    (say.to_string(), vec![(t("lite.fog.keep").to_string(), Hit::Board(Bd::Keep(n))), (Act::Trash.label().to_string(), Hit::Board(Bd::Drop(n)))])
+                }
+            };
+            v.push(Fog { id: n, at: vec![r], ground: f.loom.look.ground(), hue: AMBER, say, ways, inside: true });
+        }
+        v
+    }
+
+    /// When a decision can not be taken back any more.
+    pub(crate) fn face_wake(&self) -> Option<Duration> {
+        let f = self.face.as_ref()?;
+        let left = f.just.iter().map(|j| BACK.saturating_sub(j.2.elapsed()) + Duration::from_millis(5)).min();
+        Some(left.map_or(f.loom.wake_in(), |l| l.min(f.loom.wake_in())))
+    }
+
     /// The board moves on.
     pub fn face_tick(&mut self, cx: &mut Cx<Self>) {
         let Some(f) = &mut self.face else { return };
         let dt = f.last.elapsed().as_secs_f32();
         f.last = Instant::now();
-        let grows = f.loom.growing();
-        if f.loom.tick(dt) {
-            if grows { cx.mark(self.id) } else { cx.mark_area(self.id, f.loom.thread_area()) }
+        let moves = f.loom.tick(dt);
+        let (old, new): (Vec<_>, Vec<_>) = f.just.drain(..).partition(|j| j.2.elapsed() >= BACK);
+        f.just = new;
+        f.sure.extend(old.iter().filter(|j| j.1).map(|j| j.0));
+        if moves {
+            self.face_marks(cx);
+        }
+        if !old.is_empty() {
+            self.trash(cx, old.iter().filter(|j| !j.1).map(|j| j.0).collect());
+            cx.mark(self.id);
         }
     }
 
@@ -422,6 +560,9 @@ pub fn paint(p: &mut Photos, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>, want: &m
     let title = p.face_title();
     let photo = p.viewer.is_some();
     let say = if photo { String::new() } else { view::status_words(p).unwrap_or_default() };
+    let fogs = p.doubts(&f);
+    f.loom.fogs(fogs);
+    f.open.tools = f.loom.has_tools() && f.loom.grown().is_none();
     if !photo {
         // The face counts as there for the page's own measures.
         hits.push((p.lay.search, Hit::Search));
@@ -438,6 +579,7 @@ pub fn paint(p: &mut Photos, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>, want: &m
         _ if photo => p.draw_photo(&mut open, id, pen, pic),
         "shelf" => draw_shelf(p, pen, &mut page, want),
         "find" => draw_find(p, pen),
+        "do" => draw_do(p, pen),
         "kinds" => draw_kinds(p, pen, &counts),
         "places" => draw_places(p, pen, &mut page, want),
         _ => draw_albums(p, pen, &mut page, want),
@@ -474,23 +616,26 @@ fn page(p: &mut Photos, pen: &mut Pen<Hit>, hits: &mut Vec<(R, Hit)>, want: &mut
 }
 
 fn draw_shelf(p: &mut Photos, pen: &mut Pen<Hit>, hits: &mut Vec<(R, Hit)>, want: &mut Vec<(i64, u32)>) {
-    let n = p.rows.len();
     if p.selecting {
         let mut v: Vec<_> = view::sel_actions(p).iter().map(|a| act(a.id, false, a.disabled)).collect();
         v.push(act(Act::Done, true, false));
         let n = p.sel.len();
         heading(pen, &i18n::tp("plugin.photos.count.selected", n as i64, &[("count", &n.to_string())]), "", &v);
-    } else {
-        let mut v = Vec::new();
-        if p.view.prev.is_some() {
-            v.push((Hit::Back, "ui/chevron-left", t("plugin.photos.back"), false, false));
-        }
-        v.extend(view::head_actions(p).iter().filter(|a| a.id != Act::Open).map(|a| act(a.id, false, a.disabled)));
-        v.extend(view::top_actions(p).iter().filter(|a| !a.in_menu).map(|a| act(a.id, a.active, a.disabled)));
-        v.push((Hit::Tags, "ui/filter", t("lite.photos.filters"), !p.active_tags().is_empty(), false));
-        heading(pen, &view::items(n), "", &v);
     }
     page(p, pen, hits, want);
+}
+
+/// What can be done with the photos that show.
+fn draw_do(p: &mut Photos, pen: &mut Pen<Hit>) {
+    pen.title(&view::items(p.rows.len()), "");
+    let mut v = Vec::new();
+    if p.view.prev.is_some() {
+        v.push((Hit::Back, "ui/chevron-left", t("plugin.photos.back"), false, false));
+    }
+    v.extend(view::head_actions(p).iter().filter(|a| a.id != Act::Open).map(|a| act(a.id, false, a.disabled)));
+    v.extend(view::top_actions(p).iter().filter(|a| !a.in_menu).map(|a| act(a.id, a.active, a.disabled)));
+    v.push((Hit::Tags, "ui/filter", t("lite.photos.filters"), !p.active_tags().is_empty(), false));
+    pen.tools(v);
 }
 
 fn draw_find(p: &mut Photos, pen: &mut Pen<Hit>) {

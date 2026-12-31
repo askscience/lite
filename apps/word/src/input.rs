@@ -288,7 +288,7 @@ fn new_comment(me: &mut Word, cx: &mut Cx<Word>) {
 // ---------- Menus ----------
 
 /// The menu of the open document, under its tab.
-fn documents(me: &mut Word, cx: &mut Cx<Word>) {
+pub fn documents(me: &mut Word, cx: &mut Cx<Word>) {
     let file = me.d.path.is_some();
     let rows = vec![
         Entry::Item(Item::new(3, t("lite.office.save"), "ui/save").disabled(!me.d.dirty())),

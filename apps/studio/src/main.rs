@@ -450,6 +450,9 @@ pub struct Studio {
     pub face: Option<face::Face>,
     /// It is there, also while it is being painted.
     pub on_board: bool,
+    /// The ending proposed for a song that stops short, and what it was made for.
+    pub ending: Option<face::Ending>,
+    pub ending_of: (u64, usize),
     /// The arranger is on it.
     pub song_seen: bool,
     /// The last place pressed or pointed at on it: what has no other opens there.
@@ -798,6 +801,9 @@ impl App for Studio {
         if self.alive() || self.key_down.is_some() {
             take(self.next_frame);
         }
+        if let Some(f) = &self.face {
+            take(now + f.loom.wake_in());
+        }
         if let Some(t) = self.save_at {
             take(t);
         }
@@ -962,6 +968,8 @@ fn main() {
             spectrum_at: Instant::now(),
             shown: Shown::default(),
             on_board: board.is_some(),
+            ending: None,
+            ending_of: (u64::MAX, 0),
             song_seen: false,
             anchor: (0.0, 0.0, 1.0, 1.0),
             face: board,

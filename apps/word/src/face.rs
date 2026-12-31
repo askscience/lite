@@ -1,6 +1,6 @@
-//! Word's other face, in the experimental session (docs/boards.md): the paper is the large
-//! widget, the outline, the look, what goes into the text and the assistant are the tools
-//! around it. The page, the panels, the find bar, the menus and the dialogs are the
+//! Word's other face, in the experimental session (docs/boards.md): the paper has the window;
+//! the outline, the look, what goes into the text and the assistant come beside the words
+//! that are touched. A heading at the end without a text waits in fog for one. The page, the panels, the find bar, the menus and the dialogs are the
 //! program's own, in the places the board gives them. The points of the thread are the
 //! document's own undo history, after the shelf of the recent documents.
 
@@ -12,7 +12,7 @@ use lite_ui::app::{Cx, Pointer, BTN_LEFT};
 use lite_ui::canvas::{clipped, fill_rect, fill_rrect};
 use lite_ui::i18n;
 use lite_ui::keys::code;
-use lite_ui::loom::{Grow, Knot, Look, Loom, Mark, Out, Pen, Place, Tile, AMBER, BLUE, CORAL, GREEN, PINK, TEAL, VIOLET};
+use lite_ui::loom::{Fog, Grow, Knot, Look, Loom, Mark, Out, Pen, Place, Tile, AMBER, BLUE, CORAL, GREEN, PINK, TEAL, VIOLET};
 use lite_ui::text::baseline;
 use lite_ui::tiny_skia::Color;
 use lite_ui::top::Top;
@@ -36,6 +36,11 @@ const FACES: [&str; 3] = ["Source Sans 3", "Source Serif 4", "JetBrains Mono"];
 /// A tool's name over its rows, and the height of a row of small words.
 const HEAD: f32 = 42.0;
 const CHIPS: f32 = 39.0;
+/// The fog under the last heading, and how many lines it stands for.
+const END: u32 = 1;
+const LINES: usize = 4;
+/// The height of such a line, in points of the page.
+const LINE: f32 = 20.0;
 
 const PAGE: Place = [0.0, 0.0, 3.0, 4.0];
 const SIDE: Place = [3.0, 0.0, 2.0, 4.0];
@@ -51,8 +56,8 @@ const TILES: [Tile; 5] = [
 /// The recent documents, and what begins a new one.
 const SHELF: [Tile; 3] = [
     Tile::main("shelf", [0.0, 0.0, 4.0, 4.0], BLUE),
-    Tile::tool("new", [4.0, 0.0, 1.0, 2.4], AMBER).filled(),
-    Tile::tool("open", [4.0, 2.4, 1.0, 1.6], GREEN),
+    Tile::tool("new", [4.0, 0.0, 1.0, 1.9], AMBER).filled().stays(),
+    Tile::tool("open", [4.0, 2.4, 1.0, 1.1], GREEN).stays(),
 ];
 
 /// What can be touched on a widget.
@@ -73,6 +78,9 @@ pub enum Touch {
     Propose,
     Pick(u32),
     Apply,
+    /// The heading that waits: the assistant writes it, or the person does.
+    Fill,
+    Mine,
 }
 
 /// What the widgets showed when they were painted.
@@ -83,6 +91,7 @@ struct Seen {
     heading: Option<usize>,
     chosen: bool,
     threads: usize,
+    waits: bool,
 }
 
 pub struct Face {
@@ -101,6 +110,13 @@ pub struct Face {
     cut: f32,
     /// The document of the shelf under the pointer.
     over: Option<start::Hit>,
+    /// The heading at the end that has no text yet, and those that are not asked about.
+    end: Option<(usize, String)>,
+    mine: Vec<String>,
+    /// Where its text would be, on the screen.
+    room: R,
+    /// The assistant's name.
+    who: String,
 }
 
 /// The undo history as points of the thread. The steps undone are kept by name here: the
@@ -205,7 +221,7 @@ impl Face {
         std::env::var_os(ASKED).filter(|v| v == "1")?;
         let look = Look::load();
         look.dress(BLUE);
-        Some(Face { loom: Loom::new(look), text: Text::new(), last: Instant::now(), seen: Seen::default(), past: Past::default(), touched: (0.0, 0.0), slides: None, picked: Vec::new(), cut: 0.0, over: None })
+        Some(Face { loom: Loom::new(look), text: Text::new(), last: Instant::now(), seen: Seen::default(), past: Past::default(), touched: (0.0, 0.0), slides: None, picked: Vec::new(), cut: 0.0, over: None, end: None, mine: Vec::new(), room: (0.0, 0.0, 0.0, 0.0), who: lite_ui::loom::assistant() })
     }
 
     /// The board's scale: a widget's edges are 18 of its units.
@@ -216,11 +232,6 @@ impl Face {
         }
     }
 
-    /// Where the words over the thread are.
-    fn words(&self, w: f32) -> R {
-        let y = self.loom.thread_area().1;
-        (0.0, y - 40.0, w, 48.0)
-    }
 }
 
 /// How many rows small words take, as [`Pen::chips`] puts them.
@@ -309,7 +320,7 @@ fn heading(me: &Word) -> Option<usize> {
 }
 
 fn seen(me: &Word) -> Seen {
-    Seen { dirty: me.d.dirty(), words: me.words, heading: heading(me), chosen: !me.d.s.sel.is_collapsed(), threads: me.threads.iter().filter(|t| !t.resolved).count() }
+    Seen { dirty: me.d.dirty(), words: me.words, heading: heading(me), chosen: !me.d.s.sel.is_collapsed(), threads: me.threads.iter().filter(|t| !t.resolved).count(), waits: me.face.as_ref().is_some_and(|f| f.end.is_some()) }
 }
 
 // ---------- Places ----------
@@ -325,9 +336,10 @@ pub fn place(me: &mut Word) {
     me.parts.clear();
     let home = me.sh.home;
     let Some(f) = &mut me.face else { return };
+    f.loom.paper = !home;
     f.loom.set(if home { &SHELF } else { &TILES });
     f.loom.resize(w, h);
-    me.sh.lay.status = f.words(w);
+    me.sh.lay.status = f.loom.say_area();
     (me.lay_page, me.lay_outline, me.lay_comments, me.lay_find) = (nowhere, nowhere, nowhere, nowhere);
     knots(me);
     if home {
@@ -374,14 +386,75 @@ pub fn place(me: &mut Word) {
 
 /// The points of the thread: the shelf, the document, what was done to it.
 fn knots(me: &mut Word) -> bool {
-    let title = me.title();
-    let home = me.sh.home;
+    let (title, home) = (me.title(), me.sh.home);
+    let others = other(me).into_iter().map(|r| r.1).collect();
     let Some(f) = &mut me.face else { return false };
     let new = f.past.read(&me.d.s);
     let mut v = vec![Knot { name: t("plugin.word.toolbar.documents").into(), hue: GREEN }, Knot { name: title, hue: BLUE }];
     v.extend(f.past.points.iter().map(|(name, hue)| Knot { name: t(name).into(), hue: *hue }));
     f.loom.knots(v, if home { 0 } else { f.past.at() + 1 });
+    if new || home {
+        f.loom.others(others);
+    }
     new
+}
+
+/// The other documents one can go to from this one.
+fn other(me: &Word) -> Vec<(std::path::PathBuf, String)> {
+    STORE.recent().into_iter().map(|r| (r.path, r.title)).filter(|r| me.d.path.as_ref() != Some(&r.0)).take(4).collect()
+}
+
+/// The heading the document ends with, when there is no text under it but under others:
+/// its block, its words.
+fn unwritten(doc: &wordcraft_doc::Document, outline: &[(usize, u8, String)]) -> Option<(usize, String)> {
+    let (at, level, name) = outline.last().filter(|_| outline.len() > 2)?;
+    let bare = |from: usize, to: usize| doc.body[from + 1..to].iter().all(|b| b.as_para().is_some_and(|p| p.objects.is_empty() && p.plain_text().trim().is_empty()));
+    // A line of a list of headings is not one that waits: the one before has its text.
+    let before = outline[..outline.len() - 1].iter().rev().find(|h| h.1 <= *level)?;
+    (bare(*at, doc.body.len()) && !bare(before.0, *at)).then(|| (*at, name.clone()))
+}
+
+/// Whether a heading waits for its text; not while one writes there.
+fn waits(me: &mut Word) {
+    let here = me.d.s.sel.focus.path.0.first().map(|b| *b as usize);
+    let end = unwritten(&me.d.s.doc, &me.outline).filter(|e| me.preview.is_none() && me.d.in_body() && !(me.d.s.sel.is_collapsed() && here > Some(e.0)));
+    if let Some(f) = &mut me.face {
+        f.end = end.filter(|e| !f.mine.contains(&e.1));
+    }
+}
+
+/// After the pointer or a key did something in the text: the tools stand beside the words
+/// that were pressed, and go when one writes.
+pub fn beside(me: &mut Word, cx: &mut Cx<Word>, ev: Option<Pointer>) {
+    if me.face.is_none() || me.sh.home || me.sh.popup.is_some() {
+        return;
+    }
+    if !matches!(ev, None | Some(Pointer::Release { button: BTN_LEFT, .. } | Pointer::Scroll { .. })) {
+        return;
+    }
+    let press = matches!(ev, Some(Pointer::Release { .. })) && me.preview.is_none() && me.drag.is_none() && inside(me.lay_page, me.sh.pointer.0, me.sh.pointer.1);
+    let place = me.lay.caret_on(&me.d.s.sel.focus, me.d.s.page_hint).filter(|_| press).and_then(|c| {
+        // Beside the column of the text, at the line of the caret.
+        let (b, r) = (me.lay.pages.get(c.page)?.body, me.view.rect_to_screen(c.page, [0.0, c.top, 1.0, c.top + c.height]));
+        let (x, end) = (me.view.to_screen(c.page, b.x, 0.0).0, me.view.to_screen(c.page, b.x + b.w, 0.0).0);
+        Some((x, r.1, end - x, r.3))
+    });
+    let tools: &[&str] = if !me.d.s.sel.is_collapsed() {
+        &["look", "ai"]
+    } else if heading(me).and_then(|i| me.outline.get(i)).is_some_and(|h| Some(h.0) == me.d.s.sel.focus.path.0.first().map(|b| *b as usize)) {
+        &["outl", "look"]
+    } else {
+        &["look", "ins", "ai"]
+    };
+    let id = me.sh.id;
+    let Some(f) = &mut me.face else { return };
+    match place {
+        Some(r) => f.loom.touched(r, tools),
+        None => f.loom.untouched(),
+    }
+    for r in f.loom.dirty() {
+        cx.mark_area(id, r);
+    }
 }
 
 /// The document or the caret changed: the points and the widgets that show it follow.
@@ -390,6 +463,7 @@ pub fn sync(me: &mut Word, cx: &mut Cx<Word>) {
         return;
     }
     let new = knots(me);
+    waits(me);
     let now = seen(me);
     let id = me.sh.id;
     let Some(f) = &mut me.face else { return };
@@ -412,11 +486,15 @@ pub fn sync(me: &mut Word, cx: &mut Cx<Word>) {
     if was.threads != now.threads {
         mark("ai");
     }
+    if was.waits != now.waits {
+        mark("page");
+    }
 }
 
 /// The first line of a document just opened stands near the top: the paper over it is
 /// further up.
 pub fn begin(me: &mut Word) {
+    waits(me);
     let Some(p) = me.lay.pages.first().filter(|p| me.board && p.header.is_empty()) else { return };
     me.view.jump(0.0, p.body.y * me.view.zoom() + me.view.pad - FIRST);
 }
@@ -450,6 +528,9 @@ fn on_live(me: &Word, x: f32, y: f32) -> bool {
     if me.drag.is_some() || me.rule_drag.is_some() {
         return true;
     }
+    if me.face.as_ref().is_some_and(|f| f.loom.covers(x, y)) {
+        return false;
+    }
     let body = |r: R| (r.0, r.1 + view::PANE_HEAD, r.2, r.3 - view::PANE_HEAD);
     let page = me.face.as_ref().and_then(|f| f.loom.area("page"));
     !me.sh.home && (page.is_some_and(|r| inside(r, x, y)) || [me.lay_outline, me.lay_comments].into_iter().any(|r| r.2 > 0.0 && inside(body(r), x, y)))
@@ -466,9 +547,17 @@ pub fn pointer(me: &mut Word, cx: &mut Cx<Word>, ev: Pointer) -> bool {
         Pointer::Leave => (-1.0, -1.0),
     };
     me.sh.pointer = (x, y);
-    let live = on_live(me, x, y);
     let id = me.sh.id;
-    if me.sh.home && on_shelf(me, cx, ev, x, y) {
+    if let Some(f) = &mut me.face {
+        if !matches!(ev, Pointer::Press { .. }) {
+            f.loom.see(&ev);
+        }
+        for r in f.loom.dirty() {
+            cx.mark_area(id, r);
+        }
+    }
+    let live = on_live(me, x, y);
+    if me.sh.home && !me.face.as_ref().is_some_and(|f| f.loom.covers(x, y)) && on_shelf(me, cx, ev, x, y) {
         return true;
     }
     let Some(f) = &mut me.face else { return false };
@@ -548,7 +637,7 @@ pub fn key(me: &mut Word, cx: &mut Cx<Word>, k: &Key) -> bool {
         along || (k.code != code::ESC && !k.ctrl && !k.alt && k.text().is_some_and(|c| !c.is_whitespace()))
     } else {
         // The page is written on: what has grown goes back first.
-        k.code == code::ESC && f.loom.grown().is_some() && !me.find.open && !me.in_head
+        k.code == code::ESC && (f.loom.grown().is_some() || f.loom.has_tools()) && !me.find.open && !me.in_head
     };
     if !mine {
         return false;
@@ -590,6 +679,17 @@ fn done(me: &mut Word, cx: &mut Cx<Word>, out: Out<Touch>) {
         Out::Drag(..) => {}
         Out::Go(i) => travel(me, cx, i),
         Out::Say(s) => input::ask_chat(&s),
+        Out::Other(0) => {
+            if let Some(f) = &me.face {
+                me.sh.lay.title = f.loom.names_area();
+            }
+            input::documents(me, cx);
+        }
+        Out::Other(i) => {
+            if let Some(r) = other(me).into_iter().nth(i - 1) {
+                input::event(me, cx, Ev::Open(r.0));
+            }
+        }
     }
 }
 
@@ -667,6 +767,18 @@ fn touch(me: &mut Word, cx: &mut Cx<Word>, h: Touch) {
             }
             input::show_comment(me, cx, id);
         }
+        Touch::Fill | Touch::Mine => {
+            let Some((at, name)) = me.face.as_ref().and_then(|f| f.end.clone()) else { return };
+            if let Some(f) = &mut me.face {
+                f.mine.push(name.clone());
+                f.end = None;
+            }
+            if h == Touch::Fill {
+                input::ask_about(me, cx, &i18n::tf("lite.word.fillPrompt", &[("name", &name)]), "");
+            } else {
+                write_under(me, cx, at);
+            }
+        }
         Touch::Apply => {
             let all: Vec<u32> = proposals(me).iter().map(|p| p.0).collect();
             let some: Vec<u32> = all.iter().copied().filter(|id| me.face.as_ref().is_some_and(|f| f.picked.contains(id))).collect();
@@ -678,15 +790,28 @@ fn touch(me: &mut Word, cx: &mut Cx<Word>, h: Touch) {
     cx.mark(me.sh.id);
 }
 
+/// The caret goes to the line under the heading at `at`, a new one when there is none.
+fn write_under(me: &mut Word, cx: &mut Cx<Word>, at: usize) {
+    let last = at + 1 >= me.d.s.doc.body.len();
+    let end = me.d.s.doc.body.get(at).and_then(|b| b.as_para()).map_or(0, |p| p.plain_text().len());
+    let pos = if last { wordcraft_doc::Pos::body(at, end) } else { wordcraft_doc::Pos::body(at + 1, 0) };
+    me.run_quiet(cx, "caret.set", json!({"pos": pos}));
+    if last {
+        me.run(cx, "text.newParagraph", json!({}));
+    }
+    me.after(cx, true);
+}
+
 /// The board moves on.
 pub fn tick(me: &mut Word, cx: &mut Cx<Word>) {
     let id = me.sh.id;
     let Some(f) = &mut me.face else { return };
     let dt = f.last.elapsed().as_secs_f32();
     f.last = Instant::now();
-    let grows = f.loom.growing();
     if f.loom.tick(dt) {
-        if grows { cx.mark(id) } else { cx.mark_area(id, f.loom.thread_area()) }
+        for r in f.loom.dirty() {
+            cx.mark_area(id, r);
+        }
     }
 }
 
@@ -698,9 +823,17 @@ pub fn paint(me: &mut Word, cv: &mut Canvas) {
     let title = if home { t(me.sh.kind.title).to_string() } else { me.title() };
     let say = if home { String::new() } else { said(me) };
     let (shelf, page) = (f.loom.area("shelf").unwrap_or_default(), f.loom.area("page").unwrap_or_default());
+    f.room = if home { R::default() } else { under(me, f.end.as_ref()).unwrap_or_default() };
+    let (room, name) = (f.room, f.end.as_ref().map_or("", |e| &e.1));
+    f.loom.fogs(if room.3 <= 0.0 {
+        Vec::new()
+    } else {
+        let ways = vec![(i18n::tf("lite.fog.writes", &[("name", &f.who)]), Touch::Fill), (t("lite.fog.mine").to_string(), Touch::Mine)];
+        vec![Fog { id: END, at: vec![room], ground: Color::WHITE, hue: BLUE, say: i18n::tf("lite.fog.unwritten", &[("name", name)]), ways, inside: false }]
+    });
     let (picked, over, cut, text) = (&f.picked, f.over, f.cut, &mut f.text);
     f.loom.paint(cv, text, &title, &say, |id, p| match id {
-        "page" => paint_page(me, p, page),
+        "page" => paint_page(me, p, page, room),
         "outl" => paint_outline(me, p),
         "look" => paint_look(me, p),
         "ins" => paint_insert(me, p),
@@ -725,12 +858,28 @@ fn said(me: &Word) -> String {
     }
 }
 
-fn paint_page(me: &mut Word, p: &mut Pen<Touch>, r: R) {
+/// Where the text under the heading that waits would be.
+fn under(me: &Word, end: Option<&(usize, String)>) -> Option<R> {
+    let c = me.lay.caret_on(&wordcraft_doc::Pos::body(end?.0, 0), 0)?;
+    let b = me.lay.pages.get(c.page)?.body;
+    let r = me.view.rect_to_screen(c.page, [b.x, c.top + c.height * 1.5, b.x + b.w, c.top + c.height * 1.5 + LINE * LINES as f32]);
+    // Only where all of it shows.
+    let v = me.lay_page;
+    (r.1 >= v.1 && r.1 + r.3 <= v.1 + v.3).then_some(r)
+}
+
+fn paint_page(me: &mut Word, p: &mut Pen<Touch>, r: R, room: R) {
     p.window(|cv, _| {
         // Whole pixels only: part of one is seen as a line outside the corners.
         let (x, y) = (r.0.ceil(), r.1.ceil());
         fill_rect(cv, x, y, (r.0 + r.2).floor() - x, (r.1 + r.3).floor() - y, Color::WHITE);
         view::paint_paper(me, cv);
+        // Lines without words: something could be written here.
+        let row = room.3 / LINES as f32;
+        for i in 0..LINES {
+            let w = room.2 * [0.98, 0.92, 0.96, 0.55][i % 4];
+            fill_rrect(cv, room.0, room.1 + row * (i as f32 + 0.3), w, row * 0.4, row * 0.2, lite_ui::color::fade(lite_ui::loom::hex(BLUE), 0.45));
+        }
     });
 }
 

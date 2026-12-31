@@ -1,6 +1,7 @@
-//! The other face of the window, for the experimental session (`LITE_LOOM=1`): the slide, the
-//! deck, the notes and the time of the talk as widgets on a board ([`lite_ui::loom`]), and
-//! what was done to the deck as the points of its thread. What was there stays: the stage,
+//! The other face of the window, for the experimental session (`LITE_LOOM=1`): the slide has
+//! the window; the deck, what goes on a slide, the notes and the time of the talk come beside
+//! what is touched ([`lite_ui::loom`]), and what was done to the deck are the points of its
+//! thread. A slide with nothing on it waits in fog. What was there stays: the stage,
 //! the strip of the slides, the notes and the tools have places on the widgets, and
 //! [`crate::input`] goes on driving them.
 
@@ -15,7 +16,7 @@ use lite_ui::app::{Cx, Pointer};
 use lite_ui::canvas::{clipped, fill_rrect, zoomed, Canvas};
 use lite_ui::i18n::{tf, tn};
 use lite_ui::keys::code;
-use lite_ui::loom::{Grow, Knot, Look, Loom, Mark, Out, Pen, Place, Tile, BLUE, CORAL, GREEN, PINK, RADIUS};
+use lite_ui::loom::{Fog, Grow, Knot, Look, Loom, Mark, Out, Pen, Place, Tile, AMBER, BLUE, CORAL, GREEN, PINK, RADIUS};
 use lite_ui::menu::{Entry, Item};
 use lite_ui::text::baseline;
 use lite_ui::textarea::TaStyle;
@@ -43,27 +44,33 @@ pub enum Tap {
     Zero,
     /// Full screen, from the first slide or from this one.
     Present(bool),
+    /// The slide that is empty: the assistant fills it, or it goes.
+    Fill,
+    Remove,
 }
 
 const SIDE: Place = [3.0, 0.0, 2.0, 4.0];
 const STAGE: Place = [0.0, 0.0, 3.0, 3.0];
 const LOW: [Place; 2] = [[0.0, 3.0, 1.5, 1.0], [1.5, 3.0, 1.5, 1.0]];
 
-const SLIDE: Tile = Tile::main("slide", [0.0, 0.0, 4.0, 3.0], PINK).grows(Grow::Beside(&["deck", "notes", "time"]));
-const DECK: Tile = Tile::tool("deck", [0.0, 3.0, 4.0, 1.0], PINK);
-const NOTES: Tile = Tile::tool("notes", [4.0, 0.0, 1.0, 3.0], GREEN);
+const SLIDE: Tile = Tile::main("slide", [0.0, 0.0, 4.0, 3.0], PINK).grows(Grow::Beside(&[]));
+const DECK: Tile = Tile::tool("deck", [0.0, 3.0, 2.0, 0.9], PINK);
+const MAKE: Tile = Tile::tool("make", [4.0, 0.0, 1.2, 1.2], AMBER).grows(Grow::Beside(&[]));
+const NOTES: Tile = Tile::tool("notes", [4.0, 0.0, 1.2, 1.2], GREEN);
 const TIME: Tile = Tile::tool("time", [4.0, 3.0, 1.0, 1.0], CORAL).filled().calm();
 
-const TILES: [Tile; 4] = [
+const TILES: [Tile; 5] = [
     SLIDE,
+    MAKE,
     NOTES.grows(Grow::Places(&[("notes", SIDE), ("slide", STAGE), ("deck", LOW[0]), ("time", LOW[1])])),
     TIME.grows(Grow::Places(&[("time", SIDE), ("slide", STAGE), ("deck", LOW[0]), ("notes", LOW[1])])),
     DECK.grows(Grow::Places(&[("deck", [2.0, 0.0, 3.0, 4.0]), ("slide", [0.0, 0.0, 2.0, 3.0]), ("notes", [0.0, 3.0, 1.0, 1.0]), ("time", [1.0, 3.0, 1.0, 1.0])])),
 ];
 
 /// On a phone the slide has no room beside another that has grown.
-const PHONE: [Tile; 4] = [
-    SLIDE.grows(Grow::Beside(&["notes", "time", "deck"])),
+const PHONE: [Tile; 5] = [
+    SLIDE,
+    MAKE,
     NOTES.grows(Grow::Beside(&["time", "deck"])),
     TIME.grows(Grow::Beside(&["notes", "deck"])),
     DECK.grows(Grow::Beside(&["notes", "time"])),
@@ -72,8 +79,8 @@ const PHONE: [Tile; 4] = [
 /// Before a deck is open: the recent ones.
 const HOME: [Tile; 3] = [
     Tile::main("recent", [0.0, 0.0, 4.0, 4.0], PINK),
-    Tile::tool("new", [4.0, 0.0, 1.0, 1.0], PINK).filled(),
-    Tile::tool("open", [4.0, 1.0, 1.0, 1.0], BLUE),
+    Tile::tool("new", [4.0, 0.0, 1.0, 1.0], PINK).filled().stays(),
+    Tile::tool("open", [4.0, 1.0, 1.0, 1.0], BLUE).stays(),
 ];
 
 /// Units of a widget: the row of small words under the grown slide, the button beside the
@@ -109,25 +116,32 @@ struct Shows {
     skipped: f32,
     /// The colors at the edges of the slide, which the widget goes on with.
     edges: Option<(u64, [Color; 2])>,
+    /// The slides that stay empty, by what they are; what the assistant is asked once the
+    /// deck is saved; its name.
+    left: Vec<usize>,
+    ask: Option<(usize, Instant)>,
+    who: String,
 }
+
+/// The fog over an empty slide.
+const EMPTY: u32 = 1;
 
 impl Face {
     pub fn wanted() -> Option<Face> {
         std::env::var_os(ASKED).filter(|v| v == "1")?;
         let look = Look::load();
         look.dress(PINK);
-        Some(Face { loom: Loom::new(look), clock: Clock::default(), text: Text::new(), last: Instant::now(), second: 0, on_live: false, points: (u64::MAX, 0, 0, String::new()), s: Shows::default() })
+        Some(Face { loom: Loom::new(look), clock: Clock::default(), text: Text::new(), last: Instant::now(), second: 0, on_live: false, points: (u64::MAX, 0, 0, String::new()), s: Shows { who: lite_ui::loom::assistant(), ..Shows::default() } })
     }
 
     /// The scale of the board.
     fn k(&self) -> f32 {
-        self.loom.thread_area().3 / 100.0
+        self.loom.unit()
     }
 
-    /// The strip with the title, over the widgets.
+    /// The names of the decks, over the risen thread.
     fn strip(&self) -> R {
-        let a = self.loom.thread_area();
-        (0.0, 0.0, a.2, 80.0 * self.k())
+        self.loom.names_area()
     }
 }
 
@@ -136,6 +150,8 @@ pub fn fresh(me: &mut Impress) {
     if let Some(f) = &mut me.face {
         f.clock = Clock::default();
         f.s.edges = None;
+        f.s.left.clear();
+        f.loom.untouched();
         f.points.0 = u64::MAX;
     }
 }
@@ -280,14 +296,64 @@ fn learn(me: &mut Impress) {
         return;
     }
     let title = me.title();
+    let others = other(me).into_iter().map(|r| r.1).collect();
     let Some(f) = &mut me.face else { return };
     let (points, cur) = me.d.points();
     let was = (me.d.rev(), points.len(), cur, title.clone());
     if f.points != was {
+        f.loom.others(others);
         let first = Knot { name: title, hue: BLUE };
         f.loom.knots(std::iter::once(first).chain(points.into_iter().map(|(name, hue)| Knot { name, hue })).collect(), cur);
         f.points = was;
     }
+}
+
+/// The other decks one can go to from this one.
+fn other(me: &Impress) -> Vec<(std::path::PathBuf, String)> {
+    crate::STORE.recent().into_iter().map(|r| (r.path, r.title)).filter(|r| me.d.path.as_ref() != Some(&r.0)).take(4).collect()
+}
+
+/// Nothing was put on this slide.
+fn blank(s: &DeckSlide) -> bool {
+    let b = &s.base;
+    let texts = [&b.title, &b.subtitle, &b.body, &b.attribution].into_iter().chain(&b.bullets).chain(b.columns.iter().flatten());
+    texts.into_iter().all(|t| t.trim().is_empty()) && s.elements.iter().all(|e| e.kind == "text" && e.text.trim().is_empty())
+}
+
+/// The slide shown is empty and others are not: it waits.
+fn waits(me: &Impress, f: &Shows) -> bool {
+    let v = &me.d.st.slides;
+    !me.sh.home && me.edit.is_none() && me.object.is_none() && !f.left.contains(&me.at) && v.get(me.at).is_some_and(blank) && v.iter().filter(|s| !blank(s)).count() > 1
+}
+
+/// After the pointer or a key did something on the slide: the tools stand beside what was
+/// pressed, and go when one writes.
+pub fn beside(me: &mut Impress, cx: &mut Cx<Impress>, ev: Option<&Pointer>) {
+    if me.face.is_none() || me.sh.home || over(me) || me.show.is_some() {
+        return;
+    }
+    let press = match ev {
+        None => false,
+        Some(Pointer::Release { button, .. }) if *button == lite_ui::app::BTN_LEFT => true,
+        _ => return,
+    };
+    let at = me.sh.pointer;
+    let Some(f) = &me.face else { return };
+    if f.loom.grown().is_some() || press && !inside(me.lay_stage, at.0, at.1) {
+        return;
+    }
+    let chosen = me.object.or(match &me.edit {
+        Some((crate::Place::Text(i) | crate::Place::Cell(i, ..), _)) => Some(*i),
+        _ => None,
+    });
+    let field = me.edit.as_ref().and_then(|(p, _)| view::typing(me, p)).map(|t| t.0);
+    let r = chosen.and_then(|i| me.slide().elements.get(i)).map(crate::stage::rect).or(field).map(|r| view::to_screen(me, r));
+    let r = r.unwrap_or((at.0 - 4.0, at.1 - 4.0, 8.0, 8.0));
+    let tools: &[&str] = if chosen.is_some() || me.edit.is_some() { &["make", "notes"] } else { &["make", "deck", "time"] };
+    let Some(f) = &mut me.face else { return };
+    if press && me.drag.is_none() { f.loom.touched(r, tools) } else { f.loom.untouched() }
+    me.relayout(cx);
+    marks(me, cx);
 }
 
 // ---------- Pointer and keys ----------
@@ -296,25 +362,19 @@ fn over(me: &Impress) -> bool {
     me.sh.popup.is_some() || me.sh.menu_open()
 }
 
-/// Over the slide, the strip, the notes or the tools: the pointer is theirs. Beside a slide
-/// that has not grown the widget is touched, but for the handles of what is chosen.
+/// Over the slide, the strip, the notes or the tools: the pointer is theirs.
 fn live(me: &Impress, f: &Face, ev: &Pointer, x: f32, y: f32) -> bool {
-    if me.sh.home || f.loom.growing() {
+    if me.sh.home || f.loom.growing() || (f.loom.covers(x, y) && ![me.lay_strip, me.lay_notes].iter().any(|r| inside(*r, x, y) && !f.loom.over_thread(y))) {
         return false;
     }
-    let whole = f.loom.grown() == Some("slide") || matches!(ev, Pointer::Scroll { .. });
-    let reach = if me.object.is_some() || me.edit.is_some() { 12.0 } else { 0.0 };
-    let p = me.page;
-    let stage = if whole { me.lay_stage } else { (p.0 - reach, p.1 - reach, p.2 + 2.0 * reach, p.3 + 2.0 * reach) };
     // What is on a widget goes before the slide under it.
-    let button = !whole && f.loom.under(x, y).is_some();
-    [me.lay_strip, me.lay_notes, f.s.tools].iter().any(|r| inside(*r, x, y)) || (!button && inside(me.lay_stage, x, y) && inside(stage, x, y))
+    let button = !matches!(ev, Pointer::Scroll { .. }) && f.loom.under(x, y).is_some();
+    [me.lay_strip, me.lay_notes, f.s.tools].iter().any(|r| inside(*r, x, y)) || (!button && inside(me.lay_stage, x, y))
 }
 
 /// The pointer on the board; false: it is for the deck, or for what stands over it.
 pub fn pointer(me: &mut Impress, cx: &mut Cx<Impress>, ev: &Pointer) -> bool {
-    let Some(f) = &me.face else { return false };
-    if over(me) || me.drag.is_some() || me.notes.dragging() {
+    if me.face.is_none() || over(me) || me.drag.is_some() || me.notes.dragging() {
         return false;
     }
     let at = match *ev {
@@ -322,6 +382,13 @@ pub fn pointer(me: &mut Impress, cx: &mut Cx<Impress>, ev: &Pointer) -> bool {
         Pointer::Scroll { .. } => me.sh.pointer,
         Pointer::Leave => (-1.0, -1.0),
     };
+    if let Some(f) = &mut me.face {
+        if !matches!(ev, Pointer::Press { .. }) {
+            f.loom.see(ev);
+        }
+    }
+    marks(me, cx);
+    let Some(f) = &me.face else { return false };
     if !f.loom.holding() {
         let on = live(me, f, ev, at.0, at.1) || me.sh.tools.panel().is_some();
         let left = f.on_live && !on;
@@ -348,14 +415,8 @@ pub fn pointer(me: &mut Impress, cx: &mut Cx<Impress>, ev: &Pointer) -> bool {
             (me.notes_focus, me.notes.focused) = (false, false);
             cx.mark_area(me.sh.id, me.lay_notes);
         }
-        if me.face.as_ref().is_some_and(|f| inside(f.strip(), at.0, at.1)) {
-            if !me.sh.home {
-                documents(me, cx);
-            }
-            return true;
-        }
     }
-    if me.sh.home && page(me, cx, ev, at) {
+    if me.sh.home && !me.face.as_ref().is_some_and(|f| f.loom.covers(at.0, at.1) || f.loom.holding()) && page(me, cx, ev, at) {
         return true;
     }
     let Some(f) = &mut me.face else { return false };
@@ -419,7 +480,7 @@ pub fn key(me: &mut Impress, cx: &mut Cx<Impress>, k: &Key) -> bool {
         let ours = if k.alt && calm && !me.sh.home {
             letter || matches!(k.code, code::LEFT | code::RIGHT)
         } else {
-            calm && (letter || (k.code == code::ESC && f.loom.grown().is_some() && me.object.is_none()))
+            calm && (letter || (k.code == code::ESC && (f.loom.grown().is_some() || f.loom.has_tools()) && me.object.is_none()))
         };
         if !ours {
             return false;
@@ -444,6 +505,12 @@ fn told_of(me: &mut Impress, cx: &mut Cx<Impress>, out: Out<Tap>) {
         Out::Drag(..) => {}
         Out::Go(i) => go(me, cx, i),
         Out::Say(s) => ask(&s),
+        Out::Other(0) => documents(me, cx),
+        Out::Other(i) => {
+            if let Some(r) = other(me).into_iter().nth(i - 1) {
+                input::event(me, cx, Ev::Open(r.0));
+            }
+        }
     }
 }
 
@@ -483,6 +550,19 @@ fn tap(me: &mut Impress, cx: &mut Cx<Impress>, h: Tap) {
         Tap::More(id) => grow(me, cx, id),
         Tap::Turn(i) => me.turn(cx, i),
         Tap::Present(first) => present::start(me, cx, if first { 0 } else { me.at }),
+        Tap::Fill => {
+            let at = me.at;
+            if let Some(f) = &mut me.face {
+                f.s.left.push(at);
+                f.s.ask = Some((at, Instant::now()));
+            }
+            // The assistant reads the file: what is not saved is saved first.
+            if me.d.dirty() || me.d.path.is_none() {
+                input::act(me, cx, Act::Save);
+            }
+            cx.mark(me.sh.id);
+        }
+        Tap::Remove => input::act(me, cx, Act::DropSlide),
         Tap::Clock | Tap::Zero => {
             let at = me.at;
             let Some(f) = &mut me.face else { return };
@@ -518,8 +598,7 @@ pub fn documents(me: &mut Impress, cx: &mut Cx<Impress>) {
     }
     rows.extend([Entry::Item(item(6, format!("{}…", t("plugin.impress.layout.title")), "ui/pencil").disabled(file)), Entry::Separator, Entry::Item(item(5, own("plugin.impress.toolbar.deleteDeck"), "ui/trash").disabled(!file))]);
     let r = me.face.as_ref().map_or(R::default(), |f| f.strip());
-    let x = me.face.as_ref().and_then(|f| f.loom.area("slide").or(f.loom.area("deck")).or(f.loom.area("notes"))).map_or(20.0, |g| g.0);
-    me.sh.menu(cx, rows, (x.min(60.0), r.1 + r.3 * 0.3, 1.0, r.3 * 0.55), tag::DOCUMENTS);
+    me.sh.menu(cx, rows, r, tag::DOCUMENTS);
 }
 
 // ---------- Time and painting ----------
@@ -531,9 +610,19 @@ pub fn tick(me: &mut Impress, cx: &mut Cx<Impress>) {
     let Some(f) = &mut me.face else { return };
     let dt = f.last.elapsed().as_secs_f32();
     f.last = Instant::now();
-    let grows = f.loom.growing();
     if f.loom.tick(dt) {
-        if grows { cx.mark(me.sh.id) } else { cx.mark_area(me.sh.id, f.loom.thread_area()) }
+        for r in f.loom.dirty() {
+            cx.mark_area(me.sh.id, r);
+        }
+    }
+    if let Some((i, since)) = f.s.ask {
+        if let Some(p) = me.d.path.as_ref().filter(|_| !me.d.dirty()) {
+            f.s.ask = None;
+            ask(&tf("lite.impress.fillPrompt", &[("number", &(i + 1).to_string()), ("id", &p.to_string_lossy())]));
+        } else if since.elapsed().as_secs() > 60 {
+            // It was not saved after all.
+            f.s.ask = None;
+        }
     }
     let now = f.clock.total().as_secs();
     if f.clock.running() && now != f.second {
@@ -556,11 +645,21 @@ pub fn paint(me: &mut Impress, cv: &mut Canvas) {
     let title = if me.sh.home { t(me.sh.kind.title).to_string() } else { format!("{}{}", me.title(), if me.d.dirty() { " \u{2022}" } else { "" }) };
     let say = say(me);
     let Some(mut f) = me.face.take() else { return };
+    let fogs = if waits(me, &f.s) {
+        let p = me.page;
+        let ways = vec![(tf("lite.fog.writes", &[("name", &f.s.who)]), Tap::Fill), (t("lite.fog.remove").to_string(), Tap::Remove)];
+        // Its own colour behind it, as far as that goes.
+        let ground = edges(me, &mut f.s, true)[0];
+        vec![Fog { id: EMPTY, at: vec![p], ground, hue: PINK, say: t("lite.fog.slide").to_string(), ways, inside: true }]
+    } else {
+        Vec::new()
+    };
+    f.loom.fogs(fogs);
     let Face { loom, text, s, clock, .. } = &mut *f;
     loom.paint(cv, text, &title, &say, |id, p| draw(me, s, clock, id, p));
     if let Some(since) = me.sh.busy {
-        let r = f.strip();
-        feedback::spinner(cv, r.2 - 40.0 * f.k(), r.1 + r.3 * 0.55, 18.0, feedback::spinner_angle(since.elapsed()), f.loom.look.ink());
+        let k = f.k();
+        feedback::spinner(cv, me.sh.w - 44.0 * k, 44.0 * k, 18.0, feedback::spinner_angle(since.elapsed()), f.loom.look.ink());
     }
     // The parts of the app ask whether there is a board.
     me.face = Some(f);
@@ -581,6 +680,7 @@ fn draw(me: &mut Impress, f: &mut Shows, clock: &Clock, id: &str, p: &mut Pen<Ta
             });
         }
         "time" => draw_time(me, clock, p),
+        "make" => draw_make(p),
         "recent" => {
             let (r, skipped) = (f.recent, f.skipped);
             p.window(|cv, _| {
@@ -653,6 +753,22 @@ fn edges(me: &mut Impress, f: &mut Shows, sides: bool) -> [Color; 2] {
     c
 }
 
+/// What can be put on a slide.
+fn things() -> Vec<(&'static str, bool, Tap)> {
+    let all = ["insert.picture", "insert.text", "insert.table", "object.rect", "object.ellipse", "object.line", "object.arrow"];
+    all.iter().zip([0, 2, 1, 3, 4, 5, 6]).map(|(k, id)| (tn("plugin.impress", k), false, Tap::Menu(tag::INSERT, id))).collect()
+}
+
+/// What goes on the slide; all the tools are one touch further.
+fn draw_make(p: &mut Pen<Tap>) {
+    p.title(t("plugin.impress.toolbar.insert"), "");
+    let all = things();
+    let room = p.h - p.y - p.pad - 46.0;
+    let n = (1..=all.len()).rev().find(|n| rows_of(p, &all[..*n]) <= room.max(39.0)).unwrap_or(1);
+    p.chips(&all[..n], false);
+    p.round(Mark::Icon("ui/pencil"), t("plugin.impress.toolbar.inspector"), Tap::More("slide"));
+}
+
 fn draw_slide(me: &mut Impress, f: &mut Shows, p: &mut Pen<Tap>) {
     if p.big {
         p.window(|cv, _| {
@@ -664,11 +780,7 @@ fn draw_slide(me: &mut Impress, f: &mut Shows, p: &mut Pen<Tap>) {
         });
         // What can be put on it; behind one word where there is no room for all.
         let more = format!("{}…", t("plugin.impress.toolbar.insert"));
-        let all: Vec<(&str, bool, Tap)> = ["insert.picture", "insert.text", "insert.table", "object.rect", "object.ellipse", "object.line", "object.arrow"]
-            .iter()
-            .zip([0, 2, 1, 3, 4, 5, 6])
-            .map(|(k, id)| (tn("plugin.impress", k), false, Tap::Menu(tag::INSERT, id)))
-            .collect();
+        let all = things();
         let few = [all[0], all[1], (more.as_str(), false, Tap::Do(Act::Insert))];
         let v: &[(&str, bool, Tap)] = if rows_of(p, &all) < 40.0 { &all } else if rows_of(p, &few) < 40.0 { &few } else { &few[2..] };
         p.chips(v, true);
@@ -692,9 +804,6 @@ fn draw_slide(me: &mut Impress, f: &mut Shows, p: &mut Pen<Tap>) {
         });
     }
     p.window(|cv, _| clipped(cv, me.lay_stage, |cv| view::paint_stage(me, cv)));
-    if !p.big {
-        p.round(Mark::Icon("ui/pencil"), t("plugin.impress.toolbar.inspector"), Tap::More("slide"));
-    }
 }
 
 fn draw_deck(me: &mut Impress, p: &mut Pen<Tap>) {

@@ -9,6 +9,7 @@ pub mod clip;
 pub mod dj;
 pub mod dsp;
 pub mod edit;
+pub mod ending;
 pub mod engine;
 pub mod files;
 pub mod fx;

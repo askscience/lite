@@ -21,5 +21,15 @@
   "lite.window.menu.format": "Format",
   "lite.window.menu.tools": "Tools",
   "lite.window.menu.go": "Go",
-  "lite.loom.hint": "Speak, or write"
+  "lite.loom.hint": "Speak, or write",
+  "lite.fog.use": "Use it",
+  "lite.fog.mine": "I’ll write it",
+  "lite.fog.keep": "Keep it",
+  "lite.fog.undo": "Undo",
+  "lite.fog.average": "{name} is only an estimate: the average of the three before.",
+  "lite.fog.counts": "{name} counts now.",
+  "lite.fog.unwritten": "“{name}” is still empty.",
+  "lite.fog.writes": "{name} writes it",
+  "lite.fog.slide": "There is nothing on this slide yet.",
+  "lite.fog.remove": "Remove it"
 }

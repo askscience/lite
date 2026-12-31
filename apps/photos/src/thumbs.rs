@@ -28,6 +28,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::Instant;
 
 use image::{DynamicImage, GenericImageView, RgbaImage};
+use lite_photos_core::doubt::{self, Sign};
 use lite_photos_core::edit::{self, Recipe};
 use lite_photos_core::thumbs::{self as core_thumbs, Source};
 use lite_ui::tiny_skia::{IntSize, Pixmap};
@@ -60,7 +61,7 @@ enum Job {
 }
 
 enum Done {
-    Thumb(Key, Option<Pixmap>),
+    Thumb(Key, Option<Pixmap>, Option<Sign>),
     Full(FullKey, Option<(Pixmap, (u32, u32))>),
     Base(u64, Option<Arc<RgbaImage>>),
     Render(u64, Option<Pixmap>),
@@ -93,6 +94,8 @@ pub struct Thumbs {
     clock: u64,
     pending: HashSet<Key>,
     failed: HashSet<i64>,
+    /// What the pictures made so far say of their photos.
+    pub signs: HashMap<i64, Sign>,
     /// The viewer's pictures, most recent last, with the source's own size.
     pub full: Vec<(FullKey, Rc<Pixmap>, (u32, u32))>,
     full_pending: HashSet<FullKey>,
@@ -118,6 +121,7 @@ impl Thumbs {
             clock: 0,
             pending: HashSet::new(),
             failed: HashSet::new(),
+            signs: HashMap::new(),
             full: Vec::new(),
             full_pending: HashSet::new(),
             full_failed: HashSet::new(),
@@ -234,8 +238,9 @@ impl Thumbs {
         let mut out = Vec::new();
         while let Ok(d) = self.rx.try_recv() {
             match d {
-                Done::Thumb(key, pm) => {
+                Done::Thumb(key, pm, sign) => {
                     self.pending.remove(&key);
+                    self.signs.extend(sign.map(|s| (key.0, s)));
                     match pm {
                         Some(pm) => {
                             self.bytes += pm.data().len();
@@ -389,7 +394,8 @@ fn worker(shared: Arc<(Mutex<Queue>, Condvar)>, tx: Sender<Done>, mut wake: Unix
                 if trace() {
                     eprintln!("lite-photos: thumb {} {}px {} in {t:.1} ms", r.id, r.cell, if made_new { "made" } else { "cached" });
                 }
-                Done::Thumb((r.id, r.cell), pm)
+                let sign = made.filter(|_| r.src.kind == lite_photos_core::media::Kind::Photo).map(|(img, _)| doubt::sign(&img.to_rgba8()));
+                Done::Thumb((r.id, r.cell), pm, sign)
             }
             Job::Full(key, src) => {
                 let img = core_thumbs::decode_for_box(&src, key.2, key.3);

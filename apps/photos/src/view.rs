@@ -610,18 +610,23 @@ pub fn body_hits(p: &Photos, hits: &mut Vec<(R, Hit)>) {
         return;
     }
     let (x0, y0) = (column(p).0, dy + p.lay.grid_y);
-    let (cell, gap) = (p.grid.cell, p.grid.gap);
     let from = model::first_row_at(&p.grid.rows, open.1 - y0);
-    for row in p.grid.rows[from..].iter().take_while(|r| y0 + r.top < open.1 + open.3) {
-        let y = y0 + row.top;
-        if row.header {
-            push((x0, y, column(p).1, row.height), Hit::Group(row.group as u32));
-            continue;
-        }
-        for i in row.start..row.end {
-            push(((x0 + (i - row.start) as f32 * (cell + gap)).round(), y.round(), cell, cell), Hit::Cell(i as u32));
-        }
+    for row in p.grid.rows[from..].iter().take_while(|r| y0 + r.top < open.1 + open.3).filter(|r| r.header) {
+        push((x0, y0 + row.top, column(p).1, row.height), Hit::Group(row.group as u32));
     }
+    for (r, i) in cells(p) {
+        push(r, Hit::Cell(i as u32));
+    }
+}
+
+/// The photos of the grid that show, at least in part: where, and which row of the listing.
+pub fn cells(p: &Photos) -> Vec<(R, usize)> {
+    let b = p.lay.body;
+    let (x0, y0) = (column(p).0, b.1 - p.scroll.offset() + p.lay.grid_y);
+    let (cell, gap) = (p.grid.cell, p.grid.gap);
+    let from = model::first_row_at(&p.grid.rows, b.1 - y0);
+    let rows = p.grid.rows[from..].iter().take_while(|r| y0 + r.top < b.1 + b.3).filter(|r| !r.header);
+    rows.flat_map(|row| (row.start..row.end).map(move |i| (((x0 + (i - row.start) as f32 * (cell + gap)).round(), (y0 + row.top).round(), cell, cell), i))).collect()
 }
 
 pub fn paint_body(p: &mut Photos, cv: &mut Canvas, hits: &mut Vec<(R, Hit)>, want: &mut Vec<(i64, u32)>) {

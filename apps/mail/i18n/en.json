@@ -218,5 +218,6 @@
   "lite.mail.propose": "Propose a reply",
   "lite.mail.calendarPrompt": "Read this mail and put in the calendar what it fixes, with calendar_create; if it has no date, say so.",
   "lite.mail.replyPrompt": "Read this mail and prepare a reply to it with mail_reply, in its language and short; do not send it.",
-  "lite.mail.show": "Show"
+  "lite.mail.show": "Show",
+  "lite.mail.unsent": "An answer you have not sent."
 }

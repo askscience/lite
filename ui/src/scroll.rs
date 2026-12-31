@@ -75,6 +75,11 @@ impl Scroll {
         true
     }
 
+    /// Where it is going, or stands.
+    pub fn target(&self) -> f32 {
+        self.pos.target()
+    }
+
     /// Jumps to `y` (kept in range), with no glide: a view that opens scrolled.
     pub fn jump(&mut self, y: f32) {
         self.pos.set(y.clamp(0.0, self.max()));

@@ -26,19 +26,19 @@ const SIDE: Place = [0.0, 0.0, 3.5, 4.0];
 const GROWN: Place = [3.5, 0.0, 1.5, 4.0];
 
 const PHOTO: [Tile; 6] = [
-    Tile::main("pic", [0.0, 0.0, 4.0, 3.0], AMBER).grows(Grow::Places(&[("pic", [0.0, 0.0, 4.0, 4.0]), ("light", [4.0, 0.0, 1.0, 3.0]), ("crop", [4.0, 3.0, 1.0, 1.0])])),
-    Tile::tool("light", [4.0, 0.0, 1.0, 3.0], AMBER).grows(Grow::Places(&[("light", GROWN), ("pic", [0.0, 0.0, 3.5, 3.0]), ("looks", [0.0, 3.0, 1.75, 1.0]), ("crop", [1.75, 3.0, 1.75, 1.0])])),
+    Tile::main("pic", [0.0, 0.0, 4.0, 3.0], AMBER),
+    Tile::tool("light", [4.0, 0.0, 1.2, 2.2], AMBER).grows(Grow::Places(&[("light", GROWN), ("pic", [0.0, 0.0, 3.5, 3.0]), ("looks", [0.0, 3.0, 1.75, 1.0]), ("crop", [1.75, 3.0, 1.75, 1.0])])),
     Tile::tool("crop", [0.0, 3.0, 1.45, 1.0], BLUE).grows(Grow::Places(&[("crop", GROWN), ("pic", SIDE)])),
     Tile::tool("looks", [1.45, 3.0, 1.4, 1.0], VIOLET).grows(Grow::Places(&[("looks", GROWN), ("pic", SIDE)])),
     Tile::tool("place", [2.85, 3.0, 1.15, 1.0], GREEN).filled().calm().grows(Grow::Places(&[("place", GROWN), ("pic", SIDE)])),
-    Tile::tool("within", [4.0, 3.0, 1.0, 1.0], PINK).grows(Grow::Places(&[("within", GROWN), ("pic", SIDE)])),
+    Tile::tool("within", [4.0, 3.0, 1.15, 1.0], PINK).grows(Grow::Places(&[("within", GROWN), ("pic", SIDE)])),
 ];
 
 /// A film, or a picture that cannot be edited: what is known of it.
 const PLAIN: [Tile; 3] = [
-    Tile::main("pic", [0.0, 0.0, 4.0, 4.0], AMBER).grows(Grow::Beside(&[])),
-    Tile::tool("place", [4.0, 0.0, 1.0, 2.0], GREEN).filled().calm().grows(Grow::Places(&[("place", GROWN), ("pic", SIDE)])),
-    Tile::tool("within", [4.0, 2.0, 1.0, 2.0], PINK).grows(Grow::Places(&[("within", GROWN), ("pic", SIDE)])),
+    Tile::main("pic", [0.0, 0.0, 4.0, 4.0], AMBER),
+    Tile::tool("place", [4.0, 0.0, 1.2, 1.0], GREEN).filled().calm().grows(Grow::Places(&[("place", GROWN), ("pic", SIDE)])),
+    Tile::tool("within", [4.0, 2.0, 1.2, 1.4], PINK).grows(Grow::Places(&[("within", GROWN), ("pic", SIDE)])),
 ];
 
 /// The looks: a name and the dials that make it.
@@ -195,6 +195,7 @@ impl Photos {
             knots.push(Knot { name: v.item.as_ref().map(|i| crate::face::stem(&i.name)).unwrap_or_default(), hue: AMBER });
         }
         f.loom.knots(knots, cur);
+        f.loom.others(Vec::new());
         let Some(e) = &mut self.editor else { return };
         e.lay.stage = pic;
         if f.loom.grown() == Some("crop") {
@@ -396,7 +397,7 @@ impl Photos {
                 let fav = self.viewer.as_ref().and_then(|v| v.item.as_ref()).is_some_and(|i| i.favorite);
                 if fav { Act::Unfavorite } else { Act::Favorite }
             }
-            (code::ESC, _) if grown => return false,
+            (code::ESC, _) if grown || self.face.as_ref().is_some_and(|f| f.loom.has_tools()) => return false,
             (code::ESC | code::LEFT | code::RIGHT | code::DELETE, _) => return self.viewer_key(cx, *k),
             _ if !self.cropping() && matches!(k.ch, Some('+' | '=' | '-' | '0' | ' ')) => return self.viewer_key(cx, *k),
             _ => return false,
@@ -410,6 +411,7 @@ impl Photos {
 
     pub(crate) fn photo_out(&mut self, cx: &mut Cx<Self>, out: Out<Hit>, at: (f32, f32)) {
         match out {
+            Out::Other(_) => self.face_tools(cx, None),
             Out::Go(0) => self.close_viewer(cx),
             Out::Go(i) => self.photo_go(cx, i - 1),
             Out::Press(h @ Hit::EDial(i), part) => {
@@ -460,8 +462,8 @@ impl Photos {
                 }
                 if done {
                     f.open.held = None;
-                    if !f.open.moved && f.loom.grown() != Some("pic") {
-                        self.face_grow(cx, "pic");
+                    if !f.open.moved {
+                        self.face_tools(cx, Some(at));
                     }
                 }
             }
@@ -629,7 +631,7 @@ impl Photos {
                 p.round_at((p.w - 36.0, cy), 18.0, Mark::Icon("ui/chevron-right"), t("plugin.photos.viewer.next"), Hit::VNext);
             }
         }
-        if p.big || v.trashed() || v.slideshow || !v.loose.is_empty() {
+        if o.tools || v.trashed() || v.slideshow || !v.loose.is_empty() {
             let mut x = p.w - 36.0;
             for a in v.actions().iter().filter(|a| !a.disabled && a.id != Act::Edit).rev() {
                 let on = p.skin;

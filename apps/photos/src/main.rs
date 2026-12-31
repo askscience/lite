@@ -1977,7 +1977,7 @@ impl App for Photos {
     fn wake_in(&self) -> Option<Duration> {
         let now = Instant::now();
         let slide = self.viewer.as_ref().and_then(|v| v.next_at);
-        [self.toast.deadline().map(|t| t + Duration::from_millis(5)), self.search_due, self.reload_due, slide, self.tags.wake_in().map(|d| now + d)].into_iter().flatten().map(|t| t.saturating_duration_since(now)).min()
+        [self.toast.deadline().map(|t| t + Duration::from_millis(5)), self.search_due, self.reload_due, slide, self.tags.wake_in().map(|d| now + d)].into_iter().flatten().map(|t| t.saturating_duration_since(now)).chain(self.face_wake()).min()
     }
 
     fn fds(&self) -> Vec<BorrowedFd<'_>> {

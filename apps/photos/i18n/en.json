@@ -271,5 +271,8 @@
   "lite.photos.filters": "Filters",
   "lite.photos.look.vivid": "Vivid",
   "lite.photos.look.soft": "Soft",
-  "lite.photos.look.dramatic": "Dramatic"
+  "lite.photos.look.dramatic": "Dramatic",
+  "lite.photos.doubt.same": "Almost the same as the one before.",
+  "lite.photos.doubt.blurred": "Out of focus.",
+  "lite.photos.doubt.dark": "Very dark."
 }
