@@ -1,0 +1,11 @@
+[package]
+name = "lite-gl"
+description = "Draws dots with the graphics card for a Lite program, into buffers the compositor shows"
+version = "0.0.1"
+edition = "2021"
+license = "GPL-3.0-only"
+
+# The driver's libraries are opened at run time: this one program is not static
+# (docs/lite-ui.md, "Dots on the graphics card").
+[dependencies]
+libc = "0.2"

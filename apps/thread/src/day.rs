@@ -527,7 +527,11 @@ pub fn build(raw: &Raw, live: &Live, now: i64) -> Day {
             name: t(if is_now { "lite.thread.now" } else { names[0] }).into(),
             hour: hour(hour_of),
             hello: t(names[1]).into(),
-            date: format!("{} {}", t(rows::DAYS[today.weekday().num_days_from_monday() as usize]), today.day()),
+            date: {
+                // (The night after midnight is still this part, and already tomorrow's date.)
+                let d = if is_now { day_of(now) } else { today };
+                format!("{} {}", t(rows::DAYS[d.weekday().num_days_from_monday() as usize]), d.day())
+            },
             line,
             color: [AMBER, BLUE, PINK, VIOLET][i],
             now: is_now,

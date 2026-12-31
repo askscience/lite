@@ -6,7 +6,8 @@
 //! In a scene `x` is 0 in the middle, `y` goes from 0 to 100 downwards, and the answer is
 //! how much light there is. Only what is happening now gets a time that moves.
 
-use crate::stamp::Dots;
+use crate::gpu::{Clip, List, Paper};
+use std::cell::RefCell;
 use std::f32::consts::PI;
 use std::sync::LazyLock;
 
@@ -75,24 +76,29 @@ pub enum Scene {
     Seek,
 }
 
+#[inline]
 fn fr(x: f32) -> f32 {
     x - x.floor()
 }
 
+#[inline]
 fn unit(x: f32) -> f32 {
     x.clamp(0.0, 1.0)
 }
 
 /// From 0 at `a` to 1 at `b`, whichever is the greater.
+#[inline]
 fn sm(a: f32, b: f32, x: f32) -> f32 {
     let x = unit((x - a) / (b - a));
     x * x * (3.0 - 2.0 * x)
 }
 
+#[inline]
 fn mix(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
 }
 
+#[inline]
 fn sq(x: f32) -> f32 {
     x * x
 }
@@ -110,15 +116,18 @@ fn hashes(a: f64, b: f64, c: f64) -> Vec<f32> {
 static H1: LazyLock<Vec<f32>> = LazyLock::new(|| hashes(12.9898, 1.0, 43758.5453));
 static H2: LazyLock<Vec<f32>> = LazyLock::new(|| hashes(78.233, 2.0, 24634.6345));
 
+#[inline]
 fn at(h: &[f32], i: i64) -> f32 {
     h[(i & (HASHES as i64 - 1)) as usize]
 }
 
+#[inline]
 fn spot(x: f32, y: f32, a: f32, b: f32, s: f32) -> f32 {
     exp(-(sq(x - a) + sq(y - b)) / s)
 }
 
 /// The light on a ball, below 0 outside of it.
+#[inline]
 fn ball(dx: f32, dy: f32, lx: f32, ly: f32, lz: f32) -> f32 {
     let r = dx * dx + dy * dy;
     if r > 1.0 { -1.0 } else { unit(dx * lx + dy * ly + (1.0 - r).sqrt() * lz) }
@@ -586,6 +595,7 @@ fn paces(rate: impl Fn(f32) -> f32, dt: f32) -> [f32; 32] {
 /// How large a dot is for its light: x to the power of 0.8, which there are thousands of.
 static SWELL: LazyLock<Vec<f32>> = LazyLock::new(|| (0..=256).map(|i| (i as f32 / 256.0).powf(0.8)).collect());
 
+#[inline]
 fn swell(v: f32) -> f32 {
     SWELL[(v * 256.0 + 0.5) as usize & 511]
 }
@@ -603,16 +613,22 @@ pub struct Field {
     pub from: usize,
     /// The time of its scene, which moves only for what is happening.
     pub t: f32,
+    /// It counts the changes of `g`.
+    rev: u64,
+    /// The dots of the last picture, for where and which change they were.
+    kept: RefCell<Kept>,
 }
+
+type Kept = (Option<(u64, Spot, f32)>, List);
 
 impl Default for Field {
     fn default() -> Field {
-        Field { g: vec![0.0; COLS * ROWS], to: vec![0.0; COLS * ROWS], turns: 0, calm: 0, from: 0, t: 0.0 }
+        Field { g: vec![0.0; COLS * ROWS], to: vec![0.0; COLS * ROWS], turns: 0, calm: 0, from: 0, t: 0.0, rev: 0, kept: RefCell::default() }
     }
 }
 
 /// Where a field is painted.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Spot {
     /// The middle of the scene and its top.
     pub x: f32,
@@ -632,7 +648,7 @@ pub struct Spot {
     pub fall: f32,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Card {
     pub area: R,
     pub radius: f32,
@@ -648,11 +664,13 @@ impl Field {
     /// As dark as it was before anything.
     pub fn clear(&mut self) {
         self.g.fill(0.0);
+        self.rev += 1;
     }
 
     /// The dots of another field: what this one shows from now on begins there.
     pub fn take(&mut self, from: &Field) {
         self.g.copy_from_slice(&from.g);
+        self.rev += 1;
     }
 
     pub fn dark(&self) -> bool {
@@ -690,15 +708,16 @@ impl Field {
                 }
             }
         }
+        self.rev += u64::from(most > 0.0);
         // It is at rest when every row has looked.
         self.calm = if most < 0.002 { self.calm + 1 } else { 0 };
         if self.calm < every { most.max(0.002) } else { most }
     }
 
-    pub fn paint(&self, cv: &mut Canvas, s: &Spot) {
+    pub fn paint(&self, on: &mut impl Paper, s: &Spot) {
         let step = STEP * s.k;
         let reach = step + s.fall * 700.0 * s.k;
-        if s.alpha <= 0.004 || !cv.visible(s.x - 50.0 * step - reach, s.y - step, 100.0 * step + 2.0 * reach, 42.0 * step + reach) {
+        if s.alpha <= 0.004 || !on.sees(s.x - 50.0 * step - reach, s.y - step, 100.0 * step + 2.0 * reach, 42.0 * step + reach) {
             return;
         }
         let clip = s.card.map(|c| {
@@ -707,8 +726,38 @@ impl Field {
             let (x1, y1) = (e(c.screen.0 + c.screen.2, c.area.0 + c.area.2), e(c.screen.1 + c.screen.3, c.area.1 + c.area.3));
             (x0, y0, x1 - x0, y1 - y0, c.radius)
         });
+        if let Some(list) = on.list() {
+            // Most of the things on the screen stand still: their dots are those of before.
+            let mut kept = self.kept.borrow_mut();
+            if kept.0 != Some((self.rev, *s, list.scale())) {
+                let mut own = List::new(list.scale());
+                self.lay(&mut own, s, clip);
+                *kept = (Some((self.rev, *s, list.scale())), own);
+            }
+            return list.add(&kept.1);
+        }
+        self.lay(on, s, clip);
+    }
+
+    fn lay(&self, on: &mut impl Paper, s: &Spot, clip: Option<Clip>) {
+        let step = STEP * s.k;
         let z = s.card.map_or(0.0, |c| c.inside);
-        let mut pen = Pen::new(cv, s.color);
+        let card = s.card.filter(|_| z > 0.0);
+        // What is the same all along a column: its place, how far it melts, and what the name
+        // (above), the value (below) and the words beside them leave of it.
+        let cols: [(f32, f32, [f32; 3]); COLS] = std::array::from_fn(|c| {
+            let x = (c as f32 - (COLS - 1) as f32 / 2.0) * STEP;
+            let px = s.x + x * s.k;
+            let melt = if s.melt { sm(118.0, 92.0, x.abs()) } else { 1.0 };
+            let Some(q) = card else { return (px, melt, [0.0; 3]) };
+            let (l, _, w, _) = q.area;
+            if z > 0.98 && (px < l - 3.0 * q.k || px > l + w + 3.0 * q.k) {
+                return (px, 0.0, [0.0; 3]);
+            }
+            let dx = (px - l) / q.k;
+            (px, melt, [1.0 - sm(120.0, 165.0, dx), 1.0 - sm(140.0, 195.0, dx), if q.wide { 1.0 - sm(170.0, 250.0, dx) } else { 0.0 }])
+        });
+        let mut pen = on.pen(s.color, clip);
         for r in 0..ROWS {
             let y = (r as f32 + 0.5) * STEP;
             let py = s.y + y * s.k;
@@ -716,38 +765,31 @@ impl Field {
                 continue;
             }
             let ends = if s.melt { mix(sm(-2.0, 9.0, y) * sm(102.0, 86.0, y), 1.0, z) } else { 1.0 };
-            for c in 0..COLS {
+            let (head, foot) = card.map_or((0.0, 0.0), |q| {
+                let (dy, h) = ((py - q.area.1) / q.k, q.area.3 / q.k);
+                (1.0 - sm(36.0, 52.0, dy), sm(h - 46.0, h - 34.0, dy))
+            });
+            for (c, (px, melt, [over, under, side])) in cols.iter().enumerate() {
                 let i = r * COLS + c;
                 let v = self.g[i];
                 if v < 0.03 {
                     continue;
                 }
-                let x = (c as f32 - (COLS - 1) as f32 / 2.0) * STEP;
-                let px = s.x + x * s.k;
-                let mut a = (0.2 + 0.8 * v) * if s.melt { sm(118.0, 92.0, x.abs()) * ends } else { 1.0 };
-                if let Some(q) = s.card.filter(|_| z > 0.0) {
-                    let (l, t, w, h) = q.area;
-                    if z > 0.98 && (px < l - 3.0 * q.k || px > l + w + 3.0 * q.k) {
-                        continue;
-                    }
-                    // Its name, what it says below, and the words beside it have their room.
-                    let (dx, dy, h) = ((px - l) / q.k, (py - t) / q.k, h / q.k);
-                    let head = (1.0 - sm(36.0, 52.0, dy)) * (1.0 - sm(120.0, 165.0, dx));
-                    let foot = sm(h - 46.0, h - 34.0, dy) * (1.0 - sm(140.0, 195.0, dx));
-                    let side = if q.wide { 1.0 - sm(170.0, 250.0, dx) } else { 0.0 };
-                    a *= 1.0 - z * 0.96 * head.max(foot).max(side);
+                let mut a = (0.2 + 0.8 * v) * melt * ends;
+                if card.is_some() {
+                    a *= 1.0 - z * 0.96 * (head * over).max(foot * under).max(*side);
                 }
                 if a < 0.04 {
                     continue;
                 }
                 let radius = step * (0.05 + s.swell * swell(v));
-                let (mut px, mut py) = (px, py);
+                let (mut px, mut py) = (*px, py);
                 if s.fall > 0.0 {
                     let n = H1[i];
                     px += (n * 40.0).sin() * s.fall * 70.0 * s.k / 4.3;
                     py += s.fall * s.fall * (130.0 + n * 420.0) * s.k / 4.3;
                 }
-                pen.dot(px, py, radius, a * s.alpha, clip);
+                pen.dot(px, py, radius, a * s.alpha);
             }
         }
     }
@@ -757,35 +799,49 @@ impl Field {
 #[derive(Clone, Debug)]
 pub struct Small {
     g: Vec<f32>,
+    /// The light there was when its row was last looked at.
+    to: Vec<f32>,
+    turns: usize,
 }
 
 impl Default for Small {
     fn default() -> Small {
-        Small { g: vec![0.0; ACROSS * DOWN] }
+        Small { g: vec![0.0; ACROSS * DOWN], to: vec![0.0; ACROSS * DOWN], turns: 0 }
     }
 }
 
 impl Small {
     pub fn clear(&mut self) {
         self.g.fill(0.0);
+        self.to.fill(0.0);
+        self.turns = 0;
     }
 
     /// Goes on towards `sight`; gives how far from the middle it reaches, in dots.
     pub fn turn(&mut self, sight: &Sight, t: f32, dt: f32, still: bool) -> f32 {
         let mut far = 6.0f32;
         let near = pace(0.26, dt);
+        // As in a [`Field`]: a row looks at its light every other turn or so, and goes there at each.
+        let every = if still || self.turns == 0 { 1 } else { (0.05 / dt.max(0.001)) as usize }.clamp(1, 3);
+        self.turns += 1;
         for r in 0..DOWN {
+            let looks = (r + self.turns) % every == 0;
             for c in 0..ACROSS {
-                let from = c as f32 - (ACROSS - 1) as f32 / 2.0;
-                let to = match sight {
-                    Sight::Scene(s) => {
-                        let (x, y) = (from * 4.6, 8.0 + (r as f32 + 0.5) * 4.2);
-                        unit((s.light(x, y, t) - 0.14) * 1.5) * sm(1.0, 0.62, (x / 92.0).hypot((y - 50.0) / 62.0))
-                    }
-                    Sight::Words(w) | Sight::Hour(w, _) => unit(w.at((from * 1.36 + (COLS - 1) as f32 / 2.0).round() as i32, ((r as f32 + 0.5) * 1.36 + 6.0).round() as i32) * 1.5),
-                };
-                let v = &mut self.g[r * ACROSS + c];
-                *v = if still { to } else { *v + (to - *v) * near };
+                let i = r * ACROSS + c;
+                if looks {
+                    let from = c as f32 - (ACROSS - 1) as f32 / 2.0;
+                    self.to[i] = match sight {
+                        Sight::Scene(s) => {
+                            let (x, y) = (from * 4.6, 8.0 + (r as f32 + 0.5) * 4.2);
+                            // (Nothing is lit where it would not be seen.)
+                            let edge = sm(1.0, 0.62, (x / 92.0).hypot((y - 50.0) / 62.0));
+                            if edge > 0.0 { unit((s.light(x, y, t) - 0.14) * 1.5) * edge } else { 0.0 }
+                        }
+                        Sight::Words(w) | Sight::Hour(w, _) => unit(w.at((from * 1.36 + (COLS - 1) as f32 / 2.0).round() as i32, ((r as f32 + 0.5) * 1.36 + 6.0).round() as i32) * 1.5),
+                    };
+                }
+                let v = &mut self.g[i];
+                *v = if still { self.to[i] } else { *v + (self.to[i] - *v) * near };
                 if *v > 0.3 {
                     far = far.max((c as f32 - ACROSS as f32 / 2.0).abs());
                 }
@@ -795,58 +851,18 @@ impl Small {
     }
 
     /// Paints it around a middle, its dots `step` pixels from each other.
-    pub fn paint(&self, cv: &mut Canvas, (x, y): (f32, f32), step: f32, color: Color, alpha: f32) {
-        let mut pen = Pen::new(cv, color);
+    pub fn paint(&self, on: &mut impl Paper, (x, y): (f32, f32), step: f32, color: Color, alpha: f32) {
+        let mut pen = on.pen(color, None);
         for r in 0..DOWN {
             for c in 0..ACROSS {
                 let v = self.g[r * ACROSS + c];
                 if v >= 0.05 {
                     let (px, py) = (x + (c as f32 - (ACROSS - 1) as f32 / 2.0) * step, y + (r as f32 - DOWN as f32 / 2.0) * step);
-                    pen.dot(px, py, step * (0.07 + 0.42 * swell(v)), (((v * 6.0).floor().min(5.0) + 1.2) / 7.0 * alpha).min(1.0), None);
+                    pen.dot(px, py, step * (0.07 + 0.42 * swell(v)), (((v * 6.0).floor().min(5.0) + 1.2) / 7.0 * alpha).min(1.0));
                 }
             }
         }
     }
-}
-
-/// The dots of a field on a canvas.
-struct Pen<'a> {
-    on: Dots<'a>,
-    s: f32,
-    ox: f32,
-    oy: f32,
-}
-
-impl<'a> Pen<'a> {
-    fn new(cv: &'a mut Canvas, color: Color) -> Pen<'a> {
-        let s = cv.scale();
-        let (ox, oy) = cv.origin();
-        let (w, h) = (cv.raw_width() as i32, cv.raw_height() as i32);
-        Pen { on: Dots::new(cv.data_mut(), w, h, color), s, ox: ox as f32, oy: oy as f32 }
-    }
-
-    /// Whether a row of dots is on what is painted now.
-    fn row(&self, y: f32, reach: f32) -> bool {
-        let y = y * self.s - self.oy;
-        let r = reach * self.s;
-        y + r > 0.0 && y - r < self.on.h as f32
-    }
-
-    fn dot(&mut self, x: f32, y: f32, r: f32, alpha: f32, clip: Option<(f32, f32, f32, f32, f32)>) {
-        let (cx, cy, r) = (x * self.s - self.ox, y * self.s - self.oy, r * self.s);
-        // Only a dot near the edge of its card asks for every pixel whether it is inside.
-        let clip = clip.map(|(x, y, w, h, q)| (x * self.s - self.ox, y * self.s - self.oy, w * self.s, h * self.s, q * self.s)).filter(|c| rounded(*c, cx, cy) > -r - 1.0);
-        match clip {
-            Some(c) => self.on.dot_in(cx, cy, r, alpha, |x, y| unit(0.5 - rounded(c, x, y))),
-            None => self.on.dot(cx, cy, r, alpha),
-        }
-    }
-}
-
-/// How far a place is outside a rounded rectangle, below 0 inside.
-fn rounded((x, y, w, h, r): (f32, f32, f32, f32, f32), px: f32, py: f32) -> f32 {
-    let (dx, dy) = ((px - x - w / 2.0).abs() - w / 2.0 + r, (py - y - h / 2.0).abs() - h / 2.0 + r);
-    dx.max(0.0).hypot(dy.max(0.0)) + dx.max(dy).min(0.0) - r
 }
 
 #[cfg(test)]

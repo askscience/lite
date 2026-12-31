@@ -1,6 +1,22 @@
 {
   "releases": [
     {
+      "version": "0.1.2",
+      "date": "2026-12-31",
+      "changes": {
+        "en": [
+          "The first screen is drawn by the graphics card, any make of it: a third of the processor at rest and smoother passages. Where there is no card it looks the same, and is lighter than before too.",
+          "Music that starts later shows on the first screen by itself.",
+          "After a signal no dots stay above the sentence, and after midnight the date is today's."
+        ],
+        "it": [
+          "La prima schermata la disegna la scheda grafica, di qualunque marca: un terzo del processore a riposo e passaggi più fluidi. Dove la scheda non c'è l'aspetto è lo stesso, e pesa meno anche lì.",
+          "La musica avviata più tardi compare da sola sulla prima schermata.",
+          "Dopo un segnale non restano punti sopra la frase, e dopo mezzanotte la data è quella di oggi."
+        ]
+      }
+    },
+    {
       "version": "0.1.1",
       "date": "2026-12-30",
       "changes": {

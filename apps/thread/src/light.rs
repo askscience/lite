@@ -16,10 +16,12 @@ use lite_thread_core::{Moment, Open};
 use lite_ui::app::{Id, BTN_LEFT, BTN_RIGHT};
 use lite_ui::canvas::{fill_circle, fill_rect, fill_ring, round_corners, shade_down};
 use lite_ui::color::{fade, mix_ok, oklch, to_oklch};
+use lite_ui::gpu::{self, List, Paper};
 use lite_ui::i18n::t;
+use lite_ui::sprites::{Picture, Sprite, Stage};
 use lite_ui::scene::{self, Field, Scene, Sight, Small, Spot, Written, COLS};
 use lite_ui::text::{baseline, wrap, wrap_balanced, Metrics, Spaced};
-use lite_ui::thread::{dot, Sound};
+use lite_ui::thread::Sound;
 use lite_ui::tiny_skia::{Color, Pixmap};
 use lite_ui::{access, theme, Canvas, Key, Text, Weight, R};
 
@@ -27,6 +29,8 @@ use crate::cards::{hex, Look, RADIUS};
 use crate::day::{self, Day, Face, Part, Thing};
 use crate::feeds::Feeds;
 
+/// A card under the pointer.
+const BRIGHT: f32 = 1.06;
 /// Between two parts of the day on the thread.
 const GAP: f32 = 190.0;
 /// How large a scene is that has the whole screen.
@@ -141,6 +145,8 @@ struct Card {
     wait: f64,
     /// Where it was and how much it was seen when it began to move.
     from: (f32, f32),
+    /// Its own surface, and which picture is on it: that of the look before last, or a bright one.
+    sprite: Option<(Sprite, Option<Picture>, bool)>,
 }
 
 /// What is in sight of a thing: all that its dots need.
@@ -250,6 +256,20 @@ fn settle(x: f32) -> f32 {
     at(1.0, 1.0, (lo + hi) / 2.0)
 }
 
+/// All that the picture under the dots is made of, besides what sets [`Light::all`].
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Still {
+    u: f32,
+    tint: [u8; 3],
+    words: f32,
+    cam: f32,
+    hush: f32,
+    peek: (f32, f32, f32),
+    caret: bool,
+    /// The time, while cards are on their way.
+    cards: f64,
+}
+
 pub struct Light {
     pub win: Option<Id>,
     /// What time brought: taken after a [`Light::tick`].
@@ -318,6 +338,15 @@ pub struct Light {
     /// The dark with the light of the hour on it, while that does not change.
     dusk: Option<(Look, [u8; 3], Pixmap)>,
     calm: bool,
+    /// The dots are on a surface of their own, from [`Light::dots`].
+    split: bool,
+    /// So do the cards: the compositor moves them.
+    lifted: bool,
+    /// They moved since they were laid the last time.
+    pub fresh: bool,
+    /// The time the things of the board have not moved on for.
+    lag: f32,
+    was: Still,
     /// The time since the last picture at rest, and what drawing one takes, in seconds.
     held: f32,
     cost: f32,
@@ -385,6 +414,11 @@ impl Light {
             glow: None,
             dusk: None,
             calm: false,
+            split: false,
+            fresh: false,
+            lifted: false,
+            lag: 0.0,
+            was: Still::default(),
             held: 0.0,
             cost: 0.0,
             spent: 0.0,
@@ -450,7 +484,7 @@ impl Light {
             self.left = Some(self.clock);
             self.away();
             self.fields.clear();
-            self.cards.iter_mut().for_each(|c| c.pm = None);
+            self.cards.iter_mut().for_each(|c| (c.pm, c.sprite) = (None, None));
             (self.sig, self.next, self.near, self.over, self.press) = (None, None, None, None, None);
         }
     }
@@ -565,7 +599,7 @@ impl Light {
                         let same = c.area == area && old.is_some_and(|d| d.parts.get(i).is_some_and(|p| p.things.contains(o)));
                         Card { area, cells, stale: c.stale || !same, ..c }
                     }
-                    None => Card { part: i, key: o.key.clone(), area, cells, pm: None, taps: Vec::new(), stale: true, on: false, since: f64::MIN, wait: 0.0, from: (0.0, 0.0) },
+                    None => Card { part: i, key: o.key.clone(), area, cells, pm: None, taps: Vec::new(), stale: true, on: false, since: f64::MIN, wait: 0.0, from: (0.0, 0.0), sprite: None },
                 };
                 self.cards.push(card);
             }
@@ -1204,6 +1238,7 @@ impl Light {
             return Vec::new();
         }
         let dt = std::mem::take(&mut self.held).min(0.1);
+        self.fresh = true;
         self.cost = if self.cost == 0.0 { self.spent } else { mix(self.cost, self.spent, 0.2) };
         self.spent = 0.0;
         let c = self.clock;
@@ -1280,7 +1315,13 @@ impl Light {
             }
         }
         let fall = self.her.fell.filter(|_| self.big == Who::Her).is_some();
-        for (i, w) in std::iter::once(self.big.clone()).chain(row).enumerate() {
+        // On the board they keep the pace they have at rest, whatever else moves.
+        self.lag += dt;
+        let dt = if full || still || self.lag >= REST - 0.008 { std::mem::take(&mut self.lag).min(0.1) } else { 0.0 };
+        if dt == 0.0 && !still {
+            row.clear();
+        }
+        for (i, w) in std::iter::once(self.big.clone()).chain(row).filter(|_| dt > 0.0 || still).enumerate() {
             let Some(s) = self.seen(&w) else { continue };
             let moves = s.live || (i == 0 && full);
             let done = self.fields.get(&w).is_some_and(|f| f.1);
@@ -1320,20 +1361,74 @@ impl Light {
             }
         }
         let all = std::mem::take(&mut self.all);
-        if self.home && u <= 0.0 && !all && !self.odd && self.calm && !self.busy() {
+        // (Once more after the last change.)
+        self.odd = self.busy();
+        let now = self.stands(u);
+        let was = std::mem::replace(&mut self.was, now);
+        let whole = vec![(0.0, 0.0, self.f.w, self.f.h)];
+        // The small light reaches above its words.
+        let low = self.f.low(if self.split { 655.0 } else { 644.0 });
+        let bottom = (0.0, low, self.f.w, self.f.h - low);
+        if all {
+            return whole;
+        }
+        if self.split {
+            return if now == was {
+                Vec::new()
+            } else if now == (Still { caret: now.caret, ..was }) {
+                vec![(0.0, self.f.mid(462.0), self.f.w, 64.0 * self.f.k)]
+            } else if now == (Still { words: now.words, hush: now.hush, ..was }) && u >= 1.0 {
+                vec![(0.0, 0.0, self.f.w, 92.0 * self.f.k), bottom]
+            } else if now == (Still { words: now.words, caret: now.caret, ..was }) && u <= 0.0 {
+                vec![(0.0, self.f.mid(462.0), self.f.w, self.f.h - self.f.mid(462.0))]
+            } else if !self.home && now == (Still { cam: now.cam, hush: now.hush, peek: now.peek, ..was }) {
+                vec![bottom]
+            } else {
+                whole
+            };
+        }
+        if self.home && u <= 0.0 && self.calm && !fall && now == (Still { caret: now.caret, ..was }) {
             // The hour on its water, or a scene, and the thread that crosses it: not the words.
             let row = self.fields.get(&self.big).map_or(0, |f| f.0.from);
-            let top = (self.f.mid(8.0) + (row as f32 - 1.0) * scene::STEP * self.f.big()).min(self.f.mid(206.0)).max(0.0);
-            return vec![(0.0, top, self.f.w, self.f.mid(462.0) - top)];
+            let thread = if self.tall() { 130.0 } else { 206.0 };
+            let top = (self.f.mid(8.0) + (row as f32 - 1.0) * scene::STEP * self.f.big()).min(self.f.mid(thread)).max(0.0);
+            let end = self.f.mid(if now.caret == was.caret { 462.0 } else { 526.0 });
+            return vec![(0.0, top, self.f.w, end - top)];
         }
-        if all || full || self.busy_board() {
-            // (Once more after the last change.)
-            self.odd = self.busy();
-            return vec![(0.0, 0.0, self.f.w, self.f.h)];
+        if full || self.busy_board() {
+            return whole;
         }
-        let top = self.f.low(655.0);
-        areas.push((0.0, top, self.f.w, self.f.h - top));
+        areas.push(bottom);
         areas
+    }
+
+    /// What the picture under the dots shows now.
+    fn stands(&self, u: f32) -> Still {
+        let c = self.tint.to_color_u8();
+        let caret = self.home && self.talk.is_some_and(|t| t.typing) && (self.still || (self.clock % 1.1) < 0.6);
+        // As finely as it can be seen: things that ease go on moving long after that.
+        let shade = |v: f32| (v * 256.0).round();
+        let peek = if self.peek.a > 0.01 { (shade(self.peek.a), self.peek.x.round(), (self.peek.wide * 3.5 * self.f.k).round()) } else { (0.0, 0.0, 0.0) };
+        let cards = if !self.lifted && self.cards.iter().any(|k| self.clock - k.since < 0.8 + k.wait) { self.clock } else { 0.0 };
+        Still { u, tint: [c.red(), c.green(), c.blue()], words: shade(self.words), cam: if self.home { 0.0 } else { (self.cam * 4.0 * GAP).round() }, hush: shade(self.hush), peek, caret, cards }
+    }
+
+    /// The thread moves with a sound, higher than by itself.
+    fn tall(&self) -> bool {
+        self.hear > 0.02 || self.sound.moving()
+    }
+
+    /// Whether the dots go on a surface of their own ([`Light::dots`]) and not on the picture.
+    /// True when that is new: the picture has to be painted again.
+    pub fn set_split(&mut self, on: bool) -> bool {
+        let new = self.split != on;
+        self.all |= new;
+        self.split = on;
+        new
+    }
+
+    pub fn is_split(&self) -> bool {
+        self.split
     }
 
     /// Something moves on the board that is not on the thread or in a widget.
@@ -1415,8 +1510,28 @@ impl Light {
         self.paint_cards(cv, text, feeds);
         self.paint_board(cv, text);
         self.paint_big(cv, text);
-        self.paint_thread(cv, u);
+        self.paint_glow(cv, u);
         self.paint_peek(cv, text);
+        if !self.split {
+            self.lay_dots(cv, u);
+        }
+    }
+
+    /// The dots, for the surface they have of their own.
+    pub fn dots(&mut self, on: &mut List) {
+        let from = Instant::now();
+        if self.f.w >= 1.0 && !self.day.parts.is_empty() {
+            self.lay_dots(on, self.turned());
+        }
+        self.spent += from.elapsed().as_secs_f32();
+    }
+
+    fn lay_dots(&self, cv: &mut impl Paper, u: f32) {
+        self.lay_thread(cv, u);
+        let p = &self.peek;
+        if let Some((_, _, color, ..)) = p.last.as_ref().filter(|_| p.a > 0.01) {
+            p.dots.paint(cv, (p.x, mix(self.f.low(741.0), self.f.low(683.0), p.a)), (3.5 * p.a + 0.1) * self.f.k, *color, p.a);
+        }
         let Some(big) = self.seen(&self.big) else { return };
         let f = self.f;
         let at = self.place(&self.big, &big);
@@ -1492,30 +1607,115 @@ impl Light {
         let (w, h) = (cv.raw_width() as usize, cv.raw_height() as usize);
         let (cx, cy) = (self.f.w / 2.0 * s - ox as f32, self.f.mid(240.0) * s - oy as f32);
         let r = 470.0 * self.f.k * s;
-        let rgb = [self.tint.red() * 255.0, self.tint.green() * 255.0, self.tint.blue() * 255.0];
-        let (x0, x1) = (((cx - r).max(0.0) as usize) & !1, ((cx + r).max(0.0) as usize).min(w));
-        let (y0, y1) = (((cy - r).max(0.0) as usize) & !1, ((cy + r).max(0.0) as usize).min(h));
+        let ground = self.look.ground().to_color_u8();
+        // How far from the middle, in 256 parts: what each is mixed to is worked out once.
+        let part = |g: u8, c: f32, a: f32| ((f32::from(g) + (c * 255.0 - f32::from(g)) * a) * 256.0) as u64;
+        // Red, green and blue in sixteen bits each, so that one sum does for the three.
+        let to: [u64; 256] = std::array::from_fn(|i| {
+            let a = strong * (1.0 - i as f32 / 256.0);
+            part(ground.red(), self.tint.red(), a) | part(ground.green(), self.tint.green(), a) << 16 | part(ground.blue(), self.tint.blue(), a) << 32
+        });
+        let (y0, y1) = ((cy - r).max(0.0) as usize, ((cy + r).max(0.0) as usize).min(h));
         let data = cv.data_mut();
-        // Two by two: it is too soft for the difference to be seen.
-        for y in (y0..y1).step_by(2) {
-            for x in (x0..x1).step_by(2) {
-                let d = (x as f32 - cx).hypot(y as f32 - cy) / r;
-                if d >= 1.0 {
-                    continue;
+        for y in y0..y1 {
+            let dy = y as f32 - cy;
+            let half = (r * r - dy * dy).max(0.0).sqrt();
+            let (x0, x1) = ((cx - half).max(0.0) as usize, ((cx + half).max(0.0) as usize).min(w));
+            // The square root every eight pixels: it hardly changes in between.
+            let away = |x: usize| ((x as f32 - cx).hypot(dy) / r * 65_536.0).min(65_535.0) as i32;
+            let mut a = away(x0);
+            let mut noise = (y as u32 * 7919 + x0 as u32).wrapping_mul(2_654_435_761);
+            for (n, px) in data[(y * w + x0) * 4..(y * w + x1.max(x0)) * 4].chunks_mut(32).enumerate() {
+                let b = away(x0 + n * 8 + 8);
+                let near = [to[(a >> 8) as usize & 255], to[((a + b) / 2 >> 8) as usize & 255]];
+                for i in 0..px.len() / 4 {
+                    // Less than a level of noise, or a slow fade shows rings.
+                    let v = near[i / 4] + u64::from(noise >> 24) * 0x1_0001_0001;
+                    noise = noise.wrapping_add(2_654_435_761);
+                    let c = [(v >> 8) as u8, (v >> 24) as u8, (v >> 40) as u8, 255];
+                    px[i * 4..i * 4 + 4].copy_from_slice(&c);
                 }
-                let a = strong * (1.0 - d);
-                for j in y..(y + 2).min(h) {
-                    for i in x..(x + 2).min(w) {
-                        // Less than a level of noise, or a slow fade shows rings.
-                        let n = (((j * 7919 + i) as u32).wrapping_mul(2_654_435_761) >> 24) as f32 / 255.0;
-                        let p = (j * w + i) * 4;
-                        for (v, c) in data[p..p + 3].iter_mut().zip(rgb) {
-                            *v = (f32::from(*v) + (c - f32::from(*v)) * a + n) as u8;
-                        }
-                    }
-                }
+                a = b;
             }
         }
+    }
+
+    /// Draws a card where it is not drawn yet, or not as it is now; says whether it did.
+    fn draw_card(&mut self, i: usize, scale: f32, text: &mut Text, feeds: Option<&mut Feeds>) -> bool {
+        let (c, k) = (&self.cards[i], self.f.k);
+        if !c.stale && c.pm.is_some() {
+            return false;
+        }
+        let Some(o) = self.thing(c.part, &c.key) else { return false };
+        let Some((pm, taps)) = draw(o, (c.area.2 / k, c.area.3 / k), scale * k, self.look, feeds, text) else { return false };
+        let c = &mut self.cards[i];
+        (c.pm, c.taps, c.stale) = (Some(Rc::new(pm)), taps, false);
+        true
+    }
+
+    /// The middle of a card and its size, `p` of the way: born from the thread, under the middle.
+    fn flown(&self, c: &Card, p: f32) -> ((f32, f32), f32) {
+        let (mx, my) = (c.area.0 + c.area.2 / 2.0, c.area.1 + c.area.3 / 2.0);
+        ((mix(self.f.w / 2.0, mx, p), mix(self.f.low(730.0), my, p)), mix(0.12, 1.0, p))
+    }
+
+    /// The cards on surfaces of their own, which the compositor moves, makes smaller and
+    /// fades: under the dots, which are on `dots`. Says whether something changed.
+    pub fn lift(&mut self, stage: &Stage, dots: &gpu::Layer, scale: f32, text: &mut Text, mut feeds: Option<&mut Feeds>) -> bool {
+        let _own = theme::unscaled();
+        let mut changed = false;
+        self.all |= !self.lifted;
+        self.lifted = true;
+        for i in 0..self.cards.len() {
+            let (p, a) = self.spread(&self.cards[i]);
+            if a <= 0.004 {
+                if let Some((s, ..)) = &mut self.cards[i].sprite {
+                    s.hide();
+                    changed |= s.commit();
+                }
+                if !self.cards[i].on {
+                    (self.cards[i].pm, self.cards[i].sprite) = (None, None);
+                }
+                continue;
+            }
+            let new = self.draw_card(i, scale, text, feeds.as_deref_mut());
+            let bright = self.over == Some(i);
+            let (at, z) = self.flown(&self.cards[i], p);
+            let c = &mut self.cards[i];
+            let Some(pm) = c.pm.clone() else { continue };
+            if c.sprite.is_none() {
+                let Some(mut s) = stage.sprite() else { continue };
+                s.under(dots.surface());
+                c.sprite = Some((s, None, false));
+            }
+            let Some((s, on, lit)) = &mut c.sprite else { continue };
+            if new || on.is_none() || *lit != bright {
+                let Some(mut p) = stage.picture(pm.width(), pm.height()) else { continue };
+                p.copy(&pm);
+                if bright {
+                    for px in p.data_mut().chunks_exact_mut(4) {
+                        let v = brighter(u32::from_le_bytes([px[0], px[1], px[2], px[3]]), (BRIGHT * 256.0) as u32);
+                        px.copy_from_slice(&v.to_le_bytes());
+                    }
+                }
+                s.show(&p);
+                (*on, *lit) = (Some(p), bright);
+            } else if let Some(p) = on.as_ref().filter(|_| !s.shown()) {
+                s.show(p);
+            }
+            let (w, h) = (pm.width() as f32 / scale * z, pm.height() as f32 / scale * z);
+            s.place((at.0 - w / 2.0, at.1 - h / 2.0, w, h));
+            s.fade(a);
+            changed |= s.commit();
+        }
+        changed
+    }
+
+    /// They are painted with the rest again.
+    pub fn drop_cards(&mut self) {
+        self.all |= self.lifted;
+        self.lifted = false;
+        self.cards.iter_mut().for_each(|c| c.sprite = None);
     }
 
     fn paint_cards(&mut self, cv: &mut Canvas, text: &mut Text, mut feeds: Option<&mut Feeds>) {
@@ -1529,22 +1729,15 @@ impl Light {
                 continue;
             }
             let area = self.cards[i].area;
-            if self.cards[i].stale || self.cards[i].pm.is_none() {
+            if !self.lifted {
+                self.draw_card(i, cv.scale(), text, feeds.as_deref_mut());
                 let c = &self.cards[i];
-                if let Some(o) = self.thing(c.part, &c.key) {
-                    if let Some((pm, taps)) = draw(o, (area.2 / k, area.3 / k), cv.scale() * k, self.look, feeds.as_deref_mut(), text) {
-                        let c = &mut self.cards[i];
-                        (c.pm, c.taps, c.stale) = (Some(Rc::new(pm)), taps, false);
-                    }
-                }
+                let Some(pm) = &c.pm else { continue };
+                let bright = if self.over == Some(i) { BRIGHT } else { 1.0 };
+                let (at, z) = self.flown(c, p);
+                laid(cv, pm, at, z, a, bright);
             }
             let c = &self.cards[i];
-            let Some(pm) = &c.pm else { continue };
-            let bright = if self.over == Some(i) { 1.06 } else { 1.0 };
-            // Born from the thread, under the middle.
-            let (mx, my) = (area.0 + area.2 / 2.0, area.1 + area.3 / 2.0);
-            let (x, y) = (mix(self.f.w / 2.0, mx, p), mix(self.f.low(730.0), my, p));
-            laid(cv, pm, (x, y), mix(0.12, 1.0, p), a, bright);
             if c.on {
                 if let Some(o) = self.thing(c.part, &c.key) {
                     access::add(cv, area, || access::Info::button(&format!("{}, {}", o.name, o.value)));
@@ -1657,15 +1850,19 @@ impl Light {
         }
     }
 
-    fn paint_thread(&mut self, cv: &mut Canvas, u: f32) {
+    /// The height of the thread.
+    fn line(&self, u: f32) -> f32 {
+        mix(self.f.mid(292.0), self.f.low(741.0), u)
+    }
+
+    fn lay_thread(&self, on: &mut impl Paper, u: f32) {
         let (f, k) = (self.f, self.f.k);
-        let y0 = mix(f.mid(292.0), f.low(741.0), u);
+        let y0 = self.line(u);
         let big = 1.0 - u;
         let step = mix(8.8, 6.8, u);
-        if !cv.visible(0.0, y0 - 190.0 * k, f.w, 380.0 * k) {
+        if !on.sees(0.0, y0 - 190.0 * k, f.w, 380.0 * k) {
             return;
         }
-        self.paint_glow(cv, y0, u);
         let base = if self.look == Look::Light { hex(0x4670ce) } else { hex(0x7aa9ff) };
         let ph = if self.still { 4.0 } else { self.clock as f32 % 6283.0 };
         let age = ((self.clock - self.born) * 1000.0) as f32;
@@ -1677,7 +1874,8 @@ impl Light {
         let half = (half_w / step).ceil() as i32 + 1;
         let (loud, hear, lit) = (self.loud, self.hear, self.lit);
         let lamp = self.sig.as_ref().map_or(base, |s| self.tone(s.s.color));
-        let tall = hear > 0.02 || self.sound.moving();
+        let tall = self.tall();
+        let mut pen = on.pen(base, None);
         for q in -half..=half {
             let dx = q as f32 * step - off;
             let x = half_w + dx;
@@ -1716,20 +1914,21 @@ impl Light {
                 hear * loud * (-dx * dx / 70_000.0).exp() * (9.0 * (z * 0.52 - ph * 11.0).sin() + 5.0 * (z * 0.9 + ph * 7.0).sin())
             };
             let w = 4.0 + (z * 0.42 - ph * 1.2).sin() * 1.7 * lvl * u + (z * 0.19 + ph).sin() * 1.1 * u + big * heard + big * ((z * 0.16 - ph * 0.9).sin() * 3.2 + (z * 0.07 + ph * 0.6).sin() * 2.4);
+            pen.ink(color);
             for j in if tall { -14..23 } else { -5..14 } {
                 let j = j as f32;
                 let o = unit(1.0 - (j - w).abs() / (1.1 + lvl * 2.4)).max(hot * (1.0 - (j - 4.0).abs() / 4.6)).max(0.0);
                 let ground = if (0.0..9.0).contains(&j) { 0.06 * u } else { 0.0 };
                 let alpha = unit(ground + o * mix(if dx < 4.0 { 0.75 } else { 0.5 }, 0.85, big)) * edge * gap;
                 if alpha > 0.01 {
-                    dot(cv, x * k, y0 + (j - 4.0) * step * mix(0.86, 1.0, big) * k, mix(0.85 + o.min(1.2) * 1.5, 1.0 + o * 2.5, big) * k, color, alpha);
+                    pen.dot(x * k, y0 + (j - 4.0) * step * mix(0.86, 1.0, big) * k, mix(0.85 + o.min(1.2) * 1.5, 1.0 + o * 2.5, big) * k, alpha);
                 }
             }
         }
     }
 
     /// The light around the place where one is.
-    fn paint_glow(&mut self, cv: &mut Canvas, y0: f32, u: f32) {
+    fn paint_glow(&mut self, cv: &mut Canvas, u: f32) {
         let Some(c) = self.part().map(|p| hex(p.color)).filter(|_| u > 0.5) else { return };
         let k = self.f.k;
         let side = (340.0 * k * cv.scale()) as u32;
@@ -1751,26 +1950,26 @@ impl Light {
             self.glow = Some((key, side, pm));
         }
         if let Some((_, _, pm)) = &self.glow {
-            laid(cv, pm, (self.f.w / 2.0, y0), 1.0, unit(u * 2.0 - 1.0), 1.0);
+            laid(cv, pm, (self.f.w / 2.0, self.line(u)), 1.0, unit(u * 2.0 - 1.0), 1.0);
         }
     }
 
     fn paint_peek(&self, cv: &mut Canvas, text: &mut Text) {
         let (p, f, k) = (&self.peek, self.f, self.f.k);
-        let Some((_, _, color, name, line, _)) = p.last.as_ref().filter(|_| p.a > 0.01) else { return };
-        p.dots.paint(cv, (p.x, mix(f.low(741.0), f.low(683.0), p.a)), (3.5 * p.a + 0.1) * k, *color, p.a);
+        let Some((_, _, _, name, line, _)) = p.last.as_ref().filter(|_| p.a > 0.01) else { return };
         let right = p.x > f.w * 0.63;
-        let o = (p.wide * 3.5 + 20.0) * k;
-        let room = if right { p.x - o - f.side() } else { f.w - f.side() - p.x - o };
+        let o = (p.wide * 3.5 * k).round() + 20.0 * k;
+        let at = p.x.round();
+        let room = if right { at - o - f.side() } else { f.w - f.side() - at - o };
         let (b1, b2) = (baseline(f.low(655.0), 28.75 * k, 23.0 * k), baseline(f.low(684.0), 25.5 * k, 15.0 * k));
         let (ink, muted) = (fade(self.look.ink(), p.a), fade(self.look.muted(), p.a));
         let (name, line) = (text.fit(name, 23.0 * k, Weight::Regular, room), text.fit(line, 15.0 * k, Weight::Regular, room));
         if right {
-            text.draw_right(cv, &name, p.x - o, b1, 23.0 * k, Weight::Regular, ink);
-            text.draw_right(cv, &line, p.x - o, b2, 15.0 * k, Weight::Regular, muted);
+            text.draw_right(cv, &name, at - o, b1, 23.0 * k, Weight::Regular, ink);
+            text.draw_right(cv, &line, at - o, b2, 15.0 * k, Weight::Regular, muted);
         } else {
-            text.draw(cv, &name, p.x + o, b1, 23.0 * k, Weight::Regular, ink);
-            text.draw(cv, &line, p.x + o, b2, 15.0 * k, Weight::Regular, muted);
+            text.draw(cv, &name, at + o, b1, 23.0 * k, Weight::Regular, ink);
+            text.draw(cv, &line, at + o, b2, 15.0 * k, Weight::Regular, muted);
         }
         access::add(cv, (p.x - 80.0 * k, f.low(655.0), room, 54.0 * k), || access::Info { role: Some(access::Role::Group), name: format!("{name}, {line}"), ..Default::default() });
     }
@@ -1804,10 +2003,9 @@ fn laid(cv: &mut Canvas, pm: &Pixmap, (x, y): (f32, f32), z: f32, alpha: f32, br
     let (src, dst) = (pm.data(), cv.data_mut());
     let al = (alpha.clamp(0.0, 1.0) * 256.0) as u32;
     let br = (bright * 256.0) as u32;
-    let whole = z > 0.999;
     // Sixteen bits for the parts of a pixel.
     let (fx, fy) = ((i64::from(sw) << 16) / i64::from(w), (i64::from(sh) << 16) / i64::from(h));
-    let at = |x: i32, y: i32| ((y.clamp(0, sh - 1) * sw + x.clamp(0, sw - 1)) * 4) as usize;
+    let whole = z > 0.999;
     if whole && br == 256 {
         // As it is, line by line.
         let (from, to) = ((-x0).max(0), w.min(cw - x0));
@@ -1831,35 +2029,55 @@ fn laid(cv: &mut Canvas, pm: &Pixmap, (x, y): (f32, f32), z: f32, alpha: f32, br
         }
         return;
     }
+    let (from, to) = ((-x0).max(0), w.min(cw - x0));
+    if from >= to {
+        return;
+    }
+    // Where each column comes from: two of the picture's, and how much there is of the second.
+    let split = |i: i32, f: i64, most: i32| {
+        let q = i64::from(i) * f + f / 2 - 32_768;
+        let n = (q >> 16) as i32;
+        ((n.clamp(0, most - 1) * 4) as usize, ((n + 1).clamp(0, most - 1) * 4) as usize, ((q & 0xffff) >> 8) as u32)
+    };
+    let columns: Vec<_> = (from..to).map(|i| split(i, fx, sw)).collect();
+    let one = |row: &[u8], x: usize| u32::from_le_bytes([row[x], row[x + 1], row[x + 2], row[x + 3]]);
+    let line = |y: usize| &src[y * sw as usize..(y + 4) * sw as usize];
     for j in (-y0).max(0)..h.min(ch - y0) {
-        let v = if whole { i64::from(j) << 16 } else { i64::from(j) * fy + fy / 2 - 32_768 };
-        let (sy, py) = ((v >> 16) as i32, ((v & 0xffff) >> 8) as u32);
-        for i in (-x0).max(0)..w.min(cw - x0) {
-            let px: [u32; 4] = if whole {
-                let p = at(i, sy);
-                [src[p].into(), src[p + 1].into(), src[p + 2].into(), src[p + 3].into()]
-            } else {
-                let q = i64::from(i) * fx + fx / 2 - 32_768;
-                let (sx, qx) = ((q >> 16) as i32, ((q & 0xffff) >> 8) as u32);
-                let (a, b, c, d) = (at(sx, sy), at(sx + 1, sy), at(sx, sy + 1), at(sx + 1, sy + 1));
-                std::array::from_fn(|n| {
-                    let top = u32::from(src[a + n]) * (256 - qx) + u32::from(src[b + n]) * qx;
-                    let low = u32::from(src[c + n]) * (256 - qx) + u32::from(src[d + n]) * qx;
-                    (top * (256 - py) + low * py) >> 16
-                })
-            };
-            if px[3] == 0 {
-                continue;
+        let (ya, yb, py) = split(j, fy, sh);
+        let (a, b) = (line(ya), line(yb));
+        let o = (((j + y0) * cw + x0 + from) * 4) as usize;
+        for (d, (l, r, qx)) in dst[o..o + columns.len() * 4].chunks_exact_mut(4).zip(&columns) {
+            let px = between_px(between_px(one(a, *l), one(a, *r), *qx), between_px(one(b, *l), one(b, *r), *qx), py);
+            let px = if br == 256 { px } else { brighter(px, br) };
+            let back = 256 - (((px >> 24) * al + 255) >> 8).min(256);
+            if back < 256 {
+                let under = u32::from_le_bytes([d[0], d[1], d[2], d[3]]);
+                let v = scaled_px(px, al).wrapping_add(scaled_px(under, back)) | 0xff00_0000;
+                d.copy_from_slice(&v.to_le_bytes());
             }
-            let p = (((j + y0) * cw + i + x0) * 4) as usize;
-            let back = 256 - ((px[3] * al + 255) >> 8).min(256);
-            for n in 0..3 {
-                let c = if br == 256 { px[n] } else { ((px[n] * br) >> 8).min(px[3]) };
-                dst[p + n] = ((c * al + u32::from(dst[p + n]) * back) >> 8).min(255) as u8;
-            }
-            dst[p + 3] = 255;
         }
     }
+}
+
+const ODD: u32 = 0x00ff_00ff;
+
+/// Four parts of a pixel at once, `t` out of 256 of `b`.
+#[inline]
+fn between_px(a: u32, b: u32, t: u32) -> u32 {
+    let low = ((a & ODD) * (256 - t) + (b & ODD) * t) >> 8 & ODD;
+    let high = ((a >> 8 & ODD) * (256 - t) + (b >> 8 & ODD) * t) & !ODD;
+    low | high
+}
+
+#[inline]
+fn scaled_px(a: u32, t: u32) -> u32 {
+    ((a & ODD) * t >> 8 & ODD) | ((a >> 8 & ODD) * t & !ODD)
+}
+
+fn brighter(px: u32, br: u32) -> u32 {
+    let [r, g, b, a] = px.to_le_bytes();
+    let up = |c: u8| ((u32::from(c) * br) >> 8).min(a.into()) as u8;
+    u32::from_le_bytes([up(r), up(g), up(b), a])
 }
 
 struct Skin {
@@ -2092,6 +2310,46 @@ mod tests {
         }
         assert!(l.home && l.tick(0.2, &mut tx).is_empty());
         assert!(l.wake_in().is_none());
+    }
+
+    /// What is painted again is all that is not as it was, with the dots on the picture and
+    /// with the dots and the cards elsewhere.
+    #[test]
+    fn nothing_old_stays_on_the_picture() {
+        for split in [false, true] {
+            let (mut l, mut tx) = light();
+            l.set_split(split);
+            let mut kept = picture(&mut l, &mut tx);
+            let (w, h) = (kept.width() as i32, kept.height() as i32);
+            for n in 0..700 {
+                if n == 120 {
+                    click(&mut l, 570.0, 200.0);
+                } else if n == 260 || n == 520 {
+                    l.tell(Signal { scene: Scene::Sun, name: "Volume".into(), line: "40%".into(), color: 0x7aa9ff, level: Some(0.4), ..Default::default() });
+                } else if n == 470 {
+                    l.land();
+                }
+                l.fresh = false;
+                let areas = l.tick(1.0 / 60.0, &mut tx);
+                if !l.fresh {
+                    // Not yet time for the next picture.
+                    continue;
+                }
+                let now = picture(&mut l, &mut tx);
+                for r in areas {
+                    let (x0, y0) = ((r.0.floor() as i32).clamp(0, w), (r.1.floor() as i32).clamp(0, h));
+                    let (x1, y1) = (((r.0 + r.2).ceil() as i32).clamp(x0, w), ((r.1 + r.3).ceil() as i32).clamp(0, h));
+                    for y in y0..y1 {
+                        let (a, b) = (((y * w + x0) * 4) as usize, ((y * w + x1) * 4) as usize);
+                        kept.data_mut()[a..b].copy_from_slice(&now.data()[a..b]);
+                    }
+                }
+                let far = kept.data().iter().zip(now.data()).position(|(a, b)| a.abs_diff(*b) > 10);
+                if let Some(i) = far {
+                    panic!("split {split}, turn {n}: {}, {} is old", i as i32 / 4 % w, i as i32 / 4 / w);
+                }
+            }
+        }
     }
 
     /// How long a picture takes: cargo test -p lite-thread speed -- --ignored --nocapture

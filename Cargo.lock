@@ -3989,6 +3989,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "lite-gl"
+version = "0.0.1"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "lite-habits"
 version = "0.1.0"
 dependencies = [
@@ -4819,7 +4826,7 @@ dependencies = [
 
 [[package]]
 name = "lite-thread"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "chrono",
  "futures",
@@ -4898,6 +4905,8 @@ version = "0.1.5"
 dependencies = [
  "ab_glyph",
  "kbvm",
+ "libc",
+ "lite-gl",
  "lite-ui-features",
  "memmap2",
  "resvg",

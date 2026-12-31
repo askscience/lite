@@ -1394,3 +1394,24 @@ What did not improve:
 
 Every moved frame was compared with a whole one (`LITE_UI_CHECK_SCROLL`) at 1, 1.25 and 1.5:
 Feeds and Calc are the same, Chat and PDF differ by one level of 255 in under a hundred pixels.
+
+## The thread's first screen
+
+CPU in % of one core on a laptop with two slow cores (AMD E1-2500, Radeon HD 8240) at 1366x768,
+each row some seconds long. With the card: lite-thread, then lite-gl.
+
+| | drawn by the processor | with the graphics card |
+|---|---|---|
+| the hour, or a scene, at rest | 28, sway 8 | 8 + 4, sway 5 |
+| the things of the day, one of them moving | 35, sway 7 | 11 + 4, sway 5 |
+| from the hour to the things of the day, and a signal | 87, 47 pictures a second | 57 + 6, 50 pictures a second |
+
+- The dots are a list of 16 bytes each. The card draws eight thousand on the whole screen in 2 ms
+  there, 6 ms on an Intel HD 4400; the processor rests meanwhile (`ui/src/gpu.rs`, `gl/`).
+- The cards of the board are surfaces that the compositor moves and fades (`sprites`), so on
+  their way nothing of them is painted. Under both, the picture is painted again only when a word,
+  the light of the scene or a card changes.
+- The dots of a thing that stands still are kept as they were made. Things on the board move on
+  twenty times a second, also while a signal makes the thread move at the screen's pace.
+- `lite-gl` takes about 22 MB of its own while the first screen is there, and none after.
+- Without a card the same dots are painted by the processor, only in the bands that changed.

@@ -25,7 +25,8 @@ Removing it takes the session away and leaves everything else as it was.
   it. The hour stands on the line for a moment, made of dots, and is mirrored below; then the
   dots become what matters now, with a sentence under it: rain on its way, a train, a call,
   things to do, mail, a film left halfway. Each is a small scene made only of light. Only what
-  happens now moves; the rest is still.
+  happens now moves; the rest is still. The graphics card draws the dots where there is one
+  ([gl/README.md](../gl/README.md)); elsewhere the processor does, and they look the same.
   - The clumps of the line are the parts of the day and what is in them. Under the pointer a
     clump shows its scene and its name; a click makes it big, another opens it.
   - Write or speak and the assistant answers there: the line follows the voice, gathers while

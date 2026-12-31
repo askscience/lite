@@ -290,6 +290,12 @@ impl Sprite {
         self.changed = true;
     }
 
+    /// Right under another surface of the same parent (a [`crate::gpu::Layer`]'s).
+    pub fn under(&mut self, o: &WlSurface) {
+        self.sub.place_below(o);
+        self.changed = true;
+    }
+
     /// Right under the parent surface itself.
     pub fn below_parent(&mut self, stage: &Stage) {
         self.sub.place_below(&stage.parent);

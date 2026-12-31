@@ -68,6 +68,7 @@ use lite_thread_core::place::{offered, Place};
 use lite_thread_core::sources::Sources;
 use lite_thread_core::store::Subject;
 use lite_thread_core::{words, Moment, Open, When};
+use lite_ui::gpu;
 use lite_ui::app::{self, Anchor, App, Cx, Id, KeyboardInteractivity, Layer, LayerSpec, Pointer, WindowSpec, BTN_LEFT, BTN_RIGHT};
 use lite_ui::canvas::{fill_rrect, soft_shadow};
 use lite_ui::clipboard::Clipboard;
@@ -186,6 +187,11 @@ struct Home {
     aft_since: Option<Instant>,
     /// The first screen, what was read for it and when, and what the assistant shows on it.
     light: light::Light,
+    /// Its dots, where the graphics card draws them.
+    dots: Option<gpu::Layer>,
+    /// Where its cards are, if the compositor can move them.
+    lifts: Option<lite_ui::sprites::Stage>,
+    no_card: bool,
     raw: day::Raw,
     read_day: Option<Instant>,
     shown_light: Option<light::Answer>,
@@ -344,6 +350,9 @@ impl Home {
             aft: None,
             aft_since: None,
             light: light::Light::new(),
+            dots: None,
+            lifts: None,
+            no_card: false,
             raw: day::Raw::default(),
             read_day: None,
             shown_light: None,
@@ -409,8 +418,7 @@ impl Home {
         h.clip = Clipboard::connect();
         h.talks.connect();
         h.await_name();
-        bus::send(media::PLAYER, &format!("subscribe {NAME}"));
-        bus::send(media::PLAYER, "state");
+        signs::player();
         media::follow(h.playing.clone(), || {
             bus::send(NAME, "media");
         });
@@ -477,6 +485,50 @@ impl Home {
     }
 
     /// Makes the surfaces that the state asks for, and takes away the others.
+    /// The dots of the first screen, on their own surface where there is a card for them.
+    fn lay_dots(&mut self, cx: &mut Cx<Home>, id: Id) {
+        let qh = cx.qh.clone();
+        let Some(w) = cx.win(id).filter(|w| w.ui.shown() && !self.no_card) else { return };
+        if self.dots.is_none() {
+            self.dots = gpu::Layer::new(&w.ui.wl);
+        }
+        let Some(layer) = &mut self.dots else {
+            self.no_card = true;
+            return;
+        };
+        let ready = layer.ready(w.ui.device_size(), w.ui.size());
+        if ready && !w.ui.frame_pending() && (self.light.fresh || !self.light.is_split()) {
+            let mut list = gpu::List::new(w.ui.scale());
+            self.light.dots(&mut list);
+            let drawn = layer.draw(list);
+            // Both change with the same commit: the dots leave the picture when they are here.
+            if self.light.set_split(drawn != gpu::Drawn::Broken) {
+                w.ui.invalidate_all();
+            }
+            self.light.fresh = drawn == gpu::Drawn::Later;
+            let mut changed = drawn == gpu::Drawn::Shown;
+            if drawn != gpu::Drawn::Broken {
+                if self.lifts.is_none() {
+                    self.lifts = lite_ui::sprites::Stage::new(&w.ui.wl);
+                }
+                if let Some(s) = self.lifts.as_mut().filter(|s| s.moves()) {
+                    s.pump();
+                    changed |= self.light.lift(s, layer, w.ui.scale(), &mut self.text, self.stage.feeds.as_mut());
+                }
+            }
+            if changed && !w.ui.dirty() {
+                w.ui.commit_frame(&qh);
+            }
+        } else if !ready {
+            self.light.set_split(false);
+            self.light.drop_cards();
+        }
+        if layer.broken() {
+            self.light.drop_cards();
+            (self.dots, self.no_card) = (None, true);
+        }
+    }
+
     fn arrange(&mut self, cx: &mut Cx<Home>) {
         if phone::on() {
             if self.line.is_none() {
@@ -507,6 +559,8 @@ impl Home {
                 self.look_day();
             }
             Some(id) if !self.first() => {
+                self.light.drop_cards();
+                (self.dots, self.lifts) = (None, None);
                 cx.destroy(id);
                 self.light.win = None;
                 self.light.hide();
@@ -3379,6 +3433,7 @@ impl App for Home {
             for r in self.light.tick(dt, &mut self.text) {
                 cx.mark_area(id, r);
             }
+            self.lay_dots(cx, id);
             if let Some(a) = self.light.act.take() {
                 self.light_act(cx, a);
             }

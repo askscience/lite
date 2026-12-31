@@ -146,7 +146,11 @@ if [ -n "$crates" ]; then
         cargo build --release --locked --target "$TARGET" $crates $features)
 fi
 BIN="$TARGET_DIR/$TARGET/release"
-case " $PACKAGES " in *" lite-experimental "*) "$ROOT/scripts/static-build.sh" ${CPU:+-c "$CPU"} -o "$BIN" "$BOARDS_CXX" ;; esac
+case " $PACKAGES " in *" lite-experimental "*) "$ROOT/scripts/static-build.sh" ${CPU:+-c "$CPU"} -o "$BIN" "$BOARDS_CXX"
+    # What draws dots with the graphics card opens its driver, so it uses the system's C library: one for each (gl/README.md).
+    "$ROOT/scripts/static-build.sh" ${CPU:+-c "$CPU"} -d -o "$BIN/musl" lite-gl
+    (cd "$ROOT" && RUSTFLAGS="$flags" CARGO_TARGET_DIR="$TARGET_DIR" cargo build --release --locked --target "$ARCH-unknown-linux-gnu" -p lite-gl) ;;
+esac
 SHARED="$TARGET_DIR/shared"
 if [ -n "$shared" ] && [ -n "${LITE_SHARED_PREBUILT:-}" ]; then
     # What scripts/shared-build.sh made of these sources before (the check of the branch).
@@ -259,8 +263,11 @@ for p in $PACKAGES; do
                     [ -e "$f" ] && put 644 "$f" "$PREFIX/share/licenses/lite-experimental/${b#lite-}-${f##*/}"
                 done
             done
+            put 755 "$BIN/musl/lite-gl" "$PREFIX/lib/lite/lite-gl-musl"
+            put 755 "$TARGET_DIR/$ARCH-unknown-linux-gnu/release/lite-gl" "$PREFIX/lib/lite/lite-gl-gnu"
             for b in $BOARDS; do crate_licenses "$ROOT/apps/${b#lite-}/Cargo.toml" "LICENSES.${b#lite-}-crates.txt"; done
             crate_licenses "$ROOT/apps/chat/Cargo.toml"
+            crate_licenses "$ROOT/gl/Cargo.toml" LICENSES.gl-crates.txt
             crate_licenses "$ROOT/apps/settings/Cargo.toml" LICENSES.settings-crates.txt
             crate_licenses "$ROOT/voice/Cargo.toml" LICENSES.voice-crates.txt
             for f in "$ROOT"/voice/native/licenses/*.txt; do

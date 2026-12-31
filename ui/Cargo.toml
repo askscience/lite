@@ -16,6 +16,9 @@ wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 wayland-protocols-misc = { version = "0.3", features = ["client"] }
 rustix = { version = "0.38", features = ["event", "fs", "time"] }
 memmap2 = "0.9"
+libc = "0.2"
+# What it says to the program that draws dots with the graphics card (gpu.rs).
+lite-gl = { path = "../gl", version = "0.0.1" }
 serde_json = "1"
 ab_glyph = "0.2"
 resvg = "0.45"

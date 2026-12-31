@@ -46,6 +46,12 @@ impl<'a> Dots<'a> {
         Dots { data, w, h, rgb: [c.red().into(), c.green().into(), c.blue().into()] }
     }
 
+    /// The next dots have this color.
+    pub fn ink(&mut self, color: tiny_skia::Color) {
+        let c = color.to_color_u8();
+        self.rgb = [c.red().into(), c.green().into(), c.blue().into()];
+    }
+
     /// `a` out of 256 of the color on one pixel.
     #[inline]
     fn mix(px: &mut [u8], rgb: [u32; 3], a: u32) {

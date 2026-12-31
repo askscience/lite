@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "ui",
+    "gl",
     "core",
     "compat",
     "mcp",

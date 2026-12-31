@@ -1,5 +1,5 @@
 //! What the computer has to say on the first screen: the sound and light keys, headphones,
-//! a stick, and which light belongs to whom. A thread of its own waits for the devices; it
+//! a stick, what the player plays, and which light belongs to whom. A thread of its own waits for the devices; it
 //! sleeps until the kernel or the mixer has something.
 
 use std::io::Read;
@@ -163,17 +163,66 @@ fn uevents() -> Option<OwnedFd> {
     }
 }
 
+/// Where Lite's player writes its state at every change (docs/messages.md).
+const PLAYER_STATE: &str = "music-player.json";
+
+fn state_dir() -> std::path::PathBuf {
+    std::env::var_os("XDG_RUNTIME_DIR").map_or_else(std::env::temp_dir, Into::into).join("lite")
+}
+
+/// Tells the thread what Lite's player plays, if there is one.
+pub fn player() {
+    if bus::send(lite_sys::media::PLAYER, "ping") {
+        tell_player();
+    }
+}
+
+fn tell_player() {
+    if let Ok(s) = std::fs::read_to_string(state_dir().join(PLAYER_STATE)) {
+        bus::send(NAME, &format!("player {s}"));
+    }
+}
+
+/// The folder where the player writes. (Asking the player itself would need it to be there
+/// first, and to be asked again each time it starts.)
+fn written() -> Option<std::fs::File> {
+    let dir = std::ffi::CString::new(state_dir().into_os_string().into_encoded_bytes()).ok()?;
+    // SAFETY: plain calls; the descriptor is owned from here on.
+    unsafe {
+        let fd = libc::inotify_init1(libc::IN_CLOEXEC | libc::IN_NONBLOCK);
+        if fd < 0 {
+            return None;
+        }
+        let own = OwnedFd::from_raw_fd(fd);
+        (libc::inotify_add_watch(fd, dir.as_ptr(), libc::IN_CLOSE_WRITE | libc::IN_MOVED_TO) >= 0).then(|| own.into())
+    }
+}
+
+/// Whether one of the files that changed is this one.
+fn names(mut events: &[u8], name: &str) -> bool {
+    // Each: four numbers of four bytes, the last the length of the name after them.
+    while let Some(len) = events.get(12..16).map(|b| u32::from_ne_bytes([b[0], b[1], b[2], b[3]]) as usize) {
+        let Some(n) = events.get(16..16 + len) else { break };
+        if n.split(|b| *b == 0).next() == Some(name.as_bytes()) {
+            return true;
+        }
+        events = &events[16 + len..];
+    }
+    false
+}
+
 /// Follows the devices for as long as the program runs.
 pub fn follow() {
     let _ = std::thread::Builder::new().name("signs".into()).spawn(|| {
         crate::nice();
         let mut kernel = uevents().map(std::fs::File::from);
+        let mut files = written();
         let worn = || Mixer::open().status().current(Target::Sink).filter(|n| n.headphones).map(|n| n.label.clone());
         let mut on = worn();
         let mut watch = Mixer::open().watch();
         let mut buf = vec![0u8; 8192];
         loop {
-            let mut p: Vec<libc::pollfd> = [kernel.as_ref().map(|k| k.as_raw_fd()), watch.as_ref().map(|w| w.as_fd().as_raw_fd())].into_iter().map(|f| libc::pollfd { fd: f.unwrap_or(-1), events: libc::POLLIN, revents: 0 }).collect();
+            let mut p: Vec<libc::pollfd> = [kernel.as_ref().map(|k| k.as_raw_fd()), watch.as_ref().map(|w| w.as_fd().as_raw_fd()), files.as_ref().map(|f| f.as_raw_fd())].into_iter().map(|f| libc::pollfd { fd: f.unwrap_or(-1), events: libc::POLLIN, revents: 0 }).collect();
             // Without a sound server it looks for one now and then.
             // SAFETY: the array lives through the call.
             unsafe { libc::poll(p.as_mut_ptr(), p.len() as _, if watch.is_some() { -1 } else { 60_000 }) };
@@ -185,6 +234,13 @@ pub fn follow() {
                         bus::send(NAME, &format!("sign stick {s}"));
                     }
                 }
+            }
+            let mut plays = false;
+            while let Some(n) = files.as_mut().and_then(|f| f.read(&mut buf).ok()).filter(|n| *n > 0) {
+                plays |= names(&buf[..n], PLAYER_STATE);
+            }
+            if plays {
+                tell_player();
             }
             match watch.as_mut().map(|w| w.drain()) {
                 Some(Some(false)) => {}
@@ -216,6 +272,18 @@ pub fn follow() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_file_of_the_player_is_known_among_others() {
+        let e = |n: &str| {
+            let mut v = vec![0u8; 12];
+            v.extend(32u32.to_ne_bytes());
+            v.extend(n.bytes().chain(std::iter::repeat(0)).take(32));
+            v
+        };
+        let both = [e("voice.json"), e(PLAYER_STATE)].concat();
+        assert!(names(&both, PLAYER_STATE) && !names(&both[..48], PLAYER_STATE) && !names(&both[..60], PLAYER_STATE));
+    }
 
     #[test]
     fn a_stick_is_a_whole_disk_on_usb() {

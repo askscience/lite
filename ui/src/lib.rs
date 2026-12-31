@@ -122,6 +122,7 @@ pub mod formatbar;
 pub mod gate;
 pub mod geom;
 pub mod glyphs;
+pub mod gpu;
 pub mod grid;
 pub mod head;
 pub mod hitmap;

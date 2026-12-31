@@ -1,6 +1,18 @@
 {
   "releases": [
     {
+      "version": "0.1.2",
+      "date": "2026-12-31",
+      "changes": {
+        "en": [
+          "It carries the small program that draws the first screen with the graphics card."
+        ],
+        "it": [
+          "Porta con sé il piccolo programma che disegna la prima schermata con la scheda grafica."
+        ]
+      }
+    },
+    {
       "version": "0.1.1",
       "date": "2026-12-30",
       "changes": {
