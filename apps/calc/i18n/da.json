@@ -144,6 +144,7 @@
   "plugin.calc.widget.new": "Nyt regneark",
   "plugin.calc.widget.empty": "Ingen regneark endnu",
   "plugin.calc.widget.unavailable": "Ikke tilgængelig lige nu",
+  "lite.calc.size": "Skriftstørrelse",
   "lite.calc.only": "Vis kun",
   "lite.calc.whatIf": "Hvad nu hvis…",
   "lite.calc.against": "{change} mod {name}"

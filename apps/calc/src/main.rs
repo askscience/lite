@@ -764,6 +764,13 @@ fn g_rect(me: &Calc) -> R {
     me.lay_grid
 }
 
+impl Calc {
+    /// What the menu of the window has; on the board all the tools, which have no row there.
+    fn offers(&self) -> Vec<(Act, lite_ui::chrome::MenuEntry)> {
+        if self.face.is_some() { view::everything(self) } else { lite_ui::chrome::from_actions(&view::actions(self)) }
+    }
+}
+
 impl App for Calc {
     /// Tab goes to the next cell.
     fn own_key(&self, _id: Id, k: &Key) -> bool {
@@ -885,11 +892,11 @@ impl App for Calc {
     }
 
     fn window_menu(&self, _id: Id) -> Vec<lite_ui::chrome::MenuEntry> {
-        lite_ui::chrome::numbered(lite_ui::chrome::from_actions(&view::actions(self)))
+        lite_ui::chrome::numbered(self.offers())
     }
 
     fn window_menu_run(&mut self, cx: &mut Cx<Self>, _id: Id, n: u32) {
-        if let Some(a) = lite_ui::chrome::pick(lite_ui::chrome::from_actions(&view::actions(self)), n) {
+        if let Some(a) = lite_ui::chrome::pick(self.offers(), n) {
             input::act(self, cx, a);
         }
     }

@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use lite_photos_core::doubt::{self, Doubt};
 use lite_photos_core::edit::Recipe;
 use lite_photos_core::store;
-use lite_ui::app::{Cx, Pointer, BTN_LEFT};
+use lite_ui::app::{App as _, Cx, Pointer, BTN_LEFT};
 use lite_ui::field;
 use lite_ui::geom::inside;
 use lite_ui::loom::{Fog, Grow, Knot, Look, Loom, Mark, Out, Pen, Place, Skin, Tile, AMBER, BLUE, CORAL, GREEN, PINK, TEAL, VIOLET};
@@ -112,7 +112,7 @@ impl Face {
         std::env::var_os(ASKED).filter(|v| v == "1")?;
         let look = Look::load();
         look.dress(AMBER);
-        Some(Face { loom: Loom::new(look), text: Text::new(), kept: Vec::new(), at: 0, was: None, counts: [0; 5], last: Instant::now(), open: Open::default(), sure: HashSet::new(), just: Vec::new() })
+        Some(Face { loom: Loom::new(look).with_all(), text: Text::new(), kept: Vec::new(), at: 0, was: None, counts: [0; 5], last: Instant::now(), open: Open::default(), sure: HashSet::new(), just: Vec::new() })
     }
 }
 
@@ -376,7 +376,7 @@ impl Photos {
     /// A key on the board; false: the board has nothing to do with it.
     pub fn face_key(&mut self, cx: &mut Cx<Self>, k: Key) -> bool {
         let Some(f) = &self.face else { return false };
-        let (writing, grown) = (f.loom.writing(), f.loom.grown());
+        let (writing, grown) = (f.loom.takes(&k), f.loom.grown());
         if !writing {
             if self.viewer.is_some() {
                 if self.photo_key(cx, &k, grown.is_some()) {
@@ -406,6 +406,13 @@ impl Photos {
     fn face_out(&mut self, cx: &mut Cx<Self>, out: Out<Hit>, at: (f32, f32)) {
         match out {
             Out::Say(s) => ask_chat(&s),
+            Out::All => {
+                let v = self.window_menu(self.id);
+                if let Some(f) = &mut self.face {
+                    f.loom.everything(&v);
+                }
+            }
+            Out::Run(n) => self.window_menu_run(cx, self.id, n),
             Out::Other(0) => self.face_tools(cx, None),
             Out::Other(i) => {
                 if let Some(s) = sections(self).get(i - 1) {

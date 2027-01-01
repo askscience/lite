@@ -403,8 +403,33 @@ pub fn from_actions<K: Copy>(acts: &[Action<'_, K>]) -> Vec<(K, MenuEntry)> {
     acts.iter()
         .filter(|a| !a.label.is_empty())
         .map(|a| {
-            let icon = if a.glyph.is_empty() { a.icon.and_then(crate::icons::name_of).map(str::to_string) } else { Some(a.glyph.to_string()) };
+            let icon = if a.glyph.is_empty() { a.icon.and_then(icon_name).map(str::to_string) } else { Some(a.glyph.to_string()) };
             (a.id, MenuEntry { id: 0, label: a.label.to_string(), icon, on: a.active, disabled: a.disabled, ..MenuEntry::default() })
+        })
+        .collect()
+}
+
+/// The tools of a formatting row as entries of the menu `title`, in the row's order. Their
+/// names may end with the keys that do the same ("Bold (Ctrl+B)"); a list says what is
+/// chosen in it there.
+pub fn from_tools<K: Copy>(tools: &[crate::formatbar::Item<'_, K>], title: Title, name: impl Fn(&K) -> &'static str) -> Vec<(K, MenuEntry)> {
+    use crate::formatbar::Kind;
+    tools
+        .iter()
+        .map(|t| {
+            let full = name(&t.id);
+            let (label, keys) = match full.rsplit_once(['(', '（']) {
+                Some((a, b)) if b.contains('+') => (a.trim_end(), b.trim_end_matches([')', '）'])),
+                _ => (full, ""),
+            };
+            let (icon, more) = match &t.kind {
+                Kind::Tool(f) | Kind::Swatch(f, _) => (icon_name(*f), keys),
+                Kind::Select { value, .. } => (None, *value),
+            };
+            let mut spot = Spot::new(title.clone());
+            spot.keys = (!more.is_empty()).then(|| more.to_string());
+            debug_assert!(!label.is_empty(), "a tool without a name cannot be found");
+            (t.id, MenuEntry::action(0, label, icon).on(t.active).disabled(t.disabled).at(spot))
         })
         .collect()
 }
@@ -442,10 +467,9 @@ pub fn pick<K>(list: Vec<(K, MenuEntry)>, id: u32) -> Option<K> {
     list.into_iter().nth(id as usize).map(|(k, _)| k)
 }
 
-/// The catalog name of an icon function from [`crate::icons`] (`None` for an
-/// app's own drawing).
+/// The catalog name of what an icon function draws (`None`: no glyph of the catalog).
 pub fn icon_name(f: IconFn) -> Option<&'static str> {
-    crate::icons::name_of(f)
+    crate::icons::name_of(f).or_else(|| crate::icon::name_drawn(f).map(|n| icon_static(&n)))
 }
 
 /// The entries as the reply's JSON, cut to fit one message. A menu and submenu

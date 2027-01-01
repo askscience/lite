@@ -147,6 +147,7 @@
   "plugin.calc.widget.new": "Spreadsheet ġdid",
   "plugin.calc.widget.empty": "Għad m'hemmx spreadsheets",
   "plugin.calc.widget.unavailable": "Mhux disponibbli bħalissa",
+  "lite.calc.size": "Daqs tal-font",
   "lite.calc.only": "Uri biss",
   "lite.calc.whatIf": "U jekk…",
   "lite.calc.against": "{change} meta mqabbel ma’ {name}"

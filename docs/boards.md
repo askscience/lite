@@ -52,6 +52,13 @@ Capture) unless `loom.holding()`. Dialogs, menus and the file chooser stay over 
   can be undone for five seconds.
 - What the program computes shows by itself. What needs the assistant starts with a touch and is
   never sent before.
+- Nothing is out of reach: `Loom::new(look).with_all()` puts three dots after the name of the
+  document, and they and F10 give `Out::All`. The application answers with
+  `loom.everything(&self.window_menu(id))`, and `Out::Run(n)` goes to `window_menu_run`. So the
+  list must be complete: `chrome::from_actions` for the commands, `chrome::from_tools` for a
+  formatting row (every tool needs a name). Letters look for a tool; what is none goes to the
+  assistant. While the sheet is open the pointer and the keys are the board's: ask
+  `loom.takes(&key)` before the application's own keys.
 - No bars, no close buttons: Esc puts a tool away, then goes back to the day.
 - Every change of the document is a point: the application's own history, named with the words
   it has. Undo is a point back, not a new one.

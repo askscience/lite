@@ -145,6 +145,7 @@
   "plugin.calc.widget.new": "Nouveau tableur",
   "plugin.calc.widget.empty": "Aucun tableur pour l'instant",
   "plugin.calc.widget.unavailable": "Indisponible pour le moment",
+  "lite.calc.size": "Taille de police",
   "lite.calc.only": "Voir seulement",
   "lite.calc.whatIf": "Et si…",
   "lite.calc.against": "{change} par rapport à {name}"

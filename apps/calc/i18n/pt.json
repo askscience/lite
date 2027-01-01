@@ -145,6 +145,7 @@
   "plugin.calc.widget.new": "Nova planilha",
   "plugin.calc.widget.empty": "Nenhuma planilha ainda",
   "plugin.calc.widget.unavailable": "Indisponível de momento",
+  "lite.calc.size": "Tamanho do tipo de letra",
   "lite.calc.only": "Mostrar só",
   "lite.calc.whatIf": "E se…",
   "lite.calc.against": "{change} em relação a {name}"

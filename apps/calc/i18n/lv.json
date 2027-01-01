@@ -145,6 +145,7 @@
   "plugin.calc.widget.new": "Jauna izklājlapa",
   "plugin.calc.widget.empty": "Vēl nav izklājlapu",
   "plugin.calc.widget.unavailable": "Pašlaik nav pieejams",
+  "lite.calc.size": "Fonta lielums",
   "lite.calc.only": "Rādīt tikai",
   "lite.calc.whatIf": "Un ja…",
   "lite.calc.against": "{change} pret: {name}"

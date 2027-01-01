@@ -146,6 +146,7 @@
   "plugin.calc.widget.new": "Nauja skaičiuoklė",
   "plugin.calc.widget.empty": "Dar nėra skaičiuoklių",
   "plugin.calc.widget.unavailable": "Šiuo metu nepasiekiama",
+  "lite.calc.size": "Šrifto dydis",
   "lite.calc.only": "Rodyti tik",
   "lite.calc.whatIf": "O jeigu…",
   "lite.calc.against": "{change}, palyginti su: {name}"

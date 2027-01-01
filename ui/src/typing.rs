@@ -51,9 +51,9 @@ const US: [(u32, char, char); 47] = [
 ];
 
 /// Keys with a name: evdev code, keysym.
-const NAMED: [(u32, &str); 19] = [
+const NAMED: [(u32, &str); 21] = [
     (code::ESC, "Escape"), (code::BACKSPACE, "BackSpace"), (code::TAB, "Tab"), (code::ENTER, "Return"),
-    (57, "space"), (42, "Shift_L"), (29, "Control_L"), (56, "Alt_L"), (code::DELETE, "Delete"),
+    (57, "space"), (42, "Shift_L"), (29, "Control_L"), (56, "Alt_L"), (code::DELETE, "Delete"), (code::F5, "F5"), (code::F10, "F10"),
     (code::UP, "Up"), (code::DOWN, "Down"), (code::LEFT, "Left"), (code::RIGHT, "Right"),
     (code::HOME, "Home"), (code::END, "End"), (code::PAGE_UP, "Prior"), (code::PAGE_DOWN, "Next"), (code::F6, "F6"), (code::MENU, "Menu"),
 ];

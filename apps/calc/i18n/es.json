@@ -145,6 +145,7 @@
   "plugin.calc.widget.new": "Nueva hoja de cálculo",
   "plugin.calc.widget.empty": "Aún no hay hojas de cálculo",
   "plugin.calc.widget.unavailable": "No disponible ahora",
+  "lite.calc.size": "Tamaño de fuente",
   "lite.calc.only": "Mostrar solo",
   "lite.calc.whatIf": "¿Y si…?",
   "lite.calc.against": "{change} respecto a {name}"

@@ -144,6 +144,7 @@
   "plugin.calc.widget.new": "Új táblázat",
   "plugin.calc.widget.empty": "Még nincsenek táblázatok",
   "plugin.calc.widget.unavailable": "Most nem érhető el",
+  "lite.calc.size": "Betűméret",
   "lite.calc.only": "Csak ezek",
   "lite.calc.whatIf": "Mi lenne, ha…",
   "lite.calc.against": "{change} ehhez képest: {name}"

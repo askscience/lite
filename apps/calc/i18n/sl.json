@@ -146,6 +146,7 @@
   "plugin.calc.widget.new": "Nova preglednica",
   "plugin.calc.widget.empty": "Ni še preglednic",
   "plugin.calc.widget.unavailable": "Trenutno ni na voljo",
+  "lite.calc.size": "Velikost pisave",
   "lite.calc.only": "Pokaži samo",
   "lite.calc.whatIf": "Kaj pa, če…",
   "lite.calc.against": "{change} glede na: {name}"

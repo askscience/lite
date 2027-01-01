@@ -7,7 +7,7 @@
 
 use lite_capture_core::session::{SourceKind, State};
 use lite_capture_core::Rect;
-use lite_ui::app::{Cx, Pointer};
+use lite_ui::app::{App as _, Cx, Pointer, BTN_RIGHT};
 use lite_ui::canvas::{fill_circle, shade_down};
 use lite_ui::i18n::{self, t, tn};
 use lite_ui::imageview::{self, Quality};
@@ -59,6 +59,8 @@ pub struct Face {
     fine: Option<Rect>,
     /// Where the button went down on the timeline.
     down: (f32, f32),
+    /// The first recording that shows on the shelf, where not all have room.
+    from: usize,
 }
 
 impl Face {
@@ -66,7 +68,7 @@ impl Face {
         std::env::var_os(ASKED).filter(|v| v == "1")?;
         let look = Look::load();
         look.dress(BLUE);
-        Some(Face { loom: Loom::new(look), page: Side::Text, live: Default::default(), caption: String::new(), film: None, text: Text::new(), kept: Vec::new(), at: 0, heard: Default::default(), last: std::time::Instant::now(), of: (0, 0), fine: None, down: (0.0, 0.0) })
+        Some(Face { loom: Loom::new(look).with_all(), page: Side::Text, live: Default::default(), caption: String::new(), film: None, text: Text::new(), kept: Vec::new(), at: 0, heard: Default::default(), last: std::time::Instant::now(), of: (0, 0), fine: None, down: (0.0, 0.0), from: 0 })
     }
 
     /// The peaks of the two inputs, for the bars and the thread.
@@ -172,6 +174,25 @@ impl Capturer {
             return false;
         }
         let was = f.loom.grown();
+        let on_shelf = was == Some("shelf") && f.loom.area("shelf").is_some_and(|r| lite_ui::inside(r, at.0, at.1));
+        match (*ev, f.loom.under(at.0, at.1)) {
+            (Pointer::Scroll { dy }, _) if on_shelf && !f.loom.covers(at.0, at.1) => {
+                let to = if dy > 0.0 { f.from + 1 } else { f.from.saturating_sub(1) }.min(self.recs.len().saturating_sub(1));
+                if to != f.from {
+                    f.from = to;
+                    if let (Some(id), Some(r)) = (self.win, f.loom.area("shelf")) {
+                        cx.mark_area(id, r);
+                    }
+                }
+                return true;
+            }
+            // What can be done with a recording or a film.
+            (Pointer::Release { button: BTN_RIGHT, x, y }, Some(h @ (Hit::Row(_) | Hit::Film(_)))) => {
+                self.shelf_menu(cx, h, x, y);
+                return true;
+            }
+            _ => {}
+        }
         let out = f.loom.pointer(ev);
         if was != f.loom.grown() {
             self.read_inputs();
@@ -196,7 +217,7 @@ impl Capturer {
         if self.over_face() {
             return false;
         }
-        if self.cutting() && !self.face.as_ref().is_some_and(|f| f.loom.writing()) {
+        if self.cutting() && !self.face.as_ref().is_some_and(|f| f.loom.takes(k)) {
             use lite_ui::keys::code;
             let e = self.editor.as_ref();
             if e.is_some_and(|e| e.writing() || e.dragging()) {
@@ -303,6 +324,19 @@ impl Capturer {
                 }
                 return;
             }
+            Out::All | Out::Run(_) => {
+                let Some(id) = self.win else { return };
+                match out {
+                    Out::Run(n) => self.window_menu_run(cx, id, n),
+                    _ => {
+                        let v = self.window_menu(id);
+                        if let Some(f) = &mut self.face {
+                            f.loom.everything(&v);
+                        }
+                    }
+                }
+                return;
+            }
             Out::Other(0) => return self.tools(None, if self.cutting() { &["title", "out"] } else { &["shelf"] }),
             Out::Other(i) => return self.press(cx, Hit::Row(i as u16 - 1), 0.0, 0.0),
             _ => {}
@@ -326,7 +360,7 @@ impl Capturer {
             Out::Drag(..) => {}
             Out::Go(i) => self.face_go(cx, i),
             Out::Say(s) => crate::edit::ask_chat(&s),
-            Out::Other(_) => {}
+            Out::Other(_) | Out::All | Out::Run(_) => {}
         }
     }
 
@@ -424,12 +458,12 @@ impl Capturer {
         let fogs = self.rest(&f);
         let fog = !fogs.is_empty();
         f.loom.fogs(fogs);
-        let (heard, text, page, live) = (&f.heard, &mut f.text, f.page, f.live);
-        f.loom.paint(cv, text, &title, &say, |id, p| if cutting { self.draw_cut(id, p, page, &live) } else { self.draw_widget(id, p, heard, fog) });
+        let (heard, text, page, live, from) = (&f.heard, &mut f.text, f.page, f.live, f.from);
+        f.loom.paint(cv, text, &title, &say, |id, p| if cutting { self.draw_cut(id, p, page, &live) } else { self.draw_widget(id, p, heard, fog, from) });
         self.face = Some(f);
     }
 
-    fn draw_widget(&self, id: &str, p: &mut Pen<Hit>, heard: &[Vec<f32>; 2], fog: bool) {
+    fn draw_widget(&self, id: &str, p: &mut Pen<Hit>, heard: &[Vec<f32>; 2], fog: bool, from: usize) {
         match id {
             "view" => self.draw_view(p, fog),
             "rec" => self.draw_rec(p),
@@ -437,7 +471,7 @@ impl Capturer {
             "cam" => self.draw_cam(p),
             "live" => self.draw_live(p),
             "sound" => self.draw_sound(p, heard),
-            _ => self.draw_shelf(p),
+            _ => self.draw_shelf(p, from),
         }
     }
 
@@ -638,7 +672,7 @@ impl Capturer {
         }
     }
 
-    fn draw_shelf(&self, p: &mut Pen<Hit>) {
+    fn draw_shelf(&self, p: &mut Pen<Hit>, from: usize) {
         let many = self.recs.len() + self.films.len();
         p.title(t("plugin.capture.view.library"), &if many > 0 { many.to_string() } else { String::new() });
         if many == 0 {
@@ -662,7 +696,8 @@ impl Capturer {
             return;
         }
         let low = if self.films.is_empty() { 44.0 } else { (p.h * 0.45).min(self.films.len() as f32 * 32.0 + 80.0) };
-        for (i, r) in self.recs.iter().enumerate().take(room(p, low)) {
+        let from = from.min(self.recs.len().saturating_sub(room(p, low)));
+        for (i, r) in self.recs.iter().enumerate().skip(from).take(room(p, low)) {
             row(p, &title_of(r), &crate::when(r.modified), Hit::Row(i as u16));
         }
         if !self.films.is_empty() {

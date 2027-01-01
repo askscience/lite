@@ -1,6 +1,22 @@
 {
   "releases": [
     {
+      "version": "0.1.4",
+      "date": "2027-01-01",
+      "changes": {
+        "en": [
+          "All the tools of Capture, Word, Calc, Impress, Photos, Mail and Studio are one touch away: the three dots beside the name of the document, or F10, show the whole list. Write to find one.",
+          "Capture: the library opens on the board and scrolls, and the right button, or a long touch, edits or deletes a recording.",
+          "Word: a question in the fog leaves no trace when the text above it grows."
+        ],
+        "it": [
+          "Tutti gli strumenti di Cattura, Word, Calc, Impress, Foto, Posta e Studio sono a un tocco: i tre puntini accanto al nome del documento, oppure F10, mostrano l'elenco intero. Scrivi per trovarne uno.",
+          "Cattura: la libreria si apre sulla tavola e scorre, e il tasto destro, o un tocco lungo, modifica o elimina una registrazione.",
+          "Word: una domanda nella nebbia non lascia più tracce quando il testo sopra cresce."
+        ]
+      }
+    },
+    {
       "version": "0.1.3",
       "date": "2026-12-31",
       "changes": {

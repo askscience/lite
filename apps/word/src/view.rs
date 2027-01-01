@@ -4,6 +4,7 @@
 
 use lite_ui::button::{icon_button, tool_button, Button, ButtonKind};
 use lite_ui::canvas::{clipped, fill_rect, fill_rrect, Canvas};
+use lite_ui::chrome::{self, MenuEntry, Spot, Title};
 use lite_ui::color::fade;
 use lite_ui::compact::Action;
 use lite_ui::formatbar::Item;
@@ -158,6 +159,66 @@ pub fn tools<'a>(l: &'a Look, me: &Word) -> Vec<Item<'a, Act>> {
         Item::tool(Act::Comment, icons::comment).disabled(!sel),
         Item::tool(Act::Clear, icons::clear),
     ]);
+    v
+}
+
+/// What a tool is called, with the keys that do the same.
+fn name_of(a: &Act) -> &'static str {
+    i18n::t(match a {
+        Act::Style => "plugin.word.toolbar.style",
+        Act::Font => "plugin.word.toolbar.font",
+        Act::Size => "plugin.word.toolbar.size",
+        Act::Bold => "plugin.word.toolbar.bold",
+        Act::Italic => "plugin.word.toolbar.italic",
+        Act::Underline => "plugin.word.toolbar.underline",
+        Act::Strike => "plugin.word.toolbar.strike",
+        Act::Ink => "plugin.word.toolbar.color",
+        Act::Highlight => "plugin.word.toolbar.highlight",
+        Act::Left => "plugin.word.toolbar.alignLeft",
+        Act::Center => "plugin.word.toolbar.alignCenter",
+        Act::Right => "plugin.word.toolbar.alignRight",
+        Act::Justify => "plugin.word.toolbar.justify",
+        Act::Bullets => "plugin.word.toolbar.bulletList",
+        Act::Numbers => "plugin.word.toolbar.numberedList",
+        Act::Outdent => "plugin.word.toolbar.outdent",
+        Act::Indent => "plugin.word.toolbar.indent",
+        Act::RowAdd => "plugin.word.table.addRow",
+        Act::RowDel => "plugin.word.table.deleteRow",
+        Act::ColAdd => "plugin.word.table.addColumn",
+        Act::ColDel => "plugin.word.table.deleteColumn",
+        Act::Link => "plugin.word.toolbar.link",
+        Act::Image => "plugin.word.toolbar.image",
+        Act::Table => "lite.word.table",
+        Act::Break => "plugin.word.toolbar.pageBreak",
+        Act::Footnote => "plugin.word.toolbar.footnote",
+        Act::Comment => "plugin.word.toolbar.comment",
+        Act::Clear => "plugin.word.toolbar.clear",
+        _ => return "",
+    })
+}
+
+/// All that can be done here, for the board: its widgets show a part of it.
+pub fn everything(me: &Word) -> Vec<(Act, MenuEntry)> {
+    let mut v = chrome::arrange(chrome::from_actions(&actions(me)), |a| match a {
+        Act::Undo => Spot::new(Title::Edit).keys("Ctrl+Z"),
+        Act::Redo => Spot::new(Title::Edit).keys("Ctrl+Y"),
+        Act::Find => Spot::new(Title::Edit).keys("Ctrl+F"),
+        Act::Save => Spot::new(Title::File).keys("Ctrl+S"),
+        Act::Preview | Act::Outline | Act::Comments | Act::Design => Spot::new(Title::View),
+        Act::Ai => Spot::new(Title::Tools),
+        _ => Spot::new(Title::File),
+    });
+    if !me.sh.home {
+        let mut tools = tools(&me.look, me);
+        if me.look.table {
+            tools.extend([Item::tool(Act::ColAdd, icons::plus), Item::tool(Act::ColDel, icons::row_del)]);
+        }
+        let (put, form): (Vec<_>, Vec<_>) = tools.into_iter().partition(|i| {
+            matches!(i.id, Act::RowAdd | Act::RowDel | Act::ColAdd | Act::ColDel | Act::Link | Act::Image | Act::Table | Act::Break | Act::Footnote | Act::Comment)
+        });
+        v.extend(chrome::from_tools(&put, Title::Insert, name_of));
+        v.extend(chrome::from_tools(&form, Title::Format, name_of));
+    }
     v
 }
 

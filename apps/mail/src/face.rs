@@ -13,7 +13,7 @@ use std::time::Instant;
 use lite_mail_core::cache::{self, Filter};
 use lite_mail_core::compose::Mode;
 use lite_mail_core::{drafts, markup};
-use lite_ui::app::{Cx, Pointer, BTN_LEFT, BTN_RIGHT};
+use lite_ui::app::{App as _, Cx, Pointer, BTN_LEFT, BTN_RIGHT};
 use lite_ui::canvas::fill_rrect;
 use lite_ui::feedback;
 use lite_ui::keys::code;
@@ -182,7 +182,7 @@ impl Face {
         std::env::var_os(ASKED).filter(|v| v == "1")?;
         let look = Look::load();
         look.dress(BLUE);
-        Some(Face { loom: Loom::new(look), text: Text::new(), last: Instant::now(), trail: Trail::default(), touched: (0.0, 0.0), sender: Default::default(), shown: Vec::new(), down: None, others: Vec::new() })
+        Some(Face { loom: Loom::new(look).with_all(), text: Text::new(), last: Instant::now(), trail: Trail::default(), touched: (0.0, 0.0), sender: Default::default(), shown: Vec::new(), down: None, others: Vec::new() })
     }
 
     /// The scale of a widget's inside.
@@ -606,7 +606,7 @@ pub fn key(me: &mut Mail, cx: &mut Cx<Mail>, k: &Key) -> bool {
     let Some(f) = &mut me.face else { return false };
     let along = matches!(k.code, code::LEFT | code::RIGHT);
     let grown = f.loom.grown();
-    let mine = if f.loom.writing() {
+    let mine = if f.loom.takes(k) {
         true
     } else if me.setup.is_some() || offers || me.focus == Focus::Search {
         false
@@ -652,6 +652,13 @@ fn done(me: &mut Mail, cx: &mut Cx<Mail>, out: Out<Touch>) {
         Out::Go(i) => travel(me, cx, i),
         Out::Say(s) => ask_chat(&s),
         // The name of this one: all the folders, and what the list shows.
+        Out::All => {
+            let v = me.window_menu(me.id);
+            if let Some(f) = &mut me.face {
+                f.loom.everything(&v);
+            }
+        }
+        Out::Run(n) => me.window_menu_run(cx, me.id, n),
         Out::Other(0) => {
             if let Some(f) = &mut me.face {
                 if me.open.is_none() && me.compose.is_none() {

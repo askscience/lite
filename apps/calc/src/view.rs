@@ -7,6 +7,7 @@ use lite_calc_core::engine::{col_name, parse_ref, ref_name, Pos, Value};
 use lite_calc_core::workbook::{border_parts, Borders, STACKED};
 use lite_ui::button::{tool_button, IconButton};
 use lite_ui::canvas::{clipped, fill_circle, fill_rect, fill_rrect, turned, Canvas};
+use lite_ui::chrome::{self, MenuEntry, Spot, Title};
 use lite_ui::color::{fade, on_dark};
 use lite_ui::compact::Action;
 use lite_ui::formatbar::Item;
@@ -105,6 +106,45 @@ pub fn tools(me: &Calc) -> Vec<Item<'static, Act>> {
         Item::tool(Act::Freeze, icons::freeze).active(me.d.sheet().freeze != Default::default()),
         Item::tool(Act::Chart, icons::chart),
     ]
+}
+
+/// What a tool is called, with the keys that do the same.
+fn name_of(a: &Act) -> &'static str {
+    i18n::t(match a {
+        Act::Bold => "plugin.calc.format.bold",
+        Act::Italic => "plugin.calc.format.italic",
+        Act::Underline => "plugin.calc.format.underline",
+        Act::Strike => "plugin.calc.format.strike",
+        Act::Size => "lite.calc.size",
+        Act::Ink => "plugin.calc.format.color",
+        Act::Fill => "plugin.calc.format.fill",
+        Act::Left => "plugin.calc.format.alignLeft",
+        Act::Center => "plugin.calc.format.alignCenter",
+        Act::Right => "plugin.calc.format.alignRight",
+        Act::Wrap => "plugin.calc.format.wrap",
+        Act::Borders => "plugin.calc.format.borders",
+        Act::Number => "plugin.calc.format.number",
+        Act::Clear => "plugin.calc.format.clear",
+        Act::Sort => "plugin.calc.sort.button",
+        Act::Filter => "plugin.calc.filter.button",
+        Act::Freeze => "plugin.calc.freeze.button",
+        Act::Chart => "plugin.calc.chart.add",
+        _ => return "",
+    })
+}
+
+/// All that can be done here, for the board: its widgets show a part of it.
+pub fn everything(me: &Calc) -> Vec<(Act, MenuEntry)> {
+    let mut v = chrome::arrange(chrome::from_actions(&actions(me)), |a| match a {
+        Act::Undo => Spot::new(Title::Edit).keys("Ctrl+Z"),
+        Act::Redo => Spot::new(Title::Edit).keys("Ctrl+Y"),
+        Act::Save => Spot::new(Title::File).keys("Ctrl+S"),
+        _ => Spot::new(Title::File),
+    });
+    if !me.sh.home {
+        v.extend(chrome::from_tools(&tools(me), Title::Format, name_of));
+    }
+    v
 }
 
 pub fn status(me: &Calc) -> (String, String) {

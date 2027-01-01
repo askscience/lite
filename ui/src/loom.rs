@@ -255,6 +255,10 @@ pub enum Out<H> {
     Say(String),
     /// The name of the document was touched, or another one beside it (from 1).
     Other(usize),
+    /// All the tools are wanted: [`Loom::everything`] shows them.
+    All,
+    /// The entry with this number of what [`Loom::everything`] got.
+    Run(u32),
 }
 
 /// The colours of one widget.
@@ -614,6 +618,9 @@ enum Held<H> {
     /// Beside everything.
     Off,
     Other(usize),
+    /// The dots beside the name; the sheet of all the tools.
+    Dots,
+    Sheet,
 }
 
 /// Hours, minutes and seconds here.
@@ -745,6 +752,8 @@ pub struct Loom<H> {
     pub paper: bool,
     /// Nothing moves by itself.
     pub still: bool,
+    /// The application gives all its tools when asked ([`Out::All`]).
+    has_all: bool,
     /// What sounds, for the dots.
     pub sound: Sound,
     w: f32,
@@ -773,9 +782,14 @@ pub struct Loom<H> {
     rise: f32,
     up: bool,
     clouds: Vec<Cloud<H>>,
+    /// What waits has moved or gone: its question, that stood outside it, is painted away.
+    moved: bool,
     /// The document and the others, over the thread when it has risen.
     others: Vec<String>,
     named: Vec<R>,
+    /// The mark of all the tools beside the names, and their sheet while it is open.
+    dots: R,
+    all: Option<crate::all::All>,
     /// The minute the thread shows, and how many decisions could still be taken back.
     shown: (i32, usize),
 }
@@ -783,7 +797,14 @@ pub struct Loom<H> {
 impl<H: Clone + PartialEq> Loom<H> {
     pub fn new(look: Look) -> Loom<H> {
         crate::chrome::load_strings();
-        Loom { look, paper: false, still: false, sound: Sound::default(), w: 0.0, h: 0.0, k: 1.0, tall: false, cards: Vec::new(), grown: None, since: None, knots: Vec::new(), cur: 0, pos: 0.0, waves: 2.0, held: None, pointer: (-1.0, -1.0), wheel: 0.0, typed: String::new(), dirty: Vec::new(), looked: Instant::now(), quiet: 0, beside: None, rise: 0.0, up: false, clouds: Vec::new(), others: Vec::new(), named: Vec::new(), shown: (-1, 0) }
+        Loom { look, paper: false, still: false, has_all: false, dots: R::default(), all: None, moved: false, sound: Sound::default(), w: 0.0, h: 0.0, k: 1.0, tall: false, cards: Vec::new(), grown: None, since: None, knots: Vec::new(), cur: 0, pos: 0.0, waves: 2.0, held: None, pointer: (-1.0, -1.0), wheel: 0.0, typed: String::new(), dirty: Vec::new(), looked: Instant::now(), quiet: 0, beside: None, rise: 0.0, up: false, clouds: Vec::new(), others: Vec::new(), named: Vec::new(), shown: (-1, 0) }
+    }
+
+    /// With the mark of all the tools beside its name: the application answers
+    /// [`Out::All`] and [`Out::Run`].
+    pub fn with_all(mut self) -> Loom<H> {
+        self.has_all = true;
+        self
     }
 
     /// The widgets there are now. Those that stay go to their new place.
@@ -811,6 +832,7 @@ impl<H: Clone + PartialEq> Loom<H> {
             self.tall = w < h * 0.9;
             self.k = if self.tall { (w / 600.0).min(h / 1100.0) } else { (w / 1140.0).min(h / 790.0) }.clamp(0.5, 1.8);
             self.lay(false);
+            self.place_all();
         }
     }
 
@@ -1009,9 +1031,50 @@ impl<H: Clone + PartialEq> Loom<H> {
         self.named.first().copied().unwrap_or((self.w / 2.0, self.h - RISEN * self.k, 1.0, 1.0))
     }
 
-    /// The thread has risen over the foot of the window: the pointer is the board's there.
+    /// The thread has risen over the foot of the window, or all the tools lie over it: the
+    /// pointer is the board's there.
     pub fn over_thread(&self, y: f32) -> bool {
-        y > self.h - self.strip()
+        self.all.is_some() || y > self.h - self.strip()
+    }
+
+    /// All that can be done, as the application tells it the top bar
+    /// ([`crate::App::window_menu`]): over the board until one is chosen ([`Out::Run`]).
+    pub fn everything(&mut self, entries: &[crate::chrome::MenuEntry]) {
+        self.all = (!entries.is_empty()).then(|| crate::all::All::new(entries));
+        self.up = false;
+        self.place_all();
+        self.dirty.push((0.0, 0.0, self.w, self.h));
+    }
+
+    fn place_all(&mut self) {
+        let (room, unit) = (self.room(), self.small().max(0.74) * if self.tall { 1.25 } else { 1.12 });
+        if let Some(a) = &mut self.all {
+            a.place(room, unit);
+        }
+    }
+
+    fn did(&mut self, d: crate::all::Did) -> Option<Out<H>> {
+        use crate::all::Did;
+        if d != Did::Nothing {
+            self.all = None;
+            self.dirty.push((0.0, 0.0, self.w, self.h));
+        }
+        match d {
+            Did::Nothing | Did::Close => None,
+            Did::Run(i) => Some(Out::Run(i)),
+            Did::Say(s) => Some(Out::Say(s)),
+        }
+    }
+
+    /// The sheet of all the tools is open.
+    pub fn shows_all(&self) -> bool {
+        self.all.is_some()
+    }
+
+    /// This key is the board's before anyone's: words are being written, or it is the one
+    /// for all the tools.
+    pub fn takes(&self, k: &crate::Key) -> bool {
+        self.writing() || (self.has_all && k.code == crate::keys::code::F10 && !k.shift && !k.ctrl && !k.alt)
     }
 
     fn strip(&self) -> f32 {
@@ -1028,6 +1091,7 @@ impl<H: Clone + PartialEq> Loom<H> {
     /// What waits for a decision now. One that is not named any more is forgotten.
     pub fn fogs(&mut self, v: Vec<Fog<H>>) {
         let mut old = std::mem::take(&mut self.clouds);
+        self.moved |= old.iter().any(|c| c.card.2 > 0.0 && !v.iter().any(|f| f.id == c.fog.id && f.at == c.fog.at));
         self.clouds = v
             .into_iter()
             .map(|fog| match old.iter().position(|c| c.fog.id == fog.id) {
@@ -1095,7 +1159,7 @@ impl<H: Clone + PartialEq> Loom<H> {
 
     /// It moves by itself: frames follow the display.
     pub fn moving(&self) -> bool {
-        self.since.is_some() || self.sound.moving() || (self.rise - f32::from(self.up)).abs() > 0.004 || self.clouds.iter().any(|c| (c.x - self.goal(c)).abs() > 0.01) || (self.pos - self.cur as f32).abs() > 0.001 || matches!(self.held, Some(Held::Along { .. }))
+        self.moved || self.since.is_some() || self.sound.moving() || (self.rise - f32::from(self.up)).abs() > 0.004 || self.clouds.iter().any(|c| (c.x - self.goal(c)).abs() > 0.01) || (self.pos - self.cur as f32).abs() > 0.001 || matches!(self.held, Some(Held::Along { .. }))
     }
 
     /// The widgets are on their way.
@@ -1109,7 +1173,7 @@ impl<H: Clone + PartialEq> Loom<H> {
         let open = self.clouds.iter().filter(|c| c.done.is_some_and(|d| d.0.elapsed().as_secs_f32() <= BACK)).count();
         let now = (clock().1, open);
         let turned = now != self.shown && self.shown.0 >= 0;
-        if grows || (turned && open < self.shown.1) {
+        if std::mem::take(&mut self.moved) || grows || (turned && open < self.shown.1) {
             self.dirty.push((0.0, 0.0, self.w, self.h));
         } else if was || turned {
             self.dirty.push(self.thread_area());
@@ -1153,7 +1217,7 @@ impl<H: Clone + PartialEq> Loom<H> {
 
     /// The action at a place of the window: for the wheel and the right button.
     pub fn under(&self, x: f32, y: f32) -> Option<H> {
-        self.found(x, y).map(|f| f.0)
+        self.found(x, y).filter(|_| self.all.is_none()).map(|f| f.0)
     }
 
     /// Where a widget stands, when it shows.
@@ -1227,6 +1291,9 @@ impl<H: Clone + PartialEq> Loom<H> {
     /// Where the pointer is, also when what it does belongs to the application: the thread
     /// rises and the fog opens where it comes.
     pub fn see(&mut self, ev: &Pointer) {
+        if self.all.is_some() {
+            return;
+        }
         let was = self.clouds.iter().map(|c| self.goal(c)).collect::<Vec<_>>();
         let up = self.up;
         match *ev {
@@ -1251,6 +1318,18 @@ impl<H: Clone + PartialEq> Loom<H> {
 
     /// What the pointer or a finger did; the caller paints [`Loom::dirty`] again.
     pub fn pointer(&mut self, ev: &Pointer) -> Option<Out<H>> {
+        if let Some(a) = &mut self.all {
+            let (d, other) = a.pointer(ev);
+            if other {
+                self.dirty.push(a.area());
+            }
+            match ev {
+                Pointer::Press { .. } => self.held = Some(Held::Sheet),
+                Pointer::Release { .. } => self.held = None,
+                _ => {}
+            }
+            return self.did(d);
+        }
         let (grown, asleep) = (self.grown, !self.up);
         if !matches!(ev, Pointer::Press { .. }) {
             self.see(ev);
@@ -1313,6 +1392,10 @@ impl<H: Clone + PartialEq> Loom<H> {
                     // A finger has no way to come near first.
                     let asleep = !self.up;
                     self.up = true;
+                    if self.rise > 0.5 && inside(self.dots, x, y) {
+                        self.held = Some(Held::Dots);
+                        return None;
+                    }
                     let name = self.named.iter().position(|r| inside(*r, x, y)).filter(|_| self.rise > 0.5);
                     self.held = Some(match name {
                         Some(i) => Held::Other(i),
@@ -1353,6 +1436,8 @@ impl<H: Clone + PartialEq> Loom<H> {
                     self.grow(None);
                     None
                 }
+                Held::Dots => inside(self.dots, x, y).then_some(Out::All),
+                Held::Sheet => None,
                 Held::Other(i) => self.named.get(i).is_some_and(|r| inside(*r, x, y)).then_some(Out::Other(i)),
             },
             Pointer::Scroll { dy } if self.over_thread(self.pointer.1) => {
@@ -1380,13 +1465,22 @@ impl<H: Clone + PartialEq> Loom<H> {
 
     /// Words are being written: every key is theirs.
     pub fn writing(&self) -> bool {
-        !self.typed.is_empty()
+        self.all.is_some() || !self.typed.is_empty()
     }
 
     /// A key for the board: Esc puts back what has grown, the arrows go along the
     /// thread, letters are words for the assistant. `Err`: it is not for the board. An
     /// application with keys of its own takes them first, unless it is [`Loom::writing`].
     pub fn key(&mut self, k: &crate::Key) -> Result<Option<Out<H>>, ()> {
+        if let Some(a) = &mut self.all {
+            let d = a.key(k);
+            self.place_all();
+            self.dirty.push((0.0, 0.0, self.w, self.h));
+            return Ok(self.did(d));
+        }
+        if self.takes(k) && !self.writing() {
+            return Ok(Some(Out::All));
+        }
         let grown = self.grown;
         let was = self.writing();
         let out = self.typing(k);
@@ -1458,6 +1552,9 @@ impl<H: Clone + PartialEq> Loom<H> {
         }
         self.paint_questions(cv, text);
         self.paint_foot(cv, text, title, say);
+        if let Some(a) = &mut self.all {
+            a.paint(cv, text, self.look, HUE.load(std::sync::atomic::Ordering::Relaxed));
+        }
     }
 
     fn paint_card(&mut self, cv: &mut Canvas, text: &mut Text, text_scale: f32, i: usize, over: bool, draw: &mut impl FnMut(&str, &mut Pen<H>)) {
@@ -1632,12 +1729,13 @@ impl<H: Clone + PartialEq> Loom<H> {
             text.draw_center(cv, &s, self.w / 2.0, baseline(mid - 11.0 * k, 22.0 * k, 14.0 * k), 14.0 * k, Weight::Regular, fade(self.look.ink(), 0.85 * show));
         }
         self.named.clear();
+        self.dots = R::default();
         if u < 0.4 {
             return;
         }
         let show = unit((u - 0.4) / 0.6);
         let (size, base) = (19.0 * k, baseline(top + 32.0 * k, 28.0 * k, 19.0 * k));
-        if self.writing() {
+        if !self.typed.is_empty() {
             // Long words lose their start while they are written.
             let mut s = self.typed.as_str();
             while text.width(s, size, Weight::Light) > self.w * 0.8 {
@@ -1657,12 +1755,13 @@ impl<H: Clone + PartialEq> Loom<H> {
         for s in names {
             let s = text.fit(&s, size, Weight::Regular, 190.0 * k);
             let w = text.width(&s, size, Weight::Regular) + 26.0 * k;
-            if v.iter().map(|n| n.1).sum::<f32>() + w > self.w - 60.0 * k {
+            if v.iter().map(|n| n.1).sum::<f32>() + w > self.w - 100.0 * k {
                 break;
             }
             v.push((s.to_string(), w));
         }
-        let mut x = (self.w - v.iter().map(|n| n.1).sum::<f32>()) / 2.0;
+        let more = if self.has_all { 38.0 * k } else { 0.0 };
+        let mut x = (self.w - v.iter().map(|n| n.1).sum::<f32>() - more) / 2.0;
         for (i, (s, w)) in v.into_iter().enumerate() {
             let r = (x, top + 5.0 * k, w, tall);
             if i == 0 {
@@ -1673,6 +1772,16 @@ impl<H: Clone + PartialEq> Loom<H> {
             access::add(cv, r, || access::Info::button(&s).on(i == 0));
             self.named.push(r);
             x += w;
+            if i == 0 && self.has_all {
+                // All its tools, right after its name.
+                let (r, mid) = ((x + 2.0 * k, r.1, 34.0 * k, tall), r.1 + tall / 2.0);
+                for d in [-5.5, 0.0, 5.5] {
+                    fill_circle(cv, r.0 + r.2 / 2.0 + d * k, mid, 1.7 * k, fade(self.look.ink(), 0.8 * show));
+                }
+                access::add(cv, r, || access::Info::button(crate::i18n::t("lite.loom.all")));
+                self.dots = r;
+                x += 38.0 * k;
+            }
         }
     }
 

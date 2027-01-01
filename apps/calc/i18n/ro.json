@@ -145,6 +145,7 @@
   "plugin.calc.widget.new": "Foaie de calcul nouă",
   "plugin.calc.widget.empty": "Încă nicio foaie de calcul",
   "plugin.calc.widget.unavailable": "Indisponibil acum",
+  "lite.calc.size": "Dimensiunea fontului",
   "lite.calc.only": "Arată doar",
   "lite.calc.whatIf": "Dar dacă…",
   "lite.calc.against": "{change} față de {name}"

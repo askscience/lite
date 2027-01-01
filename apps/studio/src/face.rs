@@ -12,7 +12,7 @@ use std::time::Instant;
 use lite_studio_core::edit::{self, kind_label, Launcher};
 use lite_studio_core::engine::{Arrangement, ArrangementClip, TrackConfig};
 use lite_studio_core::{ending, share, voices};
-use lite_ui::app::{Cx, Pointer, BTN_LEFT, BTN_RIGHT};
+use lite_ui::app::{App as _, Cx, Pointer, BTN_LEFT, BTN_RIGHT};
 use lite_ui::canvas::{fill_rect, fill_rrect};
 use lite_ui::color::{fade, mix};
 use lite_ui::geom::inside;
@@ -85,7 +85,7 @@ impl Face {
         std::env::var_os(ASKED).filter(|v| v == "1")?;
         let look = Look::load();
         look.dress(TEAL);
-        Some(Face { loom: Loom::new(look), text: Text::new(), last: Instant::now(), steps: VecDeque::new(), before: (edit::blank(""), Launcher::default()), held: None, pressed: None })
+        Some(Face { loom: Loom::new(look).with_all(), text: Text::new(), last: Instant::now(), steps: VecDeque::new(), before: (edit::blank(""), Launcher::default()), held: None, pressed: None })
     }
 }
 
@@ -502,7 +502,7 @@ impl Studio {
             return false;
         }
         let was = f.loom.grown();
-        if !f.loom.writing() {
+        if !f.loom.takes(&k) {
             let own = match k.code {
                 // First what is chosen or half done, then the widget goes back.
                 code::ESC => self.note.is_some() || self.picked_clips().len() > 1 || self.connect.is_some() || self.cutting || self.piano.open && !self.maker.keys || self.insert.is_some() && was == Some("mix"),
@@ -528,6 +528,13 @@ impl Studio {
     fn face_out(&mut self, cx: &mut Cx<Self>, out: Out<Hit>, (x, y): (f32, f32)) {
         match out {
             Out::Say(s) => ask_chat(&s),
+            Out::All => {
+                let v = self.window_menu(self.win);
+                if let Some(f) = &mut self.face {
+                    f.loom.everything(&v);
+                }
+            }
+            Out::Run(n) => self.window_menu_run(cx, self.win, n),
             Out::Other(_) => self.face_tools(cx),
             Out::Press(Hit::Ending(n), _) => self.decide_ending(cx, n),
             Out::Go(i) => self.go_to(cx, i),

@@ -1763,7 +1763,12 @@ impl Photos {
         use lite_ui::chrome::{MenuEntry, Spot, Title};
         let single = self.editor.is_some() || self.viewer.is_some();
         let acts = if let Some(e) = &self.editor {
-            e.actions()
+            let mut a = e.actions();
+            // On the board one photo has the editor's tools and its own at the same time.
+            if let Some(v) = self.viewer.as_ref().filter(|_| self.face.is_some()) {
+                a.extend(v.actions().into_iter().filter(|x| x.id != Act::Edit));
+            }
+            a
         } else if let Some(v) = &self.viewer {
             v.actions()
         } else {

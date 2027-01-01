@@ -10,7 +10,7 @@ use std::time::Instant;
 use lite_calc_core::engine::{col_name, parse_range, ref_name, Pos, Value};
 use lite_calc_core::workbook::{Filter, FilterCol};
 use lite_office::shell::Ev;
-use lite_ui::app::{Cx, Pointer};
+use lite_ui::app::{App as _, Cx, Pointer};
 use lite_ui::canvas::{clipped, fill_rect, fill_rrect, zoomed, Canvas};
 use lite_ui::color::fade;
 use lite_ui::feedback;
@@ -153,7 +153,7 @@ impl Face {
         std::env::var_os(ASKED).filter(|v| v == "1")?;
         let look = Look::load();
         look.dress(GREEN);
-        Some(Face { loom: Loom::new(look), text: Text::new(), last: Instant::now(), on_live: false, points: (u64::MAX, 0, 0, String::new()), stretch: 1.0, s: Shows { facts: Facts::none(), ..Shows::default() } })
+        Some(Face { loom: Loom::new(look).with_all(), text: Text::new(), last: Instant::now(), on_live: false, points: (u64::MAX, 0, 0, String::new()), stretch: 1.0, s: Shows { facts: Facts::none(), ..Shows::default() } })
     }
 
     /// The scale of the board.
@@ -539,7 +539,7 @@ pub fn key(me: &mut Calc, cx: &mut Cx<Calc>, k: &Key) -> bool {
         return false;
     }
     let mut k = *k;
-    if !f.loom.writing() {
+    if !f.loom.takes(&k) {
         let calm = me.edit.is_none() && !me.hints.is_open();
         let letter = k.text().is_some_and(|c| c.is_alphabetic());
         let ours = if me.sh.home {
@@ -575,6 +575,13 @@ fn told_of(me: &mut Calc, cx: &mut Cx<Calc>, out: Out<Tap>) {
         Out::Drag(..) => {}
         Out::Go(i) => go(me, cx, i),
         Out::Say(s) => ask(&s),
+        Out::All => {
+            let v = me.window_menu(me.sh.id);
+            if let Some(f) = &mut me.face {
+                f.loom.everything(&v);
+            }
+        }
+        Out::Run(n) => me.window_menu_run(cx, me.sh.id, n),
         Out::Other(0) => documents(me, cx),
         Out::Other(i) => {
             if let Some(r) = other(me).into_iter().nth(i - 1) {

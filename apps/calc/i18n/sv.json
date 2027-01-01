@@ -144,6 +144,7 @@
   "plugin.calc.widget.new": "Nytt kalkylblad",
   "plugin.calc.widget.empty": "Inga kalkylblad än",
   "plugin.calc.widget.unavailable": "Inte tillgänglig just nu",
+  "lite.calc.size": "Teckenstorlek",
   "lite.calc.only": "Visa bara",
   "lite.calc.whatIf": "Tänk om…",
   "lite.calc.against": "{change} jämfört med {name}"

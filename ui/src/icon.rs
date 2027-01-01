@@ -723,7 +723,20 @@ pub fn draw_own(cv: &mut Canvas, name: &str, cx: f32, cy: f32, s: f32, color: Co
     draw_as(cv, name, cx, cy, s, color, false)
 }
 
+thread_local!(static ASKED: std::cell::RefCell<Option<Option<String>>> = const { std::cell::RefCell::new(None) });
+
+/// The catalog name of the glyph that `f` draws, also when `f` is an application's own.
+pub fn name_drawn(f: crate::icons::IconFn) -> Option<String> {
+    let mut pm = crate::tiny_skia::Pixmap::new(1, 1)?;
+    ASKED.with_borrow_mut(|a| *a = Some(None));
+    f(&mut Canvas::new(pm.as_mut(), 0, 0, 1, 1), 0.0, 0.0, 1.0, Color::BLACK);
+    ASKED.with_borrow_mut(Option::take).flatten()
+}
+
 fn draw_as(cv: &mut Canvas, name: &str, cx: f32, cy: f32, s: f32, color: Color, ink: bool) -> bool {
+    if ASKED.with_borrow_mut(|n| n.as_mut().map(|n| *n = Some(name.to_string())).is_some()) {
+        return true;
+    }
     if s <= 0.0 {
         return false;
     }

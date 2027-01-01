@@ -1340,6 +1340,19 @@ impl Capturer {
                 self.start(cx, p, None, PickFor::Record);
             }
             Hit::ViewRecord => self.show(cx, View::Record),
+            // On the board the library is a widget, no page.
+            Hit::ViewLibrary if self.faced() => {
+                self.show(cx, View::Record);
+                self.load();
+                self.relayout(cx);
+                if let Some(f) = &mut self.face {
+                    f.loom.grow(Some("shelf"));
+                }
+                self.relayout(cx);
+                if let Some(id) = self.win {
+                    cx.mark(id);
+                }
+            }
             Hit::ViewLibrary => self.show(cx, View::Library),
             Hit::ViewEdit => self.show(cx, View::Edit),
             Hit::Ed(k) => self.press_editor(cx, k, x, y),

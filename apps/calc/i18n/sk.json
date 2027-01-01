@@ -146,6 +146,7 @@
   "plugin.calc.widget.new": "Nová tabuľka",
   "plugin.calc.widget.empty": "Zatiaľ žiadne tabuľky",
   "plugin.calc.widget.unavailable": "Teraz nie je k dispozícii",
+  "lite.calc.size": "Veľkosť písma",
   "lite.calc.only": "Zobraziť len",
   "lite.calc.whatIf": "Čo ak…",
   "lite.calc.against": "{change} oproti: {name}"

@@ -144,6 +144,7 @@
   "plugin.calc.widget.new": "New spreadsheet",
   "plugin.calc.widget.empty": "No spreadsheets yet",
   "plugin.calc.widget.unavailable": "Not available right now",
+  "lite.calc.size": "Font size",
   "lite.calc.only": "Show only",
   "lite.calc.whatIf": "What if…",
   "lite.calc.against": "{change} from {name}"

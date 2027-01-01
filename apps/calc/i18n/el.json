@@ -144,6 +144,7 @@
   "plugin.calc.widget.new": "Νέο υπολογιστικό φύλλο",
   "plugin.calc.widget.empty": "Δεν υπάρχουν υπολογιστικά φύλλα ακόμη",
   "plugin.calc.widget.unavailable": "Μη διαθέσιμο αυτή τη στιγμή",
+  "lite.calc.size": "Μέγεθος γραμματοσειράς",
   "lite.calc.only": "Μόνο αυτά",
   "lite.calc.whatIf": "Κι αν…",
   "lite.calc.against": "{change} σε σχέση με: {name}"

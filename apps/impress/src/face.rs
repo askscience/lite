@@ -12,7 +12,7 @@ use std::time::Instant;
 use lite_compat::odp_spec as spec;
 use lite_impress_core::model::DeckSlide;
 use lite_office::shell::{Ev, Part};
-use lite_ui::app::{Cx, Pointer};
+use lite_ui::app::{App as _, Cx, Pointer};
 use lite_ui::canvas::{clipped, fill_rrect, zoomed, Canvas};
 use lite_ui::i18n::{tf, tn};
 use lite_ui::keys::code;
@@ -131,7 +131,7 @@ impl Face {
         std::env::var_os(ASKED).filter(|v| v == "1")?;
         let look = Look::load();
         look.dress(PINK);
-        Some(Face { loom: Loom::new(look), clock: Clock::default(), text: Text::new(), last: Instant::now(), second: 0, on_live: false, points: (u64::MAX, 0, 0, String::new()), s: Shows { who: lite_ui::loom::assistant(), ..Shows::default() } })
+        Some(Face { loom: Loom::new(look).with_all(), clock: Clock::default(), text: Text::new(), last: Instant::now(), second: 0, on_live: false, points: (u64::MAX, 0, 0, String::new()), s: Shows { who: lite_ui::loom::assistant(), ..Shows::default() } })
     }
 
     /// The scale of the board.
@@ -474,7 +474,7 @@ pub fn key(me: &mut Impress, cx: &mut Cx<Impress>, k: &Key) -> bool {
         return false;
     }
     let mut k = *k;
-    if !f.loom.writing() {
+    if !f.loom.takes(&k) {
         let calm = me.edit.is_none() && !me.notes_focus && me.drag.is_none();
         let letter = !k.ctrl && k.text().is_some_and(char::is_alphabetic);
         let ours = if k.alt && calm && !me.sh.home {
@@ -505,6 +505,13 @@ fn told_of(me: &mut Impress, cx: &mut Cx<Impress>, out: Out<Tap>) {
         Out::Drag(..) => {}
         Out::Go(i) => go(me, cx, i),
         Out::Say(s) => ask(&s),
+        Out::All => {
+            let v = me.window_menu(me.sh.id);
+            if let Some(f) = &mut me.face {
+                f.loom.everything(&v);
+            }
+        }
+        Out::Run(n) => me.window_menu_run(cx, me.sh.id, n),
         Out::Other(0) => documents(me, cx),
         Out::Other(i) => {
             if let Some(r) = other(me).into_iter().nth(i - 1) {

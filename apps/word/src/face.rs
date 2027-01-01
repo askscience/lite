@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use lite_office::shell::Ev;
 use lite_office::start;
-use lite_ui::app::{Cx, Pointer, BTN_LEFT};
+use lite_ui::app::{App as _, Cx, Pointer, BTN_LEFT};
 use lite_ui::canvas::{clipped, fill_rect, fill_rrect};
 use lite_ui::i18n;
 use lite_ui::keys::code;
@@ -221,7 +221,7 @@ impl Face {
         std::env::var_os(ASKED).filter(|v| v == "1")?;
         let look = Look::load();
         look.dress(BLUE);
-        Some(Face { loom: Loom::new(look), text: Text::new(), last: Instant::now(), seen: Seen::default(), past: Past::default(), touched: (0.0, 0.0), slides: None, picked: Vec::new(), cut: 0.0, over: None, end: None, mine: Vec::new(), room: (0.0, 0.0, 0.0, 0.0), who: lite_ui::loom::assistant() })
+        Some(Face { loom: Loom::new(look).with_all(), text: Text::new(), last: Instant::now(), seen: Seen::default(), past: Past::default(), touched: (0.0, 0.0), slides: None, picked: Vec::new(), cut: 0.0, over: None, end: None, mine: Vec::new(), room: (0.0, 0.0, 0.0, 0.0), who: lite_ui::loom::assistant() })
     }
 
     /// The board's scale: a widget's edges are 18 of its units.
@@ -624,7 +624,7 @@ pub fn key(me: &mut Word, cx: &mut Cx<Word>, k: &Key) -> bool {
     let id = me.sh.id;
     let Some(f) = &mut me.face else { return false };
     let along = matches!(k.code, code::LEFT | code::RIGHT);
-    let mine = if f.loom.writing() {
+    let mine = if f.loom.takes(k) {
         true
     } else if me.sh.home {
         // Ctrl with a letter is a command, Esc goes back to the document.
@@ -679,6 +679,13 @@ fn done(me: &mut Word, cx: &mut Cx<Word>, out: Out<Touch>) {
         Out::Drag(..) => {}
         Out::Go(i) => travel(me, cx, i),
         Out::Say(s) => input::ask_chat(&s),
+        Out::All => {
+            let v = me.window_menu(me.sh.id);
+            if let Some(f) = &mut me.face {
+                f.loom.everything(&v);
+            }
+        }
+        Out::Run(n) => me.window_menu_run(cx, me.sh.id, n),
         Out::Other(0) => {
             if let Some(f) = &me.face {
                 me.sh.lay.title = f.loom.names_area();

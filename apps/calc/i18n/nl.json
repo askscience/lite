@@ -144,6 +144,7 @@
   "plugin.calc.widget.new": "Nieuwe spreadsheet",
   "plugin.calc.widget.empty": "Nog geen spreadsheets",
   "plugin.calc.widget.unavailable": "Nu niet beschikbaar",
+  "lite.calc.size": "Tekengrootte",
   "lite.calc.only": "Alleen tonen",
   "lite.calc.whatIf": "Wat als…",
   "lite.calc.against": "{change} ten opzichte van {name}"

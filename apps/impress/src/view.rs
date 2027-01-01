@@ -11,6 +11,7 @@ use lite_impress_core::model::{DeckSlide, Element};
 use lite_office::files;
 use lite_ui::boxtext::{self, Editor, Style};
 use lite_ui::canvas::{fill_rect, fill_rrect, Canvas};
+use lite_ui::chrome::{self, MenuEntry, Spot, Title};
 use lite_ui::color::fade;
 use lite_ui::compact::Action;
 use lite_ui::formatbar::Item;
@@ -138,10 +139,14 @@ pub fn look(me: &Impress) -> Look {
 }
 
 pub fn tools<'a>(me: &Impress, l: &'a Look) -> Vec<Item<'a, Act>> {
-    let s = me.slide();
-    if let Some(e) = me.object.and_then(|i| s.elements.get(i)) {
-        return object_tools(e, l);
+    match me.object.and_then(|i| me.slide().elements.get(i)) {
+        Some(e) => object_tools(e, l),
+        None => slide_tools(me, l),
     }
+}
+
+fn slide_tools<'a>(me: &Impress, l: &'a Look) -> Vec<Item<'a, Act>> {
+    let s = me.slide();
     if s.more.is_some() {
         // The deck has its own design, and lists that build are in its file.
         return vec![
@@ -237,6 +242,70 @@ fn object_tools<'a>(e: &Element, l: &'a Look) -> Vec<Item<'a, Act>> {
         v.push(Item::tool(Act::Behind, icons::behind).active(e.behind));
     }
     v.extend([Item::tool(Act::Copy, icons::copy), Item::tool(Act::Drop, icons::trash)]);
+    v
+}
+
+/// What a tool is called.
+fn name_of(a: &Act) -> &'static str {
+    i18n::t(match a {
+        Act::AddSlide => "plugin.impress.ops.addSlide",
+        Act::CopySlide | Act::Copy => "plugin.impress.object.duplicate",
+        Act::DropSlide => "plugin.impress.ops.deleteSlide",
+        Act::Layout => "plugin.impress.inspector.layout",
+        Act::Theme => "plugin.impress.toolbar.theme",
+        Act::Transition => "plugin.impress.inspector.transition",
+        Act::Reveal => "plugin.impress.reveal.bullets",
+        Act::ApplyAll => "plugin.impress.inspector.applyAllLabel",
+        Act::Notes => "plugin.impress.inspector.speakerNotes",
+        Act::Size => "plugin.impress.object.size",
+        Act::Bold => "plugin.impress.object.bold",
+        Act::Italic => "plugin.impress.object.italic",
+        Act::Underline => "lite.impress.underline",
+        Act::Bullets => "plugin.impress.inspector.bullets",
+        Act::Numbers => "lite.impress.numbers",
+        Act::Indent => "lite.impress.indent",
+        Act::Outdent => "lite.impress.outdent",
+        Act::Left => "plugin.impress.object.alignLeft",
+        Act::Center => "plugin.impress.object.alignCenter",
+        Act::Right => "plugin.impress.object.alignRight",
+        Act::VAlign => "plugin.impress.object.valign",
+        Act::Ink => "plugin.impress.object.color",
+        Act::Fill => "plugin.impress.object.fill",
+        Act::Stroke => "plugin.impress.object.stroke",
+        Act::StrokeWidth => "plugin.impress.object.strokeWidth",
+        Act::Place => "plugin.impress.object.placement",
+        Act::Fit => "plugin.impress.object.fit",
+        Act::Alt => "plugin.impress.object.alt",
+        Act::RowAdd => "plugin.impress.table.addRow",
+        Act::RowDel => "plugin.impress.table.removeRow",
+        Act::ColAdd => "plugin.impress.table.addColumn",
+        Act::ColDel => "plugin.impress.table.removeColumn",
+        Act::Header => "plugin.impress.table.header",
+        Act::Front => "plugin.impress.object.forward",
+        Act::Back => "plugin.impress.object.backward",
+        Act::Behind => "plugin.impress.object.behind",
+        Act::Drop => "plugin.impress.object.delete",
+        _ => return "",
+    })
+}
+
+/// All that can be done here, for the board: its widgets show a part of it.
+pub fn everything(me: &Impress) -> Vec<(Act, MenuEntry)> {
+    let mut v = chrome::arrange(chrome::from_actions(&actions(me)), |a| match a {
+        Act::Undo => Spot::new(Title::Edit).keys("Ctrl+Z"),
+        Act::Redo => Spot::new(Title::Edit).keys("Ctrl+Y"),
+        Act::Insert => Spot::new(Title::Insert),
+        Act::Present => Spot::new(Title::View).keys("F5"),
+        Act::Save => Spot::new(Title::File).keys("Ctrl+S"),
+        _ => Spot::new(Title::File),
+    });
+    if !me.sh.home {
+        let l = look(me);
+        v.extend(chrome::from_tools(&slide_tools(me, &l), Title::Own(t("plugin.impress.toolbar.inspector").into()), name_of));
+        if let Some(e) = me.object.and_then(|i| me.slide().elements.get(i)) {
+            v.extend(chrome::from_tools(&object_tools(e, &l), Title::Format, name_of));
+        }
+    }
     v
 }
 
